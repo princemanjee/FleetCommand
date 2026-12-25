@@ -1776,7 +1776,12 @@ export interface ItemChanges {
   agent?: string;
   /** The machine the task or work item is assigned to (task P10.SS1.SH1.T83); "" takes it off. */
   machine?: string;
+  /** Why the Task needs no work item (task P30.SS1.SH1.T40), kept in its detail; "" takes it off. */
+  noItems?: string;
 }
+
+/** The `detail` key of why a Task needs no work item: `GATE_KEYS.noItems` of the plan gate (src/plan-gate.ts). */
+const NO_ITEMS_KEY = "no_work_items";
 
 /** Change fields of one item; returns the item and the names of the fields that changed. */
 export async function setItem(
@@ -1830,6 +1835,24 @@ export async function setItem(
       throw new PlanError("the machine must be a single line");
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
+      if (k === "noItems") {
+        if (before.level !== "task")
+          throw new PlanError("--no-items belongs to tasks only");
+        const why = (v as string).trim();
+        if (((before.detail?.[NO_ITEMS_KEY] as string) ?? "") === why) continue;
+        const detail = { ...(before.detail ?? {}) };
+        const detail_sources = { ...(before.detail_sources ?? {}) };
+        delete detail[NO_ITEMS_KEY];
+        delete detail_sources[NO_ITEMS_KEY];
+        if (why !== "") {
+          detail[NO_ITEMS_KEY] = why;
+          detail_sources[NO_ITEMS_KEY] = "recorded";
+        }
+        next.detail = detail;
+        next.detail_sources = detail_sources;
+        changed.push("no-items");
+        continue;
+      }
       if ((k === "assignee" || k === "machine" || k === "agent") && v === "") {
         if (before[k] !== undefined) changed.push(k);
         delete next[k];

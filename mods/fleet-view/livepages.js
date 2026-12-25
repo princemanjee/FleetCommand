@@ -474,6 +474,8 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       agents: normalized, planItems, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
       berths: arr(listing.berths), director: listing.director ?? null, sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
+      // What it lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40): { held, line }, or null.
+      planGate: listing.planGate ?? null,
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
       // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.

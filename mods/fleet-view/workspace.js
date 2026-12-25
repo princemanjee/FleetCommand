@@ -36,7 +36,7 @@ import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, waitsOnYou, isClosedDuplicate } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
-import { projectsView } from "./projectsview.js";
+import { projectsView, planGateLine } from "./projectsview.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
@@ -535,6 +535,9 @@ export class Workspace {
       // P8.SS1.SH1.T42: money spent in dollars, today and this week (the Spend page's read), on every Overview.
       .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx)))
       .when(Boolean(strays), (e) => e.child(strays))
+      // Task P30.SS1.SH1.T40: a project with no approved spec or no breakdown says so on its own page.
+      .when(Boolean(p.planGate?.line), (e) => e.child(card(t, "mp-ov-plan").px(T.pad.card).py(T.sp.lg)
+        .when(Boolean(p.planGate.held), (c) => c.border_color(WARN)).child(planGateLine(t, "mp-ov-plan-line", p.planGate))))
       .child(this.kpis(t, p))
       .child(this.todayCard(t, p))
       .child(agentsSummary(this, t, p))

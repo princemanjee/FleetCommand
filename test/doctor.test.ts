@@ -88,10 +88,14 @@ describe("doctor checks", () => {
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(0);
     // The REA section prints only with --rea or an Assimilation in the plan; it has its own tests.
     const repoLines = out.filter((l) => !l.startsWith("REA"));
-    expect(repoLines).toHaveLength(2);
+    expect(repoLines).toHaveLength(3);
     expect(repoLines[0]).toContain("doctor ok");
     // P10.SS1.SH1.T8: doctor shows the base branch and where it comes from.
-    expect(repoLines[1]).toMatch(/^base branch: /);
+    expect(repoLines.some((l) => /^base branch: /.test(l))).toBe(true);
+    // P30.SS1.SH1.T40: and what a new project's plan lacks, which is no finding.
+    expect(
+      repoLines.some((l) => /^plan: no spec the owner approved; /.test(l)),
+    ).toBe(true);
     expect(out.some((l) => l.startsWith("REA"))).toBe(false);
   }, 30000);
 
@@ -318,7 +322,7 @@ describe("doctor command", () => {
     const out: string[] = [];
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(1);
     expect(
-      out.filter((l) => !l.startsWith("REA") && !l.startsWith("base branch:")),
+      out.filter((l) => !/^(REA|base branch:|plan:)/.test(l)),
     ).toHaveLength(2);
     expect(out.join("\n")).toContain("missing exclude entry");
     expect(out.join("\n")).toContain("missing charter .fleet/ops.toml");

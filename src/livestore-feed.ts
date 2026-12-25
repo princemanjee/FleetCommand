@@ -69,7 +69,8 @@ import {
 import type { SpendReads } from "./livestore-spend.ts";
 import { SUMMARY_BUCKETS, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
-import { planPath } from "./plan-store.ts";
+import { planGateOf } from "./plan-gate.ts";
+import { planPath, readPlan } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 
 type BerthRow = Pick<Berth, "task" | "branch" | "path">;
@@ -698,6 +699,29 @@ class LiveFeed implements Feed {
     return rows;
   }
 
+  private readonly planGateRead = new Map<
+    string,
+    { planAt: number; at: number; gate: ReturnType<typeof planGateOf> }
+  >();
+  /** Task P30.SS1.SH1.T40: read when the plan changed, and every BERTHS_EVERY_MS for a commit that came in since. */
+  private planGateOf(
+    path: string,
+    planAt: number | undefined,
+  ): ReturnType<typeof planGateOf> {
+    if (planAt === undefined) return {};
+    const had = this.planGateRead.get(path);
+    if (had?.planAt === planAt && this.now() - had.at < BERTHS_EVERY_MS)
+      return had.gate;
+    let gate = had?.gate ?? {};
+    try {
+      gate = planGateOf(path, readPlan(path));
+    } catch {
+      /* half written: the last answer stands until it is read again */
+    }
+    this.planGateRead.set(path, { planAt, at: this.now(), gate });
+    return gate;
+  }
+
   private readonly directorRead = new Map<
     string,
     { mtimeMs: number; view: ReturnType<typeof directorView> }
@@ -757,6 +781,7 @@ class LiveFeed implements Feed {
             ...(portable ? { portable } : {}),
             ...(remote !== "" ? { remote } : {}),
             ...(planAt !== undefined ? { planAt } : {}),
+            ...this.planGateOf(s.path, planAt),
             ...(berths.length > 0 ? { berths } : {}),
             ...(director !== undefined ? { director } : {}),
             landing: landingRows(s.path),

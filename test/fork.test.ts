@@ -36,7 +36,12 @@ import { runForkCommand } from "../src/fork-cli.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
+import {
+  acceptItem,
+  addItem,
+  findItem,
+  requirePlan,
+} from "../src/plan-store.ts";
 import {
   sessionsOf,
   turnsOf,
@@ -157,6 +162,14 @@ async function forkableRepo(cls = "claude-code"): Promise<{
     title: "Source task",
     desc: "Do the source work.",
   });
+  // Work already done: a running project, which the plan gate lets go on (task P30.SS1.SH1.T40).
+  await addItem(repo, {
+    level: "task",
+    id: "S1.T90",
+    parent: "S1",
+    title: "Built before",
+  });
+  await acceptItem(repo, "S1.T90", "it works");
   const { berth } = getBerth(repo, TASK, { ship: "S1" });
   // The pushed work, then one more commit that was never pushed: the fork takes the pushed one.
   writeFileSync(join(berth.path, "work.txt"), "pushed\n");

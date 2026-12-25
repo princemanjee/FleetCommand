@@ -74,6 +74,20 @@ const dock = (extra: Any = {}) => ({
 });
 const summary = (extra: Any) => projectSummary(dock(extra), NOW);
 
+// Task P30.SS1.SH1.T40: a project with no approved spec or no breakdown says so on its card and its Overview.
+test("a project that lacks its plan carries the line, and whether its build Tasks wait", () => {
+  const line = "no spec the owner approved: build Tasks do not start";
+  const s = summary({ planGate: { held: true, line } });
+  expect(s.planGate).toEqual({ held: true, line });
+  expect(model.planGateText(s.planGate)).toEqual({
+    held: true,
+    tag: "Needs its plan",
+    text: "No spec the owner approved: build Tasks do not start.",
+  });
+  expect(model.planGateText({ held: false, line }).tag).toBe("Plan");
+  expect(summary({}).planGate).toBeNull();
+});
+
 describe("progress counts", () => {
   test("done against every Task; Planets, Stations, Ships and decisions in the plan are not counted", () => {
     const p = plan(
