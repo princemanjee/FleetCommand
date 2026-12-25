@@ -649,19 +649,52 @@ export function textsInPicture(
   const strict = { per: 8, ends: true };
   const inPic = (s: string) =>
     nearIn(text, s, strict) || nearIn(textLoose, loose(s), strict);
+  // A text is shown whole where one line of one reading holds all of it; or where it wraps, or the reader split its
+  // line: then its words, in runs, stand in lines that follow each other, each next one on the same row to the right
+  // or below with its box under the one before. Words found anywhere else in the picture are not the text: a title
+  // cut to "Show the deli" is not whole because the chat beside it says "the delivery date" (the third review).
+  const each = [
+    ...new Set((read.texts ?? lines.map((l) => l.text)).map(plain)),
+  ];
+  const inOne = (hay: string, s: string) =>
+    nearIn(hay, s, strict) || nearIn(loose(hay), loose(s), strict);
+  const boxed = [...lines, ...(read.whole ?? [])].map((l) => ({
+    ...l,
+    p: plain(l.text),
+  }));
+  type Boxed = (typeof boxed)[number];
+  const follows = (a: Boxed, b: Boxed): boolean => {
+    const sameRow =
+      Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) >
+      0.5 * Math.min(a.h, b.h);
+    if (sameRow) return b.x >= a.x + a.w - 4 && b.x - (a.x + a.w) < 12 * a.h;
+    const below = b.y > a.y && b.y - (a.y + a.h) < 2.5 * Math.max(a.h, b.h);
+    const under = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0;
+    // A wrapped text begins its next line at its box's left edge: not to the right of where the line above ends.
+    return below && (under || Math.abs(b.x - a.x) < 3 * a.h);
+  };
   const shown = (w: string): boolean => {
     const p = plain(w);
-    if (inPic(p)) return true;
+    if (each.some((t) => inOne(t, p))) return true;
+    if (!read.lines.some((l) => l.w > 0)) return inPic(p);
     const t = p.split(" ");
-    let few = 0;
-    for (let i = 0; i < t.length; ) {
-      let j = t.length;
-      while (j > i && !inPic(t.slice(i, j).join(" "))) j--;
-      if (j === i) return false;
-      if (t.slice(i, j).join(" ").length < 8 && ++few > 1) return false;
-      i = j;
-    }
-    return t.length > 1;
+    if (t.length < 2) return false;
+    // From word i, after the line `from`: the longest run a following line holds, then the rest.
+    const rest = (i: number, from: Boxed | undefined, few: number): boolean => {
+      if (i >= t.length) return true;
+      for (let j = t.length; j > i; j--) {
+        const run = t.slice(i, j).join(" ");
+        const short = run.length < 8 ? 1 : 0;
+        if (few + short > 1) continue;
+        for (const l of boxed) {
+          if (from && (l === from || !follows(from, l))) continue;
+          if (!inOne(l.p, run)) continue;
+          if (rest(j, l, few + short)) return true;
+        }
+      }
+      return false;
+    };
+    return rest(0, undefined, 0);
   };
   const hidden = new Set(hide.map(plain));
   const judged = [...new Set(words.map((w) => w.trim()))].filter(

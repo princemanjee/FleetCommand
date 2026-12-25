@@ -483,6 +483,48 @@ describe("window check proofs: the picture is read", () => {
       ]).covered,
     ).toEqual([]);
   });
+  test('a title cut to "Show the deli" is not whole because the chat beside it holds its other words (third review)', () => {
+    const title = "Show the delivery date on the order page";
+    const chat = [
+      line("When will the delivery date show", 1568, 172, 220),
+      line("on the order page?", 1568, 190, 130),
+    ];
+    const cutRow = textsInPicture(
+      { ...good, lines: [line("Show the deli", 569, 214, 95), ...chat] },
+      [title],
+    );
+    expect(cutRow.cut).toEqual([title]);
+    // whole on one line: shown
+    const wholeRow = textsInPicture(
+      { ...good, lines: [line(title, 569, 214, 290), ...chat] },
+      [title],
+    );
+    expect([wholeRow.cut, wholeRow.unseen]).toEqual([[], []]);
+    // wrapped, the next line under the first: shown
+    const wrapped = textsInPicture(
+      {
+        ...good,
+        lines: [
+          line("Show the delivery date", 569, 214, 160),
+          line("on the order page", 569, 232, 125),
+        ],
+      },
+      [title],
+    );
+    expect([wrapped.cut, wrapped.unseen]).toEqual([[], []]);
+    // its words in lines that do not follow each other: not shown, so not proven
+    const apart = textsInPicture(
+      {
+        ...good,
+        lines: [
+          line("Show the delivery date", 569, 214, 160),
+          line("on the order page", 1568, 600, 125),
+        ],
+      },
+      [title],
+    );
+    expect(apart.unseen.length + apart.cut.length).toBe(1);
+  });
   test('a line cut with dots in the picture is red where the window handed the text over whole ("This f...")', () => {
     const words = ["This fleet", "sample-shop", "Message the team…"];
     const shown = [
