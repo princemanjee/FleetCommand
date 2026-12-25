@@ -76,6 +76,11 @@ import { readSecret, type SecretOptions } from "./secret-store.ts";
 type BerthRow = Pick<Berth, "task" | "branch" | "path">;
 /** How often a project's berths are read again (git runs for them). */
 export const BERTHS_EVERY_MS = 60_000;
+/**
+ * The least time between two puts of the projects' summaries by a push (task P10.SS1.SH1.T225): FleetCommand's is 244 KB,
+ * and a burst of writes would send it with each one.
+ */
+export const SUMMARY_GAP_MS = 500;
 export const POSITIONS_FILE = "positions.json";
 export const PLAN_HASHES_FILE = "plan-hashes.json";
 
@@ -114,6 +119,8 @@ export interface FeedOptions {
   /** Test seams; the defaults are the real machine. */
   connect?: Connect;
   secrets?: SecretOptions;
+  /** The feed user's password, in place of the one in the secret store. */
+  password?: () => Promise<string>;
   now?: () => number;
   log?: (line: string) => void;
   spacedocks?: () => { name: string; path: string }[];
@@ -229,8 +236,9 @@ export interface Feed {
   /**
    * Send only the new ledger records and plan changes, at once (task P10.SS1.SH1.T225: called when a file was written). It
    * does not wait for a pass that is asking the terminal core. Never throws; after a failure it leaves the retry to `pass`.
+   * Resolves with how long until the summaries it held back may go (SUMMARY_GAP_MS), 0 when it held none back.
    */
-  push(): Promise<void>;
+  push(): Promise<number>;
   status(): FeedStatus;
   close(): void;
 }
@@ -357,6 +365,8 @@ class LiveFeed implements Feed {
   /** Each spacedock's summary, kept from every value put; read from the store once after each connection. */
   private summaries: Summaries;
   private summariesSeeded = false;
+  /** When they were last put. */
+  private summariesPut = Number.NEGATIVE_INFINITY;
   /** Values left out for being over PUT_LIMIT, by `<bucket>/<key>`: their size when last said. */
   private readonly oversize = new Map<string, number>();
   private readonly dir: string;
@@ -416,11 +426,15 @@ class LiveFeed implements Feed {
     this.lastError = undefined;
   }
 
-  async push(): Promise<void> {
+  async push(): Promise<number> {
+    let left = 0;
     await this.step(async (c) => {
       await this.records(c);
-      await this.putSummaries(c);
+      if (!this.summaries.pending()) return;
+      left = Math.max(0, this.summariesPut + SUMMARY_GAP_MS - this.now());
+      if (left === 0) await this.putSummaries(c);
     });
+    return left;
   }
 
   private async records(c: FeedStore): Promise<void> {
@@ -471,7 +485,8 @@ class LiveFeed implements Feed {
       return this.conn;
     }
     const joined = this.joined as JoinRecord;
-    const pass = await readSecret(SECRET_FEED, this.o.secrets ?? {});
+    const pass = await (this.o.password?.() ??
+      readSecret(SECRET_FEED, this.o.secrets ?? {}));
     const c = await (this.o.connect ?? connectNats)(tcpUrl(joined), {
       user: feedUser(joined.machine),
       pass,
@@ -571,6 +586,7 @@ class LiveFeed implements Feed {
       ),
     );
     this.summaries.sent();
+    this.summariesPut = this.now();
   }
 
   /** This machine's agents that the store shows with a live status, into `liveAgents` (once, after a start). */

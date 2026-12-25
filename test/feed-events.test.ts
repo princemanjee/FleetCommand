@@ -163,6 +163,45 @@ test("a push of one record puts only what that record changed", async () => {
   expect((feed?.status().puts ?? 0) - before).toBe(2);
 });
 
+test("a burst of changes sends each change at once and the project's large summary once in half a second", async () => {
+  const root = tempRoot();
+  const dock = dockIn(root);
+  const m = memStore();
+  const titles: string[] = [];
+  let summaries = 0;
+  let now = 1_000_000;
+  const feed = createFeed({
+    fleetHome: join(root, "home"),
+    now: () => now,
+    to: {
+      machine: "pc",
+      dir: join(root, "pos"),
+      open: async () => ({
+        ...m.store,
+        put: async (b, k, v) => {
+          if (k === "pc.dock.summary") summaries += 1;
+          if (k === "pc.dock.P1") titles.push((v as { title: string }).title);
+        },
+      }),
+    },
+    spacedocks: () => [{ name: "dock", path: dock }],
+    berths: () => [],
+  });
+  const left: (number | undefined)[] = [];
+  for (const t of ["a", "b", "c"]) {
+    plan(dock, t);
+    left.push(await feed?.push());
+    now += 100;
+    await Bun.sleep(5); // the plan's next time of change differs
+  }
+  expect(titles).toEqual(["a", "b", "c"]);
+  expect(summaries).toBe(1);
+  expect(left).toEqual([0, 400, 300]);
+  now += 200;
+  expect(await feed?.push()).toBe(0);
+  expect(summaries).toBe(2);
+});
+
 test("in its own thread the feed sends a write within a second while the watcher's thread is blocked", async () => {
   const root = tempRoot();
   const home = join(root, "home");
