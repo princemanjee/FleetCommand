@@ -114,6 +114,7 @@ import {
   type Saved,
   type StuckLook,
   SUPERVISOR_STUCK_KIND,
+  savedCopies,
   saveWork,
   screenProgress,
   screenTokens,
@@ -123,6 +124,7 @@ import {
   stuckLimits,
   stuckSource,
   whatIsStuck,
+  withoutSecrets,
 } from "./stuck.ts";
 import {
   SUPERVISOR_RETRIED_KIND,
@@ -655,7 +657,7 @@ export const clip = (s: string, n: number): string =>
 export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   const parts: string[] = [];
   // What stands unsent in the prompt (a draft, or Claude Code's own suggested line) was said by nobody.
-  const lines = withoutPromptText(String(tail ?? ""))
+  const lines = withoutSecrets(withoutPromptText(String(tail ?? "")))
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
     .filter((l) => l.trim() !== "")
@@ -837,7 +839,7 @@ async function recordSupervisorLedger(
 }
 
 const remoteWords = (remote: string): string =>
-  `has been quiet while it waits for remote or container work (${remote}): it is not ended, so look at that work`;
+  `has been quiet while it waits for remote or container work (${remote}): a hang there looks the same as a slow step, so it is never ended; look at that work, and end it yourself if it hangs`;
 
 /** What was done about a stuck Task since its latest dispatch. */
 const stuckSoFar = (records: readonly LedgerRecord[], task: string) =>
@@ -1243,20 +1245,20 @@ export async function runSupervisorPass(
         if (left != null && left < t.limitMinPct) return false;
       }
 
+      const copiesDir = joinPath(
+        PLAT,
+        fleetHome,
+        "stuck-work",
+        safeSegment(dock.name),
+        safeSegment(task),
+      );
       // Saved once: until it shows progress its work is the same.
       let saved = alone === undefined ? a.sk.saved : undefined;
       if (alone === undefined && saved === undefined) {
         saved = await saveWork({
           berth: a.berth,
           task,
-          dir: joinPath(
-            PLAT,
-            fleetHome,
-            "stuck-work",
-            safeSegment(dock.name),
-            safeSegment(task),
-            isoNow.replace(/[:.]/g, "-"),
-          ),
+          dir: joinPath(PLAT, copiesDir, isoNow.replace(/[:.]/g, "-")),
         }).catch(
           (e: unknown): Saved => ({
             how: "failed",
@@ -1331,6 +1333,7 @@ export async function runSupervisorPass(
 
       try {
         const source = stuckSource(task);
+        const copies = savedCopies(copiesDir);
         const item = await holdTask(dock.path, {
           origin: task,
           ...stuckDecision({
@@ -1340,6 +1343,7 @@ export async function runSupervisorPass(
             again,
             ...(notEnded === undefined ? {} : { notEnded }),
             ...(saved === undefined ? {} : { saved }),
+            ...(copies === undefined ? {} : { copies }),
             busy: unseen === undefined && busy,
           }),
           noAuto: true,
@@ -1421,7 +1425,7 @@ export async function runSupervisorPass(
           const hf = handoffFile(paths, dock.name, agent);
           mkdirSync(joinPath(PLAT, hf, ".."), { recursive: true });
           refuseRealWrite(hf, "the real fleet home");
-          writeFileSync(hf, text);
+          writeFileSync(hf, withoutSecrets(text));
         }
       } catch {
         // unreadable now: keep last cached tail

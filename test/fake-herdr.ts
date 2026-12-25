@@ -24,7 +24,7 @@ fi
 for a in "$@"; do
   if [ "$a" = "--help" ]; then exit 0; fi
 done
-if [ -n "$FAKE_HERDR_HANG" ]; then exec sleep 5; fi
+if [ -n "$FAKE_HERDR_HANG" ]; then exec sleep 600; fi
 if [ -n "$FAKE_HERDR_HANG_ONCE" ] && [ ! -f "$FAKE_HERDR_HANG_ONCE" ]; then
   : > "$FAKE_HERDR_HANG_ONCE"
   exec sleep 1
