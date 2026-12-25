@@ -598,7 +598,7 @@ export function createLiveClient(o) {
     const ended = (prog) => { prog.done = true; prog.left = 0; prog.at = values.revOf?.(prog.bucket) ?? 0; };
     // The reads `urgent()` names (an opened Planet's tasks), run now: between two reads, and between two pages of one.
     async function readUrgent(streams) {
-      for (const r of urgent?.() ?? []) await readScoped(r, streams);
+      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await readScoped(r, streams); }
     }
     async function readScoped(r, streams) {
       const st = await streamOf(r.bucket, streams);
