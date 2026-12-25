@@ -244,14 +244,15 @@ try {
   };
   await drawFor(45_000);
   for (const [cmd, name] of [
-    ["go:project:local:Lantern", "2-project"],
     ["projects-page", "4-projects"],
     ["go:shipslog", "3-ships-log"],
     ["go:decisions", "1-decisions"],
+    ["go:project:local:Lantern", "2-project"],
   ] as const) {
     const d = run(["do", `fleet-view.${cmd}`]);
     expectThat(`opened ${cmd} ${d.stderr}`.trim(), d.status === 0);
-    await drawFor(12_000);
+    // The project page reads the most: on a busy computer it is still filling in after 12 seconds.
+    await drawFor(name === "2-project" ? 45_000 : 12_000);
     const s = run(["shot", join(out, `${name}.png`)]);
     expectThat(`picture ${name}.png ${s.stderr}`.trim(), s.status === 0);
   }
