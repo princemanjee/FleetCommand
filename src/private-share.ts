@@ -32,12 +32,14 @@ import { mergePlans } from "./plan-merge.ts";
 import {
   PLAN_DIR,
   parseShared,
+  planTextProblem,
   SHARED_PLAN_FILE,
   serializeShared,
   sharedPlanPath,
   stripConflicts,
 } from "./plan-share.ts";
 import { validatePlan } from "./plan-store.ts";
+import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
 
 const RANK = { open: 0, deferred: 1, answered: 2 } as const;
 
@@ -73,6 +75,13 @@ export function mergePlanTexts(
   there: string | undefined,
   o: { machine?: string; now?: string } = {},
 ): string | undefined {
+  // A side that holds a text which cannot be read as a plan is not "no plan" (task P30.SS1.SH1.T73): taking it
+  // for none sent the other side's copy over it. Nothing is merged; the caller says which side and why.
+  if (
+    planTextProblem(here) !== undefined ||
+    planTextProblem(there) !== undefined
+  )
+    return undefined;
   const ours = parseShared(here);
   const theirs = parseShared(there);
   if (ours === undefined) return theirs === undefined ? undefined : there;
@@ -96,10 +105,17 @@ export interface OtherSide {
   write(rel: string, text: string): Promise<void>;
   /** The file names in a folder of the other checkout (none when it is missing). */
   list(rel: string): Promise<string[]>;
+  /**
+   * Why the last `read` of `rel` failed for a reason other than "no such file" (the link dropped, the file is not
+   * text); undefined when it was read or is not there. A plan whose read failed is never taken for "no plan"
+   * (task P30.SS1.SH1.T73).
+   */
+  failed?(rel: string): string | undefined;
 }
 
 export interface ShareResult {
-  plan: "none" | "same" | "merged";
+  /** unreadable: a copy exists but could not be read; neither copy was changed (task P30.SS1.SH1.T73). */
+  plan: "none" | "same" | "merged" | "unreadable";
   /** Decision ids written here and there. */
   here: string[];
   there: string[];
@@ -147,7 +163,40 @@ export async function shareWithOther(
   const hereText =
     o.plan === false ? undefined : readLocal(sharedPlanPath(root));
   const thereText = o.plan === false ? undefined : await other.read(planRel);
-  if (hereText !== undefined || thereText !== undefined) {
+  // A copy that exists and cannot be read: both stay as they are and this plan is not shared (task T73).
+  let stopped: string | undefined;
+  if (o.plan !== false) {
+    const whereThere = `sector:${o.otherName ?? "other"}`;
+    const thereName = `${o.otherName ?? "the other machine"}'s ${planRel}`;
+    const failed =
+      thereText === undefined ? other.failed?.(planRel) : undefined;
+    const whyThere = planTextProblem(thereText);
+    const whyHere = planTextProblem(hereText);
+    if (failed !== undefined)
+      stopped = `${thereName} could not be read (${failed})`;
+    else if (whyThere !== undefined) {
+      stopped = `${thereName} cannot be read as a plan (${whyThere})`;
+      noteUnreadable(root, {
+        where: whereThere,
+        file: thereName,
+        why: whyThere,
+        ...(o.now === undefined ? {} : { now: o.now }),
+      });
+    } else {
+      clearUnreadable(root, whereThere);
+      if (whyHere !== undefined) {
+        stopped = `${sharedPlanPath(root)} cannot be read as a plan (${whyHere})`;
+        noteUnreadable(root, {
+          where: "here",
+          file: sharedPlanPath(root),
+          why: whyHere,
+          ...(o.now === undefined ? {} : { now: o.now }),
+        });
+      }
+    }
+  }
+  if (stopped !== undefined) plan = "unreadable";
+  else if (hereText !== undefined || thereText !== undefined) {
     const merged = mergePlanTexts(
       baseFile === undefined ? undefined : readLocal(baseFile),
       hereText,
@@ -201,7 +250,11 @@ export async function shareWithOther(
       toThere.push(id);
     }
   }
-  const line = `${o.plan === false ? "decisions" : "plan and decisions"} shared over ssh (not through the public remote): ${o.plan === false ? "" : `plan ${plan}, `}${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent`;
+  const planWord =
+    stopped === undefined
+      ? `plan ${plan}, `
+      : `plan NOT shared: ${stopped}; neither copy was changed, `;
+  const line = `${o.plan === false ? "decisions" : "plan and decisions"} shared over ssh (not through the public remote): ${o.plan === false ? "" : planWord}${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent`;
   return { plan, here: toHere, there: toThere, line };
 }
 

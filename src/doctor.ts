@@ -75,7 +75,9 @@ import {
   ghPagesProbe,
   type PagesProbe,
 } from "./pages-source.ts";
-import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { joinPath, normalizePath, type Platform, stripBom } from "./paths.ts";
+import { planTextProblem, sharedPlanPath } from "./plan-share.ts";
+import { readUnreadable, unreadableLine } from "./plan-unreadable.ts";
 import { type PlanState, planState } from "./plan-gate.ts";
 import { readPlan } from "./plan-store.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
@@ -110,8 +112,27 @@ export type DoctorKind =
   | "hooks-path"
   | "unsynced-answers"
   | "plan-not-caught-up"
+  | "plan-unreadable"
   | "adhoc-fleetctl"
   | "berth-write";
+
+/** A line for each copy of `root`'s plan that exists but cannot be read (task P30.SS1.SH1.T73). */
+export function unreadablePlanLines(root: string): string[] {
+  const out: string[] = [];
+  const file = sharedPlanPath(root);
+  let text: string | undefined;
+  try {
+    text = stripBom(readFileSync(file, "utf8"));
+  } catch {
+    text = undefined;
+  }
+  const why = planTextProblem(text);
+  if (why !== undefined)
+    out.push(unreadableLine({ where: "here", file, why, at: "" }));
+  for (const r of readUnreadable(root))
+    if (r.where !== "here") out.push(unreadableLine(r));
+  return out;
+}
 
 export interface DoctorFinding {
   kind: DoctorKind;
@@ -520,6 +541,16 @@ export function findDoctorFindings(
       findings.push({ kind: "plan-not-caught-up", line, fixable: true });
   } catch {
     // needs a working repository; its absence is reported above
+  }
+
+  // A copy of the plan that exists but cannot be read (task P30.SS1.SH1.T73): it is never overwritten, and the
+  // sync of this plan is stopped until it is repaired or removed. This checkout's shared file is read now; the
+  // plan home's and another Sector's are as the last sync found them.
+  try {
+    for (const line of unreadablePlanLines(root))
+      findings.push({ kind: "plan-unreadable", line, fixable: false });
+  } catch {
+    // no silo: its absence is reported above
   }
 
   // An ad-hoc signed fleetctl on a Mac: every upgrade makes the keychain ask again.
