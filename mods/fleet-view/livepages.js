@@ -80,8 +80,11 @@ export function liveWaste(values, here) {
  * (pagereads.js keepsSummaries) only names the Tasks not loaded: it never covers a record, and its agents are not read.
  * `silent`: the machines not heard from (ownread.js silentMachines); nothing says one of their agents still runs, so none is
  * drawn as running (task P30.SS1.SH1.T32). `summaries: false`: that alone, for a window that has every value.
+ * `away`: this machine's key name while the store does not answer and its terminal core does. That core's list, which is what
+ * `fleetctl agent ls` shows, then says which agents of the other machines run (`named`: the machines it lists by that name,
+ * null for all), for what those machines put is old.
  */
-export function pageValues(values, inView, { silent = null, summaries = true } = {}) {
+export function pageValues(values, inView, { silent = null, summaries = true, away = null, named = null } = {}) {
   const over = { tasks: new Map(), agents: new Map() };
   const summed = new Set(); // "<machine>.<spacedock>" read from its summary
   for (const [k, v] of summaries ? values.entries("spacedocks") : []) {
@@ -105,8 +108,14 @@ export function pageValues(values, inView, { silent = null, summaries = true } =
     return bucket !== "agents" || !v?.live || !ofSummary(k) ? v : ended(v);
   };
   const ended = ({ live, ...rest }) => rest;
-  const heard = (bucket, k, v) => (bucket === "agents" && v?.live && silent?.size && silent.has(k.slice(0, k.indexOf("."))) ? ended(v) : v);
-  const get = (bucket, k) => heard(bucket, k, over[bucket]?.get(k) ?? settled(bucket, k, values.get(bucket, k)));
+  const held = (bucket, k) => over[bucket]?.get(k) ?? settled(bucket, k, values.get(bucket, k));
+  const runs = (k) => {
+    const p = splitKey(k);
+    if (!p || silent?.has(p.machine)) return !p;
+    if (!away || p.machine === away || (named && !named.has(p.machine))) return true;
+    return Boolean(held("agents", key(away, p.spacedock, `${p.id}_${p.machine}`))?.live);
+  };
+  const get = (bucket, k) => { const v = held(bucket, k); return bucket === "agents" && v?.live && !runs(k) ? ended(v) : v; };
   const keys = (bucket) => {
     const list = values.keys(bucket);
     if (!over[bucket]) return list;
@@ -114,7 +123,7 @@ export function pageValues(values, inView, { silent = null, summaries = true } =
     return [...list, ...[...over[bucket].keys()].filter((k) => !have.has(k))];
   };
   return {
-    get, keys,
+    get, keys, away,
     has: (bucket, k) => Boolean(over[bucket]?.has(k)) || values.has(bucket, k),
     entries: (bucket) => (over[bucket] ? keys(bucket).map((k) => [k, get(bucket, k)]) : values.entries(bucket)),
     revOf: (...b) => (typeof values.revOf === "function" ? values.revOf(...b, "spacedocks") : values.rev),
@@ -318,6 +327,9 @@ function landingOf(values, m, sd, listing, now) {
  * such an echo, and counting them listed one agent once per machine. An echo whose owner put nothing still counts.
  * The watcher names an echo with its machine ("<task>@mac", src/livestore-agents.ts; "@" is "_" in the key, so the task the
  * value names is read, not the key); an older one used the bare task.
+ * Task P30.SS1.SH1.T32: a machine that keeps a summary of the project says itself which agents it runs. One it does not list
+ * has ended, whatever another machine still says of it: a container's old word showed this machine's ended agent as running.
+ * While the store is away (`values.away`, pageValues) this machine's own core knows better than what the owner last put.
  */
 export function agentEcho(values, p, v) {
   const t = str(v?.terminal);
@@ -327,7 +339,10 @@ export function agentEcho(values, p, v) {
   if (owner === p.machine) return false;
   const named = str(v?.task);
   const own = named.endsWith(`@${owner}`) ? named.slice(0, -owner.length - 1) : p.id;
-  if (values.get("agents", key(owner, p.spacedock, own)) != null) return true;
+  const its = values.get("agents", key(owner, p.spacedock, own));
+  if (values.away && values.away === p.machine) return Boolean(its?.live);
+  if (its != null) return true;
+  if (values.get("spacedocks", key(owner, p.spacedock, "summary")) && keepsSummaries(values, owner)) return true;
   // No value from the owner: the echo of the first machine (in name order) that put it stands for all of them.
   for (const m of machinesWithValues(values)) {
     if (m >= p.machine) break;

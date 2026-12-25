@@ -2726,8 +2726,10 @@ On 24 Dec the Mac was off the network from 09:17. The PC's window kept drawing t
 - **Not heard from** (`silentMachines`). With the store away: each machine this machine's herdr-core is not connected to, 20 seconds after the last answer (3 seconds in a new window). With the store answering: one whose watcher put nothing for 10 minutes. It is shown offline with since when, it is not counted online, and none of its agents counts as running.
 - **The plan home away.** While the plan home is not heard from this machine stands in for it: its own copy of a shared project is drawn, and an answer is recorded here.
 - **Counts.** `ownCurrent()` says whether this machine's values are current. While they are not, a count carries "as of", and "Nothing waiting" is not said. A decision only a silent machine lists stays on the page with its age, outside the count.
+- **Which agents run.** A machine that keeps a summary of a project says itself which agents it runs, so another machine's old word about one it does not list is left out (`agentEcho` in `livepages.js`). With the store away this machine's herdr-core says it for every machine it is connected to, as `fleetctl agent ls` does (`away` in `pageValues`).
+- **Notices after a break.** An item is news only when it was written after the time up to which the last look could see (`createNews` in `notifier.js`, `storeHeardAt` in `lib.js`), less 10 minutes for a late watcher. A plain message must also be at most 10 minutes old, and is not said to need the owner.
 
-Checks: `bun test test/own-values.test.ts`. In the real window: `bun dev/t32-store-away-window.ts <out folder>` runs a hidden window against a store in its own memory that goes silent and comes back.
+Checks: `bun test test/own-values.test.ts test/store-back.test.ts`. In the real window: `bun dev/t32-store-away-window.ts <out folder>` runs a hidden window against a store in its own memory that goes silent and comes back; with `--back`, one that comes back with old items.
 
 ## The window polls the live store like a feed (task P10.SS1.SH1.T231, decision D35)
 

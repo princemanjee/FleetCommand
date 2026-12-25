@@ -1244,7 +1244,20 @@ export function silentNow(now = Date.now()) {
 const FIRST_ANSWER_MS = 3000;
 const NO_MACHINE = new Map();
 // The same as a text: what is worked out from the values is worked out again when a machine falls silent or is back.
-const silentKey = () => [...silentNow().keys()].sort().join(",");
+const silentKey = () => `${[...silentNow().keys()].sort().join(",")}|${[...(coreSays()?.named ?? [])].sort().join(",")}`;
+/** While the store is away and this machine's core was read lately: { away, named } for livepages.js pageValues, else null. */
+function coreSays(now = Date.now()) {
+  if (!LIVE.here || !LIVE.pages || !LIVE.state?.phase || LIVE.state.phase === "off" || LIVE.state.phase === "live") return null;
+  const own = LIVE.own;
+  if (!own?.at || !own.terminals || !own.machines || now - own.at >= OWN_FRESH_MS) return null;
+  return { away: LIVE.here, named: new Set(own.machines.filter((m) => m?.connected).map((m) => liveToken(String(m.name)))) };
+}
+/** Up to when the store told this window everything (ms): now while it answers, else its last answer; null when not known. */
+export function storeHeardAt(now = Date.now()) {
+  const p = LIVE.state?.phase;
+  if (demo() || !LIVE.here || !p || p === "off" || p === "live") return now;
+  return LIVE.state.liveAt || (LIVE.values.asOf == null ? null : Number(new Date(LIVE.values.asOf)) || null);
+}
 /** When a machine, as the pages name it, was last heard from: undefined when it is heard, else ms or null (never). */
 export function silentSince(fleet) {
   if (fleet == null || isLocalFleet(fleet)) return undefined;
@@ -1484,7 +1497,7 @@ function pageVals() {
   const inView = viewKey(), quiet = silentKey();
   const c = LIVE.pageVals;
   if (c && c.values === v && c.rev === v.rev && c.inView === inView && c.quiet === quiet) return c.out;
-  const out = livePages.pageValues(v, inView?.endsWith("~") ? null : inView, { silent });
+  const out = livePages.pageValues(v, inView?.endsWith("~") ? null : inView, { silent, ...coreSays() });
   LIVE.pageVals = { values: v, rev: v.rev, inView, quiet, out };
   return out;
 }

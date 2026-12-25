@@ -11,6 +11,9 @@
 //   bun dev/t32-store-away-window.ts <out folder>
 // `--records <repo>`: only a window opened while the store is away, on a copy of that project's plan and ledger, to see
 // that a project of real size is read whole and no draw is cut off.
+// `--back`: only the store's return (24 Dec, 16:21). It comes back with 63 items blocked hours ago and with another
+// machine's old word that an ended agent of this machine runs: no notice is raised and Tasks does not list the agent; one
+// blocked after that is told. It takes four minutes, for a hidden window looks for news once a minute.
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -71,6 +74,11 @@ const AWAY = "mac32";
 const DOCK = "T32proof";
 const T1 = "P1.SS1.SH1.T1";
 const T2 = "P1.SS1.SH1.T2";
+const back = process.argv.includes("--back");
+const OLD = 63;
+/** What the store holds of the other machine only once it is back (`--back`): when each item was blocked, by its number. */
+const blockedAt: string[] = [];
+let oldWord = false;
 const tree = mkdtempSync(join(tmpdir(), "fc-t32-"));
 const home = join(tree, "home");
 const repo = join(tree, DOCK);
@@ -203,6 +211,29 @@ function pass(live: string[]) {
     at,
     live: { status: "working", at },
   });
+  blockedAt.forEach((ts, i) => {
+    const task = `P1.SS1.SH1.T${i + 100}`;
+    values.set(`tasks/${AWAY}.Elsewhere.${task}`, {
+      id: task,
+      title: `Blocked item ${i + 1}`,
+      status: "blocked",
+      level: "task",
+      created: ts,
+      history: [{ ts, status: "blocked" }],
+    });
+  });
+  if (oldWord) {
+    values.set(`spacedocks/${AWAY}.${DOCK}.listing`, {
+      name: DOCK,
+      path: "/t32proof",
+    });
+    values.set(`agents/${AWAY}.${DOCK}.${T2}_${HERE}`, {
+      task: `${T2}@${HERE}`,
+      terminal: `${HERE}/t2`,
+      at,
+      live: { status: "working", at },
+    });
+  }
   const sums = new Summaries(() => Date.now());
   for (const [id, v] of values) {
     const cut = id.indexOf("/");
@@ -392,6 +423,60 @@ try {
     shot("real-size-decisions");
     const errors = run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0];
     check(errors === '"errors": []', `the window reports ${errors}`);
+    throw new Done();
+  }
+
+  if (back) {
+    await openWindow(1);
+    run(["do", "fleet-view.tasks-page"]);
+    await until(
+      () => shared()["mp.live"]?.phase === "live",
+      60_000,
+      "the store answers",
+    );
+    await sleep(70_000); // the first look for news has been
+    note("---- the store is away, and an agent ends");
+    answers = false;
+    for (const s of [...sockets]) s.close();
+    spawnSync(hc, ["kill", "two"], { env, windowsHide: true });
+    live = [T1];
+    run(["do", "fleet-view.go:machines"]);
+    await until(
+      () => shared()["mp.live"]?.phase === "down",
+      60_000,
+      "the window knows the store does not answer",
+    );
+    await sleep(5000);
+    note("---- the store is back, with old items");
+    for (let i = 0; i < OLD; i++)
+      blockedAt.push(
+        new Date(Date.now() - 8 * 3600_000 - i * 60_000).toISOString(),
+      );
+    oldWord = true;
+    pass(live);
+    answers = true;
+    await until(
+      () => shared()["mp.live"]?.phase === "live",
+      60_000,
+      "live again",
+    );
+    run(["do", "fleet-view.tasks-page"]);
+    await sleep(10_000);
+    shot("10-tasks-back");
+    note(`agent ls: ${agentsListed().join(", ")}`);
+    await sleep(65_000);
+    const told = shared()["mp.notice"];
+    check(told === undefined, `no notice: ${JSON.stringify(told ?? null)}`);
+    run(["do", "fleet-view.go:mailbox"]);
+    await sleep(3000);
+    shot("11-mailbox-back");
+    note("---- one is blocked now");
+    blockedAt.push(new Date().toISOString());
+    await until(
+      () => shared()["mp.notice"]?.n === 1,
+      200_000,
+      "it is told, alone",
+    );
     throw new Done();
   }
 
