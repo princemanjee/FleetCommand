@@ -212,7 +212,8 @@ Bun reads `bunfig.toml` only from the folder you start it in, so run `bun test` 
 The code itself refuses too, with or without the preload (`src/test-guard.ts`, task P30.SS1.SH1.T72).
 A test process, or a program a test starts, that would write a plan, a ledger, an inbox or a fleet home outside the temporary folder gets an error that names the test file, and the run ends as failed even if the test catches the error.
 A checkout's `.fleet/test-scratch/` is allowed as well.
-New code that writes such a file calls `refuseRealWrite(path, what)` first, or finds its folder through `getFleetHome()`, which asks for it.
+Reading is never refused, and nor is a program that is no part of a `bun test` run, whatever its `NODE_ENV` says.
+New code that writes such a file calls `refuseRealWrite(path, what)` first.
 
 1. **A temporary fleet home for the run.** Before any file loads, `FLEET_HOME` points at a fresh temporary folder. A test that forgets its own still writes into a temporary folder.
 2. **The real registry is guarded.** The real fleet home's `spacedocks.json` is read before the run and after it. If it changed, the run fails and names the file.
