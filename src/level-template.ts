@@ -125,10 +125,15 @@ export const SHELL_FORM_LINES: readonly string[] = [
   "  Your shell takes one plain form only: one line; words of letters, digits and _ . / : = , @ % + -; any other text as one piece inside single quotes; commands joined by && or | only.",
   "  Write a message without an apostrophe and without a backslash: do not, never the short form. A dollar sign is fine inside the single quotes.",
   "  Your shell reads no files: read with the Read, Grep and Glob tools. head, tail, grep and wc only narrow what another command prints (git log --oneline | head -5).",
+  "  Give a tool a plain path, whole or inside the project (src/file), and give a search a folder (src, docs, test): no search goes through the fleet home.",
 ];
 
-/** The tools the level hook is run before. */
-export const LEVEL_HOOK_TOOLS = "Bash|Read|Grep";
+/**
+ * The tools the level hook is run before: every one (review 0021, point 5). The hook lets a
+ * tool through only when it is on the level's list, so a tool the harness gains later, such as
+ * one that runs shell commands, is refused until it is added.
+ */
+export const LEVEL_HOOK_TOOLS = "*";
 
 /** What the agent reads when the hook itself could not run: no shell command runs without it. */
 export const HOOK_DID_NOT_RUN =
@@ -142,6 +147,8 @@ export function levelHookSettings(
   level: TemplateLevel,
   repoRoot: string | undefined,
   program: string[] = selfCommand(),
+  /** The Ship a Captain holds: it sets done only that Ship's Tasks. */
+  ship?: string,
 ): string {
   const guard = [
     ...program,
@@ -150,6 +157,7 @@ export function levelHookSettings(
     "--level",
     level,
     ...(repoRoot === undefined ? [] : ["--repo", repoRoot]),
+    ...(ship === undefined ? [] : ["--ship", ship]),
   ]
     .map(hookWord)
     .join(" ");
@@ -159,7 +167,8 @@ export function levelHookSettings(
   const command = `${guard}; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo "${HOOK_DID_NOT_RUN.replace(/`/g, "'")}" >&2; exit 2`;
   return JSON.stringify({
     hooks: {
-      // The shell is held to the template; Read and Grep are kept off the secrets file.
+      // Every tool goes through the guard: the shell is held to the template, the reading tools
+      // are kept off the secret files, and a tool that is not on the level's list is refused.
       PreToolUse: [
         { matcher: LEVEL_HOOK_TOOLS, hooks: [{ type: "command", command }] },
       ],
@@ -268,7 +277,7 @@ export function levelBuiltLines(
           "  The tools in field 5 are approved without a prompt. Your other built-in tools, your skills and your own MCP servers stay on.",
         ]
       : [
-          `  The tools in field 5 are approved without a prompt. Your other built-in tools and your skills stay on; ${LOWER_LEVEL_OFF.join(", ")} are turned off, and a shell command outside field 5 is refused.`,
+          `  Only the tools in field 5 run, with your skills, ToolSearch and TodoWrite beside them; they are approved without a prompt. Every other tool is refused by name (${LOWER_LEVEL_OFF.join(", ")} are off altogether), and so is a shell command outside field 5.`,
           ...SHELL_FORM_LINES,
         ]),
   ];
@@ -319,6 +328,8 @@ export function levelLaunch(
     probe?: (argv: string[]) => string | null;
     /** The command that runs fleetctl, for the hook (tests); default: this program. */
     program?: string[];
+    /** The Ship a Captain holds. */
+    ship?: string;
   } = {},
 ): LevelLaunch {
   const t = b.template;
@@ -343,7 +354,7 @@ export function levelLaunch(
     if (SHELL_HELD_CLASSES.includes(cls.name)) {
       limits.extraArgs.push(
         "--settings",
-        levelHookSettings(b.level, b.repoRoot, ctx.program),
+        levelHookSettings(b.level, b.repoRoot, ctx.program, ctx.ship),
       );
       limits.applied.push(
         "shell: only the template's commands run (fleetctl guard level, a hook before each)",

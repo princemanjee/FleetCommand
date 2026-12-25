@@ -17,7 +17,7 @@
 
 import { spawnSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
-import { basename, dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   type AgentTemplate,
   builtinTemplates,
@@ -28,7 +28,8 @@ import {
 } from "./agent-templates.ts";
 import { defaultBase } from "./berth.ts";
 import { getFleetHome } from "./fleet-home.ts";
-import { secretsFile } from "./secret-store.ts";
+import { readPlan } from "./plan-store.ts";
+import { SECRETS_SYNC_FILE, secretsFile } from "./secret-store.ts";
 import { toolName, toolPattern } from "./harness-limits.ts";
 
 /** The ranks whose shell is held to their template's patterns: the levels below the First Mate. */
@@ -118,17 +119,28 @@ export function levelBashProblems(
         out.push(
           `orchestrator-level template (rank ${rank}) allows the program ${program} (${entry}): its shell runs only ${LEVEL_PROGRAMS.join(", ")}; files are read with the Read, Grep and Glob tools`,
         );
-      else if (program === "git" && !GIT_READ_COMMANDS.includes(words[1] ?? ""))
-        out.push(
-          `orchestrator-level template (rank ${rank}) allows ${words.slice(0, 2).join(" ")} (${entry}): of git it runs only ${GIT_READ_COMMANDS.join(", ")}`,
-        );
-      const denied = LEVEL_DENIED_COMMANDS.find((d) =>
-        under(p.replace(/\s+/g, " "), d),
-      );
-      if (denied !== undefined)
-        out.push(
-          `orchestrator-level template (rank ${rank}) allows ${denied} (${entry}): only the First Mate or the owner runs it, so take it off tools.allow`,
-        );
+      else {
+        // The same check a command gets: a rule that names a command a level may not run is
+        // refused here, before any launch (review 0022, point 6).
+        const asCommand = LEVEL_FILTERS.includes(program)
+          ? words.length === 1
+            ? { allowed: true }
+            : { allowed: false, reason: `${program} takes no words in a rule` }
+          : program === "fleetctl" && words.length < 2
+            ? {
+                allowed: false,
+                reason: "fleetctl alone is every fleetctl verb: name the verb",
+              }
+            : checkLevelCommand(words.join(" "), [words.join(" ")]);
+        if (!asCommand.allowed)
+          out.push(
+            `orchestrator-level template (rank ${rank}) allows ${words.join(" ")} (${entry}): ${
+              LEVEL_DENIED_COMMANDS.some((d) => under(words.join(" "), d))
+                ? "only the First Mate or the owner runs it, so take it off tools.allow"
+                : (asCommand.reason ?? "it is not a command these ranks run")
+            }`,
+          );
+      }
     }
   }
   return out;
@@ -250,114 +262,69 @@ export function plainCommand(
 }
 
 /**
- * The git options a level may use: a short list of ones that only read (review 0013). An option
- * is allowed by its whole name and never by a start of it, so nothing that writes a file or runs
- * a program (`--output`, `--ext-diff`, `--textconv`, `-c`, `--exec-path`) has to be named here.
+ * The git options a level may use, per git command (reviews 0013 and 0020): a short list of
+ * options that only read, and none that takes a file name. An option is allowed by its whole
+ * name and never by a start of it, so nothing that writes a file or runs a program has to be
+ * named here. `flags` stand alone; `valued` carry a value after `=` in the same word
+ * (`'--format=%h %s'`); `short` are short options written together with a number or a word.
  */
-const GIT_FLAGS: ReadonlySet<string> = new Set([
+interface GitOptions {
+  flags: readonly string[];
+  valued: readonly string[];
+  short?: RegExp;
+}
+const SHOWS_COMMITS = [
   "--oneline",
-  "--stat",
-  "--shortstat",
-  "--numstat",
-  "--summary",
-  "--raw",
-  "--name-only",
-  "--name-status",
   "--graph",
   "--decorate",
   "--no-decorate",
+  "--abbrev-commit",
+  "--no-abbrev-commit",
+  "--no-color",
+  "--stat",
+  "--shortstat",
+  "--numstat",
+  "--name-only",
+  "--name-status",
+  "--summary",
+  "--patch",
+  "--no-patch",
+  "-p",
+  "-s",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--cc",
+  "-m",
+];
+const PICKS_COMMITS = [
   "--all",
   "--branches",
   "--tags",
   "--remotes",
-  "--patch",
-  "--no-patch",
-  "--cached",
-  "--staged",
   "--merges",
   "--no-merges",
   "--first-parent",
   "--reverse",
   "--follow",
-  "--abbrev-commit",
-  "--no-abbrev-commit",
-  "--color",
-  "--no-color",
-  "--short",
-  "--branch",
-  "--porcelain",
-  "--long",
-  "--verbose",
-  "--list",
-  "--show-current",
-  "--show-toplevel",
-  "--show-prefix",
-  "--abbrev-ref",
-  "--symbolic-full-name",
-  "--verify",
-  "--quiet",
-  "--is-inside-work-tree",
-  "--git-dir",
-  "--git-common-dir",
-  "--ignore-all-space",
-  "--ignore-space-change",
-  "--ignore-blank-lines",
-  "--word-diff",
-  "--no-renames",
-  "--find-renames",
-  "--find-copies",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--exit-code",
-  "--check",
-  "--text",
-  "--cc",
   "--full-history",
   "--date-order",
   "--topo-order",
   "--source",
   "--left-right",
   "--cherry-pick",
-  "--root",
-  "--ignored",
-  "--untracked-files",
+  "-i",
   "--regexp-ignore-case",
   "--fixed-strings",
-  "--relative",
-  "--no-relative",
-  "--show-name",
-  "--show-number",
-  "--show-email",
-  "-p",
-  "-u",
-  "-s",
-  "-v",
-  "-vv",
-  "-a",
-  "-r",
-  "-l",
-  "-q",
-  "-w",
-  "-b",
-  "-e",
-  "-t",
-  "-z",
-  "-m",
-  "-i",
-  "-sb",
-  "-bs",
-  "-M",
-  "-C",
   "-n",
-  "-L",
-  "-S",
-  "-G",
-  "-U",
-]);
-/** The same, for the ones that carry a value (`--format=%h` or `--format %h`). */
-const GIT_VALUED: ReadonlySet<string> = new Set([
+];
+const SHOWS_VALUED = [
   "--format",
   "--pretty",
+  "--date",
+  "--abbrev",
+  "--diff-filter",
+];
+const PICKS_VALUED = [
   "--since",
   "--until",
   "--after",
@@ -367,94 +334,203 @@ const GIT_VALUED: ReadonlySet<string> = new Set([
   "--grep",
   "--max-count",
   "--skip",
-  "--date",
-  "--diff-filter",
-  "--abbrev",
-  "--sort",
-  "--contains",
-  "--no-contains",
-  "--merged",
-  "--no-merged",
-  "--points-at",
-  "--unified",
-  "--color",
-  "--word-diff",
-  "--decorate",
-  "--untracked-files",
-  "--porcelain",
-  "--find-renames",
-  "--find-copies",
-  "--relative",
-  "--ignore-submodules",
-  "--short",
-  "--stat",
-]);
-/** Short options written together with their value: `-5`, `-n5`, `-U3`, `-L1,9`, `-Sword`, `-M90%`. */
-const GIT_SHORT_VALUED =
-  /^-(?:\d+|n\d+|U\d+|L[A-Za-z0-9_.\/:=,@%+-]+|S[A-Za-z0-9_.\/:=,@%+-]+|G[A-Za-z0-9_.\/:=,@%+-]+|[MC]\d+%?|u(?:no|all|normal))$/;
+];
+const PLAIN_WORD = "[A-Za-z0-9_.\\/:=,@%+-]+";
+const GIT_OPTIONS: Readonly<Record<string, GitOptions>> = {
+  status: {
+    flags: [
+      "-s",
+      "--short",
+      "-b",
+      "--branch",
+      "-sb",
+      "-bs",
+      "--long",
+      "--porcelain",
+      "--ignored",
+      "-uno",
+      "-uall",
+      "-unormal",
+    ],
+    valued: ["--porcelain", "--untracked-files"],
+  },
+  log: {
+    flags: [...SHOWS_COMMITS, ...PICKS_COMMITS],
+    valued: [...SHOWS_VALUED, ...PICKS_VALUED],
+    short: new RegExp(`^-(?:\\d+|n\\d+|U\\d+|S${PLAIN_WORD}|G${PLAIN_WORD})$`),
+  },
+  show: {
+    flags: SHOWS_COMMITS,
+    valued: SHOWS_VALUED,
+    short: /^-U\d+$/,
+  },
+  diff: {
+    flags: [
+      "--stat",
+      "--shortstat",
+      "--numstat",
+      "--name-only",
+      "--name-status",
+      "--summary",
+      "--raw",
+      "--cached",
+      "--staged",
+      "--patch",
+      "--no-patch",
+      "-p",
+      "-s",
+      "-w",
+      "-b",
+      "--ignore-all-space",
+      "--ignore-space-change",
+      "--ignore-blank-lines",
+      "--word-diff",
+      "--no-renames",
+      "--find-renames",
+      "-M",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--exit-code",
+      "--check",
+      "--text",
+      "--no-color",
+      "--quiet",
+    ],
+    valued: ["--diff-filter", "--abbrev", "--unified", "--word-diff"],
+    short: new RegExp(`^-(?:U\\d+|M\\d+%?|S${PLAIN_WORD}|G${PLAIN_WORD})$`),
+  },
+  // Of blame only -L: every other option of it either takes a file name (-S, --contents,
+  // --ignore-revs-file) or is not needed to read who wrote a line.
+  blame: { flags: ["-L"], valued: [], short: /^-L\d+(,\+?\d+)?$/ },
+  "rev-parse": {
+    flags: [
+      "--show-toplevel",
+      "--show-prefix",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "--short",
+      "--verify",
+      "-q",
+      "--quiet",
+      "--is-inside-work-tree",
+      "--git-dir",
+      "--git-common-dir",
+    ],
+    valued: ["--short"],
+  },
+  // Listing branches only: -m, -C, -u and -f rename, copy and set there.
+  branch: {
+    flags: [
+      "--list",
+      "-l",
+      "-a",
+      "--all",
+      "-r",
+      "--remotes",
+      "-v",
+      "-vv",
+      "--verbose",
+      "--no-color",
+    ],
+    valued: [
+      "--contains",
+      "--no-contains",
+      "--merged",
+      "--no-merged",
+      "--format",
+      "--sort",
+      "--points-at",
+    ],
+  },
+  remote: { flags: ["-v"], valued: [] },
+  stash: {
+    flags: ["--oneline", "--stat"],
+    valued: ["--format"],
+    short: /^-\d+$/,
+  },
+};
 
-/** `git branch` has its own list: there `-m`, `-C`, `-u` and `-f` rename, copy and set, so only listing is on it. */
-const GIT_BRANCH_FLAGS: ReadonlySet<string> = new Set([
-  "--list",
-  "-l",
-  "-a",
-  "--all",
-  "-r",
-  "--remotes",
-  "-v",
-  "-vv",
-  "--verbose",
-  "--show-current",
-  "--color",
-  "--no-color",
-]);
-const GIT_BRANCH_VALUED: ReadonlySet<string> = new Set([
-  "--contains",
-  "--no-contains",
-  "--merged",
-  "--no-merged",
-  "--format",
-  "--sort",
-  "--points-at",
-  "--color",
-]);
+/** A count or a line range standing alone: the value of `-n` or `-L`. */
+const NUMBER_WORD = /^\d+(,\+?\d+)?$/;
+/** A file or folder inside the repository: these characters only, read from the repository's top. */
+const REPO_PATH = /^[A-Za-z0-9._\/-]+$/;
+/** A commit by name: a branch, a tag, a hash, with `~2` or `^` after it, or two of them with dots between. */
+const REVISION = /^[A-Za-z0-9._\/~^-]+$/;
+/** Names Windows gives to devices, in any folder and with any ending. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(\..*)?$/i;
+
+/** Why a word is not a plain path inside the repository, or undefined when it is one. */
+function pathProblem(path: string): string | undefined {
+  if (!REPO_PATH.test(path))
+    return "a path in a git command is made of letters, digits, dot, dash, underscore and slash only";
+  if (path.startsWith("/"))
+    return "a path in a git command starts at the repository's top, not at /";
+  const segments = path.split("/");
+  if (segments.includes(".."))
+    return "a path in a git command does not step up with ..";
+  if (segments.some((p) => DEVICE_NAME.test(p)))
+    return "it names a device, not a file";
+  if (segments.some((p) => p !== "." && p.endsWith(".")))
+    return "a name in it ends in a dot";
+  return undefined;
+}
 
 /**
- * The first option in these words (the git command and what follows it) that is not on the
- * short list, if any. Words after `--` are paths.
+ * Why a word of a git command that is not an option is refused (review 0019), or undefined. It
+ * must be a count, a commit by name, a path inside the repository, or `<commit>:<path>` with a
+ * commit git knows; a colon stands nowhere else, so `C:secrets.json` is no path. Every path is
+ * also looked up as a real file and refused when it is a secret file.
  */
-function gitUnlistedOption(words: readonly string[]): string | undefined {
-  // `git remote -v` and nothing else: every other word after `remote` changes the remotes.
-  if (words[0] === "remote")
-    return words.length === 2 && words[1] === "-v"
-      ? undefined
-      : (words.slice(1).find((w) => w !== "-v") ?? "remote");
-  if (words[0] === "branch") {
-    for (const w of words.slice(1)) {
-      if (!w.startsWith("-")) continue;
-      const eq = w.indexOf("=");
-      const name = eq > 0 ? w.slice(0, eq) : w;
-      if (
-        eq > 0
-          ? GIT_BRANCH_VALUED.has(name)
-          : GIT_BRANCH_FLAGS.has(w) || GIT_BRANCH_VALUED.has(w)
-      )
-        continue;
-      return w;
-    }
+function gitWordProblem(
+  word: string,
+  branchPattern: boolean,
+  c: LevelContext,
+): string | undefined {
+  if (NUMBER_WORD.test(word)) return undefined;
+  let path: string | undefined;
+  const colon = word.indexOf(":");
+  if (colon >= 0) {
+    const commit = word.slice(0, colon);
+    path = word.slice(colon + 1);
+    if (path.includes(":")) return "it has more than one colon";
+    if (
+      commit.length < 2 ||
+      !REVISION.test(commit) ||
+      commit.startsWith("-") ||
+      commit.startsWith("~")
+    )
+      return `a colon stands only in <commit>:<path>, and ${commit === "" ? "nothing" : commit} is not a commit by name`;
+    if (
+      c.cwd !== undefined &&
+      c.knownCommit !== undefined &&
+      !c.knownCommit(c.cwd, commit)
+    )
+      return `a colon stands only in <commit>:<path>, and git knows no commit ${commit}`;
+    const bad = pathProblem(path);
+    if (bad !== undefined) return bad;
+  } else if (branchPattern && /^[A-Za-z0-9._\/*-]+$/.test(word))
     return undefined;
-  }
-  for (const w of words) {
-    if (w === "--") return undefined;
-    if (!w.startsWith("-") || w === "-") continue;
-    const eq = w.indexOf("=");
-    if (w.startsWith("--") && eq > 0) {
-      if (GIT_VALUED.has(w.slice(0, eq))) continue;
-      return w;
-    }
-    if (GIT_FLAGS.has(w) || GIT_VALUED.has(w) || GIT_SHORT_VALUED.test(w))
-      continue;
-    return w;
+  else if (REVISION.test(word) && !word.startsWith("~")) {
+    // A commit by name or a path: the same characters, so it is held to a path's rules too.
+    if (REPO_PATH.test(word)) {
+      const bad = pathProblem(word);
+      if (bad !== undefined) return bad;
+      path = word;
+    } else if (word.startsWith("/") || word.split("/").includes(".."))
+      return "a path in a git command starts at the repository's top and does not step up";
+  } else
+    return `it is not a count, a commit by name, a path inside the repository or <commit>:<path>; to give an option a value with other characters write both as one quoted word, for example '--format=%h %s' or '--since=2 days ago'`;
+  if (
+    path !== undefined &&
+    c.cwd !== undefined &&
+    c.secretFiles !== undefined
+  ) {
+    const at = identity(resolve(c.cwd, path));
+    if (at !== null && typeof at !== "string")
+      return `what ${path} really is cannot be told (${at.error})`;
+    for (const secret of c.secretFiles)
+      if (at !== null && identity(secret) === at)
+        return SECRETS_REFUSED.slice(3);
   }
   return undefined;
 }
@@ -467,6 +543,14 @@ export interface LevelContext {
   insideRepo?: (dir: string) => boolean;
   /** Why a folder's own git settings would run a program, when they would. */
   repoConfig?: (dir: string) => string | undefined;
+  /** Whether git in that folder knows a commit by this name. */
+  knownCommit?: (dir: string, name: string) => boolean;
+  /** The fleet home's secret files, which no level below the First Mate reads. */
+  secretFiles?: readonly string[];
+  /** The plan items a Captain may set done: those of its own Ship. Undefined: none can be told. */
+  ownItems?: ReadonlySet<string>;
+  /** The rank, for what only a Captain is held to. */
+  level?: string;
 }
 
 /** The keys of a repository's own git settings that make a reading command run a program. */
@@ -479,18 +563,24 @@ const PLAIN_VALUE = /^(|true|false|yes|no|on|off|0|1|cat)$/i;
  * pager, a file-watch program, an outside diff, a text converter, a filter or a signature check
  * set in the repository's own settings. The owner's settings for the whole machine are theirs
  * and are not judged. An alias needs no check: git never lets one stand in for a built-in
- * command, and a level runs built-in commands only.
+ * command, and a level runs built-in commands only. When the settings cannot be read (git does
+ * not start, or does not answer in time) that is a reason too: nothing is let through unread.
  */
-export function repoConfigRuns(dir: string): string | undefined {
-  const r = spawnSync(
+export function repoConfigRuns(
+  dir: string,
+  run: typeof spawnSync = spawnSync,
+): string | undefined {
+  const r = run(
     "git",
     ["config", "--show-scope", "--get-regexp", REPO_CONFIG_KEYS],
     { cwd: dir, encoding: "utf8", windowsHide: true, timeout: 20_000 },
   );
-  // No such folder or no git: the command itself cannot run either. 1: no such setting.
-  if (r.error !== undefined || r.status === 1) return undefined;
-  if (r.status !== 0) return `its git settings cannot be read in ${dir}`;
-  for (const line of (r.stdout ?? "").split(/\r?\n/)) {
+  if (r.error !== undefined || r.status === null)
+    return `the repository's git settings could not be read (${(r.error as { code?: string } | undefined)?.code ?? "git did not answer"})`;
+  if (r.status === 1) return undefined; // no such setting
+  if (r.status !== 0)
+    return `the repository's git settings could not be read in ${dir}`;
+  for (const line of String(r.stdout ?? "").split(/\r?\n/)) {
     const tab = line.indexOf("\t");
     if (tab < 0) continue;
     const scope = line.slice(0, tab);
@@ -518,13 +608,19 @@ export function repoConfigRuns(dir: string): string | undefined {
 
 /** Whether a folder is inside a git repository's working folder. */
 export function insideGitRepo(dir: string): boolean {
-  const r = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
-    cwd: dir,
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 20_000,
-  });
-  return r.status === 0 && (r.stdout ?? "").trim() === "true";
+  const r = git(dir, ["rev-parse", "--is-inside-work-tree"]);
+  return r.ok && r.out.trim() === "true";
+}
+
+/** Whether git in a folder knows a commit by this name. */
+export function gitKnowsCommit(dir: string, name: string): boolean {
+  return git(dir, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "--end-of-options",
+    `${name}^{commit}`,
+  ]).ok;
 }
 
 /** `a` begins with the words of `b`. */
@@ -532,22 +628,70 @@ function startsWithWords(a: readonly string[], b: readonly string[]): boolean {
   return b.length <= a.length && b.every((w, i) => a[i] === w);
 }
 
-/** A word of a git command that names a place outside the repository: a whole path, a drive, or a step up. */
-function leavesRepo(word: string): boolean {
-  if (word.startsWith("-")) return false;
-  return (
-    word.startsWith("/") ||
-    /^[A-Za-z]:(\/|$)/.test(word) ||
-    word.split(/[/:]/).includes("..")
+/** Why the words of one git command are refused, or undefined. `words` starts at the git command. */
+function gitProblem(
+  words: readonly string[],
+  c: LevelContext,
+): string | undefined {
+  const sub = words[0] ?? "";
+  const options = GIT_OPTIONS[sub];
+  if (options === undefined)
+    return `git ${sub} is not one of the git commands that only read (${GIT_READ_COMMANDS.join(", ")}); write git and the command first, with no option between them`;
+  // Three of them run in one shape only: every other shape of them changes something.
+  if (sub === "branch" && words[1] !== "--list")
+    return "of git branch only git branch --list is yours";
+  if (sub === "stash" && words[1] !== "list")
+    return "of git stash only git stash list is yours";
+  if (sub === "remote" && !(words.length === 2 && words[1] === "-v"))
+    return "of git remote only git remote -v is yours, with nothing after it";
+  let paths = false;
+  for (const w of words.slice(sub === "stash" ? 2 : 1)) {
+    if (!paths && w === "--") {
+      paths = true;
+      continue;
+    }
+    if (!paths && w.startsWith("-")) {
+      const eq = w.indexOf("=");
+      const fits =
+        w.startsWith("--") && eq > 0
+          ? options.valued.includes(w.slice(0, eq))
+          : options.flags.includes(w) || (options.short?.test(w) ?? false);
+      if (!fits && options.valued.includes(w))
+        return `git ${sub} takes ${w} only with its value in the same word: write ${w}=<value>, and put the whole word in single quotes when the value has a space or another mark, for example '--format=%h %s' or '--since=2 days ago'`;
+      if (!fits)
+        return `git ${sub} does not take ${w} here: its options are ${[...options.flags, ...options.valued.map((v) => `${v}=`)].join(" ")}; options that write a file, run a program or take a file name are never allowed`;
+      continue;
+    }
+    const bad = paths
+      ? (pathProblem(w) ?? gitWordProblem(w, false, c))
+      : gitWordProblem(w, sub === "branch", c);
+    if (bad !== undefined) return `in git ${sub}, "${w}": ${bad}`;
+  }
+  return undefined;
+}
+
+/** The fleetctl verbs that set a plan item done, and where the item's id stands. */
+function setsDone(words: readonly string[]): string | undefined | null {
+  const [, group, verb, id] = words;
+  if (group !== "task" && group !== "plan") return null;
+  if (verb === "done") return id;
+  if (verb !== "set") return null;
+  const status = words.findIndex(
+    (w) => w === "--status" || w.startsWith("--status="),
   );
+  if (status < 0) return null;
+  const value = (words[status] as string).includes("=")
+    ? (words[status] as string).slice("--status=".length)
+    : words[status + 1];
+  return value === "done" ? id : null;
 }
 
 /**
- * Whether a level below the First Mate may run this shell command (reviews 0015 to 0017). The
+ * Whether a level below the First Mate may run this shell command (reviews 0015 to 0022). The
  * line must be in the plain form; each command in it must be one of the few programs these
- * ranks run and start with one of the template's patterns; of git only commands and options
- * that read, inside this repository; and `head`, `tail`, `grep` and `wc` only on what is
- * piped into them, never on a file. Files are read with the Read, Grep and Glob tools.
+ * ranks run and start with one of the template's patterns; of git only commands, options and
+ * paths that read this repository; and `head`, `tail`, `grep` and `wc` only on what is piped
+ * into them, never on a file. Files are read with the Read, Grep and Glob tools.
  */
 export function checkLevelCommand(
   command: string,
@@ -574,7 +718,7 @@ export function checkLevelCommand(
         );
       const rest = words.slice(1);
       const option =
-        program === "grep" ? /^-[ivcnEFwoxq]+$/ : /^-([A-Za-z]|n|c|\d+)$/;
+        program === "grep" ? /^-[ivcnEFwoxq]+$/ : /^-([A-Za-z]|[nc]?\d+)$/;
       const texts = rest.filter((w) => !option.test(w));
       const fits =
         program === "grep"
@@ -584,34 +728,28 @@ export function checkLevelCommand(
         return no(
           program === "grep"
             ? "grep after a | takes its options (-i -v -c -n -E -F -w -o -x) and one text to look for, and no file; to search files use the Grep tool"
-            : `${program} after a | takes only a count (${program} -5, ${program} -n 5), and no file; to read a file use the Read tool`,
+            : `${program} after a | takes only a count (${program} -5, ${program} -n5, ${program} -n 5), and no file; to read a file use the Read tool`,
+        );
+    }
+    if (program === "ls") {
+      const bad = words
+        .slice(1)
+        .find((w) => !/^-[A-Za-z]+$/.test(w) && pathProblem(w) !== undefined);
+      if (bad !== undefined)
+        return no(
+          `ls lists folders inside the project only, and "${bad}" is not a plain path there`,
         );
     }
     if (program === "git") {
-      const sub = words[1] ?? "";
-      if (!GIT_READ_COMMANDS.includes(sub))
-        return no(
-          `git ${sub} is not one of the git commands that only read (${GIT_READ_COMMANDS.join(", ")}); write git and the command first, with no option between them`,
-        );
-      if (sub === "stash" && words[2] !== "list")
-        return no("of git stash only git stash list is yours");
-      const bad = gitUnlistedOption(words.slice(1));
-      if (bad !== undefined)
-        return no(
-          `git's ${bad} is not on the short list of git options that only read; options that write a file or run a program are never allowed, so use a plain option such as --oneline, --stat, --name-only, -p or --format=`,
-        );
-      const out = words.slice(2).find(leavesRepo);
-      if (out !== undefined)
-        return no(
-          `git here reads this repository only, and ${out} names a place outside it; to read a file use the Read tool`,
-        );
+      const bad = gitProblem(words.slice(1), c);
+      if (bad !== undefined) return no(bad);
       if (c.cwd !== undefined) {
         // The settings first: no other git command runs in a repository whose own settings
         // would run a program.
         const runs = c.repoConfig?.(c.cwd);
         if (runs !== undefined)
           return no(
-            `git here would run a program of the repository's own choosing (${runs}), and an orchestrator runs none`,
+            `git here would run a program of the repository's own choosing, or its settings could not be read (${runs}), and an orchestrator runs none`,
           );
         if (c.insideRepo !== undefined && !c.insideRepo(c.cwd))
           return no(
@@ -623,10 +761,13 @@ export function checkLevelCommand(
       // The verb is read from its first words, so no option may stand between them
       // (`fleetctl task --json accept`).
       const optionAt = words.slice(1, 3).findIndex((w) => w.startsWith("-"));
-      const twoWordVerb = LEVEL_DENIED_COMMANDS.some((d) => {
-        const dw = d.split(" ");
-        return dw.length === 3 && dw[1] === words[1]?.toLowerCase();
-      });
+      const twoWordVerb =
+        LEVEL_DENIED_COMMANDS.some((d) => {
+          const dw = d.split(" ");
+          return dw.length === 3 && dw[1] === words[1]?.toLowerCase();
+        }) ||
+        words[1] === "task" ||
+        words[1] === "plan";
       if (optionAt === 0 || (optionAt === 1 && twoWordVerb))
         return no(
           `"${shown}" puts an option before the fleetctl verb is complete, so the verb cannot be read; write the verb first and its options after`,
@@ -639,6 +780,21 @@ export function checkLevelCommand(
         return no(
           `${denied} is run only by the First Mate or the owner; ask for it up the chain`,
         );
+      // A Captain sets done only what is its own Ship's (review 0022, point 10).
+      if (c.level === "captain") {
+        const id = setsDone(
+          lower.map((w, i) => (i < 3 ? w : (words[i] as string))),
+        );
+        if (
+          id !== null &&
+          (id === undefined ||
+            id.startsWith("-") ||
+            !(c.ownItems?.has(id) ?? false))
+        )
+          return no(
+            `a Captain sets done only the Tasks of its own Ship, and ${id === undefined || id.startsWith("-") ? "this names none (write the id right after done or set)" : `${id} is not one of them`}`,
+          );
+      }
     }
     if (!patterns.some((p) => startsWithWords(words, p.trim().split(/\s+/))))
       return no(
@@ -650,19 +806,23 @@ export function checkLevelCommand(
 
 const SECRETS_REFUSED =
   "it reads the fleet home's secrets file, which no level below the First Mate reads";
+const HOME_REFUSED =
+  "it searches the fleet home, which holds the secret files and which no level below the First Mate searches";
 
-/** What the Read and Grep tools are judged with: the real file system, or a stand-in (tests). */
+/** What the Read, Grep and Glob tools are judged with. */
 export interface ReadContext {
   cwd: string;
-  /** The fleet home's secrets file. */
-  secrets: string;
-  /** Whether git ignores this file where a search of `dir` would look (so the search skips it). */
-  ignored?: (dir: string, file: string) => boolean;
+  /** The fleet home: no search goes into or through it. */
+  fleetHome: string;
+  /** Its secret files: no Read takes one. */
+  secretFiles: readonly string[];
+  /** The machine's kind, for the path form (tests name both). */
+  platform?: string;
 }
 
 /**
  * Which file or folder a path really is, whatever it is called: its device and file number,
- * read through links, short names and the `\\\\?\\` and `\\\\localhost\\` spellings. Null when nothing
+ * read through links, junctions, hard links and every spelling of the path. Null when nothing
  * is there; the error's code when it cannot be told.
  */
 function identity(path: string): string | null | { error: string } {
@@ -675,110 +835,164 @@ function identity(path: string): string | null | { error: string } {
   }
 }
 
-/** Whether git ignores `file` as seen from `dir` (a search there that honours ignore files skips it). */
-export function gitIgnores(dir: string, file: string): boolean {
-  const r = spawnSync("git", ["check-ignore", "-q", "--", file], {
-    cwd: dir,
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 20_000,
-  });
-  return r.status === 0;
-}
-
-/** Whether a search pattern for file names could pick the file: by its name or by its path under `dir`. */
-function globReaches(glob: string, relative: string): boolean {
-  if (glob.startsWith("!")) return false;
-  try {
-    const body = glob
-      .replace(/[.+^$()|\\]/g, "\\$&")
-      .replace(
-        /\{([^{}]*)\}/g,
-        (_, list: string) => `(${list.split(",").join("|")})`,
-      )
-      .replace(/\*\*\/?/g, "\u0001")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .split("\u0001")
-      .join(".*");
-    const re = new RegExp(`^${body}$`, "i");
-    const name = relative.split("/").pop() as string;
-    return re.test(name) || re.test(relative);
-  } catch {
-    // A pattern that cannot be read is taken to reach it.
-    return true;
-  }
-}
+/** The one line a level reads when a path it gave a tool is not in the plain form. */
+export const PLAIN_PATH_FORM =
+  "give a plain path: either a whole path (C:\\folder\\file or C:/folder/file on Windows, /folder/file elsewhere) or one inside the project (src/file); no ~ and no /c/ form, no .. step, no name that ends in a space or a dot, no colon after the drive, and no short name with ~1 in it";
 
 /**
- * Whether a level may read with the Read or Grep tool what the call names (review 0017). The
- * secrets file is known by what it is, not by its name: the path is resolved first, so a link,
- * a short name or another spelling of the path is the same file. A Grep through a folder that
- * holds it is allowed only when the search skips it: git ignores the file there, and no file
- * pattern or type of the call reaches it.
+ * Why a path given to Read, Grep or Glob is not in the one plain form (review 0020, point 3),
+ * or undefined. Only a form that every program reads the same way is taken, so the real file
+ * can be found: a trailing space or dot, `~`, git bash's `/c/`, a stream after a colon, a short
+ * 8.3 name and the `\\\\?\\` and `\\\\server\\` spellings are refused before anything is looked up.
+ */
+export function pathFormProblem(
+  path: string,
+  platform: string = process.platform,
+): string | undefined {
+  const not = (what: string) => `${what}; ${PLAIN_PATH_FORM}`;
+  if (path === "") return not("the path is empty");
+  for (const ch of path) {
+    const code = ch.codePointAt(0) as number;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f))
+      return not("the path holds a control character");
+  }
+  if (/[*?"<>|$`%]/.test(path))
+    return not("the path holds a mark a shell or Windows acts on");
+  const win = platform === "win32";
+  let rest = path;
+  if (win) {
+    if (path.startsWith("\\\\") || path.startsWith("//"))
+      return not(
+        "the path starts with two slashes (a server or \\\\?\\ spelling)",
+      );
+    const drive = /^[A-Za-z]:[\\/]/.exec(path);
+    if (drive !== null) rest = path.slice(3);
+    else if (/^[A-Za-z]:/.test(path))
+      return not("the path names a drive with no slash after it");
+    else if (path.startsWith("/") || path.startsWith("\\"))
+      return not("the path starts with a slash and no drive");
+  } else {
+    if (path.includes("\\")) return not("the path holds a backslash");
+    if (path.startsWith("/")) rest = path.slice(1);
+  }
+  if (rest.includes(":")) return not("the path holds a colon after its start");
+  if (rest === "") return undefined;
+  for (const segment of rest.split(win ? /[\\/]/ : /\//)) {
+    if (segment === "")
+      return not(
+        "the path holds an empty name (two slashes together, or a slash at the end)",
+      );
+    if (segment === "..") return not("the path steps up with ..");
+    if (segment === ".") return not("the path holds a lone dot");
+    if (segment.startsWith("~") || /~\d/.test(segment))
+      return not("the path holds ~ (the home folder or a short name)");
+    if (/[ .]$/.test(segment))
+      return not("a name in the path ends in a space or a dot");
+    if (segment.startsWith(" "))
+      return not("a name in the path starts with a space");
+    if (DEVICE_NAME.test(segment)) return not("the path names a device");
+  }
+  return undefined;
+}
+
+/** How one real place stands to the fleet home: it is in it, it holds it, or neither. */
+function againstHome(
+  target: string,
+  fleetHome: string,
+): "inside" | "holds" | "apart" | { error: string } {
+  const home = identity(fleetHome);
+  if (home === null) return "apart"; // no fleet home: nothing to keep
+  if (typeof home !== "string") return home;
+  const at = identity(target);
+  if (at === null) return "apart";
+  if (typeof at !== "string") return at;
+  if (at === home) return "inside";
+  const up = (start: string, find: string): boolean | { error: string } => {
+    let real: string;
+    try {
+      real = realpathSync.native(start);
+    } catch (e) {
+      return { error: (e as { code?: string }).code ?? "unknown" };
+    }
+    for (let dir = dirname(real); ; ) {
+      if (identity(dir) === find) return true;
+      const next = dirname(dir);
+      if (next === dir) return false;
+      dir = next;
+    }
+  };
+  const inside = up(target, home);
+  if (typeof inside === "object") return inside;
+  if (inside) return "inside";
+  const holds = up(fleetHome, at);
+  if (typeof holds === "object") return holds;
+  return holds ? "holds" : "apart";
+}
+
+/** A search pattern for file names in the plain form: names, slashes, `*` and `?` only. */
+const PLAIN_GLOB = /^[A-Za-z0-9._\/*?-]+$/;
+
+/**
+ * Whether a level may use the Read, Grep or Glob tool on what the call names (reviews 0017,
+ * 0020 and 0021). The path must be in the plain form; then the real file is found, and a secret
+ * file is refused by what it is, not by its name. A search (Grep, Glob) never goes into the
+ * fleet home or through a folder that holds it: the guard itself keeps it out and trusts no
+ * ignore file. A file pattern takes names, slashes, `*` and `?` only, so it cannot hide a
+ * second pattern behind a comma, a space or a brace.
  */
 export function checkLevelRead(
-  tool: "Read" | "Grep",
-  input: { path?: string; glob?: string; type?: string },
+  tool: "Read" | "Grep" | "Glob",
+  input: { path?: string; glob?: string },
   c: ReadContext,
 ): LevelVerdict {
-  const secret = identity(c.secrets);
-  if (secret === null) return { allowed: true }; // no secrets file: nothing to keep
-  if (typeof secret !== "string")
-    return no(
-      `the fleet home's secrets file cannot be looked at (${secret.error})`,
-    );
+  if (input.path !== undefined) {
+    const bad = pathFormProblem(input.path, c.platform);
+    if (bad !== undefined) return no(bad);
+  }
   const target = resolve(c.cwd, input.path ?? ".");
-  const at = identity(target);
-  if (at === null) return { allowed: true }; // nothing there to read
-  if (typeof at !== "string")
-    return no(`what ${target} really is cannot be told (${at.error})`);
-  if (at === secret) return no(SECRETS_REFUSED);
-  if (tool === "Read") return { allowed: true };
-  // Does the folder being searched hold the secrets file? Walk up from the file.
-  let real: string;
-  try {
-    real = realpathSync.native(c.secrets);
-  } catch (e) {
-    return no(
-      `the fleet home's secrets file cannot be looked at (${(e as { code?: string }).code ?? "unknown"})`,
-    );
-  }
-  const steps: string[] = [];
-  let holds = false;
-  for (let dir = dirname(real), name = basename(real); ; ) {
-    steps.unshift(name);
-    const id = identity(dir);
-    if (id === at) {
-      holds = true;
-      break;
+  if (tool === "Read") {
+    const at = identity(target);
+    if (at === null) return { allowed: true }; // nothing there to read
+    if (typeof at !== "string")
+      return no(`what ${target} really is cannot be told (${at.error})`);
+    for (const secret of c.secretFiles) {
+      const id = identity(secret);
+      if (id !== null && typeof id !== "string")
+        return no(
+          `the fleet home's secrets file cannot be looked at (${id.error})`,
+        );
+      if (id === at) return no(SECRETS_REFUSED);
     }
-    const up = dirname(dir);
-    if (up === dir) break;
-    name = basename(dir);
-    dir = up;
+    return { allowed: true };
   }
-  if (!holds) return { allowed: true };
-  const way =
-    "give the search a folder inside the project that does not hold the fleet home, for example src or docs";
-  // A search started inside an ignored folder does not skip what is in it.
-  if ((c.ignored ?? gitIgnores)(target, target))
-    return no(
-      `${SECRETS_REFUSED}, and this search starts in a folder git ignores, so it would not skip it; ${way}`,
-    );
-  if (!(c.ignored ?? gitIgnores)(target, real))
-    return no(
-      `${SECRETS_REFUSED}, and this search goes through the folder that holds it without skipping it; ${way}`,
-    );
-  if (input.type !== undefined && /^json/i.test(input.type))
-    return no(
-      `${SECRETS_REFUSED}, and a search of type ${input.type} through the folder that holds it reaches it; ${way}`,
-    );
-  if (input.glob !== undefined && globReaches(input.glob, steps.join("/")))
-    return no(
-      `${SECRETS_REFUSED}, and the file pattern ${input.glob} reaches it; ${way}`,
-    );
-  return { allowed: true };
+  let root = target;
+  if (input.glob !== undefined) {
+    if (!PLAIN_GLOB.test(input.glob))
+      return no(
+        "a file pattern takes letters, digits, dot, dash, underscore, slash, * and ? only: no comma, space, brace, bracket or ! (search one pattern at a time)",
+      );
+    const segments = input.glob.split("/");
+    if (input.glob.startsWith("/") || segments.includes(".."))
+      return no(
+        "a file pattern starts inside the folder searched and does not step up with ..",
+      );
+    // For Glob the names before the first * or ? narrow where it looks.
+    if (tool === "Glob") {
+      const lead: string[] = [];
+      for (const p of segments.slice(0, -1)) {
+        if (/[*?]/.test(p)) break;
+        lead.push(p);
+      }
+      root = resolve(target, ...lead);
+    }
+  }
+  const where = againstHome(root, c.fleetHome);
+  if (typeof where === "object")
+    return no(`where ${root} really is cannot be told (${where.error})`);
+  if (where === "apart") return { allowed: true };
+  return no(
+    `${HOME_REFUSED}; ${where === "inside" ? "search elsewhere" : "this search would go through the folder that holds it, so give it a folder inside the project that does not, for example src, docs or test"}`,
+  );
 }
 
 /** The words an orchestrator reads when its command is refused. */
@@ -858,23 +1072,66 @@ export function levelTemplateFor(
   }
 }
 
+/** The tools a level below the First Mate may use besides those its template names: they change nothing. */
+export const LEVEL_ALWAYS_TOOLS: readonly string[] = [
+  "Skill",
+  "ToolSearch",
+  "TodoWrite",
+];
+
+/** The plan items under a Ship, by id, or undefined when the plan cannot be read. */
+function itemsOfShip(
+  repoRoot: string | undefined,
+  ship: string | undefined,
+  home?: string,
+): Set<string> | undefined {
+  if (repoRoot === undefined || ship === undefined) return undefined;
+  try {
+    const plan = readPlan(repoRoot, home === undefined ? {} : { home });
+    if (plan === undefined) return undefined;
+    const own = new Set<string>();
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const item of plan.items)
+        if (
+          !own.has(item.id) &&
+          item.parent != null &&
+          (item.parent === ship || own.has(item.parent))
+        ) {
+          own.add(item.id);
+          grew = true;
+        }
+    }
+    return own;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Judge one hook call (`fleetctl guard level --level <level> [--repo <root>]`): Claude Code's
- * JSON for a tool call on standard input. 0 lets it run; 2 refuses it, with the words for the
- * agent. A shell command is held to the plain form and the template; Read and Grep are kept off
- * the secrets file. Anything that cannot be read is refused: this is a rule, not an accident net.
+ * Judge one hook call (`fleetctl guard level --level <level> [--repo <root>] [--ship <id>]`):
+ * Claude Code's JSON for a tool call on standard input. 0 lets it run; 2 refuses it, with the
+ * words for the agent. The hook runs before every tool (review 0021, point 5): a tool is let
+ * through only when it is on the level's list, so a tool added to the harness later is refused
+ * until it is added here. A shell command is held to the plain form and the template; Read,
+ * Grep and Glob are kept off the secret files and the fleet home. Anything that cannot be read
+ * is refused: this is a rule, not an accident net.
  */
 export function runLevelHook(
   stdin: string,
   o: {
     level: string;
     repoRoot?: string;
+    /** The Ship a Captain holds. */
+    ship?: string;
     /** The user's home folder (tests). */
     home?: string;
     /** The fleet home (tests). */
     fleetHome?: string;
     /** Replaces the look at a repository's own git settings (tests). */
     repoConfig?: (dir: string) => string | undefined;
+    /** The machine's kind, for the path form (tests). */
+    platform?: string;
   },
 ): { code: 0 | 2; message?: string } {
   const refuse = (reason: string): { code: 2; message: string } => ({
@@ -897,58 +1154,85 @@ export function runLevelHook(
         ? input.cwd
         : process.cwd();
   } catch {
-    return refuse("the command could not be read");
+    return refuse("the call could not be read");
   }
-  if (tool === "Read" || tool === "Grep") {
+  if (typeof tool !== "string" || tool === "")
+    return refuse("the call names no tool");
+  const template = levelTemplateFor(o.level, o);
+  if (typeof template === "string")
+    return refuse(`your template cannot be read (${template})`);
+  // Only the tools on the level's list run: its template's, and a few that change nothing.
+  const named = template.tools.allow.map(toolName);
+  const mcp =
+    tool.startsWith("mcp__") &&
+    template.tools.mcp.includes(tool.split("__")[1] ?? "");
+  if (!named.includes(tool) && !LEVEL_ALWAYS_TOOLS.includes(tool) && !mcp)
+    return refuse(
+      `the tool ${tool} is not on your list (${[...new Set(named), ...LEVEL_ALWAYS_TOOLS].join(", ")})`,
+    );
+  if (tool !== "Bash" && tool !== "Read" && tool !== "Grep" && tool !== "Glob")
+    return { code: 0 };
+  let fleetHome: string;
+  try {
+    fleetHome = getFleetHome({
+      ...(o.home === undefined ? {} : { home: o.home }),
+      ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+    });
+  } catch (e) {
+    return refuse(
+      `the fleet home cannot be found (${e instanceof Error ? e.message : String(e)})`,
+    );
+  }
+  const secretFiles = [
+    secretsFile(fleetHome),
+    join(fleetHome, SECRETS_SYNC_FILE),
+  ];
+  if (tool !== "Bash") {
     const path = tool === "Read" ? args.file_path : args.path;
+    const glob = tool === "Glob" ? args.pattern : args.glob;
     if (tool === "Read" && typeof path !== "string")
       return refuse("the file to read could not be read from the call");
+    if (tool === "Glob" && typeof glob !== "string")
+      return refuse("the pattern of the call could not be read");
     for (const [name, value] of [
       ["path", path],
-      ["glob", args.glob],
-      ["type", args.type],
+      ["file pattern", glob],
     ] as const)
       if (value !== undefined && typeof value !== "string")
         return refuse(`the ${name} of the call could not be read`);
-    let secrets: string;
-    try {
-      secrets = secretsFile(
-        getFleetHome({
-          ...(o.home === undefined ? {} : { home: o.home }),
-          ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
-        }),
-      );
-    } catch (e) {
-      return refuse(
-        `the fleet home cannot be found (${e instanceof Error ? e.message : String(e)})`,
-      );
-    }
     const v = checkLevelRead(
       tool,
       {
         ...(typeof path === "string" ? { path } : {}),
-        ...(typeof args.glob === "string" ? { glob: args.glob } : {}),
-        ...(typeof args.type === "string" ? { type: args.type } : {}),
+        ...(typeof glob === "string" ? { glob } : {}),
       },
-      { cwd, secrets },
+      {
+        cwd,
+        fleetHome,
+        secretFiles,
+        ...(o.platform === undefined ? {} : { platform: o.platform }),
+      },
     );
     return v.allowed ? { code: 0 } : refuse(v.reason ?? "not allowed");
   }
-  // The other tools are not judged here; the tools that edit files are off at launch.
-  if (typeof tool === "string" && tool !== "Bash" && tool !== "PowerShell")
-    return { code: 0 };
   if (typeof args.command !== "string")
     return refuse("the command could not be read");
-  const template = levelTemplateFor(o.level, o);
-  if (typeof template === "string")
-    return refuse(`your template cannot be read (${template})`);
   const v = checkLevelCommand(
     args.command,
     bashPatterns(template.tools.allow),
     {
       cwd,
+      level: o.level,
       insideRepo: insideGitRepo,
       repoConfig: o.repoConfig ?? repoConfigRuns,
+      knownCommit: gitKnowsCommit,
+      secretFiles,
+      ...(o.level === "captain"
+        ? (() => {
+            const own = itemsOfShip(o.repoRoot, o.ship, o.home);
+            return own === undefined ? {} : { ownItems: own };
+          })()
+        : {}),
     },
   );
   return v.allowed ? { code: 0 } : refuse(v.reason ?? "not allowed");

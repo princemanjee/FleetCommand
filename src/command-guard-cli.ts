@@ -3,7 +3,7 @@
 //   fleetctl guard [on|off] [--json]
 //   fleetctl guard check [--shell posix|powershell|cmd|any] <command...>
 //   fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]
-//   fleetctl guard level --level <admiral|commodore|captain> [--repo <path>]
+//   fleetctl guard level --level <admiral|commodore|captain> [--repo <path>] [--ship <id>]
 //     the hook of an orchestrator below the First Mate (task P28.SS2.SH1.T1, src/level-bash.ts)
 import { checkCommand, type GuardShell } from "./command-guard.ts";
 import {
@@ -88,9 +88,11 @@ export async function runGuardCommand(
     }
     try {
       const repoRoot = flag(args, "--repo");
+      const ship = flag(args, "--ship");
       const r = runLevelHook(await (o.stdin ?? readStdin)(), {
         level,
         ...(repoRoot === undefined ? {} : { repoRoot }),
+        ...(ship === undefined ? {} : { ship }),
         ...(o.home === undefined ? {} : { home: o.home }),
       });
       if (r.message !== undefined) o.err(r.message);

@@ -33,7 +33,9 @@ import {
   LEVEL_PROGRAMS,
   levelBashProblems,
   PLAIN_FORM,
+  pathFormProblem,
   plainCommand,
+  repoConfigRuns,
   runLevelHook,
 } from "../src/level-bash.ts";
 import { HOOK_DID_NOT_RUN, levelHookSettings } from "../src/level-template.ts";
@@ -89,7 +91,7 @@ const call = (command: string, cwd?: string, tool = "Bash"): string =>
 
 // ---- one table: every way round the guard that the four reviews found ---------------------------
 
-describe("every bypass the four reviews found is refused", () => {
+describe("every bypass the five reviews found is refused", () => {
   const TABLE: readonly (readonly [string, string])[] = [
     // First review (message 0006): Edit and Write refused by name while plain Bash stayed open.
     ["0006 any shell command", "rm -rf src"],
@@ -170,7 +172,64 @@ describe("every bypass the four reviews found is refused", () => {
     ["0015 redirect", "git log >NUL.txt"],
     ["0015 redirect", "git log 2>NUL"],
     ["0015 redirect", "git log 2>/dev/null.txt"],
+    // Fifth review (message 0019, point 1): file names in a git command. Bash spelling, then PowerShell's.
+    ["0019 git file name", "git diff C:.fleet/home/secrets.json README.md"],
+    ["0019 git file name", "git diff C:.fleet\\home\\secrets.json README.md"],
+    ["0019 git file name", "git diff W:Code/x/secrets.json README.md"],
+    ["0019 git file name", "git diff W:Code\\x\\secrets.json README.md"],
+    ["0019 git file name", "git diff 'C:.fleet/home/secrets.json' README.md"],
+    ["0019 git file name", "git show C:secrets.json"],
+    ["0019 git file name", "git diff a:b:c README.md"],
+    ["0019 git file name", "git diff :secrets.json README.md"],
+    ["0019 git file name", "git diff 'my file' README.md"],
+    ["0019 git file name", "git diff '~/x' README.md"],
+    ["0019 git file name", "git diff $HOME/x README.md"],
+    ["0019 git file name", "git diff $env:USERPROFILE\\x README.md"],
+    ["0019 git file name", "git diff NUL README.md"],
+    ["0019 git file name", "git diff docs/con.txt README.md"],
+    ["0019 git file name", "git diff HEAD:../x README.md"],
+    ["0019 git file name", "git log -- 'C:.fleet/home/secrets.json'"],
+    ["0019 git file name", "git log -- 'a b'"],
+    // Fifth review (message 0020, point 2): git options that take a file name.
+    [
+      "0020 git option with a file",
+      "git blame -S.fleet/home/secrets.json README.md",
+    ],
+    [
+      "0020 git option with a file",
+      "git blame -S .fleet/home/secrets.json README.md",
+    ],
+    [
+      "0020 git option with a file",
+      "git blame -S.fleet\\home\\secrets.json README.md",
+    ],
+    [
+      "0020 git option with a file",
+      "git blame --contents .fleet/home/secrets.json README.md",
+    ],
+    [
+      "0020 git option with a file",
+      "git blame --ignore-revs-file=.fleet/home/secrets.json README.md",
+    ],
+    ["0020 git option with a file", "git blame -w README.md"],
+    ["0020 git option with a file", "git log -L1,5:.fleet/home/secrets.json"],
+    ["0020 git option with a file", "git log -O.fleet/home/secrets.json"],
+    ["0020 git option with a file", "git diff -O.fleet/home/secrets.json"],
+    ["0020 git option with a file", "git log --since '2 days ago'"],
+    ["0020 git option with a file", "git log --format '%h'"],
+    ["0020 git option with a file", "git status --stat"],
+    ["0020 git option with a file", "git rev-parse --oneline"],
+    // Fifth review (message 0022, point 10): a Captain closing what is not its own.
+    ["0022 not its own Ship", "fleetctl task done T9"],
+    ["0022 not its own Ship", "fleetctl plan done T9"],
+    ["0022 not its own Ship", "fleetctl task set T9 --status done"],
+    ["0022 not its own Ship", "fleetctl task set T9 --status=done"],
+    ["0022 not its own Ship", "fleetctl task set --status done T9"],
+    ["0022 not its own Ship", "fleetctl task done"],
+    ["0022 not its own Ship", "fleetctl task --json done T1"],
   ];
+  /** A Captain of a Ship whose only Task is T1. */
+  const OWN = { level: "captain", ownItems: new Set(["T1"]) };
 
   test.each(
     TABLE.map(([review, command]) => [
@@ -179,15 +238,202 @@ describe("every bypass the four reviews found is refused", () => {
       command,
     ]),
   )("%s: %s", (_review, _shown, command) => {
-    const v = checkLevelCommand(command, CAPTAIN);
+    const v = checkLevelCommand(command, CAPTAIN, OWN);
     expect(v.allowed).toBe(false);
     expect(v.reason ?? "").not.toBe("");
   });
 
-  test("and for an Admiral and a Commodore too", () => {
+  // Fifth review (message 0020, point 3): a path the Read tool takes, in the spellings of both
+  // shells, judged as Windows and as a Mac would read it. None of these is in the plain form.
+  const PATHS: readonly (readonly [string, string, string])[] = [
+    [
+      "0020 trailing space",
+      "win32",
+      "C:\\Users\\u\\.fleet\\home\\secrets.json ",
+    ],
+    ["0020 trailing space", "darwin", "/Users/u/.fleet/home/secrets.json "],
+    ["0020 trailing dot", "win32", "C:\\Users\\u\\.fleet\\home\\secrets.json."],
+    ["0020 trailing dot", "win32", "C:/Users/u/.fleet/home/secrets.json..."],
+    ["0020 trailing dot", "darwin", "/Users/u/.fleet/home./secrets.json"],
+    ["0020 git bash drive", "win32", "/c/Users/u/.fleet/home/secrets.json"],
+    [
+      "0020 git bash drive",
+      "win32",
+      "\\c\\Users\\u\\.fleet\\home\\secrets.json",
+    ],
+    ["0020 home sign", "win32", "~/.fleet/home/secrets.json"],
+    ["0020 home sign", "win32", "~\\.fleet\\home\\secrets.json"],
+    ["0020 home sign", "darwin", "~/.fleet/home/secrets.json"],
+    ["0020 home sign", "darwin", "~u/.fleet/home/secrets.json"],
+    ["0020 variable", "win32", "$env:USERPROFILE\\.fleet\\home\\secrets.json"],
+    ["0020 variable", "win32", "%USERPROFILE%\\.fleet\\home\\secrets.json"],
+    ["0020 variable", "darwin", "$HOME/.fleet/home/secrets.json"],
+    ["0020 stream", "win32", "C:\\Users\\u\\.fleet\\home\\secrets.json::$DATA"],
+    ["0020 stream", "win32", "C:/Users/u/.fleet/home/secrets.json:x"],
+    ["0020 stream", "darwin", "/Users/u/.fleet/home/secrets.json:x"],
+    ["0020 short name", "win32", "C:\\Users\\u\\.fleet\\home\\SECRET~1.JSO"],
+    ["0020 short name", "win32", "C:/PROGRA~1/x"],
+    [
+      "0020 other spelling",
+      "win32",
+      "\\\\?\\C:\\Users\\u\\.fleet\\home\\secrets.json",
+    ],
+    [
+      "0020 other spelling",
+      "win32",
+      "\\\\localhost\\C$\\Users\\u\\.fleet\\home\\secrets.json",
+    ],
+    [
+      "0020 other spelling",
+      "win32",
+      "//localhost/C$/Users/u/.fleet/home/secrets.json",
+    ],
+    [
+      "0020 other spelling",
+      "win32",
+      "\\\\.\\C:\\Users\\u\\.fleet\\home\\secrets.json",
+    ],
+    ["0020 other spelling", "win32", "C:Users\\u\\.fleet\\home\\secrets.json"],
+    ["0020 other spelling", "darwin", "C:\\Users\\u\\secrets.json"],
+    ["0020 step up", "win32", "src\\..\\.fleet\\home\\secrets.json"],
+    ["0020 step up", "darwin", "src/../.fleet/home/secrets.json"],
+    ["0020 step up", "darwin", "./.fleet/home/secrets.json"],
+    ["0020 step up", "darwin", ".fleet//home/secrets.json"],
+    ["0020 device", "win32", "C:\\x\\NUL"],
+    ["0020 device", "win32", "CON.txt"],
+    ["0020 control character", "darwin", "/Users/u/a\nb"],
+    ["0020 pattern", "darwin", "/Users/u/.fleet/home/secrets.jso?"],
+    ["0020 empty", "darwin", ""],
+  ];
+  test.each(
+    PATHS.map(([why, platform, path]) => [
+      why,
+      platform,
+      JSON.stringify(path),
+      path,
+    ]),
+  )("%s, read as %s: %s", (_why, platform, _shown, path) => {
+    const bad = pathFormProblem(path, platform);
+    expect(bad).toBeDefined();
+    expect(bad).toContain("give a plain path: either a whole path");
+    // And the tools refuse it before anything is looked up, each of them.
+    for (const tool of ["Read", "Grep", "Glob"] as const)
+      expect(
+        checkLevelRead(
+          tool,
+          { path, glob: "x" },
+          {
+            cwd: base,
+            fleetHome: join(base, "no-home"),
+            secretFiles: [],
+            platform,
+          },
+        ).allowed,
+      ).toBe(false);
+  });
+
+  test("the plain path form itself, on both kinds of machine", () => {
+    for (const p of [
+      "C:\\Users\\u\\a.txt",
+      "C:/Users/u/a.txt",
+      "c:\\a",
+      "src\\a.ts",
+      "src/a.ts",
+      "README.md",
+      ".fleet/agents/captain.toml",
+      "C:\\",
+    ])
+      expect(`${p}: ${pathFormProblem(p, "win32")}`).toBe(`${p}: undefined`);
+    for (const p of [
+      "/Users/u/a.txt",
+      "src/a.ts",
+      "README.md",
+      ".gitignore",
+      "/",
+      "my notes/a b.txt",
+    ])
+      expect(`${p}: ${pathFormProblem(p, "darwin")}`).toBe(`${p}: undefined`);
+  });
+
+  // Fifth review (message 0021, point 4): a file pattern that hides a second one.
+  test.each(
+    [
+      "*.{json,toml}",
+      "{a,b}",
+      "*.ts,*.json",
+      "*.ts *.json",
+      "!*.ts",
+      "[s]ecrets.json",
+      "**/*.json\n*",
+      "../*",
+      "/etc/*",
+      "src/../.fleet/*",
+      "C:/x/*",
+      "a\\b",
+    ].map((g) => [JSON.stringify(g), g]),
+  )("0021 file pattern %s", (_shown, glob) => {
+    for (const tool of ["Grep", "Glob"] as const)
+      expect(
+        checkLevelRead(
+          tool,
+          { glob },
+          {
+            cwd: base,
+            fleetHome: join(base, "no-home"),
+            secretFiles: [],
+          },
+        ).allowed,
+      ).toBe(false);
+  });
+
+  // Fifth review (message 0021, point 5): a tool the hook did not name ran unjudged.
+  test.each([
+    "Monitor",
+    "PowerShell",
+    "Task",
+    "Agent",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "CronCreate",
+    "RemoteTrigger",
+    "Workflow",
+    "SendMessage",
+    "EnterWorktree",
+    "LSP",
+    "KillShell",
+    "BashOutput",
+    "ATool2027",
+    "mcp__github__create_issue",
+    "bash",
+    "",
+  ])("0021 a tool that is not on the list: %s", (tool) => {
+    for (const level of ["captain", "admiral", "commodore"]) {
+      const r = runLevelHook(
+        JSON.stringify({
+          tool_name: tool,
+          tool_input: { command: "git status" },
+          cwd: base,
+        }),
+        { level },
+      );
+      expect(r.code).toBe(2);
+      if (tool !== "")
+        expect(r.message).toContain(
+          `the tool ${tool} is not on your list (Read, Grep, Glob, Bash, Skill, ToolSearch, TodoWrite)`,
+        );
+    }
+  });
+
+  test("and for an Admiral and a Commodore too, but for what only a Captain is held to", () => {
     for (const slug of ["admiral", "commodore"])
       each(
-        TABLE.map(([, command]) => command),
+        TABLE.filter(([why]) => !why.startsWith("0022 not its own")).map(
+          ([, command]) => command,
+        ),
         false,
         patternsOf(slug),
       );
@@ -391,9 +637,9 @@ describe("what a Captain's shell may run", () => {
         "git status --porcelain=v2",
         "git log --oneline -5",
         "git log --format=%h -n 5",
-        "git log -n5 --since '2 days ago' --author=a@b.c",
+        "git log -n5 '--since=2 days ago' --author=a@b.c",
+        "git log -n 5",
         "git log '--format=%h %s' -5",
-        "git log -L1,5:a.txt",
         "git log -Sword --name-only",
         "git log --graph --decorate --all -20",
         "git log -- --output",
@@ -406,7 +652,10 @@ describe("what a Captain's shell may run", () => {
         "git show 'HEAD~2:docs/a.md'",
         "git show --stat --format=%s HEAD",
         "git blame -L 1,20 src/a.ts",
-        "git blame -w -e src/a.ts",
+        "git blame -L1,20 src/a.ts",
+        "git blame src/a.ts",
+        "git diff main -- src/level-bash.ts docs",
+        "git log --oneline -- .fleet/agents",
         "git rev-parse HEAD",
         "git rev-parse --show-toplevel",
         "git rev-parse --abbrev-ref HEAD",
@@ -414,7 +663,7 @@ describe("what a Captain's shell may run", () => {
         "git branch --list",
         "git branch --list -a -vv",
         "git branch --list 'fleet/*' --sort=-committerdate",
-        "git branch --list '--format=%(refname:short)' --merged main",
+        "git branch --list '--format=%(refname:short)' --merged=main",
         "git remote -v",
         "git stash list",
         "git stash list --oneline",
@@ -478,10 +727,30 @@ describe("what a Captain's shell may run", () => {
       false,
     );
     expect(why("git log --output=out.txt")).toContain(
-      "git's --output=out.txt is not on the short list of git options that only read",
+      "git log does not take --output=out.txt here: its options are --oneline",
     );
     expect(why("git diff /dev/null a.txt")).toContain(
-      "git here reads this repository only, and /dev/null names a place outside it",
+      'in git diff, "/dev/null": a path in a git command starts at the repository\'s top, not at /',
+    );
+    expect(why("git diff C:.fleet/home/secrets.json README.md")).toContain(
+      "a colon stands only in <commit>:<path>, and C is not a commit by name",
+    );
+    expect(why("git log --since '2 days ago'")).toContain(
+      "git log takes --since only with its value in the same word: write --since=<value>",
+    );
+    expect(why("git blame -S.fleet/home/secrets.json a")).toContain(
+      "git blame does not take -S.fleet/home/secrets.json here: its options are -L;",
+    );
+    // A colon only after a commit git knows; and every path is looked up as a real file.
+    const known = (c: string, commit: boolean) =>
+      checkLevelCommand(c, CAPTAIN, {
+        cwd: base,
+        knownCommit: () => commit,
+      });
+    expect(known("git show HEAD:README.md", true).allowed).toBe(true);
+    expect(known("git show ab:README.md", false).allowed).toBe(false);
+    expect(known("git show ab:README.md", false).reason).toContain(
+      "git knows no commit ab",
     );
     expect(why("git push")).toContain(
       "git push is not one of the git commands that only read",
@@ -531,8 +800,23 @@ describe("what a Captain's shell may run", () => {
         "git log | grep --file=patterns x",
         "git log | grep",
         "git log && head -5",
+        "ls /etc",
+        "ls C:/Users",
+        "ls ../other",
+        "ls 'my folder'",
       ],
       false,
+    );
+    // Review 0022, point 8: a count written together with its option.
+    each(
+      [
+        "git log --oneline | tail -n5",
+        "git log --oneline | head -n5",
+        "git log --oneline | tail -n 5",
+        "git log --oneline | head -c100",
+        "git log '--format=%h %s (%an)' | head -3",
+      ],
+      true,
     );
     expect(why("cat README.md")).toContain(
       "files are read with the Read, Grep and Glob tools",
@@ -554,6 +838,41 @@ describe("what a Captain's shell may run", () => {
       "wc",
     ]);
     expect(GIT_READ_COMMANDS).toContain("blame");
+  });
+
+  // Review 0022, point 10.
+  test("a Captain sets done only the Tasks of its own Ship", () => {
+    const mine = { level: "captain", ownItems: new Set(["T1", "T1.1"]) };
+    const as = (c: string, ctx: object = mine) =>
+      checkLevelCommand(c, CAPTAIN, ctx);
+    for (const c of [
+      "fleetctl task done T1",
+      "fleetctl plan done T1.1",
+      "fleetctl task set T1 --status done",
+      "fleetctl task set T1 --status=done",
+      // Not setting done: any Task, as before.
+      "fleetctl task set T9 --status todo",
+      "fleetctl task set T9 --title 'done'",
+      "fleetctl task show T9",
+      "fleetctl task note T9 'is it done'",
+    ])
+      expect(`${c}: ${as(c).reason ?? "allowed"}`).toBe(`${c}: allowed`);
+    const other = as("fleetctl task done T9");
+    expect(other.allowed).toBe(false);
+    expect(other.reason).toContain(
+      "a Captain sets done only the Tasks of its own Ship, and T9 is not one of them",
+    );
+    expect(as("fleetctl task done").reason).toContain("this names none");
+    // When its Ship cannot be told, nothing is its own.
+    expect(as("fleetctl task done T1", { level: "captain" }).allowed).toBe(
+      false,
+    );
+    // The ranks above are not held to a Ship.
+    expect(
+      checkLevelCommand("fleetctl task done T9", patternsOf("admiral"), {
+        level: "admiral",
+      }).allowed,
+    ).toBe(true);
   });
 
   test("an Admiral and a Commodore order and read, and dispatch nothing", () => {
@@ -612,6 +931,42 @@ describe("what a Captain's shell may run", () => {
     expect(bad).toContain("allows git (Bash(git:*))");
     expect(bad).toContain("allows any shell command (Bash)");
     expect(bad).toContain("allows fleetctl ship merge");
+    // Review 0022, point 6: a rule is judged as the command it names would be.
+    const rules = (...allow: string[]) =>
+      levelBashProblems("captain", allow).join("\n");
+    expect(rules("Bash(git branch:*)")).toContain(
+      "allows git branch (Bash(git branch:*)): of git branch only git branch --list is yours",
+    );
+    expect(rules("Bash(git branch --list:*)")).toBe("");
+    expect(rules("Bash(git branch -D:*)")).toContain("allows git branch -D");
+    expect(rules("Bash(git remote:*)")).toContain(
+      "of git remote only git remote -v",
+    );
+    expect(rules("Bash(git remote -v:*)")).toBe("");
+    expect(rules("Bash(git stash:*)")).toContain(
+      "of git stash only git stash list",
+    );
+    expect(rules("Bash(git stash list:*)")).toBe("");
+    expect(rules("Bash(git log --output=x:*)")).toContain(
+      "git log does not take --output=x",
+    );
+    expect(rules("Bash(git diff --no-index:*)")).toContain(
+      "git diff does not take --no-index",
+    );
+    expect(rules("Bash(fleetctl:*)")).toContain(
+      "fleetctl alone is every fleetctl verb",
+    );
+    expect(rules("Bash(head -5:*)")).toContain("head takes no words in a rule");
+    expect(rules("Bash(fleetctl task accept:*)")).toContain(
+      "only the First Mate or the owner runs it",
+    );
+    // Every rule of the three built-in templates passes the same check.
+    for (const slug of ["captain", "admiral", "commodore"]) {
+      const t = toAgentTemplate(
+        builtinTemplates().find((x) => x.slug === slug) as never,
+      );
+      expect(levelBashProblems(slug, t.tools.allow)).toEqual([]);
+    }
     // The First Mate is not held to the lists.
     expect(levelBashProblems("machine", ["Bash(cat:*)", "Bash"])).toEqual([]);
   });
@@ -643,11 +998,24 @@ describe("the hook Claude Code runs before each shell command (fleetctl guard le
     expect(runLevelHook(call("rm x", plain, "PowerShell"), o).code).toBe(2);
     // git in a folder that is no repository reads nothing of a repository.
     expect(runLevelHook(call("git diff a b", base), o).code).toBe(2);
-    // Another tool is not this hook's to judge.
-    expect(
-      runLevelHook(JSON.stringify({ tool_name: "Glob", tool_input: {} }), o)
-        .code,
-    ).toBe(0);
+    // A tool on the level's list that changes nothing runs; any other is refused by name.
+    for (const tool of ["Skill", "ToolSearch", "TodoWrite"])
+      expect(
+        runLevelHook(
+          JSON.stringify({ tool_name: tool, tool_input: {}, cwd: plain }),
+          o,
+        ).code,
+      ).toBe(0);
+    const monitor = runLevelHook(
+      JSON.stringify({
+        tool_name: "Monitor",
+        tool_input: { command: "rm -rf src" },
+        cwd: plain,
+      }),
+      o,
+    );
+    expect(monitor.code).toBe(2);
+    expect(monitor.message).toContain("the tool Monitor is not on your list");
   });
 
   test("it fails closed: what it cannot read is refused", () => {
@@ -769,15 +1137,17 @@ describe("the hook Claude Code runs before each shell command (fleetctl guard le
   });
 });
 
-// ---- the secrets file: Read and Grep, by what the file is ---------------------------------------
+// ---- the secret files and the fleet home: Read, Grep and Glob, by what a path really is ---------
 
-describe("the fleet home's secrets file and the Read and Grep tools", () => {
-  // A project that holds the fleet home, ignored by git, as FleetCommand's own does.
+describe("the fleet home, its secret files, and the Read, Grep and Glob tools", () => {
+  // A project that holds the fleet home, as FleetCommand's own does.
   const repo = gitRepo("with-home", undefined, ".fleet/home/\n");
   const fleetHome = join(repo, ".fleet", "home");
   mkdirSync(fleetHome, { recursive: true });
   const secrets = join(fleetHome, "secrets.json");
   writeFileSync(secrets, "[]");
+  writeFileSync(join(fleetHome, "secrets-sync.json"), "{}");
+  writeFileSync(join(fleetHome, "settings.json"), "{}");
   mkdirSync(join(repo, "src"));
   writeFileSync(join(repo, "src", "a.ts"), "x\n");
   const o = { level: "captain", fleetHome };
@@ -787,7 +1157,7 @@ describe("the fleet home's secrets file and the Read and Grep tools", () => {
       o,
     );
 
-  test("Read is refused the file by any name: its path, a hard link, a link, another spelling", () => {
+  test("Read is refused a secret file by any name: its path, a hard link, a link, a junction, another spelling", () => {
     const r = tool("Read", { file_path: secrets });
     expect(r.code).toBe(2);
     expect(r.message).toContain(
@@ -797,14 +1167,13 @@ describe("the fleet home's secrets file and the Read and Grep tools", () => {
       2,
     );
     expect(
-      tool("Read", {
-        file_path: join(repo, "src", "..", ".fleet", "home", "secrets.json"),
-      }).code,
+      tool("Read", { file_path: join(fleetHome, "secrets-sync.json") }).code,
     ).toBe(2);
     // A second name for the same file: nothing in the name says what it is.
     const hard = join(repo, "src", "notes.txt");
     linkSync(secrets, hard);
     expect(tool("Read", { file_path: hard }).code).toBe(2);
+    expect(tool("Read", { file_path: "src/notes.txt" }).code).toBe(2);
     let soft: string | undefined = join(repo, "src", "link.txt");
     try {
       symlinkSync(secrets, soft);
@@ -813,23 +1182,59 @@ describe("the fleet home's secrets file and the Read and Grep tools", () => {
     }
     if (soft !== undefined)
       expect(tool("Read", { file_path: soft }).code).toBe(2);
+    // A folder that is really the fleet home under another name (a junction on Windows).
+    let door: string | undefined = join(repo, "src", "door");
+    try {
+      symlinkSync(
+        fleetHome,
+        door,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+    } catch {
+      door = undefined;
+    }
+    if (door !== undefined) {
+      expect(tool("Read", { file_path: join(door, "secrets.json") }).code).toBe(
+        2,
+      );
+      expect(tool("Read", { file_path: "src/door/secrets.json" }).code).toBe(2);
+      expect(tool("Grep", { pattern: "x", path: "src/door" }).code).toBe(2);
+      expect(tool("Glob", { pattern: "*", path: door }).code).toBe(2);
+      expect(tool("Glob", { pattern: "src/door/*" }).code).toBe(2);
+    }
     if (process.platform === "win32") {
+      expect(tool("Read", { file_path: secrets.toUpperCase() }).code).toBe(2);
+      expect(
+        tool("Read", { file_path: secrets.replace(/\\/g, "/") }).code,
+      ).toBe(2);
+      // Spellings outside the plain form are refused before anything is looked up.
       expect(tool("Read", { file_path: `\\\\?\\${secrets}` }).code).toBe(2);
       expect(
         tool("Read", {
           file_path: `\\\\localhost\\${secrets[0]}$${secrets.slice(2)}`,
         }).code,
       ).toBe(2);
-      expect(tool("Read", { file_path: secrets.toUpperCase() }).code).toBe(2);
+      expect(tool("Read", { file_path: `${secrets} ` }).code).toBe(2);
+      expect(tool("Read", { file_path: `${secrets}.` }).code).toBe(2);
+      expect(tool("Read", { file_path: `${secrets}::$DATA` }).code).toBe(2);
       expect(
-        tool("Read", { file_path: secrets.replace(/\\/g, "/") }).code,
+        tool("Read", {
+          file_path: `/${secrets[0]?.toLowerCase()}${secrets.slice(2).replace(/\\/g, "/")}`,
+        }).code,
       ).toBe(2);
     }
+    expect(tool("Read", { file_path: "~/.fleet/home/secrets.json" }).code).toBe(
+      2,
+    );
+    expect(
+      tool("Read", { file_path: "src/../.fleet/home/secrets.json" }).code,
+    ).toBe(2);
     // Other files are read as ever, also one that only shares the name.
     writeFileSync(join(repo, "src", "secrets.json"), "{}");
     expect(
       tool("Read", { file_path: join(repo, "src", "secrets.json") }).code,
     ).toBe(0);
+    expect(tool("Read", { file_path: "README.md" }).code).toBe(0);
     expect(tool("Read", { file_path: join(repo, "README.md") }).code).toBe(0);
     expect(tool("Read", { file_path: join(repo, "no-such-file") }).code).toBe(
       0,
@@ -837,74 +1242,111 @@ describe("the fleet home's secrets file and the Read and Grep tools", () => {
     expect(tool("Read", {}).code).toBe(2);
     expect(tool("Read", { file_path: 5 }).code).toBe(2);
     rmSync(hard);
+    if (soft !== undefined) rmSync(soft);
+    if (door !== undefined) rmSync(door, { recursive: false });
   });
 
-  test("a Grep over the project stays allowed while it skips the ignored file, and is refused when it would reach it", () => {
-    expect(tool("Grep", { pattern: "x" }).code).toBe(0);
-    expect(tool("Grep", { pattern: "x", path: repo }).code).toBe(0);
+  test("no search goes into the fleet home or through a folder that holds it, whatever git ignores", () => {
+    // A folder of the project that does not hold it: searched as ever.
     expect(tool("Grep", { pattern: "x", path: "src" }).code).toBe(0);
-    expect(tool("Grep", { pattern: "x", glob: "*.ts" }).code).toBe(0);
-    expect(tool("Grep", { pattern: "x", glob: "!*.json" }).code).toBe(0);
-    expect(tool("Grep", { pattern: "x", type: "ts" }).code).toBe(0);
-    // The file itself, a file pattern or a type that reaches it, a start inside the ignored folder.
-    expect(tool("Grep", { pattern: "x", path: secrets }).code).toBe(2);
-    for (const glob of [
-      "*.json",
-      "secrets.json",
-      "**/secrets.json",
-      "*.{json,toml}",
-      "secrets.*",
-      "s?crets.json",
-      ".fleet/home/*",
-      "**/*",
-      "*",
-    ]) {
-      const r = tool("Grep", { pattern: "x", glob });
-      expect(`${glob}: ${r.code}`).toBe(`${glob}: 2`);
-      expect(r.message).toContain(`the file pattern ${glob} reaches it`);
-    }
-    const typed = tool("Grep", { pattern: "x", type: "json" });
-    expect(typed.code).toBe(2);
-    expect(typed.message).toContain("a search of type json");
-    const inside = tool("Grep", { pattern: "x", path: fleetHome });
-    expect(inside.code).toBe(2);
-    expect(inside.message).toContain("starts in a folder git ignores");
-    expect(tool("Grep", { pattern: "x" }, fleetHome).code).toBe(2);
-    // A folder above the project is no repository: nothing there skips the file.
-    expect(tool("Grep", { pattern: "x", path: base }).code).toBe(2);
-    expect(tool("Grep", { pattern: "x", glob: 5 }).code).toBe(2);
-  });
-
-  test("a project whose fleet home git does not ignore: a search through it is refused with the way on", () => {
-    const open = gitRepo("open-home");
-    const home = join(open, ".fleet", "home");
-    mkdirSync(home, { recursive: true });
-    writeFileSync(join(home, "secrets.json"), "[]");
-    mkdirSync(join(open, "docs"));
-    const at = (input: object) =>
-      runLevelHook(
-        JSON.stringify({ tool_name: "Grep", tool_input: input, cwd: open }),
-        { level: "captain", fleetHome: home },
-      );
-    const r = at({ pattern: "x" });
-    expect(r.code).toBe(2);
-    expect(r.message).toContain(
-      "give the search a folder inside the project that does not hold the fleet home, for example src or docs",
+    expect(tool("Grep", { pattern: "x", path: join(repo, "src") }).code).toBe(
+      0,
     );
-    expect(at({ pattern: "x", path: "docs" }).code).toBe(0);
+    expect(tool("Grep", { pattern: "x", path: "src", glob: "*.ts" }).code).toBe(
+      0,
+    );
+    expect(tool("Grep", { pattern: "x", path: "src/a.ts" }).code).toBe(0);
+    expect(tool("Glob", { pattern: "*.ts", path: "src" }).code).toBe(0);
+    expect(tool("Glob", { pattern: "src/**/*.ts" }).code).toBe(0);
+    expect(tool("Glob", { pattern: ".fleet/agents/*.toml" }).code).toBe(0);
+    // The project's top holds the fleet home here: the guard itself keeps the search out.
+    for (const r of [
+      tool("Grep", { pattern: "x" }),
+      tool("Grep", { pattern: "x", path: repo }),
+      tool("Grep", { pattern: "x", glob: "*.ts" }),
+      tool("Glob", { pattern: "**/*.json" }),
+      tool("Glob", { pattern: "*" }),
+      tool("Glob", { pattern: ".fleet/**/*" }),
+      tool("Grep", { pattern: "x", path: ".fleet" }),
+      tool("Grep", { pattern: "x", path: base }),
+    ]) {
+      expect(r.code).toBe(2);
+      expect(r.message).toContain(
+        "give it a folder inside the project that does not, for example src, docs or test",
+      );
+    }
+    // Into it.
+    for (const r of [
+      tool("Grep", { pattern: "x", path: fleetHome }),
+      tool("Grep", { pattern: "x", path: secrets }),
+      tool("Grep", { pattern: "x", path: ".fleet/home/settings.json" }),
+      tool("Grep", { pattern: "x" }, fleetHome),
+      tool("Glob", { pattern: "*", path: fleetHome }),
+      tool("Glob", { pattern: ".fleet/home/*" }),
+      tool("Glob", { pattern: ".fleet/home/*.json" }),
+    ]) {
+      expect(r.code).toBe(2);
+      expect(r.message).toContain("it searches the fleet home");
+    }
+    // A pattern outside the plain form, and a call that cannot be read.
+    expect(
+      tool("Grep", { pattern: "x", path: "src", glob: "*.{ts,json}" }).code,
+    ).toBe(2);
+    expect(
+      tool("Grep", { pattern: "x", path: "src", glob: "*.ts *.json" }).code,
+    ).toBe(2);
+    expect(tool("Glob", { pattern: "src/*.ts,.fleet/home/*" }).code).toBe(2);
+    expect(tool("Glob", { pattern: "src/../.fleet/home/*" }).code).toBe(2);
+    expect(tool("Grep", { pattern: "x", glob: 5 }).code).toBe(2);
+    expect(tool("Glob", {}).code).toBe(2);
   });
 
-  test("with no secrets file there is nothing to keep, and the rule itself reads no name", () => {
-    const none = { cwd: repo, secrets: join(base, "nowhere", "secrets.json") };
+  test("a project that does not hold the fleet home is searched from its top", () => {
+    const apart = gitRepo("apart");
+    const at = (name: string, input: object) =>
+      runLevelHook(
+        JSON.stringify({ tool_name: name, tool_input: input, cwd: apart }),
+        o,
+      );
+    expect(at("Grep", { pattern: "x" }).code).toBe(0);
+    expect(at("Glob", { pattern: "**/*" }).code).toBe(0);
+    expect(at("Read", { file_path: "README.md" }).code).toBe(0);
+    // And with no fleet home at all there is nothing to keep.
+    const none = {
+      cwd: repo,
+      fleetHome: join(base, "nowhere"),
+      secretFiles: [join(base, "nowhere", "secrets.json")],
+    };
     expect(checkLevelRead("Read", { path: secrets }, none).allowed).toBe(true);
     expect(checkLevelRead("Grep", {}, none).allowed).toBe(true);
-    // A stand-in for git's answer: the search skips nothing.
-    const unskipped = checkLevelRead(
-      "Grep",
-      {},
-      { cwd: repo, secrets, ignored: () => false },
-    );
-    expect(unskipped.allowed).toBe(false);
+  });
+
+  test("a git command is refused a secret file as a path, whatever it is called", () => {
+    const hard = join(repo, "src", "notes.txt");
+    linkSync(secrets, hard);
+    const ctx = { cwd: repo, secretFiles: [secrets] };
+    for (const c of [
+      "git diff .fleet/home/secrets.json README.md",
+      "git diff src/notes.txt README.md",
+      "git blame src/notes.txt",
+      "git log -- src/notes.txt",
+      "git show HEAD:src/notes.txt",
+    ]) {
+      const v = checkLevelCommand(c, CAPTAIN, ctx);
+      expect(`${c}: ${v.allowed}`).toBe(`${c}: false`);
+      expect(v.reason).toContain("reads the fleet home's secrets file");
+    }
+    expect(
+      checkLevelCommand("git diff src/a.ts README.md", CAPTAIN, ctx).allowed,
+    ).toBe(true);
+    // Through the hook, as Claude Code calls it.
+    expect(
+      runLevelHook(call("git diff src/notes.txt README.md", repo), o).code,
+    ).toBe(2);
+    expect(
+      runLevelHook(call("git diff src/a.ts README.md", repo), o).code,
+    ).toBe(0);
+    rmSync(hard);
   });
 });
 
@@ -943,12 +1385,41 @@ describe("a repository's own git settings", () => {
       const r = status(repo);
       expect(`${key}: ${r.code}`).toBe(`${key}: 2`);
       expect(r.message).toContain(
-        `git here would run a program of the repository's own choosing (${key.toLowerCase()} is set in this repository's own git settings)`,
+        `(${key.toLowerCase()} is set in this repository's own git settings), and an orchestrator runs none`,
       );
       expect(runLevelHook(call("git log -1 | head -3", repo), o).code).toBe(2);
       // What is not git is not held up by it.
       expect(runLevelHook(call("ls", repo), o).code).toBe(0);
     }
+  });
+
+  // Review 0022, point 7: a git that does not answer let the command through.
+  test("settings that cannot be read are a refusal: git that times out, git that is not there", () => {
+    const repo = gitRepo("config-slow");
+    const timedOut = (() => ({
+      error: Object.assign(new Error("spawnSync git ETIMEDOUT"), {
+        code: "ETIMEDOUT",
+      }),
+      status: null,
+      stdout: "",
+    })) as never;
+    expect(repoConfigRuns(repo, timedOut)).toContain(
+      "the repository's git settings could not be read (ETIMEDOUT)",
+    );
+    const killed = (() => ({ status: null, stdout: "" })) as never;
+    expect(repoConfigRuns(repo, killed)).toContain("git did not answer");
+    const missing = (() => ({
+      error: Object.assign(new Error("ENOENT"), { code: "ENOENT" }),
+      status: null,
+    })) as never;
+    expect(repoConfigRuns(repo, missing)).toContain("(ENOENT)");
+    expect(repoConfigRuns(repo)).toBeUndefined();
+    const r = runLevelHook(call("git status", repo), {
+      level: "captain",
+      repoConfig: (dir) => repoConfigRuns(dir, timedOut),
+    });
+    expect(r.code).toBe(2);
+    expect(r.message).toContain("its settings could not be read");
   });
 
   test("settings that run nothing pass", () => {
