@@ -165,6 +165,12 @@ function countStart(args) {
   SLOTS.starts.push([now, startWords(args)]);
   fleetctlRate(now); // drops starts older than a minute
 }
+/**
+ * Task P30.SS1.SH1.T64: from now on no call joins one that runs. A switch of the look drops the views, and what they asked may
+ * never be answered; the same question asked again joined the lost one for twice its time limit, over 40 s for the fleet home,
+ * and the page said it was being read all that time.
+ */
+export function forgetAsked() { SLOTS.same.clear(); }
 // A free slot starts the program at once (in the same tick); only a call that has to wait is deferred.
 export function execFleetctl(args, options) {
   pump();
@@ -1503,6 +1509,18 @@ export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.h
 export const liveHere = () => LIVE.here ?? null;
 /** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
 export function setLivePending(on) { LIVE.pending = Boolean(on); }
+/** How a page that waits too long has the window's read started again ("Try again"): livestart.js lends it. */
+export function setLiveRetry(f) { LIVE.retry = typeof f === "function" ? f : null; }
+export function liveRetry() { try { LIVE.retry?.(); } catch {} }
+/** A page that waits longer than this says why and offers "Try again" (task P30.SS1.SH1.T64). */
+export const WAIT_SAID_MS = 10000;
+export function pageWaitWhy() {
+  if (liveWaiting()) return "This window is still finding out whether this machine uses the live store.";
+  if (LIVE.state?.error) return LIVE.state.error;
+  if (LIVE.pages?.opening?.()) return "This page's saved copy is still being read from the disk.";
+  if (!liveBaseReady() || !livePageReady()) return "The live store has not sent this page yet.";
+  return "The projects are still being put together from what was read.";
+}
 /** Task P10.SS1.SH1.T231: poll the live store now (a click). livestart.js lends the poller's own. */
 export function setLivePoll(f) { LIVE.poll = typeof f === "function" ? f : null; }
 export function livePollNow() { try { LIVE.poll?.(); } catch {} }
@@ -1716,10 +1734,10 @@ export const projectsBuildWanted = () => Boolean(LIVE.buildWanted);
  */
 export async function runProjectsBuild(sleep) {
   LIVE.buildWanted = false;
-  if (!liveUsable()) return false;
+  const mine = (LIVE.building = {});
   const c = LIVE.proj;
   const rev = pageRev();
-  if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return false;
+  if (!liveUsable() || (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null))) { LIVE.building = null; return false; }
   const d = (LIVE.dirty ??= { values: null, set: new Set(), cache: new Map(), all: true, unsub: null });
   if (d.values !== LIVE.values) {
     d.unsub?.();
@@ -1753,6 +1771,7 @@ export async function runProjectsBuild(sleep) {
     d.all = true; // a build that broke off builds every spacedock next time
   }
   LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now(), error: LIVE.projError };
+  if (LIVE.building === mine) LIVE.building = null;
   if (done) copyChanged();
   return done;
 }
@@ -1764,7 +1783,11 @@ export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
  * Task P30.SS1.SH1.T13: the window lends how to run the spacedocks' build a slice at a time: { spawn(fn), sleep(ms), built() }.
  * `built` is called after each build (a redraw). Tests and the screen check lend none and build at once.
  */
-export function setLiveStepper(s) { LIVE.stepper = s ?? null; }
+export function setLiveStepper(s) {
+  LIVE.stepper = s ?? null;
+  // A build that a new start cut off never goes on, and what it had to build is already ticked off: all of it again.
+  if (LIVE.building) { LIVE.building = null; if (LIVE.dirty) LIVE.dirty.all = true; LIVE.buildWanted = true; }
+}
 /**
  * Task P10.SS1.SH1.T223: the folder of spacedock `name` on `fleet` as the live values list it (`<machine>.<spacedock>.listing`),
  * or "". On 21 Dec both windows stopped part way through the store's first load (the PC's connection was cut as a slow

@@ -81,8 +81,10 @@ export const BASE_SAVE_EVERY_MS = 60000;
  * - wasteList(): whether the waste report's list is open
  * - meta(): { here, home }; readFile(page, name): a cache file's text or null
  * - writeFile(name, text), commit(name, page): a new file in the fleet home, and `fleetctl screen live-save <name> <page>`
+ * - was: `known()` of the pages before these, over the same values and cursors (task P30.SS1.SH1.T64: a new start forgot which
+ *   pages were here, and after a switch of the look the page said it was being read until the next poll had ended)
  */
-export function createPages({ values, cursors, view, project, panel = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
+export function createPages({ values, cursors, view, project, panel = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError, was = null }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
   // The plans whose store read ended since the window started, or that a saved copy complete with it brought (T230): a page's
@@ -121,6 +123,9 @@ export function createPages({ values, cursors, view, project, panel = () => null
   const savedAt = new Map(); // name -> when its cache was saved, until the page is read (0: by an older build)
   const taken = new Map(); // read id -> the place taken from a cache
   const places = new Map(); // read id -> how far the values from the caches had come
+  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, briefs, wantedPlanets };
+  for (const [k, to] of Object.entries(was ? all : {})) for (const x of was[k]) { if (to instanceof Map) to.set(...x); else to.add(x); }
+  for (const name of was?.loaded ?? []) opened.set(name, Promise.resolve(true));
   const unsub = values.onChange((bucket, key) => {
     if (putting) return;
     fresh.add(`${bucket} ${key}`);
@@ -356,6 +361,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
       savedAt.delete(cacheName(v, p));
     },
     stop() { unsub(); },
+    /** What these pages know, for the ones after them; a load that has not ended is made again. */
+    known: () => ({ ...all, loaded: [...opened.keys()].filter((name) => ready.has(name)) }),
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
     /** Whether what every page shares is here (from its cache or a read). */
     baseReady: () => ready.has(BASE_NAME),
