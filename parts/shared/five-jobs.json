@@ -1,0 +1,66 @@
+{
+  "title": "Five jobs that usually take five tools",
+  "intro": "One install covers all five. Each card ends with a line from a real recorded run.",
+  "items": [
+    {
+      "id": "coding",
+      "icon": "coding",
+      "title": "Coding",
+      "benefit": "Main stays working while agents build.",
+      "text": "Agents build each task in an isolated copy of your repository, so work in progress never touches your main branch.",
+      "image": "https://cv.princerehman.com/FleetCommand/assets/img/home/agents-own-copy.webp",
+      "alt": "Every agent works in its own copy. Five agents at desks in glass boxes, numbered 01 to 05, each joined through a check gate to a track labelled MAIN. Nothing touches main until it passes the checks.",
+      "fill": "#0b0f1a",
+      "command": "$ fleetctl berth diff P1.SS1.SH1.T1",
+      "output": "P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted",
+      "link": "https://cv.princerehman.com/FleetCommand/docs/manuals/technical/#9-berths",
+      "link_text": "Read more: Berths"
+    },
+    {
+      "id": "devops",
+      "icon": "devops",
+      "title": "DevOps",
+      "benefit": "Every machine you own works as one fleet.",
+      "text": "Your Mac, Windows and Linux machines working together, with guards on merges, disks and dangerous commands.",
+      "command": "$ fleetctl ship merge P1.SS1.SH1.T1",
+      "output": "merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)",
+      "link": "https://cv.princerehman.com/FleetCommand/docs/manuals/technical/#sectors",
+      "link_text": "Read more: Sectors"
+    },
+    {
+      "id": "bugs",
+      "icon": "bugs",
+      "title": "Bug tracking",
+      "benefit": "A filed bug is already a fix in progress.",
+      "text": "A bug becomes a fix task the moment it is filed, and its state is read from that task.",
+      "output": "reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1\nstate: closed (closed 2026-12-20T11:37:49.520Z)",
+      "link": "https://cv.princerehman.com/FleetCommand/docs/manuals/faq/#how-do-i-report-a-bug",
+      "link_text": "Read more: Reporting a bug"
+    },
+    {
+      "id": "agents",
+      "icon": "agents",
+      "title": "Agents",
+      "benefit": "The right agent for each job, all in one place.",
+      "text": "Run Claude Code, Codex, Antigravity, OpenCode, Perplexity in Chrome or a local model, and send any of them a message while it works.",
+      "command": "$ fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku",
+      "output": "template builder: effort medium (--effort)",
+      "link": "https://cv.princerehman.com/FleetCommand/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class",
+      "link_text": "Read more: Agent programs"
+    },
+    {
+      "id": "orchestration",
+      "icon": "orchestration",
+      "title": "Orchestration",
+      "benefit": "You decide. The supervisor does the chasing.",
+      "text": "One supervisor plans, dispatches, nudges and reviews, and brings to you only what needs a person.",
+      "image": "https://cv.princerehman.com/FleetCommand/assets/img/home/director-decisions.webp",
+      "alt": "One supervisor. Only the real decisions reach you. A Director above agents in three groups, Mac, Windows and Linux; the lines down are marked handled, and one line goes up to a person with the note 1 decision for you today.",
+      "fill": "#141c27",
+      "command": "$ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words \"Count it as 1.\"",
+      "output": "answered P1.SS1.SH1.T1.D1: Count as 1 (price once)",
+      "link": "https://cv.princerehman.com/FleetCommand/docs/manuals/instructions/#2-chain-of-command",
+      "link_text": "Read more: How the supervisor works"
+    }
+  ]
+}

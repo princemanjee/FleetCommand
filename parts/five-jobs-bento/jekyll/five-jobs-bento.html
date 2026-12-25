@@ -1,0 +1,333 @@
+{%- comment -%} The section part "five-jobs-bento". Made by bun run parts:build from parts/five-jobs-bento; change it there, or clone it. {%- endcomment -%}
+<style>
+.five-jobs-bento-section {
+  --five-jobs-bento-hue: 263;
+  --five-jobs-bento-font: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --five-jobs-bento-heading-font: var(--five-jobs-bento-font);
+  --five-jobs-bento-size: 16px;
+  --five-jobs-bento-corner: 10px;
+  --five-jobs-bento-density: 1;
+  --five-jobs-bento-card-fill: var(--surface-1);
+  --five-jobs-bento-card-edge: var(--border);
+  --five-jobs-bento-card-shadow: 2px 5px 5px oklch(0 0 0 / 0.22), 6px 12px 12px oklch(0 0 0 / 0.18), 15px 30px 30px oklch(0 0 0 / 0.14);
+
+  --page: oklch(0.33 0.044 var(--five-jobs-bento-hue));
+  --surface-1: oklch(0.43 0.02 var(--five-jobs-bento-hue));
+  --surface-2: oklch(0.44 0.02 var(--five-jobs-bento-hue));
+  --surface-3: oklch(0.38 0.024 var(--five-jobs-bento-hue));
+  --text: oklch(0.97 0.01 var(--five-jobs-bento-hue));
+  --text-2: oklch(0.9 0.012 var(--five-jobs-bento-hue));
+  --border-strong: oklch(0.715 0.04 var(--five-jobs-bento-hue));
+  --border: oklch(0.5 0.02 var(--five-jobs-bento-hue));
+  --primary: oklch(0.8 0.1 var(--five-jobs-bento-hue));
+  --primary-strong: oklch(0.88 0.058 var(--five-jobs-bento-hue));
+  --primary-soft: oklch(0.3 0.069 var(--five-jobs-bento-hue));
+  --on-primary-soft: oklch(0.88 0.058 var(--five-jobs-bento-hue));
+  --accent: oklch(0.84 0.087 calc(var(--five-jobs-bento-hue) + 30));
+  color-scheme: dark;
+}
+/* What every part has in common: spacing, type, the card face, pictures, the small run and links. The settings it reads
+   (hue, font, size, corner, density, card) and the colours come first in each export, from the part's look. */
+.five-jobs-bento-section {
+  --space-1: calc(6px * var(--five-jobs-bento-density));
+  --space-2: calc(12px * var(--five-jobs-bento-density));
+  --space-3: calc(18px * var(--five-jobs-bento-density));
+  --space-4: calc(24px * var(--five-jobs-bento-density));
+  --space-5: calc(32px * var(--five-jobs-bento-density));
+  --space-6: calc(44px * var(--five-jobs-bento-density));
+  --radius-control: calc(var(--five-jobs-bento-corner) * 0.8);
+
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-5);
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--five-jobs-bento-font);
+  font-size: var(--five-jobs-bento-size);
+  line-height: 1.5;
+}
+.five-jobs-bento-section *,
+.five-jobs-bento-section *::before,
+.five-jobs-bento-section *::after {
+  box-sizing: border-box;
+}
+.five-jobs-bento-icons {
+  position: absolute;
+}
+.five-jobs-bento-heading {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  font-family: var(--five-jobs-bento-heading-font);
+  font-size: calc(var(--five-jobs-bento-size) * 1.94);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.five-jobs-bento-intro {
+  margin: 0 0 var(--space-5);
+  max-width: 60ch;
+  font-size: calc(var(--five-jobs-bento-size) * 1.25);
+}
+.five-jobs-bento-item {
+  background: var(--five-jobs-bento-card-fill);
+  border: 1px solid var(--five-jobs-bento-card-edge);
+  border-radius: var(--five-jobs-bento-corner);
+  box-shadow: var(--five-jobs-bento-card-shadow);
+}
+.five-jobs-bento-kicker {
+  font-family: var(--five-jobs-bento-font);
+  font-size: var(--five-jobs-bento-size);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.five-jobs-bento-title {
+  font-family: var(--five-jobs-bento-heading-font);
+  font-size: calc(var(--five-jobs-bento-size) * 1.25);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.five-jobs-bento-svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* A picture: 16:9 unless the layout says otherwise. One with its own fill colour is shown whole on it. */
+.five-jobs-bento-picture {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--art-fill, var(--surface-2));
+}
+.five-jobs-bento-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--art-fit, cover);
+}
+/* An item with no picture shows its icon large. */
+.five-jobs-bento-picture-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--primary-strong);
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
+    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
+    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+}
+.five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  width: 34%;
+  max-width: 120px;
+  height: auto;
+  opacity: 0.45;
+  stroke-width: 1.1;
+}
+.five-jobs-bento-snippet {
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: calc(var(--five-jobs-bento-corner) * 0.6);
+  background: oklch(0.13 0.03 var(--five-jobs-bento-hue));
+  color: oklch(0.82 0.06 var(--five-jobs-bento-hue));
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: calc(var(--five-jobs-bento-size) * 0.72);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.five-jobs-bento-command {
+  display: block;
+  color: oklch(0.96 0.01 var(--five-jobs-bento-hue));
+}
+.five-jobs-bento-more {
+  font-size: calc(var(--five-jobs-bento-size) * 0.85);
+}
+.five-jobs-bento-more a {
+  color: var(--primary-strong);
+  text-underline-offset: 3px;
+}
+.five-jobs-bento-more a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.five-jobs-bento {
+  --five-jobs-bento-columns: 4;
+  --five-jobs-bento-feature-span: 2;
+  --five-jobs-bento-feature-rows: 2;
+  --five-jobs-bento-small-span: 1;
+  --five-jobs-bento-gap: var(--space-5);
+  --five-jobs-bento-pad: var(--space-4) var(--space-5) var(--space-5);
+  --five-jobs-bento-feature-ratio: 16 / 9;
+  --five-jobs-bento-thumb: 72px;
+  --five-jobs-bento-feature-title: 26px;
+  --five-jobs-bento-title: 18px;
+  --five-jobs-bento-kicker-ink: var(--text);
+  --five-jobs-bento-text-ink: var(--text-2);
+  --five-jobs-bento-icon-size: 32px;
+  --five-jobs-bento-icon-bg: var(--primary-soft);
+  --five-jobs-bento-icon-ink: var(--on-primary-soft);
+  --five-jobs-bento-radius: var(--radius-control);
+
+  display: grid;
+  grid-template-columns: repeat(var(--five-jobs-bento-columns), minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: var(--five-jobs-bento-gap);
+}
+.five-jobs-bento > .five-jobs-bento-item {
+  grid-column: span var(--five-jobs-bento-small-span);
+  display: grid;
+  grid-template-columns: var(--five-jobs-bento-thumb) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--five-jobs-bento-pad);
+  overflow: hidden;
+}
+.five-jobs-bento > .five-jobs-bento-item--feature {
+  grid-column: span var(--five-jobs-bento-feature-span);
+  grid-row: span var(--five-jobs-bento-feature-rows);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  gap: 0;
+}
+.five-jobs-bento-art {
+  min-width: 0;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture {
+  border-radius: var(--five-jobs-bento-radius);
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-name,
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  display: none;
+}
+.five-jobs-bento-item--feature .five-jobs-bento-picture {
+  aspect-ratio: var(--five-jobs-bento-feature-ratio);
+  background: var(--art-fill, var(--surface-2));
+}
+.five-jobs-bento-item--feature .five-jobs-bento-picture img {
+  object-fit: contain;
+}
+.five-jobs-bento-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.five-jobs-bento-item--feature .five-jobs-bento-text {
+  padding: var(--five-jobs-bento-pad);
+}
+.five-jobs-bento-text > * {
+  margin: 0;
+}
+.five-jobs-bento .five-jobs-bento-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--five-jobs-bento-kicker-ink);
+  font-size: var(--five-jobs-bento-title);
+}
+.five-jobs-bento-item--feature .five-jobs-bento-kicker {
+  font-size: var(--five-jobs-bento-feature-title);
+}
+.five-jobs-bento .five-jobs-bento-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--five-jobs-bento-icon-size);
+  height: var(--five-jobs-bento-icon-size);
+  border-radius: var(--five-jobs-bento-radius);
+  background: var(--five-jobs-bento-icon-bg);
+  color: var(--five-jobs-bento-icon-ink);
+}
+.five-jobs-bento .five-jobs-bento-icon .five-jobs-bento-svg {
+  width: 56%;
+  height: 56%;
+}
+.five-jobs-bento .five-jobs-bento-copy {
+  color: var(--five-jobs-bento-text-ink);
+}
+@media (max-width: 900px) {
+  .five-jobs-bento {
+    --five-jobs-bento-columns: 1;
+    --five-jobs-bento-feature-span: 1;
+    --five-jobs-bento-feature-rows: 1;
+    --five-jobs-bento-small-span: 1;
+    --five-jobs-bento-feature-title: 20px;
+  }
+}
+@media (max-width: 640px) {
+  .five-jobs-bento {
+    --five-jobs-bento-gap: var(--space-4);
+    --five-jobs-bento-pad: var(--space-3) var(--space-4) var(--space-4);
+    --five-jobs-bento-thumb: 56px;
+  }
+}
+/* The five jobs in the bento: more words than the home page's time-back tiles, so a small tile puts its title beside the
+   thumbnail and the rest under both, and the benefit line is the large text. */
+.five-jobs-bento .five-jobs-bento-kicker {
+  font-size: calc(var(--five-jobs-bento-size) * 0.85);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.five-jobs-bento-item .five-jobs-bento-title {
+  font-size: var(--five-jobs-bento-title);
+  text-wrap: balance;
+}
+.five-jobs-bento-item--feature .five-jobs-bento-title {
+  font-size: var(--five-jobs-bento-feature-title);
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture {
+  aspect-ratio: 1 / 1;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  width: 45%;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-text {
+  display: contents;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-kicker {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-icon {
+  display: none;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-text > :not(.five-jobs-bento-kicker) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.five-jobs-bento > .five-jobs-bento-item:not(.five-jobs-bento-item--feature) {
+  align-content: start;
+  gap: var(--space-2) var(--space-3);
+}
+.five-jobs-bento-item--feature .five-jobs-bento-more {
+  margin-top: auto;
+}
+</style>
+<section class="five-jobs-bento-section"{% if include.style and include.style != "" %} style="{{ include.style | escape }}"{% endif %}>
+  <svg class="five-jobs-bento-icons" width="0" height="0" aria-hidden="true" focusable="false"><symbol id="five-jobs-bento-i-coding" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></symbol><symbol id="five-jobs-bento-i-devops" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><rect x="3" y="15" width="18" height="5" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01M12 9v6"/></symbol><symbol id="five-jobs-bento-i-bugs" viewBox="0 0 24 24"><path d="M9 7a3 3 0 016 0"/><rect x="7" y="7" width="10" height="12" rx="5"/><path d="M12 11v8M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2"/></symbol><symbol id="five-jobs-bento-i-agents" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16.5h5M2.5 13v2M21.5 13v2"/></symbol><symbol id="five-jobs-bento-i-orchestration" viewBox="0 0 24 24"><path d="M12 3l2.4 6.1L21 12l-6.6 2.9L12 21l-2.4-6.1L3 12l6.6-2.9z"/><circle cx="12" cy="12" r="1.5"/></symbol><symbol id="five-jobs-bento-i-cache" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/></symbol><symbol id="five-jobs-bento-i-template" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol><symbol id="five-jobs-bento-i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4M10 10h4v4h-4z"/></symbol><symbol id="five-jobs-bento-i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5M19 19v2H6"/></symbol><symbol id="five-jobs-bento-i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol><symbol id="five-jobs-bento-i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></symbol><symbol id="five-jobs-bento-i-plane" viewBox="0 0 24 24"><path d="M10.5 13.5L3 11l1.5-1.5 7.5 1L16.5 6a2 2 0 013 3L15 13.5l1 7.5-1.5 1.5-2.5-7.5-3 3V20l-1.5 1-1-3-3-1 1-1.5H6z"/></symbol><symbol id="five-jobs-bento-i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="five-jobs-bento-i-arrow" viewBox="0 0 24 24"><path d="M12 4v16M6 14l6 6 6-6"/></symbol><symbol id="five-jobs-bento-i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-.9-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.8 6 1.5 6 4.3 0 1.2-1.3 2.1-3 2.1-1.3 0-2.5-.5-3.1-1.4M12 6v1.8M12 16.3V18"/></symbol><symbol id="five-jobs-bento-i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7M3 12.5h18M11 12.5v1.5h2v-1.5"/></symbol></svg>
+  {% if include.title and include.title != "" %}<h2 class="five-jobs-bento-heading">{{ include.title | escape }}</h2>{% endif %}
+  {% if include.intro and include.intro != "" %}<p class="five-jobs-bento-intro">{{ include.intro | escape }}</p>{% endif %}
+  <div class="five-jobs-bento">
+    {% for part_item in include.items %}
+    <article class="five-jobs-bento-item{% if forloop.first %} five-jobs-bento-item--feature{% endif %}" aria-labelledby="{% if include.id and include.id != "" %}{{ include.id | escape }}{% else %}five-jobs-bento{% endif %}-{{ part_item.id | escape }}">
+      <div class="five-jobs-bento-art">
+        <div class="five-jobs-bento-picture"{% if part_item.fill and part_item.fill != "" %} style="--art-fill: {{ part_item.fill | escape }}; --art-fit: contain"{% endif %}>
+          {% if part_item.image and part_item.image != "" %}<img src="{{ part_item.image | escape }}" alt="{{ part_item.alt | escape }}" loading="lazy" decoding="async">{% else %}<div class="five-jobs-bento-picture-ph" aria-hidden="true"><svg class="five-jobs-bento-svg" viewBox="0 0 24 24"><use href="#five-jobs-bento-i-{{ part_item.icon | escape }}"></use></svg></div>{% endif %}
+        </div>
+      </div>
+      <div class="five-jobs-bento-text">
+        <h3 id="{% if include.id and include.id != "" %}{{ include.id | escape }}{% else %}five-jobs-bento{% endif %}-{{ part_item.id | escape }}" class="five-jobs-bento-kicker">{% if part_item.icon and part_item.icon != "" %}<span class="five-jobs-bento-icon"><svg class="five-jobs-bento-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#five-jobs-bento-i-{{ part_item.icon | escape }}"></use></svg></span>{% endif %}{{ part_item.title | escape }}</h3>
+        {% if part_item.benefit and part_item.benefit != "" %}<p class="five-jobs-bento-title">{{ part_item.benefit | escape }}</p>{% endif %}
+        {% if part_item.text and part_item.text != "" %}<p class="five-jobs-bento-copy">{{ part_item.text | escape }}</p>{% endif %}
+        {% if part_item.output and part_item.output != "" %}<pre class="five-jobs-bento-snippet">{% if part_item.command and part_item.command != "" %}<span class="five-jobs-bento-command">{{ part_item.command | escape }}</span>{% endif %}{{ part_item.output | escape }}</pre>{% endif %}
+        {% if part_item.link and part_item.link != "" %}<p class="five-jobs-bento-more"><a href="{{ part_item.link | escape }}">{{ part_item.link_text | escape }}</a></p>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
