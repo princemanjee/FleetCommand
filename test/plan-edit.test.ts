@@ -232,6 +232,28 @@ describe("a change made here", () => {
     expect(ids(pe.planView(CTX.key, ITEMS))).toEqual(l);
   });
 
+  test("why it was not saved names what is wrong, from fleetctl's own words", () => {
+    const why = (e: string) => pe.whyNot(e, "Mac");
+    // A crash's trace names withLedgerLock: that is no other change being written.
+    expect(
+      why("EISDIR: illegal operation on a directory, read at withLedgerLock"),
+    ).toBe("the plan's file on Mac cannot be read or written now (EISDIR).");
+    expect(
+      why("fleetctl plan set: timed out waiting for the ledger lock: x.json"),
+    ).toStartWith("another change to the plan is being written");
+    expect(
+      why("fleetctl plan set: C:/x/plan.json is not a valid plan"),
+    ).toStartWith("the plan on Mac is damaged");
+    for (const e of [
+      "fleetctl plan set: not inside a git repository: C:/x",
+      "fleetctl plan set: not a folder: C:/x",
+      "fleetctl plan set: C:/x is not commissioned (no .fleet/)",
+    ])
+      expect(why(e)).toBe("the plan cannot be found on Mac.");
+    expect(why("ssh: connect to host: timed out")).toContain("did not answer");
+    expect(why("")).toBe("fleetctl gave no reason.");
+  });
+
   test("a priority taken off is sent as none", () => {
     expect(pe.setCall(CTX, "P1.SS1", { priority: "" })).toEqual([
       "plan",
@@ -242,6 +264,17 @@ describe("a change made here", () => {
       "--root",
       "C:/x",
     ]);
+  });
+});
+
+describe("a plan that goes away while it is open", () => {
+  test("stays as it last was, and says so, until it is back or Refresh takes what is there", () => {
+    expect(pe.heldPlan("k", ITEMS)).toEqual({ items: ITEMS, gone: false });
+    expect(pe.heldPlan("k", [])).toEqual({ items: ITEMS, gone: true });
+    expect(pe.heldPlan("k", ITEMS.slice(1)).gone).toBe(false);
+    expect(pe.heldPlan("other", [])).toEqual({ items: [], gone: false });
+    pe.forgetPlan("k");
+    expect(pe.heldPlan("k", [])).toEqual({ items: [], gone: false });
   });
 });
 

@@ -16,8 +16,8 @@ import {
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
-import { planCtx, withEdits, editVersion } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, bindPlanKeys, planSaved } from "./planeditview.js";
+import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, GONE } from "./planedit.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, planSaved } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -66,8 +66,9 @@ export function reloadPlan(host, p, cx) {
     await loadTerminals(p, s);
     s.loading = false;
     s.error = r.error;
-    s.model = r.model;
-    s.labels = r.labels;
+    if (r.model || !s.model) s.model = r.model;
+    else s.gone = true; // a plan that cannot be read now never takes the open item, and an edit in it, off the screen
+    s.labels = r.labels ?? s.labels;
     s.rows = p?.planItems ?? null;
     openPlanets(s);
     cx.notify();
@@ -81,8 +82,9 @@ function modelFromCopy(p, s, cx) {
   const b = (s.build ??= {});
   if (s.rows === p.planItems || busy(b)) return;
   runRefresh(b, cx, async (cx) => {
-    const rows = p.planItems;
-    s.model = buildPlanModel(rows, s.labels);
+    const rows = p.planItems, kept = heldPlan(planCtx(p)?.key, rows);
+    s.gone = kept.gone;
+    if (!kept.gone || !s.model) s.model = buildPlanModel(kept.items, s.labels);
     s.rows = rows;
     openPlanets(s);
     cx.notify();
@@ -152,13 +154,13 @@ function treeView(o, t, p, s) {
       .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
         .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
-      .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level]))
+      .when(!s.sel, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level])))
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title))
       .when(Boolean(mark), (el) => el.child(mark))
       .child(priorityChip(o, t, item))
       .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
-        .child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))
+        .when(!s.sel, (e) => e.child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))) // the titles have its room beside a panel
         .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
   }));
 }
@@ -385,7 +387,7 @@ function itemPanelView(host, o, t, p, s, x) {
     .child(tabBody(host, t, p, s, x));
   const c = countsOf(s.view, x.id);
   return itemPanel(o, t, x, { path: path.map((n) => `${n.name} ${n.title}`).join(" › "), status: [TASK_EN[x.status] ?? x.status, TASK_COLOR[x.status] ?? "#9aa3ad"],
-    progress: extra ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
+    progress: extra || !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
 }
 
 // ---------------------------------------------------------------- the tab
@@ -432,7 +434,6 @@ export function planTab(host, t, p, cx) {
   }
   planDrawn(p, s, reading);
   readDrafts(cx);
-  bindPlanKeys(cx);
   const o = editable(host, p, s, cx);
   const x = s.sel ? s.view.byId.get(s.sel) : null;
   const scope = s.scope ? s.view.byId.get(s.scope) : null;
@@ -443,11 +444,12 @@ export function planTab(host, t, p, cx) {
   const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
-      .child(h_flex().gap(T.sp.md).items_center()
+      .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.sm).text_color(t.muted).child(head))
         .child(div().flex_1())
         .child(sortSwitch(t, "plan"))
-        .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
+        .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => { if (s.gone) { forgetPlan(planCtx(p)?.key); s.gone = false; } reloadPlan(host, p, c); }, { small: true, ghost: true })))
+      .when(Boolean(s.gone), (el) => el.child(div().id("mp-plan-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, p, s)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "Board: while the plan is read" : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))

@@ -14,8 +14,8 @@ import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, d
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
-import { planCtx, planView, isShort, fullPlan, editVersion } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, bindPlanKeys, planSaved } from "./planeditview.js";
+import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, planSaved } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -106,7 +106,8 @@ async function spacedockPlans() {
         used = { ...one, sd: a.sd, machines: [a.machine, ...one.machines.filter((m) => m !== a.machine)] };
         break;
       }
-    out.push(spacedockPlanEntry(used.sd, Array.isArray(plan) ? plan : [], used));
+    const kept = heldPlan(planCtx(used.sd)?.key, arr(plan));
+    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used), gone: kept.gone });
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -314,7 +315,7 @@ export function planTree(t, items, ns, labels = null, { host = null, ctx = null,
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
-  const panel = sel ? itemDetailCard(o, t, sel.id, sum && sel.level !== "task" && sel.level !== "item" ? `${sum.d} of ${sum.n} ${sum.n === 1 ? "task" : "tasks"} done` : "") : null;
+  const panel = sel ? itemDetailCard(o, t, sel.id, sum?.n && sel.level !== "task" && sel.level !== "item" ? `${sum.d} of ${sum.n} ${sum.n === 1 ? "task" : "tasks"} done` : "") : null;
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host?.takeSide);
   if (aside) host.side = panel;
@@ -591,7 +592,6 @@ export function artifactsView(ws, t, cx) {
   const picked = A.tab === "tree" && Boolean(A.pick[`a:${a.key}`]);
   if (picked) ws.takeSide?.();
   readDrafts(cx);
-  bindPlanKeys(cx);
   const wide = ws.contentW() >= 900;
   const pick = (x) => (_e, cx) => { A.sel = x.key; A.tab = "plan"; cx.notify(); };
   const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
@@ -638,6 +638,7 @@ export function artifactsView(ws, t, cx) {
       .when(n > 0 && Boolean(project), (el) => el.child(a.planOf === project
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
         : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
+    .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
     .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
     .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))
