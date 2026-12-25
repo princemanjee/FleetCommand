@@ -7,16 +7,27 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import "./herdr-mod-mock.ts";
 import { closeAgent } from "../src/adapters.ts";
+import { runAgentCommand } from "../src/agent-cli.ts";
+import { stopRefusal } from "../src/agent-guard.ts";
 import {
   endTree,
+  JOB_AFTER_MS,
+  leftJobs,
   localTreeHost,
+  parseNames,
   parseProcessList,
   remoteTreeHost,
   seeTree,
+  spareOf,
+  stopLine,
+  stoppedClean,
   stopTerminal,
   type TreeHost,
 } from "../src/agent-tree.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { processAlive, processEnd } from "../src/proc.ts";
 
@@ -27,12 +38,25 @@ setDefaultTimeout(60_000);
 interface Row {
   ppid: number;
   started: string;
+  name?: string;
 }
 
-/** A made-up machine: its processes, and what was ended on it. */
-function machine(rows: Record<number, Row>, o: { stale?: boolean } = {}) {
+/**
+ * A made-up machine: its processes, and what was asked and forced to end on it. `polite`: its
+ * programs end when asked; otherwise only when forced. `deaf`: these end on neither.
+ */
+function machine(
+  rows: Record<number, Row>,
+  o: {
+    stale?: boolean;
+    polite?: boolean;
+    deaf?: number[];
+    log?: string[];
+  } = {},
+) {
   const table = new Map(Object.entries(rows).map(([k, v]) => [Number(k), v]));
-  const ended: number[] = [];
+  const asked: number[] = [];
+  const forced: number[] = [];
   const host: TreeHost = {
     parentsGoStale: o.stale === true,
     parents: async () => new Map([...table].map(([pid, r]) => [pid, r.ppid])),
@@ -43,17 +67,27 @@ function machine(rows: Record<number, Row>, o: { stale?: boolean } = {}) {
           return r === undefined ? [] : [[pid, r.started] as const];
         }),
       ),
-    end: async (pids) => {
+    end: async (pids, force) => {
+      o.log?.push(`${force ? "force" : "ask"} ${pids.join(",")}`);
       for (const pid of pids) {
-        ended.push(pid);
-        table.delete(pid);
+        (force ? forced : asked).push(pid);
+        if (o.deaf?.includes(pid)) continue;
+        if (force || o.polite === true) table.delete(pid);
       }
     },
+    names: async (pids) =>
+      new Map(
+        pids.flatMap((pid) => {
+          const n = table.get(pid)?.name;
+          return n === undefined ? [] : [[pid, n] as const];
+        }),
+      ),
   };
-  return { host, table, ended };
+  return { host, table, asked, forced };
 }
 
-const fast = { waitMs: 0 };
+/** No waiting: what is asked and does not end at once is forced. */
+const fast = { waitMs: 0, graceMs: 0 };
 
 describe("the tree under a terminal's program", () => {
   test("is the program and all it started, and none of its neighbours", async () => {
@@ -94,8 +128,8 @@ describe("ending what is left of a noted tree", () => {
     m.table.delete(100);
     m.table.delete(101);
     m.table.set(102, { ppid: 1, started: "d" });
-    const ended = await endTree(m.host, seen, fast);
-    expect(ended).toEqual([102]);
+    const r = await endTree(m.host, seen, fast);
+    expect(r).toEqual({ ended: [102], left: [], looked: true });
     expect([...m.table.keys()].sort((a, b) => a - b)).toEqual([1, 200, 201]);
   });
 
@@ -109,8 +143,12 @@ describe("ending what is left of a noted tree", () => {
     // 101 ended by itself, and an unrelated program now has its number, with children of its own.
     m.table.set(101, { ppid: 1, started: "later" });
     m.table.set(300, { ppid: 101, started: "later" });
-    expect(await endTree(m.host, seen, fast)).toEqual([]);
-    expect(m.ended).toEqual([]);
+    expect(await endTree(m.host, seen, fast)).toEqual({
+      ended: [],
+      left: [],
+      looked: true,
+    });
+    expect([...m.asked, ...m.forced]).toEqual([]);
   });
 
   test("ends what a noted process started after the tree was noted", async () => {
@@ -122,8 +160,9 @@ describe("ending what is left of a noted tree", () => {
     m.table.delete(100);
     m.table.set(150, { ppid: 101, started: "e" });
     m.table.set(151, { ppid: 150, started: "f" });
-    const ended = await endTree(m.host, seen, fast);
-    expect(ended.sort()).toEqual([101, 150, 151]);
+    const r = await endTree(m.host, seen, fast);
+    expect(r.ended.sort()).toEqual([101, 150, 151]);
+    expect(r.left).toEqual([]);
   });
 
   test("looks again, so a process that outlived the first ending, and what it started meanwhile, go too", async () => {
@@ -134,15 +173,16 @@ describe("ending what is left of a noted tree", () => {
     const seen = (await seeTree(m.host, 100)) ?? [];
     const end = m.host.end;
     let first = true;
-    m.host.end = async (pids) => {
+    m.host.end = async (pids, force) => {
+      if (!force) return end(pids, force);
       // The first time 101 is not ended, and it starts one more.
-      await end(first ? pids.filter((x) => x !== 101) : pids);
+      await end(first ? pids.filter((x) => x !== 101) : pids, force);
       if (first) m.table.set(160, { ppid: 101, started: "g" });
       first = false;
     };
-    await endTree(m.host, seen, fast);
+    const r = await endTree(m.host, seen, fast);
     expect([...m.table.keys()]).toEqual([]);
-    expect(m.ended.sort()).toEqual([100, 101, 160]);
+    expect(r.ended.sort()).toEqual([100, 101, 160]);
   });
 
   test("never ends the program doing the closing or what it runs under", async () => {
@@ -154,7 +194,32 @@ describe("ending what is left of a noted tree", () => {
     });
     m.host.spare = () => new Set([102, 101, 100, 1]);
     const seen = (await seeTree(m.host, 100)) ?? [];
-    expect(await endTree(m.host, seen, fast)).toEqual([103]);
+    const r = await endTree(m.host, seen, fast);
+    expect(r.ended).toEqual([103]);
+    // The spared ones run on and are not called left over: they are not this stop's to end.
+    expect(r.left).toEqual([]);
+    expect(m.forced).toEqual([103]);
+  });
+
+  test("the spared ones are this program and everything it runs under", () => {
+    // src/agent-tree.ts `spareOf`: walks up by the parents given, and ends on a loop.
+    const parents = new Map([
+      [500, 400],
+      [400, 300],
+      [300, 1],
+      [1, 1],
+      [600, 400], // a brother: not spared
+    ]);
+    expect([...spareOf(parents, 500)].sort((a, b) => a - b)).toEqual([
+      1, 300, 400, 500,
+    ]);
+    // A number with no parent listed is spared alone.
+    expect([...spareOf(new Map(), 77)]).toEqual([77]);
+    // On the real machine: this test run and the program that started it.
+    const host = localTreeHost();
+    const mine = host.spare?.(new Map([[process.pid, process.ppid]]));
+    expect(mine?.has(process.pid)).toBe(true);
+    expect(mine?.has(process.ppid)).toBe(true);
   });
 
   test("Windows: a process is no child of a parent that started after it", async () => {
@@ -170,35 +235,103 @@ describe("ending what is left of a noted tree", () => {
     );
     const seen = (await seeTree(m.host, 100)) ?? [];
     expect(seen.map((s) => s.pid).sort()).toEqual([100, 101]);
-    expect((await endTree(m.host, seen, fast)).sort()).toEqual([100, 101]);
+    expect((await endTree(m.host, seen, fast)).ended.sort()).toEqual([
+      100, 101,
+    ]);
     expect([...m.table.keys()].sort()).toEqual([900, 901]);
   });
 
-  test("stops when the machine cannot be looked at", async () => {
+  test("when the machine cannot be looked at, nothing is ended and nothing is called ended", async () => {
     const m = machine({ 100: { ppid: 1, started: "b" } });
     const seen = (await seeTree(m.host, 100)) ?? [];
     m.host.parents = async () => undefined;
-    expect(await endTree(m.host, seen, fast)).toEqual([]);
-    expect(m.ended).toEqual([]);
+    expect(await endTree(m.host, seen, fast)).toEqual({
+      ended: [],
+      left: [],
+      looked: false,
+    });
+    expect([...m.asked, ...m.forced]).toEqual([]);
+  });
+
+  test("a program is asked first, and one that ends when asked is never forced", async () => {
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b" },
+        101: { ppid: 100, started: "c" },
+      },
+      { polite: true },
+    );
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, { waitMs: 0, graceMs: 1000 });
+    expect(m.asked.sort()).toEqual([100, 101]);
+    expect(m.forced).toEqual([]);
+    expect(r.ended.sort()).toEqual([100, 101]);
+  });
+
+  test("a program that finishes its work within the few seconds given is not forced", async () => {
+    // A `git commit` that was asked to end: it finishes writing and goes by itself two looks later.
+    const m = machine({
+      100: { ppid: 1, started: "b" },
+      101: { ppid: 100, started: "c", name: "git" },
+    });
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const parents = m.host.parents;
+    let looks = 0;
+    m.host.parents = async () => {
+      if (++looks === 3) {
+        m.table.delete(100);
+        m.table.delete(101);
+      }
+      return parents();
+    };
+    const r = await endTree(m.host, seen, { waitMs: 1, graceMs: 5000 });
+    expect(m.forced).toEqual([]);
+    expect(r).toEqual({ ended: [100, 101], left: [], looked: true });
+  });
+
+  test("a program that still runs after the forcing is named, and never counted as ended", async () => {
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b", name: "claude" },
+        101: { ppid: 100, started: "c", name: "bun" },
+        102: { ppid: 100, started: "c", name: "node" },
+      },
+      { deaf: [102] },
+    );
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, { ...fast, passes: 2 });
+    expect(r.ended.sort()).toEqual([100, 101]);
+    expect(r.left).toEqual([{ pid: 102, started: "c", name: "node" }]);
+    expect(r.looked).toBe(true);
+    // It was forced on each pass, and looked at after each.
+    expect(m.forced.filter((p) => p === 102).length).toBe(2);
   });
 });
 
 describe("another machine's processes", () => {
-  test("a ps listing and a Windows listing are read alike", () => {
+  test("a ps listing and a Windows listing are read alike, each program with its name", () => {
     const ps = [
-      "  100     1 S    Fri Dec 25 10:00:01 2026",
-      "  101   100 S+   Fri Dec 25 10:00:02 2026",
-      "  102   101 Z    Fri Dec 25 10:00:03 2026",
+      "  100     1 S    Fri Dec 25 10:00:01 2026 /usr/local/bin/claude",
+      "  101   100 S+   Fri Dec 25 10:00:02 2026 bun",
+      "  102   101 Z    Fri Dec 25 10:00:03 2026 (bun)",
+      "  103   101 S    Fri Dec 25 10:00:04 2026",
       "garbage",
     ].join("\n");
     expect([...parseProcessList(ps, false)]).toEqual([
-      [100, { ppid: 1, started: "Fri Dec 25 10:00:01 2026" }],
-      [101, { ppid: 100, started: "Fri Dec 25 10:00:02 2026" }],
+      [100, { ppid: 1, started: "Fri Dec 25 10:00:01 2026", name: "claude" }],
+      [101, { ppid: 100, started: "Fri Dec 25 10:00:02 2026", name: "bun" }],
+      [103, { ppid: 101, started: "Fri Dec 25 10:00:04 2026" }],
     ]);
-    const win = "4 0 133800000000000000\r\n100 4 133800000010000000\r\n\r\n";
+    const win =
+      "4 0 133800000000000000 System\r\n100 4 133800000010000000 bun.exe\r\n101 4 133800000010000001\r\n\r\n";
     expect([...parseProcessList(win, true)]).toEqual([
-      [4, { ppid: 0, started: "133800000000000000" }],
-      [100, { ppid: 4, started: "133800000010000000" }],
+      [4, { ppid: 0, started: "133800000000000000", name: "System" }],
+      [100, { ppid: 4, started: "133800000010000000", name: "bun.exe" }],
+      [101, { ppid: 4, started: "133800000010000001" }],
+    ]);
+    expect([...parseNames("  100 /opt/bin/node\n  101 sh\nx\n")]).toEqual([
+      [100, "node"],
+      [101, "sh"],
     ]);
   });
 
@@ -219,63 +352,78 @@ describe("another machine's processes", () => {
         };
       }) as never,
     };
-    return { client, calls };
+    const told = () =>
+      calls
+        .map((c) => c.argv)
+        .filter((a) => a[0] === "kill" || a[0] === "taskkill");
+    return { client, calls, told };
   }
 
-  test("a Mac is asked with ps and told with kill, on that machine", async () => {
+  test("a Mac is asked with ps, then told with kill -15 and after that kill -9, on that machine", async () => {
     const f = far(
       [
-        "100 1 S Fri Dec 25 10:00:01 2026",
-        "101 100 S Fri Dec 25 10:00:02 2026",
-        "200 1 S Fri Dec 25 10:00:02 2026",
+        "100 1 S Fri Dec 25 10:00:01 2026 claude",
+        "101 100 S Fri Dec 25 10:00:02 2026 bun",
+        "200 1 S Fri Dec 25 10:00:02 2026 bun",
       ].join("\n"),
     );
     const host = remoteTreeHost(f.client, "mac", false);
     const seen = (await seeTree(host, 100)) ?? [];
     expect(seen.map((s) => s.pid)).toEqual([100, 101]);
-    await endTree(host, seen, { passes: 1 });
+    // This made-up machine never ends anything, so both are named as still running.
+    const r = await endTree(host, seen, { ...fast, passes: 1 });
     expect(f.calls.every((c) => c.on === "mac")).toBe(true);
-    expect(f.calls.at(-1)?.argv).toEqual(["kill", "-9", "100", "101"]);
+    expect(f.told()).toEqual([
+      ["kill", "-15", "100", "101"],
+      ["kill", "-9", "100", "101"],
+    ]);
+    expect(r.left.map((p) => `${p.name} ${p.pid}`)).toEqual([
+      "claude 100",
+      "bun 101",
+    ]);
   });
 
   test("a Windows machine is told to end each process alone, never with /T", async () => {
-    const f = far("4 0 1000\n100 4 2000\n101 100 2100\n900 100 500\n");
+    const f = far(
+      "4 0 1000 System\n100 4 2000 bun.exe\n101 100 2100 node.exe\n900 100 500 other.exe\n",
+    );
     const host = remoteTreeHost(f.client, "rog", true);
     const seen = (await seeTree(host, 100)) ?? [];
-    await endTree(host, seen, { passes: 1 });
-    expect(f.calls.at(-1)?.argv).toEqual([
-      "taskkill",
-      "/F",
-      "/PID",
-      "100",
-      "/PID",
-      "101",
+    await endTree(host, seen, { ...fast, passes: 1 });
+    expect(f.told()).toEqual([
+      ["taskkill", "/PID", "100", "/PID", "101"],
+      ["taskkill", "/F", "/PID", "100", "/PID", "101"],
     ]);
   });
 });
 
-describe("stopping a terminal", () => {
-  function term(over: Partial<Terminal> = {}): Terminal {
-    return {
-      address: "t1",
-      argv: ["claude"],
-      cols: 200,
-      created_ms: 0,
-      cwd: "/work",
-      labels: {},
-      rows: 120,
-      screen: "exact",
-      state: "live",
-      pid: 100,
-      ...over,
-    } as Terminal;
-  }
+function term(over: Partial<Terminal> = {}): Terminal {
+  return {
+    address: "t1",
+    argv: ["claude"],
+    cols: 200,
+    created_ms: 0,
+    cwd: "/work",
+    labels: {},
+    rows: 120,
+    screen: "exact",
+    state: "live",
+    pid: 100,
+    ...over,
+  } as Terminal;
+}
 
-  function core(t: Terminal, onKill: () => void = () => {}) {
+describe("stopping a terminal", () => {
+  function core(
+    t: Terminal,
+    onKill: () => void = () => {},
+    log: string[] = [],
+  ) {
     const did: string[] = [];
     const client = {
       call: (async (method: string) => {
         did.push(method);
+        log.push(method);
         if (method === "terminal.get") return t;
         if (method === "terminal.kill") {
           onKill();
@@ -288,64 +436,364 @@ describe("stopping a terminal", () => {
     return { client, did };
   }
 
-  test("notes the tree first, ends the terminal, then ends what is left", async () => {
-    const m = machine({
-      100: { ppid: 1, started: "b" },
-      101: { ppid: 100, started: "c" },
-      102: { ppid: 101, started: "d" },
-      200: { ppid: 1, started: "b" },
-    });
+  test("notes the tree, asks what the program started, ends the terminal, forces what is left, and looks again", async () => {
+    const log: string[] = [];
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b" },
+        101: { ppid: 100, started: "c" },
+        102: { ppid: 101, started: "d" },
+        200: { ppid: 1, started: "b" },
+      },
+      { log },
+    );
     // The core ends the program and its shell; the test run stays.
-    const c = core(term(), () => {
-      m.table.delete(100);
-      m.table.delete(101);
-    });
-    const after = await stopTerminal(c.client, "t1", {
+    const c = core(
+      term(),
+      () => {
+        m.table.delete(100);
+        m.table.delete(101);
+      },
+      log,
+    );
+    const s = await stopTerminal(c.client, "t1", {
       host: () => m.host,
       end: fast,
     });
-    expect(after.state).toBe("finished");
-    expect(c.did).toEqual(["terminal.get", "terminal.kill"]);
-    expect(m.ended).toEqual([102]);
+    // The terminal's own program is not asked: the terminal's ending is its turn.
+    expect(log).toEqual([
+      "terminal.get",
+      "ask 101,102",
+      "terminal.kill",
+      "force 102",
+    ]);
+    expect(s.terminal.state).toBe("finished");
+    expect(s).toMatchObject({ checked: true, left: [] });
+    expect(stoppedClean(s)).toBe(true);
+    expect(stopLine("stopped", "t1", s)).toBe("stopped t1");
     expect([...m.table.keys()]).toEqual([200]);
   });
 
-  test("closeAgent does the same and removes the terminal", async () => {
+  test("a git commit under the agent is given its few seconds before the terminal is ended", async () => {
+    const log: string[] = [];
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b" },
+        101: { ppid: 100, started: "c", name: "git" },
+      },
+      { log },
+    );
+    // The commit finishes two looks after it was asked.
+    const parents = m.host.parents;
+    let looks = 0;
+    m.host.parents = async () => {
+      if (++looks === 4) m.table.delete(101);
+      return parents();
+    };
+    const c = core(term(), () => m.table.delete(100), log);
+    const s = await stopTerminal(c.client, "t1", {
+      host: () => m.host,
+      end: { waitMs: 1, graceMs: 5000 },
+    });
+    expect(log).toEqual(["terminal.get", "ask 101", "terminal.kill"]);
+    expect(m.forced).toEqual([]);
+    expect(stoppedClean(s)).toBe(true);
+  });
+
+  test("a program that still runs is named, and the stop is not called stopped", async () => {
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b" },
+        102: { ppid: 100, started: "d", name: "node" },
+      },
+      { deaf: [102] },
+    );
+    const c = core(term(), () => m.table.delete(100));
+    const s = await stopTerminal(c.client, "t1", {
+      host: () => m.host,
+      end: { ...fast, passes: 2 },
+    });
+    expect(s.checked).toBe(true);
+    expect(s.left).toEqual([{ pid: 102, started: "d", name: "node" }]);
+    expect(stoppedClean(s)).toBe(false);
+    expect(stopLine("stopped", "t1", s)).toBe(
+      "t1 is not stopped: its terminal is ended, but 1 of its programs still run: node (102)",
+    );
+  });
+
+  test("closeAgent does the same, removes the terminal and hands back what the look found", async () => {
     const m = machine({
       100: { ppid: 1, started: "b" },
       102: { ppid: 100, started: "d" },
     });
     const c = core(term(), () => m.table.delete(100));
-    await closeAgent(c.client, "t1", { host: () => m.host, end: fast });
+    const s = await closeAgent(c.client, "t1", {
+      host: () => m.host,
+      end: fast,
+    });
     expect(c.did).toEqual(["terminal.get", "terminal.kill", "terminal.rm"]);
-    expect(m.ended).toEqual([102]);
+    expect(m.forced).toEqual([102]);
+    expect(stopLine("closed", "t1", s)).toBe("closed t1");
   });
 
-  test("a finished terminal, or one with no program number, ends no process", async () => {
-    for (const t of [term({ state: "finished" }), term({ pid: null })]) {
-      const m = machine({ 100: { ppid: 1, started: "b" } });
-      const c = core(t);
-      await stopTerminal(c.client, "t1", { host: () => m.host, end: fast });
-      expect(m.ended).toEqual([]);
-      expect(c.did).toContain("terminal.kill");
+  test("a finished terminal ends no process and has nothing to check", async () => {
+    const m = machine({ 100: { ppid: 1, started: "b" } });
+    const c = core(term({ state: "finished" }));
+    const s = await stopTerminal(c.client, "t1", {
+      host: () => m.host,
+      end: fast,
+    });
+    expect([...m.asked, ...m.forced]).toEqual([]);
+    expect(c.did).toContain("terminal.kill");
+    expect(stoppedClean(s)).toBe(true);
+    expect(s.checked).toBe(true);
+  });
+
+  test("a running terminal whose programs cannot be read is ended, and said to be unchecked", async () => {
+    const broken = [
+      {
+        t: term({ pid: null }),
+        host: () => machine({ 100: { ppid: 1, started: "b" } }).host,
+      },
+      {
+        t: term(),
+        host: () => {
+          throw new Error("no such machine");
+        },
+      },
+      { t: term(), host: () => undefined },
+      // The program is gone from the listing before it could be noted.
+      { t: term(), host: () => machine({}).host },
+    ];
+    for (const b of broken) {
+      const c = core(b.t);
+      const s = await stopTerminal(c.client, "t1", { host: b.host, end: fast });
+      expect(s.terminal.state).toBe("finished");
+      expect(s.checked).toBe(false);
+      expect(stopLine("stopped", "t1", s)).toBe(
+        "t1: its terminal is ended, but its machine's programs could not be read, so what it started may still run",
+      );
     }
   });
 
-  test("the terminal is ended even when its machine cannot be looked at", async () => {
-    const c = core(term());
-    const after = await stopTerminal(c.client, "t1", {
-      host: () => {
-        throw new Error("no such machine");
-      },
+  test("the machine cannot be read after the ending: unchecked, not stopped", async () => {
+    const m = machine({
+      100: { ppid: 1, started: "b" },
+      101: { ppid: 100, started: "c" },
     });
-    expect(after.state).toBe("finished");
+    const c = core(term(), () => {
+      m.table.delete(100);
+      m.host.parents = async () => undefined;
+    });
+    const s = await stopTerminal(c.client, "t1", {
+      host: () => m.host,
+      end: fast,
+    });
+    expect(s.checked).toBe(false);
+    expect(stopLine("stopped", "t1", s)).not.toMatch(/^stopped/);
   });
 
   test("in the tests no real machine is looked at, whatever number a made-up terminal says", async () => {
-    // test/preload.ts: without a host of its own, closing reaches no machine at all.
+    // test/preload.ts puts a stand-in in place of the real machine: without a host of its own, a
+    // stop reads no process list and ends no process, even for the number of this very test run.
     const c = core(term({ pid: process.pid }));
-    await closeAgent(c.client, "t1");
+    const closed = await closeAgent(c.client, "t1");
     expect(processAlive(process.pid)).toBe(true);
+    expect(closed.checked).toBe(false);
+    // The parent of this run, which the real machine would list with this run under it.
+    const s = await stopTerminal(
+      core(term({ pid: process.ppid })).client,
+      "t1",
+    );
+    expect(s).toMatchObject({ checked: false, left: [] });
+    expect(processAlive(process.pid)).toBe(true);
+    expect(processAlive(process.ppid)).toBe(true);
+    // And what an agent left running is not read either.
+    expect(
+      await leftJobs(core(term()).client, term({ pid: process.ppid })),
+    ).toBeUndefined();
+  });
+});
+
+describe("who may stop which terminal (fleetctl agent stop)", () => {
+  const known: Record<string, Terminal> = {
+    t5: term({ address: "t5", labels: { "fleet.role": "commander" } }),
+    t6: term({ address: "t6", labels: { "fleet.role": "commander" } }),
+    t7: term({
+      address: "t7",
+      labels: { "fleet.role": "fighter" },
+      parent: "t5",
+    }),
+    t8: term({
+      address: "t8",
+      labels: { "fleet.role": "fighter" },
+      parent: "t6",
+    }),
+    t2: term({ address: "t2", labels: { "fleet.role": "watcher" } }),
+    t3: term({ address: "t3", labels: { "fleet.role": "first-mate" } }),
+    t9: term({ address: "t9", labels: {} }), // the owner's own
+  };
+  const callerOf = async (id: string) => {
+    const t = known[id];
+    if (t === undefined) throw new Error("not_found");
+    return t;
+  };
+  const ask = (target: string, env: Record<string, string | undefined>) =>
+    stopRefusal(known[target] as Terminal, env, callerOf);
+
+  test("the watcher's and the supervisor's terminals are never stopped this way, whoever asks", async () => {
+    expect(await ask("t2", {})).toContain("the watcher's terminal");
+    expect(await ask("t3", {})).toContain("the supervisor's terminal");
+    expect(await ask("t3", { HC_TERMINAL_ID: "t9" })).toContain("supervisor");
+  });
+
+  test("no terminal stops itself", async () => {
+    expect(await ask("t9", { HC_TERMINAL_ID: "t9" })).toContain(
+      "does not stop itself",
+    );
+    expect(await ask("t5", { HC_TERMINAL_ID: "t5" })).toContain(
+      "does not stop itself",
+    );
+  });
+
+  test("an agent stops only the helpers it started itself", async () => {
+    const me = { HC_TERMINAL_ID: "t5" };
+    expect(await ask("t7", me)).toBeNull();
+    // Another agent, another agent's helper, the owner's terminal: refused.
+    for (const other of ["t6", "t8", "t9"])
+      expect(await ask(other, me)).toContain(
+        "stops only the helpers it started",
+      );
+    // A helper stops nothing, not even the agent that started it.
+    expect(await ask("t5", { HC_TERMINAL_ID: "t7" })).toContain("fighter");
+  });
+
+  test("the owner, and the window, may stop any agent", async () => {
+    for (const env of [{}, { HC_TERMINAL_ID: "t9" }])
+      for (const target of ["t5", "t7"])
+        expect(await ask(target, env)).toBeNull();
+  });
+
+  test("an agent whose own terminal cannot be read stops nothing", async () => {
+    expect(
+      await ask("t7", {
+        HC_TERMINAL_ID: "t404",
+        FLEET_COMMANDER_TASK: "P1.SS1.SH1.T1",
+      }),
+    ).toContain("cannot be read");
+    // Not in a terminal at all (the window, a script of the owner's): not an agent.
+    expect(
+      await ask("t7", { FLEET_COMMANDER_TASK: "P1.SS1.SH1.T1" }),
+    ).toBeNull();
+  });
+
+  function session(terminals: Record<string, Terminal>) {
+    const did: string[] = [];
+    const s = {
+      request: async (method: string, params: { terminal?: string }) => {
+        did.push(method);
+        if (method === "hello")
+          return { generation: 1, core: {}, features: [], methods: [] };
+        const t = terminals[params?.terminal ?? ""];
+        if (t === undefined) throw new Error("not_found");
+        if (method === "terminal.kill") return { ...t, state: "finished" };
+        return t;
+      },
+      close: () => {},
+    } as unknown as HcSession;
+    return { s, did };
+  }
+  async function run(args: string[], env: Record<string, string>) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const { s, did } = session(known);
+    const code = await runAgentCommand(args, {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      connect: async () => s,
+      env,
+    });
+    return { code, out, err, did };
+  }
+
+  test("the command refuses before it ends anything", async () => {
+    const r = await run(["stop", "t2"], {});
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("refused: t2 is the watcher's terminal");
+    expect(r.did).not.toContain("terminal.kill");
+    const own = await run(["stop", "t6"], { HC_TERMINAL_ID: "t5" });
+    expect(own.code).toBe(1);
+    expect(own.did).not.toContain("terminal.kill");
+  });
+
+  test("the command says stopped only for a stop that was checked", async () => {
+    // Here no machine is looked at (test/preload.ts), so a running terminal's stop is unchecked.
+    const r = await run(["stop", "t5", "--json"], {});
+    expect(r.did).toContain("terminal.kill");
+    expect(r.code).toBe(1);
+    const said = JSON.parse(r.out[0] as string);
+    expect(said).toMatchObject({
+      address: "t5",
+      state: "finished",
+      checked: false,
+      left: [],
+    });
+    expect(said.line).toContain("could not be read");
+    const plain = await run(["stop", "t5"], {});
+    expect(plain.out[0]).not.toMatch(/^stopped/);
+    const close = await run(["close", "t5"], {});
+    expect(close.code).toBe(1);
+    expect(close.out[0]).not.toMatch(/^closed/);
+  });
+});
+
+describe("what an agent left running on purpose", () => {
+  const SEC = 1000;
+  function withTimes(rows: Record<number, Row>) {
+    const m = machine(rows);
+    m.host.ms = (started) => Number(started);
+    return m;
+  }
+
+  test("is what started well after the agent's own program: its helpers from the start are not", async () => {
+    const m = withTimes({
+      100: { ppid: 1, started: "0", name: "claude" },
+      101: { ppid: 100, started: String(5 * SEC), name: "node" }, // a helper from the start
+      102: { ppid: 100, started: String(JOB_AFTER_MS + SEC), name: "bun" }, // a dev server
+      103: { ppid: 102, started: String(JOB_AFTER_MS + 2 * SEC), name: "node" },
+      104: {
+        ppid: 102,
+        started: String(JOB_AFTER_MS + 2 * SEC),
+        name: "conhost.exe",
+      },
+      200: { ppid: 1, started: String(90 * SEC), name: "bun" }, // another agent's
+    });
+    const jobs = await leftJobs({ call: (async () => ({})) as never }, term(), {
+      host: () => m.host,
+    });
+    expect(jobs?.map((j) => `${j.name} ${j.pid}`)).toEqual([
+      "bun 102",
+      "node 103",
+    ]);
+    expect([...m.asked, ...m.forced]).toEqual([]);
+  });
+
+  test("is none for an agent that started nothing, and unknown when the machine cannot be read", async () => {
+    const client = { call: (async () => ({})) as never };
+    const m = withTimes({ 100: { ppid: 1, started: "0" } });
+    expect(await leftJobs(client, term(), { host: () => m.host })).toEqual([]);
+    expect(
+      await leftJobs(client, term(), { host: () => undefined }),
+    ).toBeUndefined();
+    expect(
+      await leftJobs(client, term({ state: "finished" }), {
+        host: () => m.host,
+      }),
+    ).toBeUndefined();
+    m.host.parents = async () => undefined;
+    expect(
+      await leftJobs(client, term(), { host: () => m.host }),
+    ).toBeUndefined();
   });
 });
 
@@ -397,6 +845,9 @@ describe("on this machine, with real programs", () => {
     expect(pidsIn(mine).every((x) => noted.has(x))).toBe(true);
     expect(pidsIn(other).some((x) => noted.has(x))).toBe(false);
     expect(noted.has(process.pid)).toBe(false);
+    // Each of them has a name on this machine, for the message that says what still runs.
+    const names = await host.names?.(pidsIn(mine));
+    expect(names?.size).toBe(4);
 
     // What the core does: the program itself is ended. The rest of its tree is still running.
     processEnd(agent.pid as number, { alone: true });
@@ -405,20 +856,28 @@ describe("on this machine, with real programs", () => {
     const left = pidsIn(mine).filter(processAlive);
     expect(left.length).toBeGreaterThanOrEqual(1);
 
-    const ended = await endTree(host, seen);
-    expect(left.every((x) => ended.includes(x))).toBe(true);
-    expect(ended.every((x) => noted.has(x))).toBe(true);
-    expect(await until(() => pidsIn(mine).every((x) => !processAlive(x)))).toBe(
-      true,
-    );
+    const r = await endTree(host, seen, { graceMs: 1000 });
+    // The look after the ending saw every one of them gone.
+    expect(r.looked).toBe(true);
+    expect(r.left).toEqual([]);
+    expect(left.every((x) => r.ended.includes(x))).toBe(true);
+    expect(r.ended.every((x) => noted.has(x))).toBe(true);
+    expect(pidsIn(mine).filter(processAlive)).toEqual([]);
     // The neighbour's four, and this test run itself, are untouched.
     expect(pidsIn(other).filter(processAlive).length).toBe(4);
     expect(neighbour.exitCode).toBeNull();
   });
 });
 
-describe("FleetView's Stop (source)", () => {
+describe("FleetView's Stop", () => {
   const src = (f: string) => readFileSync(join(modDir, f), "utf8");
+  const stopFn = () => {
+    const lib = src("lib.js");
+    return lib.slice(
+      lib.indexOf("export function stopTree(address)"),
+      lib.indexOf("export function stopTreeSaid("),
+    );
+  };
 
   test("no control ends a terminal alone: every one goes through stopTree", () => {
     for (const f of [
@@ -428,36 +887,122 @@ describe("FleetView's Stop (source)", () => {
       "workspace.js",
     ])
       expect(src(f)).not.toContain('"terminal.kill"');
-    const lib = src("lib.js");
-    expect(lib.split('"terminal.kill"').length - 1).toBe(1);
-    const fn = lib.slice(
-      lib.indexOf("export function stopTree(address)"),
-      lib.indexOf("export function stopTreeSaid("),
+    expect(src("lib.js").split('"terminal.kill"').length - 1).toBe(1);
+    const fn = stopFn();
+    expect(fn).toContain('["agent", "stop", addr, "--json"]');
+    // Only a fleetctl from before `agent stop` leaves the old way, and that is said, never "Stopped".
+    expect(fn).toContain(
+      'run("terminal.kill", { terminal: addr }); return OLD;',
     );
-    expect(fn).toContain('["agent", "stop", addr]');
-    // An older fleetctl has no `agent stop`: the terminal is then ended the old way.
-    expect(fn).toContain('run("terminal.kill", { terminal: addr })');
+    expect(fn).toContain("too old to end and check what it started");
   });
 
   test("an agent with no terminal named is never called stopped", () => {
     // Seen in the window on 25 Dec: "terminal.kill failed" under a toast that said "Stopped".
-    const lib = src("lib.js");
-    const fn = lib.slice(
-      lib.indexOf("export function stopTree(address)"),
-      lib.indexOf("export function stopTreeSaid("),
-    );
+    const fn = stopFn();
     const refusal = fn.indexOf('addr.startsWith("live:")');
     expect(refusal).toBeGreaterThan(0);
-    expect(refusal).toBeLessThan(fn.indexOf('["agent", "stop", addr]'));
+    expect(refusal).toBeLessThan(
+      fn.indexOf('["agent", "stop", addr, "--json"]'),
+    );
     expect(fn).toContain("nothing was stopped");
     // The Stop buttons that show no message of their own still say a failure.
-    expect(src("workspace.js")).toContain("stopTreeSaid(live.address, name)");
+    expect(src("workspace.js")).toContain(
+      "stopTreeSaid(live.address, name, p)",
+    );
     expect(src("agentsview.js")).toContain(
-      "stopTreeSaid(live.address, a.name)",
+      "stopTreeSaid(live.address, a.name, p)",
     );
   });
 
   test("a check can press Stop in the real window", () => {
     expect(src("palette.js")).toContain("/^agent-stop[:=]([^/]+)\\/(.+)$/");
+  });
+
+  test("it says Stopped only for what fleetctl looked at and found ended", async () => {
+    // biome-ignore lint/suspicious/noExplicitAny: FleetView modules are plain JS
+    const lib: any = await import(pathToFileURL(join(modDir, "lib.js")).href);
+    const answer = (j: object, ok = true) => ({
+      ok,
+      out: JSON.stringify(j),
+      json: ok ? j : null,
+      err: ok ? "" : "exit code 1",
+    });
+    const clean = { address: "t1", state: "finished", checked: true, left: [] };
+    expect(lib.stopTreeOutcome(answer(clean), "t1")).toBeNull();
+    // A program still runs: fleetctl exits 1 and names it.
+    const line =
+      "t1 is not stopped: its terminal is ended, but 1 of its programs still run: node (102)";
+    expect(
+      lib.stopTreeOutcome(
+        answer({ ...clean, left: [{ pid: 102, name: "node" }], line }, false),
+        "t1",
+      ),
+    ).toBe(line);
+    // Not looked at: never null.
+    expect(
+      lib.stopTreeOutcome(
+        answer({ ...clean, checked: false, line: "could not be read" }, false),
+        "t1",
+      ),
+    ).toBe("could not be read");
+    expect(
+      lib.stopTreeOutcome(answer({ ...clean, state: "live" }), "t1"),
+    ).not.toBeNull();
+    // After its time limit nothing is known, and that is what is said.
+    const late = lib.stopTreeOutcome(
+      { ok: false, out: "", json: null, err: "took longer than 40 s" },
+      "t1",
+      40,
+    );
+    expect(late).toContain("No answer within 40 s");
+    expect(late).toContain("not known");
+    // A refusal, and an answer with nothing in it.
+    expect(
+      lib.stopTreeOutcome(
+        {
+          ok: false,
+          out: "",
+          json: null,
+          err: "refused: t2 is the watcher's terminal",
+        },
+        "t2",
+      ),
+    ).toContain("refused");
+    expect(
+      lib.stopTreeOutcome({ ok: true, out: "", json: null, err: "" }, "t1"),
+    ).toContain("not known");
+  });
+
+  test("an agent stopped from here leaves the Agents list at once; a roster member stays", async () => {
+    // biome-ignore lint/suspicious/noExplicitAny: FleetView modules are plain JS
+    const lib: any = await import(pathToFileURL(join(modDir, "lib.js")).href);
+    const p = {
+      slug: "local:W5Test",
+      name: "W5Test",
+      agents: [
+        { name: "builder-one", commander: true, task: "P1.SS1.SH1.T1" },
+        { name: "builder-two", commander: true, task: "P1.SS1.SH1.T2" },
+        { name: "helper" }, // on the roster, with its own Start button
+      ],
+    };
+    const names = () =>
+      lib.withoutStopped(p).map((a: { name: string }) => a.name);
+    expect(names()).toEqual(["builder-one", "builder-two", "helper"]);
+    lib.agentStopped(p, "builder-one", "t1");
+    lib.agentStopped(p, "helper", "t3");
+    expect(names()).toEqual(["builder-two", "helper"]);
+    // The same list of projects comes back as the same object until something changes.
+    const all = [p, { slug: "local:Other", agents: [{ name: "x" }] }];
+    const first = lib.projectsWithoutStopped(all);
+    expect(first[0].agents.length).toBe(2);
+    expect(first[1]).toBe(all[1]);
+    expect(lib.projectsWithoutStopped(all)).toBe(first);
+    // Every Stop that names its project marks the agent; a failed stop marks none.
+    const said = src("lib.js");
+    expect(said).toContain("else if (p) agentStopped(p, name, address);");
+    expect(said).toContain(
+      "if (!err) agentStopped(project, name, live.address);",
+    );
   });
 });

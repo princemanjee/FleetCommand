@@ -213,7 +213,7 @@ async function agentActions({ slug, name }) {
       { id: "chat", title: "Chat with it", icon: "send", sub: `@${name}`, go: () => chatWith(slug, name) },
       ...(engineHas("task", "assign") ? [{ id: "task", title: "Assign task", icon: "plus", go: () => openForm("task-add", { project: slug, for: name }) }] : []),
       live
-        ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, name); stopTreeSaid(live.address, name); }) }
+        ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, name); stopTreeSaid(live.address, name, p); }) }
         : { id: "start", title: "Start", icon: "play", go: () => startAgent(p, a) },
       ...(live ? [{ id: "term", title: "Jump to terminal", icon: "terminal", go: () => showAgentTerminal(p, name, live) }] : []),
       { id: "risk", title: "Risk level", icon: "shield", sub: RISKS.find((r) => r[0] === risk)?.[1] ?? risk, children: async () => ({
@@ -229,7 +229,7 @@ async function agentActions({ slug, name }) {
         // Ended first, in the same turn as the click: this menu closes as it runs, and a command sent after the
         // fleetctl call came back was lost (the roster row went, the terminal stayed).
         const term = liveAgent(p, name) ?? live;
-        if (term && !demo()) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, name)); stopTree(term.address); }
+        if (term && !demo()) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, name)); stopTreeSaid(term.address, name); }
         // Once fleetctl confirms it, the agent leaves every list at once, and no answer read before can bring it back.
         if (await change(["agent", "rm", name], { p: slug }, `Removed ${name}`) && !demo()) agentRemoved(p.fleet, name);
       } },
@@ -315,7 +315,7 @@ async function looseActions({ slug }) {
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rm", title: "Delete", icon: "x", danger: true, go: async () => {
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${a.name}`)) || demo()) return;
-        if (live) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, a.name)); stopTree(live.address); }
+        if (live) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, a.name)); stopTreeSaid(live.address, a.name); }
         const rest = (await listProjects()).filter((x) => !x.loose);
         selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
       } },

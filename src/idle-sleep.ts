@@ -11,6 +11,7 @@
 // The supervisor's automatic restart leaves an asleep Task alone; `fleetctl agent ls` and FleetView show it asleep.
 
 import { agentState, closeAgent } from "./adapters.ts";
+import { type Left, leftJobs, namesOf } from "./agent-tree.ts";
 import {
   DISPATCH_EVENT,
   LABEL_ROLE,
@@ -201,9 +202,17 @@ export interface SleepPassOptions {
   preflight?: PreflightDeps;
   held?: (address: string) => boolean;
   /** Closes the terminal; default `closeAgent`. */
-  close?: (client: Pick<HcClient, "call">, address: string) => Promise<void>;
+  close?: (client: Pick<HcClient, "call">, address: string) => Promise<unknown>;
+  /** What the agent started and left running; default `leftJobs`. Undefined: it cannot be read. */
+  jobs?: (
+    client: Pick<HcClient, "call">,
+    terminal: Terminal,
+  ) => Promise<Left[] | undefined>;
   log?: (line: string) => void;
 }
+
+/** What was last said about each terminal that is kept awake for what it left running. */
+const keptAwake = new Map<string, string>();
 
 export interface Slept {
   spacedock: string;
@@ -257,6 +266,21 @@ export async function sleepPass(
       // with one waiting is not closed.
       if (openMessages(dock.root, task, { platform, home: o.home }).length > 0)
         continue;
+      // A dev server or a build the agent left going on purpose would end with its terminal
+      // (ticket W5), so an agent with one is not put to sleep; neither is one whose programs
+      // cannot be read.
+      const jobs = await (o.jobs ?? leftJobs)(client, t).catch(() => undefined);
+      if (jobs === undefined || jobs.length > 0) {
+        const line =
+          jobs === undefined
+            ? `sleep ${dock.name}/${task}: not put to sleep, the programs of ${t.address} could not be read`
+            : `sleep ${dock.name}/${task}: not put to sleep, ${t.address} still runs ${namesOf(jobs)}`;
+        // Said once for each terminal and reason, not on every pass.
+        if (keptAwake.get(t.address) !== line) o.log?.(line);
+        keptAwake.set(t.address, line);
+        continue;
+      }
+      keptAwake.delete(t.address);
       const idleMs = now - (t.status_ms ?? now);
       try {
         await (o.close ?? closeAgent)(client, t.address);

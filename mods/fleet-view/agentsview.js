@@ -204,10 +204,10 @@ async function bulk(ws, cx, p, names, what, val) {
   for (const a of list) {
     const live = liveAgent(p, a.name);
     if (what === "start" && !live) { resetRestarts(p.slug, a.name); startAgent(p, a); }
-    else if (what === "stop" && live) { markManualStop(p.slug, a.name); stopTreeSaid(live.address, a.name); }
+    else if (what === "stop" && live) { markManualStop(p.slug, a.name); stopTreeSaid(live.address, a.name, p); }
     else if (what === "restart") {
       // The start waits for the stop: it ends the old program and all it started (ticket W5).
-      if (live) { markManualStop(p.slug, a.name); await stopTree(live.address); }
+      if (live) { markManualStop(p.slug, a.name); await stopTreeSaid(live.address, a.name); }
       cx.timer.after(live ? 500 : 0, () => { resetRestarts(p.slug, a.name); startAgent(p, a); });
     } else if (what === "risk" || what === "auto") {
       const r = await hp(["agent", "set", a.name], { p: p.slug, ...(what === "risk" ? { risk: val } : { autorestart: val ? "on" : "off" }) });

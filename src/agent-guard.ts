@@ -99,6 +99,53 @@ export async function refuseAgent(
   );
 }
 
+/** Terminals `fleetctl agent stop` never ends, by their role label, and what stops each instead. */
+const STOP_KEPT: Record<string, string> = {
+  watcher: "the watcher's terminal; stop it with fleetctl watch stop",
+  "first-mate":
+    "the supervisor's terminal; only the owner ends it, from their own terminal with hc kill",
+};
+
+interface StopTarget {
+  address: string;
+  labels?: Record<string, string>;
+  parent?: string | null;
+}
+
+/**
+ * Why `fleetctl agent stop <target>` is refused, or null when it may go on (task P30.SS2.SH5.T5):
+ *   - the watcher's and the supervisor's terminals are never stopped this way;
+ *   - no terminal stops itself: the command would end the program that runs it;
+ *   - an agent stops only the helpers it started itself (role `fighter`, its own terminal as parent).
+ * The caller is the terminal named by HC_TERMINAL_ID; `callerOf` reads it from the core.
+ */
+export async function stopRefusal(
+  target: StopTarget,
+  env: Env,
+  callerOf: (id: string) => Promise<StopTarget | undefined>,
+): Promise<string | null> {
+  const kept = STOP_KEPT[target.labels?.[LABEL_ROLE] ?? ""];
+  if (kept !== undefined) return `${target.address} is ${kept}`;
+  const id = (env[TERMINAL_ENV] ?? "").trim();
+  const me = id === "" ? undefined : await callerOf(id).catch(() => undefined);
+  if (me === undefined) {
+    // Not in a terminal this core knows. A program an agent started still carries the variable.
+    const task = id === "" ? "" : (env[COMMANDER_ENV] ?? "").trim();
+    return task === ""
+      ? null
+      : `this runs for the agent of ${task}, whose own terminal cannot be read, so which helpers are its own is not known`;
+  }
+  if (me.address === target.address)
+    return `${target.address} is the terminal this command runs in; a terminal does not stop itself`;
+  const role = me.labels?.[LABEL_ROLE];
+  if (role === undefined || !AGENT_ROLES.includes(role)) return null;
+  const mine =
+    target.labels?.[LABEL_ROLE] === "fighter" && target.parent === me.address;
+  return mine
+    ? null
+    : `this runs in an agent's terminal (${role}, ${me.address}), and an agent stops only the helpers it started itself; ${target.address} is not one of them`;
+}
+
 /** `env` without what marks an agent's process, for a program that goes on after the agent's command. */
 export function withoutAgent(env: Env): Env {
   const out = { ...env };
