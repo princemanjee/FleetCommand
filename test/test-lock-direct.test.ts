@@ -155,15 +155,53 @@ describe("a direct bun test and the lock", () => {
     }
   }, 30_000);
 
+  // The holder in these is a process of its own, not this test or its parent: a run started by
+  // the holder never waits on it (the process tree), so such a holder would prove nothing here.
   test("one named file runs at once while the lock is held", async () => {
     const dir = repo("one", many);
     const lock = join(base, "one.lock");
-    holder(lock, process.pid);
-    const run = bunTest(dir, lock, ["test/f0.test.ts"]);
-    expect(await run.exit).toBe(0);
-    expect(run.output()).not.toContain("waiting");
-    expect(testLockHolder(lock)?.pid).toBe(process.pid);
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    try {
+      holder(lock, other.pid as number);
+      const run = bunTest(dir, lock, ["test/f0.test.ts"]);
+      expect(await run.exit).toBe(0);
+      expect(run.output()).not.toContain("waiting");
+      expect(testLockHolder(lock)?.pid).toBe(other.pid as number);
+    } finally {
+      other.kill("SIGKILL");
+    }
   }, 30_000);
+
+  test(`the limit is exact: ${FREE_TEST_FILES} named files run at once while the lock is held, one more waits`, async () => {
+    expect(FREE_TEST_FILES).toBe(5);
+    const dir = repo("limit", many + 2);
+    const lock = join(base, "limit.lock");
+    const names = (count: number) =>
+      Array.from({ length: count }, (_, i) => `test/f${i}.test.ts`);
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    holder(lock, other.pid as number);
+    const free = bunTest(dir, lock, names(FREE_TEST_FILES));
+    const waits = bunTest(dir, lock, names(FREE_TEST_FILES + 1));
+    try {
+      expect(await free.exit).toBe(0);
+      expect(free.output()).not.toContain("waiting");
+      expect(free.output()).toContain(`${FREE_TEST_FILES} pass`);
+      await waits.says("waiting for a test run: place 1 of 1 in the queue");
+      expect(testLockHolder(lock)?.pid).toBe(other.pid as number);
+      other.kill("SIGKILL");
+      expect(await waits.exit).toBe(0);
+      expect(waits.output()).toContain(`${FREE_TEST_FILES + 1} pass`);
+    } finally {
+      other.kill("SIGKILL");
+      waits.child.kill("SIGKILL");
+    }
+  }, 40_000);
 
   test("a child of the holder never waits on it", async () => {
     const dir = repo("child", many);

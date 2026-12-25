@@ -283,6 +283,11 @@ export interface FleetSettings {
    */
   sleep_after_minutes?: number;
   /**
+   * The most full test runs at once on this machine, 1 to 8 (task P30.SS1.SH1.T71; src/test-queue.ts). Unset: 2.
+   * The cores, load and free memory measured just before may allow fewer, never none.
+   */
+  test_runs?: number;
+  /**
    * Minutes a working Commander may show no progress before it is asked if it is stuck (unset 20), minutes after
    * that before the First Mate is woken (unset 15), and minutes after that before its work is saved, its stuck
    * command ended and it is restarted once (unset 5; 0 never ends anything). Task P10.SS1.SH1.T239, src/stuck.ts.
@@ -465,6 +470,12 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.sleep_after_minutes) &&
       parsed.sleep_after_minutes >= 0
         ? { sleep_after_minutes: parsed.sleep_after_minutes }
+        : {}),
+      ...(typeof parsed.test_runs === "number" &&
+      Number.isInteger(parsed.test_runs) &&
+      parsed.test_runs >= 1 &&
+      parsed.test_runs <= 8
+        ? { test_runs: parsed.test_runs }
         : {}),
       ...(typeof parsed.stuck_ask_minutes === "number" &&
       Number.isFinite(parsed.stuck_ask_minutes) &&

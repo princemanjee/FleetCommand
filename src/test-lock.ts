@@ -11,9 +11,23 @@
 //     priority, else its nearest ancestor's), among landings and among agents' own runs; then
 //     the longest waiting (src/test-queue.ts). A running suite is never stopped.
 //   - More than one run at once where the machine can carry it: with a run going, one more starts
-//     only when a place is left under the most allowed (the charter's `[verify] test_runs`) and the
-//     cores, load and free memory measured just before allow it. With none going, one always starts.
+//     only when a place is left under the most allowed (the machine's `test_runs`) and the cores,
+//     load and free memory measured just before allow it. With none going, one always starts.
 //   - A waiting run says its place in the queue and who is ahead.
+//
+// The independent review of 25 Dec, and what answers each point here:
+//   - A holder or a waiter is judged by its process, never by the clock: after the machine slept,
+//     or the clock was set, a waiting run's file looked a long time old and a live urgent run lost
+//     its place. A waiter that stays alive but stops looking is passed over only by a waiter that
+//     itself watched its file stand still, look after look.
+//   - A process number is given out again: a record keeps when its process started (`born`), and
+//     a process with the same number that started at another time is not its holder.
+//   - Clearing a holder that is gone was "read, then delete": between the two another run could
+//     take the place, and its file was the one deleted, so two runs held one place. The file is
+//     now taken away in one step (a rename), looked at again, and given back if it is not the one
+//     that was read (`clearGonePlace`).
+//   - Waiting raises a run's turn (src/test-queue.ts) and no run fails for having waited.
+//   - The most at once belongs to the machine, not to a copy of a repository.
 //
 // Files, all beside the lock file: the lock file itself is the first run place and `<lock>.2`,
 // `<lock>.3` ... the others, each naming its holder's process, folder, Task and start;
@@ -39,6 +53,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { processStarted } from "./check-procs.ts";
 import { processAlive } from "./proc.ts";
 import { isDescendant, sampleParents } from "./process-tree.ts";
 import {
@@ -64,19 +80,77 @@ import {
 export const TEST_LOCK_FILE = "fleetcommand-test-suite.lock";
 /** Set by the suite holding the lock, for its own children, so a nested run never waits on it. */
 export const TEST_LOCK_HELD_ENV = "FLEET_TEST_LOCK_HELD";
-/** How long a suite waits for the lock before it gives up; FLEET_TEST_LOCK_WAIT_MINUTES changes it. */
-export const TEST_LOCK_WAIT_MINUTES = 180;
 /** How often a waiting suite looks again. */
 export const TEST_LOCK_POLL_MS = 2_000;
 /** How often a waiting suite says it is still waiting. */
 export const TEST_LOCK_SAY_MS = 60_000;
-/** A waiter that has not looked for this long is passed over, even while its process lives. */
+/**
+ * A waiter whose file another waiter has watched stand still for this long, look after look, is
+ * passed over while its process lives. It keeps its file and its place for when it looks again.
+ */
 export const TEST_QUEUE_STALE_MS = 60_000;
+/** A file a process was writing when it ended is cleared once it is this old. */
+const LEFTOVER_MS = 60_000;
 
 export interface TestLockHolder extends Partial<RunIdentity> {
   pid: number;
   cwd: string;
   started: string;
+  /** When the holder's process started, as the system names it: see `QueueTicket.born`. */
+  born?: string;
+}
+
+/** When the process with this number started, as the system names it, or undefined. */
+export type BornOf = (pid: number) => string | undefined;
+
+/**
+ * When a process started, in words that are the same whoever asks. On the Mac `ps` writes the
+ * time in the asker's language, so it is always asked in the plain one.
+ */
+export function processBorn(pid: number): string | undefined {
+  if (process.platform === "win32" || process.platform === "linux")
+    return processStarted(pid);
+  const r = spawnSync("ps", ["-o", "stat=,lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+    windowsHide: true,
+    timeout: 5_000,
+  });
+  const line = (r.stdout ?? "").trim();
+  if (r.status !== 0 || line === "" || line.startsWith("Z")) return undefined;
+  return line
+    .slice(line.indexOf(" ") + 1)
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/** How long a start time that matched is taken as still matching (the Mac starts `ps` to ask). */
+const BORN_AGAIN_MS = 30_000;
+const bornSeen = new Map<string, number>();
+
+/**
+ * Whether the process that wrote a record still runs: its number is alive and, where the record
+ * says when its process started, the process with that number now started then too. Where the
+ * system cannot say when a live process started, it counts as running: a live run never loses
+ * its place for that.
+ */
+export function stillRuns(
+  h: { pid: number; born?: string },
+  alive: (pid: number) => boolean = lockHolderAlive,
+  bornOf: BornOf = processBorn,
+): boolean {
+  if (!alive(h.pid)) return false;
+  if (typeof h.born !== "string" || h.born === "") return true;
+  const key = `${h.pid}:${h.born}`;
+  const t = performance.now();
+  const at = bornSeen.get(key);
+  if (bornOf === processBorn && at !== undefined && t - at < BORN_AGAIN_MS)
+    return true;
+  const born = bornOf(h.pid);
+  if (born !== undefined && born !== h.born) return false;
+  if (bornSeen.size > 500) bornSeen.clear();
+  bornSeen.set(key, t);
+  return true;
 }
 
 /** A running suite and the run place it holds (1 is the lock file itself). */
@@ -93,6 +167,10 @@ export interface TestLockOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   alive?: (pid: number) => boolean;
+  /** Reads when a process started; default `processBorn`. */
+  bornOf?: BornOf;
+  /** When this run's process started; default read from the system for the real process. */
+  born?: string;
   /** Where the waiting lines go. */
   log?: (line: string) => void;
   pollMs?: number;
@@ -101,9 +179,9 @@ export interface TestLockOptions {
   task?: string;
   kind?: RunKind;
   priority?: RunPriority;
-  /** The repository whose plan and charter are read; default from the folder. */
+  /** The repository whose plan is read for the Task's priority; default from the folder. */
   root?: string;
-  /** The most runs at once; default FLEET_TEST_RUNS, the charter's `[verify] test_runs`, then the built-in number. */
+  /** The most runs at once; default FLEET_TEST_RUNS, the machine's `test_runs`, then the built-in number. */
   most?: number;
   /** Measures the machine just before one more run starts beside another. */
   machine?: () => MachineNow | Promise<MachineNow>;
@@ -113,7 +191,7 @@ export interface TestLockOptions {
   steadyMs?: number;
   /** The parent of every process, to know a suite this process runs inside; default `sampleParents`. */
   parents?: () => Map<number, number> | undefined;
-  /** How long a waiter may go without looking before it is passed over. */
+  /** How long this run must have watched a waiter's file stand still before it passes it over. */
   staleMs?: number;
 }
 
@@ -155,9 +233,14 @@ export function lockHolderAlive(
   }
 }
 
+/**
+ * No run fails for having waited: with nothing set a run waits until it has its place (waiting
+ * raises its turn, and a holder that is gone never blocks). FLEET_TEST_LOCK_WAIT_MINUTES sets a
+ * limit for one who asks for it.
+ */
 function waitLimitMs(env: Record<string, string | undefined>): number {
   const n = Number(env.FLEET_TEST_LOCK_WAIT_MINUTES);
-  return (Number.isFinite(n) && n > 0 ? n : TEST_LOCK_WAIT_MINUTES) * 60_000;
+  return Number.isFinite(n) && n > 0 ? n * 60_000 : Number.POSITIVE_INFINITY;
 }
 
 /** Who holds the file at `path`, or undefined when nobody does or the file cannot be read. */
@@ -224,18 +307,61 @@ export function runningSuites(
   path: string,
   alive: (pid: number) => boolean = lockHolderAlive,
   clear = false,
+  bornOf: BornOf = processBorn,
 ): RunningSuite[] {
   const out: RunningSuite[] = [];
   for (let place = 1; place <= RUN_PLACES; place++) {
     const file = runPlacePath(path, place);
     const holder = testLockHolder(file);
-    if (holder !== undefined && alive(holder.pid))
+    if (holder !== undefined && stillRuns(holder, alive, bornOf))
       out.push({ ...holder, place });
     // A file that cannot be read may be one being written this moment: it is left a few seconds.
     else if (clear && (holder !== undefined || olderThan(file, UNREAD_MS)))
-      drop(file);
+      clearGonePlace(file, holder);
   }
   return out;
+}
+
+let graves = 0;
+
+/**
+ * Empty a run place whose holder, as just read (`seen`; undefined for a file that could not be
+ * read), is gone. Never "read, then delete": between the two another run may have cleared the
+ * place and taken it, and deleting then removes a live run's file, so a third run takes the same
+ * place beside it. The file is taken away in one step (a rename, which only one process can win
+ * for one file), read again, and removed only if it is still the one that was read; if it is
+ * another's, it is put back under its name.
+ */
+export function clearGonePlace(
+  file: string,
+  seen: TestLockHolder | undefined,
+): void {
+  const grave = `${file}.gone-${process.pid}-${graves++}`;
+  try {
+    renameSync(file, grave);
+  } catch {
+    // Gone already, taken away by another, or open elsewhere this moment (Windows): the next look.
+    return;
+  }
+  const got = testLockHolder(grave);
+  const same =
+    seen === undefined
+      ? got === undefined
+      : got !== undefined &&
+        got.pid === seen.pid &&
+        got.started === seen.started;
+  if (!same) {
+    try {
+      linkSync(grave, file);
+    } catch {
+      try {
+        if (!exists(file)) renameSync(grave, file);
+      } catch {
+        // The name was taken in that instant: nothing more can be done from here.
+      }
+    }
+  }
+  drop(grave);
 }
 
 /** How long a run place's file that cannot be read is left before it is emptied. */
@@ -259,15 +385,18 @@ function olderThan(file: string, ms: number): boolean {
 }
 
 /**
- * The runs waiting now, in the queue's order. A waiter whose process is gone, or that has not
- * looked for `staleMs`, is left out; with `clear` its file is removed on the way.
+ * The runs waiting now, in the queue's order. A waiter is in the queue for as long as its process
+ * runs, whatever the clock says: one whose process is gone is left out, and with `clear` its file
+ * is removed on the way. Each ticket carries when its waiter last looked (`looked`).
  */
 export function waitingRuns(
   path: string,
   o: {
     alive?: (pid: number) => boolean;
-    staleMs?: number;
+    bornOf?: BornOf;
     clear?: boolean;
+    /** The time the order is worked out for; default now. */
+    now?: number;
   } = {},
 ): QueueTicket[] {
   const dir = testQueueDir(path);
@@ -283,33 +412,33 @@ export function waitingRuns(
     const file = join(dir, name);
     if (!name.endsWith(".json")) {
       // A ticket a process was writing when it ended.
-      if (o.clear === true && olderThan(file, TEST_QUEUE_STALE_MS)) drop(file);
+      if (o.clear === true && olderThan(file, LEFTOVER_MS)) drop(file);
       continue;
     }
-    let fresh = false;
     let ticket: QueueTicket | undefined;
     try {
-      fresh =
-        Date.now() - statSync(file).mtimeMs <
-        (o.staleMs ?? TEST_QUEUE_STALE_MS);
+      const looked = statSync(file).mtimeMs;
       const v = JSON.parse(readFileSync(file, "utf8")) as QueueTicket;
-      if (typeof v.pid === "number") ticket = v;
+      if (typeof v.pid === "number") ticket = { ...v, looked };
     } catch {
       // Gone this moment, or half written: not in the queue yet.
     }
-    if (ticket !== undefined && fresh && alive(ticket.pid)) out.push(ticket);
-    else if (o.clear === true && (!fresh || ticket !== undefined)) drop(file);
+    if (ticket === undefined) {
+      // Not a ticket: its waiter, if it lives, writes a good one at its next look.
+      if (o.clear === true && olderThan(file, LEFTOVER_MS)) drop(file);
+    } else if (stillRuns(ticket, alive, o.bornOf)) out.push(ticket);
+    else if (o.clear === true) drop(file);
   }
-  return queueOrder(out);
+  return queueOrder(out, o.now);
 }
 
 /** The machine's test queue as it stands: what runs and what waits, in order. Changes nothing. */
 export function testQueueNow(
   path: string,
-  o: { alive?: (pid: number) => boolean; staleMs?: number } = {},
+  o: { alive?: (pid: number) => boolean; bornOf?: BornOf } = {},
 ): { running: RunningSuite[]; waiting: QueueTicket[] } {
   return {
-    running: runningSuites(path, o.alive),
+    running: runningSuites(path, o.alive, false, o.bornOf),
     waiting: waitingRuns(path, o),
   };
 }
@@ -325,7 +454,7 @@ export function taskTestRun(
   path: string | null,
   root: string,
   task: string,
-  o: { alive?: (pid: number) => boolean; staleMs?: number } = {},
+  o: { alive?: (pid: number) => boolean; bornOf?: BornOf } = {},
 ): string | undefined {
   if (path === null) return undefined;
   const fold = (s: string) => s.replaceAll("\\", "/").toLowerCase();
@@ -442,7 +571,11 @@ export async function takeTestLock(
       priority: o.priority,
       root,
     });
-  const most = Math.max(1, o.most ?? mostRuns(env, root));
+  const most = Math.max(1, o.most ?? mostRuns(env));
+  const bornOf = o.bornOf ?? processBorn;
+  // A process number named by the caller (a test) is not this process: it has no start to read.
+  const born =
+    o.born ?? (o.pid === undefined ? bornOf(process.pid) : undefined);
   const settleMs = o.settleMs ?? RUN_SETTLE_MS;
   const steadyMs = o.steadyMs ?? RUN_STEADY_MS;
   let roomSince: number | undefined;
@@ -455,6 +588,7 @@ export async function takeTestLock(
     cwd,
     ...identity(),
     since: new Date(start).toISOString(),
+    ...(born === undefined ? {} : { born }),
   };
   const writeTicket = (): void => {
     mkdirSync(dir, { recursive: true });
@@ -488,6 +622,9 @@ export async function takeTestLock(
       }, 200).unref?.();
   };
 
+  /** For each other waiter: its file's time at the last look, and how long it has stood still. */
+  const still = new Map<number, { looked: number | undefined; ms: number }>();
+  let lookedAt = start;
   let said = start;
   let saidLine = "";
   let ticketAt = Number.NEGATIVE_INFINITY;
@@ -508,8 +645,32 @@ export async function takeTestLock(
       }
       // The queue first, the run places after: a run leaves the queue only once it has its place,
       // so whoever is no longer ahead of us in the queue is already counted as running.
-      const waiting = waitingRuns(path, { alive, staleMs, clear: true });
-      const running = runningSuites(path, alive, true);
+      const all = waitingRuns(path, {
+        alive,
+        bornOf,
+        clear: true,
+        now: now(),
+      });
+      // A waiter that lives but has stopped looking is passed over, and only on what this run
+      // itself saw: the same file time at look after look, for `staleMs` of its own looking. A
+      // gap between two looks counts for a few looks at most, so a machine that slept, or a
+      // clock that was set, passes nobody over. Its file is left: it has its place back as soon
+      // as it looks again.
+      const gap = Math.min(Math.max(0, now() - lookedAt), pollMs * 3);
+      lookedAt = now();
+      for (const known of still.keys())
+        if (!all.some((t) => t.pid === known)) still.delete(known);
+      const waiting = all.filter((t) => {
+        if (t.pid === pid) return true;
+        const s = still.get(t.pid);
+        if (s === undefined || s.looked !== t.looked) {
+          still.set(t.pid, { looked: t.looked, ms: 0 });
+          return true;
+        }
+        s.ms += gap;
+        return s.ms < staleMs;
+      });
+      const running = runningSuites(path, alive, true, bornOf);
       const mine = running.find((r) => r.pid === pid);
       if (mine !== undefined) return release(mine.place);
       // A process started by a running suite, at any depth, never waits on it, also when it did
@@ -564,6 +725,7 @@ export async function takeTestLock(
             pid,
             cwd,
             started: new Date(now()).toISOString(),
+            ...(born === undefined ? {} : { born }),
             ...(ticket.task === undefined ? {} : { task: ticket.task }),
             priority: ticket.priority,
             kind: ticket.kind,
@@ -574,7 +736,7 @@ export async function takeTestLock(
             // queue. Of the runs that started since this one looked, only the earliest keeps its
             // place; the others give theirs back and wait on.
             const known = new Set(running.map((r) => r.pid));
-            const fresh = runningSuites(path, alive).filter(
+            const fresh = runningSuites(path, alive, false, bornOf).filter(
               (r) => !known.has(r.pid),
             );
             const first = fresh.reduce(

@@ -81,7 +81,7 @@ export function runTestsCommand(
   const env = o.env ?? process.env;
   const cwd = o.cwd ?? process.cwd();
   const lock = testLockPath(env);
-  const most = mostRuns(env, repoOfFolder(cwd) ?? cwd);
+  const most = mostRuns(env);
   const q =
     lock === null
       ? { running: [], waiting: [] }
