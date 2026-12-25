@@ -352,7 +352,7 @@ describe("fleetctl sector add", () => {
     for (const call of s.calls) {
       expect(call.target).toBe("fleet@127.0.0.1");
       const i = call.argv.indexOf("fleet@127.0.0.1");
-      expect(call.argv.slice(i - 2, i)).toEqual(["-p", "2230"]);
+      expect(call.argv.slice(i - 3, i)).toEqual(["-p", "2230", "--"]);
       expect(call.argv.join(" ")).not.toContain(":2230");
     }
     expect(c.calls.find((x) => x.method === "machine.add")?.params).toEqual({
