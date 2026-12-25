@@ -1,17 +1,61 @@
-// One full test suite at a time on a machine (task P10.SS1.SH1.T235). On the PC on 21 Dec the
-// Commanders' own `bun run check` runs overlapped the landing check, up to five full suites at
-// once: tests timed out, Bun crashed about 137 times and 7 recover tests failed only under that
-// load, so landings failed on load and not on their code. `bun run test` (scripts/test-all.ts)
-// now takes a machine-wide lock before it runs the full suite and waits while another holds it.
+// Full test suites on a machine wait their turn (tasks P10.SS1.SH1.T235 and P30.SS1.SH1.T71).
 //
-// The lock is a file, created only if absent, naming the holder's process, folder and start. A
-// holder whose process is gone is taken over. `FLEET_TEST_LOCK` names another file (tests use
-// their own); `FLEET_TEST_LOCK=off` runs with no lock. The temporary folder is per user, and every
-// agent on a machine runs as its one user, so one file covers the machine.
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+// T235, the PC, 21 Dec: the Commanders' own `bun run check` runs overlapped the landing check, up
+// to five full suites at once: tests timed out, Bun crashed about 137 times and 7 recover tests
+// failed only under that load, so landings failed on load and not on their code. `bun run test`
+// (scripts/test-all.ts) took a machine-wide lock and waited while another held it.
+//
+// T71, the Mac, 25 Dec: twelve agents waited for that one lock, some for 30 minutes; whoever
+// looked first got it, so the owner's top priority could come last. Now:
+//   - A waiting run stands in a queue. The next run goes to the most urgent waiting Task (its own
+//     priority, else its nearest ancestor's), a landing before an agent of the same priority, then
+//     the longest waiting (src/test-queue.ts). A running suite is never stopped.
+//   - More than one run at once where the machine can carry it: with a run going, one more starts
+//     only when a place is left under the most allowed (the charter's `[verify] test_runs`) and the
+//     cores, load and free memory measured just before allow it. With none going, one always starts.
+//   - A waiting run says its place in the queue and who is ahead.
+//
+// Files, all beside the lock file: the lock file itself is the first run place and `<lock>.2`,
+// `<lock>.3` ... the others, each naming its holder's process, folder, Task and start;
+// `<lock>.queue/<process>.json` is one waiting run, kept fresh while it waits. A holder whose
+// process is gone is taken over, and a waiter that is gone or stopped looking is passed over, so a
+// dead process never blocks. `FLEET_TEST_LOCK` names another lock file (tests use their own);
+// `FLEET_TEST_LOCK=off` runs with no lock. The temporary folder is per user, and every agent on a
+// machine runs as its one user, so one set of files covers the machine. A copy of the repository
+// from before T71 knows the first place only and no queue; it still never runs beside its holder.
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { processAlive } from "./proc.ts";
+import {
+  type MachineNow,
+  machineNow,
+  mostRuns,
+  oneMoreFits,
+  type QueueTicket,
+  queueOrder,
+  RUN_PLACES,
+  RUN_SETTLE_MS,
+  type RunIdentity,
+  type RunKind,
+  type RunPriority,
+  repoOfFolder,
+  runIdentity,
+  ticketWords,
+  whyNotOneMore,
+} from "./test-queue.ts";
 
 export const TEST_LOCK_FILE = "fleetcommand-test-suite.lock";
 /** Set by the suite holding the lock, for its own children, so a nested run never waits on it. */
@@ -22,11 +66,18 @@ export const TEST_LOCK_WAIT_MINUTES = 180;
 export const TEST_LOCK_POLL_MS = 2_000;
 /** How often a waiting suite says it is still waiting. */
 export const TEST_LOCK_SAY_MS = 60_000;
+/** A waiter that has not looked for this long is passed over, even while its process lives. */
+export const TEST_QUEUE_STALE_MS = 60_000;
 
-export interface TestLockHolder {
+export interface TestLockHolder extends Partial<RunIdentity> {
   pid: number;
   cwd: string;
   started: string;
+}
+
+/** A running suite and the run place it holds (1 is the lock file itself). */
+export interface RunningSuite extends TestLockHolder {
+  place: number;
 }
 
 export interface TestLockOptions {
@@ -42,6 +93,20 @@ export interface TestLockOptions {
   log?: (line: string) => void;
   pollMs?: number;
   sayMs?: number;
+  /** The Task the run is for; default from the environment and the folder (src/test-queue.ts). */
+  task?: string;
+  kind?: RunKind;
+  priority?: RunPriority;
+  /** The repository whose plan and charter are read; default from the folder. */
+  root?: string;
+  /** The most runs at once; default FLEET_TEST_RUNS, the charter's `[verify] test_runs`, then the built-in number. */
+  most?: number;
+  /** Measures the machine just before one more run starts beside another. */
+  machine?: () => MachineNow | Promise<MachineNow>;
+  /** How long after a run started before another may start beside it. */
+  settleMs?: number;
+  /** How long a waiter may go without looking before it is passed over. */
+  staleMs?: number;
 }
 
 /** The machine's lock file, or null when `FLEET_TEST_LOCK=off`. */
@@ -52,6 +117,16 @@ export function testLockPath(
   if (v === "off") return null;
   if (v !== undefined && v !== "") return v;
   return join(tmpdir(), TEST_LOCK_FILE);
+}
+
+/** The file of run place `place` (1 and up) of the lock at `path`. */
+export function runPlacePath(path: string, place: number): string {
+  return place <= 1 ? path : `${path}.${place}`;
+}
+
+/** The folder of waiting runs of the lock at `path`. */
+export function testQueueDir(path: string): string {
+  return `${path}.queue`;
 }
 
 /**
@@ -77,7 +152,7 @@ function waitLimitMs(env: Record<string, string | undefined>): number {
   return (Number.isFinite(n) && n > 0 ? n : TEST_LOCK_WAIT_MINUTES) * 60_000;
 }
 
-/** Who holds the lock at `path`, or undefined when nobody does or the file cannot be read. */
+/** Who holds the file at `path`, or undefined when nobody does or the file cannot be read. */
 export function testLockHolder(path: string): TestLockHolder | undefined {
   try {
     const v = JSON.parse(readFileSync(path, "utf8")) as TestLockHolder;
@@ -85,6 +160,88 @@ export function testLockHolder(path: string): TestLockHolder | undefined {
   } catch {
     return undefined;
   }
+}
+
+function exists(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The suites running now, by run place. With `clear`, a place whose holder is gone, or whose file
+ * cannot be read, is emptied on the way.
+ */
+export function runningSuites(
+  path: string,
+  alive: (pid: number) => boolean = lockHolderAlive,
+  clear = false,
+): RunningSuite[] {
+  const out: RunningSuite[] = [];
+  for (let place = 1; place <= RUN_PLACES; place++) {
+    const file = runPlacePath(path, place);
+    const holder = testLockHolder(file);
+    if (holder !== undefined && alive(holder.pid))
+      out.push({ ...holder, place });
+    else if (clear && exists(file)) rmSync(file, { force: true });
+  }
+  return out;
+}
+
+/**
+ * The runs waiting now, in the queue's order. A waiter whose process is gone, or that has not
+ * looked for `staleMs`, is left out; with `clear` its file is removed on the way.
+ */
+export function waitingRuns(
+  path: string,
+  o: {
+    alive?: (pid: number) => boolean;
+    staleMs?: number;
+    clear?: boolean;
+  } = {},
+): QueueTicket[] {
+  const dir = testQueueDir(path);
+  const alive = o.alive ?? lockHolderAlive;
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: QueueTicket[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, name);
+    let fresh = false;
+    let ticket: QueueTicket | undefined;
+    try {
+      fresh =
+        Date.now() - statSync(file).mtimeMs <
+        (o.staleMs ?? TEST_QUEUE_STALE_MS);
+      const v = JSON.parse(readFileSync(file, "utf8")) as QueueTicket;
+      if (typeof v.pid === "number") ticket = v;
+    } catch {
+      // Gone this moment, or half written: not in the queue yet.
+    }
+    if (ticket !== undefined && fresh && alive(ticket.pid)) out.push(ticket);
+    else if (o.clear === true && (!fresh || ticket !== undefined))
+      rmSync(file, { force: true });
+  }
+  return queueOrder(out);
+}
+
+/** The machine's test queue as it stands: what runs and what waits, in order. Changes nothing. */
+export function testQueueNow(
+  path: string,
+  o: { alive?: (pid: number) => boolean; staleMs?: number } = {},
+): { running: RunningSuite[]; waiting: QueueTicket[] } {
+  return {
+    running: runningSuites(path, o.alive),
+    waiting: waitingRuns(path, o),
+  };
 }
 
 function tryCreate(path: string, holder: TestLockHolder): boolean {
@@ -103,9 +260,34 @@ function tryCreate(path: string, holder: TestLockHolder): boolean {
   return true;
 }
 
+/** A running suite in words. */
+function suiteWords(h: TestLockHolder): string {
+  return `${h.task ?? h.cwd} (process ${h.pid}, since ${h.started})`;
+}
+
+/** The waiting line: the run's place, who is ahead and what runs. */
+export function waitingLine(
+  me: number,
+  waiting: readonly QueueTicket[],
+  running: readonly TestLockHolder[],
+  most: number,
+  why?: string,
+): string {
+  const at = waiting.findIndex((t) => t.pid === me);
+  const ahead = waiting.slice(0, Math.max(at, 0));
+  return [
+    `waiting for a test run: place ${at + 1} of ${waiting.length} in the queue`,
+    ahead.length === 0
+      ? "nobody ahead"
+      : `ahead: ${ahead.map(ticketWords).join(", ")}`,
+    `running, ${running.length} of at most ${most}: ${running.length === 0 ? "none" : running.map(suiteWords).join(", ")}`,
+    ...(why === undefined ? [] : [why]),
+  ].join("; ");
+}
+
 /**
- * Take the machine's test lock, waiting while a live process holds it. Resolves with the function
- * that lets it go (only while this process still holds it). Throws when it waited past the limit.
+ * Take a run place on the machine, waiting in the queue for it. Resolves with the function that
+ * lets the place go (only while this process still holds it). Throws when it waited past the limit.
  */
 export async function takeTestLock(
   o: TestLockOptions = {},
@@ -122,36 +304,113 @@ export async function takeTestLock(
   const sleep =
     o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const alive = o.alive ?? lockHolderAlive;
-  const me: TestLockHolder = {
-    pid: o.pid ?? process.pid,
-    cwd: o.cwd ?? process.cwd(),
-    started: new Date(now()).toISOString(),
-  };
+  const pid = o.pid ?? process.pid;
+  const cwd = o.cwd ?? process.cwd();
+  const root = o.root ?? repoOfFolder(cwd);
+  const identity = (): RunIdentity =>
+    runIdentity(cwd, env, {
+      task: o.task,
+      kind: o.kind,
+      priority: o.priority,
+      root,
+    });
+  const most = Math.max(1, o.most ?? mostRuns(env, root));
+  const settleMs = o.settleMs ?? RUN_SETTLE_MS;
+  const staleMs = o.staleMs ?? Math.max(TEST_QUEUE_STALE_MS, pollMs * 20);
   const start = now();
+  const dir = testQueueDir(path);
+  const ticketFile = join(dir, `${pid}.json`);
+  const ticket: QueueTicket = {
+    pid,
+    cwd,
+    ...identity(),
+    since: new Date(start).toISOString(),
+  };
+  const writeTicket = (): void => {
+    mkdirSync(dir, { recursive: true });
+    const part = `${ticketFile}.${process.pid}.part`;
+    writeFileSync(part, `${JSON.stringify(ticket)}\n`);
+    renameSync(part, ticketFile);
+  };
+  const leaveQueue = (): void => rmSync(ticketFile, { force: true });
+  const release = (place: number) => (): void => {
+    const file = runPlacePath(path, place);
+    if (testLockHolder(file)?.pid === pid) rmSync(file, { force: true });
+  };
+
   let said = start;
-  let first = true;
-  for (;;) {
-    if (tryCreate(path, { ...me, started: new Date(now()).toISOString() }))
-      return () => {
-        if (testLockHolder(path)?.pid === me.pid) rmSync(path, { force: true });
-      };
-    const holder = testLockHolder(path);
-    if (holder === undefined || holder.pid === me.pid || !alive(holder.pid)) {
-      // Gone, half written or our own leftover: take it over.
-      rmSync(path, { force: true });
-      continue;
+  let saidLine = "";
+  let ticketAt = Number.NEGATIVE_INFINITY;
+  try {
+    for (;;) {
+      // Keep the ticket fresh; once a minute read the priority again, as the owner may change it.
+      if (now() - ticketAt >= TEST_LOCK_SAY_MS || !exists(ticketFile)) {
+        Object.assign(ticket, identity());
+        writeTicket();
+        ticketAt = now();
+      } else {
+        const t = new Date();
+        utimesSync(ticketFile, t, t);
+      }
+      // The queue first, the run places after: a run leaves the queue only once it has its place,
+      // so whoever is no longer ahead of us in the queue is already counted as running.
+      const waiting = waitingRuns(path, { alive, staleMs, clear: true });
+      const running = runningSuites(path, alive, true);
+      const mine = running.find((r) => r.pid === pid);
+      if (mine !== undefined) return release(mine.place);
+
+      let why: string | undefined;
+      if (waiting[0]?.pid === pid) {
+        const newest = Math.max(
+          ...running.map((r) => {
+            const ms = Date.parse(r.started);
+            return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+          }),
+        );
+        let fits = running.length === 0;
+        if (!fits && running.length < most) {
+          if (now() - newest < settleMs)
+            why = `a run started ${Math.max(0, Math.round((now() - newest) / 1000))} s ago; the machine is measured ${Math.round(settleMs / 1000)} s after a start`;
+          else {
+            const m = await (o.machine ?? machineNow)();
+            fits = oneMoreFits(running.length, most, m);
+            why = whyNotOneMore(running.length, most, m);
+          }
+        } else if (!fits) why = whyNotOneMore(running.length, most, undefined);
+        if (fits) {
+          const holder: TestLockHolder = {
+            pid,
+            cwd,
+            started: new Date(now()).toISOString(),
+            ...(ticket.task === undefined ? {} : { task: ticket.task }),
+            priority: ticket.priority,
+            kind: ticket.kind,
+          };
+          for (let place = 1; place <= RUN_PLACES; place++)
+            if (tryCreate(runPlacePath(path, place), holder))
+              return release(place);
+        }
+      }
+      const line = waitingLine(pid, waiting, running, most, why);
+      const shape = line
+        .replace(/started \d+ s ago/, "")
+        .replace(/load [\d.]+/, "");
+      if (
+        saidLine === "" ||
+        (shape !== saidLine && waiting.some((t) => t.pid === pid)) ||
+        now() - said >= (o.sayMs ?? TEST_LOCK_SAY_MS)
+      ) {
+        o.log?.(line);
+        said = now();
+        saidLine = shape;
+      }
+      if (now() - start >= waitLimitMs(env))
+        throw new Error(
+          `waited over ${Math.round(waitLimitMs(env) / 60_000)} minutes for a test run and did not get one (${line}; the machine's test lock is ${path}); nothing was run`,
+        );
+      await sleep(pollMs);
     }
-    if (first || now() - said >= (o.sayMs ?? TEST_LOCK_SAY_MS)) {
-      o.log?.(
-        `waiting for the test suite already running in ${holder.cwd} (process ${holder.pid}, since ${holder.started}); one full suite runs at a time on a machine`,
-      );
-      said = now();
-      first = false;
-    }
-    if (now() - start >= waitLimitMs(env))
-      throw new Error(
-        `the test suite in ${holder.cwd} (process ${holder.pid}) held the machine's test lock (${path}) for over ${Math.round(waitLimitMs(env) / 60_000)} minutes; nothing was run`,
-      );
-    await sleep(pollMs);
+  } finally {
+    leaveQueue();
   }
 }

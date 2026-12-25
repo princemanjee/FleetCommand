@@ -1221,11 +1221,17 @@ async function landOne(
         return { kind: "stuck", step: "merge", reason: m };
       }
       warnings.push(...r.warnings);
+      // What the check left out, such as a test run this exact tree already passed (task
+      // P30.SS1.SH1.T71), is part of the merge step's own record.
+      const left = r.warnings.filter((w) => w.startsWith("the check: "));
       await done(
         "merge",
-        r.outcome === "up-to-date"
-          ? `already in ${r.branch}`
-          : `merged into ${r.branch} (${r.head.slice(0, 12)})`,
+        [
+          r.outcome === "up-to-date"
+            ? `already in ${r.branch}`
+            : `merged into ${r.branch} (${r.head.slice(0, 12)})`,
+          ...left,
+        ].join("; "),
       );
     }
   }

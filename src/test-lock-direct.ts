@@ -11,7 +11,7 @@ import { relative, resolve } from "node:path";
 import {
   TEST_LOCK_HELD_ENV,
   takeTestLock,
-  testLockHolder,
+  runningSuites,
   testLockPath,
 } from "./test-lock.ts";
 
@@ -170,7 +170,7 @@ export async function gateDirectTestRun(): Promise<void> {
   // A `--parallel` worker takes the lock in the name of the run that started it, which its sibling
   // workers then find held; it is taken over once that run has ended.
   const worker = argv?.includes("--test-worker") === true;
-  if (worker && testLockHolder(path)?.pid === process.ppid) {
+  if (worker && runningSuites(path).some((r) => r.pid === process.ppid)) {
     process.env[TEST_LOCK_HELD_ENV] = path;
     return;
   }

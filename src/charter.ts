@@ -23,6 +23,7 @@ import {
   ROUTED_PROVIDERS,
   type RoutedProvider,
 } from "./provider-routes.ts";
+import { RUN_PLACES, runsSetting } from "./test-queue.ts";
 import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
 
 export const CHARTER_SCHEMA_VERSION = 1;
@@ -119,8 +120,10 @@ export interface Charter {
    * `guarded`: extra files, by repository-relative name or glob, that the merge guard refuses
    * a branch to change unless its Task names them. The list adds to the built-in guarded files
    * and never replaces them (D19); absent means none beyond the built-in set.
+   * `test_runs`: the most full test runs at once on a machine (task P30.SS1.SH1.T71); the
+   * machine's cores, load and free memory may allow fewer, never none.
    */
-  verify: { check?: string; guarded?: string[] };
+  verify: { check?: string; guarded?: string[]; test_runs?: number };
   /** Model route for each rank; a rank with no route uses the Ship Class's own. */
   routes: Partial<Record<RouteRank, string>>;
   /** `[routes] local_down`: `fallback` (the default) goes on to the next model in a route, `hold` holds the Ship. */
@@ -445,9 +448,23 @@ export function validateCharter(data: TomlTable): Charter {
   // [verify]
   let check: string | undefined;
   let guarded: string[] | undefined;
+  let testRuns: number | undefined;
   const verify = c.table(data, "verify", "verify");
   if (verify) {
-    c.unknownKeys(verify, ["check", "guarded"], "verify.");
+    c.unknownKeys(verify, ["check", "guarded", "test_runs"], "verify.");
+    // The most full test runs at once on a machine (task P30.SS1.SH1.T71, src/test-queue.ts).
+    if (verify.test_runs !== undefined) {
+      testRuns =
+        typeof verify.test_runs === "number"
+          ? runsSetting(verify.test_runs)
+          : undefined;
+      if (testRuns === undefined)
+        c.bad(
+          "verify.test_runs",
+          `a whole number from 1 to ${RUN_PLACES}`,
+          verify.test_runs,
+        );
+    }
     const v = c.str(verify, "check", "verify.check");
     if (v !== undefined) {
       if (/[\r\n\0]/.test(v) || v.split("&&").some((x) => x.trim() === ""))
@@ -706,6 +723,7 @@ export function validateCharter(data: TomlTable): Charter {
     verify: {
       ...(check === undefined ? {} : { check }),
       ...(guarded === undefined ? {} : { guarded }),
+      ...(testRuns === undefined ? {} : { test_runs: testRuns }),
     },
     routes,
     provider_routes: PROVIDER_ROUTES,
