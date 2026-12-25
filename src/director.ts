@@ -22,6 +22,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { CLASS_LABEL } from "./adapters.ts";
+import { machineInbox } from "./chain.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import {
@@ -36,6 +37,13 @@ import {
   SHIP_CLASSES,
 } from "./charter.ts";
 import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
+import {
+  type Asked,
+  askAboutWaiting,
+  closeQuestionOnStart,
+  handToFirstMate,
+  type WaitingFor,
+} from "./director-handoff.ts";
 import {
   applyOverrides,
   type ExpiredOverride,
@@ -1057,6 +1065,15 @@ export interface PassResult {
   unblocked: Unblocked[];
   /** Tasks blocked with no recorded reason, raised to the First Mate this pass. */
   raised: Raised[];
+  /**
+   * Tasks no machine could take for longer than `director_wait_minutes`: each is held as one question for the
+   * Orchestrator (task P28.SS1.SH1.T2). In a dry run, the ones that would be asked about.
+   */
+  asked: Asked[];
+  /** Tasks that wait for a machine: how long so far, and the open question when one is held. */
+  waiting?: WaitingFor[];
+  /** The charter's `director_wait_minutes`. */
+  waitMinutes?: number;
 }
 
 /** The `[director]` of the first registered spacedock whose charter has one, with the spacedocks that opt in. */
@@ -1316,6 +1333,7 @@ export async function runDirectorPass(
       idle: "no charter has a [director] table",
       unblocked: [],
       raised: [],
+      asked: [],
     };
 
   // The timed overrides still in force change the numbers used below, never the charter's own values.
@@ -1438,6 +1456,7 @@ export async function runDirectorPass(
       idle: "no spacedock's [director] has start = true",
       unblocked,
       raised,
+      asked: [],
     };
 
   const liveTasks = new Set(
@@ -1497,9 +1516,26 @@ export async function runDirectorPass(
     ...(def.primary === undefined ? {} : { primary: def.primary }),
     unblocked,
     raised,
+    asked: [],
+    waitMinutes: def.director_wait_minutes,
+  };
+  // A Task planning could place nowhere waits; past the charter's limit the Orchestrator is asked,
+  // once. A Task dispatch itself refuses (the plan gate) is not a placement and is not asked about.
+  const askWaiting = async (dryRun: boolean) => {
+    const w = await askAboutWaiting({
+      fleetHome,
+      now,
+      waitMinutes: def.director_wait_minutes,
+      skips: waiting,
+      dryRun,
+      ...(deps.log === undefined ? {} : { log: deps.log }),
+    });
+    result.asked = w.asked;
+    result.waiting = w.waiting;
   };
   if (o.dryRun) {
     result.started = starts;
+    await askWaiting(true);
     return result;
   }
 
@@ -1567,6 +1603,13 @@ export async function runDirectorPass(
         },
         fleetHome,
       );
+      // The start is that machine's First Mate's work now: a record and one line in its inbox.
+      await handToFirstMate(
+        s,
+        (root, kind, data) => note(root, kind, data, fleetHome),
+        deps.log,
+      );
+      await closeQuestionOnStart(s, deps.log);
       deps.log?.(
         `director: started ${s.task.id} on ${s.machine} as ${s.class}`,
       );
@@ -1604,6 +1647,7 @@ export async function runDirectorPass(
       fleetHome,
     );
   }
+  await askWaiting(false);
   return result;
 }
 
@@ -1632,13 +1676,30 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
     );
   for (const s of r.started)
     out.push(
-      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}: ${s.why}`,
+      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}, ${dryRun ? "handing it" : "handed"} to ${s.machine}'s First Mate (inbox ${machineInbox(s.machine)}): ${s.why}`,
     );
   for (const f of r.failed)
     out.push(
       `start failed ${f.start.task.id} on ${f.start.machine}: ${f.error}`,
     );
-  for (const k of r.skips) out.push(`waits ${k.task.id}: ${k.why}`);
+  for (const k of r.skips) {
+    const w = r.waiting?.find(
+      (x) => x.task === k.task.id && x.spacedock === k.task.spacedock,
+    );
+    const how =
+      w === undefined
+        ? ""
+        : w.question !== undefined
+          ? ` (held for the Orchestrator as ${w.question})`
+          : ` (${w.minutes} of ${r.waitMinutes ?? "?"} minutes before the Orchestrator is asked)`;
+    out.push(`waits ${k.task.id}${how}: ${k.why}`);
+  }
+  for (const a of r.asked)
+    out.push(
+      dryRun
+        ? `would ask the Orchestrator about ${a.task} (${a.spacedock}): no machine could take it for ${a.minutes} minutes: ${a.why}`
+        : `asked the Orchestrator about ${a.task} (${a.spacedock}) as ${a.id}: no machine could take it for ${a.minutes} minutes: ${a.why}`,
+    );
   if (r.started.length === 0 && r.failed.length === 0 && r.skips.length === 0)
     out.push("no ready Task to start");
   return out;
