@@ -14,6 +14,7 @@ import type { LedgerRecord } from "./ledger.ts";
 import { freshenOrigin, originBase } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { findItem, PLAN_FILE, readPlan } from "./plan-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The ledger kind of a refused done report. */
 export const EMPTY_DONE_KIND = "ship.report_refused";
@@ -62,6 +63,7 @@ function writeRefusedRoutes(fleetHome: string, routes: RefusedRoute[]): void {
   const file = refusedRoutesPath(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ schema_version: 1, routes }, null, 2)}\n`,

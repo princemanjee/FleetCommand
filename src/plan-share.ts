@@ -60,6 +60,7 @@ import {
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
@@ -159,6 +160,7 @@ export function serializeShared(
 }
 
 function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, "a real project's shared plan");
   mkdirSync(join(file, ".."), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
   try {

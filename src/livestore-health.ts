@@ -17,6 +17,7 @@ import {
 } from "./livestore-nats.ts";
 import { readGrants, storeDir } from "./livestore-users.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SECRET_FEED = "livestore-feed";
 export const SECRET_WINDOW = "livestore-window";
@@ -76,6 +77,7 @@ export function readJoin(fleetHome: string): JoinRecord | null {
 export function writeJoin(fleetHome: string, j: JoinRecord): void {
   mkdirSync(storeDir(fleetHome), { recursive: true });
   const tmp = `${joinPath(fleetHome)}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(j, null, 2)}\n`);
   renameSync(tmp, joinPath(fleetHome));
 }
