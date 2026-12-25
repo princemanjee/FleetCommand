@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { demo, liveUsable, liveWaiting, liveProjectsNow, planHolds, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -122,6 +122,7 @@ async function dockOf(c, ix, rest) {
     ...base,
     plan: items ?? [],
     counts: plan?.counts ?? null,
+    part: plan?.missing ? planHolds(full) === null : Boolean(plan?.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
     live: full ? await liveOn(full, ix, rest) : [],
     planAt: plan?.at ?? full?.planAt ?? null,
@@ -145,11 +146,11 @@ function copiesNow() {
 // The try-it's trace (dev/t183-projects-window.ts): the page's first cards in this window, and the first moment every
 // card shows a count read in this window (none still reading, none drawn only from what was saved).
 const TR = (P.trace ??= { t0: 0, first: false, counted: 0 });
-const cardsLine = (rows) => rows.map((r) => `${r.name} ${r.pending ? "?" : `${r.progress.done}/${r.progress.total}`}${r.asOf ? " (saved)" : ""}`).join(", ");
+const cardsLine = (rows) => rows.map((r) => `${r.name} ${r.pending || r.part ? "?" : `${r.progress.done}/${r.progress.total}`}${r.asOf ? " (saved)" : ""}`).join(", ");
 function traceCounted(rows) {
   if (!TR.t0 || !rows.length) return;
   // A card that says why it has no count (no plan file) is settled too.
-  const fresh = rows.every((r) => !r.pending && !r.asOf);
+  const fresh = rows.every((r) => !r.pending && !r.part && !r.asOf);
   if (fresh && rows.length > TR.counted) {
     TR.counted = rows.length;
     traceProjects(`every card counted n=${rows.length} +${Date.now() - TR.t0} ms after the page's first draw: ${cardsLine(rows)}`);
@@ -188,9 +189,9 @@ const publishPass = onePass(async (beat) => {
   // its machines as they are now and why its plan could not be read.
   const saved = new Map((savedNow()?.rows ?? []).map((r) => [projectKey(r.name), r]));
   rows = rows.map((r) => {
-    const s = r.pending || r.error ? saved.get(projectKey(r.name)) : null;
+    const s = r.pending || r.error || r.part ? saved.get(projectKey(r.name)) : null;
     if (!s) return r;
-    return { ...s, key: r.key, slug: r.slug, machine: r.machine, machines: r.machines, copies: r.copies, pending: false, error: r.error };
+    return { ...s, key: r.key, slug: r.slug, machine: r.machine, machines: r.machines, copies: r.copies, pending: false, part: false, error: r.error };
   });
   const slugs = new Map(docks.map((d) => [`${d.machine ?? "local"}:${d.path || d.name}`, d.slug]));
   for (const r of rows) r.slug ??= slugs.get(r.key) ?? null;
@@ -202,7 +203,7 @@ const publishPass = onePass(async (beat) => {
   traceCounted(rows);
   if (save && !demo() && rows.length) {
     await rest();
-    const keep = rows.filter((r) => !r.pending && (!r.error || r.asOf)).map((r) => (r.asOf ? { ...r, error: null } : r));
+    const keep = rows.filter((r) => !r.pending && !r.part && (!r.error || r.asOf)).map((r) => (r.asOf ? { ...r, error: null } : r));
     try { setShared(SAVED_KEY, savedPage(keep, copies, home, new Date(), hereFleetName() ?? savedNow()?.here ?? null)); } catch {}
     if (TR.t0 && keep.length !== TR.savedN) {
       TR.savedN = keep.length;
@@ -254,7 +255,7 @@ async function liveFill() {
     let got = null;
     for (const c of sources) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
-      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: p.counts ?? null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
     }
     D.plans.set(k, got ?? { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
   }
@@ -515,8 +516,8 @@ function projectCard(t, r) {
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child("All Tasks"))
         .child(div().flex_1())
-        .child(div().id(`${id}-progress`).text_size(T.text.sm).font_medium().child(r.pending ? "counting…" : `${r.progress.done} of ${r.progress.total} done · ${r.progress.pct}%`)))
-      .child(bar(t, r.progress.pct, OK)))
+        .child(div().id(`${id}-progress`).text_size(T.text.sm).font_medium().child(r.pending || r.part ? "counting…" : `${r.progress.done} of ${r.progress.total} done · ${r.progress.pct}%`)))
+      .child(bar(t, r.part ? 0 : r.progress.pct, OK)))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_start()
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child("Ship"))

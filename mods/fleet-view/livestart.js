@@ -221,6 +221,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         // Task P10.SS1.SH1.T230: when the store's values come back, its reads start over (the values this read dropped are
         // not in the incremental reads any more).
         resync: () => FILL.cursors?.clear(),
+        onDrop: (copy) => pages.planDropped(copy),
         values: liveValues(),
         run: (args) => fleetctlNow("local", args, {}, 20000),
         view: () => { const p = projectCopy(); return p?.name && readsProject(view(), { project: p.name, machine: p.machine }) ? p.name : null; },
@@ -240,7 +241,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           const st = own.state();
           if (!alive()) return;
           setLiveOwn(st);
-          if (r.ok) pages.ownRead(st.view, join.machine);
+          if (r.ok) pages.ownRead(st.view, join.machine, own.whole());
           if (st.error !== trouble) { trouble = st.error; trace(trouble ? `this machine's records: ${trouble}` : "this machine's records read again"); }
           if (st.reads === 1 && r.ok) trace(`this machine's records: ${r.changed} values`);
           news(r, st, [seen, pages.ready(), ownCurrent()]);

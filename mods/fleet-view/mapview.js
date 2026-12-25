@@ -21,7 +21,7 @@ import { runRefresh, busy } from "./pagerefresh.js";
 import { kbd } from "./ide.js";
 import {
   moving, fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
-  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter,
+  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, plansPart, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
@@ -581,7 +581,7 @@ function signs(t, G, counts, dropZone) {
         .when(z === "rea", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click(() => openAssimilations()))
         .child(div().flex_none().size(T.dot).rounded_full().bg(hot ? "#ffffff" : Z.color))
         .child(div().text_size(T.text.xs).font_medium().text_color("#eef3ee").child(Z.place))
-        .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(String(n)))));
+        .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(`${n}${z === "blocked" ? counts.blockedLeast ?? "" : ""}`))));
   });
 }
 // Every filter chip names the machine its spacedock is on, so "FleetCommand · Mac" and "FleetCommand · PC" are never
@@ -606,9 +606,9 @@ function chips(t, all) {
   return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(Math.max(240, (S.W || 900) - 420)).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
     .on_mouse_down("left", stopDown).children(items);
 }
-function countsBar(t, by, extra, nb = 0) {
+function countsBar(t, by, extra, nb = 0, least = "") {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
-    .child(div().text_size(T.text.xs).text_color(t.foreground).child(String(by[k]))).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
+    .child(div().text_size(T.text.xs).text_color(t.foreground).child(`${by[k]}${k === "blockedT" ? least : ""}`)).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
   const parts = [part("working", "working"), part("waiting", "waiting for orders"), nb ? part("blockedT", "blocked") : null, part("review", "finished"), part("idle", "idle"), part("stopped", "stood down")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
@@ -939,7 +939,10 @@ export function mapView(ws, t, cx) {
   by.working ??= 0; // the Neutral Zone's ships (shipState), as lib.workingAgents counts them
   by.blockedT = nBlocked;
   zc.blockedTasks = blockedShown.length;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting${nBlocked ? ` · ${nBlocked} blocked` : ""}` : "No agents";
+  // "At least" while a plan is here in part only (task P30.SS1.SH1.T60).
+  const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
+  zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting${nBlocked ? ` · ${nBlocked}${least} blocked` : ""}` : "No agents";
   if (S.at && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
   if (mf && mf.at !== S.focusAt) {
@@ -1047,7 +1050,7 @@ export function mapView(ws, t, cx) {
         .child(div().text_size(T.text.sm).text_color(t.muted).child("No agents yet: the village is empty."))
         .child(button(t, "mp-map-add", "Add an agent", () => openForm("loose-agent", {}), { small: true, primary: true, iconName: "plus" })))))
     .when(all.length > 0, (e) => e.child(chips(t, all)))
-    .child(countsBar(t, by, all.length - shown.length, nBlocked))
+    .child(countsBar(t, by, all.length - shown.length, nBlocked, least))
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))

@@ -15,7 +15,7 @@ import { asOfText } from "./chatsaved.js";
 import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
-import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
+import { PAGES as STORE_PAGES, keepsSummaries, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -1548,6 +1548,33 @@ const ROWS_BUILT = (LIVE.rowsBuilt ??= new WeakMap()); // a project's planItems 
 const builtAt = (rows) => ROWS_BUILT.get(rows) ?? -1;
 const taskRev = () => { const v = LIVE.values; return typeof v.revOf === "function" ? v.revOf("tasks") : v.rev; };
 const noteBuilt = (list, rev) => { for (const p of list) if (Array.isArray(p?.planItems)) ROWS_BUILT.set(p.planItems, rev); };
+/**
+ * Task P30.SS1.SH1.T60: how much of project `p`'s plan its rows hold, the one guard of every screen that counts one:
+ * "all"; "open", every item not finished, from the project's summary (its counts by status are `p.counts`); or null, a part of
+ * it, whose numbers are never shown as totals.
+ */
+export function planHolds(p, rows = p?.planItems) {
+  if (demo() || !p || p.loose || !liveUsable() || !LIVE.pages?.planAt) return "all";
+  const m = isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)), copy = `${m}.${liveToken(p.name)}`;
+  const at = LIVE.pages.planAt(copy);
+  if (at != null && builtAt(rows) >= at) return "all";
+  // The summary is drawn over what is loaded, except on a page that takes the project's own values.
+  if (viewKey() !== copy && LIVE.values.has("spacedocks", `${copy}.summary`) && keepsSummaries(LIVE.values, m)) return "open";
+  return at != null || rows?.length || LIVE.values.get("spacedocks", `${copy}.listing`)?.planAt ? null : "all";
+}
+/** The number `n` counted from project `p`'s rows, or "…" while they hold a part of its plan. `need`: "open" or "all". */
+export const planNumber = (p, n, need = "open") => { const has = planHolds(p); return has === "all" || has === need ? n : "…"; };
+/** The Tasks done of project `p`: its rows' own (`n`), else its summary's, else "…". */
+export const planDone = (p, n) => planNumber(p, n, "all") !== "…" ? n : planHolds(p) === "open" && p.counts ? Number(p.counts["task:done"] ?? 0) : "…";
+/** Over many projects a number is at least `n` while one of them is a part: "12+". */
+export const plansPart = (projects) => arr(projects).some((p) => planHolds(p) === null);
+/** The live store stopped answering and the plan in view is not whole here: it is not being read, whatever its page says. */
+export const planStopped = () => LIVE.state?.phase === "down" && ![...(LIVE.values.progress?.values() ?? [])].some((g) => g.fresh && !g.done);
+/** What a page says of a plan it holds a part of (`n` items, or none), in its header. */
+export const planPartText = (n) => (planStopped() ? `The live store stopped answering: ${n ? `${n} items of the plan` : "nothing of the plan"} came in`
+  : n ? `Reading the plan: ${n} so far` : "Reading the plan…");
+/** Project `p` as last built from the copy: a page reads its project again every 4 s only. */
+export const liveNewest = (p) => (p && !demo() && liveUsable() && LIVE.pages && LIVE.proj?.list.find((x) => x.slug === p.slug)) || p;
 /** The plan rows of project `p` as last built: a page may hold the project of the build before. */
 export const livePlanRows = (p) => (LIVE.pages && LIVE.proj?.list.find((x) => x.slug === p?.slug)?.planItems) || p?.planItems;
 /**
