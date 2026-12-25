@@ -348,7 +348,7 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
 
 ### Steering Commanders, decisions, Captains, and Fighters
 
-- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts; a working Commander gets it at its next step, an idle one has it typed into its terminal, and `inbox list` says whether it was read):
+- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts; a working Commander gets it at its next step, an idle one has it typed into its terminal, and `inbox list` says whether it was read; for a Commander on another machine it goes into the inbox there, or the answer is `NOT SENT yet` with the reason):
   ```sh
   fleetctl inbox send <task-id> "Keep scope to src/auth.ts only."
   fleetctl inbox list <task-id>
