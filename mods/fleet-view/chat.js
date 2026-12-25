@@ -1323,7 +1323,7 @@ export class Chat {
         // Task on hover, and a short label under it.
         .children(names.map((name) => entry(`mp-cs-${name}`, `${agentTip(p, this.events, name)}: its own messages`, on === name, name,
           v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
-            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`))))))
+            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`)))))
         .when(more > 0, (el) => el.child(div().id("mp-cs-more").flex_none().cursor_pointer().text_size(T.text.xs).text_color(t.accent).tooltip(`Show ${more} more agents`)
           .on_click((_e, cx) => { this.stripAll = p?.slug; cx.notify(); }).child(`+${more}`)))));
   }
