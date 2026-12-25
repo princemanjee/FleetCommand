@@ -391,6 +391,40 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     expect(text).not.toContain("waiting on you");
   });
 
+  // Second review: the clock was keyed on the whole cause, so a machine dropping off and back restarted the wait.
+  test("four hours signed out with one machine dropping off and back every 20 minutes still asks, once", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 2,
+      charter: noFallback(),
+      logins: allOut(),
+    });
+    const woken: DirectorQuestion[] = [];
+    fleet.deps.askOrchestrator = (q) => woken.push(q);
+    const rog = fleet.machines.find((m) => m.name === "rog");
+    if (rog === undefined) throw new Error("no rog");
+    let asked = 0;
+    const causes = new Set<string>();
+    for (let at = 0; at <= 240; at += 10) {
+      (rog as { state: string }).state =
+        Math.floor(at / 20) % 2 === 1 ? "disconnected" : "connected";
+      fleet.deps.now = T0 + at * MIN;
+      const r = await fleet.pass();
+      asked += r.asked.length;
+      for (const k of r.skips) if (k.cause !== undefined) causes.add(k.cause);
+      // Asked once the Tasks had gone 30 minutes without a machine, whatever the cause was called meanwhile.
+      if (at >= 30) expect(live(fleet.fleetHome)).toHaveLength(1);
+      else expect(readQuestions(fleet.fleetHome)).toHaveLength(0);
+    }
+    // The cause did change under it: that is what used to restart the wait.
+    expect(causes.size).toBe(2);
+    expect(asked).toBe(1);
+    expect(woken).toHaveLength(1);
+    expect(readQuestions(fleet.fleetHome)).toHaveLength(1);
+    expect(readWaitingBook(fleet.fleetHome).tasks["standin#T1"]?.since).toBe(
+      new Date(T0).toISOString(),
+    );
+  });
+
   // Review point 1, second half: 22 more questions came after the answers.
   test("an answered question is not asked again while its cause lasts", async () => {
     fleet = await makeStandinFleet({
