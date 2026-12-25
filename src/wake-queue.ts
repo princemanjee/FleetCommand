@@ -28,6 +28,7 @@ import { REPORT_KIND, shownState } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
 import { classifyWake } from "./wake.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -127,6 +128,7 @@ export function enqueueWake(paths: WakeQueuePaths, entry: WakeEntry): boolean {
     return false;
   const final = joinPath(PLAT, paths.pending, name);
   const tmp = joinPath(PLAT, paths.pending, `.${name}.${process.pid}.tmp`);
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(entry));
   renameSync(tmp, final);
   return true;
