@@ -585,7 +585,7 @@ The check is `bun test test/status.test.ts`, the same in PowerShell, Git Bash an
 - **Order.** `order` is a number among siblings, smallest first; items without one come after those with one, as the plan file has them. A move changes only the moved item where it can, and gives a number to the siblings before it that had none.
 - **Who follows it.** `plan list`, `plan next`, the queue in `fleetctl bearings` and the Director (`readyTasksFor` in `src/supervisor.ts`): the priority first, then the order from the epic down.
 - **Edits are kept.** `edited` holds when the title, description, priority and order were last changed. Where two copies of a plan meet (the merge, the fold, the plan home), the later edit stands and an older copy never puts back what it replaced. When both sides were edited, the one not kept is listed in `plan conflicts`, but for an order.
-- **Old plan files** without these fields load as before. A fleetctl from before this change refuses a plan that has them, so upgrade every machine before using them on a shared plan.
+- **Old plan files** without these fields load as before. A fleetctl without task P30.SS1.SH1.T73 takes a shared plan that has them for no plan and writes its own copy over it, with no word and the edits lost. Any title, description or priority edit writes `edited`, so T73 must be on every machine before this change is on any.
 - **The live store** publishes `priority`, `order` and `edited` with each item's `tasks` value, and `priority` and `order` in the summary.
 
 Check: `bun test test/plan-order.test.ts`.
