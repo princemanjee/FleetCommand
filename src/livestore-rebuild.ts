@@ -61,6 +61,7 @@ import { SUMMARY_ID, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
+import { planCommentCounts } from "./task-comments.ts";
 
 /** The buckets whose keys under this machine's name the records make, and so the rebuild owns. */
 export const REBUILT_BUCKETS: Bucket[] = [
@@ -160,7 +161,11 @@ export function desiredState(
       if (existsSync(pf)) {
         planAt = statSync(pf).mtimeMs;
         const plan = JSON.parse(readFileSync(pf, "utf8")) as unknown;
-        const h = planHashes(w, plan);
+        const h = planHashes(
+          w,
+          plan,
+          planCommentCounts(s.path, plan, got.records),
+        );
         for (const c of h.changes) applyChange(values, [], c);
         plans[pf] = { mtimeMs: planAt, keys: h.keys };
       }

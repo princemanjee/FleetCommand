@@ -138,14 +138,50 @@ function taskOf(r: LedgerRecord): string | undefined {
   return typeof id === "string" ? id.toLowerCase() : undefined;
 }
 
+/** Whether a new ledger record can add a comment to a card: the kinds `commentsFrom` makes a row of. */
+export function showsOnCard(r: LedgerRecord): boolean {
+  return (
+    r.kind === REPORT_KIND ||
+    r.kind === DISPATCH_EVENT ||
+    r.kind === TASK_ACCEPTED ||
+    r.kind === TASK_REJECTED ||
+    r.kind === LESSON_PROPOSED_KIND
+  );
+}
+
+/**
+ * The counts of a plan as it was read from its file, for the rows the live store publishes. Undefined when they cannot
+ * be worked out: a row then goes without a number, never with a wrong one.
+ */
+export function planCommentCounts(
+  root: string,
+  plan: unknown,
+  all?: readonly LedgerRecord[],
+): Record<string, number> | undefined {
+  try {
+    const items = (plan as { items?: unknown }).items;
+    return commentCounts(
+      root,
+      (Array.isArray(items) ? items : []).filter(
+        (x) => typeof x?.id === "string",
+      ),
+      {},
+      all,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 /** How many comments each Task has, for the board's cards; a Task with none is left out. One read of the ledger. */
 export function commentCounts(
   root: string,
   items: readonly PlanItem[],
   o: InboxOptions = {},
+  all: readonly LedgerRecord[] = records(root, o),
 ): Record<string, number> {
   const byTask = new Map<string, LedgerRecord[]>();
-  for (const r of records(root, o)) {
+  for (const r of all) {
     // The inbox's records add no row, and its receipts would be read again for every Task.
     if (r.kind.startsWith("inbox.")) continue;
     const id = taskOf(r);

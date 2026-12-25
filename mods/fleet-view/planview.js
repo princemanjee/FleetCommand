@@ -38,20 +38,17 @@ export async function loadPlan(p, s = {}) {
     return { error: null, model: buildPlanModel(rows, labels), labels, rows };
   }
   let rows = Array.isArray(p?.planItems) ? p.planItems : null;
-  // The comment counts come with the rows of `plan ls` (task P21.SS2.SH1.T2); rows from the live copy carry none.
-  let counts = null;
   if (!rows) {
     const r = await fc(p, planListCall(rootOf(p)));
     if (!r.ok) return { error: r.err || "No plan", model: null, labels: s.labels ?? null };
     rows = r.json ?? [];
-    counts = Object.fromEntries(rows.filter((x) => x && typeof x.comments === "number").map((x) => [x.id, x.comments]));
   }
   let labels = s.labels ?? null;
   if (!labels) {
     const r = await fc(p, planLabelsCall(rootOf(p)));
     labels = labelsFromExport(r.ok ? r.out : "");
   }
-  return { error: null, model: buildPlanModel(rows, labels), labels, rows, counts };
+  return { error: null, model: buildPlanModel(rows, labels), labels, rows };
 }
 
 export function reloadPlan(host, p, cx) {
@@ -71,8 +68,6 @@ export function reloadPlan(host, p, cx) {
     s.model = r.model;
     s.labels = r.labels;
     s.rows = p?.planItems ?? null;
-    // The last known counts: those of the latest `plan ls`; a copy without them keeps the last ones (task P21.SS2.SH1.T2).
-    if (r.counts) s.commentCounts = { n: r.counts, read: Date.now() };
     openPlanets(s);
     cx.notify();
   });
@@ -244,13 +239,13 @@ function delegateRow(host, t, p, s, x) {
 /** The open card's comments are read again this often, so an agent's answer shows without a click. */
 export const COMMENTS_MS = 5000;
 const KIND_COLOR = { owner: "#6f9fd0", agent: OK, system: "#9aa3ad" };
-// The card's number is the number of rows its tab shows: of the two reads, the later one. The board's count is the last
-// one `plan ls` gave (no program of its own); none until one has answered.
+// The card's number travels with the Task's row, in the live copy as in `plan ls` (`comments`, src/livestore-keys.ts
+// taskValue), so no program is started for it. While the card's tab is open it is the rows shown there. A row from an
+// older fleetctl has none: null, and the card shows no number.
 function commentCount(s, x) {
   if (demo()) return noteComments(x).length;
-  const open = s.comments?.[x.id], all = s.commentCounts;
-  if (open?.rows && open.read >= (all?.read ?? 0)) return open.rows.length;
-  return all?.n?.[x.id] ?? 0;
+  const open = s.sel === x.id && s.tab === "comments" ? s.comments?.[x.id]?.rows : null;
+  return open ? open.length : typeof x.comments === "number" ? x.comments : null;
 }
 // The card's way to its comments: a click opens the panel on them.
 function commentsLink(t, p, s, x) {
@@ -260,11 +255,10 @@ function commentsLink(t, p, s, x) {
 async function loadComments(p, s, x) {
   const c = ((s.comments ??= {})[x.id] ??= {});
   if (demo()) { c.rows = noteComments(x); c.at = Date.now(); return; }
-  const at = Date.now();
   const r = await fc(p, commentsCall(x.id, rootOf(p)));
   let list = null;
   try { list = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { list = null; }
-  if (Array.isArray(list)) { c.rows = list; c.read = at; c.error = null; } else c.error = r.err || "fleetctl gave no comments";
+  if (Array.isArray(list)) { c.rows = list; c.error = null; } else c.error = r.err || "fleetctl gave no comments";
   c.at = Date.now();
 }
 // Read when the tab is drawn and its last read is old; one timer wakes the next read, and none runs once the tab is left.
