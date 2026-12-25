@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -13,12 +14,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { answerWake } from "../src/answer-wakes.ts";
 import { commission } from "../src/commission.ts";
 import { setPublishStatus } from "../src/docs-publish.ts";
 import {
   type AutoStarter,
   runAutoPublish,
   setStandingAnswer,
+  standingAnswer,
   syncDocs,
 } from "../src/docs-publish-auto.ts";
 import { answerHold, runHoldCommand } from "../src/hold.ts";
@@ -210,6 +213,70 @@ describe("the docs question is asked once", () => {
     expect(await run(undefined, "not-now")).toBe(0);
     expect(await run(undefined)).toBe(0);
     expect(lines.at(-1)).toBe("not-now");
+  });
+
+  const words = (dir: string, id: string, text: string) =>
+    answerHold(dir, {
+      id,
+      option: "custom",
+      words: text,
+      by: "fleet-admiral",
+    });
+
+  test("after Publish, a newer answer in words only stops all publishing", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await answer(dir, id, "Publish the docs update");
+    await status(dir, id, "published", c1);
+    // A failed publish asks; the answer is words only.
+    const c2 = commit(dir, "docs/b.md");
+    await runAutoPublish(dir, c2, { places: { places: [], skipped: [] } });
+    expect(open(dir)).toHaveLength(1);
+    await words(dir, open(dir)[0]?.id as string, "No, stop publishing");
+    expect(standingAnswer(dir)).toBe("unsettled");
+    const c3 = commit(dir, "docs/c.md");
+    expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe("none");
+    expect(s.started).toEqual([]);
+    expect((await publish(dir, c3)).ok).toBe(false);
+    expect(open(dir)).toEqual([]);
+    await setStandingAnswer(dir, "publish");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([c3]);
+  });
+
+  test("a first answer in words only does not ask again, and tells the First Mate", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    const done = await words(dir, id, "wait until Friday");
+    commit(dir, "docs/b.md");
+    expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe("none");
+    expect(open(dir)).toEqual([]);
+    expect(s.started).toEqual([]);
+    const a = done.hold?.answer;
+    const wake = answerWake("x", {
+      id,
+      prompt: done.hold?.prompt as string,
+      option: a?.option as string,
+      words: a?.words as string,
+      at: a?.at as string,
+    });
+    expect(wake.line).toContain('"wait until Friday"');
+    expect(wake.line).toContain(
+      "fleetctl hold docs-answer publish|not-now|ask",
+    );
+  });
+
+  test("an answer in words only also stops `auto_publish = true`", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    await words(dir, id, "stop");
+    appendFileSync(
+      join(dir, ".fleet", "ops.toml"),
+      "\n[docs]\nauto_publish = true\n",
+    );
+    commit(dir, "docs/b.md");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([]);
   });
 
   test("the owner changes the answer: publish, ask, or not now", async () => {

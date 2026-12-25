@@ -622,6 +622,11 @@ export async function afterDocsAnswer(
     };
   });
   if (found === undefined) return undefined;
+  if (
+    found.hold?.answer?.by === "fleet-admiral" &&
+    (found.hold.answer.chosen?.length ?? 0) === 0
+  )
+    return "docs update not published, and not asked again: the First Mate settles these words (fleetctl hold docs-answer publish|not-now|ask)";
   if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
     return found.hold?.answer?.by === "fleet-admiral" &&
       found.hold.answer.chosen?.includes(LATER_OPTION)
