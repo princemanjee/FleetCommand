@@ -23,8 +23,8 @@ import {
   type LoginResult,
   type PassResult,
   runDirectorPass,
-  spacedockRootOn,
   type StartRequest,
+  spacedockRootOn,
 } from "../src/director.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import type { MachineView, Terminal } from "../src/herdr/types.ts";
@@ -96,6 +96,8 @@ const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 export async function makeStandinFleet(
   o: {
     tasks?: number;
+    /** No accepted work, no approved spec: the plan gate holds every Task. */
+    newProject?: boolean;
     degraded?: string;
     charter?: string;
     logins?: Record<string, Record<string, boolean>>;
@@ -149,6 +151,17 @@ export async function makeStandinFleet(
     parent: "SS1",
     title: "Ship",
   });
+  // A running project has accepted build work; a new one starts nothing without its plan (task P30.SS1.SH1.T40).
+  if (o.newProject !== true) {
+    await addItem(repo, {
+      level: "task",
+      id: "T0",
+      parent: "SH1",
+      title: "Built before",
+    });
+    await acceptItem(repo, "T0", "it works");
+    await setItem(repo, "T0", { status: "done" });
+  }
   const n = o.tasks ?? 20;
   for (let i = 1; i <= n; i++)
     await addItem(repo, {

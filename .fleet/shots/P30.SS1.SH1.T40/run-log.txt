@@ -1,0 +1,45 @@
+== 1. A new project, one build Task, dispatch
+fleetctl dispatch: needs_plan: P1.SS1.SH1.T1 is not started, a new project builds only from an approved plan: the project has no spec the owner approved (ask him: fleetctl hold P1.SS1.SH1.T1 --prompt "Approve the spec <file> at commit <commit>?" --option "Approve the spec" --reason "<why>" --option "Change it first" --reason "<why>" --recommend 1); P1, P1.SS1 and P1.SS1.SH1 have no names of their own (fleetctl plan set P1 --title "<name>"; fleetctl plan set P1.SS1 --title "<name>"; fleetctl plan set P1.SS1.SH1 --title "<name>"); P1.SS1.SH1.T1 has no work item (fleetctl plan add --level item --parent P1.SS1.SH1.T1 --title "<step>", or say why it needs none: fleetctl task set P1.SS1.SH1.T1 --no-items "<why>"). Research, spec and planning start with --kind scout
+OK   refused, with both reasons
+plan: no spec the owner approved; no real breakdown (a named epic, feature and sprint, and work items): build Tasks do not start until it is there; research, spec and planning Tasks do
+OK   doctor says so
+fleetctl dispatch: not_owner: this runs under an agent (FLEET_COMMANDER_TASK is set); only the owner passes --owner-override, from the owner's own terminal. Nothing was started
+== 2. A scout Task there
+dispatched P1.SS1.SH1.T2 as t1 (claude-code) in <tmp>/Lantern/.fleet/spacedock/cmd-P1.SS1.SH1.T2; space Lantern, tab Lantern:P1.SS1.SH1.T2
+template builder (the agent field of P1.SS1.SH1.T2)
+template builder: effort medium (--effort)
+template builder: tools Read, Edit, Write, Grep, Glob, Bash (--tools, --allowedTools)
+template builder: MCP servers: none (--strict-mcp-config)
+template builder: settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)
+template builder: skills: none (--disable-slash-commands)
+OK   starts
+== 3. Named levels, a work item and an approved spec
+fleetctl dispatch: needs_plan: P1.SS1.SH1.T1 is not started, a new project builds only from an approved plan: the project has no spec the owner approved (ask him: fleetctl hold P1.SS1.SH1.T1 --prompt "Approve the spec <file> at commit <commit>?" --option "Approve the spec" --reason "<why>" --option "Change it first" --reason "<why>" --recommend 1). Research, spec and planning start with --kind scout
+OK   still refused for the spec alone
+held P1.SS1.SH1.T1.D1: P1.SS1.SH1.T1 waits for the Fleet Admiral
+answered P1.SS1.SH1.T1.D1: Approve the spec
+dispatched P1.SS1.SH1.T1 as t2 (claude-code) in <tmp>/Harbour/.fleet/spacedock/cmd-P1.SS1.SH1.T1; space Harbour, tab Harbour:P1.SS1.SH1.T1
+template builder (the agent field of P1.SS1.SH1.T1)
+template builder: effort medium (--effort)
+template builder: tools Read, Edit, Write, Grep, Glob, Bash (--tools, --allowedTools)
+template builder: MCP servers: none (--strict-mcp-config)
+template builder: settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)
+template builder: skills: none (--disable-slash-commands)
+OK   starts
+== 4. A project with accepted build work
+dispatched P1.SS1.SH1.T2 as t3 (claude-code) in <tmp>/Orchard/.fleet/spacedock/cmd-P1.SS1.SH1.T2; space Orchard, tab Orchard:P1.SS1.SH1.T2
+template builder (the agent field of P1.SS1.SH1.T2)
+template builder: effort medium (--effort)
+template builder: tools Read, Edit, Write, Grep, Glob, Bash (--tools, --allowedTools)
+template builder: MCP servers: none (--strict-mcp-config)
+template builder: settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)
+template builder: skills: none (--disable-slash-commands)
+OK   starts as before
+fleetctl dispatch: needs_plan: P1.SS1.SH1.T3 is not started, this project is marked as needing its plan: the project has no spec the owner approved (ask him: fleetctl hold P1.SS1.SH1.T3 --prompt "Approve the spec <file> at commit <commit>?" --option "Approve the spec" --reason "<why>" --option "Change it first" --reason "<why>" --recommend 1); P1, P1.SS1 and P1.SS1.SH1 have no names of their own (fleetctl plan set P1 --title "<name>"; fleetctl plan set P1.SS1 --title "<name>"; fleetctl plan set P1.SS1.SH1 --title "<name>"); P1.SS1.SH1.T3 has no work item (fleetctl plan add --level item --parent P1.SS1.SH1.T3 --title "<step>", or say why it needs none: fleetctl task set P1.SS1.SH1.T3 --no-items "<why>"). Research, spec and planning start with --kind scout
+OK   marked as needing its plan, it is held
+== 5. The real window
+the window's fleetctl (394 ms, exit 0): 2 projects with a plan line
+frame 1-projects.png
+frame 2-lantern-overview-held.png
+frame 3-orchard-overview-goes-on.png
+frame 4-harbour-overview-has-its-plan.png

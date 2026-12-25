@@ -183,6 +183,8 @@ export function projectSummary(dock, now = Date.now()) {
     machines: [machineRow({ machine: machine ?? "", hosted: dock?.hosted, reach: dock?.reach, why: dock?.why }), ...arr(dock?.copies).map(machineRow)],
     // Where its plan was read from (the plan home's plan file, else another copy's).
     planFrom: dock?.planFrom ? str(dock.planFrom) : null,
+    // What it lacks of an approved spec and a real breakdown, and whether its build Tasks wait (task P30.SS1.SH1.T40).
+    planGate: dock?.planGate?.line ? { held: Boolean(dock.planGate.held), line: str(dock.planGate.line) } : null,
     error: dock?.error ? str(dock.error) : null,
     // Its snapshot is not in yet (a window just opened): nothing about its plan is known.
     pending: Boolean(dock?.pending),
@@ -192,6 +194,12 @@ export function projectSummary(dock, now = Date.now()) {
 
 // One machine's row on a card: its name, whether it is a test container, and whether its reports are in.
 const machineRow = (c) => ({ machine: str(c?.machine), hosted: Boolean(c?.hosted), reach: c?.reach ? str(c.reach) : null, why: str(c?.why) });
+
+/** The badge and sentence for a project's `planGate`, whose line starts in lower case (it follows "plan: " in doctor). */
+export function planGateText(gate) {
+  const line = str(gate?.line);
+  return { held: Boolean(gate?.held), tag: gate?.held ? "Needs its plan" : "Plan", text: `${line.slice(0, 1).toUpperCase()}${line.slice(1)}.` };
+}
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

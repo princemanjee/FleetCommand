@@ -597,6 +597,17 @@ const PLAN = {
       after: [],
       priority: "high",
     }),
+    // Work already done: a running project, which the plan gate lets go on (task P30.SS1.SH1.T40).
+    item({
+      id: "P1.SS1.SH1.T90",
+      level: "task",
+      title: "Built before",
+      parent: "P1.SS1.SH1",
+      status: "done",
+      ref: 90,
+      after: [],
+      priority: "normal",
+    }),
   ],
 } as unknown as Plan;
 
