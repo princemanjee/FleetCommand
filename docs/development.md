@@ -629,12 +629,12 @@ Every machine queues wakes from its own ledger, and all of them send to the one 
 
 The rule in doubt is to wake: a repeat costs a little, a lost wake leaves work stuck.
 
-- **One thing** is a report with the same project, Task, state, key and words, or the same finding. New words are always news.
-- **Over** is read from the ledger that holds the wake's record, by what stands after it: its key or finding resolved, or for a `done` only, its Task landed. A `done` that is its Task's only one since the dispatch is also over once the plan has the Task done. A `blocked`, `failed` or `needs-decision` report is ended only by its `resolved`.
+- **One thing** is one report record by its id, or one finding by its key. The same record in two ledgers is one thing. Every new report is news, also with the same words: the answer in between may stand in another machine's ledger.
+- **Over** is read only from the ledger that holds the wake's record, by what stands after it: its key or finding resolved, or for a `done` only, its Task landed. The Task's first `done` is also over once the Task is accepted, so in the landing queue for the first time. The plan is not asked, since a done Task that is dispatched again stays done in it. A `blocked`, `failed` or `needs-decision` report is ended only by its `resolved`.
 - **Told** is kept on the Supervisor's machine, in `<fleet home>/watcher/wake/told.json`. Another machine runs `fleetctl wake ask` there before it sends and `fleetctl wake told` after, with JSON on standard input.
-- **Opened again** is told again. Each ledger counts how often a thing ended before a record: by a `resolved`, or for a report by a message to its Task or a new dispatch. The list keeps the count of each machine, and a changed count means open again. Two machines' clocks are never compared.
-- **From another machine** the same thing is dropped only when the machine that told it answers `fleetctl wake stands`: still open there, at the count that was told. Another count or no answer sends the wake.
-- **Nothing is lost.** `ask` reserves a thing for 2 minutes, and other machines keep their copy queued until the send is confirmed. A machine that gets no answer sends the wake on what it knows itself.
+- **A finding opened again** is told again. Each ledger counts how often it was resolved before a record of it. The list keeps the count of each machine, and a changed count means open again. Two machines' clocks are never compared.
+- **From another machine** the same finding is dropped only when the machine that told it answers `fleetctl wake stands`: still open there, at the count that was told. Another count or no answer sends the wake.
+- **Nothing is lost.** `ask` reserves a thing for 2 minutes, and other machines keep their copy queued until the send is confirmed. A machine that gets no answer sends the wake on what it knows itself. A wake being sent stands in `watcher/wake/sending/<pid>-<ms>/`. When that process ends before the send, or the claim is 10 minutes old, the next pass puts it back in the queue.
 
 The check is `bun test test/t66-wake-once.test.ts`.
 

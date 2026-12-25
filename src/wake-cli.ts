@@ -11,6 +11,8 @@ import { lessonsWakeBlock, resetLessonsSent } from "./lesson-wake.ts";
 import { taskIsDone } from "./stale.ts";
 import {
   deliverWakes,
+  finishClaimed,
+  giveBackClaims,
   listPending,
   pendingCount,
   stopHookOutput,
@@ -90,6 +92,7 @@ export async function runWakeCommand(
         `chat answer not kept: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
+    giveBackClaims(paths);
     // The lessons are read only when a wake is queued: an empty stop costs no Hindsight call.
     const block =
       pendingCount(paths) === 0
@@ -107,10 +110,10 @@ export async function runWakeCommand(
       block.text,
       (e) => tell.has(e.id),
     );
-    if (text !== "") {
-      o.out(text);
-      block.commit();
-    }
+    if (text !== "") o.out(text);
+    // Until it is printed the claim stands, so a hook that is ended before that gives its wakes back.
+    finishClaimed(paths, asked.tell);
+    if (text !== "") block.commit();
     // One the watcher took in between is still queued or on its way: it is not this hook's to mark as told.
     const sent: WakeEntry[] = text === "" ? [] : asked.tell;
     await asked.settle(sent);

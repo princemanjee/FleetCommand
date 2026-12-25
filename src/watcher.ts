@@ -202,6 +202,7 @@ import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
   enqueueWake,
+  giveBackClaims,
   type IdleTracker,
   pendingCount,
   wakeFromRecord,
@@ -722,6 +723,9 @@ async function deliverQueued(
   o: WatchOptions,
   idle: IdleTracker,
 ): Promise<void> {
+  const back = giveBackClaims(wakes);
+  if (back > 0)
+    o.log?.(`${back} wake(s) back in the queue: claimed and never sent`);
   if (pendingCount(wakes) === 0) idle.since = undefined;
   if (o.connect === null || pendingCount(wakes) === 0) return;
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
