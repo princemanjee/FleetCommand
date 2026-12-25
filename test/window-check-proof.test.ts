@@ -191,6 +191,30 @@ describe("window check proofs: every number has an expected value", () => {
       "P1, Checkout: the window says 5, and the made-up fleet has 2",
     ]);
   });
+  test('in a row "*" is any one word, which the row does not account for, and "{*}" a place it does not judge', () => {
+    const p = proveNumbers(
+      {
+        part: "view dashboard",
+        words: [
+          "sample-shop",
+          "changed 3 runs ago",
+          "All Tasks",
+          "0.9600 spent · read 15:21:42",
+        ],
+      },
+      {
+        ...o,
+        truth: { ...o.truth, spent: "0.96" },
+        lines: [["sample-shop", "*", "All Tasks", "{spent} spent · read {*}"]],
+      },
+    );
+    // "0.9600" is 0.96; the word under "*" is still asked about
+    expect(p).toEqual({
+      wrong: [],
+      open: ['"changed 3 runs ago"'],
+      right: 1,
+    });
+  });
   test("a number nothing says the true value of is not proven, and is listed with its label", () => {
     const p = proveNumbers(
       {
