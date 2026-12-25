@@ -17,7 +17,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
 import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
+import { planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -468,6 +468,7 @@ export function planTab(host, t, p, cx) {
         .child(div().flex_1())
         .child(sortSwitch(t, "plan"))
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => { if (s.gone) { forgetPlan(planCtx(p)?.key); s.gone = false; } reloadPlan(host, p, c); }, { small: true, ghost: true })))
+      .when(Boolean(offlineLine(t, o)), (el) => el.child(offlineLine(t, o)))
       .when(Boolean(s.gone), (el) => el.child(div().id("mp-plan-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, p, s)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))

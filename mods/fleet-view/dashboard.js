@@ -18,7 +18,7 @@ import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetse
 import { NOT_JOINED } from "./fleetroster.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
-import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
+import { comparePicks, needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
@@ -294,7 +294,6 @@ function startReply(cx, it) {
 // Each draw asks for the waiting and the newly finished tasks; picking and sorting them out of every task took a third of the
 // time a draw may take (task P30.SS1.SH1.T13). Kept with the task list they are of, for a minute.
 const PICKED = new WeakMap();
-const PRI_OF = { urgent: 0, high: 1, normal: 2, low: 3 };
 function pickedTasks(P) {
   const copies = taskCopies(P), had = PICKED.get(copies);
   if (had && had.gen === taskCacheGen() && Date.now() - had.at < 60000) return had;
@@ -305,7 +304,7 @@ function pickedTasks(P) {
     if (c.x.status === "todo") todo.push(c);
     else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from && !isClosedDuplicate(c.x)) done.push(c);
   }
-  todo.sort((a, b) => (PRI_OF[a.x.priority] ?? 2) - (PRI_OF[b.x.priority] ?? 2) || ms(a.x.created) - ms(b.x.created));
+  todo.sort((a, b) => comparePicks(a.x, b.x) || ms(a.x.created) - ms(b.x.created));
   done.sort((a, b) => ms(b.x.completed) - ms(a.x.completed));
   const got = { gen: taskCacheGen(), at: Date.now(), todo, done: done.map(({ x, p }) => ({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
     text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] })) };
@@ -764,7 +763,6 @@ function throughputPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
-const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
 function boardPanel(t, cw) {
   const TSb = taskSets(S.projects), by = Object.fromEntries(BOARD.map(([s]) => [s, [...TSb[s]]]));
   const card = ({ x, p }) => {
@@ -783,7 +781,7 @@ function boardPanel(t, cw) {
         .child(agentAvatar(t, x.agent ?? "?", live, 14)));
   };
   const cols = BOARD.map(([s, lab]) => {
-    const items = by[s].sort((a, b) => (PRI[a.x.priority] ?? 2) - (PRI[b.x.priority] ?? 2) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created));
+    const items = by[s].sort((a, b) => comparePicks(a.x, b.x) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created));
     const rest = items.slice(4);
     const top = Object.entries(rest.reduce((m, { p }) => ((m[p.slug] = (m[p.slug] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1])[0];
     return v_flex().flex_1().min_w(0).gap(T.sp.sm)

@@ -21,6 +21,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { byPriority, readyForDirector } from "../src/director.ts";
@@ -39,6 +40,7 @@ import {
   planPath,
   readPlan,
   setItem,
+  TITLE_MAX,
   validatePlan,
 } from "../src/plan-store.ts";
 import { folderSide } from "../src/private-share.ts";
@@ -373,6 +375,20 @@ describe("what the Director starts first", () => {
     });
   });
 
+  test("of two equal priorities, the item's own counts, else the nearest above it", () => {
+    let p = patch(oldPlan(), "P1", { priority: "high" });
+    p = patch(p, "P1.SS1", { priority: "high" });
+    expect(countedPriority(p, get(p, "P1.SS1.SH1.T1"))).toEqual({
+      priority: "high",
+      from: "P1.SS1",
+    });
+    p = patch(p, "P1.SS1.SH1.T1", { priority: "high" });
+    expect(countedPriority(p, get(p, "P1.SS1.SH1.T1"))).toEqual({
+      priority: "high",
+      from: "P1.SS1.SH1.T1",
+    });
+  });
+
   test("equally urgent Tasks nobody put in order go by ref, across Planets, as before", async () => {
     let p = oldPlan();
     const refs = {
@@ -422,6 +438,23 @@ describe("what the Director starts first", () => {
       "P2.SS1.SH1.T1",
     ]);
   });
+});
+
+test("a title takes 200 characters, the same as in FleetView; a longer one already there stays", async () => {
+  const form = (await import(
+    pathToFileURL(
+      join(import.meta.dir, "..", "mods", "fleet-view", "planedit.js"),
+    ).href
+  )) as { TITLE_MAX: number };
+  expect(TITLE_MAX).toBe(form.TITLE_MAX);
+  const long = "x".repeat(300);
+  const repo = project(patch(oldPlan(), "P2", { title: long }));
+  await expect(setItem(repo, "P1", { title: long })).rejects.toThrow(
+    "the title has 300 characters; 200 is the most",
+  );
+  await setItem(repo, "P1", { title: "y".repeat(200) });
+  await setItem(repo, "P2", { title: long, desc: "more" });
+  expect(get(readPlan(repo), "P2").desc).toBe("more");
 });
 
 describe("the orders a move writes", () => {

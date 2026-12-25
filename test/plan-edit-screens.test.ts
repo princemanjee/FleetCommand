@@ -33,6 +33,8 @@ let model: Any;
 let lib: Any;
 let Workspace: Any;
 let projects: Any;
+let counts: Any;
+let supervisor: Any;
 
 // Text boxes that hold their words, as the app's do.
 class Box {
@@ -93,6 +95,8 @@ beforeAll(async () => {
   lib = await load("lib.js");
   Workspace = (await load("workspace.js")).Workspace;
   projects = await load("projectsmodel.js");
+  counts = await load("counts.js");
+  supervisor = await load("supervisor.js");
   setExecHandler(async (_c, args = []) => {
     const i = args.indexOf("plan");
     if (i >= 0 && ["set", "move"].includes(args[i + 1] ?? "")) {
@@ -766,6 +770,85 @@ describe("the sort", () => {
   });
 });
 
+test("the sort chosen is the same after a restart", async () => {
+  const s = store();
+  drafts.setDraftsForTest(drafts.makeDrafts(s.io));
+  const p = page(ITEMS);
+  click(byId(p.draw().tree, `mp-pe-${p.ns}-sort-priority`));
+  await drafts.draftsStore().flush();
+  const again = async () => {
+    sharedStore.delete("mp.planSort");
+    drafts.setDraftsForTest(drafts.makeDrafts(s.io));
+    (globalThis as Any).__fvPlanEditUi.draftsAsked = false;
+    const { readDrafts, planSort } = await load("planeditview.js");
+    readDrafts(cx);
+    await Bun.sleep(5);
+    return planSort();
+  };
+  expect(await again()).toBe("priority");
+  click(byId(p.draw().tree, `mp-pe-${p.ns}-sort-mine`));
+  await drafts.draftsStore().flush();
+  expect(await again()).toBe("mine");
+});
+
+test("the plan of a machine that is offline says so and since when; one here, or one that is heard, does not", async () => {
+  const { offlineLine } = await load("planeditview.js");
+  const line = (fleet: string) =>
+    offlineLine(t, { ns: "x", ctx: { ...CTX, fleet } });
+  const live = (globalThis as Any).__fvLive;
+  const had = { here: live.here, state: live.state, pending: live.pending };
+  // What the window knows of the machines, as silentNow keeps it.
+  const heard = (out: Map<string, number | null>) => {
+    live.silent = {
+      values: live.values,
+      rev: live.values.rev,
+      own: live.own,
+      downAt: live.downAt,
+      phase: live.state.phase,
+      here: live.here,
+      at: Date.now(),
+      out,
+    };
+  };
+  try {
+    Object.assign(live, {
+      here: "pc",
+      state: { phase: "live", liveAt: Date.now(), error: null },
+      pending: false,
+    });
+    heard(new Map());
+    expect(line("mac")).toBeNull();
+    heard(new Map([["mac", Date.now() - 1_200_000]]));
+    expect(line("local")).toBeNull();
+    expect(texts(line("mac")).join(" ")).toMatch(
+      /^Mac is offline: not heard from since .*\d\d:\d\d\. Changes to this plan cannot be saved now\. What you type is kept\.$/,
+    );
+    // On the page itself, above the rows.
+    const tree = art.planTree(t, ITEMS, "p:off", null, {
+      host: {},
+      ctx: { ...CTX, fleet: "mac" },
+      cx,
+    });
+    expect(byId(tree, "mp-pe-p:off-offline")).toBeTruthy();
+  } finally {
+    Object.assign(live, had);
+    live.silent = undefined;
+  }
+});
+
+test("a task panel closes when another project's page comes on screen, not beside its own or a page of no project", async () => {
+  const { panelLeft } = await load("taskpanel.js");
+  const host = {},
+    tp = { slug: "a", id: "P1.T1" };
+  const at = (slug: string) => panelLeft(host, tp, { kind: "project", slug });
+  expect(at("a")).toBe(false);
+  expect(at("b")).toBe(true);
+  expect(at("b")).toBe(false); // opened there on purpose: it stays
+  expect(panelLeft(host, tp, { kind: "tasks" })).toBe(false);
+  expect(at("b")).toBe(true);
+  expect(panelLeft(host, null, { kind: "project", slug: "c" })).toBe(false);
+});
+
 describe("one order on every page", () => {
   const task = (id: string, parent: string, more = {}) => ({
     id,
@@ -804,6 +887,17 @@ describe("one order on every page", () => {
       .tasks.filter((x: Any) => x.id.includes("."));
     expect(
       tasks.sort((a: Any, b: Any) => a.pick - b.pick).map((x: Any) => x.id),
+    ).toEqual(want);
+    // The Overview's lists, and an agent's next Tasks.
+    const mixed = () =>
+      tasks.slice().sort((a: Any, b: Any) => (a.id < b.id ? 1 : -1));
+    expect(
+      mixed()
+        .sort(counts.comparePicks)
+        .map((x: Any) => x.id),
+    ).toEqual(want);
+    expect(
+      supervisor.readyFor({ tasks: mixed() }, "x").map((x: Any) => x.id),
     ).toEqual(want);
     const next = projects.projectSummary({ name: "x", plan: PLAN }).next;
     expect([next.id, next.priority]).toEqual(["P2.T4", "urgent"]);
