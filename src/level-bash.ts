@@ -3,8 +3,9 @@
 // read; they change nothing themselves. Refusing Edit and Write by name is no guard while any
 // shell command runs, so their shell is held to the command patterns of their own template
 // (`Bash(fleetctl plan:*)`, `Bash(git log:*)`): every part of a command line must start with one
-// of them after bash's own quoting, nothing may be redirected into a file or run through a
-// substitution, a variable or braces, git's options that write or run are refused, and a few
+// of them. A command line is not parsed as bash: only one small plain form is accepted
+// (`plainCommand`) and everything else is refused with a line that says what form to use. Git
+// options are allowed by a short list, and a few
 // fleetctl verbs are never theirs whatever the template says (secrets, teardown, merging and
 // accepting). `fleetctl guard level` is the hook Claude Code runs before each shell command of
 // such a launch; unlike the Berth's command guard, which is an accident net, it fails closed.
@@ -101,136 +102,120 @@ export interface LevelVerdict {
 
 const no = (reason: string): LevelVerdict => ({ allowed: false, reason });
 
-/**
- * The parts of a command line that each run a program, split on `;`, `&&`, `||`, `|`, `&` and
- * line ends outside quotes; or the reason the line is refused whole: a substitution, or output
- * sent to a file. `2>&1` and a redirect to the null device are let through.
- */
-export function commandParts(
-  command: string,
-): { parts: string[] } | { refused: string } {
-  // Harmless redirects are taken out first, so what is left of `<` and `>` is a real one.
-  const text = command
-    .replace(/\d?>&\d/g, " ")
-    .replace(/\d?>>?\s*(\/dev\/null|NUL|\$null)\b/gi, " ");
-  const parts: string[] = [];
-  let cur = "";
-  let quote: '"' | "'" | null = null;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i] as string;
-    const next = text[i + 1];
-    if (quote === "'") {
-      cur += ch;
-      if (ch === "'") quote = null;
-      continue;
-    }
-    if (ch === "`" || (ch === "$" && next === "("))
-      return {
-        refused:
-          "it runs another command inside itself (a backtick or $( ); to send such marks as text, put the words in single quotes",
-      };
-    if (quote === '"') {
-      cur += ch;
-      if (ch === "\\" && next !== undefined) cur += text[++i];
-      else if (ch === '"') quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      cur += ch;
-    } else if (ch === "\\" && next !== undefined) {
-      cur += ch + text[++i];
-    } else if (ch === ">" || ch === "<")
-      return { refused: "it sends output to a file or reads one in (< or >)" };
-    else if (
-      ch === ";" ||
-      ch === "\n" ||
-      ch === "\r" ||
-      ch === "|" ||
-      ch === "&"
-    ) {
-      if ((ch === "|" || ch === "&") && next === ch) i++;
-      parts.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  if (quote !== null) return { refused: "a quote is left open" };
-  parts.push(cur);
-  return {
-    parts: parts
-      .map((p) => p.trim().replace(/\s+/g, " "))
-      .filter((p) => p !== ""),
-  };
-}
-
-/** One word of a command as the shell would hand it to the program. */
-interface Word {
+/** One word of a command, exactly as the program is handed it. */
+export interface Word {
   text: string;
-  /** It holds a pattern mark (`*`, `?`, `[`) outside quotes, which the shell may swap for file names. */
+  /** It holds `*` or `?` outside quotes, which the shell may swap for file names. */
   glob: boolean;
 }
 
+/** The one line an agent reads when its command is not in the plain form. */
+export const PLAIN_FORM =
+  "write it in the plain form: a program and its words, made of letters, digits and . _ - / : = , @ % + ~ ^ (and * or ? in a file name), with any other text inside single quotes; join commands with && or | only; the only redirects are the whole words 2>&1 and 2>/dev/null; one line, with no $, backtick, backslash, #, ;, <, >, braces, brackets or parentheses outside single quotes";
+
+/** The characters a word may hold outside quotes. None of them means anything to the shell but `*`, `?` and `~`. */
+const PLAIN_CHAR = /^[A-Za-z0-9_.\/:=,@%+~^*?-]$/;
+/** The only redirects: stderr joined to stdout, and stderr dropped. */
+const PLAIN_REDIRECTS = ["2>&1", "2>/dev/null"];
+
 /**
- * The words of one part of a command line after bash's own quoting: `"accept"`, `ac\cept` and
- * `ac''cept` are all the word `accept` (review 0012). What cannot be read without running the
- * shell is refused whole: a variable (`$`) and braces outside single quotes.
+ * A command line read in the one small form a level may write (review 0015), as the words of
+ * each command in it; anything outside the form is refused whole. This does not imitate bash:
+ * it accepts only lines that mean the same to every shell, where a word is plain characters or
+ * text in quotes with nothing in it that a shell acts on, and commands are joined by `&&`,
+ * `||` or `|`. There is no escape character, no comment, no variable, no substitution, no line
+ * break and no redirect but two fixed words, so there is nothing to interpret.
  */
-export function commandWords(
-  part: string,
-): { words: Word[] } | { refused: string } {
-  const words: Word[] = [];
+export function plainCommand(
+  command: string,
+): { parts: Word[][] } | { refused: string } {
+  const not = (what: string): { refused: string } => ({
+    refused: `it ${what}; ${PLAIN_FORM}`,
+  });
+  // A line break, a tab or any other control character is refused wherever it stands, quoted or not.
+  for (const ch of command) {
+    const code = ch.codePointAt(0) as number;
+    if (
+      code < 0x20 ||
+      code === 0x7f ||
+      (code >= 0x80 && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029
+    )
+      return not("holds a line break, a tab or another control character");
+  }
+  const parts: Word[][] = [];
+  let words: Word[] = [];
   let cur: Word | null = null;
-  const add = (ch: string): Word => {
+  const word = (): Word => {
     cur ??= { text: "", glob: false };
-    cur.text += ch;
     return cur;
   };
-  const variable = {
-    refused:
-      "it uses a shell variable ($), which cannot be read before it runs; write the value itself, or put the words in single quotes to send $ as text",
+  const endWord = (): void => {
+    if (cur !== null) words.push(cur);
+    cur = null;
   };
-  for (let i = 0; i < part.length; i++) {
-    const ch = part[i] as string;
-    const next = part[i + 1];
-    if (ch === "'") {
-      const end = part.indexOf("'", i + 1);
-      if (end < 0) return { refused: "a quote is left open" };
-      add(part.slice(i + 1, end));
-      i = end;
-    } else if (ch === '"') {
-      add("");
-      for (i++; ; i++) {
-        const c = part[i];
-        if (c === undefined) return { refused: "a quote is left open" };
-        if (c === '"') break;
-        if (c === "$") return variable;
-        if (c === "\\" && /[$`"\\]/.test(part[i + 1] ?? ""))
-          add(part[++i] as string);
-        else add(c);
-      }
-    } else if (ch === "\\") {
-      if (next === undefined)
-        return { refused: "it ends in a backslash, so it cannot be read" };
-      add(next);
-      i++;
-    } else if (ch === "$") return variable;
-    else if (ch === "{" || ch === "}")
-      return {
-        refused:
-          "it uses braces ({ }), which the shell turns into other words; write each word out, or put the words in quotes",
-      };
-    else if (/\s/.test(ch)) {
-      if (cur !== null) words.push(cur);
-      cur = null;
-    } else if (ch === "#" && cur === null)
-      break; // a comment: the shell reads no further
-    else {
-      const w = add(ch);
-      if (ch === "*" || ch === "?" || ch === "[") w.glob = true;
+  const endPart = (): boolean => {
+    endWord();
+    if (words.length === 0) return false;
+    parts.push(words);
+    words = [];
+    return true;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i] as string;
+    if (ch === " ") {
+      endWord();
+      continue;
     }
+    if (ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return not("leaves a quote open");
+      word().text += command.slice(i + 1, close);
+      i = close;
+      continue;
+    }
+    if (ch === '"') {
+      const close = command.indexOf('"', i + 1);
+      if (close < 0) return not("leaves a quote open");
+      const inside = command.slice(i + 1, close);
+      if (/[$`\\]/.test(inside))
+        return not(
+          "has $, a backtick or a backslash inside double quotes, where a shell acts on them (use single quotes to send them as text)",
+        );
+      word().text += inside;
+      i = close;
+      continue;
+    }
+    if (ch === "&" || ch === "|") {
+      const two = command[i + 1] === ch;
+      if (ch === "&" && !two) return not("uses a single &");
+      if (two) i++;
+      if (!endPart())
+        return not("has a joining mark with no command before it");
+      // A joining mark is followed by a command, never by another mark.
+      if (/^ *([&|]|$)/.test(command.slice(i + 1)))
+        return not("has a joining mark with no command after it");
+      continue;
+    }
+    if (cur === null) {
+      const redirect = PLAIN_REDIRECTS.find(
+        (r) =>
+          command.startsWith(r, i) &&
+          /^( |$)/.test(command.slice(i + r.length)),
+      );
+      if (redirect !== undefined) {
+        i += redirect.length - 1;
+        continue;
+      }
+    }
+    if (!PLAIN_CHAR.test(ch)) return not(`uses ${ch} outside single quotes`);
+    const w = word();
+    w.text += ch;
+    if (ch === "*" || ch === "?") w.glob = true;
   }
-  if (cur !== null) words.push(cur);
-  return { words };
+  endPart();
+  return { parts };
 }
 
 /**
@@ -605,21 +590,20 @@ export function checkLevelCommand(
   patterns: readonly string[],
   c: LevelContext = {},
 ): LevelVerdict {
-  const split = commandParts(command);
+  const split = plainCommand(command);
   if ("refused" in split) return no(split.refused);
   // Every folder the parts may run in: where the command starts, and after each `cd`.
   const drives = /^[a-zA-Z]:/.test(c.secrets ?? c.cwd ?? "");
   let dirs: string[] = [wholePath("/", c.cwd ?? "/", c.home, drives)];
-  for (const raw of split.parts) {
-    const read = commandWords(raw);
-    if ("refused" in read) return no(read.refused);
-    if (read.words.length === 0) continue;
+  for (const partWords of split.parts) {
+    const read = { words: partWords };
+    const raw = partWords.map((w) => w.text).join(" ");
     const shown = raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
     const globbed = (n: number): boolean =>
       read.words.slice(0, n).some((w) => w.glob);
     if (globbed(1))
       return no(
-        `"${shown}" names its program with a pattern (* ? [), which cannot be read`,
+        `"${shown}" names its program with a pattern (* or ?), which cannot be read`,
       );
     let words = read.words.map((w) => w.text);
     words[0] = (words[0] as string).replace(/\.exe$/i, "");
@@ -686,7 +670,7 @@ export function checkLevelCommand(
       // (`fleetctl task --json accept`) or a pattern the shell fills in.
       if (globbed(3))
         return no(
-          `"${shown}" names its fleetctl verb with a pattern (* ? [), which cannot be read`,
+          `"${shown}" names its fleetctl verb with a pattern (* or ?), which cannot be read`,
         );
       const optionAt = words.slice(1, 3).findIndex((w) => w.startsWith("-"));
       const twoWordVerb = LEVEL_DENIED_COMMANDS.some((d) => {
