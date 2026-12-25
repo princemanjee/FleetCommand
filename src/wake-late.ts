@@ -8,6 +8,7 @@ import {
   type DeliveryResult,
   listPending,
   SWEEP_REASON,
+  waitsSince,
   wakeQueuePaths,
 } from "./wake-queue.ts";
 import { readJson, writeJson } from "./watch-outage.ts";
@@ -19,7 +20,7 @@ const FILE = "wakes.json";
 export interface WakesWaiting {
   waiting: number;
   late: number;
-  /** When the oldest was reported. */
+  /** Since when the oldest waits here, by this machine's clock and not the clock of the machine it is from. */
   oldest?: string;
   /** The First Mate's machine does not take them, or no First Mate is within reach. */
   away: boolean;
@@ -58,11 +59,13 @@ export function wakesWaiting(
   const list = listPending(wakeQueuePaths(fleetHome)).filter(
     (e) => e.reason !== SWEEP_REASON,
   );
-  const oldest = list[0]?.ts;
+  const since = list.map(waitsSince).filter(Number.isFinite);
   return {
     waiting: list.length,
-    late: list.filter((e) => now - Date.parse(e.ts) > LATE_MS).length,
-    ...(oldest === undefined ? {} : { oldest }),
+    late: since.filter((at) => now - at > LATE_MS).length,
+    ...(since.length === 0
+      ? {}
+      : { oldest: new Date(Math.min(...since)).toISOString() }),
     ...(list.length === 0 ? { away: false } : why),
   };
 }

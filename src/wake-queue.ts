@@ -68,7 +68,13 @@ export interface WakeEntry {
   /** The machine that handed it to this one, and how often its finding was resolved before it, by that machine's ledger. */
   from?: string;
   count?: number;
+  /** When it came into this machine's queue, by this machine's clock; `ts` is by the clock of the machine it is from. */
+  received?: string;
 }
+
+/** Since when a wake waits here (ms), by this machine's clock; one queued by an older fleetctl has only `ts`. */
+export const waitsSince = (e: WakeEntry): number =>
+  Date.parse(e.received ?? e.ts);
 
 /** What to do with the queued wakes: told once, whichever machine tells it, and only while open (src/wake-told.ts). */
 export interface WakeGate {
@@ -191,7 +197,8 @@ export function enqueueWake(paths: WakeQueuePaths, entry: WakeEntry): boolean {
     return false;
   const final = joinPath(PLAT, paths.pending, name);
   const tmp = joinPath(PLAT, paths.pending, `.${name}.${process.pid}.tmp`);
-  writeFileSync(tmp, JSON.stringify(entry));
+  const received = new Date().toISOString();
+  writeFileSync(tmp, JSON.stringify({ ...entry, received }));
   renameSync(tmp, final);
   return true;
 }
@@ -425,7 +432,10 @@ export function releaseClaimed(
 /** More wakes than this are told as a count, not item by item. */
 const SUMMARY_OVER = 5;
 
-/** A backlog as one short line: counts by state, how far back it goes, where to look. */
+/** How many of them are named: the newest. */
+const SUMMARY_NAMES = 10;
+
+/** A backlog as one short line: counts by state, how far back it goes, whose the newest are, where to look. */
 function summariseWakes(entries: WakeEntry[]): string {
   const counts = new Map<string, number>();
   for (const e of entries) counts.set(e.state, (counts.get(e.state) ?? 0) + 1);
@@ -443,7 +453,22 @@ function summariseWakes(entries: WakeEntry[]): string {
     answers.length === 0
       ? ""
       : ` The Fleet Admiral's answers: ${answers.map(wakeItem).join(" | ")}.`;
-  return `Fleet wake: ${entries.length} items need you (${by}), the oldest from ${oldest}.${told} Run fleetctl recover and fleetctl events to see where things stand.`;
+  const newest = entries
+    .filter((e) => e.reason !== ANSWER_REASON)
+    .sort((a, b) => waitsSince(b) - waitsSince(a))
+    .slice(0, SUMMARY_NAMES)
+    .map((e) => `${wakeWho(e)} (${e.state})`);
+  const names =
+    newest.length === 0
+      ? ""
+      : ` ${newest.length < entries.length - answers.length ? `The newest ${newest.length}` : "They are"}: ${newest.join(", ")}.`;
+  return `Fleet wake: ${entries.length} items need you (${by}), the oldest from ${oldest}.${names}${told} Run fleetctl recover and fleetctl events to see where things stand.`;
+}
+
+/** The Task (or sender) a wake is about, short: `project/P1.SS1.SH1.T1`, without the berth's prefix. */
+function wakeWho(e: WakeEntry): string {
+  const who = e.ship ?? e.actor?.replace(/^cmd-/, "");
+  return who === undefined ? e.spacedock : `${e.spacedock}/${who}`;
 }
 
 function wakeItem(e: WakeEntry): string {

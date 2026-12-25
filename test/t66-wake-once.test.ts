@@ -849,6 +849,44 @@ describe("a First Mate on another machine", () => {
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
   });
 
+  test("late is counted from the receipt here, whatever the other machine's clock says", async () => {
+    for (const off of [-3 * 3_600_000, 3 * 3_600_000]) {
+      const f = fleet();
+      f.o.mate = "working";
+      f.mac.clockOff = off;
+      await f.report(f.mac, "done", "built it");
+      await f.pass(f.mac);
+      const at = (min: number) => Date.now() + min * 60_000;
+      expect(wakesLine(f.pc.home, at(9))).toBeUndefined();
+      expect(wakesLine(f.pc.home, at(11))).toContain("the oldest for 11 min");
+    }
+  });
+
+  test("a big batch names the Tasks of its newest ten and the count", async () => {
+    const f = fleet();
+    f.o.mate = "working";
+    for (let i = 1; i <= 12; i++)
+      await f.record(f.mac, {
+        kind: "ship.report",
+        actor: `cmd-P1.SS1.SH1.T${i}`,
+        data: { state: i === 12 ? "failed" : "done", line: `piece ${i}` },
+      });
+    await f.pass(f.mac);
+    const text = await f.hook();
+    expect(text).toContain("12 items need you (11 done, 1 failed)");
+    const names = /The newest 10: (.*?)\. /.exec(text)?.[1]?.split(", ");
+    expect(names).toHaveLength(10);
+    expect([...(names ?? [])].sort()).toEqual(
+      [
+        ...[3, 4, 5, 6, 7, 8, 9, 10, 11].map(
+          (i) => `dock/P1.SS1.SH1.T${i} (done)`,
+        ),
+        "dock/P1.SS1.SH1.T12 (failed)",
+      ].sort(),
+    );
+    expect(text).not.toContain("\n");
+  });
+
   test("the First Mate moves to the Mac: what the Mac had handed over comes home, is judged there and told once", async () => {
     const f = fleet();
     f.o.mate = "working";
