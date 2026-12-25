@@ -284,6 +284,8 @@ export class Status {
       out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
         tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
     }
+    const late = demo() ? null : shared("mp.wakes"); // task P30.SS1.SH1.T66: written by watcherdown.js
+    if (late?.text) out.push({ id: "wakes", side: "l", dot: BAD, color: BAD, text: late.text, tip: late.tip, go: () => {} });
     out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders${old ? ` ${old}` : ""}` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });

@@ -36,6 +36,7 @@ import { missingValuesLine } from "./secret-sync.ts";
 import { installedUiDigest, memberBuildLines } from "./sector-builds.ts";
 import { type StrayCpuLine, strayCpuLines } from "./stray-cpu.ts";
 import { getVersion } from "./version.ts";
+import { wakesLine } from "./wake-late.ts";
 import { runningWatcher, watcherPaths } from "./watcher.ts";
 import { FLEET_LAYOUTS, SWITCH_COMMAND, shownLayout } from "./window-layout.ts";
 
@@ -123,6 +124,11 @@ export interface EssentialsProbe {
    * P17.SS2.SH1.T1). Information only; never fails the run.
    */
   disk?: () => EssentialLine | undefined;
+  /**
+   * Wakes for the First Mate that wait here too long, or for a machine that is away (task
+   * P30.SS1.SH1.T66); undefined when there are none. Information only.
+   */
+  wakes?: () => string | undefined;
   /** One line per fleet member on its build against this machine's. Information only. */
   members?: () => Promise<{ name: string; ok: boolean; line: string }[]>;
   /**
@@ -270,6 +276,7 @@ export function machineProbe(
     which,
     version,
     watcher: () => runningWatcher(watcherPaths(getFleetHome())),
+    wakes: () => wakesLine(getFleetHome()),
     release: () =>
       isReleaseInstall({ platform, home, env })
         ? {
@@ -424,6 +431,10 @@ export async function checkEssentials(
           line: "watcher: not running; start it with: fleetctl watch --background",
         },
   );
+
+  const wakes = probe.wakes?.();
+  if (wakes !== undefined)
+    lines.push({ name: "wakes", ok: false, line: wakes });
 
   const window = probe.window?.();
   if (window !== undefined) lines.push({ name: "herdr window", ...window });

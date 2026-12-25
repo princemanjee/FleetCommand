@@ -5,12 +5,18 @@
 //   pending/<id>.json  a wake not yet delivered (written to a temp file and renamed, so a
 //                      reader never sees half a wake)
 //   sending/<pid>-<ms>/<id>.json  a wake that process claimed for delivery then, and has not sent yet
+//   handed/<id>.json   a wake the queue on the First Mate's own machine took over, until that machine says it was sent
 //   sent/<id>.json     a wake that was sent, or left the queue untold because it was over
 // Claiming is a rename out of pending, which only one caller can win, so the stop hook
 // and the delivery step can never send the same wake twice. A wake is named after its ledger
 // record id, so a record the watcher handles twice (a kill between handling and saving its
 // position) is queued once. If a send fails the claimed wakes go back to pending, and so do those of a
 // process that ended before it sent them (task P30.SS1.SH1.T66).
+//
+// A machine that is not the First Mate's does not send: it hands each wake, with its id, to the queue on the First
+// Mate's machine (`fleetctl wake hand`, run there through herdr-core), at once and whatever the First Mate is doing.
+// That machine's watcher and Stop hook deliver it. Without a receipt the wake stays pending here and is handed again;
+// the same id is taken once.
 // Standard library only.
 import {
   existsSync,
@@ -57,6 +63,9 @@ export interface WakeEntry {
   /** The ledger kind of the record behind it, and that record's key: what names the thing on every machine (src/wake-told.ts). */
   kind?: string;
   key?: string;
+  /** The machine that handed it to this one, and how often its finding was resolved before it, by that machine's ledger. */
+  from?: string;
+  count?: number;
 }
 
 /** What to do with the queued wakes: told once, whichever machine tells it, and only while open (src/wake-told.ts). */
@@ -71,14 +80,40 @@ export interface WakeGate {
     /** Called once after the delivery, with the wakes that were sent. */
     settle(sent: readonly WakeEntry[]): Promise<void>;
   }>;
+  /**
+   * Hands `entries` to the queue on the First Mate's machine, asks after those it took before (`handed`) and takes back
+   * `back`. Undefined when the fleetctl there is too old to take them; throws when there is no receipt.
+   */
+  hand?(
+    machine: string,
+    entries: readonly WakeEntry[],
+    handed: readonly WakeEntry[],
+    back: readonly WakeEntry[],
+  ): Promise<HandReceipt | undefined>;
+}
+
+export interface HandReceipt {
+  /** Not handed, or taken back there: over by this machine's ledger. */
+  over: WakeEntry[];
+  /** For each id asked about: waiting there, or gone from its queue. An id that is missing never came there. */
+  states: Record<string, "queued" | "sent">;
 }
 
 export interface WakeQueuePaths {
   dir: string;
   pending: string;
   sending: string;
+  handed: string;
   sent: string;
 }
+
+/** How often the First Mate's machine is asked after the wakes it took. */
+export const HANDED_CHECK_MS = 30_000;
+/** How long a hand-over without a receipt waits before the next, and one that a too old fleetctl refused. */
+export const HAND_RETRY_MS = 10_000;
+const HAND_OLD_MS = 5 * 60_000;
+/** Wakes in one hand-over; the rest goes with the next pass. */
+const HAND_MAX = 100;
 
 /** A claim older than this is given back even when its process id is in use: the send itself takes seconds. */
 export const CLAIM_MS = 10 * 60_000;
@@ -89,6 +124,7 @@ export function wakeQueuePaths(fleetHome: string): WakeQueuePaths {
     dir,
     pending: joinPath(PLAT, dir, "pending"),
     sending: joinPath(PLAT, dir, "sending"),
+    handed: joinPath(PLAT, dir, "handed"),
     sent: joinPath(PLAT, dir, "sent"),
   };
 }
@@ -147,6 +183,7 @@ export function enqueueWake(paths: WakeQueuePaths, entry: WakeEntry): boolean {
   if (
     existsSync(joinPath(PLAT, paths.pending, name)) ||
     claimFile(paths, name) !== undefined ||
+    existsSync(joinPath(PLAT, paths.handed, name)) ||
     existsSync(joinPath(PLAT, paths.sent, name))
   )
     return false;
@@ -155,6 +192,12 @@ export function enqueueWake(paths: WakeQueuePaths, entry: WakeEntry): boolean {
   writeFileSync(tmp, JSON.stringify(entry));
   renameSync(tmp, final);
   return true;
+}
+
+/** A wake this machine handed over that is handed back: the First Mate is here now. */
+export function wakeComesHome(paths: WakeQueuePaths, entry: WakeEntry): void {
+  moveWakes(paths.handed, paths.pending, [entry]);
+  enqueueWake(paths, entry);
 }
 
 function names(dir: string): string[] {
@@ -175,11 +218,31 @@ function readEntry(file: string): WakeEntry | undefined {
   }
 }
 
+/** Whether this machine's queue has a wake: waiting (or being sent), or gone from it. */
+export function wakeState(
+  paths: WakeQueuePaths,
+  id: string,
+): "queued" | "sent" | undefined {
+  const n = `${safeName(id)}.json`;
+  const pending = () => existsSync(joinPath(PLAT, paths.pending, n));
+  // In the order a wake moves, and pending once more: a failed send puts it back.
+  if (pending() || claimFile(paths, n) !== undefined) return "queued";
+  if (existsSync(joinPath(PLAT, paths.sent, n))) return "sent";
+  return pending() ? "queued" : undefined;
+}
+
 /** The queued wakes, oldest first. */
-export function listPending(paths: WakeQueuePaths): WakeEntry[] {
+export const listPending = (paths: WakeQueuePaths): WakeEntry[] =>
+  listIn(paths.pending);
+
+/** The wakes the First Mate's machine took over and has not sent yet, as far as is known here. */
+export const listHanded = (paths: WakeQueuePaths): WakeEntry[] =>
+  listIn(paths.handed);
+
+function listIn(dir: string): WakeEntry[] {
   const out: WakeEntry[] = [];
-  for (const n of names(paths.pending)) {
-    const e = readEntry(joinPath(PLAT, paths.pending, n));
+  for (const n of names(dir)) {
+    const e = readEntry(joinPath(PLAT, dir, n));
     if (e !== undefined) out.push(e);
   }
   return out.sort(
@@ -318,12 +381,30 @@ export function withdrawWakes(
   }
 }
 
+function moveWakes(
+  from: string,
+  to: string,
+  entries: readonly WakeEntry[],
+): void {
+  if (entries.length === 0) return;
+  mkdirSync(to, { recursive: true });
+  for (const e of entries) {
+    const n = `${safeName(e.id)}.json`;
+    try {
+      renameSync(joinPath(PLAT, from, n), joinPath(PLAT, to, n));
+    } catch {
+      // another process moved it
+    }
+  }
+}
+
 /** True for a stale-screen wake (id `stale-<address>-<since>`) whose terminal is not live in `terminals`. */
 export function staleTerminalGone(
   entry: WakeEntry,
   terminals: readonly { address: string; state: string }[],
 ): boolean {
-  if (entry.reason !== "stale-screen") return false;
+  // A handed one names a terminal of the machine it came from, which takes it back itself.
+  if (entry.reason !== "stale-screen" || entry.from !== undefined) return false;
   const address = /^stale-(.+)-\d+$/.exec(entry.id)?.[1];
   return (
     address !== undefined &&
@@ -412,6 +493,8 @@ export function withLessons(message: string, lessons: string): string {
 
 export type DeliveryResult =
   | { delivered: number }
+  /** Taken over by the queue on the First Mate's machine. */
+  | { handed: number }
   | {
       held:
         | "nothing-queued"
@@ -420,13 +503,35 @@ export type DeliveryResult =
         | "not-idle"
         | "hook"
         | "settling"
-        | "told-elsewhere";
+        | "told-elsewhere"
+        /** The First Mate's machine gave no receipt; tried again. */
+        | "not-taken";
     };
 
 /** Remembers since when the First Mate has been idle, across the watcher's delivery passes. */
 export interface IdleTracker {
   since?: number;
+  /** No hand-over is tried before this time, and whether that is because the fleetctl there is too old for one. */
+  handAt?: number;
+  handOld?: boolean;
+  /** When the First Mate's machine was last asked after the wakes it took. */
+  handedAt?: number;
 }
+
+const handedDue = (
+  paths: WakeQueuePaths,
+  idle: IdleTracker | undefined,
+  now: number,
+): boolean =>
+  now - (idle?.handedAt ?? 0) >= HANDED_CHECK_MS &&
+  names(paths.handed).length > 0;
+
+/** Whether a delivery pass has anything to do: a wake waits here, or it is time to ask after the handed ones. */
+export const deliveryDue = (
+  paths: WakeQueuePaths,
+  idle?: IdleTracker,
+  now: number = Date.now(),
+): boolean => pendingCount(paths) > 0 || handedDue(paths, idle, now);
 
 /** How long the First Mate must have been idle before the watcher wakes it. */
 export const WAKE_IDLE_MS = 60_000;
@@ -474,10 +579,72 @@ export function pruneWakes(
 }
 
 /**
+ * One hand-over to the queue on the First Mate's machine. Undefined when the fleetctl there is too old for it: then
+ * this machine sends by itself, as it did before.
+ */
+async function handOver(
+  paths: WakeQueuePaths,
+  machine: string,
+  terminals: readonly { address: string; state: string }[],
+  sendable: (e: WakeEntry) => boolean,
+  o: DeliveryOptions,
+): Promise<DeliveryResult | undefined> {
+  const hand = o.gate?.hand;
+  if (hand === undefined) return undefined;
+  const now = (o.now ?? Date.now)();
+  const idle: IdleTracker = o.idle ?? {};
+  if (now < (idle.handAt ?? 0))
+    return idle.handOld ? undefined : { held: "not-taken" };
+  const stale = (e: WakeEntry) =>
+    staleTerminalGone(e, terminals) ||
+    (e.reason === "stale-screen" && o.closed?.(e.spacedock, e.actor) === true);
+  withdrawWakes(paths, stale);
+  const waiting = listPending(paths).filter(sendable).slice(0, HAND_MAX);
+  const asking = handedDue(paths, idle, now) ? listHanded(paths) : [];
+  const back = asking.filter(stale);
+  const handed = asking.filter((e) => !stale(e));
+  if (waiting.length === 0 && asking.length === 0)
+    return { held: "nothing-queued" };
+  let r: HandReceipt | undefined;
+  try {
+    r = await hand(machine, waiting, handed, back);
+  } catch (e) {
+    idle.handAt = now + HAND_RETRY_MS;
+    idle.handOld = false;
+    throw e;
+  }
+  if (r === undefined) {
+    idle.handAt = now + HAND_OLD_MS;
+    idle.handOld = true;
+    return undefined;
+  }
+  if (asking.length > 0) idle.handedAt = now;
+  const over = new Set(r.over.map((e) => e.id));
+  const { states } = r;
+  const at = (s: "queued" | "sent" | undefined) => (e: WakeEntry) =>
+    !over.has(e.id) && states[e.id] === s;
+  const isOver = (e: WakeEntry) => over.has(e.id);
+  moveWakes(paths.pending, paths.sent, waiting.filter(isOver));
+  moveWakes(paths.pending, paths.sent, waiting.filter(at("sent")));
+  moveWakes(paths.pending, paths.handed, waiting.filter(at("queued")));
+  moveWakes(paths.handed, paths.sent, [...back, ...handed.filter(isOver)]);
+  moveWakes(paths.handed, paths.sent, handed.filter(at("sent")));
+  // One that machine does not know (the First Mate moved, or the queue there was lost) waits here again.
+  moveWakes(paths.handed, paths.pending, handed.filter(at(undefined)));
+  if (waiting.some(at(undefined))) {
+    idle.handAt = now + HAND_RETRY_MS;
+    idle.handOld = false;
+    return { held: "not-taken" };
+  }
+  const taken = waiting.filter((e) => !isOver(e)).length;
+  return taken > 0 ? { handed: taken } : { held: "nothing-queued" };
+}
+
+/**
  * Deliver the queued wakes to the First Mate's terminal (the one labelled
  * `fleet.role=first-mate`) only while its status is idle; otherwise hold them. A failed
- * send puts them back. A First Mate on another machine is never sent this machine's sweep wake,
- * since its own watcher sweeps; that wake stays queued (task P30.SS1.SH1.T35).
+ * send puts them back. A First Mate on another machine gets them through the queue there
+ * (`handOver`), whatever it is doing. It is never sent this machine's sweep wake, since its own watcher sweeps; that wake stays queued (task P30.SS1.SH1.T35).
  */
 export async function deliverWakes(
   client: Pick<HcClient, "call">,
@@ -485,7 +652,7 @@ export async function deliverWakes(
   o: DeliveryOptions = {},
 ): Promise<DeliveryResult> {
   giveBackClaims(paths);
-  if (pendingCount(paths) === 0) {
+  if (!deliveryDue(paths, o.idle, (o.now ?? Date.now)())) {
     if (o.idle !== undefined) o.idle.since = undefined;
     return { held: "nothing-queued" };
   }
@@ -499,6 +666,23 @@ export async function deliverWakes(
   }
   const elsewhere = mate.address.includes("/");
   const sendable = (e: WakeEntry) => !elsewhere || e.reason !== SWEEP_REASON;
+  if (elsewhere) {
+    const r = await handOver(
+      paths,
+      mate.address.slice(0, mate.address.indexOf("/")),
+      terminals,
+      sendable,
+      o,
+    );
+    if (r !== undefined) return r;
+  } else if (pendingCount(paths) === 0) {
+    // Only handed ones, and the First Mate is here now: the machine that has them hands them on.
+    if (o.idle !== undefined) {
+      o.idle.since = undefined;
+      o.idle.handedAt = (o.now ?? Date.now)();
+    }
+    return { held: "nothing-queued" };
+  }
   if (elsewhere && !listPending(paths).some(sendable)) {
     if (o.idle !== undefined) o.idle.since = undefined;
     return { held: "first-mate-elsewhere" };

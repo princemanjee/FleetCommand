@@ -1,6 +1,6 @@
 // Task P30.SS1.SH1.T38: this machine's fleet watcher is not running, or was not until just now. Every page says so in its
 // header. On 24 Dec 2026 it was down for 2 h 45 min and no page showed it. Read from what the watcher leaves in
-// `<fleet home>/watcher/` (src/watch-outage.ts): four small files, no program is started. With readTextFile, not fs: the
+// `<fleet home>/watcher/` (src/watch-outage.ts, src/wake-late.ts): five small files, no program is started. With readTextFile, not fs: the
 // app's fs reads only inside the user's home folder, and a fleet home may be outside it. Other machines' watchers are not
 // this one's to judge: their row on Machines says how old their values are.
 import { div } from "gpui-kit";
@@ -44,12 +44,24 @@ export function watcherNote({ beat = null, stopped = null, ended = null, outage 
   return null;
 }
 
+/**
+ * Task P30.SS1.SH1.T66: alerts for the First Mate that have waited on this machine for more than 10 minutes, for the bar:
+ * { text, tip } or null. `w` is what the watcher wrote in `watcher/wakes.json` (src/wake-late.ts).
+ */
+export function wakesNote(w, now = Date.now()) {
+  if (!(w?.late > 0)) return null;
+  const oldest = Date.parse(w.oldest), n = Number(w.waiting) || w.late;
+  const since = Number.isFinite(oldest) ? ` for ${downFor(now - oldest)}` : "";
+  return { text: `${n} alert${n === 1 ? "" : "s"} waiting${since}`,
+    tip: `The First Mate has not been told of ${n} alert${n === 1 ? "" : "s"} on this machine${since}.${w.why ? `\nWhy: ${w.why}.` : ""}\nThey are kept and tried again. To see them: fleetctl wake ls` };
+}
+
 async function look() {
   await primeFleetHome();
   const dir = `${fleetHome()}/watcher`;
   const json = async (name) => parseJson((await readTextFile(`${dir}/${name}`).catch(() => null)) ?? "") ?? null;
   const time = (v) => { const ms = Date.parse(v?.at); return Number.isFinite(ms) ? ms : null; };
-  return { beat: time(await json("beat.json")), stopped: time(await json("stopped.json")), ended: time(await json("ended.json")), outage: await json("outage.json") };
+  return { beat: time(await json("beat.json")), stopped: time(await json("stopped.json")), ended: time(await json("ended.json")), outage: await json("outage.json"), wakes: await json("wakes.json") };
 }
 
 /** Looks every LOOK_EVERY ms, from the status role; the pages draw again only when what they say changes. */
@@ -60,7 +72,7 @@ export function startWatcherLook(cx) {
     if (busy || !alive()) return;
     busy = true;
     cx.spawn(async () => {
-      try { setSharedIf("mp.watcher", watcherNote(await look())); } catch {}
+      try { const seen = await look(); setSharedIf("mp.watcher", watcherNote(seen)); setSharedIf("mp.wakes", wakesNote(seen.wakes)); } catch {}
       busy = false;
     });
   };
