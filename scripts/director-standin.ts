@@ -204,7 +204,14 @@ export async function makeStandinFleet(
       await acceptItem(repo, task, "stand-in: accepted");
       await setItem(repo, task, { status: "done" });
     },
-    cleanup: () => rmSync(base, { recursive: true, force: true }),
+    // Windows lets go of a file a moment after its last reader ended (EBUSY): the removal is tried again.
+    cleanup: () =>
+      rmSync(base, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 250,
+      }),
   };
   // The stand-in ROG and PC are Windows machines with the project on a drive, as the real ROG has it;
   // the Mac (another machine when the Director runs on the PC) keeps it under the home folder.
