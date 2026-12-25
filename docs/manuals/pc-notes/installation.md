@@ -15,10 +15,10 @@ Windows-only facts for the Installation manual. Checked on the owner's PC (Windo
 
 ## The fleet root and the fleet home
 
-- On the PC, the fleet root (the repos folder) is `W:\Code\Github`. FleetCommand checks it before `~/Documents/GitHub`, so nothing has to be set.
-- The fleet home is `W:\Code\Github\FleetCommand\.fleet\home`. Git ignores it. The First Mate's folder is `W:\Code\Github\FleetCommand\.fleet\home\first-mate`.
+- On the PC, the fleet root (the repos folder) is `C:\Code` in these examples: set `$env:FLEET_ROOT` to your own folder. With nothing set, `~/Documents/GitHub` is used.
+- The fleet home is `C:\Code\FleetCommand\.fleet\home`. Git ignores it. The First Mate's folder is `C:\Code\FleetCommand\.fleet\home\first-mate`.
 - `$env:FLEET_ROOT` picks another fleet root, and `$env:FLEET_HOME` picks another fleet home. Use a throwaway `FLEET_HOME` for any trial run.
-- An older fleet kept in `%LOCALAPPDATA%\FleetCommand` is moved with `fleetctl fleet move-home`. That command also copies `C:\fc-work` into `W:\Code\Github\FleetCommand\.fleet\fc-work`.
+- An older fleet kept in `%LOCALAPPDATA%\FleetCommand` is moved with `fleetctl fleet move-home`. That command also copies `C:\fc-work` into `C:\Code\FleetCommand\.fleet\fc-work`.
 
 ## Install from a release build
 
@@ -36,7 +36,7 @@ The Windows build is `fleetctl-windows-x64.exe`, or `fleetctl-windows-arm64.exe`
 
 - `fleetctl: the screens run <path>\fleetctl.exe`: the program the screens call.
 - REA lines. `REA program Ghidra: not installed (winget has no Ghidra package …)`: get Ghidra from https://ghidra-sre.org and put `ghidraRun` on `PATH`. On this PC, `REA program JADX: could not install, winget install --id Skylot.jadx … failed`. The rest of the install still completes.
-- `omlx provider: omlx answers on macstudios-mac-studio`: the free oMLX provider on the Mac was found through herdr-core and set up.
+- `omlx provider: omlx answers on my-mac`: the free oMLX provider on the Mac was found through herdr-core and set up.
 - Two `WARN` lines from `herdr-app check`. They are normal: the check really runs `fleetctl`, and it leaves a few timers unsettled.
 
 ## Upgrade

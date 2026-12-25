@@ -311,7 +311,7 @@ fleetctl waste               # what failures cost: the failure log's Est. cost l
 fleetctl wait --sector all   # wait until a report, a task state or an unmerged branch changes on either machine
 ```
 
-FleetView's Dashboard shows the same at a glance. On its Activity chart, click a project's name to see that project alone on its own scale; click it again or **All projects** to return. The Dollars wasted tile opens the list of failures; the fleet setting `failure_log` names the log (on Windows it defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`; on a Mac it has no default).
+FleetView's Dashboard shows the same at a glance. On its Activity chart, click a project's name to see that project alone on its own scale; click it again or **All projects** to return. The Dollars wasted tile opens the list of failures; the fleet setting `failure_log` names the log (on Windows it defaults to the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`); on a Mac it has no default).
 
 ### Supervisor log in the Ship's Log
 
@@ -577,9 +577,9 @@ fleetctl sector rm <machine> --yes       # removed everywhere
 
 Each machine keeps its own way of reaching the others. A machine reached at `127.0.0.1` from the Mac (the Linux containers) is shown on the others as `through <mac>` and is commanded through it, so `fleetctl --fleet fc-ubuntu ...` works from the PC too. Remove machines with `fleetctl sector rm`, not `hc machine rm`, or the next sync adds them back.
 
-An address one machine uses may not work from another: the Mac knows the PC as `PRINCE-Desktop.local`, a name the ROG laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays `not added` is one no address worked for; `fleetctl sector sync` prints `could not add <machine>: tried ...` with each address and why.
+An address one machine uses may not work from another: the Mac knows the PC as `MY-PC.local`, a name the laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays `not added` is one no address worked for; `fleetctl sector sync` prints `could not add <machine>: tried ...` with each address and why.
 
-When Tailscale runs on a machine, it also shares its Tailscale name and Tailscale address. Adding a member tries them after its home addresses. And when a machine stops answering at its home address (the ROG away from home), the next sync (the watcher runs one every five minutes, or `fleetctl sector sync`) moves it to its Tailscale name, or to its Tailscale address when the name cannot be looked up, as long as one of them answers. The sync says `<machine> did not answer at <old>: reached through Tailscale (<new>)`. A machine that is switched off is left as it is.
+When Tailscale runs on a machine, it also shares its Tailscale name and Tailscale address. Adding a member tries them after its home addresses. And when a machine stops answering at its home address (the laptop away from home), the next sync (the watcher runs one every five minutes, or `fleetctl sector sync`) moves it to its Tailscale name, or to its Tailscale address when the name cannot be looked up, as long as one of them answers. The sync says `<machine> did not answer at <old>: reached through Tailscale (<new>)`. A machine that is switched off is left as it is.
 
 `fleetctl sector add` and `fleetctl sector sync` never hang: an ssh or Herdr call that does not answer in time is stopped, and the command says which one and why (`timed_out`).
 

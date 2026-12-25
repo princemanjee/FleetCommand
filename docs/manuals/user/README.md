@@ -292,7 +292,7 @@ Each entry in the log carries an "Est. cost" line, and the tile sums them.
 - Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.
 - The palette has **Failures and dollars wasted**.
 - The tile reads the log again as soon as the file changes. Otherwise it reads it every 5 minutes.
-- The fleet setting `failure_log` names the file. Unset on Windows, it is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`. A machine with no failure log of its own shows the log of the machine that has one, and the tile says "log on" and that machine's name. It reads that log again every minute. Only when no machine has a log does the tile say there is no failure log on this machine.
+- The fleet setting `failure_log` names the file. Unset on Windows, it is the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`). A machine with no failure log of its own shows the log of the machine that has one, and the tile says "log on" and that machine's name. It reads that log again every minute. Only when no machine has a log does the tile say there is no failure log on this machine.
 
 Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows actions, A approves, Esc clears.
 
@@ -362,7 +362,7 @@ The other spacedock tabs on the PC:
 - ![Pull requests tab on the PC](img/pc-project-prs.png)
 - ![A spacedock's Settings tab on the PC](img/pc-project-settings.png)
 
-On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `macstudios-mac-studio:FleetCommand`.
+On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `my-mac:FleetCommand`.
 
 ## 7. Tasks
 
@@ -632,7 +632,7 @@ A Windows machine's figures come from its own `fleetctl stats --json`.
 
 ![The PC's own machine page](img/pc-machine-windows.png)
 
-On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `macstudios-mac-studio`.
+On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `my-mac`.
 
 ## 17. Agents
 
@@ -984,8 +984,8 @@ The Bugs view is the same on Windows.
 - A Windows machine has no `sh`. FleetView reads its figures through its `fleetctl stats --json`.
 - The Editor's Neovim uses a named pipe.
 - The Agent command card on the Settings page shows the Windows paths.
-- This machine is called `windows`; the Mac shows as `macstudios-mac-studio`. Agents carry a **PC** or **Mac** badge.
-- The PC's spacedock is `local:FleetCommand`, in `W:\Code\Github\FleetCommand`. Commanders' isolated copies sit under its `.fleet\spacedock\cmd-<task>`; each is a Herdr tab in the FleetCommand space.
+- This machine is called `windows`; the Mac shows as `my-mac`. Agents carry a **PC** or **Mac** badge.
+- The PC's spacedock is `local:FleetCommand`, in `C:\Code\FleetCommand`. Commanders' isolated copies sit under its `.fleet\spacedock\cmd-<task>`; each is a Herdr tab in the FleetCommand space.
 - The First Mate's folder is `.fleet\home\first-mate` in that spacedock, so its terminal header shows that path.
 - Herdr gives Windows no default key for select all; Ctrl+A stays with the shell.
 - The LCARS frame draws its own MIN, RESTORE and CLOSE buttons in place of the Windows title bar.

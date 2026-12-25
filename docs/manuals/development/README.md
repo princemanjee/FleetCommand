@@ -498,7 +498,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 
 ### Set up on the PC
 
-- The checkout is `W:\Code\Github\FleetCommand`. Commanders work in `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>`, each a git worktree on `fleet/cmd/<task>`.
+- The checkout is `C:\Code\FleetCommand`. Commanders work in `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>`, each a git worktree on `fleet/cmd/<task>`.
 - The owner's PC has Bun 1.4.2 at `%USERPROFILE%\.bun\bin\bun.exe`, Git 2.53 for Windows and PowerShell 7.7.
 - The same commands work in PowerShell and Git Bash.
 - Keep LF line endings. Do not let an editor turn them into CRLF.

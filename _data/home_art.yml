@@ -30,7 +30,7 @@ slots:
     file: hero-cost-per-task.webp
     alt_file:
     label: Measured
-    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the ROG, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
+    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the laptop, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
 
   # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
   - id: areas-coding-16x9

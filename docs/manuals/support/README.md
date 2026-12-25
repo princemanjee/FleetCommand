@@ -367,7 +367,7 @@ hc machine add <user>@<mac name>.local --install
 - `ssh` from the PC to the Mac fails with exit code 255: the Mac's `.local` name often does not resolve from Windows. Give the Mac a host block in `%USERPROFILE%\.ssh\config` with `HostName` set to its LAN address and `BatchMode yes` (ssh never asks for a password, so the PC's public key must be in the Mac's `~/.ssh/authorized_keys`). Then check:
 
   ```powershell
-  ssh macstudios-mac-studio "echo ok"
+  ssh my-mac "echo ok"
   hc machine ls
   ```
 
@@ -450,7 +450,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 
 ### On Windows (PC)
 
-**Past cause (2026-11-28):** on the PC the fixed fleet root `W:\Code\Github` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
+**Past cause (2026-11-28):** on the PC the fixed fleet root `C:\Code` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
 
 ## A merge was refused
 
@@ -552,7 +552,7 @@ fleetctl recover
 hc machine ls             # is the Mac connected?
 ```
 
-- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `W:\Code\Github\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
+- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `C:\Code\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
 - For a fault in the window, `herdr-app feedback "<what happened>"` drafts a report for you to review and send. It sends nothing by itself.
 - **Before you share anything:** screenshots and logs from the PC show `C:\Users\<name>\…` paths, the Mac's LAN address and agent conversations. Check them first. A secret value is never printed: secrets stay in Windows Credential Manager, and `fleetctl secret` shows only their names.
 
