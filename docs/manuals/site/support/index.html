@@ -237,9 +237,9 @@ fleetctl dispatch &lt;task&gt;
 </li>
 </ol>
 <h3 id="the-agent-stopped-responding"><a href="#the-agent-stopped-responding">The agent stopped responding</a></h3>
-<p><strong>What you see:</strong> <code>fleetctl recover</code> lists the task as <code>stopped responding</code>: it was dispatched, never torn down, and has no live terminal.</p>
-<p><strong>Why:</strong> herdr-core restarted (or the machine rebooted). A restart keeps the terminals and their labels but not their programs: each comes back finished, with reason <code>server_stop</code>.</p>
-<p><strong>What to do:</strong> follow <a href="#fleetctl-recover">fleetctl recover</a>. It prints the exact commands in a safe order.</p>
+<p><strong>What you see:</strong> <code>fleetctl recover</code> lists the task as <code>stopped responding</code>: it was dispatched, never torn down, and has no live terminal with an agent in it. <code>fleetctl agent ls</code> may show the agent as <code>stopped responding</code> too.</p>
+<p><strong>Why:</strong> herdr-core restarted (or the machine rebooted). A restart keeps the terminals and their labels but not their programs: each comes back as a plain shell, or finished with reason <code>server_stop</code>.</p>
+<p><strong>What to do:</strong> while the watcher runs, it resumes a task that is still open into its own conversation, within about half a minute. To do it yourself, run <code>fleetctl resume &lt;task&gt;</code>. For anything else, follow <a href="#fleetctl-recover">fleetctl recover</a>. It prints the exact commands in a safe order.</p>
 <h3 id="the-first-mate-gets-no-wakes"><a href="#the-first-mate-gets-no-wakes">The First Mate gets no wakes</a></h3>
 <p><strong>What you see:</strong> agents report <code>done</code> or <code>blocked</code>, but the First Mate never hears.</p>
 <p><strong>Check:</strong></p>
@@ -578,8 +578,8 @@ fleetctl doctor
 <tr><th>State</th><th>Meaning</th></tr>
 </thead>
 <tbody>
-<tr><td><code>running</code></td><td>Its agent's terminal is live</td></tr>
-<tr><td><code>stopped responding</code></td><td>Dispatched, never torn down, no live terminal</td></tr>
+<tr><td><code>running</code></td><td>Its terminal is live with its agent inside</td></tr>
+<tr><td><code>stopped responding</code></td><td>Dispatched, never torn down, no live terminal with an agent in it</td></tr>
 <tr><td><code>left over</code></td><td>A terminal or isolated copy with no open dispatch in the ledger</td></tr>
 </tbody>
 </table>
