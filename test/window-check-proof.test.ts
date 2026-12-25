@@ -348,7 +348,7 @@ describe("window check proofs: the picture is read", () => {
     );
     expect(p.wrong).toEqual([]);
     expect(p.open).toEqual([
-      'the picture does not show 1 text that was drawn (covered, crushed, off the edge, or further down than the window shows): "sample-pc"',
+      'the picture does not show 1 text that was drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked here for it: "sample-pc"',
     ]);
   });
   test("a text of any length is looked for; one that wraps is found line by line", () => {

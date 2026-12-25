@@ -577,10 +577,7 @@ export function provePicture(
   );
   const gone = cut.length + covered.length + unseen.length;
   if (covered.length) out.wrong.push(sayCovered(covered));
-  if (dotted.length)
-    out.wrong.push(
-      `text is cut off in the picture, with dots, that the window handed over whole: ${[...new Set(dotted)].slice(0, 8).join(", ")}`,
-    );
+  if (dotted.length) out.wrong.push(sayDotted(dotted));
   if (judged.length >= 3 && gone / judged.length > 0.4)
     out.wrong.push(
       `the picture shows ${judged.length - gone} of the page's ${judged.length} texts: it is not a picture of the words that were read`,
@@ -677,6 +674,10 @@ export function textsInPicture(
     const p = plain(w);
     if (each.some((t) => inOne(t, p))) return true;
     if (!read.lines.some((l) => l.w > 0)) return inPic(p);
+    return inRuns(p);
+  };
+  /** The text's words in lines that follow each other: it wraps, or the reader split its line in two boxes. */
+  const inRuns = (p: string, exact = false): boolean => {
     const t = p.split(" ");
     if (t.length < 2) return false;
     // From word i, after the line `from`: the longest run a following line holds, then the rest.
@@ -688,7 +689,7 @@ export function textsInPicture(
         if (few + short > 1) continue;
         for (const l of boxed) {
           if (from && (l === from || !follows(from, l))) continue;
-          if (!inOne(l.p, run)) continue;
+          if (exact ? !l.p.includes(run) : !inOne(l.p, run)) continue;
           if (rest(j, l, few + short)) return true;
         }
       }
@@ -731,7 +732,9 @@ export function textsInPicture(
   const covered = judged.filter((w) => {
     if (cut.includes(w)) return false;
     const p = plain(w);
-    if (text.includes(p)) return false;
+    // A text that stands whole in the picture is not covered (the third review: both Map rows were red for one).
+    // Not by letters read nearly right in one line, though: that is what a text over another looks like.
+    if (text.includes(p) || inRuns(p, true)) return false;
     const least = Math.max(12, Math.ceil(p.length / 2));
     for (let k = p.length - 6; k >= least; k--) {
       const tail = p.slice(-k);
@@ -757,9 +760,8 @@ export function textsInPicture(
   // A line of the picture that ends in dots after the first letters of a text, where the window handed the text over
   // whole: its box cut it, though the same text may stand whole elsewhere in the picture ("This f..." for
   // "This fleet"). A text the window itself shortened or ends in dots is not that.
-  const whole = [...new Set([...words, ...every])].filter(
-    (w) => !/…|\.{3}/.test(w),
-  );
+  // Only this part's own texts: another part's cut text is said of that part, so the frame's is the frame's.
+  const whole = [...new Set(words)].filter((w) => !/…|\.{3}/.test(w));
   const own = [...words, ...every].filter((w) => /…|\.{3}/.test(w)).map(plain);
   const dotted: string[] = [];
   // The dots may stand in the middle of a line, before the next text on it, and the reader gives two dots or three.
@@ -813,8 +815,10 @@ export const sayCut = (cut: string[]) =>
 export const sayCovered = (covered: string[]) =>
   `texts lie over each other in the picture: the end of a text is shown and its beginning is covered: ${sayTexts(covered)}`;
 /** The finding for texts that are not in the picture at all. */
+export const sayDotted = (dotted: string[]) =>
+  `text is cut off in the picture, with dots, that the window handed over whole: ${[...new Set(dotted)].slice(0, 8).join(", ")}`;
 export const sayUnseen = (unseen: string[]) =>
-  `the picture does not show ${unseen.length} text${unseen.length === 1 ? "" : "s"} that ${unseen.length === 1 ? "was" : "were"} drawn (covered, crushed, off the edge, or further down than the window shows): ${sayTexts(unseen)}`;
+  `the picture does not show ${unseen.length} text${unseen.length === 1 ? "" : "s"} that ${unseen.length === 1 ? "was" : "were"} drawn (covered, crushed, off the edge, or further down than the window shows), so cut text is not checked here for ${unseen.length === 1 ? "it" : "them"}: ${sayTexts(unseen)}`;
 
 /** A long text, shortened for a finding: the finding names it, the report's words hold all of it. */
 const short = (w: string) => (w.length > 60 ? `${w.slice(0, 57)}…` : w);

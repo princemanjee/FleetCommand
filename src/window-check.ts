@@ -27,6 +27,7 @@ import {
   rawError,
   sayCovered,
   sayCut,
+  sayDotted,
   sayUnseen,
   staleBesideLive,
   textsInPicture,
@@ -1160,6 +1161,8 @@ export function provePage(
             c.parts.flatMap((x) => x.words),
           );
           if (t.cut.length) add("picture", c, p.part, sayCut(t.cut), "cut");
+          if (t.dotted.length)
+            add("picture", c, p.part, sayDotted(t.dotted), "cut");
           if (t.covered.length)
             add("picture", c, p.part, sayCovered(t.covered), "covered");
           if (t.unseen.length) open("picture", c, p.part, sayUnseen(t.unseen));
@@ -1214,6 +1217,9 @@ const FRAME = [
   "status",
   "lcars-bottom",
 ];
+/** The parts that change with the page but are drawn by the frame's code. */
+const SHARED = ["header", "sidebar"];
+const roleOf = (f: Finding) => f.part.split(" ")[0] as string;
 /** Texts the frame hands over and does not draw. Filled from what a run shows, each with its reason. */
 const FRAME_HIDDEN: string[] = [];
 export const FRAME_ROW: PageSpec = {
@@ -1258,6 +1264,30 @@ export function judgeRun(
       frameOpen: open,
       proven: [...new Set(judged.proven)],
     });
+  }
+  // The header and the side list change with the page, so their faults are the page's. But one fault of theirs, in
+  // the same words on three pages or more, is a fault of the frame: it is said once, in the frame's row, and the
+  // page rows are left to the pages (the third review: a cut title above the side list turned 17 rows red).
+  const shared = new Map<string, PageResult[]>();
+  const keyOf = (f: Finding) => `${f.level ?? ""}|${f.rule}|${f.text}`;
+  for (const p of pages)
+    for (const k of new Set(
+      p.findings.filter((f) => SHARED.includes(roleOf(f))).map(keyOf),
+    ))
+      shared.set(k, [...(shared.get(k) ?? []), p]);
+  for (const [k, on] of shared) {
+    if (on.length < 3) continue;
+    for (const p of on) {
+      const f = p.findings.find(
+        (x) => SHARED.includes(roleOf(x)) && keyOf(x) === k,
+      ) as Finding;
+      p.findings = p.findings.filter((x) => x !== f);
+      if (f.level === "unproven") p.frameOpen = (p.frameOpen ?? 0) + 1;
+      else p.frame = (p.frame ?? 0) + 1;
+      const have = frame.get(k);
+      if (have) have.pages.push(p.spec.title);
+      else frame.set(k, { f, pages: [p.spec.title] });
+    }
   }
   const findings = [...frame.values()].map(({ f, pages: on }) => ({
     ...f,
@@ -1307,7 +1337,14 @@ export function sameTwice(first: PageResult[], again: PageResult[]): void {
   const said = (r: PageResult) =>
     new Set(
       r.findings
-        .filter((f) => f.rule !== "picture" && f.rule !== "unstable")
+        // Only what is wrong, not what could not be proven: which numbers have no expected value differs with this
+        // computer's own readings (memory, free disk) and is no change of the page's answer.
+        .filter(
+          (f) =>
+            f.rule !== "picture" &&
+            f.rule !== "unstable" &&
+            f.level !== "unproven",
+        )
         .map(
           (f) =>
             `${f.level === "unproven" ? "not proven" : "red"}: ${f.text
