@@ -77,6 +77,8 @@ async function repo(): Promise<string> {
   const dir = join(base, `r${n++}`);
   mkdirSync(dir);
   git(dir, "init", "-q", "-b", "main");
+  // Files are compared byte for byte, and Git for Windows writes CRLF unless autocrlf is off.
+  git(dir, "config", "core.autocrlf", "false");
   put(dir, {
     ".gitignore": "node_modules/\n.fleet/\n",
     "package.json": pkg({}),
