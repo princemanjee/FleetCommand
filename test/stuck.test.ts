@@ -1,0 +1,761 @@
+// Task P10.SS1.SH1.T239: an agent still stuck after the First Mate was woken has its work saved, its
+// stuck command ended and is restarted once; stuck again, it becomes one item on the Decisions page.
+// The live tests run a real watcher and stand-in agents with real commands in a private core and a
+// throwaway fleet home (skipped without `hc`, and on Windows, where the stand-in's `sh` is missing).
+// The same command everywhere: bun test --timeout 120000 test/stuck.test.ts
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { launchAgent, type ShipClass } from "../src/adapters.ts";
+import { getBerth } from "../src/berth.ts";
+import { commission } from "../src/commission.ts";
+import {
+  commanderLabels,
+  DISPATCH_EVENT,
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+} from "../src/dispatch.ts";
+import {
+  readSpacedockRegistry,
+  spacedockMirrorDir,
+} from "../src/fleet-home.ts";
+import { createHcClient } from "../src/herdr/client.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { answerHold } from "../src/hold.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { addItem, type PlanItem, readPlan } from "../src/plan-store.ts";
+import { processAlive, processTreeEnd } from "../src/proc.ts";
+import { REPORT_KIND } from "../src/report.ts";
+import { readShipsLog } from "../src/ships-log.ts";
+import {
+  endStuck,
+  type LookInput,
+  lookAtStuck,
+  type Proc,
+  type StuckLook,
+  screenProgress,
+  stuckLimits,
+} from "../src/stuck.ts";
+import {
+  createSupervisorRuntime,
+  readSupervisorState,
+  runSupervisorPass,
+  STUCK_END_MS,
+  STUCK_MS,
+  STUCK_TELL_MS,
+  SUPERVISOR_STUCK_KIND,
+  type SupervisorPassOptions,
+} from "../src/supervisor.ts";
+import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
+import { findHc, startPrivateCore } from "./private-core.ts";
+
+setDefaultTimeout(60_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-stuck-")));
+const savedHome = process.env.FLEET_HOME;
+const children: ChildProcess[] = [];
+afterAll(() => {
+  for (const c of children) if (c.pid !== undefined) processTreeEnd(c.pid);
+  if (savedHome === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = savedHome;
+  rmSync(base, { recursive: true, force: true });
+});
+const posix = process.platform !== "win32";
+const T = "P1.SS1.SH1.T1";
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+let n = 0;
+/** A project with one Task in progress, dispatched to an isolated copy, in a throwaway fleet home. */
+async function setup(dispatch: Record<string, unknown> = {}) {
+  n++;
+  const home = join(base, `home${n}`);
+  const repo = join(base, `dock${n}`);
+  mkdirSync(repo, { recursive: true });
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "stuck@example.invalid");
+  git(repo, "config", "user.name", "stuck");
+  writeFileSync(join(repo, "README.md"), "ok\n");
+  git(repo, "add", "README.md");
+  git(repo, "commit", "-q", "-m", "init");
+  process.env.FLEET_HOME = home;
+  commission(repo, { fleetHome: home });
+  writeFileSync(
+    join(repo, ".fleet", "ledger", "plan.json"),
+    JSON.stringify({
+      title: "t",
+      project: "p",
+      labels: {
+        epic: "Planet",
+        feature: "Space Station",
+        sprint: "Ship",
+        task: "Task",
+        item: "Target",
+      },
+      items: [],
+    }),
+  );
+  await addItem(repo, { level: "epic", id: "P1", title: "Planet" });
+  await addItem(repo, {
+    level: "feature",
+    id: "P1.SS1",
+    parent: "P1",
+    title: "Station",
+  });
+  await addItem(repo, {
+    level: "sprint",
+    id: "P1.SS1.SH1",
+    parent: "P1.SS1",
+    title: "Ship",
+  });
+  await addItem(repo, {
+    level: "task",
+    id: T,
+    parent: "P1.SS1.SH1",
+    title: "Build the thing",
+    status: "doing",
+  });
+  const berth = getBerth(repo, T).berth.path;
+  const dock = readSpacedockRegistry(home)[0]?.name as string;
+  const mirror = { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) };
+  await appendEvent(
+    repo,
+    {
+      kind: DISPATCH_EVENT,
+      data: {
+        task: T,
+        spacedock: dock,
+        class: "claude-code",
+        kind: "build",
+        berth,
+        ...dispatch,
+      },
+    },
+    mirror,
+  );
+  return { home, repo, berth, dock, mirror };
+}
+
+const stages = (repo: string): string[] =>
+  readLedger(ledgerPath(repo))
+    .records.filter((r) => r.kind === SUPERVISOR_STUCK_KIND)
+    .map((r) => String(r.data?.stage));
+const holds = (repo: string): PlanItem[] =>
+  (readPlan(repo)?.items ?? []).filter((i) => i.hold !== undefined);
+
+/** A process tree `sh -> sleep`, as an agent program's command is, and an agent that owns it. */
+function agentWith(script: string, cwd = base): ChildProcess {
+  const c = spawn("sh", ["-c", `sh -c '${script}' & wait`], {
+    cwd,
+    stdio: "ignore",
+  });
+  children.push(c);
+  return c;
+}
+
+describe("the limits are settings", () => {
+  test("unset: 20, 15 and 5 minutes; set: their minutes; a value that is no number is the default", () => {
+    const home = join(base, "settings");
+    mkdirSync(home, { recursive: true });
+    expect([STUCK_MS, STUCK_TELL_MS, STUCK_END_MS]).toEqual([
+      20 * 60_000,
+      15 * 60_000,
+      5 * 60_000,
+    ]);
+    expect(stuckLimits(home)).toEqual({});
+    const set = (v: object) =>
+      writeFileSync(
+        join(home, "settings.json"),
+        JSON.stringify({ fleet_name: "f", ...v }),
+      );
+    set({
+      stuck_ask_minutes: 40,
+      stuck_raise_minutes: 0.5,
+      stuck_end_minutes: 0,
+    });
+    expect(stuckLimits(home)).toEqual({
+      stuckMs: 40 * 60_000,
+      stuckTellMs: 30_000,
+      stuckEndMs: 0,
+    });
+    set({ stuck_ask_minutes: 0, stuck_raise_minutes: "x" });
+    expect(stuckLimits(home)).toEqual({});
+  });
+});
+
+describe("what counts as progress on the screen", () => {
+  test("a clock, a spinner and a timer do not; a counter in the output does", () => {
+    const at = (s: string, rest = "") =>
+      screenProgress(
+        `⏺ Running tail -f x · ${s}\n  ⎿  $ tail -f x (${s})\n✽ Generating… (${s} · ↓ 223 tokens)\n09:1${s.length}${rest}`,
+      );
+    expect(at("17s")).toBe(at("1m 2s"));
+    expect(at("17s")).toBe(at("4m"));
+    expect(screenProgress("test 1 ok")).not.toBe(screenProgress("test 2 ok"));
+    expect(at("17s", "\nnew line")).not.toBe(at("17s"));
+  });
+});
+
+describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
+  const look = (c: ChildProcess, over: Partial<LookInput> = {}) =>
+    lookAtStuck({
+      pid: c.pid as number,
+      screen: "",
+      berth: base,
+      now: Date.now(),
+      ...over,
+    }) as StuckLook;
+
+  test("finds the command under the agent and ends it with everything it started, and nothing else", async () => {
+    const other = agentWith("sleep 300");
+    const c = agentWith("sleep 301 & sleep 302; true");
+    await sleep(500);
+    const l = look(c);
+    expect(l.commands).toHaveLength(1);
+    expect(l.commands[0]?.command).toContain("sleep 301");
+    const pids = l.all.map((p: Proc) => p.pid);
+    expect(pids.length).toBeGreaterThanOrEqual(3);
+    endStuck(l);
+    await sleep(200);
+    expect(pids.filter(processAlive)).toEqual([]);
+    expect(processAlive(other.pid as number)).toBe(true);
+  });
+
+  test("a process that has another start time than the one seen is never ended", async () => {
+    const c = agentWith("sleep 303");
+    await sleep(400);
+    const l = look(c);
+    endStuck({
+      ...l,
+      commands: [],
+      all: l.all.map((p) => ({ ...p, started: p.started - 60_000 })),
+    });
+    expect(processAlive(c.pid as number)).toBe(true);
+  });
+
+  test("output that goes to a file is seen by the file's time; CPU use alone is not output", async () => {
+    const out = join(base, "out.log");
+    const c = agentWith(`echo hi; exec sleep 304 > ${out}`);
+    const busy = agentWith("while :; do :; done");
+    await sleep(500);
+    const old = new Date(Date.now() - 3_600_000);
+    utimesSync(out, old, old);
+    const berth = join(base, "nothing");
+    const was = look(c, { berth }).outputAt as number;
+    expect(Math.abs(was - old.getTime())).toBeLessThan(2000);
+    appendFileSync(out, "more\n");
+    expect(look(c, { berth }).outputAt as number).toBeGreaterThan(
+      Date.now() - 10_000,
+    );
+    expect(look(busy, { berth }).outputAt).toBeNull();
+    processTreeEnd(busy.pid as number);
+  });
+
+  test("a command's own limit is read from the agent's record of the call and from its screen", async () => {
+    const c = agentWith("sleep 305");
+    await sleep(300);
+    const now = Date.now();
+    expect(look(c, { now }).limitUntil).toBeNull();
+    const file = join(base, "session.jsonl");
+    const call = (id: string, timeout: number) =>
+      JSON.stringify({
+        timestamp: new Date(now).toISOString(),
+        message: {
+          content: [{ type: "tool_use", id, input: { command: "x", timeout } }],
+        },
+      });
+    writeFileSync(file, `${call("a", 9_000_000)}\n${call("b", 7_200_000)}\n`);
+    appendFileSync(
+      file,
+      `${JSON.stringify({ message: { content: [{ type: "tool_result", tool_use_id: "a" }] } })}\n`,
+    );
+    expect(look(c, { now, transcript: file }).limitUntil).toBe(now + 7_200_000);
+    const screen = "Running… (5m · timeout 1h)";
+    expect(look(c, { now, screen }).limitUntil).toBe(now + 55 * 60_000);
+  });
+});
+
+// The rule itself, with a scripted core and clock.
+function terminal(dock: string, over: Partial<Terminal> = {}): Terminal {
+  return {
+    address: "t1",
+    argv: ["claude"],
+    cols: 80,
+    created_ms: 0,
+    cwd: "/",
+    labels: {
+      [LABEL_ROLE]: "commander",
+      [LABEL_SPACEDOCK]: dock,
+      [LABEL_TASK]: T,
+    },
+    pid: 4242,
+    rows: 24,
+    screen: "exact",
+    state: "live",
+    status: { state: "working" },
+    ...over,
+  } as unknown as Terminal;
+}
+
+const HUNG: Proc = {
+  pid: 5001,
+  ppid: 4242,
+  started: 0,
+  command: "sh -c 'bun test'",
+};
+
+async function rig(
+  o: {
+    look?: () => StuckLook | undefined;
+    dispatch?: Record<string, unknown>;
+    term?: Partial<Terminal>;
+    left?: number;
+    screen?: () => string;
+  } = {},
+) {
+  const s = await setup(o.dispatch);
+  if (o.term?.labels !== undefined)
+    o.term.labels = { ...o.term.labels, [LABEL_SPACEDOCK]: s.dock };
+  const terms = [terminal(s.dock, o.term)];
+  const log: string[] = [];
+  const started: Array<{ message: string; handoff: string }> = [];
+  const client = {
+    // biome-ignore lint/suspicious/noExplicitAny: test double for HcClient
+    call: (async (method: string, p: any) => {
+      if (method === "terminal.list") return { terminals: [...terms] };
+      if (method === "terminal.read")
+        return { text: o.screen?.() ?? "Running the tests" };
+      if (method === "terminal.send") log.push("asked");
+      if (method === "terminal.kill") {
+        log.push(`closed ${p.terminal}`);
+        terms.length = 0;
+        return { state: "finished" };
+      }
+      return {};
+    }) as never,
+  };
+  const rt = createSupervisorRuntime(0);
+  const wakes = wakeQueuePaths(s.home);
+  const pass = (now: number, more: Partial<SupervisorPassOptions> = {}) =>
+    runSupervisorPass(client, rt, {
+      fleetHome: s.home,
+      wakes,
+      now,
+      stuckDeps: {
+        look:
+          o.look ??
+          (() => ({
+            commands: [HUNG],
+            all: [HUNG],
+            outputAt: null,
+            limitUntil: null,
+          })),
+        end: () => log.push("ended"),
+      },
+      ...(o.left === undefined
+        ? {}
+        : { getProviderLeftPct: () => o.left as number }),
+      resumeLaunch: async (_c, input) => {
+        started.push({
+          message: input.message?.(T, []) ?? "",
+          handoff: String(input.handoff),
+        });
+        terms.push(terminal(s.dock, o.term));
+        log.push("restarted");
+        return { how: "resume", reason: null };
+      },
+      ...more,
+    });
+  /** From quiet to past the last limit, one pass at each. Returns the time it ended at. */
+  const stuckFrom = async (t0: number): Promise<number> => {
+    let now = t0;
+    await pass(now);
+    for (const step of [STUCK_MS, STUCK_TELL_MS, STUCK_END_MS]) {
+      now += step;
+      await pass(now);
+    }
+    return now;
+  };
+  return { ...s, pass, stuckFrom, log, started, wakes };
+}
+
+describe("the rule", () => {
+  test("asked, raised, saved, ended and restarted once with a note; then one Decisions item and no more restarts", async () => {
+    const r = await rig();
+    writeFileSync(join(r.berth, "half.ts"), "half done\n");
+    await r.pass(0);
+    await r.pass(STUCK_MS);
+    await r.pass(STUCK_MS + STUCK_TELL_MS);
+    expect(listPending(r.wakes)).toHaveLength(1);
+    await r.pass(STUCK_MS + STUCK_TELL_MS + STUCK_END_MS - 1);
+    expect(r.log).toEqual(["asked"]);
+    const now = STUCK_MS + STUCK_TELL_MS + STUCK_END_MS;
+    await r.pass(now);
+    expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
+    expect(stages(r.repo)).toEqual([
+      "asked",
+      "escalated",
+      "saved",
+      "ended",
+      "restarted",
+    ]);
+    // The work is on the Task's branch, and the note says what happened.
+    expect(git(r.repo, "show", `fleet/cmd/${T}:half.ts`)).toBe("half done");
+    expect(git(r.berth, "status", "--porcelain")).toBe("");
+    for (const text of [r.started[0]?.message, r.started[0]?.handoff]) {
+      expect(text).toContain("bun test");
+      expect(text).toContain("40 min");
+    }
+    expect(holds(r.repo)).toEqual([]);
+
+    // Stuck again.
+    writeFileSync(join(r.berth, "more.ts"), "more\n");
+    const again = await r.stuckFrom(now + 1000);
+    expect(r.log.filter((x) => x === "restarted")).toHaveLength(1);
+    expect(r.log.filter((x) => x === "ended")).toHaveLength(1);
+    const [item] = holds(r.repo);
+    expect(holds(r.repo)).toHaveLength(1);
+    expect(item?.hold?.origin).toBe(T);
+    expect(item?.hold?.state).toBe("open");
+    expect(item?.hold?.options.length).toBeGreaterThanOrEqual(2);
+    const opts = item?.hold?.options as Array<{ recommended: boolean }>;
+    expect(opts.filter((x) => x.recommended)).toHaveLength(1);
+    expect(item?.hold?.reasons).toContain("bun test");
+    expect(item?.hold?.reasons).toContain("40 min");
+    expect(git(r.repo, "show", `fleet/cmd/${T}:more.ts`)).toBe("more");
+
+    // While it waits for the answer nothing more is asked, ended or restarted, even if the agent goes.
+    const before = r.log.length;
+    await r.stuckFrom(again + 1000);
+    expect(r.log.length).toBe(before);
+    // Answered, and stuck a third time: still one item, never a second.
+    await answerHold(r.repo, {
+      id: item?.id as string,
+      option: (item?.hold?.options as Array<{ text: string }>)[2]
+        ?.text as string,
+      words: "leave it",
+    });
+    await r.stuckFrom(again + 100 * STUCK_MS);
+    expect(holds(r.repo)).toHaveLength(1);
+    expect(r.log.filter((x) => x === "ended")).toHaveLength(1);
+  });
+
+  test("an agent that ends while its Decisions item is open is not restarted", async () => {
+    const r = await rig();
+    const t = await r.stuckFrom(await r.stuckFrom(0));
+    expect(holds(r.repo)).toHaveLength(1);
+    const gone = {
+      call: async (m: string) =>
+        m === "terminal.list" ? { terminals: [] } : {},
+    } as never;
+    let launched = 0;
+    await runSupervisorPass(gone, createSupervisorRuntime(0), {
+      fleetHome: r.home,
+      now: t + 1000,
+      resumeLaunch: async () => {
+        launched++;
+        return { how: "fresh", reason: null };
+      },
+    });
+    expect(launched).toBe(0);
+  });
+
+  test("the question itself showing on the screen is not progress", async () => {
+    let screen = "Running the tests";
+    const r = await rig({ screen: () => screen });
+    await r.pass(0);
+    await r.pass(STUCK_MS);
+    screen += "\n> Supervisor: no visible progress\nfor 20 min.";
+    await r.pass(STUCK_MS + 30_000);
+    await r.pass(STUCK_MS + STUCK_TELL_MS);
+    expect(stages(r.repo)).toEqual(["asked", "escalated"]);
+  });
+
+  test("a counter on the screen, or a file still written, is progress: never asked or ended", async () => {
+    let i = 0;
+    const counting = await rig({ screen: () => `test ${++i} ok` });
+    await counting.stuckFrom(0);
+    expect(counting.log).toEqual([]);
+
+    let now = 0;
+    const writing = await rig({
+      look: () => ({
+        commands: [HUNG],
+        all: [HUNG],
+        outputAt: now - 1000,
+        limitUntil: null,
+      }),
+    });
+    for (; now <= 4 * STUCK_MS; now += 5 * 60_000) await writing.pass(now);
+    expect(writing.log).toEqual([]);
+    expect(stages(writing.repo)).toEqual([]);
+  });
+
+  test("tokens still arriving are progress: the agent is not ended", async () => {
+    let tokens = 0;
+    const r = await rig({
+      screen: () => `Working\n✽ Generating… (9m · ↓ ${++tokens} tokens)`,
+    });
+    await r.stuckFrom(0);
+    expect(r.log).toEqual(["asked"]);
+  });
+
+  test("a command inside its own longer limit is left alone until that limit has passed", async () => {
+    const until = 3 * STUCK_MS;
+    const r = await rig({
+      look: () => ({
+        commands: [HUNG],
+        all: [HUNG],
+        outputAt: null,
+        limitUntil: until,
+      }),
+    });
+    const t = await r.stuckFrom(0);
+    await r.pass(t + 60_000);
+    expect(r.log).toEqual(["asked"]);
+    expect(stages(r.repo)).toEqual(["asked", "escalated", "left_running"]);
+    await r.pass(until + 1);
+    expect(r.log).toContain("restarted");
+  });
+
+  test("only a task's own agent on this machine is touched", async () => {
+    for (const term of [
+      { labels: { "fleet.role": "first-mate", "fleet.task": T } },
+      { labels: { "fleet.role": "shell", "fleet.task": T } },
+      { address: "rog/t1" },
+    ]) {
+      const s = await rig({ term: term as never });
+      await s.stuckFrom(0);
+      expect(s.log).not.toContain("ended");
+      expect(s.log).not.toContain("closed t1");
+      expect(stages(s.repo)).not.toContain("saved");
+      expect(holds(s.repo)).toEqual([]);
+    }
+  });
+
+  test("an agent that said it waits is left alone, and stuck_end_minutes 0 turns the ending off", async () => {
+    const w = await rig();
+    await appendEvent(
+      w.repo,
+      {
+        kind: REPORT_KIND,
+        actor: `cmd-${T}`,
+        data: { state: "paused", line: "waiting", key: "k", task: T },
+      },
+      w.mirror,
+    );
+    await w.stuckFrom(0);
+    expect(w.log).not.toContain("ended");
+    const off = await rig();
+    writeFileSync(
+      join(off.home, "settings.json"),
+      JSON.stringify({ fleet_name: "f", stuck_end_minutes: 0 }),
+    );
+    await off.stuckFrom(0);
+    expect(off.log).toEqual(["asked"]);
+  });
+
+  test("work that cannot be saved, or an agent that cannot be restarted, is never ended: straight to the Decisions page", async () => {
+    const r = await rig();
+    writeFileSync(join(r.berth, "half.ts"), "half\n");
+    git(r.berth, "checkout", "-q", "--detach");
+    await r.stuckFrom(0);
+    expect(r.log).toEqual(["asked"]);
+    expect(holds(r.repo)[0]?.hold?.reasons).toContain("could not be saved");
+    expect(existsSync(join(r.berth, "half.ts"))).toBe(true);
+
+    const local = await rig({ dispatch: { route: "local" } });
+    await local.stuckFrom(0);
+    expect(local.log).toEqual(["asked"]);
+    expect(holds(local.repo)).toHaveLength(1);
+  });
+
+  test("while the provider's limit is nearly used the agent is not ended: it could not be restarted", async () => {
+    const r = await rig({ left: 5 });
+    await r.stuckFrom(0);
+    expect(r.log).toEqual(["asked"]);
+    expect(holds(r.repo)).toEqual([]);
+  });
+
+  test("a restart that fails is tried again with the same note", async () => {
+    const r = await rig();
+    await r.pass(0);
+    await r.pass(STUCK_MS);
+    await r.pass(STUCK_MS + STUCK_TELL_MS);
+    const t = STUCK_MS + STUCK_TELL_MS + STUCK_END_MS;
+    await r.pass(t, {
+      resumeLaunch: async () => {
+        throw new Error("no core");
+      },
+    });
+    expect(stages(r.repo).at(-1)).toBe("ended");
+    await r.pass(t + 30_000);
+    expect(r.started[0]?.message).toContain("bun test");
+    expect(stages(r.repo).at(-1)).toBe("restarted");
+  });
+
+  test("the Ship's Log says each step in words", async () => {
+    const r = await rig();
+    await r.stuckFrom(await r.stuckFrom(0));
+    const lines = readShipsLog(r.repo)
+      .entries.filter((x) => x.action === "stuck")
+      .map((x) => x.why ?? "");
+    expect(lines.filter((l) => l.startsWith("asked if stuck"))).toHaveLength(2);
+    expect(lines.join("\n")).toContain("ended");
+    expect(lines.join("\n")).toContain("Decisions page");
+  });
+});
+
+const hc = findHc();
+describe.skipIf(hc === undefined || !posix)(
+  "a real watcher and real commands in a private core",
+  () => {
+    const agentClass = (command: string): ShipClass => ({
+      name: "stand-in",
+      description: "test agent",
+      program: process.execPath,
+      args: [join(import.meta.dir, "fixtures", "stuck-agent.mjs"), command],
+      modelFlag: "--model",
+      cheapModel: "none",
+      trustPrompts: [],
+    });
+
+    /** Run a watcher with limits of about 2 s over one agent running `command`, until `until`. */
+    async function run(
+      command: string,
+      until: (repo: string, t0: number) => boolean,
+    ) {
+      const core = startPrivateCore(hc as string);
+      try {
+        const s = await setup();
+        writeFileSync(join(s.berth, "half.ts"), "half done\n");
+        writeFileSync(
+          join(s.home, "settings.json"),
+          JSON.stringify({
+            fleet_name: "try",
+            stuck_ask_minutes: 0.04,
+            stuck_raise_minutes: 0.03,
+            stuck_end_minutes: 0.03,
+          }),
+        );
+        const session = await core.connect(60_000);
+        const client = createHcClient(session);
+        await client.hello();
+        const notes: string[] = [];
+        const start = async (message?: string) => {
+          if (message !== undefined) notes.push(message);
+          await launchAgent(client, agentClass(command), {
+            cwd: s.berth,
+            name: "cmd-t1",
+            labels: commanderLabels({
+              task: T,
+              ship: null,
+              spacedock: s.dock,
+              kind: "build",
+              space: s.dock,
+              tab: T,
+            }),
+            message: "go",
+            readyTimeoutMs: 40_000,
+          });
+        };
+        await start();
+        const stop = new AbortController();
+        const t0 = Date.now();
+        const watching = runWatcher({
+          fleetHome: s.home,
+          pollMs: 100,
+          connect: { env: core.env },
+          supervisorMs: 300,
+          supervisorInitialDelayMs: 50,
+          berthPushMs: null,
+          supervisorDeps: {
+            resumeLaunch: async (_c, input) => {
+              await start(input.message?.(T, []) ?? "");
+              return { how: "resume", reason: null };
+            },
+          },
+          signal: stop.signal,
+        });
+        try {
+          while (!until(s.repo, t0) && Date.now() - t0 < 60_000)
+            await sleep(100);
+        } finally {
+          stop.abort();
+          await watching;
+          session.close();
+        }
+        const state = readSupervisorState(s.home).status[s.dock]?.[T]?.status;
+        return { ...s, notes, state };
+      } finally {
+        core.stop();
+      }
+    }
+
+    const alive = (mark: string) =>
+      (spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout ?? "")
+        .split("\n")
+        .filter((l) => l.startsWith("sleep") && l.includes(mark));
+
+    test("a hung command: asked, raised, saved, ended and restarted once with nobody acting; stuck again: one Decisions item", async () => {
+      const mark = `9${process.pid}`;
+      let decidedAt = 0;
+      let running = 0;
+      const r = await run(`sleep ${mark}`, (repo) => {
+        running = Math.max(running, alive(mark).length);
+        if (decidedAt === 0 && stages(repo).includes("decision"))
+          decidedAt = Date.now();
+        // 6 s more: longer than all three limits together, so a second round would show.
+        return decidedAt > 0 && Date.now() - decidedAt > 6000;
+      });
+      expect(stages(r.repo)).toEqual([
+        "asked",
+        "escalated",
+        "saved",
+        "ended",
+        "restarted",
+        "asked",
+        "escalated",
+        "saved",
+        "decision",
+      ]);
+      expect(running).toBe(1);
+      expect(alive(mark)).toEqual([]);
+      expect(r.notes).toHaveLength(1);
+      expect(r.notes[0]).toContain(`sleep ${mark}`);
+      expect(holds(r.repo)).toHaveLength(1);
+      expect(git(r.repo, "show", `fleet/cmd/${T}:half.ts`)).toBe("half done");
+    }, 120_000);
+
+    test("a long run that keeps printing is left alone", async () => {
+      const r = await run(
+        "i=0; while :; do i=$((i+1)); echo test $i ok; sleep 0.3; done",
+        (_repo, t0) => Date.now() - t0 > 12_000,
+      );
+      expect(stages(r.repo)).toEqual([]);
+      expect(r.notes).toEqual([]);
+      expect(holds(r.repo)).toEqual([]);
+      expect(readFileSync(join(r.berth, "half.ts"), "utf8")).toBe(
+        "half done\n",
+      );
+    }, 120_000);
+  },
+);
