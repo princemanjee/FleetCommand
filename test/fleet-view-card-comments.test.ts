@@ -32,10 +32,6 @@ describe("the model", () => {
         root: "/r",
       },
     ]);
-    expect(m.commentCountsCall("/r")).toEqual([
-      ["task", "comments"],
-      { counts: true, json: true, root: "/r" },
-    ]);
   });
   test("the kind of a comment is the one fleetctl gives", () => {
     for (const by of [
@@ -153,13 +149,11 @@ describe("the tab", () => {
   let failNote = false;
   let failKeep = false;
   const RAW = "/r/plan.json is not valid JSON: JSON Parse error";
-  let counts: Any = {};
   beforeEach(() => {
     calls.length = 0;
     answer = [];
     failNote = false;
     failKeep = false;
-    counts = {};
     const down = () => {
       throw new Error("EROFS: /k/inputs.jsonl");
     };
@@ -190,8 +184,6 @@ describe("the tab", () => {
         return failNote
           ? { code: 1, stdout: "", stderr: `fleetctl task note: ${RAW}` }
           : { code: 0, stdout: "ok\nsent to T1's agent as message 0001" };
-      if (a.includes("--counts"))
-        return { code: 0, stdout: JSON.stringify(counts), stderr: "" };
       if (a.includes("comments"))
         return { code: 0, stdout: JSON.stringify(answer), stderr: "" };
       return { code: 0, stdout: "[]", stderr: "" };
@@ -454,7 +446,6 @@ describe("the tab", () => {
       source: "report",
       state: "done",
     });
-    counts = { T1: 3 };
     answer = [row("a"), row("b"), row("c")];
     const host = await opened({ tab: "comments" });
     shown(host);
@@ -466,12 +457,14 @@ describe("the tab", () => {
     shown(host);
     await settle();
     expect(shown(host)).toContain("Comments (4)");
-    // The tab is left: the card keeps the number its own read gave. No count read is started for the board.
-    counts = { T1: 6 };
+    // The tab is left. The board's number is the last one `plan ls` gave (no count read of its own): a later one shows.
+    host.planStates["local:D"].commentCounts = {
+      n: { T1: 6 },
+      read: Date.now() + 60000,
+    };
     host.planStates["local:D"].tab = "detail";
     shown(host);
     await settle();
-    expect(shown(host)).toContain("Comments (4)");
-    expect(shown(host)).not.toContain("Comments (6)");
+    expect(shown(host)).toContain("Comments (6)");
   });
 });

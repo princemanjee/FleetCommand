@@ -95,9 +95,17 @@ beforeEach(() => {
 });
 
 async function task(cwd: string, ...args: string[]) {
+  return planGroup("task", cwd, ...args);
+}
+
+async function planGroup(
+  group: "task" | "plan",
+  cwd: string,
+  ...args: string[]
+) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runPlanCommand("task", args, {
+  const code = await runPlanCommand(group, args, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd,
@@ -593,4 +601,17 @@ test("--counts gives each Task's number of comments, the same as its list", asyn
   const r = await task(repo, "comments", "--counts", "--json");
   expect(JSON.parse(r.out.join("\n"))).toEqual({ T1: 4 });
   expect((await comments(repo)).length).toBe(4);
+});
+
+test("plan ls --json gives each row its number of comments, so the Plan page needs no count read", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  await task(repo, "note", "T1", "blue", ...OWNER);
+  const r = await planGroup("plan", repo, "ls", "--json");
+  const rows = JSON.parse(r.out.join("\n")) as {
+    id: string;
+    comments: number;
+  }[];
+  expect(rows.find((x) => x.id === "T1")?.comments).toBe(2);
+  expect(rows.every((x) => typeof x.comments === "number")).toBe(true);
 });
