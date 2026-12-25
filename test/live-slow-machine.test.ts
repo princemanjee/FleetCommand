@@ -4,7 +4,6 @@
 import { describe, expect, test } from "bun:test";
 import { FakeStore } from "./fake-live-store.ts";
 
-// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JS
 // @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");
 
@@ -33,6 +32,61 @@ function clientWith(connect: () => Promise<unknown>) {
   });
   return { client, values };
 }
+
+// The two "15 s late" tests are P30.SS1.SH1.T64's, handed over with livestore.js.
+/** A client on a clock 200 times as fast, whose store answers each request `late()` ms (of that clock) after it. */
+function lateClient(late: () => number) {
+  const s = new FakeStore();
+  for (let i = 0; i < 30; i++) s.put("tasks", `mac.Alpha.T${i}`, { id: i });
+  const from = Date.now();
+  const now = () => (Date.now() - from) * 200;
+  const fast = (ms: number) => sleep(ms / 200);
+  const values = new store.LiveValues();
+  const c = store.createLiveClient({
+    join: { machine: "pc", host: "store", wsPort: 1 },
+    connect: async () => {
+      const inner = s.connect();
+      return {
+        read: inner.read,
+        close: inner.close,
+        write: async (text: string) => {
+          if (!/^(PING|PUB)/.test(text)) return inner.write(text);
+          const ms = late();
+          if (Number.isFinite(ms)) void fast(ms).then(() => inner.write(text));
+        },
+      };
+    },
+    password: async () => ({ ok: true, value: "x" }),
+    values,
+    cursors: new Map(),
+    pageBatch: 3,
+    sleep: fast,
+    now,
+  });
+  return { c, values, now };
+}
+
+describe("answers that come 15 s late", () => {
+  test("a poll of a dozen of them ends well, though it takes three minutes", async () => {
+    const { c, values, now } = lateClient(() => 15_000);
+    const from = now();
+    const r = await c.pollOne(reads);
+    expect(r.error).toBeUndefined();
+    expect(now() - from).toBeGreaterThan(store.POLL_LIMIT_MS);
+    expect(values.keys("tasks").length).toBe(30);
+    expect(c.heardAt()).toBeGreaterThan(from + store.POLL_LIMIT_MS);
+  });
+
+  test("a store that stops answering part way fails the poll within about a minute", async () => {
+    let n = 0;
+    const { c, now } = lateClient(() =>
+      ++n > 3 ? Number.POSITIVE_INFINITY : 0,
+    );
+    const from = now();
+    expect((await c.pollOne(reads)).ok).toBe(false);
+    expect(now() - from).toBeLessThan(75_000);
+  });
+});
 
 describe("a slow machine", () => {
   test("a reply that comes after more than one answer wait is still taken", async () => {
