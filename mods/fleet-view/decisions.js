@@ -15,7 +15,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
@@ -520,7 +520,14 @@ export function build(projects, sel = ALL_FLEETS) {
         if (owner.path) g.path = owner.path;
       }
     }
-    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length;
+    // Task P30.SS1.SH1.T32: what only a machine not heard from lists is an old value: it stays in the list with its age, and
+    // is not part of the count, which says what waits now.
+    for (const m of g.items) m.aged = m.answer ? "" : agedText(m.fleet);
+    const planAged = g.plan.filter((it) => agedText(it.p?.fleet)).length;
+    const open = g.items.filter((x) => !x.answer && x.state !== "deferred");
+    g.aged = open.filter((x) => x.aged).length + planAged;
+    g.waiting = open.length + g.plan.length - g.aged;
+    g.agedOn = g.aged ? [...new Set([...open.filter((x) => x.aged).map((x) => x.fleet), ...g.plan.filter((it) => agedText(it.p?.fleet)).map((it) => it.p.fleet)].map(String))] : [];
   }
   liveLevels(out);
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
@@ -593,7 +600,7 @@ export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const s = String(sel || ALL_FLEETS);
   const groups = builtFor(projects, s);
   const n = groups.reduce((t, g) => t + g.waiting, 0);
-  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups };
+  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups, aged: groups.reduce((t, g) => t + (g.aged ?? 0), 0) };
 }
 /** The same number for a draw that shows only the count: the published one, so the draw never builds the groups for it. */
 export function waitingCount() {
@@ -612,8 +619,8 @@ export function waitingRows() {
   const out = [];
   for (const g of decisionsWaiting().groups) {
     const p = g.ps[0] ?? null;
-    for (const m of g.items) if (!m.answer && m.state !== "deferred") out.push({ key: `${g.key}|${m.key}`, title: String(m.title ?? m.key), project: g.project, p, ts: m.since ?? null });
-    for (const it of g.plan) out.push({ key: `${g.key}|${it.x.id}`, title: `Blocked: ${it.x.title}`, project: g.project, p: it.p ?? p, ts: null });
+    for (const m of g.items) if (!m.answer && !m.aged && m.state !== "deferred") out.push({ key: `${g.key}|${m.key}`, title: String(m.title ?? m.key), project: g.project, p, ts: m.since ?? null });
+    for (const it of g.plan) if (!agedText(it.p?.fleet)) out.push({ key: `${g.key}|${it.x.id}`, title: `Blocked: ${it.x.title}`, project: g.project, p: it.p ?? p, ts: null });
   }
   return out;
 }
@@ -636,16 +643,26 @@ export function stillBlocked(blocked, groups = decisionsWaiting().groups, now = 
 export const openDecisionCount = (projects, sel) => decisionsWaiting(Array.isArray(projects) ? projects : G.projects, sel).n;
 // The page header (toolbar.js): the same number the badge and the rows show.
 export function decisionsHeader() {
-  const n = decisionsWaiting().n;
+  const { n, aged, groups } = decisionsWaiting(), old = oldText();
+  // Task P30.SS1.SH1.T32: from old values it says how old, and "none" is not said at all: on 24 Dec it read "Nothing waiting"
+  // for seven hours with a decision open on this machine.
+  if (old) return n ? `${n} waiting ${old}` : liveDown() ? `Not known now: the last read is ${old}` : "Reading the decisions…";
   // Nothing found before the first read is done says nothing (task P30.SS1.SH1.T27).
-  return n ? `${n} waiting on you` : decisionsRead() ? "Nothing waiting" : "Reading the decisions…";
+  const now = n ? `${n} waiting on you` : decisionsRead() ? "Nothing waiting" : "Reading the decisions…";
+  return aged && (n || decisionsRead()) ? `${n ? now : "Nothing waiting here"} · ${agedNote(aged, groups)}` : now;
+}
+// "2 more on macstudio as of 04:36": what machines not heard from listed last.
+function agedNote(aged, groups) {
+  const on = [...new Set(groups.flatMap((g) => g.agedOn ?? []))];
+  return `${aged} on ${on.map((f) => `${fleetLabel(f)} ${agedText(f)}`).join(", ")}`;
 }
 
 // The Mailbox header: what needs the owner (the badge's number), and how many of it are decisions, as the Decisions page counts them.
 // `open`: the Mailbox's own part, undefined until it was read.
 export function mailboxHeader(open) {
-  const d = decisionsWaiting().n;
+  const d = decisionsWaiting().n, old = oldText();
   const n = (Number.isFinite(open) ? open : 0) + d;
+  if (old) return n ? `${n} need${n === 1 ? "s" : ""} you ${old}` : liveDown() ? `Not known now: the last read is ${old}` : "Reading the mailbox…";
   if (!n && !Number.isFinite(open)) return "Reading the mailbox…";
   return [n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear", d ? `${d} decision${d === 1 ? "" : "s"} waiting` : ""].filter(Boolean).join(" · ");
 }
@@ -655,13 +672,14 @@ function publishShared(projects) {
   const { n, level, groups } = decisionsWaiting(projects);
   if (!n && projectsPending()) return; // none found while the spacedocks are still being built is not "none waits"
   const unsynced = unsyncedRows().length;
+  const old = oldText(); // the badge shows no number from old values
   // How many wait in each spacedock, by its slug, for its Overview.
   const by = {};
   for (const g of groups) if (g.waiting) for (const p of g.ps) by[p.slug] = g.waiting;
   try {
     const was = shared("mp.decisions");
-    if (was?.n !== n || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
-      setShared("mp.decisions", { n, level, ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
+    if (was?.n !== n || (was?.old ?? "") !== old || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
+      setShared("mp.decisions", { n, level, ...(old ? { old } : {}), ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
   } catch {}
 }
 
@@ -734,7 +752,10 @@ export function liveSync(force = false) {
   // The selector's choices follow the machines (a machine going unreachable shows at once); the same array while they read alike.
   const before = fleetChoicesNow();
   useLiveChoices(liveFleetListingNow(), here);
-  if (!force && G.liveRev === rev && G.at && G.sel === sel && before === fleetChoicesNow()) return false;
+  if (!force && G.liveRev === rev && G.at && G.sel === sel && before === fleetChoicesNow()) {
+    if ((shared("mp.decisions")?.old ?? "") !== oldText()) publishShared(G.projects); // read again, and nothing changed
+    return false;
+  }
   const merged = mergeBearings(liveBearingsNow().filter((g) => g.ok));
   G.raw = bearingsToRaw(merged);
   G.unsynced = [];
@@ -1174,6 +1195,8 @@ const recText = (d) => {
   const o = d.details ?? normalizeOptions(d.options);
   return o.filter((x) => x.recommended).map((x) => x.text).join(" · ") || d.options[0];
 };
+// Task P30.SS1.SH1.T32: a row a machine not heard from listed last says so, and how old it is.
+const agedChip = (fleet, aged) => div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`${fleetLabel(fleet)} ${aged}`);
 const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
@@ -1228,7 +1251,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, selOffline ? `${selChoice.label} is offline right now.` : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
+      .when(!grill, (el) => el.child(empty(t, selOffline ? `${selChoice.label} is offline right now.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
   const total = groups.reduce((s, g) => s + g.waiting, 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -1263,6 +1286,7 @@ export function decisionsView(ws, t, cx, openForm) {
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().flex_1().min_w(0).child(sel("title", d.title, { size: T.text.base, weight: 500 })))
+          .when(Boolean(d.aged) && !a, (el) => el.child(agedChip(d.fleet, d.aged)))
           .when(d.blocking && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${BAD}22`).text_size(T.text.xs).font_medium().text_color(BAD).child("Blocks work")))
           .when(d.state === "deferred" && Boolean(d.until) && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`Deferred until ${d.until}`))))
         .when(d.options.length > 0 && d.recommended, (el) => el.child(h_flex().gap(T.sp.md).items_start()
@@ -1305,6 +1329,7 @@ export function decisionsView(ws, t, cx, openForm) {
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().flex_1().min_w(0).child(sel("title", x.title, { size: T.text.base, weight: 500 })))
+          .when(Boolean(agedText(p?.fleet)), (el) => el.child(agedChip(p.fleet, agedText(p.fleet))))
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(INFO).child("From the plan")))
         .when(Boolean(why), (el) => el.child(sel("why", why, { color: t.muted, line: T.lh.sm })))
         .child(h_flex().gap(T.sp.md).items_start()
@@ -1352,7 +1377,9 @@ export function decisionsView(ws, t, cx, openForm) {
         .child(button(t, `mp-dec-pa3-${rid}`, PROMPT_ANSWERS[2], answerWith(PROMPT_ANSWERS[2]), { small: true })));
   };
   const group = (g) => {
-    const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
+    // What only a machine not heard from lists may still wait there: never "All decided" (task P30.SS1.SH1.T32).
+    const old = oldText();
+    const [label, color] = g.level ? ALERT[g.level] : g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
     const held = grillingHolds();
     const rows = G.tab === "prompts"
@@ -1362,7 +1389,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([`fleet ${fleetLabel(g.fleet)}`, `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([`fleet ${fleetLabel(g.fleet)}`, `${g.waiting} waiting`, g.aged ? `${g.aged} ${agedText(g.agedOn[0])}` : "", `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };

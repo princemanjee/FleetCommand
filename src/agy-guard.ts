@@ -1,29 +1,14 @@
-// Antigravity checks never open a hidden sign-in (task P10.SS1.SH1.T185).
+// Antigravity checks never start a sign-in (tasks P10.SS1.SH1.T185, P10.SS1.SH1.T229).
 //
-// The owner, 20 Dec: "the rog machine keeps trying to login to AGY" and "if i cant see the window that iss
-// oipening the browsr i cant type it in". agy started while signed out opens a Google page in the browser and waits
-// for a code in a terminal nobody sees. This file is the first rule, and imports nothing of FleetCommand (adapters.ts
-// uses it): a probe or check never starts agy for anything that could sign in while the worker sign-in file is
-// missing (`agySignedOutHere`), and when it does start agy it has no stdin, a short time-out and no browser
-// (`agyProbeEnv`). The second rule, the once-a-day chat line, is in src/agy-notice.ts.
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, join } from "node:path";
-
-/** The home folder as agy reads it: the environment's, read now (Bun caches `homedir()` at start). */
-function userHome(): string {
-  return process.env.HOME ?? process.env.USERPROFILE ?? homedir();
-}
-
-/** Where agy keeps the sign-in workers read (file mode, docs/ship-classes.md). */
-export function agyTokenFile(home: string = userHome()): string {
-  return join(
-    home,
-    ".gemini",
-    "antigravity-cli",
-    "antigravity-oauth-token-unified",
-  );
-}
+// agy that cannot find a sign-in starts Google's sign-in: in print mode (`agy -p`) it opens a browser page at once
+// and waits for a code nobody sees (read in agy's logs on the PC and the ROG: "Print mode: triggering interactive
+// OAuth", "consumerOAuth: starting OAuth flow", every check from 19 to 20 Dec). This file imports nothing of
+// FleetCommand but the store check (adapters.ts uses it): a probe starts agy for anything that could sign in only
+// when the owner's own sign-in is readable from this very process (`agySignedInHere`, src/agy-store.ts), and then
+// with no stdin, a short time-out, no browser and never agy's file-store switch (`agyProbeEnv`). The chat line
+// for a machine whose store has no sign-in is in src/agy-notice.ts.
+import { basename } from "node:path";
+import { type AgyStoreCheck, checkAgyStore } from "./agy-store.ts";
 
 /** Arguments that only print help or a version: agy never signs in for them. */
 const HARMLESS = new Set(["--help", "-h", "--version", "-v", "help"]);
@@ -42,20 +27,35 @@ export function agyMaySignIn(argv: readonly string[]): boolean {
   return !argv.slice(1).some((a) => HARMLESS.has(a));
 }
 
-/** True when there is no worker sign-in file here: agy would have to sign in to do anything. */
-export function agySignedOutHere(home: string = userHome()): boolean {
-  return !existsSync(agyTokenFile(home));
+/**
+ * True when agy started by this process finds the owner's sign-in at once: it is in his store and this
+ * session reads that store itself. Anything less (signed out, a Mac session that answers error 36, a
+ * Windows ssh logon that cannot see the vault) is false, so nothing that could sign in is started.
+ */
+export function agySignedInHere(
+  check: () => AgyStoreCheck = () => checkAgyStore(),
+): boolean {
+  const r = check();
+  return r.state === "signed-in" && r.direct;
 }
 
 /** The program a browser launcher would run, replaced by one that fails at once. */
 const NO_BROWSER =
   process.platform === "win32" ? "cmd /c exit 1" : "/usr/bin/false";
 
-/** The environment of an agy probe: no browser to open, nothing to ask on a terminal. */
+/** The environment of an agy probe: no browser to open, nothing to ask on a terminal, the owner's store. */
 export function agyProbeEnv(
   base: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  return { ...base, BROWSER: NO_BROWSER, CI: "1", NO_BROWSER: "1" };
+  const env: NodeJS.ProcessEnv = {
+    ...base,
+    BROWSER: NO_BROWSER,
+    CI: "1",
+    NO_BROWSER: "1",
+  };
+  // agy's file-store switch hides the owner's sign-in from it (task P10.SS1.SH1.T229).
+  delete env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE;
+  return env;
 }
 
 /** The longest an agy probe may run, ms. */

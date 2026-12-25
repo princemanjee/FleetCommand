@@ -24,7 +24,11 @@ import { freemem } from "node:os";
 import { CLASS_LABEL } from "./adapters.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
-import { noticeAgySignedOut, postOwnerLine } from "./agy-notice.ts";
+import {
+  noticeAgySignedOut,
+  postOwnerLine,
+  warrantsNotice,
+} from "./agy-notice.ts";
 import {
   type Charter,
   charterFile,
@@ -72,7 +76,8 @@ import {
 } from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { type PlanItem, readPlan, setItem } from "./plan-store.ts";
+import { startRefusal } from "./plan-gate.ts";
+import { findItem, type PlanItem, readPlan, setItem } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { readyTasksFor } from "./supervisor.ts";
@@ -154,6 +159,8 @@ export interface LoginResult {
   signedIn: boolean;
   detail: string;
   at: string;
+  /** Antigravity: what the owner's store answered (src/agy-store.ts); absent for other classes. */
+  state?: string;
   /** The class has a real check that has not run on this machine yet: it waits, it is not signed out. */
   unchecked?: true;
 }
@@ -802,23 +809,52 @@ export async function checkLoginsHere(
 
   const agy = await run(
     [...selfCommand(), "signin", "antigravity", "--check", "--json"],
-    150_000,
+    60_000,
   );
-  let agyIn = false;
-  let agyWhy = "";
+  let parsed: unknown;
   try {
-    const j = JSON.parse(lastLine(agy.out));
-    agyIn = j?.signedIn === true;
-    agyWhy = String(j?.detail ?? (agyIn ? "signed in" : "not signed in"));
+    parsed = JSON.parse(lastLine(agy.out));
   } catch {
-    agyWhy = `fleetctl signin antigravity --check ended with ${agy.code ?? "a time-out"}: ${lastLine(agy.out)}`;
+    parsed = undefined;
   }
-  out.antigravity = {
-    signedIn: agyIn,
-    detail: agyWhy,
-    at: now().toISOString(),
-  };
+  out.antigravity = agyLoginResult(
+    parsed,
+    `fleetctl signin antigravity --check ended with ${agy.code ?? "a time-out"}: ${lastLine(agy.out)}`,
+    now().toISOString(),
+  );
   return out;
+}
+
+/**
+ * The Antigravity login result from `fleetctl signin antigravity --check --json` (task P10.SS1.SH1.T229). Only the
+ * owner's store decides: `signed-out` and `unreachable` hold AGY work back; `unknown` (a store not readable from
+ * where the check ran) does not, since a worker that truly cannot sign in fails fast with no browser. An answer
+ * with no `state` came from an older fleetctl that judged by the worker file alone, which is no evidence: it is
+ * recorded as unknown, never as signed out.
+ */
+export function agyLoginResult(
+  j: unknown,
+  failed: string,
+  at: string,
+): LoginResult {
+  const o = (j ?? {}) as Record<string, unknown>;
+  const state = typeof o.state === "string" ? o.state : undefined;
+  const detail = typeof o.detail === "string" ? o.detail : undefined;
+  if (j === undefined || typeof j !== "object" || j === null)
+    return { signedIn: true, state: "unknown", detail: failed, at };
+  if (state === undefined)
+    return {
+      signedIn: true,
+      state: "unknown",
+      detail: `an older fleetctl judged by the worker file alone (${detail ?? "no detail"}); not used`,
+      at,
+    };
+  return {
+    signedIn: state !== "signed-out" && state !== "unreachable",
+    state,
+    detail: detail ?? state,
+    at,
+  };
 }
 
 /** Why a machine's login check gave no result; `olderBuild` when its fleetctl lacks the command. */
@@ -1154,14 +1190,19 @@ async function refreshLogins(
           return;
         }
         rt.loginTrouble.delete(name);
+        // A machine on an older fleetctl answers from the worker file alone: no evidence either way.
+        if (r.antigravity !== undefined && r.antigravity.state === undefined)
+          r.antigravity = agyLoginResult(r.antigravity, "", r.antigravity.at);
         const book = readLoginBook(fleetHome);
         book.machines[name] = { ...book.machines[name], ...r };
         writeLoginBook(fleetHome, book);
-        if (r.antigravity !== undefined && !r.antigravity.signedIn) {
+        const agy = r.antigravity;
+        if (agy !== undefined && warrantsNotice(agy.state)) {
           try {
             await noticeAgySignedOut(
               fleetHome,
               name,
+              { state: agy.state, detail: agy.detail },
               new Date(now),
               deps.postOwner ?? ((line) => postOwnerLine(fleetHome, line)),
             );
@@ -1409,6 +1450,7 @@ export async function runDirectorPass(
       ),
   );
   const ready: ReadyTask[] = [];
+  const unplanned: Skip[] = [];
   for (const d of docks) {
     let plan: ReturnType<typeof readPlan>;
     try {
@@ -1422,11 +1464,19 @@ export async function runDirectorPass(
     )) {
       const failed = rt.failedAt.get(taskKey(t));
       if (failed !== undefined && now - failed < START_RETRY_MS) continue;
+      // Dispatch would refuse it (task P30.SS1.SH1.T40): said once as a skip, never tried pass after pass.
+      const refusal = startRefusal(d.root, plan, findItem(plan, t.id), {
+        kind: "build",
+      });
+      if (refusal !== undefined) {
+        unplanned.push({ task: t, why: refusal });
+        continue;
+      }
       ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
     }
   }
 
-  const { starts, skips } = planStarts({
+  const { starts, skips: waiting } = planStarts({
     def: def,
     machines,
     classTotals,
@@ -1435,6 +1485,7 @@ export async function runDirectorPass(
     login,
     refusedRoutes: readRefusedRoutes(fleetHome),
   });
+  const skips = [...unplanned, ...waiting];
   const result: PassResult = {
     ...(from === undefined ? {} : { from }),
     started: [],

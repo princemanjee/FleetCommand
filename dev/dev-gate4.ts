@@ -191,6 +191,26 @@ const SAMPLE_PLAN = {
       after: [],
       priority: "normal",
     },
+    // Work already done, in a Ship of its own: a running project, which the plan gate lets go on (P30.SS1.SH1.T40).
+    {
+      id: `${STATION}.S0`,
+      level: "sprint",
+      parent: STATION,
+      title: "Before the gate",
+      status: "backlog",
+      desc: "",
+    },
+    {
+      id: `${STATION}.S0.T1`,
+      level: "task",
+      parent: `${STATION}.S0`,
+      title: "Built before",
+      status: "done",
+      desc: "Done before the gate.",
+      ref: 3,
+      after: [],
+      priority: "normal",
+    },
   ],
 };
 

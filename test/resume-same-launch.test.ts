@@ -30,7 +30,7 @@ import {
   claudeShownMode,
 } from "../src/permission-mode.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { addItem } from "../src/plan-store.ts";
+import { acceptItem, addItem } from "../src/plan-store.ts";
 import { limitsOfRecord, type ResumeDeps, resumeTask } from "../src/resume.ts";
 import {
   createSupervisorRuntime,
@@ -86,6 +86,9 @@ async function makeRepo(): Promise<string> {
   await addItem(repo, { level: "epic", id: "P1", title: "E" });
   await addItem(repo, { level: "feature", id: "F1", parent: "P1", title: "F" });
   await addItem(repo, { level: "sprint", id: "S1", parent: "F1", title: "S" });
+  // Accepted work: a running project, which the plan gate lets go on (task P30.SS1.SH1.T40).
+  await addItem(repo, { level: "task", id: "T90", parent: "S1", title: "B" });
+  await acceptItem(repo, "T90", "it works");
   await addItem(repo, { level: "task", id: TASK, parent: "S1", title: "T" });
   return repo;
 }
