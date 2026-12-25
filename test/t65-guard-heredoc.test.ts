@@ -26,7 +26,8 @@ const PASS = [
   file(TS, "cat <<'EOF' | tee test/a.test.ts"),
   file("mkfs.ext4 /dev/sdb1\nformat D:\nrm -rf /"),
   `${file(TS)}\n${file(TS, "cat > test/b.test.ts <<'EOF'")}\nbun test test/a.test.ts`,
-  "bash -c 'cat > notes.txt <<EOF\nmkfs /dev/sdb\nEOF'",
+  file(TS, "cat > \"$HOME/p/${NAME}.ts\" <<'EOF'"),
+  file(TS, "cat > 'app/[id]/page.ts' <<'EOF'"),
 ];
 
 // A real disk format or erase, Windows and macOS (and Linux).
@@ -68,6 +69,41 @@ const REFUSED = [
     file(`$( (true); ${f} )`, "cat > a.txt <<EOF"),
   ]),
   "cat > /dev/sda <<'EOF'\nx\nEOF",
+  // Review 0004: texts main refuses that must stay refused.
+  ...FORMATS.flatMap((f) => [
+    // a delimiter bash reads as a longer word than its first letters
+    ...[
+      ['E"O"F', "EOF"],
+      ["E\\OF", "EOF"],
+      ["E:F", "E:F"],
+      ["EOF$x", "EOF$x"],
+      ["'EOF'x", "EOFx"],
+    ].map(([word, end]) => `cat > a <<${word}\nx\n${end}\n${f}\nE\nEOF`),
+    // not a heredoc at all
+    `echo $[1<<EOF]\n${f}\nEOF`,
+    `echo $((1<<EOF))\n${f}\nEOF`,
+    `((x=1<<EOF))\n${f}\nEOF`,
+    `echo $'a\\'' ; cat > a <<EOF\n'\n${f}\nEOF`,
+    // the output is run at once, or piped on
+    `$(tee f <<'EOF'\n${f}\nEOF\n)`,
+    `eval $(cat <<'EOF' | tee f\n${f}\nEOF\n)`,
+    `\`tee f <<'EOF'\n${f}\nEOF\n\``,
+    `{ tee f <<'EOF'\n${f}\nEOF\n} | sh`,
+    `if true; then tee f <<'EOF'\n${f}\nEOF\nfi | sh`,
+    `bash -c 'tee f <<EOF\n${f}\nEOF' | sh`,
+    `tee f <<'EOF' |\n${f}\nEOF\nsh`,
+    `tee f <<'EOF' \\\n| sh\n${f}\nEOF`,
+    `cat > a <<EOF\nE\\\nOF\n${f}\nEOF`,
+    `${file(f, "cat > x.sh <<'EOF'")}\nsh *.sh`,
+    `${file(f, "cat > x.sh <<'EOF'")}\necho x.sh | xargs sh`,
+    `${file(f, "cat > x.sh <<'EOF'")}\n$SHELL x.sh`,
+    `${file(f, "cat > x.sh <<'EOF'")}\ntimeout 5 sh x.sh`,
+    `${file(f, "cat > x.sh <<'EOF'")}\nbusybox sh x.sh`,
+    // bash does not split a word at a no-break space
+    `cat > a <<EOF\u00a0x\ny\nEOF\u00a0x\n${f}\nEOF`,
+    // only the error output goes to a file
+    file(f, "cat <<'EOF' 2>err.log"),
+  ]),
 ];
 
 describe("T65", () => {
