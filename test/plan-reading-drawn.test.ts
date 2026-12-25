@@ -184,6 +184,34 @@ describe("the Plan tab between the end of the read and the draw of it", () => {
     }
   });
 
+  test("the panel of an opened item gives no count of a part either", async () => {
+    mock.setRecordElements(true);
+    try {
+      put(v, PLAN);
+      v.progress.set(`tasks|${HERE}.DeskCam.P1.>`, {
+        done: true,
+        at: v.revOf("tasks"),
+      });
+      await build();
+      await draw();
+      const panel = async (id: string) => {
+        host.planStates[SLUG].sel = id;
+        return texts(await draw());
+      };
+      const count = (x: string) => /^\d+ of \d+ tasks? done$/.test(x);
+      // P1 was read whole; P2, and a Space Station under it, were not.
+      expect((await panel("P1")).filter(count)).toEqual(["1 of 1 task done"]);
+      expect((await panel("P2")).filter(count)).toEqual([]);
+      expect((await panel("P2.SS1")).filter(count)).toEqual([]);
+      pages.end();
+      await build();
+      await draw();
+      expect((await panel("P2")).filter(count)).toEqual(["0 of 1 task done"]);
+    } finally {
+      mock.setRecordElements(false);
+    }
+  });
+
   test("a page still holding the project of before the last build draws the newest rows", async () => {
     put(v, PLAN.slice(0, 4));
     await build();
