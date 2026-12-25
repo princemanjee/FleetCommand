@@ -1553,9 +1553,14 @@ const noteBuilt = (list, rev) => { for (const p of list) if (Array.isArray(p?.pl
  * "all"; "open", every item not finished, from the project's summary (its counts by status are `p.counts`); or null, a part of
  * it, whose numbers are never shown as totals.
  */
+const machineOf = (p) => (isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)));
+/** When the last whole plan on show is from (ms), while the store it came from is filled again after a restart; else null. */
+export const planOldAt = (p) => (demo() || !p || p.loose || !liveUsable() ? null : LIVE.pages?.planOld?.(`${machineOf(p)}.${liveToken(p.name)}`) ?? null);
+/** That as words, "as of 11:40", or "": of one project, or the oldest of a list. */
+export const planOld = (ps) => { const at = arr(Array.isArray(ps) ? ps : [ps]).map(planOldAt).filter((x) => x != null); return at.length ? asOfText(Math.min(...at) || NaN) : ""; };
 export function planHolds(p, rows = p?.planItems) {
   if (demo() || !p || p.loose || !liveUsable() || !LIVE.pages?.planAt) return "all";
-  const m = isLocalFleet(p.fleet) ? LIVE.here : liveToken(String(p.fleet)), copy = `${m}.${liveToken(p.name)}`;
+  const m = machineOf(p), copy = `${m}.${liveToken(p.name)}`;
   const at = LIVE.pages.planAt(copy);
   if (at != null && builtAt(rows) >= at) return "all";
   // The summary is drawn over what is loaded, except on a page that takes the project's own values.

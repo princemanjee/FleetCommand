@@ -261,50 +261,86 @@ describe("the store fails while a plan is read", () => {
 });
 
 describe("a store that was started again", () => {
-  test("its plan is a part while it is read, and while the machines write it once more", async () => {
+  /** A store read whole, then a new one with only `epics` in it yet. */
+  const restarted = async (epics: string[]) => {
     const s = new Flaky();
     fill(s);
     await poll(s);
     expect(lib.planHolds(await build())).toBe("all");
-
+    expect(lib.planOld(newest())).toBe("");
     const again = new Flaky();
-    fill(again, ["P1"]);
-    again.stream("tasks").created = "2026-12-25T00:00:00Z";
-    const during: boolean[] = [];
+    fill(again, epics);
+    for (const b of ["tasks", "spacedocks"])
+      again.stream(b).created = "2026-12-25T00:00:00Z";
+    return again;
+  };
+  const summary = (s: FakeStore, todo: number, done: number) =>
+    s.put("spacedocks", "mac.Alpha.summary", {
+      counts: { "epic:todo": 1, "task:todo": todo, "task:done": done },
+      tasks: [],
+      agents: {},
+      open: [],
+      recent: [],
+    });
+
+  test("the last whole plan stays on show, with its age, until every item is back", async () => {
+    const again = await restarted(["P1"]);
+    now = Date.now() + 1000;
+    const during: number[] = [];
     values.onChange((b: string) => {
-      if (b === "tasks") during.push(pages.planRead());
+      if (b === "tasks")
+        during.push([...values.entries("tasks")].filter(([, v]) => v).length);
     });
     await poll(again);
-    expect(during.length).toBeGreaterThan(0);
-    expect(during).not.toContain(true);
-    // Read to its end, and only half of the plan is back.
+    expect(during.filter((n) => n < 2 * TASKS + 2)).toEqual([]); // no row went away
     let p = await build();
-    expect(p.planItems).toHaveLength(TASKS + 1);
-    expect(lib.planHolds(p)).toBeNull();
-    expect(tile(p, "Open tasks")).toBe("…");
+    expect(p.planItems).toHaveLength(2 * TASKS + 2);
+    expect(lib.planHolds(p)).toBe("all");
+    expect(tile(p, "Open tasks")).toBe("12");
+    expect(lib.planOld(p)).toStartWith("as of ");
 
     fill(again);
     await poll(again);
-    lib.planHolds(newest());
     p = await build();
     expect(lib.planHolds(p)).toBe("all");
     expect(tile(p, "Open tasks")).toBe("12");
+    expect(values.refill.has("tasks|mac.Alpha.>")).toBe(false);
   });
 
-  test("a plan that is smaller now is whole once nothing more came for a while", async () => {
-    const s = new Flaky();
-    fill(s);
-    await poll(s);
-    const again = new Flaky();
-    fill(again, ["P1"]);
-    again.stream("tasks").created = "2026-12-25T00:00:00Z";
+  test("time is no proof: half a plan never becomes the total, however long nothing comes", async () => {
+    const again = await restarted(["P1"]);
     await poll(again);
-    expect(lib.planHolds(await build())).toBeNull();
-    now += cache.REFILL_QUIET_MS - 1;
-    values.set("tasks", "mac.Beta.T1", item("T1", "task"), 1); // another project's change does not count
-    expect(lib.planHolds(await build())).toBeNull();
-    now += 2;
-    expect(lib.planHolds(await build())).toBe("all");
+    for (let i = 0; i < 3; i++) {
+      now += 3_600_000;
+      await poll(again);
+      const p = await build();
+      expect(p.planItems).toHaveLength(2 * TASKS + 2);
+      expect(tile(p, "Open tasks")).toBe("12");
+      expect(lib.planOld(p)).toStartWith("as of ");
+    }
+  });
+
+  test("a plan that is smaller now is whole when its new summary counts what is here, not before", async () => {
+    const again = await restarted(["P1"]);
+    summary(again, 9, 1); // the watcher's plan has more than the store has yet
+    await poll(again);
+    expect((await build()).planItems).toHaveLength(2 * TASKS + 2);
+    summary(again, TASKS - 1, 1);
+    await poll(again);
+    const p = await build();
+    expect(p.planItems).toHaveLength(TASKS + 1);
+    expect(lib.planHolds(p)).toBe("all");
+    expect(tile(p, "Open tasks")).toBe("6");
+    expect(lib.planOld(p)).toBe("");
+  });
+
+  test("the page's copy is not saved while it holds rows the new store lacks", async () => {
+    const again = await restarted(["P1"]);
+    const before = pages.saves?.();
+    await poll(again);
+    await poll(again);
+    if (before !== undefined) expect(pages.saves()).toBe(before);
+    expect(values.refill.get("tasks|mac.Alpha.>").kept.size).toBe(TASKS + 1);
   });
 
   test("a reading that breaks off leaves what was whole before it", async () => {
@@ -361,6 +397,156 @@ describe("the other screens", () => {
     expect(lib.plansPart([p])).toBe(true);
     const page = livePage([p], { inView: "Alpha", holds: lib.planHolds });
     expect(page.repos[0].holds).toBeNull();
+  });
+
+  // Each screen drawn by its own code: what is taken out there fails here.
+  const drawnText = (draw: () => Any) => {
+    mock.setRecordElements(true);
+    try {
+      return texts(draw()).join(" | ");
+    } finally {
+      mock.setRecordElements(false);
+    }
+  };
+  // Runs what a page spawns, and its short waits; nothing it asks a program for is there.
+  const cx: Any = {
+    notify() {},
+    sleep,
+    timer: {
+      after(ms: number, f: Any) {
+        if (ms <= 100) setTimeout(() => f(cx), ms);
+      },
+      every: () => ({ cancel() {} }),
+    },
+    spawn: (f: Any) =>
+      Promise.resolve()
+        .then(() => f(cx))
+        .catch(() => {}),
+  };
+  /** A page may draw before its first poll has ended: what every page shares is here, the plan is a part. */
+  const partOnScreen = async () => {
+    mock.setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
+    const p = await part();
+    lib.setLiveState({ phase: "live" });
+    LIVE.pages = {
+      ...pages,
+      baseReady: () => true,
+    };
+    return p;
+  };
+
+  test("rows built before the plan's read ended are a part, though the read has ended", async () => {
+    const s = new Flaky();
+    fill(s);
+    s.fault = { how: "closed", after: 3 };
+    await poll(s);
+    const early = await build();
+    s.fault = null;
+    await poll(s);
+    expect(pages.planAt("mac.Alpha")).not.toBeNull();
+    expect(lib.planHolds(early)).toBeNull();
+    expect(lib.planHolds(await build())).toBe("all");
+  });
+
+  test("the side list's Tasks and Epics rows are not counted from a part", async () => {
+    const p = await partOnScreen();
+    const { Sidebar } = await import(mod("sidebar.js"));
+    const sb = new Sidebar();
+    sb.expanded = new Set([p.slug]);
+    sb.reload(cx);
+    for (let i = 0; i < 100 && !sb.detail?.[p.slug]; i++) await sleep(20);
+    expect(sb.detail[p.slug]).toEqual({ tasks: "…", epics: "…" });
+  });
+
+  test("a Projects card of a part counts neither its Tasks nor its Ship", async () => {
+    await part();
+    const pv = await import(mod("projectsview.js"));
+    const P = pv.projectsPage();
+    void pv.loadProjectsPage(() => {}).catch(() => {});
+    const row = () => P.rows?.find((r: Any) => r.name === "Alpha");
+    for (let i = 0; i < 100 && !row()?.part; i++) await sleep(20);
+    expect(row()).toMatchObject({ part: true });
+    P.rows = [
+      { ...row(), pending: false, ship: { title: "Ship", done: 1, total: 3 } },
+    ];
+    P.at = Date.now();
+    P.liveRev = lib.liveRevNow();
+    const words = drawnText(() => pv.projectsView({}, t, cx));
+    expect(words).toContain("counting…");
+    expect(words).not.toMatch(/\d+ of \d+/);
+    P.rows = [{ ...P.rows[0], part: false }];
+    expect(drawnText(() => pv.projectsView({}, t, cx))).toContain("1 of 3");
+  });
+
+  test("the Dashboard's tiles of a part are 'at least'", async () => {
+    await partOnScreen();
+    const ws = { contentW: () => 1400 };
+    let words = "";
+    for (let i = 0; i < 100 && !words.includes("Open tasks"); i++) {
+      words = drawnText(() => dash.dashboardView(ws, t, cx));
+      await sleep(20);
+    }
+    expect(words).toMatch(/Open tasks \| \d+\+/);
+    expect(words).toContain("not every plan is read");
+  });
+
+  test("the Map's blocked count of a part is 'at least'", async () => {
+    values.set("tasks", "mac.Alpha.P1.T9", item("P1.T9", "task", "blocked"), 1);
+    const p = await part();
+    const map = await import(mod("mapview.js"));
+    const M = (globalThis as Any).__fvMap;
+    Object.assign(M, { projects: [p], taskProjects: null, at: Date.now() });
+    drawnText(() => map.mapView({ contentW: () => 1400 }, t, cx));
+    await sleep(20);
+    expect(String(mock.sharedStore.get("mp.mapSub"))).toMatch(/\d+\+ blocked/);
+  });
+
+  test("the Tasks page never says 'No open tasks' of a part", async () => {
+    const p = await part();
+    const tv = await import(mod("tasksview.js"));
+    const S = tv.tasksPage();
+    const page = (holds: unknown) => {
+      Object.assign(S, {
+        repos: [
+          {
+            name: "Alpha",
+            slug: p.slug,
+            path: p.path,
+            tasks: [],
+            holds,
+          },
+        ],
+        tasks: [
+          {
+            key: "a",
+            id: "P1.T1",
+            title: "T",
+            state: "done",
+            repo: "Alpha",
+          },
+        ],
+        agents: [],
+        at: Date.now(),
+        liveRev: lib.liveRevNow(),
+      });
+      return drawnText(() => tv.tasksView({}, t, cx));
+    };
+    expect(page(null)).toContain("of the plan came in");
+    expect(page(null)).not.toMatch(/no open task/i);
+    expect(page("open")).toMatch(/no open task/i);
+  });
+
+  test("a project's Tasks and Epics tabs wait for the whole plan", async () => {
+    const p = await part();
+    const w = new Workspace();
+    w.project = p;
+    for (const tab of ["tasks", "epics"]) {
+      const words = drawnText(() =>
+        w.projectView(t, { kind: "project", slug: p.slug, tab }, cx),
+      );
+      expect(words).toContain("of the plan came in");
+      expect(words).not.toMatch(/P1\.T1/);
+    }
   });
 
   test("a Projects card of a part is not counted and not called a project without a plan", () => {

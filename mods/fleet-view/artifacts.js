@@ -17,7 +17,7 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
 import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, planSaved } from "./planeditview.js";
 
-import { planHolds } from "./lib.js";
+import { planHolds, planOld } from "./lib.js";
 
 const PART = "Reading the whole plan…";
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
@@ -87,7 +87,7 @@ export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${part ? PART : counts || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ?`\n\nTasks and work items by machine: ${spread}.` : ""}`;
+  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it${planOld(sd) ? `, ${planOld(sd)}` : ""}.${held}\n\n${part ? PART : counts || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ?`\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => spacedockPlanEntry(sd, all, one).body.text } : {}), ctx: planCtx(sd), body: { text, tree, labels: null, project: name, at: Date.now() } };

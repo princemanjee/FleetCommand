@@ -190,6 +190,7 @@ export function projectSummary(dock, now = Date.now()) {
     pending: Boolean(dock?.pending),
     // Its rows hold a part of its plan only (task P30.SS1.SH1.T60): the card says it is counting.
     part: Boolean(dock?.part),
+    planOld: str(dock?.planOld),
     noPlan: !dock?.pending && !dock?.part && (Boolean(dock?.noPlan) || (!items.length && !dock?.error)),
   };
 }

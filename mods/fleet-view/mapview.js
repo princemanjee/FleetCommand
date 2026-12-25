@@ -21,7 +21,7 @@ import { runRefresh, busy } from "./pagerefresh.js";
 import { kbd } from "./ide.js";
 import {
   moving, fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
-  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, plansPart, selectProject, showCenter,
+  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, planOld, plansPart, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
@@ -941,8 +941,9 @@ export function mapView(ws, t, cx) {
   zc.blockedTasks = blockedShown.length;
   // "At least" while a plan is here in part only (task P30.SS1.SH1.T60).
   const least = plansPart(S.taskProjects ?? S.projects) ? "+" : "";
+  const planAge = planOld(S.taskProjects ?? S.projects); // the last whole plan, while a store started again is filled
   zc.blockedLeast = fpB ? (plansPart([fpB]) ? "+" : "") : least;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting${nBlocked ? ` · ${nBlocked}${least} blocked` : ""}` : "No agents";
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting${nBlocked ? ` · ${nBlocked}${least} blocked` : ""}${planAge ? ` · ${planAge}` : ""}` : "No agents";
   if (S.at && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
   if (mf && mf.at !== S.focusAt) {

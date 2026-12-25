@@ -261,7 +261,7 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
  * which would be a guess about data nobody read. Without `inView` every project's tasks are taken as here.
  */
 // `holds` (lib.js planHolds): how much of a plan its rows are, kept on the repo when that is not all (task P30.SS1.SH1.T60).
-export function livePage(projects, { isLocal = (f) => f === "local", inView, holds = () => "all" } = {}) {
+export function livePage(projects, { isLocal = (f) => f === "local", inView, holds = () => "all", old = () => "" } = {}) {
   const here = inView === undefined ? null : token(inView);
   const repos = [];
   const agents = [];
@@ -276,7 +276,7 @@ export function livePage(projects, { isLocal = (f) => f === "local", inView, hol
     if (here !== null && token(p.name) !== here) repos.push({ ...base, away: true, slug: p.slug, tasks: [] });
     else {
       const has = holds(p);
-      repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, ...(has === "all" ? {} : { holds: has }), tasks: items });
+      repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, ...(has === "all" ? {} : { holds: has }), ...(old(p) ? { old: old(p) } : {}), tasks: items });
     }
     for (const a of arr(p.agents)) {
       if (!a || !a.liveStatus || a.gone) continue;
