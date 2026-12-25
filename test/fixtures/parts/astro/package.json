@@ -1,0 +1,8 @@
+{
+  "name": "parts-fixture-astro",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "astro": "7.5.3"
+  }
+}
