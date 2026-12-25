@@ -46,6 +46,7 @@ import {
 import { appendEvent } from "./ledger.ts";
 import { ADMIRAL, say } from "./mailbox.ts";
 import { type PlanOptions, readPlan } from "./plan-store.ts";
+import { temporaryFolder } from "./proof-source.ts";
 import { selfCommand } from "./self-command.ts";
 
 /** The Ship's Log line for a docs update that published. */
@@ -191,7 +192,8 @@ function standingPath(root: string): string {
 
 /**
  * The owner's standing answer: the latest of the owner's own answers to the docs question and a later
- * `fleetctl hold docs-answer`. A First Mate's or a proof window's answer is not the owner's and sets nothing.
+ * `fleetctl hold docs-answer`. A First Mate's answer is not the owner's and sets nothing; a proof window's
+ * counts only on a throwaway repository in the temporary folder, as its answering does.
  */
 export function standingAnswer(
   root: string,
@@ -201,7 +203,9 @@ export function standingAnswer(
   for (const i of readPlan(root, o)?.items ?? []) {
     const a = i.hold?.answer;
     if (i.hold?.source?.startsWith(DOCS_SOURCE) !== true) continue;
-    if (a?.by !== "fleet-admiral" || a.at < found.at) continue;
+    const owners =
+      a?.by === "fleet-admiral" || (a?.by === "proof" && temporaryFolder(root));
+    if (a === undefined || !owners || a.at < found.at) continue;
     if (a.chosen?.includes(PUBLISH_OPTION))
       found = { answer: "publish", at: a.at };
     else if (a.chosen?.includes(LATER_OPTION))
