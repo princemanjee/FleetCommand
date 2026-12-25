@@ -136,6 +136,38 @@ describe("the words a window draws (window check)", () => {
     ]);
   });
 
+  it("says what a part drew that is not words (the grey bars of a part still reading), and what the caller adds", async () => {
+    sharedStore.set("mp.windowCheck", true);
+    const body = { roleName: "view" };
+    words.wordsBegin(body, div);
+    div().child("Bugs");
+    words.wordMark("skeleton");
+    words.wordMark("skeleton");
+    words.wordsEnd(body, "view bugs");
+    await words.sayWords("t6", { pages: { views: [{ cmd: "bugs" }] } });
+    expect(said().parts).toEqual([
+      {
+        part: "view bugs",
+        words: ["Bugs"],
+        drawing: false,
+        marks: ["skeleton"],
+      },
+    ]);
+    expect(said().pages).toEqual({ views: [{ cmd: "bugs" }] });
+    // the next draw has no bars: the mark is gone
+    words.wordsBegin(body, div);
+    div().child("Bugs");
+    words.wordsEnd(body, "view bugs");
+    await words.sayWords("t7");
+    expect(said().parts).toEqual([
+      { part: "view bugs", words: ["Bugs"], drawing: false },
+    ]);
+    // outside a check's window a mark is nothing
+    words.resetWords();
+    sharedStore.delete("mp.windowCheck");
+    words.wordMark("skeleton");
+  });
+
   it("forgets a part that has gone, such as a closed dialog", async () => {
     sharedStore.set("mp.windowCheck", true);
     const form = { roleName: "form" };

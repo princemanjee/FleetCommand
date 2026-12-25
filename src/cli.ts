@@ -50,7 +50,6 @@ import { runDecommissionCommand } from "./decommission.ts";
 import { readOnlyRefusal } from "./deep-search.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
-import { runWindowCheckEntry } from "./window-check-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
@@ -170,7 +169,7 @@ import {
   restartStaleWatcher,
   runWatchCommand,
 } from "./watch-cli.ts";
-import { standInHost } from "./window-check-host.ts";
+import { runWindowCheckEntry } from "./window-check-entry.ts";
 import { switchWindow } from "./window-layout.ts";
 import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
@@ -1045,8 +1044,6 @@ function installedWatchArgv(): string[] {
 // The watcher's feeds run in a thread that is this program again (task P10.SS1.SH1.T225): no command runs in it.
 if (inFeedThread()) runFeedThread();
 else if (import.meta.main) {
-  // In a window check's own processes this computer goes by a stand-in name (src/window-check-host.ts).
-  standInHost();
   const argv = process.argv.slice(2);
   // StarFleet Command's own CA, when the fleet names one, is trusted for every request (task P8.SS1.SH1.T80).
   installFleetCa();

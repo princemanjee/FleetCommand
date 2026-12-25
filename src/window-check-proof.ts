@@ -176,6 +176,7 @@ export function proveNumbers(
         `${what}: the window says ${shown}, and the made-up fleet has ${want}`,
       );
   };
+  let bare = 0;
   part.words.forEach((raw, i) => {
     const word = raw.trim();
     if (!/\d/.test(word)) return;
@@ -187,6 +188,8 @@ export function proveNumbers(
         const b = (part.words[j] ?? "").trim();
         if (!isFigure(b) && !/^[–—-]$/.test(b) && b !== "") label = b;
       }
+      // A figure with no label before it (a badge on an icon) is named by its place: "#1", "#2".
+      if (label === "") label = `#${++bare}`;
       const key =
         o.under[`${part.part}:${label}`] ??
         o.under[`${role}:${label}`] ??

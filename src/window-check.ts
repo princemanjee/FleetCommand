@@ -58,6 +58,8 @@ export interface Capture {
   hidden?: string[];
   /** When the words were taken, in milliseconds: times on the page are held against it. */
   clock?: number;
+  /** True values read at the moment of this picture, where they change during a run (the store's count of values). */
+  truth?: Truth;
   /** What the text reader found in the picture. Left out where there is no reader: the picture then proves nothing. */
   read?: Read;
 }
@@ -98,6 +100,8 @@ export interface PageSpec {
   chat?: boolean;
   expect?: Expect[];
   none?: NoneRule[];
+  /** Its place in the app's own list of pages: "view:<command>", "project:<tab>", "vm:<tab>". */
+  app?: string;
   /** The window's own name for the page that must have opened: the page part is "view <view>". */
   view?: string;
   /** The words the header must show for this page, in the words and in the picture. Default: none is checked. */
@@ -235,9 +239,21 @@ export { isLoading };
 /** Numbers every page's frame shows, each with the true value's name (rule 7: the same fact in every place). */
 export const READINGS: Reading[] = [
   {
+    what: "the Herdr window's spaces, in the frame's side",
+    in: "lcars-side",
+    find: /^SPACES (\d+)$/,
+    truth: ["herdrSpaces"],
+  },
+  {
+    what: "the Herdr window's terminals, in the frame's side",
+    in: "lcars-side",
+    find: /^CREW (\d+)$/,
+    truth: ["herdrCrew"],
+  },
+  {
     what: "values in the live store",
     in: "status",
-    find: /^(\d+) values$/,
+    find: /\b(\d+) values\b/,
     truth: ["storeValues"],
   },
   {
@@ -274,8 +290,9 @@ export const READINGS: Reading[] = [
 
 /** The true value's name for a figure drawn after a label, on every page. */
 export const UNDER: Record<string, string> = {
-  "lcars-side:SPACES": "herdrSpaces",
-  "lcars-side:CREW": "herdrCrew",
+  // The two badges on the icons of the side strip: the mailbox, then the decisions.
+  "sidebar:#1": "needYou",
+  "sidebar:#2": "decisions",
 };
 
 /** Texts of the product itself that hold a digit, on every page; and what is a figure of this computer, held to a range. */
@@ -663,7 +680,7 @@ export function provePage(
           `the ${partName(p.part)} shows an old value as live: ${stale.join(", ")}`,
         );
       const n = proveNumbers(p, {
-        truth,
+        truth: c.truth ? { ...truth, ...c.truth } : truth,
         ...(known ? { known } : {}),
         ...(c.clock === undefined ? {} : { clock: c.clock }),
         readings: [...READINGS, ...(spec.readings ?? [])],

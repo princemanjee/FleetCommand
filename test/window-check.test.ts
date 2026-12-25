@@ -1,14 +1,10 @@
 // Task P30.SS2.SH1.T1 (ticket G1): what `fleetctl window check` holds against each page, and its report.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { osSecretBackendFor } from "../src/secret-store.ts";
-import {
-  runWindowCheckEntry,
-  WINDOW_CHECK_SOURCE_ONLY,
-} from "../src/window-check-entry.ts";
-import { standInHost } from "../src/window-check-host.ts";
+import { standIn } from "../dev/window-check-preload.ts";
+import { osSecretBackend } from "../src/secret-store.ts";
 import {
   type Capture,
   judgePage,
@@ -19,6 +15,10 @@ import {
   renderReport,
   rowVerdict,
 } from "../src/window-check.ts";
+import {
+  runWindowCheckEntry,
+  WINDOW_CHECK_SOURCE_ONLY,
+} from "../src/window-check-entry.ts";
 
 const chrome = (): Part[] => [
   { part: "lcars-top", words: ["FLEETCOMMAND"], drawing: false },
@@ -499,22 +499,44 @@ describe("window check: green only when everything was proven", () => {
 });
 
 describe("window check: a secret store of its own", () => {
-  test("with FLEET_WINDOW_CHECK_SECRETS the values go to that file on every platform, never to the system's store", async () => {
+  test("the check's preload gives the product's secret store a file of the run's own; the way back restores it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fc-wc-secrets-"));
+    const was = { ...osSecretBackend };
     try {
       const file = join(dir, "values.json");
-      for (const platform of ["darwin", "win32", "linux"] as const) {
-        const b = osSecretBackendFor(platform, {
-          FLEET_WINDOW_CHECK_SECRETS: file,
-        });
-        const key = { service: "fleetcommand", name: `made-up-${platform}` };
-        await b.set(key, "not-a-real-value");
-        expect(await b.get(key)).toBe("not-a-real-value");
+      const back = standIn({ FLEET_WINDOW_CHECK_SECRETS: file });
+      try {
+        const key = { service: "fleetcommand", name: "made-up" };
+        await osSecretBackend.set(key, "not-a-real-value");
+        expect(await osSecretBackend.get(key)).toBe("not-a-real-value");
+        expect(readFileSync(file, "utf8").length).toBeGreaterThan(2);
+      } finally {
+        back();
       }
-      expect(existsSync(file)).toBe(true);
+      expect({ ...osSecretBackend }).toEqual(was);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("nothing of the check's stand-ins is in the product: no file under src/ or mods/ names its variables", () => {
+    const root = join(import.meta.dir, "..");
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) {
+          if (e.name !== "node_modules" && e.name !== ".gen") walk(p);
+        } else if (
+          /\.(ts|js)$/.test(e.name) &&
+          /FLEET_WINDOW_CHECK_(SECRETS|HOST)/.test(readFileSync(p, "utf8"))
+        )
+          hits.push(p.slice(root.length + 1));
+      }
+    };
+    walk(join(root, "src"));
+    walk(join(root, "mods"));
+    expect(hits).toEqual([]);
   });
 });
 
@@ -546,10 +568,10 @@ describe("window check: the command", () => {
 describe("window check: this computer's name is in no picture", () => {
   test("with FLEET_WINDOW_CHECK_HOST fleetctl calls this computer by the stand-in name; without it nothing changes", () => {
     const real = hostname();
-    const undo = standInHost({});
+    const undo = standIn({});
     expect(hostname()).toBe(real);
     undo();
-    const back = standInHost({ FLEET_WINDOW_CHECK_HOST: "sample-mac" });
+    const back = standIn({ FLEET_WINDOW_CHECK_HOST: "sample-mac" });
     try {
       // code all over fleetctl imports `hostname` by name from node:os: that import must give the stand-in
       expect(hostname()).toBe("sample-mac");

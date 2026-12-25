@@ -106,7 +106,14 @@ export function runCommand(c) {
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
   // "words:<tag>": a check's own window says the words each part drew (words.js; task P30.SS2.SH1.T1). Nothing elsewhere.
   const wm = /^words:(.+)$/.exec(String(c));
-  if (wm) { modOf("words", () => import("./words.js")).then((m) => m.sayWords(wm[1])).catch(() => {}); return; }
+  // With them the app's own list of pages (the views below, a spacedock's tabs, a machine's tabs): the check holds its
+  // rows against this list, so a page added here and not checked there is said.
+  if (wm) {
+    Promise.all([modOf("words", () => import("./words.js")), modOf("toolbar", () => import("./toolbar.js"))])
+      .then(([m, tb]) => m.sayWords(wm[1], { pages: { views: VIEWS.map((v) => ({ cmd: v.cmd, title: v.title })), project: tb.PROJECT_TABS, vm: tb.VM_TABS } }))
+      .catch(() => {});
+    return;
+  }
   // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
   const ga = /^go-agent:(.+)\|(.+)$/.exec(String(c));
   if (ga) {

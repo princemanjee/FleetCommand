@@ -75,6 +75,7 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
     { id: "project-board", title: "Spacedock: Board", go: project("board") },
     { id: "project-tasks", title: "Spacedock: Tasks", go: project("tasks") },
     { id: "project-agents", title: "Spacedock: Agents", go: project("agents") },
+    { id: "project-epics", title: "Spacedock: Epics", go: project("epics") },
     {
       id: "agent",
       title: "An agent's page",
@@ -221,6 +222,26 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
       go: `fleet-view.go:vm:${o.here}`,
     },
     {
+      id: "machine-services",
+      title: "A machine's page: Services",
+      go: `fleet-view.go:vm:${o.here}@services`,
+    },
+    {
+      id: "machine-access",
+      title: "A machine's page: Access",
+      go: `fleet-view.go:vm:${o.here}@access`,
+    },
+    {
+      id: "machine-settings",
+      title: "A machine's page: Settings",
+      go: `fleet-view.go:vm:${o.here}@settings`,
+    },
+    {
+      id: "failures",
+      title: "Failures and dollars wasted",
+      go: "fleet-view.failures",
+    },
+    {
       id: "services",
       title: "Services",
       go: "fleet-view.services:all",
@@ -259,5 +280,100 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
       none: [{ text: /^No messages yet/, truth: "chatLines", in: "chat" }],
     },
   ];
-  return pages.map(inProject);
+  return pages.map(inProject).map((p) => {
+    const [view, head, app] = IDENT[p.id] ?? [];
+    return {
+      ...p,
+      ...(view === undefined ? {} : { view }),
+      ...(head === undefined ? {} : { head }),
+      ...(app === undefined ? {} : { app }),
+    };
+  });
+}
+
+/**
+ * Which page each row is: the window's own name for it (the page part is "view <name>"), the words its header must
+ * show, and its place in the app's own list of pages ("view:<command>", "project:<tab>", "vm:<tab>").
+ */
+const IDENT: Record<string, [string, string, string?]> = {
+  dashboard: ["dashboard", "Dashboard", "view:dashboard"],
+  tasks: ["tasks-page", "Tasks", "view:tasks-page"],
+  projects: ["projects-page", "Projects", "view:projects-page"],
+  "project-overview": ["project/overview", "Overview", "project:overview"],
+  "project-plan": ["project/plan", "Plan", "project:plan"],
+  "project-board": ["project/board", "Board", "project:board"],
+  "project-tasks": ["project/tasks", "Tasks", "project:tasks"],
+  "project-epics": ["project/epics", "Epics", "project:epics"],
+  "project-agents": ["project/agents", "Agents", "project:agents"],
+  agent: ["project/agent", "cmd-p1.ss1.sh1.t3"],
+  "project-activity": ["project/activity", "Activity", "project:activity"],
+  "project-prs": ["project/prs", "Pull requests", "project:prs"],
+  "project-machines": ["project/machines", "Machines", "project:machines"],
+  "project-settings": ["project/settings", "Settings"],
+  artifacts: ["artifacts", "Artifacts", "view:artifacts"],
+  "plan-tree": ["artifacts/tree", "Artifacts", "view:plan-tree"],
+  "plan-map": ["artifacts/map", "Artifacts", "view:plan-map"],
+  templates: ["templates", "Templates", "view:templates"],
+  limits: ["limits", "Limits", "view:limits"],
+  map: ["map", "Map", "view:map"],
+  topology: ["topology", "Topology", "view:topology"],
+  mailbox: ["mailbox", "Mailbox", "view:mailbox"],
+  shipslog: ["shipslog", "Ship's Log", "view:shipslog"],
+  decisions: ["decisions", "Decisions", "view:decisions"],
+  clipboard: ["clipboard", "Clipboard", "view:clipboard"],
+  bugs: ["bugs", "Bugs", "view:bugs"],
+  assimilations: ["assimilations", "Assimilations", "view:assimilations"],
+  failures: ["failures", "Failures", "view:failures"],
+  machines: ["machines", "All machines"],
+  machine: ["vm/overview", "Overview", "vm:overview"],
+  "machine-services": ["vm/services", "Services", "vm:services"],
+  "machine-access": ["vm/access", "Access", "vm:access"],
+  "machine-settings": ["vm/settings", "Settings", "vm:settings"],
+  services: ["services", "Services"],
+  spend: ["spend", "Spend", "view:spend"],
+  tokens: ["secrets", "Tokens & Access", "view:tokens"],
+  settings: ["settings", "Settings", "view:bridge-settings"],
+  chat: ["project/overview", "Overview"],
+};
+
+/** The app's own list of pages, as the window says it (mods/fleet-view/palette.js, with its words). */
+export interface AppPages {
+  views?: { cmd: string; title?: string }[];
+  project?: [string, string][];
+  vm?: [string, string][];
+}
+
+/** Entries of the app's list that are no page of FleetView, each with the reason. They are said in the report. */
+export const NOT_PAGES: Record<string, string> = {
+  "view:report-bug":
+    "opens the dialog to report a bug, on the page that is open; ticket G2 presses it",
+  "view:assim-fixture-on":
+    "a switch for sample data on the Assimilations page, not a page",
+  "view:assim-fixture-off":
+    "a switch for sample data on the Assimilations page, not a page",
+  "view:settings":
+    "opens the Herdr app's own settings, which are not a page of FleetView",
+};
+
+/** The pages the app has and the check has no row for: each is a red row of its own. */
+export function uncovered(
+  app: AppPages | undefined,
+  specs: PageSpec[],
+): { key: string; title: string }[] {
+  const all = [
+    ...(app?.views ?? []).map((v) => ({
+      key: `view:${v.cmd}`,
+      title: v.title ?? v.cmd,
+    })),
+    ...(app?.project ?? []).map(([tab, title]) => ({
+      key: `project:${tab}`,
+      title: `Spacedock: ${title}`,
+    })),
+    ...(app?.vm ?? []).map(([tab, title]) => ({
+      key: `vm:${tab}`,
+      title: `A machine's page: ${title}`,
+    })),
+  ];
+  const have = new Set(specs.map((s) => s.app));
+  return all.filter((p) => !have.has(p.key) && NOT_PAGES[p.key] === undefined);
 }

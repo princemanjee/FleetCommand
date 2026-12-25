@@ -20,7 +20,7 @@ import { hostname } from "node:os";
 import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { readRoster } from "./fleet-roster.ts";
-import { fileValueStore, linuxSecretBackend } from "./linux-secrets.ts";
+import { linuxSecretBackend } from "./linux-secrets.ts";
 import { type MigrateOutcome, macSecretBackend } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 import { windowsSecretBackend } from "./windows-secrets.ts";
@@ -77,14 +77,7 @@ export interface SecretBackend {
  * Linux uses the Secret Service where one answers and FleetCommand's own value file where none
  * does, as on a headless Sector (gap G3).
  */
-export function osSecretBackendFor(
-  platform: Platform,
-  env: Record<string, string | undefined> = process.env,
-): SecretBackend {
-  // `fleetctl window check` (task P30.SS2.SH1.T1) runs every program of its throwaway fleet with this set to a file in
-  // the run's own folder: made-up values go there, and the system's store is never read or written.
-  const standIn = env.FLEET_WINDOW_CHECK_SECRETS;
-  if (standIn !== undefined && standIn !== "") return fileValueStore(standIn);
+export function osSecretBackendFor(platform: Platform): SecretBackend {
   if (platform === "darwin") return macSecretBackend();
   if (platform === "linux") return linuxSecretBackend();
   return windowsSecretBackend();
