@@ -1379,7 +1379,12 @@ export async function runPlanCommand(
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
         if (changes.status === "done") await refuseAgentDone(root, id, so, o);
-        const r = await setItem(root, id, changes, so);
+        const r = await setItem(root, id, changes, {
+          ...so,
+          byHand:
+            changes.status === "blocked" &&
+            (await agentCaller(o)) === undefined,
+        });
         o.out(
           r.changed.length === 0
             ? `no change: ${id}`
@@ -1568,6 +1573,7 @@ export async function runPlanCommand(
         const r = await moveItem(root, id, verb as StatusVerb, {
           ...so,
           reason: verb === "block" ? str(p, "reason") : undefined,
+          byHand: verb === "block" && (await agentCaller(o)) === undefined,
         });
         o.out(
           r.changed
