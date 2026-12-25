@@ -148,7 +148,7 @@ async function agentLs(args: string[], terminals: Terminal[]) {
   return { code, out, err };
 }
 
-test("agent ls shows a finished agent's task as ready for the owner, not idle", async () => {
+test("agent ls says what the terminal does, with the last report beside it", async () => {
   const { berth } = await repoWithBerth();
   const t: Terminal = {
     address: "t1",
@@ -165,7 +165,9 @@ test("agent ls shows a finished agent's task as ready for the owner, not idle", 
   } as Terminal;
   const before = await agentLs([], [t]);
   expect(before.err).toEqual([]);
-  expect(before.out[1]).toMatch(/^t1\s+cmd-t1\s+claude-code\s+idle\s/);
+  expect(before.out[1]).toMatch(
+    /^t1\s+cmd-t1\s+claude-code\s+waiting for orders\s/,
+  );
 
   await report(
     { state: "done", line: "ready for you" },
@@ -173,7 +175,9 @@ test("agent ls shows a finished agent's task as ready for the owner, not idle", 
   );
   const after = await agentLs([], [t]);
   expect(after.err).toEqual([]);
-  expect(after.out[1]).toMatch(/^t1\s+cmd-t1\s+claude-code\s+ready for you\s/);
+  expect(after.out[1]).toMatch(
+    /^t1\s+cmd-t1\s+claude-code\s+finished\s+done \S/,
+  );
   const json = await agentLs(["--json"], [t]);
   const rows = JSON.parse(json.out.join("\n")) as Record<string, unknown>[];
   expect(rows[0]).toMatchObject({

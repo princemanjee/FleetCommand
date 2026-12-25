@@ -1024,10 +1024,12 @@ describe("fleet-view layout and mod", () => {
     expect(sc).toEqual({
       working: 0,
       waiting: 1,
-      blocked: 1,
-      review: 1,
-      stopped: 2,
-      gone: 0,
+      // cmd-2 has no terminal, so it is asleep like cmd-1 and cmd-3; its blocked Task is counted with the Tasks.
+      blocked: 0,
+      review: 0,
+      stopped: 3,
+      unheard: 0,
+      gone: 1, // cmd-recent: its work is done and its terminal closed, so it ended
     });
     expect(lib.workingAgents?.([stripped])).toBe(0);
 
@@ -1194,7 +1196,7 @@ describe("fleet-view layout and mod", () => {
       pathToFileURL(joinPath(p, modDir, "mapview.js")).href
     )) as {
       ZONES: Record<string, { place: string; meaning: string }>;
-      STATE_EN: Record<string, string>;
+
       appZoom: () => number;
       toMap: (ev: { local_position: { x: number; y: number } }) => {
         lx: number;
@@ -1237,7 +1239,6 @@ describe("fleet-view layout and mod", () => {
 
     expect(mapMod.ZONES.blocked?.place).toBe("Ion Nebula");
     expect(mapMod.ZONES.blocked?.meaning).toBe("Blocked · waits on you");
-    expect(mapMod.STATE_EN.blocked).toBe("Blocked · waits on you");
     expect(mapMod.ZONES.waiting?.place).toBe("Federation Space");
     expect(mapMod.ZONES.working?.place).toBe("Neutral Zone");
     expect(mapMod.ZONES.review?.place).toBe("Spacedock");

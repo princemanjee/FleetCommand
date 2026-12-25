@@ -597,21 +597,53 @@ The check is `bun test test/status.test.ts`, the same in PowerShell, Git Bash an
 
 ## Plan store
 
-`.fleet/ledger/plan.json` (shared with the other machines through `.fleet-plan/plan.json`, task P8.SS1.SH1.T90 below) holds the build plan's five levels in the file shape HyperView's screens read: top-level `title`, `project`, `labels` and `items`. Each item has `id`, `level`, `parent`, `title`, `status` and `desc`, and may have `machine` and `detail` (task P10.SS1.SH1.T83, below); a task also has `ref`, `after` and `priority`. The level keys are `epic`, `feature`, `sprint`, `task` and `item` (Epic, Feature, Sprint, Task, Work item); the statuses are `backlog`, `todo`, `doing`, `review`, `blocked` and `done`; the priorities are `urgent`, `high`, `normal` and `low`. A plan with an unknown key, a parent on the wrong level, a missing `after` work item or a cycle in `after` is refused, and every write checks the whole plan first. The repository must be commissioned. Every write takes the ledger's lock and replaces the file by an atomic rename, so processes can write at once.
+`.fleet/ledger/plan.json` (shared with the other machines through `.fleet-plan/plan.json`, task P8.SS1.SH1.T90 below) holds the build plan's five levels in the file shape HyperView's screens read: top-level `title`, `project`, `labels` and `items`. Each item has `id`, `level`, `parent`, `title`, `status` and `desc`, and may have `priority`, `order` and `edited` (task P30.SS1.SH1.T61, below) and `machine` and `detail` (task P10.SS1.SH1.T83, below); a task also has `ref` and `after`. The level keys are `epic`, `feature`, `sprint`, `task` and `item` (Epic, Feature, Sprint, Task, Work item); the statuses are `backlog`, `todo`, `doing`, `review`, `blocked` and `done`; the priorities are `urgent`, `high`, `normal` and `low`. A plan with an unknown key, a parent on the wrong level, a missing `after` work item or a cycle in `after` is refused, and every write checks the whole plan first. The repository must be commissioned. Every write takes the ledger's lock and replaces the file by an atomic rename, so processes can write at once.
 
 | Command | What it does |
 | --- | --- |
 | `fleetctl plan import <file> [--replace]` | Store a plan file. A store that already has items needs `--replace`. |
 | `fleetctl plan export [file]` | Print the plan (or write it to `file`), one-space JSON with LF endings. |
 | `fleetctl plan add --level <l> --title <t> [--parent <id>] [--id <id>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]` | Add an item. The id follows the plan's own numbering (`P2`, `P2.SS3`, `P2.SS3.SH2`, `.T1`, `.TG1`); a task defaults to the next `ref`, no `after` and `normal`. |
-| `fleetctl plan list [--level <l>] [--status <s>] [--parent <id>]` | One line for each match: id, level, status, title. |
+| `fleetctl plan list [--level <l>] [--status <s>] [--parent <id>]` | One line for each match: id, level, status, title, in the owner's order: each item, then everything under it. |
 | `fleetctl plan show <id>` | All fields of one item. |
-| `fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]` | Change fields. |
+| `fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p\|none>]` | Change fields. Title, description and priority work on every level; `--priority none` takes the item's own off. |
+| `fleetctl plan move <id> --above <sibling id>\|--below <sibling id>\|--top\|--bottom` | Put an item where you want it among the items under the same parent, or among the epics. Its id never changes. |
+| `fleetctl plan next [--json]` | The ready Tasks in the order the Director starts them, then the ready ones still in `backlog`, which it does not start. |
 | `fleetctl plan start\|done\|block <id>` | Set the status to `doing`, `done` or `blocked`. Repeating one changes nothing; a done item must be reopened with `set --status`. |
 | `fleetctl plan sync [--json]` | Take in a pulled plan now and share this one (finishing a merge git stopped on the shared plan). |
 | `fleetctl plan conflicts [--json] [--all] [--clear <n,n,...\|all>] [--acknowledge <n,n,...\|all\|joins>]` | What merging two machines' plans settled by rule, for the supervisor; `--clear` removes the ones dealt with. `--acknowledge` keeps a record but marks it seen: it is left out of the list and the count (`--all` lists it again), and a fold or merge run again does not list it afresh. `joins` is every `duplicate` and `renumbered` record, where the fold kept every item. |
 | `fleetctl plan settle [--dry-run] [--json]` | One shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it. Every plan write above a Task it changes do the same (an export is left as stored), so a plan read raw (the version count, another machine) agrees with the plans page. |
 | `fleetctl plan init [--title <t>] [--project <name>]` | Initialize an empty plan store (`title` and `project` default to the repository's folder name). Repeating it changes nothing (`already initialized`). |
+
+**Priority and order on every level** (task P30.SS1.SH1.T61; `src/plan-order.ts`):
+
+- **Priority.** Any item may have a `priority`. It shows, and counts with when work is picked, the most urgent of its own and those above it: `plan show` says `priority: urgent (from P2)`, or `priority: urgent (from P2; its own is normal)`; `fleetctl status` and `bearings` give the same one. With none anywhere it is normal. A new Task still gets `normal` as its own unless `--priority` says otherwise. So an urgent epic lifts its normal Tasks, and a low one never holds an urgent Task back.
+- **Order.** `order` is a number among siblings, smallest first; items without one come after those with one, as the plan file has them. A move changes only the moved item where it can, and gives a number to the siblings before it that had none.
+- **Who follows it.** `plan list`, `plan next`, the queue in `fleetctl bearings` and the Director (`readyTasksFor` in `src/supervisor.ts`): the priority first, then the order from the epic down. Where nothing was put in order, equally urgent Tasks go by their `ref`, as before; what was put in order goes before what was not.
+- **Edits are kept.** `edited` holds when the title, description, priority and order were last changed. Where two copies of a plan meet (the merge, the fold, the plan home, an older `.fleet-plan/plan.json` put back), the later edit stands and an older copy never puts back what it replaced. When both sides were edited, the one not kept is listed in `plan conflicts`, but for an order.
+- **Old plan files** without these fields load as before. A fleetctl without task P30.SS1.SH1.T73 takes a shared plan that has them for no plan and writes its own copy over it, with no word and the edits lost. Any title, description or priority edit writes `edited`, so T73 must be on every machine before this change is on any.
+- **The live store** publishes `priority`, `order` and `edited` with each item's `tasks` value, and `priority` and `order` in the summary.
+
+Check: `bun test test/plan-order.test.ts`.
+
+**Editing a plan in FleetView** (task P30.SS1.SH1.T62). Artifacts (Breakdown and Map) and a project's Plan and Epics pages share the rules in `mods/fleet-view/planedit.js` and the panel, rows, drag and form in `planeditview.js`; each page only says which plan it shows.
+
+- **Saving.** Every change is a `fleetctl plan set` or `plan move` on the machine that holds the plan, one after another for each plan. It shows at once and is laid over whatever copy the page reads, until that copy has it or a newer change. A save that fails is taken back and says why (`whyNot`).
+- **What is typed** goes into the window's saved state as it is typed, under the plan and the item, and leaves it on Save or Cancel.
+- **A plan that cannot be read** stays on screen as it last was, with a line that says so (`heldPlan`); Refresh on the Plan tab asks again.
+- **Short rows.** The live store's rows for Artifacts have no details and no work items, so the page also reads the whole plan, at most once a minute. A change made elsewhere can take that long to show there.
+- **Priority.** A row, the board and the Priority sort use `priorityOf`, the same rule as `countedPriority` in `src/plan-order.ts`: the most urgent of the item's own and those above it. The menu and the form set its own; when that is not the one shown, the panel says where the shown one comes from.
+- **Order without `order`.** Items with no number are sorted by id, because the live store does not say where an item stands in the plan's file.
+
+- **Changed elsewhere meanwhile.** Save reads the plan again first (8 seconds at most). A typed field that changed since the edit began is shown, and only a second Save writes over it (`clashesOf`).
+- **Two windows, one drafts file.** A write changes only the keys its window touched. Another window's words for the same item are kept under the key with `OTHER_WINDOW` after it, and the form offers them.
+- **From other pages.** A task's panel has Edit, and E on an Epics row does the same: `openInPlan` opens the Plan tab with the form.
+- **Level names.** `levelNames` in `planmodel.js` gives every page its words: the plan's own labels, else the glossary's (`DEFAULT_LABELS`). The Epics page keeps its name and says once what the plan calls its epics.
+- **One order.** `pickPlaces` in `planedit.js` is `pickOrder` of `src/plan-order.ts` for the pages. The board, the Tasks page, the Projects page and the Priority sort all use it; a test holds them to `pickOrder` on one plan. Sorted by Priority, an item stands where the first unfinished task under it does.
+- **Status.** The panel changes the status of a task, a work item, or an item with no children. Any other follows what is under it.
+- **Removed meanwhile.** An item that leaves the plan while words typed for it are unsaved keeps them in the panel (`gonePanel`), to copy or drop.
+
+Checks: `bun test test/plan-edit.test.ts test/plan-edit-screens.test.ts`. In the real window, never shown, on a throwaway project (Windows): `bun dev/p30-t62-plan-edit-window.ts <out folder> <steps folder> [--live]`; the head of that file lists the steps it takes, and `--live` adds a stand-in live store that runs behind the plan.
 
 `fleetctl task add|list|show|set|start|done|block` are the same verbs for tasks only (`task add` takes `--parent` and no `--level`). `fleetctl task add --adhoc --desc <message> [--title <t>]` puts the task in the repository's standing Ad hoc sprint (an epic, a feature and a sprint titled "Ad hoc", made in the same plan write on first use and found again by those titles, D20) with status `todo`; the title is the message's first line with words in it unless `--title` is given, and `--adhoc` refuses `--parent` and an empty message. FleetView uses it for an agent started with no Task, then dispatches that Task (code: `src/plan-store.ts`, `src/plan-command.ts`; check: `test/adhoc-ship.test.ts`). `fleetctl task accept <id> <your words>` records the acceptance of a task by the owner or the supervisor (the supervisor's terminal, `first-mate`, may run it): their words and the time go on the task as `accepted` and `task show` prints them; a second acceptance replaces the first. `fleetctl task reject <id> <your words>` rejects the work: puts the words in the agent's inbox (`.fleet/ledger/inbox/<id>/`), sets the task's status back to working (`doing`), and clears any previous acceptance. Like `task accept`, it refuses from inside an agent's isolated copy (a linked worktree), from a terminal Herdr labels as an agent's (`commander`, `fighter` or `captain`), and where it cannot tell which it is, because only the owner or the supervisor rejects work. A task becomes `done` only with an acceptance (or, for a decision, an answer), through every command that sets a status (`task done`, `set --status done`, `add --status done`, `plan import --replace`), and only `task accept` writes an acceptance; the rule is checked in the plan store's one write path, so a screen or script gets the same refusal. Only `hold answer` can mark a decision answered. Reopening a done task clears its acceptance, so done needs a new one. Tasks already done in an existing plan stay as they are, and a plan stored where no plan file existed (the first import) is taken as it is; an emptied plan is checked like any other. Every command takes `--root <path>` (default: the repository of the current folder).
 
@@ -857,6 +889,42 @@ To verify the mod:
 
 The command exits 0 when the mod loads cleanly. On Windows, `<path-to-herdr-app>` is `herdr-app.exe` (installed at `%LOCALAPPDATA%/Programs/herdr-app/herdr-app.exe`); on macOS, it is `/Applications/herdr-app.app/Contents/MacOS/herdr-app`.
 
+### Who works: one list for every place (task P30.SS1.SH1.T63)
+
+`mods/fleet-view/crew.js` says which agents run, work or sleep. Every place that names or counts agents asks it, through `crewNow()` in `lib.js`: the LCARS panel and bottom line, the Agents explorer, the status bar, Dashboard, Agent map, Topology, Machines, Tasks, Projects, a project's Agents tab, the chat strip and the lists that say how many agents a project has. A new place asks it too, and never counts rows of its own. A page that keeps what it read corrects it against the crew each time it draws (`machinesNow()` for machines, `cardNow()` for a Projects card), so a machine that is cut off is not shown as working until the next read.
+
+- **Running** is what `fleetctl agent ls` lists: a live terminal with a `fleet.class` label, in the terminal core's own list, which the window holds live for each connected machine. An agent started by hand is not in it; the explorer shows those under "Started by hand" and counts none of them.
+- **Asleep** holds the agents that sleep, in a group that starts closed. "N asleep" counts these alone.
+- **Ended** is a second closed group, for agents that ended or stopped responding. It has no number, because they are in no count. "Ended since" is said only when this window saw the agent end; otherwise the row gives its last word.
+- **Not heard from** is a machine the core cannot reach. Its agents are in no count and are not called ended, because nobody knows. `awayText()` says since when, and the Tasks page names those agents.
+- **Last seen.** An agent on a machine this core does not list, or any agent before the terminal list is read, is known from the live store alone. It runs only while the store's last pass of that machine's watcher is under 60 s old (`SIGN_MS`). After that every list still names it, as "last seen working 3 min ago", and no count has it. The window reads the store every few minutes, so such an agent may be counted for a minute and then not until the next read.
+- **One agent** is its machine, project and name (`agentKey`): two projects may each have the same Task on one machine. The supervisor is one agent, whichever project lists it.
+- **A Task in progress** says "working" on the Tasks page only while an agent works on it. Otherwise it says "started, no agent", or what its agent does.
+
+An agent's state has one word everywhere, from one table: `AGENT_WORDS` and `agentWord()` in `crew.js` for the window, and the same in `src/agent-words.ts` for `fleetctl agent ls`. `test/p30-t63-words.test.ts` holds the two together.
+
+| Word | When |
+|---|---|
+| working | Its terminal works now, whatever it last reported. |
+| waiting for orders | It is idle at its prompt. |
+| asks a question | It stopped at a question, a prompt or an approval. |
+| stopped on an error | Its terminal reports an error. |
+| starting | It was just launched and has said nothing yet. |
+| stopped responding | Its terminal is there without a sign of life: only a shell is left in it, or its state is unknown. |
+| finished | It runs, does not work, and it reported its Task done (the Task may still wait for the owner). A turn that ended is not enough. This replaces the rule of plan task 159, which docked an idle agent on the map as finished. |
+| asleep | The watcher put it to sleep. |
+| ended | Its terminal is closed. |
+
+No word stands for two of these, and only "working" is in a number of working agents. A Task that is blocked is a separate matter: the map says "Task blocked, waits on you" under the agent's name, in its bar and in the header.
+
+Machine figures have one source too: `vmStats()`, which the status bar fills as each machine answers and every page reads.
+
+`fleetctl agent ls --json` keeps the terminal's own `state` word (`idle`, `blocked`), as programs read it.
+
+Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's number and names against the real `fleetctl agent ls`, and `bun test test/p30-t63-every-list.test.ts`, which holds the pages and lists beside them.
+
+`bun dev/p30-t63-crew-window.ts <folder> fleet-view` (or `fleet-view-lcars`) opens the real window, hidden, on a throwaway fleet of two machines with made-up names. It has working, idle, sleeping and ended agents, one that asks a question and a blocked Task. It starts one, ends one, cuts one machine off and takes the pictures. It reads each picture with the Mac's own text recognition (`dev/read-picture.swift`, so it needs `swiftc`) and takes it again until the page has loaded and says the right numbers. It takes about 90 seconds; the first run on a computer can take some minutes more, while macOS prepares the text recognition.
+
 ## Terminal operations
 
 `src/herdr/terminal.ts` wraps the `terminal.*` methods of the typed client: `run`, `send`, `read`, `wait`, `keys`, `kill`, `remove` (`terminal.rm`) and `label`, built with `createTerminalOps(client)` over any object that has the client's `call`. A program is always started from an argument list: `run(argv, options)` sends `argv` and never the core's `line` parameter, which would run text through that machine's shell. A string, an empty list, a non-string item or a `line` option is refused with `HcArgvError` before anything is sent. Note that the core treats an `argv[0]` that names a template as a template run. `wait` defaults to a 5 second check-in (`ended: false`, `reason: timeout`, the terminal keeps running); the session's request timeout must be longer than the wait you ask for.
@@ -915,7 +983,7 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, turn and folder. `--all` includes finished ones. |
+| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, last report, turn and folder. STATE is what the terminal does now, in the words of "Who works" above; REPORT is what the agent last said and how long ago. `--all` includes ended ones. |
 | `fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT]` | Start the class and wait until it is idle; send the message if one is given. |
 | `fleetctl agent close <terminal>` | End the program and remove its terminal. |
 
@@ -1291,7 +1359,7 @@ Checks: `bun test test/t93-same-on-every-machine.test.ts` (the fleet listing, th
 | `status` | The agent is seen `working` and then `idle`. |
 | `inbox` | A steering message reaches the agent (its turn advances) and is listed after send, gone after ack, and a second ack changes nothing. |
 | `report` | The agent reports `done` from its isolated copy. |
-| `ready` | `fleetctl task list` and `fleetctl agent ls` show the task `ready for you` (the plan status `review`), not done. |
+| `ready` | `fleetctl task list` shows the task `ready for you` (the plan status `review`), not done, and `fleetctl agent ls` shows its agent `finished`. |
 | `restart` | `fleetctl recover --json` shows the task `running`; the private core is restarted (`hc server stop`, `hc server start` on its own state), and `fleetctl recover` then names it `stopped responding`, the only task, and, because the gate has committed in the isolated copy, advises `git log`, `fleetctl task accept`, `fleetctl ship merge` and `fleetctl teardown`, in that order; the next steps follow that advice. |
 | `accept` | `fleetctl task accept` is refused from the isolated copy and records the owner's words from the repository, and `task show` shows them. |
 | `merge` | The commit in the isolated copy is merged into the default branch with no Sprint launched (`fleetctl ship merge`), and a second merge changes nothing. |

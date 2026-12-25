@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
@@ -56,6 +56,27 @@ export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome
 /** Task options for work that outlives every view. */
 const FREE = { owner: null };
 const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 });
+/** How often the window looks whether an agent started or ended, and how long after one the store is asked (ms). */
+export const CREW_EVERY_MS = 1000;
+export const CREW_ASK_MS = [2000, 6000];
+/**
+ * Looks at the crew every second until `alive()` is false: a change redraws the window, one that starts or ends asks the store
+ * again after each of CREW_ASK_MS, and shared "mp.crew" says what every place shows.
+ */
+export async function watchCrew({ sleep, alive, redraw, ask, brief = crewBrief, now = Date.now }) {
+  let was = null, due = [];
+  for (;;) {
+    await sleep(CREW_EVERY_MS);
+    if (!alive()) return;
+    const is = brief();
+    if (!is) continue;
+    if (was && is.all !== was.all) redraw();
+    if (was && is.who !== was.who) due = CREW_ASK_MS.map((ms) => now() + ms);
+    was = is;
+    setSharedIf("mp.crew", is.said);
+    if (due.length && now() >= due[0]) { due.shift(); ask(); }
+  }
+}
 /** How often the window looks whether another page or project was opened (ms). */
 export const VIEW_EVERY_MS = 100;
 
@@ -340,6 +361,10 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       seen = v;
     }
   });
+  // Task P30.SS1.SH1.T63: the window's terminals say at once that an agent started or ended; the store, asked every five
+  // minutes, says what became of it (it sleeps, its Task). So it is asked again a few seconds after such a change, when that
+  // machine's watcher has put it: every list is right within 10 s.
+  spawn(() => watchCrew({ sleep, alive, redraw: () => { copyChanged(); redraw.request(); }, ask: () => FILL.fill?.pollNow() }));
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this
   // machine only, never another machine's, and never started by a page draw.
   spawn(async () => {

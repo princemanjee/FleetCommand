@@ -234,14 +234,15 @@ describe("the tab", () => {
     await settle();
     return host;
   };
-  const shown = (host: Any) => {
+  const drawn = (host: Any) => {
     mock.setRecordElements(true);
     try {
-      return words(plan.planTab(host, t, p, cx));
+      return plan.planTab(host, t, p, cx);
     } finally {
       mock.setRecordElements(false);
     }
   };
+  const shown = (host: Any) => words(drawn(host));
 
   // The element with this id, as drawn.
   const byId = (el: Any, id: string): Any => {
@@ -266,14 +267,7 @@ describe("the tab", () => {
   /** The words are in the box and the owner presses Comment. */
   const send = async (host: Any, text: string) => {
     host.planStates["local:D"].commentBoxes.T1.set_value(text);
-    mock.setRecordElements(true);
-    let drawn: Any;
-    try {
-      drawn = plan.planTab(host, t, p, cx);
-    } finally {
-      mock.setRecordElements(false);
-    }
-    press(byId(drawn, "mp-plan-comment-send"));
+    press(byId(drawn(host), "mp-plan-comment-send"));
     await settle();
   };
 
@@ -435,7 +429,9 @@ describe("the tab", () => {
     const before = shown(host);
     expect(before).toContain("plan file is damaged");
     expect(before).toContain("still in the box");
-    expect(before).toContain("Details");
+    // The error's own button: the panel has a heading "Details" of its own (task P30.SS1.SH1.T62).
+    const RAW_BUTTON = "mp-plan-comment-raw-T1";
+    expect(byId(drawn(host), RAW_BUTTON)).not.toBeNull();
     expect(before).not.toContain("plan.json");
     command({ tab: "comments", details: true });
     plan.planTab(host, t, p, cx);
@@ -446,7 +442,7 @@ describe("the tab", () => {
     await send(host, "use blue");
     const after = shown(host);
     expect(after).not.toContain("damaged");
-    expect(after).not.toContain("Details");
+    expect(byId(drawn(host), RAW_BUTTON)).toBeNull();
   });
 
   test("while its tab is open, the card's number is the number of rows in it", async () => {
