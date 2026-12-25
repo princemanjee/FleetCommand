@@ -4873,6 +4873,12 @@ export const adhocTitle = (message) => String(message ?? "").split(/\r?\n/).find
 // titled with the message's first line and described by the whole message, and assigned to the agent so a later
 // Start or Restart finds and reuses it; then that Task is dispatched. A message (`goal`) for an agent that already
 // has a Task goes to that Task's inbox after the dispatch (`fleetctl inbox send`), or the user is told it was not sent.
+// Why the last start of a Task was refused, whole, for its panel; "" when it was not. A new start forgets it.
+const refusalKey = (project, id) => `${project?.slug}|${id}`;
+export const startRefused = (project, id) => shared("mp.startRefused")?.[refusalKey(project, id)] ?? "";
+function keepRefusal(project, id, why) {
+  if (why || startRefused(project, id)) setShared("mp.startRefused", { ...shared("mp.startRefused"), [refusalKey(project, id)]: why });
+}
 export function startAgent(project, agent, goal, opts = {}) {
   const who = agent?.name ?? "agent";
   // Only the engine's own projects have a folder and a contract to start an agent in.
@@ -4885,8 +4891,19 @@ export function startAgent(project, agent, goal, opts = {}) {
   if (demo()) { toast(`Start: ${who}`, "Demo mode: nothing was sent.", "success"); return false; }
   const root = project?.path || projectDir(project.slug);
   const cls = ENGINE_CLASS[agent?.app];
-  const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
-    .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
+  const dispatch = (id) => {
+    keepRefusal(project, id, "");
+    return fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
+      .then((r) => {
+        if (r?.ok) return;
+        const why = r?.err || `fleetctl dispatch ${id} failed`;
+        keepRefusal(project, id, why);
+        // A notice shows one short line of each, so this one leads with what to do (task P30.SS2.SH5.T4).
+        const cannot = /cannot_write: .*? template (\S+) can only read; use template ([\w-]+)/.exec(why);
+        if (cannot) toast(`Use the ${cannot[2]} template`, `${cannot[1]} cannot write files`, "error");
+        else toast(`Not started: ${who}`, why, "error");
+      });
+  };
   const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
   const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text, "--from", "admiral"], { root })
     .then((r) => { if (!r?.ok) toast(`Message not sent to ${who}`, r?.err || `fleetctl inbox send ${id} failed`, "error"); })

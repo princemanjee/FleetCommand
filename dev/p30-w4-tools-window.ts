@@ -1,0 +1,184 @@
+// Task P30.SS2.SH5.T4 proof: the Task's two try-it steps in the real window. A build Task with a read-only template is
+// started from its task panel and refused with the template that fits; with that one it starts. A throwaway fleet: a
+// temporary repository, a fleet home of its own, a private herdr-core and a Herdr home of its own; the coding program is
+// the stand-in harness, so no model is used. The window opens hidden.
+//   bun dev/p30-w4-tools-window.ts <out folder> [--wait <s>]
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
+
+const args = process.argv.slice(2);
+const out = resolve(args[0] ?? "w4-shots");
+mkdirSync(out, { recursive: true });
+const wi = args.indexOf("--wait");
+const wait = Number(wi >= 0 ? args[wi + 1] : "12") * 1000;
+
+const { startCore } = await import("./dev-gate.ts");
+const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
+
+const win = process.platform === "win32";
+const which = (p: string) =>
+  spawnSync(win ? "where" : "sh", win ? [p] : ["-c", `command -v ${p}`], {
+    encoding: "utf8",
+  })
+    .stdout.split(/\r?\n/)[0]
+    ?.trim() as string;
+const hc = which("hc");
+const app = findHerdrApp({ includeDefault: true }) as string;
+const appHome = mkdtempSync(join(tmpdir(), "fh-w4-"));
+const tree = mkdtempSync(join(tmpdir(), "fc-w4-"));
+const repo = join(tree, "Lantern");
+const home = join(repo, ".fleet", "home");
+mkdirSync(home, { recursive: true });
+const git = (...a: string[]) =>
+  spawnSync("git", ["-c", "user.email=p@x", "-c", "user.name=p", ...a], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+git("init", "-q", "-b", "main");
+writeFileSync(join(repo, ".gitignore"), ".fleet/\n");
+git("add", ".");
+git("commit", "-q", "-m", "init");
+const fleetctl = (...a: string[]) =>
+  spawnSync(
+    process.execPath,
+    [resolve(import.meta.dir, "..", "src", "cli.ts"), ...a],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, FLEET_HOME: home },
+    },
+  );
+const must = (...a: string[]) => {
+  const r = fleetctl(...a);
+  if (r.status !== 0)
+    throw new Error(`fleetctl ${a.join(" ")}: ${r.stdout}${r.stderr}`);
+  return r.stdout.trim();
+};
+// `claude` on this PATH is the stand-in harness, compiled so that every system finds it as a program.
+const bin = join(tree, "bin");
+mkdirSync(bin);
+const built = spawnSync(
+  process.execPath,
+  [
+    "build",
+    "--compile",
+    resolve(import.meta.dir, "..", "test", "fixtures", "fake-harness.mjs"),
+    "--outfile",
+    join(bin, win ? "claude.exe" : "claude"),
+  ],
+  { encoding: "utf8" },
+);
+if (built.status !== 0) throw new Error(`stand-in: ${built.stderr}`);
+process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+
+must("commission", repo);
+const TRY = "Try it: 1. Open it.";
+const addTask = (title: string) =>
+  /added (\S+)/.exec(
+    must("task", "add", title, "--desc", TRY, "--root", repo),
+  )?.[1] as string;
+// Accepted work first, so the plan gate lets the next build Task go on.
+const first = addTask("Built before");
+const { acceptItem } = await import("../src/plan-store.ts");
+await acceptItem(repo, first, "it works");
+const task = addTask("Build the camera");
+must("agent", "join", "dana", "--class", "claude-code");
+must("task", "set", task, "--assignee", "dana", "--root", repo);
+must("plan", "set", task, "--agent", "researcher", "--root", repo);
+
+const core = startCore(hc, home);
+const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
+const run = (a: string[]) =>
+  spawnSync(app, a, {
+    env,
+    encoding: "utf8",
+    timeout: 30_000,
+    windowsHide: true,
+  });
+const shot = (name: string) => {
+  const f = join(out, `${name}.png`);
+  const r = run(["shot", f]);
+  console.log(`frame: ${name}.png ${r.status === 0 ? "" : r.stderr}`);
+};
+const terminals = () =>
+  spawnSync(hc, ["ls"], { env, encoding: "utf8", windowsHide: true }).stdout;
+const log: string[] = [];
+let pw: ProofWindow | undefined;
+try {
+  const il: string[] = [];
+  const ic = runInstallCommand(["ui"], {
+    out: (l) => il.push(l),
+    err: (l) => il.push(l),
+    herdrHome: appHome,
+    env,
+    srcDir: resolve(import.meta.dir, "..", "src"),
+    execPath: process.execPath,
+    ask: () => false,
+  });
+  if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
+  writeFileSync(
+    join(appHome, "shared.json"),
+    JSON.stringify({ "frame.welcomed": "finished" }),
+  );
+  writeFileSync(
+    join(appHome, "window.json"),
+    JSON.stringify({
+      state: "windowed",
+      bounds: win ? [0, 0, 1900, 1300] : [30000, 30000, 1900, 1300],
+    }),
+  );
+  // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
+  pw = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-w4-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  console.log(`window opened ${pw.how}`);
+  for (let i = 0; run(["status"]).status !== 0; i++) {
+    if (i > 120) throw new Error("no window");
+    await sleep(500);
+  }
+  run(["do", "layout.switch", "--name", "fleet-view"]);
+  // A window just opened reads its projects for a while; frames are asked for all along so a hidden one draws.
+  for (let i = 0; i < 45; i++) {
+    await sleep(2000);
+    shot("0-loading");
+  }
+  const press = () => run(["do", `fleet-view.task-start:Lantern|${task}`]);
+  // A notice stays 5 seconds: frames every 2 seconds catch it.
+  const frames = async (name: string) => {
+    for (let i = 0; i < 8; i++) {
+      await sleep(2000);
+      shot(`${name}-${i}`);
+    }
+  };
+  press();
+  await frames("1-refused");
+  log.push(`terminals after the read-only start:\n${terminals()}`);
+  must("plan", "set", task, "--agent", "builder", "--root", repo);
+  await sleep(wait);
+  press();
+  await frames("2-starts");
+  await sleep(wait * 2);
+  shot("3-running");
+  log.push(`terminals after the builder start:\n${terminals()}`);
+  writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
+  console.log(log.join("\n"));
+} finally {
+  run(["do", "app.quit"]);
+  await sleep(1500);
+  pw?.close();
+  core.stop();
+  rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
+  rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
+}
