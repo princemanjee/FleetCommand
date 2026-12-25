@@ -92,7 +92,7 @@ function drawName(role) {
 // cut off, and the view stayed on "could not be re-rendered" over the page before it until something else changed. A view
 // whose last draw was cut off asks for another, after REDRAW_MS and twice as long after each further cut.
 export const REDRAW_MS = 250;
-const REDRAW_MAX_MS = 8000;
+const REDRAW_MAX_MS = 4000;
 function lookAfter(v, cx) {
   const now = Date.now();
   if (v.lookAt && now < v.lookAt + 5000) return; // one timer at a time; one that was lost is not waited for
