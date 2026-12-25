@@ -107,8 +107,6 @@ A restart of `herdr-core` or a machine reboot must be a non-event:
 - Start or focus the First Mate from `zsh` with `fleetctl hq`.
 - Disable OS blocked-work notifications during quiet work by setting `FLEETCTL_NO_ALERTS=1` in your environment.
 
-![Dashboard screen showing daily overview across fleets in FleetView on macOS](img/mac-dashboard.png)
-
 ### On Windows (PC)
 
 - Open FleetView (`herdr-app`) and press `Ctrl+Shift+D` for the **Dashboard** or `Ctrl+J` to jump to the next waiting item.
@@ -128,8 +126,6 @@ Everyday PowerShell commands (environment variables set this way last only for t
 | Open a FleetView screen from a script | `herdr-app do fleet-view.dashboard` or `herdr-app do fleet-view.decisions` |
 | Save the window as a picture | `herdr-app shot "$env:TEMP\shot.png"` |
 | See what the window shows | `herdr-app status` and `herdr-app ls` |
-
-![Dashboard screen showing daily overview across fleets in FleetView on Windows (PC)](../user/img/pc-dashboard.png)
 
 ---
 
@@ -204,10 +200,6 @@ Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `d
 - Open **Ship's Log** (`Ctrl+K` → `Ship's Log` or `herdr-app do fleet-view.shipslog`) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets. Its **Fleet** and **Spacedock** pickers narrow the log. In a terminal, `fleetctl shipslog --all` reads every spacedock in one call.
 - Open **Fleet topology** (`Ctrl+K` → `Fleet topology` or `herdr-app do fleet-view.topology`) to verify which First Mates and Commanders are active on macOS and connected machines.
 
-![Ship's Log showing chain of command and live orders in FleetView on macOS](img/mac-shipslog.png)
-
-![Fleet topology showing fleets, First Mates, and Commanders in FleetView on macOS](img/mac-topology.png)
-
 ### On Windows (PC)
 
 - Open **Ship's Log** (`Ctrl+K` → `Ship's Log`) and **Fleet topology** (`Ctrl+K` → `Fleet topology`) in FleetView on Windows the same way.
@@ -231,10 +223,6 @@ Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `d
     ```powershell
     ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
     ```
-
-![Ship's Log showing chain of command and live orders in FleetView on Windows (PC)](../user/img/pc-ships-log.png)
-
-![Fleet topology showing fleets, First Mates, and Commanders in FleetView on Windows (PC)](../user/img/pc-topology.png)
 
 ---
 
@@ -327,14 +315,10 @@ orders = [
 
 - Open the **Decisions** screen (`Ctrl+K` → `Decisions` or `herdr-app do fleet-view.decisions`) to see every held decision grouped by Spacedock, with options and recommendations ready for one click.
 
-![Decisions screen showing held questions waiting on the owner in FleetView on macOS](img/mac-decisions.png)
-
 ### On Windows (PC)
 
 - Open the **Decisions** screen (`Ctrl+K` → `Decisions`) in FleetView on Windows, or run `fleetctl hold list` and `fleetctl hold answer` in PowerShell.
 - Use `fleetctl bearings` in PowerShell to inspect open decisions and held Ships across all registered Spacedocks in one view.
-
-![Decisions screen showing held questions waiting on the owner in FleetView on Windows (PC)](../user/img/pc-decisions.png)
 
 ---
 
