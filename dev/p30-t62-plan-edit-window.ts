@@ -132,7 +132,14 @@ function plan(): void {
     }),
   );
   must("plan", "import", file, "--root", proj);
-  if (live) must("plan", "import", file, "--root", away);
+  if (!live) return;
+  // The other project's plan is the same under its own name.
+  const own = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(
+    file,
+    JSON.stringify({ ...own, project: "Lighthouse", title: "Lighthouse" }),
+  );
+  must("plan", "import", file, "--root", away);
 }
 const planFile = join(proj, ".fleet", "ledger", "plan.json");
 const inPlan = (id: string): Record<string, unknown> =>
