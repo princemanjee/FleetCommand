@@ -77,6 +77,7 @@ export const REMOTE_STAGES: readonly string[][] = [
   [
     "bun install",
     "bun run check:plain-words",
+    "bun run check:public",
     "bun run check:secrets:all",
     "bun run lint",
     "bun run format:check",
