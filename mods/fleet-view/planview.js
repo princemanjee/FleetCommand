@@ -15,7 +15,7 @@ import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
-  commentsCall, commentCall, noteComments, commentRows,
+  commentsCall, commentCall, noteComments, commentRows, commentToast,
 } from "./planmodel.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -283,7 +283,7 @@ function sendComment(p, s, id, cx) {
         sentOk(kept);
         clearDraft(`plan-comment:${id}`, text);
         box.set_value?.("");
-        toast("Comment added", /sent to /.test(String(r.out ?? "")) ? `Sent to the agent on ${id}` : `On the card of ${id}; no agent is on it to send it to`, "success");
+        toast(...commentToast(id, r.out));
       } else { sentSuperseded(kept, `not sent (${r.err}); the words are still in the box`); toast("Comment not sent", r.err, "error"); }
       const x = s.model?.byId.get(id);
       if (x) await loadComments(p, s, x);
@@ -304,7 +304,7 @@ function commentsView(t, p, s, x, cx) {
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(r.kind === "system" ? t.dim : t.foreground).child(r.who))
         .child(div().flex_none().text_color(t.dim).child(ago(r.ts))))
       .child(div().text_size(r.kind === "system" ? T.text.xs : T.text.sm).text_color(r.kind === "system" ? t.muted : t.foreground).whitespace_normal().child(r.text))
-      .when(Boolean(r.foot), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(r.foot)))))
+      .when(Boolean(r.foot), (el) => el.child(div().text_size(r.warn ? T.text.sm : T.text.xs).text_color(r.warn ? t.foreground : t.dim).whitespace_normal().child(r.foot)))))
     .when(Boolean(box), (el) => el.child(h_flex().id("mp-plan-comment-box").on_click(() => { try { box.focus(); } catch {} }).w_full().min_w(0).h(T.h.inputLg).px(8).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
       .child(Input.new(box).flex_1().h(28).text_size(T.text.sm).text_color(t.foreground))))
     .child(button(t, "mp-plan-comment-send", s.commenting ? "Sending…" : "Comment", (_e, cx) => sendComment(p, s, x.id, cx), { primary: true, small: true, iconName: "send" }));

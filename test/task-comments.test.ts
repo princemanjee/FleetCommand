@@ -2,7 +2,13 @@
 // inbox with receipts; reports and `task note --by <agent>` are agent comments; dispatch, accept and reject are
 // system comments; no stored note is rewritten.
 // The same command on macOS and Windows: bun test test/task-comments.test.ts
-import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeEach,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -17,8 +23,11 @@ import { commission } from "../src/commission.ts";
 import {
   INBOX_COMPLETED,
   INBOX_DELIVERED,
+  inboxPass,
   inboxPath,
   inboxView,
+  newInboxTracker,
+  sendInbox,
 } from "../src/inbox.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
@@ -29,6 +38,7 @@ import {
   noteItem,
   planPath,
   requirePlan,
+  setItem,
 } from "../src/plan-store.ts";
 import { commentKind, type TaskComment } from "../src/task-comments.ts";
 
@@ -60,6 +70,18 @@ async function repoWithTask(): Promise<string> {
   return repo;
 }
 
+// The terminals herdr-core lists: this machine's, and those of the machines linked to it (`rog/t7`).
+type Row = { address: string; state: string; argv: string[] };
+const agentAt = (address: string, state = "live"): Row => ({
+  address,
+  state,
+  argv: ["claude"],
+});
+let terminals: Row[] | Error = [];
+beforeEach(() => {
+  terminals = [agentAt("t1")];
+});
+
 async function task(cwd: string, ...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
@@ -70,6 +92,14 @@ async function task(cwd: string, ...args: string[]) {
     env: {},
     callerRole: async () => undefined,
     land: false,
+    core: async () => {
+      if (terminals instanceof Error) throw terminals;
+      const list = terminals;
+      return {
+        client: { call: async () => ({ terminals: list }) as never },
+        close: () => {},
+      };
+    },
   });
   return { code, out, err };
 }
@@ -140,24 +170,125 @@ test("a long comment is cut to one inbox line and stays whole on the card", asyn
   expect((await comments(repo)).some((c) => c.text === text)).toBe(true);
 });
 
-test("nothing is sent for an agent's note, with --no-send, or when no agent has the Task", async () => {
+test("nothing is sent, or said to be, for an agent's note or with --no-send", async () => {
   const repo = await repoWithTask();
-  expect((await task(repo, "note", "T1", "early")).out).toEqual(["ok"]);
   await dispatched(repo);
   for (const args of [
     ["note", "T1", "done that", "--by", "cmd-T1"],
     ["note", "T1", "seen in chat", "--by", "ty", "--no-send"],
-    ["note", "T2", "not started"],
   ])
     expect(await task(repo, ...args)).toEqual({
       code: 0,
       out: ["ok"],
       err: [],
     });
-  await appendEvent(repo, { kind: "ship.teardown", data: { task: "T1" } });
-  expect((await task(repo, "note", "T1", "after")).out).toEqual(["ok"]);
   expect(inboxView(repo, "T1")).toEqual([]);
-  expect(inboxView(repo, "T2")).toEqual([]);
+  expect((await comments(repo)).some((c) => c.notSent)).toBe(false);
+});
+
+test("with no agent running the comment is saved, not sent, and says so for good", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  const why = "no agent is running on this Task";
+  // Dispatched and never torn down, but its terminal has ended, holds only a shell, or is gone.
+  const ended: Row[][] = [
+    [agentAt("t1", "finished")],
+    [
+      {
+        ...agentAt("t1"),
+        argv: ["zsh"],
+        labels: { "fleet.role": "commander", "fleet.task": "T1" },
+      } as Row,
+    ],
+    [],
+  ];
+  for (const [i, rows] of ended.entries()) {
+    terminals = rows;
+    expect(await task(repo, "note", "T1", `late ${i}`)).toEqual({
+      code: 0,
+      out: ["ok", `not sent: ${why}`],
+      err: [],
+    });
+  }
+  expect(inboxView(repo, "T1")).toEqual([]);
+  terminals = [agentAt("t2")];
+  const mine = (await comments(repo)).filter((c) => c.kind === "owner");
+  expect(mine.map((c) => [c.notSent, c.receipt])).toEqual(
+    ended.map(() => [why, undefined]),
+  );
+});
+
+test("an asleep agent still gets the comment: the watcher wakes it for the message", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  await appendEvent(repo, { kind: "ship.sleep", data: { task: "T1" } });
+  terminals = [];
+  expect((await task(repo, "note", "T1", "wake up")).out).toEqual([
+    "ok",
+    "sent to T1's agent as message 0001; it is asleep and wakes for it",
+  ]);
+});
+
+test("an agent on another machine gets it through that machine, or the card says why not", async () => {
+  const repo = await repoWithTask();
+  // Dispatched there: this machine's ledger has no dispatch, only the shared plan names the machine.
+  await setItem(repo, "T1", { machine: "far-pc" });
+  terminals = [agentAt("far-pc/t7")];
+  expect((await task(repo, "note", "T1", "hello there")).out).toEqual([
+    "ok",
+    "sent to T1's agent on far-pc as message 0001",
+  ]);
+  expect(inboxView(repo, "T1").length).toBe(1);
+
+  terminals = [];
+  const why =
+    "its agent was started on far-pc, and this machine sees none running there (it has ended, or far-pc is not connected)";
+  expect((await task(repo, "note", "T1", "again")).out).toEqual([
+    "ok",
+    `not sent: ${why}`,
+  ]);
+  expect(inboxView(repo, "T1").length).toBe(1);
+  const all = await comments(repo);
+  expect(all.find((c) => c.text === "again")?.notSent).toBe(why);
+  // The first one is still in the inbox, and its agent is gone before it was typed.
+  expect(all.find((c) => c.text === "hello there")?.receipt).toMatchObject({
+    state: "accepted",
+    stuck: why,
+  });
+});
+
+test("when herdr-core gives no answer the comment is saved and the reason is said", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  terminals = new Error("no herdr-core is running");
+  expect((await task(repo, "note", "T1", "anyone?")).out).toEqual([
+    "ok",
+    "not sent: could not see whether an agent is running (no herdr-core is running)",
+  ]);
+  expect(inboxView(repo, "T1")).toEqual([]);
+});
+
+test("the message typed to another machine's agent does not ask it to acknowledge a number of this machine's", async () => {
+  const repo = await repoWithTask();
+  const typed: string[] = [];
+  for (const address of ["far-pc/t7", "t7"]) {
+    await sendInbox(repo, "T1", "hello");
+    const idle = { ...agentAt(address), status: { state: "idle" } };
+    await inboxPass(
+      repo,
+      "T1",
+      idle as never,
+      async (_a, text) => {
+        typed.push(text);
+      },
+      newInboxTracker(),
+      { settleMs: 0 },
+    );
+  }
+  expect(typed.map((t) => t.includes("fleetctl inbox ack"))).toEqual([
+    false,
+    true,
+  ]);
 });
 
 test("a note written in the agent's isolated copy is the agent's, with or without --by", async () => {

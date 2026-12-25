@@ -251,9 +251,23 @@ export function commentKind(by) {
 /** The comments the plan itself holds (its notes), shown until fleetctl has answered and in a demo. */
 export const noteComments = (task) => arr(task?.notes).filter((n) => n && typeof n === "object").map((n) => ({ ...n, kind: commentKind(n.by), source: "note" }));
 const RECEIPT_WORDS = { accepted: "sent, waiting for the agent", delivered: "delivered to the agent", completed: "the agent has finished with it", cancelled: "cancelled before the agent got it" };
+/** What became of an owner's comment, and whether it is something he must know (`warn`: drawn as normal text). */
+function commentFate(c) {
+  if (c.notSent) return { foot: `Saved on the card, not sent: ${c.notSent}`, warn: true };
+  if (c.receipt?.stuck) return { foot: `Not delivered yet: ${c.receipt.stuck}`, warn: true };
+  return { foot: c.receipt ? (RECEIPT_WORDS[c.receipt.state] ?? String(c.receipt.state)) : "on the card; not sent through the inbox", warn: false };
+}
+/** The toast after `task note`, from what fleetctl printed: `[title, body, level]`. */
+export function commentToast(id, out) {
+  const said = (re) => re.exec(String(out ?? ""))?.[1].trim();
+  const sent = said(/^sent (to .+)$/m);
+  if (sent) return ["Comment sent", `Sent ${sent}`, "success"];
+  const why = said(/^not sent: (.+)$/m);
+  return ["Comment saved, not sent", `It is on the card of ${id}, but no agent got it${why ? `: ${why}` : ""}.`, "info"];
+}
 /**
- * The rows the Comments tab draws: `{ kind, who, text, ts, foot }`. `foot` is an owner's comment's receipt, or that it
- * stands on the card only; for a report it is its state. Bad input is no rows.
+ * The rows the Comments tab draws: `{ kind, who, text, ts, foot, warn }`. `foot` is an owner's comment's receipt, or why
+ * no agent got it; for a report it is its state. Bad input is no rows.
  */
 export function commentRows(list) {
   return arr(list).filter((c) => c && typeof c === "object").map((c) => ({
@@ -261,7 +275,7 @@ export function commentRows(list) {
     who: c.kind === "owner" ? "Fleet Admiral" : c.kind === "system" ? "FleetCommand" : String(c.by ?? "agent"),
     text: String(c.text ?? ""),
     ts: c.ts,
-    foot: c.kind === "owner" ? (c.receipt ? (RECEIPT_WORDS[c.receipt.state] ?? String(c.receipt.state)) : "on the card only") : c.source === "report" && c.state ? `report: ${c.state}` : "",
+    ...(c.kind === "owner" ? commentFate(c) : { foot: c.source === "report" && c.state ? `report: ${c.state}` : "", warn: false }),
   }));
 }
 

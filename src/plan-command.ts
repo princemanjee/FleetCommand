@@ -13,7 +13,7 @@ import {
 } from "./agent-suggest.ts";
 import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
-import { InboxError, sendInbox } from "./inbox.ts";
+import { type InboxCore, InboxError, sendInbox } from "./inbox.ts";
 import {
   autoLandOn,
   enqueueLanding,
@@ -113,6 +113,8 @@ export interface PlanCommandOptions {
    * HC_TERMINAL_ID. Tests pass a stand-in.
    */
   callerRole?: () => Promise<string | undefined>;
+  /** How `task note` and `task comments` reach herdr-core to see whether the Task's agent runs; tests pass a stand-in. */
+  core?: () => Promise<InboxCore>;
   /** `task delegate` starts the agent through the dispatch command; tests pass its stand-ins. */
   dispatch?: (args: string[]) => Promise<{ code: number; err: string[] }>;
   /** `plan home <sector>` sets the home on every other machine this way (task P10.SS1.SH1.T92); tests pass a stand-in. */
@@ -1365,7 +1367,7 @@ export async function runPlanCommand(
         expectPositional(p, verb, 2);
         const id = p.positional[0] as string;
         const { berth } = berthOf(cwd, platform, o.home);
-        const { note } = await noteItem(
+        const { item, note } = await noteItem(
           root,
           id,
           p.positional[1] as string,
@@ -1378,7 +1380,10 @@ export async function runPlanCommand(
         if (berth === undefined && p.flags.get("no-send") !== true) {
           const { deliverComment } = await import("./task-comments.ts");
           try {
-            sent = await deliverComment(root, id, note, so);
+            sent = await deliverComment(root, item, note, {
+              ...so,
+              ...(o.core === undefined ? {} : { core: o.core }),
+            });
           } catch (e) {
             if (!(e instanceof InboxError || e instanceof LedgerError)) throw e;
             throw new PlanError(
@@ -1387,18 +1392,20 @@ export async function runPlanCommand(
           }
         }
         o.out("ok");
-        if (sent !== undefined)
-          o.out(`sent to ${id}'s agent as message ${sent}`);
+        if (sent !== undefined) o.out(sent);
         return 0;
       }
       case "comments": {
         expectPositional(p, verb, 1);
         const item = findItem(requirePlan(root, so), p.positional[0] as string);
         requireTask(item, group);
-        const { commentLine, taskComments } = await import(
+        const { commentLine, markStuck, taskComments } = await import(
           "./task-comments.ts"
         );
-        const list = taskComments(root, item, so);
+        const list = await markStuck(root, item, taskComments(root, item, so), {
+          ...so,
+          ...(o.core === undefined ? {} : { core: o.core }),
+        });
         if (p.flags.get("json") === true) o.out(JSON.stringify(list, null, 1));
         else if (list.length === 0) o.out("no comments");
         else for (const c of list) o.out(commentLine(c));
