@@ -921,6 +921,9 @@ async function idleSleepPass(o: WatchOptions, afterMs: number): Promise<void> {
     const slept = await sleepPass(client, docks, {
       afterMs,
       held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
+      // An agent with a run left in the background is not idle (task P30.SS1.SH1.T71).
+      readScreen: async (address) =>
+        (await createTerminalOps(client).read(address)).text,
       log: o.log,
       ...o.sleepDeps,
     });
