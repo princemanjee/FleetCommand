@@ -24,7 +24,7 @@ import {
   withLimitsEnv,
   writeLimitsFiles,
 } from "./harness-limits.ts";
-import { BASH_LIMITED_RANKS } from "./level-bash.ts";
+import { BASH_LIMITED_RANKS, levelTemplateSource } from "./level-bash.ts";
 import { selfCommand } from "./self-command.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
 import {
@@ -120,6 +120,9 @@ export const SHELL_HELD_CLASSES: readonly string[] = [
   "perplexity",
 ];
 
+/** The tools the level hook is run before. */
+export const LEVEL_HOOK_TOOLS = "Bash|Read|Grep";
+
 /** What the agent reads when the hook itself could not run: no shell command runs without it. */
 export const HOOK_DID_NOT_RUN =
   "Refused: the guard that holds your shell to your template's commands did not run (an older fleetctl has no `guard level`, or fleetctl could not be started). No shell command runs without it. Do not try another way: tell the rank above you in one line that fleetctl on this machine needs upgrading.";
@@ -149,7 +152,10 @@ export function levelHookSettings(
   const command = `${guard}; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo "${HOOK_DID_NOT_RUN.replace(/`/g, "'")}" >&2; exit 2`;
   return JSON.stringify({
     hooks: {
-      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }],
+      // The shell is held to the template; Read and Grep are kept off the secrets file.
+      PreToolUse: [
+        { matcher: LEVEL_HOOK_TOOLS, hooks: [{ type: "command", command }] },
+      ],
     },
   });
 }
@@ -168,10 +174,18 @@ export function loadLevelTemplate(
   level: TemplateLevel,
   o: LevelTemplateOptions = {},
 ): LevelBuild {
+  // From the base branch or the built-in set, never from a file in the working folder: a
+  // level could write that file, and the start and the guard must read the same template.
+  const source = levelTemplateSource(level, o.repoRoot);
+  if (typeof source === "string")
+    throw new LevelTemplateError(
+      "bad_template",
+      `agent template ${level} cannot be read: ${source}`,
+    );
   try {
     const { template, skills } = loadChosenTemplate(
       { slug: level, source: "level" },
-      o,
+      { ...o, templates: [source] },
     );
     if (!rankFits(level, template.rank))
       throw new LevelTemplateError(

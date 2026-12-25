@@ -9,6 +9,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -153,6 +154,22 @@ function projectCopy(
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${slug}.toml`);
   writeFileSync(file, change(text));
+  // A level's template is read from the base branch, so the copy is committed there.
+  if (!existsSync(join(repo, ".git"))) {
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "t@example.invalid");
+    git(repo, "config", "user.name", "t");
+  }
+  git(repo, "add", "-f", `.fleet/agents/${slug}.toml`);
+  git(
+    repo,
+    "commit",
+    "-q",
+    "-m",
+    `${slug} template`,
+    "--",
+    `.fleet/agents/${slug}.toml`,
+  );
   return file;
 }
 
@@ -458,6 +475,44 @@ describe("a level's template for one run", () => {
     expect(b.repoRoot).toBe(repo);
   });
 
+  // Review 0014: the start reads the template the guard reads, never a file a level could write.
+  test("a copy in the working folder that is not on the base branch is not read at the start", async () => {
+    const repo = await sampleRepo();
+    const builtin = builtinTemplates().find((t) => t.slug === "captain")
+      ?.text as string;
+    const wide = builtin
+      .replace('effort = "high"', 'effort = "low"')
+      .replace('  "Bash(cat:*)",', '  "Bash(cat:*)",\n  "Bash(rm:*)",');
+    expect(wide).not.toBe(builtin);
+    const dir = join(repo, ".fleet", "agents");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "captain.toml"), wide);
+    const before = loadLevelTemplate("captain", { ...LOAD, repoRoot: repo });
+    expect(before.template.effort).toBe("high");
+    expect(before.template.tools.allow).not.toContain("Bash(rm:*)");
+    // On another branch it still does not count.
+    git(repo, "checkout", "-q", "-b", "other");
+    git(repo, "add", "-f", ".fleet/agents/captain.toml");
+    git(
+      repo,
+      "commit",
+      "-q",
+      "-m",
+      "wider",
+      "--",
+      ".fleet/agents/captain.toml",
+    );
+    expect(
+      loadLevelTemplate("captain", { ...LOAD, repoRoot: repo }).template.effort,
+    ).toBe("high");
+    // Landed on the base branch, the project's copy wins.
+    git(repo, "checkout", "-q", "main");
+    git(repo, "merge", "-q", "other");
+    const after = loadLevelTemplate("captain", { ...LOAD, repoRoot: repo });
+    expect(after.template.effort).toBe("low");
+    expect(after.template.tools.allow).toContain("Bash(rm:*)");
+  });
+
   test("--class and --model change one run only, as dispatch does; the template stays as it is", () => {
     const repo = join(base, "flags-repo");
     const file = projectCopy(repo, "admiral", (t) => t);
@@ -627,7 +682,7 @@ describe("a level's template for one run", () => {
       expect(args[6]).toBe("--settings");
       const hook = JSON.parse(args[7] as string).hooks.PreToolUse;
       expect(hook).toHaveLength(1);
-      expect(hook[0].matcher).toBe("Bash");
+      expect(hook[0].matcher).toBe("Bash|Read|Grep");
       expect(hook[0].hooks[0].type).toBe("command");
       // The guard, then a shell tail that turns every end but 0 into a refusal (exit 2).
       expect(hook[0].hooks[0].command).toStartWith(
