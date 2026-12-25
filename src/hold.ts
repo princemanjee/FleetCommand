@@ -65,15 +65,16 @@ import {
   raisesDocsDecision,
 } from "./docs-publish.ts";
 import {
+  guardedPush,
+  publishStopped,
   runAutoPublish,
   STANDING_ANSWERS,
   type StandingAnswer,
   setStandingAnswer,
   standingAnswer,
   syncDocs,
-  UNSETTLED_LINE,
 } from "./docs-publish-auto.ts";
-import { runPublishJob } from "./docs-publish-run.ts";
+import { pushStagedHere, runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { landStatus, waitingLine } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
@@ -942,7 +943,7 @@ export function suggestInBackground(root: string, id: string): boolean {
 export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
-  "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
+  "       fleetctl hold answer <id> --option <text|number> --words <words> [--owner-words: they are the Fleet Admiral's exact words, so the answer counts as theirs]",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
@@ -1084,6 +1085,7 @@ interface Flags {
   multi: boolean;
   noSuggest: boolean;
   noAuto: boolean;
+  ownerWords: boolean;
   noPush: boolean;
 }
 
@@ -1096,6 +1098,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   let noSuggest = false;
   let noAuto = false;
   let noPush = false;
+  let ownerWords = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -1112,6 +1115,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       if (name === "no-suggest") noSuggest = true;
       if (name === "no-auto") noAuto = true;
       if (name === "no-push") noPush = true;
+      if (name === "owner-words") ownerWords = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -1133,6 +1137,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
     noSuggest,
     noAuto,
     noPush,
+    ownerWords,
   };
 }
 
@@ -1197,13 +1202,14 @@ async function publishDocsCommand(
     const item = plan === undefined ? undefined : findItem(plan, id);
     if (item?.hold?.source?.startsWith(DOCS_SOURCE) !== true)
       throw new PlanError(`${id} is not a docs update decision`);
-    if (standingAnswer(root, po) === "unsettled")
-      throw new PlanError(UNSETTLED_LINE);
+    const why = publishStopped(root, po);
+    if (why !== undefined) throw new PlanError(why);
     const commit = one(f, "commit") ?? publishTip(root);
     if (commit === undefined)
       throw new PlanError("the default branch could not be read");
     const r = await runPublishJob(root, id, commit, {
       ...po,
+      pushHere: guardedPush(root, pushStagedHere(root), po),
       note: (l) => o.out(`[publish] ${l}`),
     });
     (r.ok ? o.out : o.err)(r.status.line);
@@ -1404,7 +1410,9 @@ export async function runHoldCommand(
         ? ["json"]
         : verb === "hold"
           ? ["multi", "no-suggest", "no-auto"]
-          : [],
+          : verb === "answer"
+            ? ["owner-words"]
+            : [],
     );
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
@@ -1531,7 +1539,7 @@ export async function runHoldCommand(
           option,
           words,
           by: answeredBy(f, o.env),
-          quoted: !isAutomatic(words),
+          quoted: f.ownerWords && !isAutomatic(words),
         },
         po,
       );
