@@ -29,6 +29,9 @@ export function workerOps(connect?: ConnectOptions): {
         connect,
         async (c) => (await createTerminalOps(c).read(address, 200)).text,
       ),
-    closeWorker: (address) => withCore(connect, (c) => closeAgent(c, address)),
+    closeWorker: (address) =>
+      withCore(connect, async (c) => {
+        await closeAgent(c, address);
+      }),
   };
 }

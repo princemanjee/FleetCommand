@@ -14,6 +14,8 @@ import {
   SHIP_CLASSES,
   stopAgent,
 } from "./adapters.ts";
+import { stopRefusal } from "./agent-guard.ts";
+import { stopLine, stoppedClean } from "./agent-tree.ts";
 import { showAgent } from "./agent-window.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
@@ -61,6 +63,8 @@ export interface AgentCommandOptions {
   asleep?: () => ListedAgent[];
   /** The clock the REPORT column's age is read at; default now. */
   now?: () => Date;
+  /** The caller's environment (`stop` reads which terminal runs it); default the process's own. */
+  env?: Record<string, string | undefined>;
 }
 
 function failure(e: unknown): { kind: string; message: string } {
@@ -334,13 +338,33 @@ export async function runAgentCommand(
       else if (rows.length === 0) o.out("no agents");
       else for (const line of table(rows)) o.out(line);
     } else if (verb === "close") {
-      await closeAgent(client, positional[0] as string);
-      o.out(`closed ${positional[0]}`);
+      const s = await closeAgent(client, positional[0] as string);
+      // "closed" only when the look after the ending found nothing of it running.
+      o.out(stopLine("closed", positional[0] as string, s));
+      if (!stoppedClean(s)) return 1;
     } else if (verb === "stop") {
       // The Stop button (ticket W5): the program and all it started end; the terminal stays, finished.
-      const t = await stopAgent(client, positional[0] as string);
-      if (json) o.out(JSON.stringify({ address: t.address, state: t.state }));
-      else o.out(`stopped ${positional[0]}`);
+      const address = positional[0] as string;
+      const target = await client.call("terminal.get", { terminal: address });
+      const refused = await stopRefusal(target, o.env ?? process.env, (id) =>
+        client.call("terminal.get", { terminal: id }),
+      );
+      if (refused !== null)
+        throw new AdapterError("blocked", `refused: ${refused}`);
+      const s = await stopAgent(client, address, { before: target });
+      const line = stopLine("stopped", address, s);
+      if (json)
+        o.out(
+          JSON.stringify({
+            address: s.terminal.address,
+            state: s.terminal.state,
+            checked: s.checked,
+            left: s.left,
+            line,
+          }),
+        );
+      else o.out(line);
+      if (!stoppedClean(s)) return 1;
     } else if (verb === "show") {
       // Task P10.SS1.SH1.T171: a headless agent gets its tab in the Herdr window only on request.
       const r = await showAgent(client, positional[0] as string);

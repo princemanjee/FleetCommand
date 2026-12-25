@@ -77,9 +77,42 @@ function openKernel() {
       args: [FFIType.ptr, FFIType.ptr],
       returns: FFIType.i32,
     },
+    QueryFullProcessImageNameW: {
+      args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr],
+      returns: FFIType.i32,
+    },
     CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
   });
   return { symbols: k.symbols, ptr };
+}
+
+/**
+ * The file name of the program a running process is (`bun.exe`, `node`), with no program
+ * started to find it on Windows and Linux; undefined when there is none, and on other systems.
+ */
+export function processName(pid: number): string | undefined {
+  if (process.platform === "linux") {
+    try {
+      return readFileSync(`/proc/${pid}/comm`, "utf8").trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (process.platform !== "win32") return undefined;
+  kernel ??= openKernel();
+  const { symbols: k, ptr } = kernel;
+  const h = k.OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+  if (h === null || Number(h) === 0) return undefined;
+  try {
+    const buf = new Uint16Array(1024);
+    const size = new Uint32Array([buf.length]);
+    if (!k.QueryFullProcessImageNameW(h, 0, ptr(buf), ptr(size)))
+      return undefined;
+    const path = String.fromCharCode(...buf.subarray(0, size[0]));
+    return path.split(/[\\/]/).pop() || undefined;
+  } finally {
+    k.CloseHandle(h);
+  }
 }
 
 function startedWindows(pid: number): string | undefined {

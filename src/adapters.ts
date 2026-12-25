@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
-import { type StopOptions, stopTerminal } from "./agent-tree.ts";
+import { type StopOptions, type Stopped, stopTerminal } from "./agent-tree.ts";
 import { headlessPlaced } from "./agent-window.ts";
 import {
   AGY_PROBE_TIMEOUT_MS,
@@ -2098,21 +2098,23 @@ export async function closeAgent(
   client: Pick<HcClient, "call">,
   address: string,
   o: StopOptions = {},
-): Promise<void> {
+): Promise<Stopped> {
   const ops = createTerminalOps(client);
   const before = await client
     .call("terminal.get", { terminal: address })
     .catch(() => undefined);
   const tunnel = before?.labels?.[TUNNEL_LABEL];
-  const t = await stopTerminal(client, address, {
+  const s = await stopTerminal(client, address, {
     ...o,
     before: before ?? null,
   });
-  if (t.state === "finished") await ops.remove(address);
+  if (s.terminal.state === "finished") await ops.remove(address);
   if (tunnel !== undefined) {
     const k = await stopTerminal(client, tunnel, o).catch(() => undefined);
-    if (k?.state === "finished") await ops.remove(tunnel);
+    if (k?.terminal.state === "finished") await ops.remove(tunnel);
   }
+  // What the look after the ending found: a caller that says "closed" reads it first (`stopLine`).
+  return s;
 }
 
 /**
@@ -2123,7 +2125,7 @@ export function stopAgent(
   client: Pick<HcClient, "call">,
   address: string,
   o: StopOptions = {},
-): Promise<Terminal> {
+): Promise<Stopped> {
   return stopTerminal(client, address, o);
 }
 

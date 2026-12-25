@@ -12,11 +12,16 @@
 // nothing outside the tree is touched. Files are never touched: work that is not committed
 // stays where it is.
 //
+// What is left is asked to end first and forced only after a few seconds, so a program in the
+// middle of writing (a `git commit` holding `index.lock`) can finish. Then the machine is looked
+// at once more: only a program that is seen gone counts as ended, and one that still runs is
+// named. Nothing says "stopped" on the word of the ending alone.
+//
 // One function for every caller: `stopTerminal` (close, teardown, sleep and the Stop button all
 // reach it through `closeAgent` or `fleetctl agent stop`), and `seeTree` + `endTree` for a
 // caller that ends a tree without a terminal.
 import { spawnSync } from "node:child_process";
-import { processStarted } from "./check-procs.ts";
+import { processName, processStarted } from "./check-procs.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -27,6 +32,11 @@ import { sampleParents } from "./process-tree.ts";
 export interface Seen {
   pid: number;
   started: string;
+}
+
+/** A process that still runs after the ending, with its program's name when the machine gave one. */
+export interface Left extends Seen {
+  name?: string;
 }
 
 /** The processes of one machine, as far as ending a tree needs them. */
@@ -41,8 +51,15 @@ export interface TreeHost {
   parents(): Promise<Map<number, number> | undefined>;
   /** When each of these started, for the ones running now. */
   started(pids: number[]): Promise<Map<number, string>>;
-  /** End exactly these processes, each alone. */
-  end(pids: number[]): Promise<void>;
+  /**
+   * End exactly these processes, each alone. Not `force`: ask (SIGTERM; on Windows a close
+   * request, which a program without a window does not hear). `force`: end outright.
+   */
+  end(pids: number[], force: boolean): Promise<void>;
+  /** The program name of each of these, where the machine tells. */
+  names?(pids: number[]): Promise<Map<number, string>>;
+  /** A `started` value in milliseconds, for telling how long after another one it was. */
+  ms?(started: string): number;
   /** Processes never ended: the program doing the closing and what it runs under. */
   spare?(parents: Map<number, number>): Set<number>;
 }
@@ -117,63 +134,211 @@ export async function seeTree(
 }
 
 export interface EndTreeOptions {
-  /** How many times the machine is looked at again for what is left; default 4. */
+  /** How long a program that was asked to end is given before it is forced, in ms; default 3000. */
+  graceMs?: number;
+  /** How many times what is left is forced and looked at again; default 4. */
   passes?: number;
   /** The pause between two looks, in ms; default 250. */
   waitMs?: number;
 }
 
+export interface EndResult {
+  /** The processes that were asked or forced to end and were then seen gone. */
+  ended: number[];
+  /** The processes of the tree that still run at the last look. */
+  left: Left[];
+  /** False when the machine could not be looked at after the ending: nothing is known then. */
+  looked: boolean;
+}
+
 /**
- * End what still runs of a noted tree, and all it started since. Returns the numbers of the
- * processes it ended. A noted process that is gone, or whose number now belongs to another
+ * End what still runs of a noted tree, and all it started since: asked first, forced after
+ * `graceMs`. The machine is looked at after every step; the result holds what was seen gone
+ * and what still runs. A noted process that is gone, or whose number now belongs to another
  * program, is left alone.
  */
 export async function endTree(
   host: TreeHost,
   seen: Seen[],
   o: EndTreeOptions = {},
-): Promise<number[]> {
-  const mine = new Map(seen.map((s) => [s.pid, s.started]));
-  const ended = new Set<number>();
-  const passes = o.passes ?? 4;
-  for (let pass = 0; pass < passes; pass++) {
-    const parents = await host.parents();
-    if (parents === undefined) break;
-    const left = await under(
-      host,
-      parents,
-      [...mine].map(([pid, started]) => ({ pid, started })),
-    );
-    const spare = host.spare?.(parents) ?? new Set<number>();
-    const targets = left.filter((p) => !spare.has(p.pid));
-    if (targets.length === 0) break;
-    // What was started since is followed on the next look too.
-    for (const p of targets) mine.set(p.pid, p.started);
-    await host.end(targets.map((p) => p.pid));
-    for (const p of targets) ended.add(p.pid);
-    if (pass + 1 < passes) await sleep(o.waitMs ?? 250);
+): Promise<EndResult> {
+  const e = ending(host, seen);
+  if ((await ask(e, o)) === undefined)
+    return { ended: [], left: [], looked: false };
+  return force(e, o);
+}
+
+/** A noted tree while it is being ended: what belongs to it, and what was told to end. */
+interface Ending {
+  host: TreeHost;
+  mine: Map<number, string>;
+  told: Set<number>;
+}
+
+const ending = (host: TreeHost, seen: Seen[]): Ending => ({
+  host,
+  mine: new Map(seen.map((s) => [s.pid, s.started])),
+  told: new Set(),
+});
+
+/** What of the tree runs now, the spared ones left out; undefined when the machine cannot tell. */
+async function look(e: Ending): Promise<Seen[] | undefined> {
+  const parents = await e.host.parents();
+  if (parents === undefined) return undefined;
+  const running = await under(
+    e.host,
+    parents,
+    [...e.mine].map(([pid, started]) => ({ pid, started })),
+  );
+  const spare = e.host.spare?.(parents) ?? new Set<number>();
+  const left = running.filter((p) => !spare.has(p.pid));
+  // What was started since is followed on the next look too.
+  for (const p of left) e.mine.set(p.pid, p.started);
+  return left;
+}
+
+async function tell(e: Ending, left: Seen[], hard: boolean): Promise<void> {
+  if (left.length === 0) return;
+  await e.host.end(
+    left.map((p) => p.pid),
+    hard,
+  );
+  for (const p of left) e.told.add(p.pid);
+}
+
+/**
+ * Ask the tree to end, all but `not`, and wait until it has or `graceMs` is over. Returns what
+ * still runs (the ones in `not` left out), or undefined when the machine cannot tell.
+ */
+async function ask(
+  e: Ending,
+  o: EndTreeOptions,
+  not: ReadonlySet<number> = new Set(),
+): Promise<Seen[] | undefined> {
+  const others = (l: Seen[] | undefined) => l?.filter((p) => !not.has(p.pid));
+  let left = others(await look(e));
+  if (left === undefined || left.length === 0) return left;
+  await tell(e, left, false);
+  const until = Date.now() + (o.graceMs ?? 3000);
+  for (;;) {
+    left = others(await look(e));
+    if (left === undefined || left.length === 0 || Date.now() >= until)
+      return left;
+    await sleep(o.waitMs ?? 250);
   }
-  return [...ended];
+}
+
+/** Force what is left, look again, and say what was seen gone and what still runs. */
+async function force(e: Ending, o: EndTreeOptions): Promise<EndResult> {
+  const unknown: EndResult = { ended: [], left: [], looked: false };
+  let left = await look(e);
+  if (left === undefined) return unknown;
+  const passes = o.passes ?? 4;
+  for (let pass = 0; pass < passes && left.length > 0; pass++) {
+    await tell(e, left, true);
+    await sleep(o.waitMs ?? 250);
+    left = await look(e);
+    if (left === undefined) return unknown;
+  }
+  const still = new Set(left.map((p) => p.pid));
+  const names =
+    left.length > 0 && e.host.names !== undefined
+      ? await e.host.names(left.map((p) => p.pid)).catch(() => undefined)
+      : undefined;
+  return {
+    ended: [...e.told].filter((pid) => !still.has(pid)),
+    left: left.map((p) => {
+      const name = names?.get(p.pid);
+      return name === undefined ? p : { ...p, name };
+    }),
+    looked: true,
+  };
+}
+
+/** `name (number)` for each, for a message that says what still runs. */
+export function namesOf(left: readonly Left[]): string {
+  return left.map((p) => `${p.name ?? "a program"} (${p.pid})`).join(", ");
+}
+
+// ---------------------------------------------------------------------------
+// Reading the system's own listings
+
+interface Listed {
+  ppid: number;
+  started: string;
+  name?: string;
+}
+
+/** `ps -o lstart=` prints `Fri Dec 25 10:00:01 2026`. */
+const LSTART = String.raw`\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}`;
+const PS_LINE = new RegExp(
+  String.raw`^\s*(\d+)\s+(\d+)\s+(\S+)\s+(${LSTART})\s*(.*?)\s*$`,
+);
+
+/** The last part of a program's path, as a name to show. */
+const shortName = (s: string): string =>
+  s.trim().split(/[\\/]/).pop() ?? s.trim();
+
+/**
+ * Read `pid parent start [name]` lines (Windows) or `ps -o pid=,ppid=,stat=,lstart=[,comm=]`
+ * lines (elsewhere). A process that has ended and only waits for its parent (`Z`) is left out.
+ */
+export function parseProcessList(
+  text: string,
+  windows: boolean,
+): Map<number, Listed> {
+  const out = new Map<number, Listed>();
+  for (const line of text.split(/\r?\n/)) {
+    if (windows) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)(?:\s+(.*?))?\s*$/.exec(line);
+      if (m === null) continue;
+      const name = (m[4] ?? "").trim();
+      out.set(Number(m[1]), {
+        ppid: Number(m[2]),
+        started: m[3] as string,
+        ...(name === "" ? {} : { name }),
+      });
+      continue;
+    }
+    const m = PS_LINE.exec(line);
+    if (m === null || (m[3] as string).startsWith("Z")) continue;
+    const name = shortName(m[5] ?? "");
+    out.set(Number(m[1]), {
+      ppid: Number(m[2]),
+      started: (m[4] as string).replace(/\s+/g, " "),
+      ...(name === "" ? {} : { name }),
+    });
+  }
+  return out;
+}
+
+/** A start as its machine words it, in milliseconds. */
+function startMs(started: string, kind: "filetime" | "date" | "ticks"): number {
+  if (kind === "date") return Date.parse(started);
+  const n = Number(started);
+  // FILETIME counts 100 ns steps; Linux counts clock ticks, 100 a second.
+  return kind === "filetime" ? n / 10_000 : n * 10;
 }
 
 // ---------------------------------------------------------------------------
 // This machine
 
+function local(cmd: string, args: string[]): string {
+  const r = spawnSync(cmd, args, {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    timeout: 15_000,
+    windowsHide: true,
+  });
+  return r.stdout ?? "";
+}
+
 /** macOS and other systems with no /proc: one `ps` for all of them. */
 function startedByPs(pids: number[]): Map<number, string> {
   const out = new Map<number, string>();
   if (pids.length === 0) return out;
-  const r = spawnSync(
-    "ps",
-    ["-o", "pid=,stat=,lstart=", "-p", pids.join(",")],
-    {
-      encoding: "utf8",
-      env: { ...process.env, LC_ALL: "C" },
-      timeout: 10_000,
-      windowsHide: true,
-    },
-  );
-  for (const line of (r.stdout ?? "").split("\n")) {
+  const text = local("ps", ["-o", "pid=,stat=,lstart=", "-p", pids.join(",")]);
+  for (const line of text.split("\n")) {
     const m = /^\s*(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
     // `Z`: it has ended, and only its parent has not taken note.
     if (m === null || (m[2] as string).startsWith("Z")) continue;
@@ -182,14 +347,38 @@ function startedByPs(pids: number[]): Map<number, string> {
   return out;
 }
 
+/** The `pid name` lines of `ps -o pid=,comm=`, each name without its folder. */
+export function parseNames(text: string): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
+    if (m !== null) out.set(Number(m[1]), shortName(m[2] as string));
+  }
+  return out;
+}
+
+/** Windows and Linux are asked directly (a listing of every program takes half a minute on a busy Windows machine). */
+function localNames(pids: number[], direct: boolean): Map<number, string> {
+  if (pids.length === 0) return new Map();
+  if (!direct)
+    return parseNames(local("ps", ["-o", "pid=,comm=", "-p", pids.join(",")]));
+  const out = new Map<number, string>();
+  for (const pid of pids) {
+    const name = processName(pid);
+    if (name !== undefined) out.set(pid, name);
+  }
+  return out;
+}
+
 /** The processes of the machine this program runs on. */
 export function localTreeHost(): TreeHost {
   const windows = process.platform === "win32";
+  const linux = process.platform === "linux";
   return {
     parentsGoStale: windows,
     parents: async () => sampleParents(),
     started: async (pids) => {
-      if (!windows && process.platform !== "linux") return startedByPs(pids);
+      if (!windows && !linux) return startedByPs(pids);
       const out = new Map<number, string>();
       for (const pid of pids) {
         const at = processStarted(pid);
@@ -197,19 +386,45 @@ export function localTreeHost(): TreeHost {
       }
       return out;
     },
-    end: async (pids) => {
-      for (const pid of pids) processEnd(pid, { alone: true });
-    },
-    spare: (parents) => {
-      const out = new Set<number>();
-      let at: number | undefined = process.pid;
-      while (at !== undefined && !out.has(at)) {
-        out.add(at);
-        at = parents.get(at);
+    end: async (pids, force) => {
+      if (pids.length === 0) return;
+      // One close request for all of them: a program with a window hears it, one without does not.
+      if (!force && windows) {
+        local(
+          "taskkill",
+          pids.flatMap((p) => ["/PID", String(p)]),
+        );
+        return;
       }
-      return out;
+      for (const pid of pids) {
+        if (force) processEnd(pid, { alone: true });
+        else
+          try {
+            process.kill(pid, "SIGTERM");
+          } catch {
+            // already gone
+          }
+      }
     },
+    names: async (pids) => localNames(pids, windows || linux),
+    ms: (started) =>
+      startMs(started, windows ? "filetime" : linux ? "ticks" : "date"),
+    spare: spareOf,
   };
+}
+
+/** This program and everything it runs under, by the parents given. */
+export function spareOf(
+  parents: Map<number, number>,
+  self: number = process.pid,
+): Set<number> {
+  const out = new Set<number>();
+  let at: number | undefined = self;
+  while (at !== undefined && !out.has(at)) {
+    out.add(at);
+    at = parents.get(at);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -217,33 +432,10 @@ export function localTreeHost(): TreeHost {
 
 type ExecClient = Pick<HcClient, "call">;
 
-const PS_ARGV = ["ps", "-axo", "pid=,ppid=,stat=,lstart="];
-/** Every process as `pid parent start`, the start in 100 ns steps. */
+const PS_ARGV = ["ps", "-axo", "pid=,ppid=,stat=,lstart=,comm="];
+/** Every process as `pid parent start name`, the start in 100 ns steps. */
 const WINDOWS_LIST =
-  'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc())" } }';
-
-/** Read `pid parent start` lines (Windows) or `ps` lines (elsewhere). */
-export function parseProcessList(
-  text: string,
-  windows: boolean,
-): Map<number, { ppid: number; started: string }> {
-  const out = new Map<number, { ppid: number; started: string }>();
-  for (const line of text.split(/\r?\n/)) {
-    if (windows) {
-      const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(line);
-      if (m !== null)
-        out.set(Number(m[1]), { ppid: Number(m[2]), started: m[3] as string });
-      continue;
-    }
-    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
-    if (m === null || (m[3] as string).startsWith("Z")) continue;
-    out.set(Number(m[1]), {
-      ppid: Number(m[2]),
-      started: (m[4] as string).replace(/\s+/g, " "),
-    });
-  }
-  return out;
-}
+  'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.Name)" } }';
 
 /** The processes of the machine `machine`, which runs Windows or not. */
 export function remoteTreeHost(
@@ -251,7 +443,7 @@ export function remoteTreeHost(
   machine: string,
   windows: boolean,
 ): TreeHost {
-  let last = new Map<number, { ppid: number; started: string }>();
+  let last = new Map<number, Listed>();
   const exec = async (argv: string[]) => {
     const r = await client.call("machine.exec", {
       argv,
@@ -292,14 +484,24 @@ export function remoteTreeHost(
       }
       return out;
     },
-    end: async (pids) => {
+    end: async (pids, force) => {
       if (pids.length === 0) return;
+      const each = pids.flatMap((p) => ["/PID", String(p)]);
       await exec(
         windows
-          ? ["taskkill", "/F", ...pids.flatMap((p) => ["/PID", String(p)])]
-          : ["kill", "-9", ...pids.map(String)],
+          ? ["taskkill", ...(force ? ["/F"] : []), ...each]
+          : ["kill", force ? "-9" : "-15", ...pids.map(String)],
       );
     },
+    names: async (pids) => {
+      const out = new Map<number, string>();
+      for (const pid of pids) {
+        const name = last.get(pid)?.name;
+        if (name !== undefined) out.set(pid, name);
+      }
+      return out;
+    },
+    ms: (started) => startMs(started, windows ? "filetime" : "date"),
   };
 }
 
@@ -349,39 +551,127 @@ export interface StopOptions {
   before?: Terminal | null;
 }
 
+export interface Stopped {
+  /** The terminal as the core saw it after the kill, like `terminal.kill`. */
+  terminal: Terminal;
+  /**
+   * True when the machine was looked at after the ending, so `left` is what is known. False
+   * when its programs could not be read (before or after): what it started may still run.
+   * A terminal that was not running has nothing to check and counts as checked.
+   */
+  checked: boolean;
+  /** The programs of its tree that still run at the last look; empty when none does. */
+  left: Left[];
+}
+
+/** Whether a stop did all it says: the terminal finished and none of its programs is seen running. */
+export const stoppedClean = (s: Stopped): boolean =>
+  s.terminal.state === "finished" && s.checked && s.left.length === 0;
+
 /**
- * End a terminal's program and everything it started. Returns the terminal as the core saw it
- * after the kill, like `terminal.kill`. Failing to see or end the tree never fails the stop:
- * the terminal is ended either way.
+ * End a terminal's program and everything it started, and look at the machine afterwards.
+ * Failing to see or end the tree never fails the stop (the terminal is ended either way), but
+ * it is said: `checked` is then false, and a program that still runs is in `left`.
  */
 export async function stopTerminal(
   client: ExecClient,
   address: string,
   o: StopOptions = {},
-): Promise<Terminal> {
+): Promise<Stopped> {
   const before =
     o.before !== undefined
       ? o.before
       : await client
           .call("terminal.get", { terminal: address })
           .catch(() => undefined);
+  const root =
+    before?.state === "live" && typeof before.pid === "number"
+      ? before.pid
+      : undefined;
+  let e: Ending | undefined;
+  if (before != null && root !== undefined) {
+    try {
+      const host = (o.host ?? hostFor)(client, before);
+      const seen = host === undefined ? undefined : await seeTree(host, root);
+      if (host !== undefined && seen !== undefined) {
+        e = ending(host, seen);
+        // The terminal still stands, so a `git commit` under it can finish and leave no `index.lock`.
+        await ask(e, o.end ?? {}, new Set([root]));
+      }
+    } catch {
+      // The terminal is ended below all the same.
+    }
+  }
+  const terminal = await createTerminalOps(client).kill(address);
+  // One that was not running has nothing left; a running one whose programs were not read is not checked.
+  if (before != null && before.state !== "live")
+    return { terminal, checked: true, left: [] };
+  if (e === undefined) return { terminal, checked: false, left: [] };
+  try {
+    const r = await force(e, o.end ?? {});
+    return { terminal, checked: r.looked, left: r.left };
+  } catch {
+    return { terminal, checked: false, left: [] };
+  }
+}
+
+/** What a stop or close says in one line: `word` is "stopped" or "closed". */
+export function stopLine(word: string, address: string, s: Stopped): string {
+  if (s.terminal.state !== "finished")
+    return `${address} is not ${word}: its terminal still runs`;
+  if (s.left.length > 0)
+    return `${address} is not ${word}: its terminal is ended, but ${s.left.length} of its programs still run: ${namesOf(s.left)}`;
+  if (!s.checked)
+    return `${address}: its terminal is ended, but its machine's programs could not be read, so what it started may still run`;
+  return `${word} ${address}`;
+}
+
+// ---------------------------------------------------------------------------
+// What an agent left running on purpose
+
+/** A program that started this long after the agent's own is something the agent started, not part of it. */
+export const JOB_AFTER_MS = 30_000;
+/** Programs the system or the agent program starts beside it all session long; never a job. */
+const NOT_A_JOB = /^(?:caffeinate|conhost(?:\.exe)?)$/i;
+
+/**
+ * The programs a running terminal's agent has started and left going (a dev server, a build):
+ * everything under its program that started more than `JOB_AFTER_MS` after it. Undefined when
+ * the machine cannot be looked at. Idle sleep asks this, and does not put such an agent to
+ * sleep: closing it would end the job with it.
+ */
+export async function leftJobs(
+  client: ExecClient,
+  terminal: Terminal,
+  o: { host?: TreeHostFor } = {},
+): Promise<Left[] | undefined> {
+  if (terminal.state !== "live" || typeof terminal.pid !== "number")
+    return undefined;
   let host: TreeHost | undefined;
-  let seen: Seen[] | undefined;
-  if (before?.state === "live" && typeof before.pid === "number") {
-    try {
-      host = (o.host ?? hostFor)(client, before);
-      if (host !== undefined) seen = await seeTree(host, before.pid);
-    } catch {
-      seen = undefined;
-    }
+  try {
+    host = (o.host ?? hostFor)(client, terminal);
+  } catch {
+    return undefined;
   }
-  const after = await createTerminalOps(client).kill(address);
-  if (host !== undefined && seen !== undefined && seen.length > 0) {
-    try {
-      await endTree(host, seen, o.end);
-    } catch {
-      // The terminal is ended; what could not be looked at is left as it was before this task.
-    }
+  if (host === undefined || host.ms === undefined) return undefined;
+  const ms = host.ms;
+  try {
+    const seen = await seeTree(host, terminal.pid);
+    const root = seen?.find((p) => p.pid === terminal.pid);
+    if (seen === undefined || root === undefined) return undefined;
+    const from = ms(root.started);
+    const late = seen.filter(
+      (p) => p.pid !== root.pid && ms(p.started) - from > JOB_AFTER_MS,
+    );
+    if (late.length === 0) return [];
+    const names = (await host.names?.(late.map((p) => p.pid))) ?? new Map();
+    return late
+      .map((p) => {
+        const name = names.get(p.pid);
+        return name === undefined ? p : { ...p, name };
+      })
+      .filter((p: Left) => p.name === undefined || !NOT_A_JOB.test(p.name));
+  } catch {
+    return undefined;
   }
-  return after;
 }

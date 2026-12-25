@@ -335,6 +335,8 @@ describe.skipIf(hc === undefined)(
           home: base,
           ledger,
           preflight: { machine: MACHINE, home: base },
+          // No machine's programs are read in the tests (test/preload.ts): it left none running.
+          jobs: async () => [],
         },
       );
       expect(slept.map((s) => [s.task, s.session])).toEqual([[TASK, id]]);
