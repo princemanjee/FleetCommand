@@ -4,7 +4,7 @@
 // and `bun run parts:clone` always make the same files. No imports, no network, no DOM.
 //
 // A part is { name, title, description, base, look, content, markup, layout, theme, icons }.
-//   markup  HTML with {{part}} for the part's name, {{icons}} for its icon sheet, {{title}} {{intro}} {{id}} {{style}},
+//   markup  HTML with {{part}} for the part's name, {{title}} {{intro}} {{id}} {{style}},
 //           {{#each items}} … {{item.x}} … {{/each}} and {{#if x}} … {{else}} … {{/if}} ({{#if @first}} in a loop).
 //   layout, theme  CSS written for a part called "part": .part, .part-item, --part-columns. The name is put in on export.
 (() => {
@@ -203,6 +203,22 @@
       .join("\n");
   }
 
+  /**
+   * The icons as mask pictures, .part-i-<name>, each in the usual line and a thin one for large sizes. They live in the
+   * stylesheet and not in the markup, which so holds no ids: the same part can be on a page any number of times.
+   */
+  function iconRules(icons) {
+    const draw = (shapes, line) =>
+      `url("data:image/svg+xml,${`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='${line}' stroke-linecap='round' stroke-linejoin='round'>${shapes.replaceAll('"', "'")}</svg>`
+        .replaceAll("%", "%25")
+        .replaceAll("#", "%23")
+        .replaceAll("<", "%3C")
+        .replaceAll(">", "%3E")}")`;
+    return Object.entries(icons)
+      .map(([k, v]) => `.part-i-${k} {\n  --part-draw: ${draw(v, 1.8)};\n  --part-draw-thin: ${draw(v, 1.1)};\n}`)
+      .join("\n");
+  }
+
   /** The part's whole stylesheet, its settings first. */
   function css(part) {
     const look = { ...DEFAULT_LOOK, ...part.look };
@@ -226,27 +242,19 @@ ${colours(auto ? "light" : look.mode, "  ")}
 ${auto ? `@media (prefers-color-scheme: dark) {\n  .part-section {\n${colours("dark", "    ")}\n  }\n}\n` : ""}${part.theme.trim()}
 
 ${part.layout.trim()}
+${iconRules(part.icons)}
 `;
     return sheet.replace(/(\.|--)part(?![\w])/g, `$1${part.name}`);
   }
 
   // ---- markup --------------------------------------------------------------------------------------------------
 
-  const ICON = 'viewBox="0 0 24 24"';
-  function iconSheet(part) {
-    const symbols = Object.entries(part.icons)
-      .map(([k, v]) => `<symbol id="${part.name}-i-${k}" ${ICON}>${v}</symbol>`)
-      .join("");
-    return `<svg class="${part.name}-icons" width="0" height="0" aria-hidden="true" focusable="false">${symbols}</svg>`;
-  }
-
   /** The markup as a tree of text, var, if and each. */
   function parse(part) {
     const src = part.markup
       .replace(/^\s*<!--[\s\S]*?-->\s*/, "")
       .trim()
-      .replaceAll("{{part}}", part.name)
-      .replaceAll("{{icons}}", iconSheet(part));
+      .replaceAll("{{part}}", part.name);
     const root = [];
     const open = [{ list: root, tag: "" }];
     const bad = (m) => {

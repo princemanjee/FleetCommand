@@ -12,14 +12,31 @@
 .part-item--feature .part-title {
   font-size: var(--part-feature-title);
 }
+.part-item--feature .part-copy {
+  font-size: calc(var(--part-size) * 1.15);
+}
+
+/* A small tile. Its thumbnail is always the icon: a picture with words in it cannot be read that small. */
+.part > .part-item:not(.part-item--feature) {
+  align-content: start;
+  gap: var(--space-2);
+}
 .part-item:not(.part-item--feature) .part-picture {
+  --art-fill: var(--surface-2);
   aspect-ratio: 1 / 1;
+}
+.part-item:not(.part-item--feature) .part-picture img {
+  display: none;
+}
+.part-item:not(.part-item--feature) .part-picture .part-picture-ph {
+  display: grid;
 }
 .part-item:not(.part-item--feature) .part-picture-ph .part-svg {
   display: block;
   width: 45%;
   opacity: 0.7;
-  stroke-width: 1.6;
+  -webkit-mask-image: var(--part-draw, linear-gradient(transparent, transparent));
+  mask-image: var(--part-draw, linear-gradient(transparent, transparent));
 }
 .part-item:not(.part-item--feature) .part-text {
   display: contents;
@@ -36,13 +53,29 @@
   grid-column: 1 / -1;
   margin: 0;
 }
-.part > .part-item:not(.part-item--feature) {
-  align-content: start;
-  gap: var(--space-2);
+
+/* The large tile, two rows high beside the small ones: its picture takes the height the words leave. */
+@media (min-width: 1201px) {
+  .part > .part-item--feature {
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
+  }
+  .part-item--feature .part-art {
+    display: grid;
+  }
+  .part-item--feature .part-picture {
+    aspect-ratio: auto;
+    min-height: 320px;
+  }
+  .part-item--feature .part-picture img {
+    position: absolute;
+    inset: 0;
+  }
 }
-.part > .part-item--feature {
-  grid-template-rows: auto 1fr;
-}
-.part-item--feature .part-more {
-  margin-top: auto;
+/* Too narrow for four columns of words: the large tile across the top, the small ones two by two. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .part {
+    --part-columns: 2;
+    --part-feature-rows: 1;
+  }
 }

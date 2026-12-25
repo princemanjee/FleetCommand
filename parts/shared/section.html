@@ -1,20 +1,20 @@
-<!-- The markup of a section part. {{part}} is the part's name and {{icons}} its icon sheet; the content fields are in
-     content.json. An {{#if}} inside a tag wraps one whole attribute. bun run parts:build makes the four formats. -->
-<section class="{{part}}-section"{{#if style}} style="{{style}}"{{/if}}>
-  {{icons}}
+<!-- The markup of a section part. {{part}} is the part's name; the content fields are in content.json. An {{#if}} inside a
+     tag wraps one whole attribute. It holds no id of its own, so a page can have the same part twice.
+     bun run parts:build makes the four formats. -->
+<section class="{{part}}-section"{{#if id}} id="{{id}}"{{/if}}{{#if style}} style="{{style}}"{{/if}}>
   {{#if title}}<h2 class="{{part}}-heading">{{title}}</h2>{{/if}}
   {{#if intro}}<p class="{{part}}-intro">{{intro}}</p>{{/if}}
   <div class="{{part}}">
     {{#each items}}
-    <article class="{{part}}-item{{#if @first}} {{part}}-item--feature{{/if}}" aria-labelledby="{{#if id}}{{id}}{{else}}{{part}}{{/if}}-{{item.id}}">
+    <article class="{{part}}-item{{#if @first}} {{part}}-item--feature{{/if}}" aria-label="{{item.title}}">
       <div class="{{part}}-art">
         <div class="{{part}}-picture"{{#if item.fill}} style="--picture-fill: {{item.fill}}; --art-fit: contain"{{/if}}>
-          <div class="{{part}}-picture-ph" aria-hidden="true"><svg class="{{part}}-svg" viewBox="0 0 24 24"><use href="#{{part}}-i-{{item.icon}}"></use></svg></div>
-          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="async" onload="this.parentNode.classList.add('{{part}}-loaded')" onerror="this.parentNode.classList.add('{{part}}-missing')">{{/if}}
+          <div class="{{part}}-picture-ph" aria-hidden="true"><span class="{{part}}-svg {{part}}-i-{{item.icon}}"></span></div>
+          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="sync" onload="this.parentNode.classList.add('{{part}}-loaded')" onerror="this.parentNode.classList.add('{{part}}-missing')">{{/if}}
         </div>
       </div>
       <div class="{{part}}-text">
-        <h3 id="{{#if id}}{{id}}{{else}}{{part}}{{/if}}-{{item.id}}" class="{{part}}-kicker">{{#if item.icon}}<span class="{{part}}-icon"><svg class="{{part}}-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#{{part}}-i-{{item.icon}}"></use></svg></span>{{/if}}{{item.title}}</h3>
+        <h3 class="{{part}}-kicker">{{#if item.icon}}<span class="{{part}}-icon" aria-hidden="true"><span class="{{part}}-svg {{part}}-i-{{item.icon}}"></span></span>{{/if}}{{item.title}}</h3>
         {{#if item.benefit}}<p class="{{part}}-title">{{item.benefit}}</p>{{/if}}
         {{#if item.text}}<p class="{{part}}-copy">{{item.text}}</p>{{/if}}
         {{#if item.output}}<pre class="{{part}}-snippet">{{#if item.command}}<span class="{{part}}-command">{{item.command}}</span>{{/if}}{{item.output}}</pre>{{/if}}

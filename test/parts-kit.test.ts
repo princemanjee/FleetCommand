@@ -158,6 +158,25 @@ describe("every format renders the same", () => {
         expect(normalise(await renderAs(part, f)), f).toBe(html);
     });
 
+  test("a part holds no id of its own in any format, so a page can have it twice, and every icon it names is drawn", async () => {
+    for (const n of SHIPPED) {
+      const part = loadPart(repo, n);
+      for (const f of FORMATS) {
+        const section = normalise(await renderAs(part, f));
+        expect(section, `${n} ${f}`).not.toMatch(
+          /\s(id|aria-labelledby|for)="|href="#/,
+        );
+        for (const i of part.content.items)
+          expect(section, `${n} ${f}`).toContain(`${n}-i-${i.icon}"`);
+      }
+      // With async decoding Chrome painted the dark backing before the picture: a black box.
+      expect(part.markup).toContain('decoding="sync"');
+      const css = kit.css(part);
+      for (const i of part.content.items)
+        expect(css).toContain(`.${n}-i-${i.icon} {`);
+    }
+  });
+
   test("awkward words, missing fields and an own id render the same and are escaped", async () => {
     const part = loadPart(repo, "five-jobs-bento");
     part.content = {
@@ -175,7 +194,7 @@ describe("every format renders the same", () => {
       ],
     };
     const raw = await renderAs(part, "html");
-    expect(raw).toContain('id="mine-a"');
+    expect(raw).toMatch(/<section[^>]* id="mine"/);
     expect(raw).not.toContain("<script>alert");
     expect(raw).toContain("one\n  two");
     expect(raw.match(/<article[^>]*item--feature/g)?.length).toBe(1);
@@ -307,6 +326,11 @@ describe("the gallery", () => {
     for (const f of ["kit.js", "parts.data.js", "gallery.js", "gallery.css"])
       expect(page).toContain(`../../assets/parts/${f}`);
     expect(read("_data/nav.yml")).toContain("url: /docs/parts/");
+    // A link in a preview opens a new tab; without this it replaced the preview.
+    const js = read("assets/parts/gallery.js");
+    expect(js).toContain('<base target="_blank">');
+    expect(js).toContain("allow-popups");
+    expect(js).not.toContain("allow-scripts");
   });
 
   test("the command the page shows is one parts:clone takes, with the same result", () => {
