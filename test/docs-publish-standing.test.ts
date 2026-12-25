@@ -6,6 +6,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -25,6 +26,8 @@ import {
   syncDocs,
 } from "../src/docs-publish-auto.ts";
 import { answerHold, runHoldCommand } from "../src/hold.ts";
+import { ADMIRAL, inbox } from "../src/mailbox.ts";
+import { setPlanHome } from "../src/plan-home.ts";
 import { type PlanItem, requirePlan } from "../src/plan-store.ts";
 
 setDefaultTimeout(120_000);
@@ -277,6 +280,58 @@ describe("the docs question is asked once", () => {
     commit(dir, "docs/b.md");
     await syncDocs(dir, { autoStart: s.start });
     expect(s.started).toEqual([]);
+  });
+
+  const cli = (dir: string, lines: string[], ...args: string[]) =>
+    runHoldCommand(args, {
+      out: (l) => lines.push(l),
+      err: (l) => lines.push(l),
+      cwd: dir,
+      env: {},
+      callerRole: async () => undefined,
+      publishDocs: () => ({ log: "stand-in" }),
+    });
+
+  test("the First Mate's `hold answer` with the owner's words holds; `answer` without them does not", async () => {
+    const s = starter();
+    const quoted = await asked(s.start);
+    const option = "Publish the docs update";
+    const said = ["--words", "yes, publish it"];
+    await cli(quoted.dir, [], "answer", quoted.id, "--option", option, ...said);
+    expect(standingAnswer(quoted.dir)).toBe("publish");
+    const bare = await asked(s.start);
+    await answer(bare.dir, bare.id, option, "first-mate");
+    expect(standingAnswer(bare.dir)).toBe("ask");
+  });
+
+  test("`hold docs-answer` off the plan home refuses and names the machine", async () => {
+    const dir = repo();
+    const lines: string[] = [];
+    setPlanHome("other-machine");
+    try {
+      expect(await cli(dir, lines, "docs-answer", "publish")).toBe(1);
+    } finally {
+      setPlanHome(undefined);
+    }
+    expect(lines.join("\n")).toContain("other-machine");
+    expect(standingAnswer(dir)).toBe("ask");
+  });
+
+  test("an answer from before the upgrade is named once in the First Mate chat", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    await answer(dir, id, "Not now");
+    // Before the upgrade nothing had been said, and nothing marked it as said.
+    const mark = join(dir, ".fleet", "pages", "standing-told.json");
+    expect(existsSync(mark)).toBe(true);
+    rmSync(mark);
+    await syncDocs(dir, { autoStart: s.start });
+    await syncDocs(dir, { autoStart: s.start });
+    const said = inbox(dir, ADMIRAL).map((m) => m.text);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(id);
+    expect(said[0]).toContain("Not now");
+    expect(said[0]).toContain("fleetctl hold docs-answer");
   });
 
   test("the owner changes the answer: publish, ask, or not now", async () => {

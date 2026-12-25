@@ -264,6 +264,8 @@ export interface Hold {
     chosen?: string[];
     /** The Fleet Admiral's own words, when given. */
     own?: string;
+    /** The First Mate recorded it with `hold answer`, whose words are the owner's (task P30.SS2.SH5.T6). */
+    quoted?: boolean;
     /**
      * Who answered (task P10.SS1.SH1.T134): `fleet-admiral` when he answered on the Decisions page, `first-mate`
      * when the First Mate, the supervisor or an agent ran `fleetctl answer`. An answer from before this field has
@@ -489,7 +491,8 @@ function validateHold(
           Array.isArray(a.chosen) &&
           a.chosen.every((c) => typeof c === "string")
         )) ||
-      (a.own !== undefined && typeof a.own !== "string")
+      (a.own !== undefined && typeof a.own !== "string") ||
+      (a.quoted !== undefined && typeof a.quoted !== "boolean")
     )
       out.push(".answer: chosen must be a list of texts and own a string");
     else if (
