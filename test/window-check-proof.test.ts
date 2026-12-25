@@ -280,6 +280,17 @@ describe("window check proofs: the picture is read", () => {
       "the reader could not read 1 line of the picture (text under other text, or too small): at 1742,344",
     ]);
   });
+  test("a small graph beside a text, read as letters after it, is not an unread line", () => {
+    const p = provePicture(
+      {
+        ...good,
+        lines: [...good.lines, line("CPU 19% IIHt.", 1319, 916, 85, 16, 0.3)],
+      },
+      { ...o, all: [...words, "CPU 19%"] },
+    );
+    expect(p.wrong).toEqual([]);
+    expect(p.open).toEqual([]);
+  });
   test("with no reader the picture proves nothing", () => {
     const p = provePicture(undefined, o);
     expect(p.wrong).toEqual([]);

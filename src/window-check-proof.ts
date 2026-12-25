@@ -475,12 +475,18 @@ export function provePicture(
   // every hit was a line the reader had only read part of (it gave "Live · 74 values" and left out "as of 14:04"). The
   // reader does not read every text, so the rule called whole texts cut. A person still has to look for these.
   // A line the reader could not read, that is none of the window's words: text under other text, or too small.
+  // A small graph beside a text is read as a few letters after it ("CPU 19% IIHt."): the text itself was read.
+  const beforeGraph = (t: string): boolean => {
+    const lead = t.split(" ").slice(0, -1).join(" ");
+    return lead.length >= 6 && all.some((w) => w === lead);
+  };
   const unread = lines.filter(
     (l) =>
       l.sure < 0.5 &&
       l.h >= 6 &&
       plain(l.text).length >= 6 &&
-      !all.some((w) => w.includes(plain(l.text))),
+      !all.some((w) => w.includes(plain(l.text))) &&
+      !beforeGraph(plain(l.text)),
   );
   if (unread.length)
     out.open.push(
