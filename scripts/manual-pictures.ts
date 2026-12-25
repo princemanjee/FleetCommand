@@ -89,8 +89,6 @@ const ssh = join(dirname(bin), win ? "ssh.exe" : "ssh");
 let pw: ProofWindow | undefined;
 /** The address of each terminal this run opened on the near machine, by its name. */
 const address = new Map<string, string>();
-/** The space and tab of each terminal, by its address in its own core: the window is told these names. */
-const places = new Map<string, { space: string; tab: string }>();
 const cores: GateCore[] = [];
 const sizes = JSON.parse(
   readFileSync(join(here, "scripts", "manual-sizes.json"), "utf8"),
@@ -113,6 +111,14 @@ const must = (what: string, r: ReturnType<typeof run>) => {
   if (r.status !== 0)
     throw new Error(`${what}: ${r.stderr || r.stdout || r.error?.message}`);
   return r.stdout;
+};
+/** Windows takes "Path" and "PATH" as one variable: of names that differ only in case, the last one stays. */
+const oneCase = <T>(env: Record<string, T>): Record<string, T> => {
+  if (!win) return env;
+  const last = new Map(
+    Object.entries(env).map(([k, v]) => [k.toUpperCase(), v]),
+  );
+  return Object.fromEntries(last);
 };
 const put = (file: string, v: unknown) => {
   mkdirSync(dirname(file), { recursive: true });
@@ -227,11 +233,11 @@ function machine(home: string, s: Side, name: string, gateway: string) {
     if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
   cores.push(core);
-  const env: Record<string, string | undefined> = {
+  const env: Record<string, string | undefined> = oneCase({
     ...core.env,
     ...manual,
     PATH: path,
-  };
+  });
   // It calls itself by this computer's name: stopped, renamed in its own core.json, started again.
   const root = (win ? env.LOCALAPPDATA : env.XDG_STATE_HOME) as string;
   const cj = join(
@@ -290,12 +296,6 @@ function terminal(
     ),
   );
   const addr = JSON.parse(made).address as string;
-  places.set(addr, {
-    space: labels["herdr.space"] as string,
-    tab: labels["fleet.task"]
-      ? `${labels["fleet.task"]} ${labels["fleet.role"]}`
-      : name,
-  });
   must(
     "label",
     run(
@@ -334,12 +334,11 @@ function filled(m: Machine, command: string) {
 }
 
 function agents(m: Machine, built: BuiltProject[]) {
-  const mate = terminal(m, "first-mate", m.home, FIRST_MATE_SCREEN, "idle", {
+  terminal(m, "first-mate", m.home, FIRST_MATE_SCREEN, "idle", {
     "fleet.role": "first-mate",
     "herdr.space": "fleet-hq",
     "herdr.tab": "first-mate",
   });
-  places.set(mate, { space: "First Mate", tab: "First Mate" });
   for (const b of built)
     for (const r of b.running) {
       const cwd = join(
@@ -523,6 +522,22 @@ try {
     ],
     near.env,
   );
+  // Both machines must answer with the made-up fleetctl: a real one would put real spend and projects in the pictures.
+  for (const on of [[], ["--on", THERE]]) {
+    const said = run(
+      hc,
+      ["exec", ...on, "--", "fleetctl", "manual-check"],
+      near.env,
+    );
+    const want = on.length ? THERE : HERE;
+    if (
+      said.stdout.trim() !==
+      `made-up ${want} ${on.length ? farHome : shownHome}`
+    )
+      throw new Error(
+        `${want} does not answer with the made-up fleetctl: ${said.stdout}${said.stderr}`,
+      );
+  }
   console.log(
     `second machine: ${added.status === 0 ? "connected" : `${added.stderr}${added.stdout}`}`,
   );
@@ -599,20 +614,17 @@ try {
     } catch {
       return;
     }
-    for (const s of spaces)
+    for (const s of spaces) {
+      const space = s.id === "fleet-hq" ? "First Mate" : s.id;
+      if (s.name !== space)
+        run(app, ["do", "space.rename", "--id", s.id, "--name", space], env);
       for (const t of s.tabs ?? []) {
-        const text = JSON.stringify(t);
-        const at = [...places].find(([a]) => text.includes(a))?.[1];
-        if (!at) continue;
-        if (s.name !== at.space)
-          run(
-            app,
-            ["do", "space.rename", "--id", s.id, "--name", at.space],
-            env,
-          );
-        if (t.name !== at.tab)
-          run(app, ["do", "tab.rename", "--id", t.id, "--name", at.tab], env);
+        // A tab is "<project>:<task>", or the name of what runs in it.
+        const name = t.id.split(":").at(-1) as string;
+        if (t.name !== name)
+          run(app, ["do", "tab.rename", "--id", t.id, "--name", name], env);
       }
+    }
   };
   const wanted = SHOTS.filter(
     (s) => s.side === pages && (!only || only.some((o) => s.file.includes(o))),

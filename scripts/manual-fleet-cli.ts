@@ -41,7 +41,13 @@ if (program === "ssh") {
   // Windows has no sh of its own; Git brings one.
   const shell =
     process.platform === "win32" ? "C:\\Program Files\\Git\\bin\\sh.exe" : "sh";
-  const env: Record<string, string | undefined> = { ...process.env, ...add };
+  const env: Record<string, string | undefined> = { ...process.env };
+  // Windows reads "Path" and "PATH" as one variable, so the old spelling goes first.
+  const names = new Set(Object.keys(add).map((k) => k.toUpperCase()));
+  if (process.platform === "win32")
+    for (const k of Object.keys(env))
+      if (names.has(k.toUpperCase())) delete env[k];
+  Object.assign(env, add);
   for (const k of ["HC_SOCKET", "HC_TERMINAL_SOCKET", "HC_TERMINAL_ID"])
     delete env[k];
   const r = spawnSync(shell, ["-c", line], {
@@ -85,6 +91,10 @@ const system = process.env.FC_MANUAL_OS;
 if (!host || !system) {
   console.error("this fleetctl belongs to the made-up fleet of the manuals");
   process.exit(2);
+}
+if (argv[0] === "manual-check") {
+  console.log(`made-up ${host} ${os.homedir()}`);
+  process.exit(0);
 }
 const info = os.userInfo();
 os.hostname = () => host;
