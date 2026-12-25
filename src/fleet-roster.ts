@@ -60,6 +60,7 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
+import { readJoin } from "./livestore-health.ts";
 import { withTimeLimit } from "./time-limit.ts";
 
 export const ROSTER_FILE = "fleet-members.json";
@@ -88,7 +89,29 @@ export interface RosterMember {
   addresses?: { list: string[]; at_ms: number };
   /** The member's Tailscale name and IPv4 address, as it last recorded them (only it writes them). */
   tailscale?: TailscaleRecord;
+  /**
+   * Its name in the live store, or null when it has not joined, as it last recorded it (only it writes it; task
+   * P30.SS1.SH1.T37). Not there: its fleetctl is older than this record.
+   */
+  live_store?: { name: string | null; at_ms: number };
 }
+
+/** A machine that was away and is back (task P30.SS1.SH1.T37, src/fleet-presence.ts). */
+export interface ReturnRecord {
+  /** The machine's core id, and its name then. */
+  id: string;
+  name: string;
+  /** Since when it was not connected. */
+  since_ms: number;
+  /** When it was last heard from; null when never. */
+  heard_ms: number | null;
+  /** When it was back. */
+  at_ms: number;
+  /** The machine that saw it. */
+  by: string;
+}
+/** How many returns are kept, the newest. */
+export const RETURNS_KEPT = 50;
 
 /** A machine's own Tailscale name (MagicDNS) and Tailscale IPv4 address. */
 export interface TailscaleSelf {
@@ -109,6 +132,8 @@ export interface Roster {
    * on a machine never does.
    */
   plan_home?: PlanHomeRecord;
+  /** The machines that came back, oldest first, each return once (the newest RETURNS_KEPT). */
+  returns?: ReturnRecord[];
 }
 
 export interface PlanHomeRecord {
@@ -156,6 +181,7 @@ export function parseRoster(raw: unknown): Roster {
     const ts = m.tailscale;
     const tsName =
       isObject(ts) && typeof ts.name === "string" ? ts.name.trim() : "";
+    const ls = m.live_store;
     out.members.push({
       id: m.id,
       name: m.name,
@@ -182,8 +208,35 @@ export function parseRoster(raw: unknown): Roster {
             },
           }
         : {}),
+      ...(isObject(ls) && (ls.name === null || typeof ls.name === "string")
+        ? {
+            live_store: {
+              name: ls.name,
+              at_ms: typeof ls.at_ms === "number" ? ls.at_ms : 0,
+            },
+          }
+        : {}),
     });
   }
+  if (Array.isArray(raw.returns))
+    out.returns = raw.returns.flatMap((x): ReturnRecord[] =>
+      isObject(x) &&
+      typeof x.id === "string" &&
+      typeof x.name === "string" &&
+      typeof x.since_ms === "number" &&
+      typeof x.at_ms === "number"
+        ? [
+            {
+              id: x.id,
+              name: x.name,
+              since_ms: x.since_ms,
+              heard_ms: typeof x.heard_ms === "number" ? x.heard_ms : null,
+              at_ms: x.at_ms,
+              by: typeof x.by === "string" ? x.by : "",
+            },
+          ]
+        : [],
+    );
   const ph = raw.plan_home;
   if (isObject(ph) && typeof ph.name === "string")
     out.plan_home = {
@@ -231,6 +284,11 @@ export function mergeMember(a: RosterMember, b: RosterMember): RosterMember {
     (a.tailscale === undefined || b.tailscale.at_ms > a.tailscale.at_ms)
       ? b.tailscale
       : a.tailscale;
+  const live_store =
+    b.live_store !== undefined &&
+    (a.live_store === undefined || b.live_store.at_ms > a.live_store.at_ms)
+      ? b.live_store
+      : a.live_store;
   return {
     id: a.id,
     name: win.name,
@@ -240,6 +298,41 @@ export function mergeMember(a: RosterMember, b: RosterMember): RosterMember {
     reach,
     ...(addresses === undefined ? {} : { addresses }),
     ...(tailscale === undefined ? {} : { tailscale }),
+    ...(live_store === undefined ? {} : { live_store }),
+  };
+}
+
+/**
+ * The returns of both lists, each once. Several machines see one return, each at its own moment: a record that says the
+ * machine was away since before it was back in an earlier record is that same return, and the earlier one stays.
+ */
+export function mergeReturns(
+  a: readonly ReturnRecord[] = [],
+  b: readonly ReturnRecord[] = [],
+): ReturnRecord[] {
+  const out: ReturnRecord[] = [];
+  const tie = (x: ReturnRecord) => `${x.id} ${x.by} ${x.since_ms}`;
+  for (const r of [...a, ...b].sort(
+    (x, y) => x.at_ms - y.at_ms || (tie(x) < tie(y) ? -1 : 1),
+  ))
+    if (!out.some((k) => k.id === r.id && r.since_ms <= k.at_ms)) out.push(r);
+  return out.slice(-RETURNS_KEPT);
+}
+
+/** Record this machine's name in the live store, null when it has not joined; only a change is written. */
+export function noteLiveStore(
+  roster: Roster,
+  self: SelfCore,
+  name: string | null,
+  now: number,
+): Roster {
+  const me = roster.members.find((m) => m.id === self.id);
+  if (me === undefined || me.live_store?.name === name) return roster;
+  return {
+    ...roster,
+    members: roster.members.map((m) =>
+      m === me ? { ...m, live_store: { name, at_ms: now } } : m,
+    ),
   };
 }
 
@@ -254,10 +347,12 @@ export function mergeRosters(a: Roster, b: Roster): Roster {
     x.name === y.name ? (x.id < y.id ? -1 : 1) : x.name < y.name ? -1 : 1,
   );
   const plan_home = newerPlanHome(a.plan_home, b.plan_home);
+  const returns = mergeReturns(a.returns, b.returns);
   return {
     schema_version: 1,
     members,
     ...(plan_home === undefined ? {} : { plan_home }),
+    ...(returns.length === 0 ? {} : { returns }),
   };
 }
 
@@ -970,6 +1065,8 @@ export interface ApplyOptions {
   tailscale?: () => TailscaleSelf | undefined;
   /** Whether a host answers on a port (default: a TCP connect, 3 s). */
   dial?: (host: string, port: number) => Promise<boolean>;
+  /** This machine's name in the live store, null when it has not joined (default: its join record). */
+  liveStore?: () => string | null;
 }
 
 /** How long one machine.add may take: herdr-core dials the machine over ssh before it answers. */
@@ -1028,6 +1125,13 @@ export async function applyRoster(
     roster,
     self,
     (o.tailscale ?? localTailscale)(),
+    now(),
+  );
+  const joined = () => readJoin(getFleetHome({ fleetHome: o.fleetHome }));
+  roster = noteLiveStore(
+    roster,
+    self,
+    (o.liveStore ?? (() => joined()?.machine ?? null))(),
     now(),
   );
   const done: string[] = [];

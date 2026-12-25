@@ -78,11 +78,16 @@ export function liveWaste(values, here) {
  * wait. Where that project was opened earlier in this window, its loaded values stay below the summary's newer rows. The
  * other buckets, and a spacedock whose machine puts no summary, are the values as they are. A summary its watcher does not keep
  * (pagereads.js keepsSummaries) only names the Tasks not loaded: it never covers a record, and its agents are not read.
+ * `silent`: the machines not heard from (ownread.js silentMachines); nothing says one of their agents still runs, so none is
+ * drawn as running (task P30.SS1.SH1.T32). `summaries: false`: that alone, for a window that has every value.
+ * `away`: this machine's key name while the store does not answer and its terminal core does. That core's list, which is what
+ * `fleetctl agent ls` shows, then says which agents of the other machines run (`named`: the machines it lists by that name,
+ * null for all), for what those machines put is old.
  */
-export function pageValues(values, inView) {
+export function pageValues(values, inView, { silent = null, summaries = true, away = null, named = null } = {}) {
   const over = { tasks: new Map(), agents: new Map() };
   const summed = new Set(); // "<machine>.<spacedock>" read from its summary
-  for (const [k, v] of values.entries("spacedocks")) {
+  for (const [k, v] of summaries ? values.entries("spacedocks") : []) {
     const p = splitKey(k);
     if (p?.id !== "summary" || !v) continue;
     const at = `${p.machine}.${p.spacedock}`;
@@ -100,11 +105,17 @@ export function pageValues(values, inView) {
   const ofSummary = (k) => { const p = splitKey(k); return Boolean(p) && summed.has(`${p.machine}.${p.spacedock}`); };
   // An agent loaded earlier that the summary no longer lists does not run any more.
   const settled = (bucket, k, v) => {
-    if (bucket !== "agents" || !v?.live || !ofSummary(k)) return v;
-    const { live, ...rest } = v;
-    return rest;
+    return bucket !== "agents" || !v?.live || !ofSummary(k) ? v : ended(v);
   };
-  const get = (bucket, k) => over[bucket]?.get(k) ?? settled(bucket, k, values.get(bucket, k));
+  const ended = ({ live, ...rest }) => rest;
+  const held = (bucket, k) => over[bucket]?.get(k) ?? settled(bucket, k, values.get(bucket, k));
+  const runs = (k) => {
+    const p = splitKey(k);
+    if (!p || silent?.has(p.machine)) return !p;
+    if (!away || p.machine === away || (named && !named.has(p.machine))) return true;
+    return Boolean(held("agents", key(away, p.spacedock, `${p.id}_${p.machine}`))?.live);
+  };
+  const get = (bucket, k) => { const v = held(bucket, k); return bucket === "agents" && v?.live && !runs(k) ? ended(v) : v; };
   const keys = (bucket) => {
     const list = values.keys(bucket);
     if (!over[bucket]) return list;
@@ -112,7 +123,7 @@ export function pageValues(values, inView) {
     return [...list, ...[...over[bucket].keys()].filter((k) => !have.has(k))];
   };
   return {
-    get, keys,
+    get, keys, away,
     has: (bucket, k) => Boolean(over[bucket]?.has(k)) || values.has(bucket, k),
     entries: (bucket) => (over[bucket] ? keys(bucket).map((k) => [k, get(bucket, k)]) : values.entries(bucket)),
     revOf: (...b) => (typeof values.revOf === "function" ? values.revOf(...b, "spacedocks") : values.rev),
@@ -226,7 +237,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
  * The fleet listing as `fleetChoices` (fleetsel.js) reads `fleet ls`: this machine as "local", every machine that has put
  * a state value, reachable by its own word, a container behind the Mac marked hosted (`fc-` names, as the pages call them).
  */
-export function liveFleetListing(values, { here } = {}) {
+export function liveFleetListing(values, { here, silent = null } = {}) {
   const fleets = [];
   const seen = new Set();
   const add = (name, f) => { if (!seen.has(name)) { seen.add(name); fleets.push({ name, ...f }); } };
@@ -236,7 +247,7 @@ export function liveFleetListing(values, { here } = {}) {
     const p = splitKey(k);
     if (p?.id !== "machine" || p.machine === here) continue;
     const v = obj(values.get("fleet", k));
-    add(p.machine, { local: false, version: str(v.version) || null, reachable: v.reachable !== false, compatible: true,
+    add(p.machine, { local: false, version: str(v.version) || null, reachable: v.reachable !== false && !silent?.has(p.machine), compatible: true,
       ...(/^fc-/.test(p.machine) ? { hosted: true } : {}) });
   }
   return { fleets, unreachable: [] };
@@ -254,7 +265,7 @@ function staleOf(v, asOf) {
   const at = Date.parse(str(v.watcher?.lastPassAt));
   return !Number.isFinite(at) || (asOf ?? Date.now()) - at > ONLINE_PASS_MS;
 }
-export function liveMachineRows(values, { here } = {}) {
+export function liveMachineRows(values, { here, silent = null, heardText = () => "not heard from" } = {}) {
   const rows = [];
   for (const k of values.keys("fleet").sort()) {
     const p = splitKey(k);
@@ -262,13 +273,17 @@ export function liveMachineRows(values, { here } = {}) {
     const v = obj(values.get("fleet", k));
     const os = v.os === "darwin" ? "macOS" : v.os === "win32" ? "Windows" : v.os ? "Linux" : "";
     const isHere = p.machine === here;
+    // Task P30.SS1.SH1.T32: every machine's value says it is reachable, for it puts that itself. One not heard from is not
+    // online, and says since when; its last figures are not shown.
+    const unheard = !isHere && silent?.has(p.machine);
+    const state = unheard ? heardText(silent.get(p.machine)) : v.reachable === false ? "unreachable" : "connected";
     rows.push({
       name: p.machine, host: p.machine, user: "", port: 0, sudo: false, os, version: str(v.version),
-      desc: isHere ? "This machine: you are on it" : `Terminal core machine · ${v.reachable === false ? "unreachable" : "connected"}`,
-      local: isHere, here: isHere, herdr: true, state: isHere ? "here" : v.reachable === false ? "unreachable" : "connected",
-      online: isHere ? true : onlineOf(v),
+      desc: isHere ? "This machine: you are on it" : `Terminal core machine · ${state}`,
+      local: isHere, here: isHere, herdr: true, state: isHere ? "here" : state,
+      online: isHere ? true : !unheard && onlineOf(v), ...(unheard ? { unheard: true } : {}),
       stale: isHere ? false : staleOf(v, values.asOf),
-      ...(v.stats && (isHere || !staleOf(v, values.asOf)) ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
+      ...(v.stats && !unheard && (isHere || !staleOf(v, values.asOf)) ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
     });
   }
   return rows.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
@@ -312,6 +327,9 @@ function landingOf(values, m, sd, listing, now) {
  * such an echo, and counting them listed one agent once per machine. An echo whose owner put nothing still counts.
  * The watcher names an echo with its machine ("<task>@mac", src/livestore-agents.ts; "@" is "_" in the key, so the task the
  * value names is read, not the key); an older one used the bare task.
+ * Task P30.SS1.SH1.T32: a machine that keeps a summary of the project says itself which agents it runs. One it does not list
+ * has ended, whatever another machine still says of it: a container's old word showed this machine's ended agent as running.
+ * While the store is away (`values.away`, pageValues) this machine's own core knows better than what the owner last put.
  */
 export function agentEcho(values, p, v) {
   const t = str(v?.terminal);
@@ -321,7 +339,10 @@ export function agentEcho(values, p, v) {
   if (owner === p.machine) return false;
   const named = str(v?.task);
   const own = named.endsWith(`@${owner}`) ? named.slice(0, -owner.length - 1) : p.id;
-  if (values.get("agents", key(owner, p.spacedock, own)) != null) return true;
+  const its = values.get("agents", key(owner, p.spacedock, own));
+  if (values.away && values.away === p.machine) return Boolean(its?.live);
+  if (its != null) return true;
+  if (values.get("spacedocks", key(owner, p.spacedock, "summary")) && keepsSummaries(values, owner)) return true;
   // No value from the owner: the echo of the first machine (in name order) that put it stands for all of them.
   for (const m of machinesWithValues(values)) {
     if (m >= p.machine) break;
@@ -453,6 +474,8 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       agents: normalized, planItems, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
       berths: arr(listing.berths), director: listing.director ?? null, sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
+      // What it lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40): { held, line }, or null.
+      planGate: listing.planGate ?? null,
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
       // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.
@@ -658,6 +681,33 @@ export function liveLogRecords(values, { here } = {}, project) {
   return out.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 }
 
+const INBOX_STATE = { "inbox.delivered": "delivered", "inbox.completed": "completed", "inbox.cancelled": "cancelled" };
+const INBOX_STEP = { delivered: 1, completed: 2, cancelled: 3 };
+/** Said for a message whose receipt was written by a fleetctl that did not put the words in the log. */
+export const NO_INBOX_WORDS = "(sent with an older fleetctl: its words are not in the live store)";
+/**
+ * What was sent to the inbox of `task` of the project `name`, on every machine, from the `log` values, oldest first (task
+ * P30.SS1.SH1.T26): the fields of `fleetctl inbox list --all --json` the chat draws, and the `machine` whose inbox holds it.
+ */
+export function liveInbox(values, name, task) {
+  const sd = token(name), want = str(task).toLowerCase();
+  const sent = [], states = new Map();
+  for (const [k, v] of values.entries("log")) {
+    if (!v || typeof v !== "object" || !str(v.kind).startsWith("inbox.") || str(v.task).toLowerCase() !== want) continue;
+    const p = splitKey(k);
+    if (!p || p.spacedock !== sd) continue;
+    if (v.kind === "inbox.accepted") sent.push({ v, machine: p.machine });
+    else if (v.request && INBOX_STATE[v.kind]) {
+      const s = INBOX_STATE[v.kind], had = states.get(v.request);
+      if (!had || INBOX_STEP[s] > INBOX_STEP[had]) states.set(v.request, s);
+    }
+  }
+  return sent.map(({ v, machine }) => ({
+    id: str(v.id), machine, from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
+    state: v.request ? states.get(v.request) ?? "accepted" : null,
+  })).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt));
+}
+
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
 function logEntry(v, parentOf) {
   const kind = str(v.kind), text = str(v.text), id = str(v.id), ts = str(v.ts);
@@ -749,13 +799,14 @@ function topologyAgent(v) {
  * their listings, each listing's Ships with the agents of that Ship by rank, and the First Mate. Agents with no terminal (a
  * torn-down or not yet started agent) are not listed, as the program lists terminals only.
  */
-export function liveTopology(values, { here } = {}) {
+export function liveTopology(values, { here, silent = null, heardText = () => "not heard from" } = {}) {
   const fleets = [];
   for (const m of machinesOf(values, here)) {
     const mv = obj(values.get("fleet", key(m, "_", "machine")));
-    const reachable = mv.reachable !== false;
+    const unheard = silent?.has(m);
+    const reachable = mv.reachable !== false && !unheard;
     const f = { name: fleetOf(m, here), local: m === here, reachable, spacedocks: [], counts: { spacedocks: 0, ships: 0, captains: 0, commanders: 0, fighters: 0 } };
-    if (!reachable) { f.reason = "not reachable"; fleets.push(f); continue; }
+    if (!reachable) { f.reason = unheard ? heardText(silent.get(m)) : "not reachable"; if (unheard) f.unheard = true; fleets.push(f); continue; }
     f.first_mate = null;
     const byShip = new Map();
     for (const k of values.keys("agents").sort()) {

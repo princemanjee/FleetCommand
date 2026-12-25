@@ -29,6 +29,7 @@ import {
   DEFAULT_SWEEP_MINUTES,
   describeChange,
   fingerprint,
+  firstMateIsHere,
   firstMateIsRemote,
   readSweep,
   SWEEP_REASON,
@@ -49,6 +50,7 @@ import { appendEvent, ledgerPath } from "../src/ledger.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
 import { REPORT_KIND } from "../src/report.ts";
 import {
+  deliverWakes,
   enqueueWake,
   listPending,
   type WakeEntry,
@@ -144,6 +146,13 @@ const sweepWakes = (fleetHome: string): WakeEntry[] =>
     (e) => e.reason === SWEEP_REASON,
   );
 
+/** An idle First Mate at this address (`t1` here, `machine/t1` elsewhere). */
+const mateAt = (address: string): Terminal => ({
+  ...commander("d", "T", "idle"),
+  address,
+  labels: { "fleet.role": "first-mate" },
+});
+
 /** Every other watcher pass off, so a test sees only the sweep and the ledger. */
 const quiet = (fleetHome: string): WatchOptions => ({
   fleetHome,
@@ -154,6 +163,7 @@ const quiet = (fleetHome: string): WatchOptions => ({
   monitorMs: null,
   clonesMs: null,
   rosterMs: null,
+  presenceMs: null,
   berthPushMs: null,
   providerMs: null,
   routeMs: null,
@@ -267,17 +277,154 @@ describe("Commanders seen from two Sectors (T152)", () => {
     expect((await pass()).woke).toBe(false);
     expect(sweepWakes(fleetHome).length).toBe(1);
   });
+});
 
-  test("only the watcher beside the First Mate sweeps", () => {
-    const mate = (address: string): Terminal =>
-      ({
-        ...commander("d", "T", "idle"),
-        address,
-        labels: { "fleet.role": "first-mate" },
-      }) as Terminal;
-    expect(firstMateIsRemote([mate("mac/t1")])).toBe(true);
-    expect(firstMateIsRemote([mate("t1")])).toBe(false);
-    expect(firstMateIsRemote([])).toBe(false);
+// On 24 Dec 2026 seven Linux containers lost their link to the First Mate's machine, swept because they saw no First
+// Mate at all, kept the wake queued for seven hours and all sent it when the link was back.
+describe("only the watcher beside the First Mate sweeps (P30.SS1.SH1.T35)", () => {
+  const t = (
+    address: string,
+    state: string,
+    labels: Record<string, string>,
+    status?: string,
+  ): Terminal =>
+    ({
+      address,
+      state,
+      labels,
+      status: status === undefined ? null : { state: status },
+    }) as unknown as Terminal;
+  // fc-debian's own list at 2026-12-24T14:23:36Z: addresses, states and labels as they were.
+  const linkUp = [
+    t("t1", "live", { "fleet.role": "watcher" }),
+    t("macstudios-mac-studio/t176", "live", { "fleet.role": "watcher" }),
+    t("macstudios-mac-studio/t22t", "live", { "fleet.role": "watcher" }),
+    t("macstudios-mac-studio/t2qj", "finished", {
+      "hc.run": "61b672f73500a32938324d7b8c84d703",
+    }),
+    t("prince-desktop/t6s", "live", { "fleet.role": "watcher" }),
+    t(
+      "prince-desktop/t7r",
+      "live",
+      {
+        "fleet.class": "claude-code",
+        "fleet.role": "first-mate",
+        "herdr.seen": "1278",
+        "herdr.space": "fleet-hq",
+        "herdr.tab": "first-mate",
+        where: "First Mate / First Mate",
+      },
+      "done",
+    ),
+  ];
+  const linkDown = linkUp.filter(
+    (x) => !x.address.startsWith("prince-desktop/"),
+  );
+
+  /** Run a watcher on these terminals until it has swept `count` times. */
+  async function sweeps(
+    fleetHome: string,
+    terminals: readonly Terminal[],
+    count: number,
+  ): Promise<void> {
+    let swept = 0;
+    const stop = new AbortController();
+    const until = Date.now() + 20_000;
+    await runWatcher({
+      ...quiet(fleetHome),
+      sweepMs: 200,
+      sweepTerminals: async () => terminals,
+      log: (l) => {
+        if (l.startsWith("sweep: ")) swept++;
+      },
+      signal: stop.signal,
+      onPass: () => {
+        if (swept >= count || Date.now() > until) stop.abort();
+      },
+    });
+    expect(swept).toBeGreaterThanOrEqual(count);
+  }
+
+  test("a container's real list says remote; with the link down the First Mate is not here either", () => {
+    expect(firstMateIsRemote(linkUp)).toBe(true);
+    expect(firstMateIsHere(linkUp)).toBe(false);
+    expect(firstMateIsHere(linkDown)).toBe(false);
+    expect(firstMateIsHere([])).toBe(false);
+    expect(firstMateIsHere([mateAt("t1")])).toBe(true);
+    expect(firstMateIsHere([mateAt("rog/t33"), mateAt("t1")])).toBe(true);
+    expect(firstMateIsHere([{ ...mateAt("t1"), state: "finished" }])).toBe(
+      false,
+    );
+    expect(firstMateIsRemote([mateAt("t1")])).toBe(false);
+  });
+
+  for (const [what, list] of [
+    ["up", linkUp],
+    ["down", linkDown],
+  ] as const)
+    test(`a restarted watcher on another machine queues no sweep while agents change, its link ${what}`, async () => {
+      const { root, fleetHome, name } = setup();
+      const wakes = wakeQueuePaths(fleetHome);
+      setBaseline(fleetHome, watchedState([{ name, path: root }], [], wakes));
+      await sweeps(fleetHome, [...list, commander(name, T, "working")], 3);
+      expect(listPending(wakes)).toEqual([]);
+      expect(skippedRecords(root)).toEqual([]);
+    });
+
+  test("a change while the First Mate was away is told once, by its own watcher, when it is back", async () => {
+    const { root, fleetHome, name } = setup();
+    const wakes = wakeQueuePaths(fleetHome);
+    const docks = [{ name, path: root }];
+    setBaseline(
+      fleetHome,
+      watchedState(docks, [commander(name, T, "working")], wakes),
+    );
+    const stopped = commander(name, T, "idle");
+    // The machine's watcher is back before the First Mate is: the change is kept, not marked as told.
+    await sweeps(fleetHome, [stopped], 2);
+    expect(sweepWakes(fleetHome)).toEqual([]);
+    await sweeps(fleetHome, [mateAt("t1"), stopped], 3);
+    const got = sweepWakes(fleetHome);
+    expect(got.length).toBe(1);
+    expect(got[0]?.line).toContain("1 Commander state");
+  });
+
+  test("a sweep wake already queued is not sent to a First Mate on another machine; event wakes still are", async () => {
+    const { fleetHome } = setup();
+    const wakes = wakeQueuePaths(fleetHome);
+    const queue = (id: string, reason: string, line: string) =>
+      enqueueWake(wakes, {
+        id,
+        ts: "2026-12-24T15:23:36.748Z",
+        spacedock: "fleet",
+        state: reason,
+        line,
+        reason,
+      });
+    const sent: string[] = [];
+    let terminals: readonly Terminal[] = linkUp;
+    const client = {
+      call: (async (method: string, params: { text: string }) => {
+        if (method === "terminal.list") return { terminals };
+        if (method === "terminal.send") sent.push(params.text);
+        return { turn: 1 };
+      }) as never,
+    };
+    queue("sweep-1", SWEEP_REASON, "timed sweep: changed");
+    expect(await deliverWakes(client, wakes)).toEqual({
+      held: "first-mate-elsewhere",
+    });
+    queue("r1", "blocked", "needs a key");
+    expect(await deliverWakes(client, wakes)).toEqual({ delivered: 1 });
+    expect(sent.length).toBe(1);
+    expect(sent[0]).toContain("needs a key");
+    expect(sent[0]).not.toContain("timed sweep");
+    expect(sweepWakes(fleetHome).length).toBe(1);
+    // Beside the First Mate it goes, once.
+    terminals = [mateAt("t1")];
+    expect(await deliverWakes(client, wakes)).toEqual({ delivered: 1 });
+    expect(sent[1]).toContain("timed sweep");
+    expect(listPending(wakes)).toEqual([]);
   });
 });
 
@@ -330,6 +477,7 @@ describe("the watcher's timed sweep", () => {
     await runWatcher({
       ...quiet(fleetHome),
       sweepMs: 300,
+      sweepTerminals: async () => [mateAt("t1")],
       signal: stop.signal,
       onPass: () => {
         if (skippedRecords(root).length >= 2 || Date.now() > until)
@@ -350,7 +498,7 @@ describe("the watcher's timed sweep", () => {
     await runWatcher({
       ...quiet(fleetHome),
       sweepMs: 300,
-      sweepTerminals: async () => [commander(name, T, state)],
+      sweepTerminals: async () => [mateAt("t1"), commander(name, T, state)],
       signal: stop.signal,
       onPass: () => {
         const skipped = skippedRecords(root).length;

@@ -2,11 +2,13 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
+import { withLedgerLock } from "./ledger.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   markManualStop,
@@ -21,6 +23,7 @@ import {
   enableAutostart,
   realAutostartDeps,
 } from "./watch-autostart.ts";
+import { markStoppedByHand, stoppedByHand } from "./watch-outage.ts";
 import {
   type PidBody,
   runningWatcher,
@@ -37,8 +40,35 @@ import {
 export const ENSURE_WAIT_MS = 12 * 3_600_000;
 
 /**
+ * One start or stop of this home's watcher at a time (task P30.SS1.SH1.T38): the timer, an upgrade, `hq` and a person
+ * can all ask at the same moment, and a stop given while a start is under way must win. A start takes up to half a
+ * minute (a kept terminal is looked at first, then typed into), so the lock is only given up for lost after two.
+ */
+function oneAtATime<T>(fleetHome: string, fn: () => Promise<T>): Promise<T> {
+  return withLedgerLock(
+    join(watcherPaths(fleetHome).dir, "start"),
+    { lockTimeoutMs: 90_000, staleMs: 120_000 },
+    fn,
+  );
+}
+
+const handStop = (
+  fleetHome: string,
+): { ok: false; problem: string; stopped: string } | undefined => {
+  const at = stoppedByHand(watcherPaths(fleetHome).dir);
+  if (at === undefined) return undefined;
+  const stopped = new Date(at).toISOString();
+  return {
+    ok: false,
+    stopped,
+    problem: `stopped by hand at ${stopped}; it stays stopped until \`fleetctl watch --terminal\` or \`fleetctl hq\` starts it`,
+  };
+};
+
+/**
  * `watch --ensure` (task P8.SS1.SH1.T81): make sure one watcher runs in its own terminal, waiting for herdr-core
- * to answer first. A watcher already holding the lock is enough, and no core is asked.
+ * to answer first. A watcher already holding the lock is enough, and no core is asked. One stopped by hand is left
+ * stopped (`stopped` says since when; task P30.SS1.SH1.T38).
  */
 export async function ensureWatcher(
   fleetHome: string,
@@ -53,16 +83,17 @@ export async function ensureWatcher(
     startWaitMs?: number;
   } = {},
 ): Promise<
-  { ok: true; pid: number; started: boolean } | { ok: false; problem: string }
+  | { ok: true; pid: number; started: boolean }
+  | { ok: false; problem: string; stopped?: string }
 > {
-  const held = runningWatcher(watcherPaths(fleetHome));
-  if (held !== undefined) return { ok: true, pid: held.pid, started: false };
   const deadline = Date.now() + (o.waitMs ?? ENSURE_WAIT_MS);
   let last = "";
   for (;;) {
     // A watcher started by hand while we wait is all that was wanted.
     const held = runningWatcher(watcherPaths(fleetHome));
     if (held !== undefined) return { ok: true, pid: held.pid, started: false };
+    const stopped = handStop(fleetHome);
+    if (stopped !== undefined) return stopped;
     let session: Awaited<ReturnType<typeof connectHc>> | undefined;
     try {
       let client: Pick<HcClient, "call">;
@@ -73,20 +104,12 @@ export async function ensureWatcher(
         await c.hello();
         client = c;
       }
-      const r = await startWatcherTerminal(client, fleetHome, {
-        argv: o.argv,
-        waitMs: o.startWaitMs,
+      const how = { argv: o.argv, waitMs: o.startWaitMs };
+      return await oneAtATime(fleetHome, async () => {
+        const stopped = handStop(fleetHome);
+        if (stopped !== undefined) return stopped;
+        return startNow(client, fleetHome, how);
       });
-      if (r.ok || !r.problem.startsWith("a watcher terminal is open")) return r;
-      // A kept fleet-watcher terminal whose watcher ended holds only a shell (seen on the PC and the Mac on
-      // 8 Dec): the start line is typed into it, the same terminal, as `watch restart` does.
-      const again = await restartWatcherTerminal(client, fleetHome, {
-        argv: o.argv,
-        waitMs: o.startWaitMs,
-      });
-      return again.ok
-        ? { ok: true, pid: again.pid, started: true }
-        : { ok: false, problem: again.problem };
     } catch (e) {
       last = e instanceof Error ? e.message : String(e);
     } finally {
@@ -112,9 +135,11 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | -
                 start it: one long-lived process, checks about once a minute, no console windows)
   --background  start it detached and return (scripts and tests; a detached watcher has no
                 terminal, so prefer --terminal)
-  --ensure      as --terminal, but first wait for herdr-core to answer, up to 12 hours (what the login item runs)
-  autostart     the login item that runs \`watch --ensure\` at login (macOS: also every 5 minutes),
-                so the watcher survives a reboot; install and upgrade turn it on`;
+  --ensure      as --terminal, but first wait for herdr-core to answer, up to 12 hours, and leave a
+                watcher stopped with \`watch stop\` stopped (what the timer runs)
+  stop          end the watcher and keep it stopped until it is started by hand (--terminal, hq)
+  autostart     the timer that runs \`watch --ensure\` every 30 s while you are signed in, so a
+                watcher that ended is started again; install and upgrade turn it on`;
 
 /** The name the watcher terminal had before each machine got its own; still found and reused. */
 export const LEGACY_WATCHER_TERMINAL_NAME = "fleet-watcher";
@@ -166,12 +191,22 @@ function onThisMachine<T extends { address: string; name?: string | null }>(
 
 /**
  * Make sure a watcher runs, in its own Herdr terminal: not detached, not orphaned, kept open.
- * Nothing starts when a watcher already holds the lock, or a watcher terminal is already there.
+ * Nothing starts when a watcher already holds the lock. A watcher terminal already there is never doubled: when its
+ * watcher ended it holds only a shell (seen on the PC and the Mac on 8 Dec, and after every `watch stop`), and the
+ * start line is typed into it, as `watch restart` does.
  */
-export async function startWatcherTerminal(
+export function startWatcherTerminal(
   client: Pick<HcClient, "call">,
   fleetHome: string,
   o: { argv?: string[]; waitMs?: number } = {},
+): ReturnType<typeof startNow> {
+  return oneAtATime(fleetHome, () => startNow(client, fleetHome, o));
+}
+
+async function startNow(
+  client: Pick<HcClient, "call">,
+  fleetHome: string,
+  o: { argv?: string[]; waitMs?: number },
 ): Promise<
   { ok: true; pid: number; started: boolean } | { ok: false; problem: string }
 > {
@@ -180,7 +215,7 @@ export async function startWatcherTerminal(
   if (held !== undefined) return { ok: true, pid: held.pid, started: false };
   const live = onThisMachine(
     (await client.call("terminal.list", { labels: { ...WATCHER_ROLE_LABELS } }))
-      .terminals,
+      .terminals as { address: string; name?: string | null; state?: string }[],
   );
   let started = false;
   if (live.length === 0) {
@@ -198,18 +233,27 @@ export async function startWatcherTerminal(
     });
     started = true;
   }
-  // Checked about twice a second: each check of a Windows pid starts a process of its own.
-  const deadline = Date.now() + (o.waitMs ?? 10_000);
+  // Checked about twice a second: each check of a Windows pid starts a process of its own. In a terminal that was there
+  // already only a start typed by hand can be under way (oneAtATime holds off the others): a short look is enough.
+  const deadline = Date.now() + (o.waitMs ?? (started ? 10_000 : 2_000));
   for (;;) {
     const h = runningWatcher(paths);
     if (h !== undefined) return { ok: true, pid: h.pid, started };
-    if (Date.now() > deadline)
-      return {
-        ok: false,
-        problem: started
-          ? "the watcher terminal opened but no watcher took the lock"
-          : "a watcher terminal is open but no watcher holds the lock yet",
-      };
+    if (Date.now() > deadline) {
+      if (started)
+        return {
+          ok: false,
+          problem: "the watcher terminal opened but no watcher took the lock",
+        };
+      if (!live.some((t) => t.state === "live"))
+        return {
+          ok: false,
+          problem:
+            "a watcher terminal is open but no watcher holds the lock yet",
+        };
+      const again = await restartNow(client, fleetHome, o);
+      return again.ok ? { ok: true, pid: again.pid, started: true } : again;
+    }
     await sleep(500);
   }
 }
@@ -245,10 +289,18 @@ export type RestartResult =
  * terminal and window. A terminal that finished with the watcher is removed and started again
  * under the same name. Never closes Herdr, never takes focus (no focus call is made).
  */
-export async function restartWatcherTerminal(
+export function restartWatcherTerminal(
   client: Pick<HcClient, "call">,
   fleetHome: string,
   o: { argv?: string[]; waitMs?: number; stopMs?: number } = {},
+): Promise<RestartResult> {
+  return oneAtATime(fleetHome, () => restartNow(client, fleetHome, o));
+}
+
+async function restartNow(
+  client: Pick<HcClient, "call">,
+  fleetHome: string,
+  o: { argv?: string[]; waitMs?: number; stopMs?: number },
 ): Promise<RestartResult> {
   const paths = watcherPaths(fleetHome);
   const argv = o.argv ?? [...selfCommand(), "watch"];
@@ -433,6 +485,10 @@ export async function runWatchCommand(
   if (sub === "--ensure" && args.length === 1) {
     const r = await ensureWatcher(fleetHome);
     if (!r.ok) {
+      if (r.stopped !== undefined) {
+        o.out(`watcher ${r.problem}`);
+        return 0;
+      }
       o.err(`watch --ensure: ${r.problem}`);
       return 1;
     }
@@ -445,11 +501,23 @@ export async function runWatchCommand(
   }
   if (sub === "status" && args.length === 1) {
     const h = runningWatcher(paths);
-    o.out(h ? `running pid ${h.pid} since ${h.started}` : "not running");
+    const stopped = handStop(fleetHome);
+    o.out(
+      h
+        ? `running pid ${h.pid} since ${h.started}`
+        : `not running${stopped === undefined ? "" : `: ${stopped.problem}`}`,
+    );
     return h ? 0 : 1;
   }
   if (sub === "stop" && args.length === 1) {
-    o.out((await stopWatcher(fleetHome)) ? "stopped" : "not running");
+    // The mark first: a watcher that has just been ended must not be started again by the timer (P30.SS1.SH1.T38).
+    const was = await oneAtATime(fleetHome, () => {
+      markStoppedByHand(paths.dir);
+      return stopWatcher(fleetHome);
+    });
+    o.out(
+      `${was ? "stopped" : "not running"}; it stays stopped until \`fleetctl watch --terminal\` or \`fleetctl hq\` starts it`,
+    );
     return 0;
   }
   if (sub === "restart" && args.length === 1) {

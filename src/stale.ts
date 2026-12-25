@@ -17,6 +17,7 @@ import { createTerminalOps } from "./herdr/terminal.ts";
 import { sendInbox } from "./inbox.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import { readPlan } from "./plan-store.ts";
+import { STILL_RUNNING } from "./prompt-idle.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
 import {
   enqueueWake,
@@ -82,16 +83,14 @@ export function taskIsDone(
 
 /**
  * Whether a screen shows its agent waiting on running work: Claude Code's "1 shell still
- * running" footer or its spinner line ("Billowing… (3m 2s · ↓ 1.2k tokens)"), Codex's
+ * running" (or "1 MCP task still running") line or its spinner line ("Billowing… (3m 2s · ↓ 1.2k tokens)"), Codex's
  * "Working (3m 2s • esc to interrupt)", OpenCode's "esc interrupt". Only the last lines are
  * looked at, so an old spinner line far up the scrollback does not count.
  */
 export function screenShowsWork(text: string): boolean {
   const tail = text.split(/\r?\n/).slice(-25).join("\n");
   return (
-    /\b\d+ (?:local )?(?:shells?|background (?:tasks?|shells?)|monitors?) still running\b/i.test(
-      tail,
-    ) ||
+    STILL_RUNNING.test(tail) ||
     /\besc(?:ape)?\s+(?:to\s+)?interrupt\b/i.test(tail) ||
     /^\W*\p{L}[\p{L}-]*(?:…|\.\.\.)\s*\((?:\d+[hms]\s*)+/mu.test(tail) ||
     /\bWorking\s*\((?:\d+[hms]\s*)+/.test(tail)

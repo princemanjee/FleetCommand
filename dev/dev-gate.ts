@@ -84,6 +84,26 @@ export const SAMPLE_PLAN = {
       status: "backlog",
       desc: "",
     },
+    // Work already done, in a Ship of its own: a running project, which the plan gate lets go on (P30.SS1.SH1.T40).
+    {
+      id: "E1.F1.S0",
+      level: "sprint",
+      parent: "E1.F1",
+      title: "Before the gate",
+      status: "backlog",
+      desc: "",
+    },
+    {
+      id: "E1.F1.S0.T1",
+      level: "task",
+      parent: "E1.F1.S0",
+      title: "Built before",
+      status: "done",
+      desc: "Done before the gate.",
+      ref: 90,
+      after: [],
+      priority: "normal",
+    },
   ],
 };
 

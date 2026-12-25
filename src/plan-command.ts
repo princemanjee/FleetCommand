@@ -36,6 +36,7 @@ import {
   runPlanMine,
   withTokenDetail,
 } from "./plan-detail-cli.ts";
+import { planState, setNeedsPlan } from "./plan-gate.ts";
 import {
   type HomePullResult,
   planFromText,
@@ -279,6 +280,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "skills",
     "agent",
     "machine",
+    "no-items",
   ],
   list: ["level", "status", "parent"],
   show: [],
@@ -306,6 +308,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   "close-items": [],
   settle: [],
   "backfill-agents": [],
+  "needs-plan": ["why"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -323,6 +326,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   "close-items": ["json", "dry-run"],
   settle: ["json", "dry-run"],
   "backfill-agents": ["json", "dry-run"],
+  "needs-plan": ["off"],
 };
 
 export const PLAN_USAGE = [
@@ -333,7 +337,9 @@ export const PLAN_USAGE = [
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>]",
+  "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
+  "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
@@ -1098,6 +1104,16 @@ export async function runPlanCommand(
         }
         return 0;
       }
+      case "needs-plan": {
+        expectPositional(p, verb, 0);
+        const why = str(p, "why");
+        const off = p.flags.get("off") === true;
+        if ((why === undefined) === !off)
+          throw new PlanError("needs-plan needs --why <text> or --off");
+        await setNeedsPlan(root, why ?? null, so);
+        o.out(`plan: ${planState(root, requirePlan(root, so)).line}`);
+        return 0;
+      }
       case "health": {
         expectPositional(p, verb, 0);
         requirePlan(root, so);
@@ -1256,6 +1272,7 @@ export async function runPlanCommand(
           skills: skillsOf(p, true),
           agent: agentOf(p, true),
           machine: machineOf(p, true),
+          noItems: str(p, "no-items"),
         };
         if (changes.title !== undefined && changes.title.trim() === "")
           throw new PlanError("--title cannot be empty");

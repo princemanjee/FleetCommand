@@ -63,7 +63,12 @@ import {
 import { charterBaseBranch } from "./git-refs.ts";
 import { herdrHomeDir } from "./install.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
-import { doctorLine, type SelfHealth, selfHealth } from "./livestore-health.ts";
+import {
+  doctorLine,
+  notJoinedLine,
+  type SelfHealth,
+} from "./livestore-health.ts";
+import { fleetHealth } from "./livestore-members.ts";
 import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import {
   checkPagesSource,
@@ -71,6 +76,8 @@ import {
   type PagesProbe,
 } from "./pages-source.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { type PlanState, planState } from "./plan-gate.ts";
+import { readPlan } from "./plan-store.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 import { isReleaseInstall } from "./release-install.ts";
 import { enclosingRepo } from "./scratch.ts";
@@ -142,6 +149,20 @@ export interface DoctorResult {
   remaining: DoctorFinding[];
   /** The branch berths start from and Ship merge lands on, and where it comes from; absent when it cannot be told. */
   base?: BaseBranch;
+  /** What the project has of an approved spec and a real breakdown (task P30.SS1.SH1.T40); absent when its plan cannot be read. */
+  plan?: PlanState;
+}
+
+/** The plan's state; information, never a fault: a project just commissioned has no plan yet. */
+function planOf(
+  root: string,
+  p: { platform: Platform; home?: string },
+): PlanState | undefined {
+  try {
+    return planState(root, readPlan(root, p));
+  } catch {
+    return undefined;
+  }
 }
 
 /** The spacedock's base branch, or undefined when it cannot be told (no commits, a charter fault). */
@@ -588,6 +609,7 @@ export function runDoctor(
       fixed: [],
       remaining: findings,
       base: baseOf(root),
+      plan: planOf(root, p),
     };
 
   const fixed: string[] = [];
@@ -636,7 +658,14 @@ export function runDoctor(
 
   // What is left after the repairs is what the command reports and exits on.
   const remaining = findDoctorFindings(root, o);
-  return { root, findings, fixed, remaining, base: baseOf(root) };
+  return {
+    root,
+    findings,
+    fixed,
+    remaining,
+    base: baseOf(root),
+    plan: planOf(root, p),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -716,7 +745,7 @@ export function runDoctorCommand(
     o.liveStore ??
     (process.env.FLEETCTL_NO_LIVESTORE_CHECK === "1"
       ? undefined
-      : () => selfHealth({ fleetHome: getFleetHome({ home: o.home }) }));
+      : () => fleetHealth(getFleetHome({ home: o.home })));
   if (lsProbe !== undefined)
     return lsProbe().then((ls) => {
       const probe =
@@ -804,6 +833,7 @@ function finishDoctor(
           findings: (res?.remaining ?? []).map((f) => f.line),
           fixed: res?.fixed ?? [],
           base: res?.base ?? null,
+          plan: res?.plan ?? null,
           pages: pages ?? null,
           liveStore: liveStore ?? null,
           rea,
@@ -833,8 +863,13 @@ function finishDoctor(
     if (res.remaining.length > 0) code = 1;
   }
   if (res !== undefined) o.out(baseLine(res.base));
+  if (res?.plan !== undefined) o.out(`plan: ${res.plan.line}`);
   if (pages !== undefined) o.out(pages.line);
-  if (liveStore !== undefined) o.out(doctorLine(liveStore));
+  if (liveStore !== undefined) {
+    o.out(doctorLine(liveStore));
+    const others = notJoinedLine(liveStore);
+    if (others !== undefined) o.out(others);
+  }
   if (rea !== undefined) for (const line of reaLines(rea)) o.out(line);
   return code;
 }

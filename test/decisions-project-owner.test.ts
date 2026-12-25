@@ -791,6 +791,20 @@ describe("P10.SS1.SH1.T68: an offline machine (ROG) never breaks the Decisions v
     expect(text.some((s) => s.includes("rog is offline right now."))).toBe(
       true,
     );
+    // A connected machine that never joined the live store is not said to be offline (task P30.SS1.SH1.T37).
+    L.choices = sel.fleetChoices({
+      fleets: [
+        { name: "local", local: true, reachable: true, compatible: true },
+      ],
+      unreachable: [{ name: "rog", reason: "not joined to the live store" }],
+    });
+    const said = allText(
+      dec.decisionsView({ projects: G.projects }, theme, cx, () => {}),
+    ).join("\n");
+    expect(said).toContain("rog has no values here");
+    expect(said).toContain("rog has not joined the live store");
+    expect(said).toContain("rog · not joined");
+    expect(said).not.toContain("offline");
   });
 
   test("an offline copy never beats a reachable real owner for a shared repo", () => {

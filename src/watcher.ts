@@ -29,7 +29,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agentState } from "./adapters.ts";
 import {
@@ -46,6 +46,7 @@ import {
 } from "./berth-push.ts";
 import {
   ensureBaseline,
+  firstMateIsHere,
   firstMateIsRemote,
   setBaseline,
   sweepEveryMs,
@@ -71,9 +72,25 @@ import {
 } from "./dispatch.ts";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
-import { selfCore, syncFleet } from "./fleet-roster.ts";
+import {
+  containerSelf,
+  look,
+  PRESENCE_EVERY_MS,
+  readPresence,
+  worthWriting,
+  writePresence,
+} from "./fleet-presence.ts";
+import {
+  emptyRoster,
+  localAddresses,
+  readRoster,
+  selfCore,
+  syncFleet,
+  writeRoster,
+} from "./fleet-roster.ts";
 import { createHcClient, type HcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
+import { readPaint } from "./herdr/paint.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -187,6 +204,14 @@ import {
   wakeFromRecord,
   wakeQueuePaths,
 } from "./wake-queue.ts";
+import {
+  BEAT_EVERY_MS,
+  endOutage,
+  markBeat,
+  markEnded,
+  type Outage,
+  outageWake,
+} from "./watch-outage.ts";
 
 const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
@@ -258,14 +283,18 @@ export function runningWatcher(paths: WatcherPaths): PidBody | undefined {
   }
 }
 
-/** Take the lock; returns its token, or the holder when another watcher runs. */
+/**
+ * Take the lock; returns its token, or the holder when another watcher runs. `outage`: how long none ran before,
+ * when that is worth telling (task P30.SS1.SH1.T38). A stop given by hand ends here: this watcher was started.
+ */
 export async function acquireWatcher(
   paths: WatcherPaths,
-): Promise<{ token: string } | { heldBy: PidBody }> {
+): Promise<{ token: string; outage?: Outage } | { heldBy: PidBody }> {
   mkdirSync(paths.dir, { recursive: true });
   return withLedgerLock(paths.pid, {}, () => {
     const holder = runningWatcher(paths);
     if (holder !== undefined) return { heldBy: holder };
+    const outage = endOutage(paths.dir, lastBeat(paths));
     const token = randomUUID();
     const body: PidBody = {
       pid: process.pid,
@@ -274,8 +303,17 @@ export async function acquireWatcher(
       build: getVersion(),
     };
     writeFileSync(paths.pid, JSON.stringify(body));
-    return { token };
+    return { token, ...(outage === undefined ? {} : { outage }) };
   });
+}
+
+/** The time (ms) of the heartbeat in the lock file, held or left behind; undefined when there is none. */
+function lastBeat(paths: WatcherPaths): number | undefined {
+  try {
+    return statSync(paths.pid).mtimeMs;
+  } catch {
+    return undefined;
+  }
 }
 
 function ownsLock(paths: WatcherPaths, token: string): boolean {
@@ -285,6 +323,7 @@ function ownsLock(paths: WatcherPaths, token: string): boolean {
 function releaseWatcher(paths: WatcherPaths, token: string): void {
   if (!ownsLock(paths, token)) return;
   try {
+    markEnded(paths.dir);
     unlinkSync(paths.pid);
   } catch {
     // already gone
@@ -376,6 +415,11 @@ export interface WatchOptions {
    * (ROSTER_SYNC_EVERY_MS). Off while FLEETCTL_NO_ROSTER_SYNC=1.
    */
   rosterMs?: number | null;
+  /**
+   * How often this core's connections are looked at, for "not heard from since" and the announcement of a machine that is
+   * back (task P30.SS1.SH1.T37, src/fleet-presence.ts); `null` never. Default 10 s (PRESENCE_EVERY_MS).
+   */
+  presenceMs?: number | null;
   /** How often registered spacedocks are scanned for stray clones (no git starts); `null` never. Default 5 min (CLONE_SCAN_EVERY_MS). */
   clonesMs?: number | null;
   /** How often the inference providers are checked and a change written to provider-health.jsonl; `null` never. Default 60 s. */
@@ -694,6 +738,7 @@ async function inboxDeliverPass(
         // A Commander at its prompt behind a background shell gets its messages (task P10.SS1.SH1.T162).
         {
           readScreen: async (address) => (await ops.read(address)).text,
+          readPaint: (address) => readPaint(address, o.connect ?? {}),
         },
       );
       for (const n of r.delivered)
@@ -890,6 +935,51 @@ async function quotaPass(o: WatchOptions): Promise<void> {
   }
 }
 
+/**
+ * One look at which machines this core is connected to. A machine that came back is written into the member list and the
+ * watcher's log; true asks for a sync now, so every machine has it. It wakes nobody.
+ */
+export async function presencePass(
+  o: Pick<WatchOptions, "connect" | "fleetHome" | "log">,
+): Promise<boolean> {
+  if (o.connect === null) return false;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const self = await selfCore(client);
+    if (self === null) return false;
+    const { machines } = await client.call("machine.list", {});
+    const roster = readRoster(o.fleetHome);
+    const prev = readPresence(o.fleetHome);
+    const { presence, returned } = look(prev, machines, {
+      now: Date.now(),
+      self,
+      online: localAddresses().length > 0,
+      hosted: containerSelf(roster, self.id),
+      removed: new Set(
+        roster.members.filter((m) => m.removed).map((m) => m.id),
+      ),
+    });
+    // The return first: a watcher that ends between the two writes it again, and the merge keeps one.
+    if (returned.length > 0)
+      writeRoster({ ...emptyRoster(), returns: returned }, o.fleetHome);
+    if (presence !== null && worthWriting(prev, presence))
+      writePresence(presence, o.fleetHome);
+    for (const r of returned)
+      o.log?.(
+        `members: ${r.name} is online again, away since ${new Date(r.heard_ms ?? r.since_ms).toISOString()}`,
+      );
+    return returned.length > 0;
+  } catch (e) {
+    o.log?.(`members: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  } finally {
+    session?.close();
+  }
+}
+
 /** One sync of the fleet's member list: applied here, then shared with every connected machine. */
 async function rosterPass(o: WatchOptions): Promise<void> {
   if (o.connect === null) return;
@@ -946,8 +1036,11 @@ async function sweepOnce(
     );
     return;
   }
-  if (firstMateIsRemote(terminals)) {
-    o.log?.("sweep: the First Mate is on another machine; its watcher sweeps");
+  if (!firstMateIsHere(terminals)) {
+    // The baseline stays, so on the First Mate's own machine the next sweep once it is back tells the change.
+    o.log?.(
+      "sweep: no First Mate on this machine; the watcher beside it sweeps",
+    );
     return;
   }
   const r = await sweepPass({
@@ -1088,6 +1181,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const got = await acquireWatcher(paths);
   if ("heldBy" in got) return { ok: false, heldBy: got.heldBy.pid };
   const { token } = got;
+  if (got.outage !== undefined) {
+    const wake = outageWake(got.outage, hostname());
+    o.log?.(wake.line);
+    enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), wake);
+  }
   const stop = new AbortController();
   o.signal?.addEventListener("abort", () => stop.abort(), { once: true });
   const sink = (name: string, record: LedgerRecord) => {
@@ -1109,6 +1207,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const wakes = wakeQueuePaths(o.fleetHome ?? getFleetHome());
   const core = followCore(paths, o, stop.signal);
   let lastBeat = 0;
+  let lastShownBeat = 0;
   let lastDeliver = 0;
   let lastScan = Date.now();
   const tracker: StaleTracker = new Map();
@@ -1138,6 +1237,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastTokens = 0;
   let lastClones = 0;
   let lastRoster = 0;
+  let lastPresence = 0;
+  let presenceRun: Promise<void> | undefined;
   let rosterRun: Promise<void> | undefined;
   let lastHomePull = 0;
   let homePulling: Promise<void> | undefined;
@@ -1722,6 +1823,21 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             routing = undefined;
           });
       }
+      // Which machines are connected, and the return of one (task P30.SS1.SH1.T37): never blocks the loop.
+      if (
+        o.presenceMs !== null &&
+        presenceRun === undefined &&
+        Date.now() - lastPresence >= (o.presenceMs ?? PRESENCE_EVERY_MS)
+      ) {
+        lastPresence = Date.now();
+        presenceRun = presencePass(o)
+          .then((back) => {
+            if (back) lastRoster = 0; // shared at once, not at the next sync
+          })
+          .finally(() => {
+            presenceRun = undefined;
+          });
+      }
       // Shared fleet membership (task P2.SS1.SH1.T65): never blocks the loop.
       if (
         o.rosterMs !== null &&
@@ -1930,6 +2046,15 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         const now = new Date();
         utimesSync(paths.pid, now, now);
         lastBeat = Date.now();
+        if (lastBeat - lastShownBeat >= BEAT_EVERY_MS) {
+          lastShownBeat = lastBeat;
+          try {
+            markBeat(paths.dir, lastBeat);
+          } catch (e) {
+            // Windows refuses the rename while a reader holds the file; the next one is seconds away.
+            o.log?.(`beat: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
       }
       o.onPass?.();
       await sleep(o.pollMs ?? 500, undefined, { signal: stop.signal }).catch(

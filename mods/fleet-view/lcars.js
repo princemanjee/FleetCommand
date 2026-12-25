@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
+import { fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -250,7 +250,7 @@ class LcarsPart {
       return h_flex().id(`lcars-space-${s.id}`).w_full().h(40).flex_none().bg(color).items_end().justify_between().px(10).pb(2)
         .text_color(C.black).font_weight(700).cursor_pointer()
         .hover((st) => st.opacity(0.85))
-        .when(s.status === "blocked" && !s.active, (el) => el.loop("opacity", { from: 0.55, to: 1, period: 900 }))
+        .when(s.status === "blocked" && !s.active, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.55, to: 1, period: 900 })))
         .on_click(() => run("space.select", { id: s.id }))
         .on_mouse_down("right", onRight(() => menu("space", { id: s.id })))
         .child(div().text_size(12).child(`${two(s.index)}${s.machine ? "-" + up(s.machine) : ""}`))
@@ -261,7 +261,7 @@ class LcarsPart {
       .on_click(() => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); })
       .on_mouse_down("right", onRight(() => menu("pane", { pane: a.pane, terminal: a.address })))
       .child(div().w(14).h_full().bg(STATUS[a.status] ?? C.gray).rounded_l(15)
-        .when(a.status === "blocked", (el) => el.loop("opacity", { from: 0.4, to: 1, period: 700 })))
+        .when(a.status === "blocked", (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 700 }))))
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(13).font_weight(700).text_color(a.focused ? C.orange : C.tan).truncate()
           .child(up(`${a.program?.name ?? a.app ?? "agent"} · ${a.tab_name}`)))
@@ -287,20 +287,20 @@ class LcarsPart {
     const press = (el) => el.cursor_pointer().hover((st) => st.opacity(0.85)).on_click(open);
     const count = (id, n, word, color) => v_flex().id(id).flex_1().h(46).bg(n ? color : C.gray).justify_end()
       .px(8).pb(2).text_color(C.black).font_weight(700)
-      .when(id === "lcars-shepherdr-need" && n > 0, (el) => el.loop("opacity", { from: 0.55, to: 1, period: 900 }))
+      .when(id === "lcars-shepherdr-need" && n > 0, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.55, to: 1, period: 900 })))
       .child(div().text_size(20).child(two(n)))
       .child(div().text_size(10).child(word));
     const row = (r) => h_flex().id(`lcars-shepherdr-${r.key}`).w_full().h(36).flex_none().gap(6).items_center()
       .cursor_pointer().hover((st) => st.opacity(0.85)).on_click(open)
       .child(div().w(14).h_full().bg(r.color).rounded_l(15)
-        .when(r.color === C.red, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 700 })))
+        .when(r.color === C.red, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 700 }))))
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(12).font_weight(700).text_color(C.tan).truncate().child(up(r.label)))
         .child(div().text_size(10).text_color(r.color).truncate().child(up(r.word))));
     const more = s.rows.length - SHEP_ROWS;
     return [
       slab("lcars-shepherdr-label", s.need ? C.red : C.gold, "shepherdr", 26, (el) => press(el)
-        .when(s.need > 0, (el) => el.loop("opacity", { from: 0.55, to: 1, period: 900 }))),
+        .when(s.need > 0, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.55, to: 1, period: 900 })))),
       h_flex().id("lcars-shepherdr-counts").w_full().flex_none().gap(GAP)
         .child(count("lcars-shepherdr-need", s.need, "NEED YOU", C.red))
         .child(count("lcars-shepherdr-ready", s.ready, "READY", C.gold))
@@ -318,7 +318,7 @@ class LcarsPart {
       return h_flex().id(`lcars-tab-${t.id}`).h_full().flex_none().px(16).rounded(15).bg(color).items_center()
         .text_color(C.black).text_size(14).font_weight(700).cursor_pointer()
         .hover((st) => st.opacity(0.85))
-        .when(t.status === "blocked" && !t.active, (el) => el.loop("opacity", { from: 0.5, to: 1, period: 800 }))
+        .when(t.status === "blocked" && !t.active, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 800 })))
         .on_click(() => selectTab(t))
         .on_mouse_down("right", onRight(() => menu("tab", { id: t.id, space: space.id })))
         .child(`${two(t.index)} ${up(t.name)}`);
@@ -356,7 +356,7 @@ class LcarsPart {
         .child(div().text_color(C.blue).child(`${shown("working")} WORKING`))
         .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${shown("blocked")} NEED YOU`))
         .child(div().text_color(C.gold).child(`${shown("done")} DONE`))
-        .child(div().text_color(C.lilac).child(`${two(away + 1)} MACHINES`))
+        .child(div().text_color(C.lilac).child(`${two(fleetSize() ?? away + 1)} MACHINES`))
         .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
           .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))
         .when(!!this.shep, (el) => el.child(div().id("lcars-shepherdr-status").cursor_pointer().on_click(() => openUrl(this.shep.url))
