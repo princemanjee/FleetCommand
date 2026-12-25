@@ -1608,6 +1608,56 @@ describe("PC installer on Windows on ARM and the winget source", () => {
     POWERSHELL_TEST_TIMEOUT_MS,
   );
 
+  // P30.SS1.SH1.T56. Only the installer's own clean-up functions are run, on a folder made here.
+  test.skipIf(process.platform !== "win32")(
+    "a Windows install that stops takes away what it made, and nothing it did not make",
+    () => {
+      const from = winInstall.indexOf("  $halfMade = New-Object");
+      const to = winInstall.indexOf("  if ($Rest) {");
+      expect(from).toBeGreaterThan(0);
+      expect(to).toBeGreaterThan(from);
+      for (const stop of ["Fail 'build failed'", "throw 'not caught'"]) {
+        const base = mkdtempSync(join(tmpdir(), "fc-t56-"));
+        try {
+          mkdirSync(join(base, "kept"));
+          writeFileSync(join(base, "kept", "mine.txt"), "x");
+          const script = join(base, "run.ps1");
+          writeFileSync(
+            script,
+            [
+              "& {",
+              "$ErrorActionPreference = 'Stop'",
+              winInstall.slice(from, to),
+              "$kept = Join-Path $PSScriptRoot 'kept'",
+              "$dir = Join-Path $PSScriptRoot 'made copy'",
+              "foreach ($d in $kept, $dir) { if (Test-Absent $d) { $halfMade.Add($d) } }",
+              "New-Item -ItemType Directory -Force $dir | Out-Null",
+              "Set-Content (Join-Path $dir 'ro.txt') 'x'",
+              "(Get-Item (Join-Path $dir 'ro.txt')).IsReadOnly = $true",
+              // bun's node_modules holds links: what they point to must stay.
+              "New-Item -ItemType Junction -Path (Join-Path $dir 'link') -Target $kept | Out-Null",
+              "Push-Location $dir",
+              `try { ${stop} } finally { Pop-Location }`,
+              "}",
+            ].join("\n"),
+          );
+          const r = spawnSync(
+            "powershell.exe",
+            ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+            { encoding: "utf8", windowsHide: true },
+          );
+          expect(r.status).toBe(1);
+          expect(r.stdout).toContain("Removed the half-made copy: ");
+          expect(existsSync(join(base, "made copy"))).toBe(false);
+          expect(existsSync(join(base, "kept", "mine.txt"))).toBe(true);
+        } finally {
+          rmSync(base, { recursive: true, force: true });
+        }
+      }
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
+
   test("only Herdr's two installers are run as AMD64, set inside their own process", () => {
     expect(winInstall.match(/-AsArch \$herdrArch/g)).toHaveLength(2);
     // Windows on ARM resets the variable for a new process, so it is part of the command.

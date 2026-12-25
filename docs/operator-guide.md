@@ -564,7 +564,7 @@ To add a new Mac, PC or Linux machine in one step, run this from a machine alrea
 fleetctl sector add <user@host> [--name <name>]
 ```
 
-It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr's machine add. An unreachable host is refused with the fix to make. A Linux machine gets the same installer (sudo without a password is needed for its packages); a machine that cannot be reached or whose OS is unknown is refused before anything is installed. Running the command again repairs a join that stopped part way.
+It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr's machine add. An unreachable host is refused with the fix to make. A Linux machine gets the same installer (sudo without a password is needed for its packages); a machine that cannot be reached or whose OS is unknown is refused before anything is installed. A machine that already has a working `fleetctl` is only connected: nothing is installed there, and the command says the version it found. An install that fails takes away the copy it had started. Running the command again repairs a join that stopped part way.
 
 **One member list for the whole fleet (decision D30).** A machine added, renamed or removed on any machine reaches every other machine that can be reached; a machine that was offline catches up when it is next reachable (the watcher shares the list every five minutes). `fleetctl sector ls` and `fleetctl fleet ls` show the same members on every machine:
 
