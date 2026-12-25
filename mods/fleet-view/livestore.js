@@ -632,7 +632,13 @@ export function createLiveClient(o) {
         await readUrgent(streams);
       }
       partial.delete(id);
-      if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
+      if (seen) {
+        // `had`: how many were here before a store that was started again was read (pagecache.js planAt).
+        const here = values.keys(r.bucket).filter((k) => keyMatches(r.filter, k));
+        prog.got = seen.size;
+        prog.had = cur && cur.created !== st.created ? here.length : 0;
+        for (const k of here) if (!seen.has(k)) put(r.bucket, k, null, true);
+      }
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
       ended(prog);
