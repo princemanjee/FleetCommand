@@ -531,6 +531,11 @@ try {
       throw new Error(
         `${want} does not answer with the made-up fleetctl: ${said.stdout}${said.stderr}`,
       );
+    // Pages that ask the core show its error in the picture when fleetctl cannot reach it.
+    must(
+      `fleetctl reaches the core of ${want}`,
+      run(hc, ["exec", ...on, "--", bin, "agent", "ls"], near.env),
+    );
   }
   console.log(
     `second machine: ${added.status === 0 ? "connected" : `${added.stderr}${added.stdout}`}`,
@@ -685,6 +690,14 @@ try {
       }
       finish(s, frame);
       for (const c of s.after ?? []) go(c);
+      // A setup terminal left open makes the next window ask which terminal to show.
+      for (const name of Object.keys(SETUP_SCREENS)) {
+        const a = address.get(name);
+        if (!a) continue;
+        must(`end ${name}`, run(hc, ["kill", a], near.env));
+        run(hc, ["rm", a], near.env);
+        address.delete(name);
+      }
       console.log(s.file);
     }
     if (args.includes("--debug"))

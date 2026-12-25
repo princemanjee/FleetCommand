@@ -11,6 +11,10 @@ const GB = 1024 ** 3;
 // Busy for the same share of every second.
 const busy = () => (isPc() ? 0.27 : 0.18);
 
+/** The pipe this computer's private core listens on: Windows puts the real account's name in it. Only to connect. */
+export const corePipe = (session: string) =>
+  `\\\\.\\pipe\\herdr-core-${real.userInfo().username}-${session}.sock`;
+
 export const hostname = () => said("HOST");
 export const homedir = () => said("HOME");
 export const platform = () => (isPc() ? "win32" : "darwin") as NodeJS.Platform;

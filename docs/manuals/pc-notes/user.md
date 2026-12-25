@@ -20,7 +20,7 @@ Each screen opens from the palette (Ctrl+K) or the sidebar. A script can also op
 | Tokens & Access | `img/pc-tokens.png` | `fleet-view.tokens` |
 | Clipboard | `img/pc-clipboard.png` | `fleet-view.clipboard` |
 | Settings (the Herdr dialog) | `img/pc-settings.png` | `fleet-view.settings` (Ctrl+,) |
-| Agents explorer, First Mate open | `img/pc-explorer-agents.png` | `fleet-view.explorer-agents` |
+| Agents explorer, one agent open | `img/pc-explorer-agents.png` | `fleet-view.explorer-agents` |
 | Machines explorer | `img/pc-explorer-machines.png` | `fleet-view.explorer-machines` |
 | Spacedock: Overview | `img/pc-project-overview.png` | `fleet-view.go:project:RecipeBox@overview` |
 | Spacedock: Agents | `img/pc-project-agents.png` | `…@agents` |
@@ -46,13 +46,13 @@ The pictures sit in `docs/manuals/user/img/`.
 
 ## What is different on the PC
 
-- **This machine is `pc-desk`** in the pictures. The machine page names it `pc-desk`, Windows, "this machine". The Mac shows up as `my-mac`. Agents on the PC carry a **PC** badge and agents on the Mac carry a **Mac** badge.
+- **This machine is `pc-desk`** in the pictures, and its projects are in `C:\fleet-demo`: they show a made-up fleet. The machine page names it `pc-desk`, Windows, "this machine". The Mac shows up as `my-mac`. Agents on the PC carry a **PC** badge and agents on the Mac carry a **Mac** badge.
 - **The PC's spacedock is `local:FleetCommand`.** Its folder is `C:\Code\FleetCommand`. The Mac's copy is `my-mac:FleetCommand`, in `~/Documents/GitHub/FleetCommand` on the Mac.
 - **The First Mate's folder** is `C:\Code\FleetCommand\.fleet\home\first-mate`, so its terminal header shows that path.
 - **Commanders' isolated copies** sit under `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>`. Each one is a Herdr tab in the FleetCommand space.
 - **Keys.** Ctrl stands where the Mac has Cmd: Ctrl+K opens the palette, Ctrl+, opens Settings and Ctrl+Shift+P is shown in the LCARS bottom bar. Herdr gives Windows no default key for "select all"; Ctrl+A stays with the shell.
 - **Window buttons.** The LCARS frame draws its own MIN, RESTORE and CLOSE buttons at the top right in place of Windows' title bar.
-- **Codex login.** On this PC the sidebar foot shows "Codex: login needed — Log In" until Codex is signed in on the PC. The Spend screen likewise says it cannot read Codex usage until then.
+- **Codex login.** When Codex is not signed in on the PC, the sidebar foot shows "Codex: login needed — Log In" until Codex is signed in on the PC. The Spend screen likewise says it cannot read Codex usage until then.
 
 ## Taking your own PC screenshots
 
