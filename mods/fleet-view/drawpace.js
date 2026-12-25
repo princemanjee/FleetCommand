@@ -22,7 +22,7 @@ export const drawPace = () => Math.min(PACE_MAX_MS, Math.max(PACE_MS, 25 * DRAWS
 /** Whether a view's last draw was cut off: it is drawn again first, before the whole window is. */
 export const drawsOpen = () => [...DRAWS.open.keys()].some((v) => v.drawing);
 
-// A short draw: only what fills a screen (the parts read `this.light`). Every view draws so while the window opens, when the
+// A short draw: only what fills a screen (the parts read `this.shortDraw`). Every view draws so while the window opens, when the
 // first data comes in and the PC is at its busiest (28 to 65 draws were cut off per restart), and a view after a cut-off draw
 // of all of it, each time for longer; then it draws all again. So a PC too slow for the full draw seldom tries it.
 globalThis.__fvOpenedAt ??= Date.now();

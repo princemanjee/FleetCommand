@@ -904,24 +904,31 @@ export function dashboardView(ws, t, cx) {
   const wide = cw >= 1000;
   const leftW = wide ? Math.max(480, Math.min(760, Math.round(cw * 0.42))) : cw;
   S.whoW = leftW >= 640 ? 200 : 150;
-  const needs = panel(t, "mp-dk-main").gap(T.sp.sm)
+  const needs = () => panel(t, "mp-dk-main").gap(T.sp.sm)
     .child(tabs(t, G))
     .child(list(t, G));
   const chartH = cw >= 1800 ? 220 : 170;
   const small = cw >= 1800 ? 140 : 110;
-  const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg)
+  const charts = () => v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(activityPanel(t, X, chartH))
     .child((cw >= 760 ? h_flex() : v_flex()).w_full().gap(T.sp.lg).items_start().child(tokensPanel(t, X, small)).child(throughputPanel(t, X, small)));
-  const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
+  const side = () => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
   const strays = straysPanel(t);
   const skip = Number(shared("mp.devDashSkip")) || 0;
+  // A short draw (drawpace.js, task P30.SS1.SH1.T64) has one half of the page, and a click shows the other: all of it took up
+  // to 50 ms, and a slow PC cut it off each time.
+  if (ws.shortDraw) {
+    return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
+      .children(S.lower ? [tokensPanel(t, X, small), boardPanel(t, cw), side()] : [tiles(t, G, X, cw, cx), wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(v_flex().flex_1().min_w(0).child(activityPanel(t, X, chartH))) : needs()])
+      .child(link(t, "mp-dk-half", S.lower ? "Show the top of this page" : "Show the rest of this page", () => { S.lower = !S.lower; }));
+  }
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
     .when(Boolean(strays), (e) => e.child(strays))
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw, cx)))
-    .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))
-    .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side.w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side));
+    .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(charts()) : v_flex().w_full().gap(T.sp.lg).child(needs()).child(charts())))
+    .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side().w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side()));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

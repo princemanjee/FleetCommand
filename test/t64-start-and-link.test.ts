@@ -349,7 +349,7 @@ describe("a short draw", () => {
     const light: boolean[] = [];
     v.part = {
       render() {
-        light.push(this.light);
+        light.push(this.shortDraw);
       },
     };
     v.render(cx);
@@ -392,7 +392,7 @@ describe("a short draw", () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
     host.planStates["local:Big"].open = new Set();
     const count = (light: boolean) => {
-      host.light = light;
+      host.shortDraw = light;
       const text = words(planview.planTab(host, {}, p, cx));
       return [
         text.match(/Planet no /g)?.length,
@@ -438,13 +438,13 @@ describe("a short draw", () => {
     c.scroll = { scroll_to_item: (i: number) => went.push(i) };
     const list = Array.from({ length: 40 }, (_, i) => i);
     for (const light of [true, true, false, false]) {
-      c.light = light;
+      c.shortDraw = light;
       c.stayNewest(list);
     }
     expect(went).toEqual([39]);
     c.back = 40;
     for (const light of [true, false]) {
-      c.light = light;
+      c.shortDraw = light;
       c.stayNewest(list);
     }
     expect(went).toEqual([39]);
