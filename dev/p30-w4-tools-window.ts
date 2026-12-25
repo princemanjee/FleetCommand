@@ -106,6 +106,10 @@ writeFileSync(
   `const a = await import(${adapters});
 for (const c of [...a.SHIP_CLASSES, ...a.ACP_SHIP_CLASSES])
   Object.assign(c, { program: ${JSON.stringify(standIn)}, acp: undefined });
+// The computer's own name is read from the system, not from a setting: a made-up one here too.
+const { mock } = await import("bun:test");
+const os = { ...(await import("node:os")), hostname: () => "sample-pc" };
+for (const id of ["node:os", "os"]) mock.module(id, () => ({ ...os, default: os }));
 `,
 );
 const probe = join(tree, "stand-in-probe.ts");
@@ -252,7 +256,7 @@ const log: string[] = [];
 const realNames = [userInfo().username, hostname()].map((n) => n.toLowerCase());
 const noRealNames = () => {
   for (const read of [
-    ["spend", "--json"],
+    ["spend", "panel", "--json"],
     ["waste", "--json"],
     ["sector", "ls", "--json"],
     ["agent", "ls", "--json"],
@@ -260,7 +264,12 @@ const noRealNames = () => {
   ]) {
     const r = spawnSync(
       process.execPath,
-      [resolve(import.meta.dir, "..", "src", "cli.ts"), ...read],
+      [
+        "--preload",
+        preload,
+        resolve(import.meta.dir, "..", "src", "cli.ts"),
+        ...read,
+      ],
       { cwd: repo, encoding: "utf8", env: { ...env, FLEET_HOME: home } },
     );
     const said = `${r.stdout}${r.stderr}`.toLowerCase();
@@ -364,10 +373,23 @@ try {
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));
   if (replies() > 0) throw new Error("a model answered: this run was not free");
+} catch (e) {
+  // Printed here: a failing clean-up below would hide it.
+  console.error(e);
+  throw e;
 } finally {
   run(["do", "app.quit"]);
   await sleep(1500);
   pw?.close();
   core.stop();
-  rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
+  try {
+    rmSync(tree, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 500,
+    });
+  } catch {
+    console.log(`left behind: ${tree}`);
+  }
 }
