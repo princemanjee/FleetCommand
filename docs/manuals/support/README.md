@@ -258,7 +258,7 @@ flowchart TD
 fleetctl watch status
 ```
 
-It should print `running pid <n> since <time>`. If not, start it with `fleetctl hq` (or `fleetctl watch --terminal`). After an upgrade, `fleetctl watch restart` makes the watcher run the new code.
+It should print `running pid <n> since <time>`. A watcher that ended is started again within a minute while Herdr's terminal core runs (`fleetctl watch autostart` shows the timer that does it), and every FleetView page says when it is not running. One stopped with `fleetctl watch stop` stays stopped. If it does not come back, start it with `fleetctl hq` (or `fleetctl watch --terminal`). After an upgrade, `fleetctl watch restart` makes the watcher run the new code.
 
 **Past cause (2026-11-27):** on the Mac every wake failed with `status_mismatch` and stayed queued. The watcher sent wakes with the core's idle guard, which refuses a First Mate whose turn is `done`. Wakes to a `done` First Mate are now sent without that guard. The waiting wakes are in `<fleet home>/watcher/wake/`.
 

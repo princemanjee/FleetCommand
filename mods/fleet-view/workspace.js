@@ -2,6 +2,7 @@
 // the machine view, Tokens & Access and global Settings. shared("mp.view") decides which.
 import { cardHead as cardHeader, emptyLine, skeleton, relTime, relShort, kbd, section } from "./ide.js";
 import { T } from "./tokens.js";
+import { watcherBanner } from "./watcherdown.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
@@ -363,6 +364,8 @@ export class Workspace {
       .when(Boolean(fleetctlBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(fleetctlBanner(t))))
       // The live store is down: every page says "as of <time>" over its last values (task P26.SS5.SH1.T1, D4).
       .when(Boolean(liveDownBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(liveDownBanner(t))))
+      // This machine's watcher is not running, or was not until just now (task P30.SS1.SH1.T38).
+      .when(Boolean(watcherBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(watcherBanner(t))))
       // The Ship's Log fills the center too, with a gutter: its columns scroll on their own and its reply field
       // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
       .child(v.kind === "map" ? body
