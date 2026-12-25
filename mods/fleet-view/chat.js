@@ -32,7 +32,8 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, taskNoteMoved, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater, asksSomething, replyThread } from "./counts.js";
+import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread } from "./counts.js";
+import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
@@ -231,6 +232,7 @@ export class Chat {
   init(cx) {
     this.project = null;
     this.events = [];
+    this.doneIds = new Set();
     this.tab = "chat"; // fixed: messages and task updates
     this.filter = null;
     this.pair = null;
@@ -314,7 +316,8 @@ export class Chat {
     const k = e.key, m = e.modifiers ?? {};
     if (m.control || m.alt || m.platform || !KC(this).fh?.is_focused?.()) return;
     const list = this.visible();
-    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && x.to === "ty" && asksSomething(x) ? i : -1)).filter((i) => i >= 0);
+    const allEv = withSent(this.events, this.sent).events;
+    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && !this.questionState(x, allEv).answered ? i : -1)).filter((i) => i >= 0);
     const cur = this.hoverMsg != null && asks.includes(this.hoverMsg) ? this.hoverMsg : asks.includes(this.selMsg) ? this.selMsg : null;
     const q = QUICK.find(([key]) => key === k);
     if (q && cur != null) this.answerAsk(cx, list[cur], q[0], q[3]);
@@ -506,6 +509,8 @@ export class Chat {
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
       // `sendSlug` is where a new line goes (the plan home's copy).
       const conv = await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
+      const marks = await readMarksNow().catch(() => null);
+      if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
       // A read that came back empty never draws over the lines on screen for the same project (task T176: at the
       // window's start the project list may not be in yet, and the conversation then reads nothing).
       const keep = slug && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(slug);
@@ -1011,6 +1016,7 @@ export class Chat {
     const p = this.project;
     const tr = traceSend(text, to);
     const line = sentLine(this.events, to, text, task);
+    if (thread) line.thread = thread;
     line.saving = true;
     this.sent = [...(this.sent ?? []), line].slice(-20);
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
@@ -1042,12 +1048,34 @@ export class Chat {
         forgetConversation();
         const events = (await loadConversation(p.slug, { fresh: true })).events;
         if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
+        loadMailbox().then((m) => publishCount(m.open)).catch(() => {});
       }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
       this.reload(cx);
     });
     if (inRender) cx.timer.after(1, work); else work(cx);
+  }
+
+  doneKeys(e) {
+    const out = [this.project?.slug, this.eventsSlug, this.sendSlug, e?.src, this.project?.name].filter(Boolean);
+    return [...new Set(out)];
+  }
+  eventIndex(allEv, e) {
+    const i = allEv.indexOf(e);
+    if (i >= 0) return i;
+    return e?.id ? allEv.findIndex((x) => x?.id === e.id) : -1;
+  }
+  questionState(e, allEv) {
+    const evIdx = this.eventIndex(allEv, e);
+    const holds = this.project?.planItems ?? this.project?.holds ?? null;
+    const answerer = leadOf(this.project) ?? FIRST_MATE;
+    const doneShared = shared("mp.mailboxDone");
+    const done = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
+    const superseded = evIdx >= 0 && supersededInThread(allEv, evIdx);
+    const rawAns = evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done, keys: this.doneKeys(e), answerer }) : null;
+    const ans = superseded && rawAns?.kind === "done" ? null : rawAns;
+    return { ans, superseded, answered: Boolean(ans) || superseded };
   }
 
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on
@@ -1090,13 +1118,15 @@ export class Chat {
     const sent = mine ? sentLineState(e, Date.now(), Boolean(e.queued) && firstMateBusy(liveFirstMate(this.fmTo)?.address)) : null;
     // A question or approval request to you; a plain statement to you ("received ...") gets no Approve / Reject / Wait (P8.SS1.SH1.T40).
     const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);
-    // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
-    // Read against every event: the decision record is a system line the chat tab does not list (the Mailbox's rule).
-    const answered = askedMe && answeredLater(this.events, this.events.indexOf(e));
+    // Answered already (in chat, via approval/hold/Decisions, or marked done) or superseded by a newer question in the
+    // same thread: no quick answers left under it. Read against every event including optimistic sent lines (T36).
+    const allEv = askedMe ? withSent(this.events, this.sent).events : null;
+    const qState = askedMe ? this.questionState(e, allEv) : { ans: null, superseded: false, answered: false };
+    const { ans, answered } = qState;
     const listKb = Boolean(KC(this).fh?.is_focused?.());
     const kbSel = listKb && this.selMsg === i && this.hoverMsg == null;
     // Key hints (A R W) while the row is hovered or keyboard-selected.
-    const hints = askedMe && (hovered || kbSel);
+    const hints = askedMe && !answered && (hovered || kbSel);
     const quick = (id, label, color, text, key) => h_flex().id(id).h(22).pl(8).pr(hints ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()
       .border_1().border_color(t.border).text_color(color).text_size(T.text.xs).font_medium().hover((s) => s.bg(t.hover).border_color(t.input))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1137,9 +1167,12 @@ export class Chat {
         // A line to a First Mate: waiting (queued for its turn), then delivered (P1.SS2.SH1.T19).
         .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
-        // A question to you: answer with one click.
+        // A question to you: answer with one click; once answered or marked done, show what was decided and when.
         .when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
-          .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key))))))
+          .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key)))))
+        .when(askedMe && Boolean(ans), (el) => el.child(h_flex().id(`mp-c-ans-${i}`).pt(3).pb(2).gap(6).items_center()
+          .child(wrapText().text_size(T.text.xs).text_color(t.dim).child(formatAnswerLabel(ans)))
+          .when(Boolean(ans?.at), (el) => el.child(relTime(t, `mp-c-ans-ts-${i}`, ans.at, { text: fmtTime(ans.at) }))))))
       // Hover: reply straight to the sender (icon button, top right of the row).
       .when(hovered && !mine, (el) => el.child(h_flex().absolute().top(grouped ? 0 : 8).right(12).child(
         iconButton(t, `mp-c-reply-${i}`, "send", (_e, cx) => { this.replyTo = e; this.input.focus(); cx.notify(); }, `Reply to ${e.from}`, { size: 22, filled: true }))));

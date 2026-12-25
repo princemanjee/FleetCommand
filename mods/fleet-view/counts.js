@@ -46,8 +46,9 @@ export function waitsOnYou(it) {
 }
 // Needs you, the Mailbox's part: questions and approvals not answered, done or snoozed. Task P30.SS1.SH1.T27: it said 72 with
 // no question open, for it held the watcher's notices and the Tasks in review (the First Mate's to look at).
+const itemDoneKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
 export function needsYouItems(items, inactive) {
-  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !inactive?.has?.(it.id) && waitsOnYou(it));
+  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !isMarkedDone(it, inactive, itemDoneKeys(it)) && waitsOnYou(it));
 }
 export const needsYouCount = (items, inactive) => needsYouItems(items, inactive).length;
 /** Needs you: the Mailbox's part and the Decisions page's number, the one sum every badge shows.
@@ -60,19 +61,118 @@ export function needsYouTotal(mail, decisions) {
 
 // Whether events[i] (a screen event addressed to you, events oldest first) has been answered by a later one.
 // An approval request is answered only by its decision (a ledger approval.decide naming it, or "Approved #N" /
-// "Rejected #N" from you); anything else by your next message to its sender. The Mailbox and a spacedock's
-// Overview both use this, so "Today" never says an answered ask needs you (task P8.SS1.SH1.T10).
-export function answeredLater(events, i) {
+// "Rejected #N" from you); anything else by your next message to its sender or in its thread. The Mailbox and a
+// spacedock's Overview both use this, so "Today" never says an answered ask needs you (task P8.SS1.SH1.T10).
+const approvalIdOf = (e) => /^Approval #(\d+)/.exec(e?.text ?? "")?.[1] ?? e?.approvalId ?? null;
+const formatHoldAnswer = (a) => {
+  const opt = String(a?.option ?? "").trim();
+  const words = String(a?.words ?? "").trim();
+  if (!opt || opt === "custom") return words || "Answered";
+  if (words && words.toLowerCase() !== opt.toLowerCase()) return `${opt}: ${words}`;
+  return opt;
+};
+const findAnsweredHold = (e, holds) => {
+  if (!holds) return null;
+  const list = Array.isArray(holds) ? holds : [];
+  if (!list.length) return null;
+  const apId = e.type === "approval" ? approvalIdOf(e) : null;
+  const decMatch = DECISION_ID.exec(String(e.text ?? ""))?.[0]?.toLowerCase() ?? null;
+  const holdId = e.hold ? String(e.hold).toLowerCase() : null;
+  const msgId = e.id ? String(e.id) : null;
+  for (const item of list) {
+    const h = item?.hold ?? item;
+    if (!h || h.state !== "answered" || !h.answer) continue;
+    const id = String(item?.id ?? "").toLowerCase();
+    const src = String(h.source ?? "");
+    const match = (holdId && id === holdId)
+      || (decMatch && id === decMatch)
+      || (apId != null && src === `approval:${apId}`)
+      || (msgId != null && src === `message:${msgId}`);
+    if (match) return h;
+  }
+  return null;
+};
+
+const isOpenAsk = (q) => Boolean(q) && q.from !== "ty" && !q.fm && q.to === "ty" && asksSomething(q);
+const isUnthreaded = (x) => !x?.thread || x.thread === x.id;
+
+/** Whether a mailbox done Set marks event `e` done (by bare id, legacy id, thread, approvalId, hold, or `<key>:<id>`). */
+export function isMarkedDone(e, done, keys = []) {
+  if (!e || !done || !done.size) return false;
+  const ids = [e.id, e.legacy, e.msgId, e.thread, e.approvalId, e.hold].filter((x) => x != null && String(x) !== "").map(String);
+  for (const id of ids) {
+    if (done.has(id)) return true;
+    for (const k of keys) {
+      if (k && done.has(`${k}:${id}`)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The answer to a question `events[i]` (oldest first), or null while it is still open.
+ * Checks: approval decision / "Approved|Rejected #N", in-chat reply from "ty" (explicit thread match, or an
+ * unthreaded message answering only the newest open question before it), answered hold/decision (`opts.holds`,
+ * from Decisions page or `fleetctl hold answer`), and mailbox done marks (`opts.done` Set, `opts.keys` prefix list).
+ */
+export function questionAnswer(events, i, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const e = list[i];
-  if (!e) return false;
+  if (!e) return null;
   const later = list.slice(i + 1);
   if (e.type === "approval") {
-    const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
-    return later.some((x) => (apId != null && x.answers === apId)
-      || (x.from === "ty" && x.to === e.from && new RegExp(`^(Approved|Rejected) #${apId}\\b`).test(x.text ?? "")));
+    const apId = approvalIdOf(e);
+    const re = apId != null ? new RegExp(`^(Approved|Rejected) #${apId}\\b`) : null;
+    const hit = later.find((x) => (apId != null && x.answers === apId)
+      || (re && x.from === "ty" && x.to === e.from && re.test(x.text ?? "")));
+    if (hit) return { kind: "approval", text: String(hit.text ?? "").trim() || "Decided", at: hit.ts ?? null, event: hit };
+  } else {
+    const th = replyThread(e);
+    const answerer = opts.answerer ? String(opts.answerer) : null;
+    const hit = later.find((x, off) => {
+      if (x.from !== "ty") return false;
+      // 1) Explicit reply in this question's thread: always answers this question.
+      if (th != null && replyThread(x) === th && !isUnthreaded(x)) return true;
+      if (e.id != null && x.thread === e.id && x.id !== e.id) return true;
+      // 2) An unthreaded line from ty answers only the newest open question before it.
+      if (!isUnthreaded(x)) return false;
+      const toMe = x.to === e.from;
+      const toTeam = Boolean(answerer && e.from === answerer && (!x.to || x.to === "all"));
+      if (!toMe && !toTeam) return false;
+      const end = i + 1 + off;
+      const between = list.slice(i + 1, end);
+      const hasNewer = between.some((q) => isOpenAsk(q) && (toTeam || q.from === e.from));
+      return !hasNewer;
+    });
+    if (hit) return { kind: "reply", text: String(hit.text ?? "").trim() || "Answered", at: hit.ts ?? null, event: hit };
   }
-  return later.some((x) => x.from === "ty" && x.to === e.from);
+  const hold = findAnsweredHold(e, opts.holds);
+  if (hold) return { kind: "hold", text: formatHoldAnswer(hold.answer), at: hold.answer.at ?? null };
+  if (isMarkedDone(e, opts.done, opts.keys)) return { kind: "done", text: "Marked done", at: null };
+  return null;
+}
+
+/** Short label shown in place of Approve / Reject / Wait once a question is answered or marked done. */
+export function formatAnswerLabel(ans) {
+  if (!ans) return "";
+  if (ans.kind === "done") return "Marked done";
+  if (ans.kind === "approval") return ans.text || "Decided";
+  return `Answered: ${ans.text}`;
+}
+
+/** Whether `events[i]` is an older question in its thread replaced by a newer question to "ty" in the same thread. */
+export function supersededInThread(events, i) {
+  const list = Array.isArray(events) ? events : [];
+  const e = list[i];
+  const th = replyThread(e);
+  if (!e || !th) return false;
+  return list.slice(i + 1).some((x) => isOpenAsk(x) && replyThread(x) === th);
+}
+
+export function answeredLater(events, i, opts = {}) {
+  const ans = questionAnswer(events, i, { answerer: "first-mate", ...opts });
+  if (ans && (ans.kind === "approval" || ans.kind === "reply" || ans.kind === "hold")) return true;
+  return supersededInThread(events, i);
 }
 
 // Whether a message asks you something: an approval request, or text with a question or a request for your
