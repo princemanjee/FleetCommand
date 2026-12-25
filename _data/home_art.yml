@@ -15,8 +15,8 @@
 # A picture with figures drawn into it carries `label` (Measured or Illustrative) and `basis` (where every figure in it
 # comes from, with its date), shown under the picture.
 #
-# Product shots (`ratio: window`) are real FleetView screens from a hidden proof window on the sample fleet
-# (dev/p24-product-shots-window.ts); they have no alternate and are never drawn or edited by hand.
+# Product shots (`ratio: window`) are real FleetView screens from a hidden window on a made-up fleet
+# (scripts/manual-pictures.ts); they have no alternate and are never drawn or edited by hand.
 slots:
   # Hero: beside the product shot under the headline.
   - id: hero-16x9
