@@ -46,8 +46,17 @@ describe("the model", () => {
     const mine = { kind: "owner", by: "ty", text: "x", source: "note" };
     expect(row(mine)).toMatchObject({
       who: "Fleet Admiral",
-      foot: "on the card only",
+      foot: "on the card; not sent through the inbox",
     });
+    // Not sent, or stuck: the reason, in normal text.
+    expect(row({ ...mine, notSent: "no agent is running" })).toMatchObject({
+      foot: "Saved on the card, not sent: no agent is running",
+      warn: true,
+    });
+    expect(
+      row({ ...mine, receipt: { state: "accepted", stuck: "it has ended" } }),
+    ).toMatchObject({ foot: "Not delivered yet: it has ended", warn: true });
+    expect(row({ ...mine, receipt: { state: "accepted" } }).warn).toBe(false);
     expect(row({ ...mine, receipt: { state: "delivered" } }).foot).toBe(
       "delivered to the agent",
     );
@@ -57,6 +66,24 @@ describe("the model", () => {
     expect(row({ kind: "system", by: "system", text: "s" }).foot).toBe("");
     expect(m.commentRows(null)).toEqual([]);
   });
+});
+
+test("the toast after a comment says what fleetctl did with it", () => {
+  expect(
+    m.commentToast("T1", "ok\nsent to T1's agent on pc as message 0001"),
+  ).toEqual([
+    "Comment sent",
+    "Sent to T1's agent on pc as message 0001",
+    "success",
+  ]);
+  expect(
+    m.commentToast("T1", "ok\nnot sent: no agent is running on this Task"),
+  ).toEqual([
+    "Comment saved, not sent",
+    "It is on the card of T1, but no agent got it: no agent is running on this Task.",
+    "info",
+  ]);
+  expect(m.commentToast("T1", "ok")[0]).toBe("Comment saved, not sent");
 });
 
 describe("the tab", () => {

@@ -782,7 +782,13 @@ export async function inboxPass(
   const head = parseMessageHeader(readFileSync(next.file, "utf8"));
   await send(
     terminal.address,
-    messageForAgent(task, next.num, next.line, head.from),
+    messageForAgent(
+      task,
+      next.num,
+      next.line,
+      head.from,
+      !terminal.address.includes("/"),
+    ),
     terminal.status?.state === "idle",
   );
   await recordReceipt(
@@ -1129,8 +1135,10 @@ export function messageForAgent(
   num: number,
   line: string,
   from = "supervisor",
+  /** False for an agent on another machine: its own inbox does not hold this number, or holds another message by it. */
+  ack = true,
 ): string {
-  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${line} (when it is handled, run: fleetctl inbox ack ${task} ${num})`;
+  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${line}${ack ? ` (when it is handled, run: fleetctl inbox ack ${task} ${num})` : ""}`;
 }
 
 /**
