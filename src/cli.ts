@@ -48,6 +48,7 @@ import {
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { readOnlyRefusal } from "./deep-search.ts";
+import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
@@ -152,7 +153,12 @@ import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
 import { runTermCommand } from "./term-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
-import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
+import {
+  type InstalledPlace,
+  installedProgram,
+  inTemporaryPlace,
+  runUpgradeCommand,
+} from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
 import { runWasteCommand } from "./waste.ts";
@@ -164,7 +170,6 @@ import {
 import { switchWindow } from "./window-layout.ts";
 import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
-import { runDeltaCommand } from "./delta-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -991,19 +996,29 @@ export function main(
   return helpRequested ? 0 : 1;
 }
 
-/** What the restarted watcher runs: the fleetctl the screens run when installed, else this program. */
-/** The fleetctl a login item starts: the installed one, else this binary when compiled; none from source. */
-function autostartProgram(): string | undefined {
+/** Where this machine's installed fleetctl is looked for. */
+function installedPlace(): InstalledPlace {
   const platform = process.platform as "win32" | "darwin" | "linux";
-  const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
-  if (installed !== undefined) return installed;
-  const self = selfCommand();
-  return self.length === 1 ? self[0] : undefined;
+  return { platform, herdrHome: herdrHomeDir({ platform }), env: process.env };
 }
 
+/**
+ * The fleetctl a login item starts: the installed one, else this binary when compiled; none from source, and never
+ * one in the temporary folder, which the system clears (task P30.SS1.SH1.T34).
+ */
+function autostartProgram(): string | undefined {
+  const place = installedPlace();
+  const installed = installedProgram(place);
+  if (installed !== undefined) return installed;
+  const [self, ...rest] = selfCommand();
+  return self === undefined || rest.length > 0 || inTemporaryPlace(self, place)
+    ? undefined
+    : self;
+}
+
+/** What the restarted watcher runs: the installed fleetctl, else this program. */
 function installedWatchArgv(): string[] {
-  const platform = process.platform as "win32" | "darwin" | "linux";
-  const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
+  const installed = installedProgram(installedPlace());
   return [...(installed === undefined ? selfCommand() : [installed]), "watch"];
 }
 

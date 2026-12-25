@@ -9,12 +9,12 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck } from "./localcopy.js";
+import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
 import { liveSync } from "./decisions.js";
-import { CATCH_UP_EVERY_MS, OWN_EVERY_MS, createOwnRead, storeCaughtUp } from "./ownread.js";
+import { CATCH_UP_EVERY_MS, OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
 import { readsProject } from "./pagereads.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -219,19 +219,19 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       let ownWanted = false;
       spawn(async () => {
         let readAt = 0, polledAt = 0, awayAt = 0, backAt = 0, seen = null, quiet = "", trouble = null;
+        // A change of the window's shared state draws too, so it is written only with news.
         const tell = () => { setLiveOwn(own.state()); setShared("mp.liveOwn", own.state()); };
+        const news = ownNews(() => { tell(); liveProjectsNow(); copyChanged(); redraw.request(); });
         const readOwn = async () => {
-          const p = seen;
           const r = await own.read();
           readAt = Date.now();
           const st = own.state();
           if (!alive()) return;
-          tell();
+          setLiveOwn(st);
           if (r.ok) pages.ownRead(st.view, join.machine);
           if (st.error !== trouble) { trouble = st.error; trace(trouble ? `this machine's records: ${trouble}` : "this machine's records read again"); }
           if (st.reads === 1 && r.ok) trace(`this machine's records: ${r.changed} values`);
-          if (r.changed || (r.ok && st.reads === 1) || p !== seen) { liveProjectsNow(); copyChanged(); }
-          redraw.request();
+          news(r, st, [seen, pages.ready(), ownCurrent()]);
         };
         for (;;) {
           await sleep(VIEW_EVERY_MS);
@@ -240,7 +240,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           if (!live) { awayAt = s.phase === "down" ? t : awayAt; backAt = 0; } else backAt ||= t;
           if (!live && !own.on()) { own.turn(true); readAt = 0; trace("the store does not answer: this machine's records are read"); }
           // A machine fell silent or is back: no value changed, but what is drawn of it does.
-          const q = [...silentNow(t).keys()].join(",");
+          const q = `${[...silentNow(t).keys()].join(",")}|${ownCurrent(t)}`;
           if (q !== quiet) { quiet = q; liveProjectsNow(); copyChanged(); redraw.request(); }
           if (!own.on()) { ownWanted = false; continue; }
           if (live && storeCaughtUp(liveValues().get("fleet", `${join.machine}._.machine`), s.liveAt ?? t, awayAt)) {
@@ -261,6 +261,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           await readOwn();
         }
       });
+      const news = newsOnly(() => redraw.request());
       const client = createLiveClient({
         join,
         own,
@@ -270,7 +271,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         sleep,
         now: Date.now,
         cursors: FILL.cursors,
-        onState: (s) => { setLiveState(s); redraw.request(); },
+        onState: (s) => { setLiveState(s); news(s); },
         onBatch: () => redraw.request(),
       });
       mine = client;
@@ -279,7 +280,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         now: Date.now,
         sleep,
         onChange: () => { copyChanged(); },
-        onState: () => redraw.request(),
+        onState: () => news(liveState()),
         sources: [{
           name: "store",
           everyMs: POLL_EVERY_MS,

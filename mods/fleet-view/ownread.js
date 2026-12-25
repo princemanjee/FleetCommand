@@ -140,6 +140,22 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, id = `
   };
 }
 
+/**
+ * Asks for a redraw when a read of this machine's records is news: a value changed, or something else the pages say of it
+ * did (an error, the machines it is connected to, `more`: whether the page is ready and its values current). A read every 3 s
+ * that finds everything as it was draws nothing (P30.SS1.SH1.T33: an idle window used 1 to 2 cores). True when it asked.
+ */
+export function ownNews(request) {
+  let said = null;
+  return (r, st, more = null) => {
+    const words = JSON.stringify([st.on, st.error, st.view, st.terminals, st.machines, more]);
+    if (!r?.changed && words === said) return false;
+    said = words;
+    request();
+    return true;
+  };
+}
+
 /** Whether the store holds what this machine's records say: its watcher passed lately, and after the store was last away (ms). */
 export function storeCaughtUp(machineValue, now, awayAt = 0) {
   const at = Date.parse(machineValue?.watcher?.lastPassAt ?? "");

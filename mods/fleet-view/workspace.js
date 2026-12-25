@@ -136,6 +136,21 @@ export class Workspace {
     return this.agentPick;
   }
 
+  // Task P30.SS1.SH1.T33: while the page waits for its values, one timer looks whether the answer changed and only then
+  // draws. Each draw used to ask for the next one 100 ms later, for ever with the store down: 1 to 2 cores in a window
+  // drawn in software. A timer that a mod reload dropped is not waited for: after a second of silence a draw starts another.
+  watchWait(cx, said) {
+    this.waitSaid = said;
+    if (Date.now() - (this.waitLook ?? 0) < 1000) return;
+    const look = (cx) => {
+      if (livePageWait() !== this.waitSaid) { this.waitLook = 0; try { cx.notify(); } catch {} return; }
+      this.waitLook = Date.now();
+      cx.timer.after(100, look);
+    };
+    this.waitLook = Date.now();
+    cx.timer.after(100, look);
+  }
+
   reload(cx) {
     // B31: the Ship's Log field or scroll handle released (its view closed, a reload) is made again here, outside
     // render, on the view's own tick; the screen leaves it out of the draw until then.
@@ -298,7 +313,7 @@ export class Workspace {
     }
     if (wait) {
       this.waited = tabKey;
-      cx.timer.after(100, (cx) => { try { cx.notify(); } catch {} });
+      this.watchWait(cx, wait);
     } else if (this.waited) {
       const same = this.waited === tabKey;
       this.waited = null;
