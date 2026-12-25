@@ -411,14 +411,17 @@ beforeEach(() => {
   wrapEnv();
   // Names the running test file to the programs it starts (task P30.SS1.SH1.T72, src/test-guard.ts).
   process.env[TEST_FILE_ENV] = Bun.main;
+  // A file that ended by unsetting FLEET_HOME sent the next file to the real fleet home.
+  process.env[FLEET_HOME_ENV] ??= runHome;
   keepRosterSyncOff();
 });
 
 // The run-wide temporary fleet home (noted above, so it is removed at the end too).
-process.env[FLEET_HOME_ENV] = join(
+const runHome = join(
   mkdtempSync(join(tmpdir(), "fleetctl-run-")),
   "fleet-home",
 );
+process.env[FLEET_HOME_ENV] = runHome;
 
 afterAll(() => {
   closeAllHerdrApps();
