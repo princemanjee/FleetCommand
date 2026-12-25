@@ -78,7 +78,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: fleetctl window check [--out <folder>] [--page <id>[,<id>...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page and writes report.html; exits 1 when a page is red)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page and writes report.html; exits 1 when a page is red)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);

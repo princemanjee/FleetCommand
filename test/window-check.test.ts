@@ -372,7 +372,7 @@ describe("window check: the command", () => {
       // the real driver is there in this checkout, and answers wrong usage without opening anything
       lines.length = 0;
       expect(await runWindowCheckEntry(["--no-such-option"], io)).toBe(2);
-      expect(lines.join("\n")).toContain("Usage: fleetctl window check");
+      expect(lines.join("\n")).toContain("Usage: bun src/cli.ts window check");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

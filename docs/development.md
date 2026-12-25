@@ -1215,7 +1215,7 @@ Checks: `bun test test/screen-check.test.ts` (the comparisons and the command, w
 
 ## Window check: the real window on a throwaway fleet (task P30.SS2.SH1.T1)
 
-`fleetctl window check [--out <folder>] [--page <id>,<id>] [--keep]` opens the real FleetView window, hidden, on a fleet it makes for the run, visits every page and writes one report page. Nothing appears on the screen and the keyboard is not taken. It is ticket G1 of `.scratch/fleetview-audit/fix-plan.md`: the other tickets of that plan are proved with it.
+`bun src/cli.ts window check [--out <folder>] [--page <id>,<id>] [--keep]` (the command `fleetctl window check`, from a source checkout) opens the real FleetView window, hidden, on a fleet it makes for the run, visits every page and writes one report page. Nothing appears on the screen and the keyboard is not taken. It is ticket G1 of `.scratch/fleetview-audit/fix-plan.md`: the other tickets of that plan are proved with it.
 
 **Where it runs.** From a source checkout: `bun src/cli.ts window check`. The driver is `dev/window-check.ts`, loaded at run time through `src/window-check-entry.ts` the way the dev commands are; a compiled `fleetctl` holds none of it and says that the check needs a source checkout. The rules and the report are in `src/window-check.ts`, the pages in `src/window-check-pages.ts`.
 
