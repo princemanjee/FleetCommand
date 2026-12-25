@@ -1240,6 +1240,8 @@ export const FAILURES = (now = Date.now()): string => {
   const day = (h: number) => iso(now, h).slice(0, 10);
   return `# Failure log
 
+Estimated dollars wasted: $14.95
+
 # Part 1. Failures by project
 
 ## ${day(20)} HarborShop: a receipt was sent twice

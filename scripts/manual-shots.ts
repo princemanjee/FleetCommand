@@ -93,7 +93,7 @@ export const SHOTS: Shot[] = [
   home("assets/img/home/shot-decisions.webp", ["decisions"]),
   home("assets/img/home/shot-spend.webp", ["spend"]),
   home("assets/img/home/shot-map.webp", ["map"]),
-  home("assets/img/home/shot-agents.webp", ["map", "peek:cmd-p1-ss1-sh1-t3"]),
+  home("assets/img/home/shot-agents.webp", ["map", "peek:cmd-p1.ss1.sh1.t3"]),
   // The PC's pictures.
   pc("development/img/pc-project-board.png", [`${shop}@board`]),
   pc("support/img/pc-machine-windows.png", [`go:vm:${PC}`]),
