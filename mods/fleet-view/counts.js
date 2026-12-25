@@ -7,6 +7,12 @@ export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
 // A decision kept in the plan (its item carries `hold`, or `held` in the live values) is no Task: 630 of them made the
 // Plan page say 1389 Tasks where there were 762 (task P30.SS1.SH1.T27).
 export const isDecision = (x) => x?.hold != null || Boolean(x?.held);
+// What an agent could not establish (`fleetctl report unknown`) is held for the First Mate, not the owner: it is in no
+// count of what waits on the owner (task P29.SS2.SH1.T1). Read from a hold, or from a plan item that carries one.
+export const forFirstMate = (x) => {
+  const h = x?.hold ?? x;
+  return x?.held === "unknown" || h?.state === "unknown" || String(h?.source ?? "").startsWith("report:unknown:");
+};
 // A Task closed because it was a second ticket for the same work is not work done, so no "done" count holds it.
 export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a word-for-word duplicate\b/i.test(String(x?.accepted?.words ?? ""));
 // The Tasks of a plan: its Planets are counted on their own.

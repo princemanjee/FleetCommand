@@ -543,7 +543,8 @@ describe("report unknown", () => {
       dock.inFlight.find((t) => t.id === "T1");
     await setItem(s.repo, "T1", { status: "doing" });
     expect(task(readStatus(s.repo))?.open[0]?.state).toBe("unknown");
-    expect(alertFromRecord("s", r.record)?.kind).toBe("decision");
+    // Message 0008: the First Mate is woken, the owner gets no alert (test/report-unknown.test.ts).
+    expect(alertFromRecord("s", r.record)).toBeUndefined();
     expect(statusIsTerminalVerb("unknown: why")).toBe(true);
   });
 

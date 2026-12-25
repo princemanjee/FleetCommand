@@ -35,6 +35,7 @@ import {
   syncDecisions,
 } from "./decision-files.ts";
 import {
+  ASK_ABOVE,
   type DecisionOption,
   needsSuggestion,
   normalizeOptions,
@@ -67,7 +68,7 @@ import { runAutoPublish, syncDocs } from "./docs-publish-auto.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { landStatus, waitingLine } from "./land.ts";
-import { LedgerError } from "./ledger.ts";
+import { appendEvent, LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
@@ -80,6 +81,7 @@ import {
   article,
   findItem,
   findRepoRoot,
+  forFirstMate,
   type Hold,
   openHoldsFor,
   PlanError,
@@ -88,6 +90,7 @@ import {
   readPlan,
   stampStatus,
   syncPlan,
+  UNKNOWN_SOURCE,
   updatePlan,
 } from "./plan-store.ts";
 import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
@@ -501,6 +504,11 @@ function answerInPlan(
       throw new PlanError(
         `${input.id} takes one option; only a multi-select decision takes more`,
       );
+    // Asking the level above is a step, not an answer: taken as one it would close the question with nobody asked.
+    if (forFirstMate(hold) && chosenList.includes(ASK_ABOVE))
+      throw new PlanError(
+        `to ask the owner, run fleetctl hold up ${input.id} "<why only the owner can answer it>"; it then goes on the Decisions page`,
+      );
     const chosen =
       chosenList.length === 0 ? CUSTOM_OPTION : chosenList.join("; ");
     if (input.words.trim() === "")
@@ -552,6 +560,61 @@ function answerInPlan(
       result: next,
     };
   });
+}
+
+/**
+ * Pass what an agent could not establish on to the owner (`fleetctl hold up`, task P29.SS2.SH1.T1): the First Mate's
+ * own step, with why, and the only way such a question reaches the Decisions page. The ledger keeps who passed it up.
+ */
+export async function passUp(
+  root: string,
+  id: string,
+  why: string,
+  o: DecisionFileOptions = {},
+): Promise<PlanItem> {
+  const reason = why.replace(/\s+/g, " ").trim();
+  if (reason === "")
+    throw new PlanError("up needs the reason only the owner can answer it");
+  const passed = await updatePlan(root, o, (current) => {
+    const plan = requirePlanIn(current);
+    const item = heldItem(plan, id);
+    const hold = item.hold as Hold;
+    if (hold.state === "answered")
+      throw new PlanError(`${id} is already answered`);
+    if (!forFirstMate(hold))
+      throw new PlanError(`${id} already waits for the Fleet Admiral`);
+    const reasons = `The First Mate passed this on: ${reason}`;
+    const next: PlanItem = {
+      ...item,
+      desc: reasons,
+      hold: {
+        ...hold,
+        // An ordinary report's question from here on, so everything that lists the owner's decisions lists it.
+        source: `report:${hold.source?.slice(UNKNOWN_SOURCE.length)}`,
+        // Nobody is above the owner.
+        options: hold.options.filter((x) => optionTexts([x])[0] !== ASK_ABOVE),
+        reasons,
+      },
+    };
+    return {
+      plan: {
+        ...plan,
+        items: plan.items.map((i) => (i.id === id ? next : i)),
+      },
+      result: next,
+    };
+  });
+  await recordDecision(root, id, o);
+  await appendEvent(
+    root,
+    {
+      kind: "hold.up",
+      actor: "first-mate",
+      data: { hold: id, task: passed.hold?.origin, why: reason },
+    },
+    o,
+  );
+  return passed;
 }
 
 /** Put a hold off to a date (YYYY-MM-DD); it stays open and keeps gating its origin. */
@@ -675,16 +738,16 @@ export interface SpacedockAnswered {
   holds: AnsweredHold[];
 }
 
-/** The answered holds of one repository, newest first. */
+/** The answered holds of one repository, newest first; `owners` leaves out what was the First Mate's to answer. */
 export function answeredHolds(
   root: string,
-  o: PlanOptions = {},
+  o: PlanOptions & { owners?: boolean } = {},
 ): AnsweredHold[] {
   const plan = readPlan(root, o);
   const out: AnsweredHold[] = [];
   // Task P8.SS1.SH1.T84: a decision on file whose task this plan lacks is listed from its file.
   for (const r of fileOnlyDecisions(root, plan))
-    if (r.answer !== undefined)
+    if (r.answer !== undefined && !(o.owners === true && forFirstMate(r)))
       out.push({
         id: r.id,
         origin: r.origin,
@@ -698,6 +761,7 @@ export function answeredHolds(
   for (const i of plan?.items ?? []) {
     const a = i.hold?.answer;
     if (i.hold === undefined || a === undefined) continue;
+    if (o.owners === true && forFirstMate(i.hold)) continue;
     out.push({
       id: i.id,
       origin: i.hold.origin,
@@ -932,6 +996,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
+  "       fleetctl hold up <id> <why>  (First Mate only: pass what an agent could not establish on to the Fleet Admiral)",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
   "       fleetctl hold close <id> --not-needed <why>  (First Mate only: close a decision that needs no answer; nothing is chosen, nothing runs)",
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
@@ -1323,6 +1388,7 @@ export async function runHoldCommand(
   const verb =
     sub === "answer" ||
     sub === "defer" ||
+    sub === "up" ||
     sub === "list" ||
     sub === "suggest" ||
     sub === "close"
@@ -1341,6 +1407,7 @@ export async function runHoldCommand(
         hold: ["prompt", "option", "reason", "recommend", "reasons", "root"],
         answer: ["option", "words", "root", "by"],
         defer: ["until", "root"],
+        up: ["root"],
         list: ["root"],
         suggest: ["root"],
         close: ["as-copy-of", "not-needed", "root"],
@@ -1353,10 +1420,14 @@ export async function runHoldCommand(
     );
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
-    const want = verb === "list" ? 0 : 1;
+    const want = verb === "list" ? 0 : verb === "up" ? 2 : 1;
     if (f.positional.length !== want)
       throw new PlanError(
-        want === 0 ? "list takes no arguments" : `${verb} needs one argument`,
+        want === 0
+          ? "list takes no arguments"
+          : verb === "up"
+            ? "up needs the decision id and why only the owner can answer it"
+            : `${verb} needs one argument`,
       );
     const target = f.positional[0] as string;
     if (verb === "hold") {
@@ -1498,6 +1569,12 @@ export async function runHoldCommand(
             `${i + 1}. ${x.text}${x.recommended ? " (recommended)" : ""}: ${x.reason}`,
           );
       }
+    } else if (verb === "up") {
+      await refuseAgentAnswer(root, o);
+      const item = await passUp(root, target, f.positional[1] as string, po);
+      o.out(
+        `passed ${item.id} up: it is on the Decisions page for the Fleet Admiral`,
+      );
     } else if (verb === "defer") {
       const until = one(f, "until");
       if (until === undefined) throw new PlanError("defer needs --until");
@@ -1510,7 +1587,7 @@ export async function runHoldCommand(
       else
         for (const h of holds)
           o.out(
-            `${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  gates ${h.gates.id}  ${h.prompt}`,
+            `${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}${forFirstMate(h) ? "  for the First Mate" : ""}  gates ${h.gates.id}  ${h.prompt}`,
           );
     }
     return 0;
@@ -1545,6 +1622,7 @@ export async function runBearingsCommand(
       for (const s of listSpacedocks({ ...po, fleetHome: o.fleetHome }))
         if (s.exists) docks.push({ name: s.name, path: s.path });
     const decisions: SpacedockBearings[] = [];
+    const firstMate: SpacedockBearings[] = [];
     const work: SpacedockWork[] = [];
     const heldShips: SpacedockHeldShips[] = [];
     const answered: SpacedockAnswered[] = [];
@@ -1637,7 +1715,11 @@ export async function runBearingsCommand(
             `${d.name}: docs update decision not kept: ${(e as Error).message}`,
           );
         });
-        holds = openHolds(d.path, po);
+        const open = openHolds(d.path, po);
+        holds = open.filter((h) => !forFirstMate(h));
+        const below = open.filter(forFirstMate);
+        if (below.length > 0)
+          firstMate.push({ spacedock: d.name, path: d.path, holds: below });
         const plan = readPlan(d.path, po);
         if (plan !== undefined) {
           const w = planWork(plan);
@@ -1663,7 +1745,10 @@ export async function runBearingsCommand(
         );
       }
       try {
-        const done = answeredHolds(d.path, po).slice(0, 20);
+        const done = answeredHolds(d.path, { ...po, owners: true }).slice(
+          0,
+          20,
+        );
         if (done.length > 0)
           answered.push({ spacedock: d.name, path: d.path, holds: done });
       } catch {
@@ -1697,7 +1782,15 @@ export async function runBearingsCommand(
     if (f.json)
       o.out(
         JSON.stringify(
-          { decisions, work, answered, heldShips, landing, unsynced },
+          {
+            decisions,
+            ...(firstMate.length === 0 ? {} : { firstMate }),
+            work,
+            answered,
+            heldShips,
+            landing,
+            unsynced,
+          },
           null,
           2,
         ),
@@ -1716,6 +1809,13 @@ export async function runBearingsCommand(
         for (const h of d.holds)
           o.out(
             `  ${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  gates ${h.gates.id} (${h.gates.title})  ${h.prompt}`,
+          );
+      }
+      for (const d of firstMate) {
+        o.out(`${d.spacedock} (for the First Mate to answer):`);
+        for (const h of d.holds)
+          o.out(
+            `  ${h.id}  ${h.state}  gates ${h.gates.id} (${h.gates.title})  ${h.prompt}`,
           );
       }
       for (const d of heldShips) {

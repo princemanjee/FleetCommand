@@ -60,6 +60,7 @@ const timeOf = (s) => {
 /** Whether a decision is open now (a deferred one waits until its day). */
 export function isOpenHold(h, now = Date.now()) {
   if (!h || typeof h !== "object") return false;
+  if (forFirstMate(h)) return false; // not the owner's to answer
   if (h.state && h.state !== "open") return false;
   if (h.until && timeOf(h.until) > now) return false;
   return true;
@@ -337,6 +338,6 @@ export function ago(iso, now = Date.now()) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
-import { isDecision, isClosedDuplicate } from "./counts.js";
+import { isDecision, isClosedDuplicate, forFirstMate } from "./counts.js";
 import { registerMod } from "./modreg.js";
 registerMod("projectsmodel", SELF_MOD);

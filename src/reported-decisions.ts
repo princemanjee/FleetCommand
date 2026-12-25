@@ -13,6 +13,8 @@
 //   * The report and its decision close together. An answer on the page appends the `resolved` record for the
 //     report's key to the ledger (so the worker's open item closes), and a worker's own `resolved` report closes
 //     the decision, recorded as the worker's words, not the owner's.
+//   * A `report unknown` is held for the First Mate, not the owner (task P29.SS2.SH1.T1): its `source` starts with
+//     `report:unknown:`, and a line in the First Mate's mailbox names the decision and how to answer it.
 //   * A report whose Task is not in the plan, is not a Task, or is done already is left alone: there is nothing
 //     for the decision to gate.
 
@@ -32,8 +34,22 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
-import { type Hold, type Plan, type PlanItem, readPlan } from "./plan-store.ts";
-import { ASKING_STATES, MAX_LINE, REPORT_KIND, RESOLVED } from "./report.ts";
+import { say } from "./mailbox.ts";
+import {
+  forFirstMate,
+  type Hold,
+  type Plan,
+  type PlanItem,
+  readPlan,
+  UNKNOWN_SOURCE,
+} from "./plan-store.ts";
+import {
+  ASKING_STATES,
+  MAX_LINE,
+  REPORT_KIND,
+  RESOLVED,
+  shownState,
+} from "./report.ts";
 
 /** The start of the `source` of a hold made from a worker's report. */
 export const REPORT_SOURCE = "report:";
@@ -44,6 +60,8 @@ export const WORKER_CLOSED = "closed by the worker's resolved report";
 export interface ReportedDecision {
   /** The report's ledger record id. */
   record: string;
+  /** Whether it is a `report unknown`: something the agent could not establish. */
+  unknown: boolean;
   /** Its berth (`cmd-<task>`). */
   actor: string;
   /** The Task id the berth belongs to. */
@@ -96,8 +114,11 @@ export function reportedDecisions(
     if (!Array.isArray(raw) || raw.length === 0) continue;
     const line = text(r.data?.line);
     if (line.trim() === "") continue;
+    const unknown = shownState(r.data) === "unknown";
+    const from = unknown ? UNKNOWN_SOURCE : REPORT_SOURCE;
     const d: ReportedDecision = {
       record: r.id,
+      unknown,
       actor,
       task,
       ...(key === "" ? {} : { key }),
@@ -105,10 +126,7 @@ export function reportedDecisions(
       options: normalizeOptions(raw),
       multi: r.data?.multi === true,
       at: r.ts,
-      source:
-        key === ""
-          ? `${REPORT_SOURCE}${r.id}`
-          : `${REPORT_SOURCE}${actor}#${key}`,
+      source: key === "" ? `${from}${r.id}` : `${from}${actor}#${key}`,
     };
     out.push(d);
     if (key !== "") byKey.set(slot, d);
@@ -229,6 +247,7 @@ async function pass(
       );
       if (reused) continue;
       result.held.push(item.id);
+      if (forFirstMate(item.hold)) await tellFirstMate(root, d, item.id, o);
       // The standing order may have answered it at once (a fallback-only decision): close the report too.
       if (item.hold?.state === "answered" && d.key !== undefined) {
         await resolveReport(root, d, item.hold, o);
@@ -260,6 +279,23 @@ async function pass(
   }
 }
 
+/** The line in the First Mate's mailbox for what an agent could not establish. The hold stands when it fails. */
+async function tellFirstMate(
+  root: string,
+  d: ReportedDecision,
+  id: string,
+  o: LedgerOptions,
+): Promise<void> {
+  const what = d.line.replace(/\s+/g, " ").trim();
+  await say(
+    root,
+    d.actor,
+    "first-mate",
+    `I don't know: ${what.length > 200 ? `${what.slice(0, 197)}...` : what}. Answer it with: fleetctl answer ${id} --option <1 look further, 2 stop here> or --words "<what you know>". Only when nobody but the owner can answer it: fleetctl hold up ${id} "<why>".`,
+    { ...o, task: d.task },
+  ).catch(() => {});
+}
+
 /** Append the `resolved` record that closes a report whose decision was answered. */
 async function resolveReport(
   root: string,
@@ -276,7 +312,7 @@ async function resolveReport(
       data: {
         state: RESOLVED,
         line: short(
-          `answered on the Decisions page: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
+          `answered ${forFirstMate(hold) ? "by the First Mate" : "on the Decisions page"}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
         ),
         key: d.key,
         status: "resolved",
@@ -285,4 +321,22 @@ async function resolveReport(
     },
     o,
   );
+  if (!d.unknown) return;
+  // The agent waits on this answer, so it goes to its inbox at once, whoever gave it (task P29.SS2.SH1.T1).
+  const words = hold.answer?.words ?? "";
+  const said =
+    chosen === CUSTOM_OPTION
+      ? words
+      : `${chosen}${words === "" || words === chosen ? "" : `: ${words}`}`;
+  try {
+    const { sendInbox } = await import("./inbox.ts");
+    await sendInbox(
+      root,
+      d.task,
+      short(`Answer to what you did not know (${d.key}): ${said}`),
+      o,
+    );
+  } catch {
+    // the answer stands in the plan and the key is closed
+  }
 }

@@ -167,7 +167,7 @@ try {
       "flicker",
       "--step",
       "an hour-long voltage log",
-    ).includes("held "),
+    ).includes("for the First Mate"),
   );
   const broken = task("Dim the lamp");
   prove(broken, "The lamp dims");

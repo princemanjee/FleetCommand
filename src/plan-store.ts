@@ -1314,6 +1314,17 @@ export async function importPlan(
   });
 }
 
+/** The start of the `source` of a hold made from a `report unknown`. */
+export const UNKNOWN_SOURCE = "report:unknown:";
+
+/**
+ * Whether a hold is the First Mate's to answer, not the owner's (task P29.SS2.SH1.T1): what an agent could not
+ * establish is held with the level above it, which is the First Mate until questions climb level by level. It is told
+ * by the `source`, for a key an older version does not know makes it refuse the whole shared plan.
+ */
+export const forFirstMate = (h: { source?: string } | undefined): boolean =>
+  h?.source?.startsWith(UNKNOWN_SOURCE) === true;
+
 /** The holds that came from `origin` and are not answered yet. */
 export function openHoldsFor(plan: Plan, origin: string): PlanItem[] {
   return plan.items.filter(
@@ -1332,11 +1343,11 @@ export function assertCanComplete(plan: Plan, item: PlanItem): void {
   const open = openHoldsFor(plan, item.id);
   if (open.length > 0)
     throw new PlanError(
-      `${item.id} cannot be completed: held for the Fleet Admiral by ${open.map((h) => h.id).join(", ")} (answer with fleetctl hold answer)`,
+      `${item.id} cannot be completed: held for ${open.every((h) => forFirstMate(h.hold)) ? "the First Mate" : "the Fleet Admiral"} by ${open.map((h) => h.id).join(", ")} (answer with fleetctl hold answer)`,
     );
   if (item.hold !== undefined && item.hold.state !== "answered")
     throw new PlanError(
-      `${item.id} is a decision held for the Fleet Admiral; answer it with fleetctl hold answer ${item.id}`,
+      `${item.id} is a decision held for ${forFirstMate(item.hold) ? "the First Mate" : "the Fleet Admiral"}; answer it with fleetctl hold answer ${item.id}`,
     );
 }
 

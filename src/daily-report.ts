@@ -3,7 +3,7 @@
 // ledger, the decisions held or answered, and the day's usage.
 import { homedir } from "node:os";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
-import { findRepoRoot, readPlan } from "./plan-store.ts";
+import { findRepoRoot, forFirstMate, readPlan } from "./plan-store.ts";
 import { localDay } from "./session-logs.ts";
 import { buildUsage, checkRealDate, type UsageReport } from "./usage.ts";
 
@@ -53,7 +53,7 @@ export function buildDailyReport(o: {
       if (it.level !== "task") continue;
       total++;
       byStatus[it.status] = (byStatus[it.status] ?? 0) + 1;
-      if (it.hold?.state === "open")
+      if (it.hold?.state === "open" && !forFirstMate(it.hold))
         decisions.open.push({ id: it.id, prompt: it.hold.prompt });
       const a = it.hold?.answer;
       if (a !== undefined && localDay(a.at) === date)

@@ -61,6 +61,9 @@ export function optionsProblem(options: DecisionOption[]): string | undefined {
   return undefined;
 }
 
+/** The option of an unknown that passes it on: the First Mate takes it with `fleetctl hold up`. */
+export const ASK_ABOVE = "ask the level above";
+
 /**
  * The three fixed options of a `fleetctl report unknown` (task P29.SS2.SH1.T1). Looking further is recommended when
  * the agent named the step that would settle it; with none named, the level above is.
@@ -80,7 +83,7 @@ export function unknownOptions(step?: string): DecisionOption[] {
         "Nothing more is spent on it; the work goes on with this stated as not known.",
     },
     {
-      text: "ask the level above",
+      text: ASK_ABOVE,
       recommended: named === "",
       reason:
         "Whoever gave the work may know it, or know who does, before more is spent looking.",
