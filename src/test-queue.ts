@@ -51,6 +51,10 @@ export interface QueueTicket extends RunIdentity {
  * and the most urgent still goes first among runs that came together.
  */
 export const WAIT_RAISES_MS = 30 * 60_000;
+/** After this many landings started in a row, an agent's run that has waited long enough goes next. */
+export const LANDINGS_IN_A_ROW = 2;
+/** How long an agent's run must have waited for that. */
+export const AGENT_TURN_AFTER_MS = 15 * 60_000;
 
 /**
  * The most runs at once when neither the machine's settings (`test_runs`) nor FLEET_TEST_RUNS says.
@@ -215,17 +219,31 @@ function sinceOr(now: number, t: QueueTicket): number {
  * The queue's order: by turn (`queueTurn`: landings first, then the most urgent Task, each raised
  * by its waiting), then the longest waiting. The process number settles a tie, so every waiter
  * sees the same order.
+ *
+ * One rule over that, so a stream of landings never holds an agent's run for hours: when the last
+ * LANDINGS_IN_A_ROW runs that started (`lastStarted`, the newest last) were all landings, the first
+ * agent's run that has waited over AGENT_TURN_AFTER_MS goes next, ahead of every landing.
  */
 export function queueOrder<T extends QueueTicket>(
   tickets: readonly T[],
   now: number = Date.now(),
+  lastStarted: readonly RunKind[] = [],
 ): T[] {
-  return [...tickets].sort(
+  const order = [...tickets].sort(
     (a, b) =>
       queueTurn(a, now) - queueTurn(b, now) ||
       sinceMs(a) - sinceMs(b) ||
       a.pid - b.pid,
   );
+  const last = lastStarted.slice(-LANDINGS_IN_A_ROW);
+  if (last.length === LANDINGS_IN_A_ROW && last.every((k) => k === "landing")) {
+    const at = order.findIndex(
+      (t) =>
+        t.kind !== "landing" && now - sinceOr(now, t) > AGENT_TURN_AFTER_MS,
+    );
+    if (at > 0) order.unshift(...order.splice(at, 1));
+  }
+  return order;
 }
 
 /** What a machine has to spare this moment. */
