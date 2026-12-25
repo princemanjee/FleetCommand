@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
@@ -52,9 +52,11 @@ const check = (ok: boolean, what: string) => {
   note(`${ok ? "PASS" : "FAIL"} ${what}`);
 };
 
-// Under this checkout's ignored `.fleet/`, as the other proofs: no agent ever starts in it.
-mkdirSync(join(repoRoot, ".fleet"), { recursive: true });
-const tree = mkdtempSync(join(repoRoot, ".fleet", "t76-proof-"));
+// The page shows the project's path and the machine's name: a temporary folder and a made-up name, never this Mac's.
+const MACHINE = "beacon";
+const tree = mkdtempSync(
+  join(process.platform === "win32" ? tmpdir() : "/tmp", "harbour-"),
+);
 const home = join(tree, "home");
 const SD = "Lighthouse";
 const repo = join(tree, SD);
@@ -190,8 +192,9 @@ try {
   writeFleetSettings(home, {
     ...(readFleetSettings(home) ?? defaultFleetSettings()),
     fleet_name: "harbour",
-    name: "beacon",
+    name: MACHINE,
   });
+  writeFileSync(join(home, "fleet.name"), `${MACHINE}\n`);
   mkdirSync(join(repo, ".fleet", "ledger"), { recursive: true });
   writeFileSync(
     join(repo, ".fleet", "ledger", "plan.json"),
@@ -221,7 +224,7 @@ try {
   check(text.includes("Order the lens (put back)"), "the title is back");
   check(text.includes("Test the fog horn (put back)"), "the Task is back");
   const listed = fc(["plan", "conflicts"]);
-  note(listed);
+  note(listed.split(hostname()).join(MACHINE));
   check(listed.includes("put back"), "plan conflicts lists what was put back");
   check(
     listed.includes("by an older FleetCommand"),
@@ -255,6 +258,23 @@ try {
     FLEET_HOME: home,
     FLEETCTL_REPO_VISIBILITY: "public",
   };
+  // The private core calls itself by this computer's host name: renamed in its own core.json.
+  const state =
+    process.platform === "win32" ? "LOCALAPPDATA" : "XDG_STATE_HOME";
+  const coreJson = join(
+    env[state] as string,
+    "herdr-core",
+    env.HC_SESSION as string,
+    "core.json",
+  );
+  const server = (...a: string[]) =>
+    spawnSync(hc, ["server", ...a], { env, encoding: "utf8", timeout: 60_000 });
+  server("stop");
+  const cj = JSON.parse(readFileSync(coreJson, "utf8"));
+  writeFileSync(coreJson, JSON.stringify({ ...cj, name: MACHINE }, null, 2));
+  server("start");
+  const named = JSON.parse(server("status", "--json").stdout).core?.name;
+  if (named !== MACHINE) throw new Error(`the core is named ${named}`);
   const lines: string[] = [];
   const installed = runInstallCommand(["ui"], {
     out: (l) => lines.push(l),
@@ -279,6 +299,12 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
   );
+  // No "Updated to" notice over the frame.
+  const version = /\d+\.\d+\.\d+/.exec(run(["--version"]).stdout)?.[0] ?? "";
+  writeFileSync(
+    join(appHome, "update-notes.json"),
+    JSON.stringify({ last_run: version, presented: [version] }),
+  );
   kid = openProofWindow({
     app,
     env,
@@ -299,7 +325,7 @@ try {
     await drive();
   }
   check(true, `the window has read the project (${Date.now() - t0} ms)`);
-  for (const end = Date.now() + 20_000; Date.now() < end; ) await drive();
+  for (const end = Date.now() + 60_000; Date.now() < end; ) await drive();
   shot("1-tasks-put-back");
 } catch (e) {
   failed++;
