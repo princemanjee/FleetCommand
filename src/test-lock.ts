@@ -40,6 +40,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { processAlive } from "./proc.ts";
+import { isDescendant, sampleParents } from "./process-tree.ts";
 import {
   type MachineNow,
   machineNow,
@@ -110,6 +111,8 @@ export interface TestLockOptions {
   settleMs?: number;
   /** How long the machine must have had room, at every look, before a run starts beside another. */
   steadyMs?: number;
+  /** The parent of every process, to know a suite this process runs inside; default `sampleParents`. */
+  parents?: () => Map<number, number> | undefined;
   /** How long a waiter may go without looking before it is passed over. */
   staleMs?: number;
 }
@@ -468,6 +471,8 @@ export async function takeTestLock(
     }
   };
   let saidWaiting = false;
+  /** Holders already seen not to be this process's own suite. */
+  const notMine = new Set<number>();
   const leaveQueue = (): void => {
     drop(ticketFile);
     if (saidWaiting) drop(waitFile(path, pid));
@@ -507,9 +512,24 @@ export async function takeTestLock(
       const running = runningSuites(path, alive, true);
       const mine = running.find((r) => r.pid === pid);
       if (mine !== undefined) return release(mine.place);
-      // A child of a running suite never waits on it, also when it did not get the held variable
-      // (task P10.SS1.SH1.T238).
+      // A process started by a running suite, at any depth, never waits on it, also when it did
+      // not get the held variable (task P10.SS1.SH1.T238). Seen on Windows: Bun hands a child
+      // started with no environment of its own the one this process began with, so a run two
+      // steps down (through `cmd /c`) waited for its own suite, up to 180 minutes. The holder is
+      // known by the process tree, read once for each holder.
       if (running.some((r) => r.pid === process.ppid)) return () => {};
+      const unknown = running.filter((r) => !notMine.has(r.pid));
+      if (unknown.length > 0) {
+        const parents = (o.parents ?? sampleParents)();
+        for (const r of unknown) {
+          if (
+            parents !== undefined &&
+            isDescendant(parents, process.pid, r.pid)
+          )
+            return () => {};
+          notMine.add(r.pid);
+        }
+      }
 
       let why: string | undefined;
       if (waiting[0]?.pid === pid) {

@@ -1,7 +1,8 @@
-// Task P30.SS1.SH1.T71: no run twice for the same code. A whole run that passed is recorded with
-// the git tree hash, the platform and the tool versions; a landing whose merged tree has such a
-// record from this machine does not run the suite again and says so; one byte of difference runs
-// it. Throwaway repositories, a throwaway FLEET_HOME and the test's own lock file in a temporary
+// Task P30.SS1.SH1.T71: no run twice for the same code. A landing's whole run that passed is recorded
+// with the git tree hash, the platform, the tool versions, the check's settings and what git ignores
+// in the folder; a landing whose merged tree has such a record from this machine, a day old at most,
+// does not run the suite again and says so; any difference runs it. An agent's own run records nothing.
+// Throwaway repositories, a throwaway FLEET_HOME and the test's own lock file in a temporary
 // folder; the machine's real records are never touched.
 // The same command on macOS and Windows: bun test --timeout 120000 test/test-passed.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -26,9 +27,13 @@ import { runRepoCheck } from "../src/merge-guard.ts";
 import { acceptItem, addItem } from "../src/plan-store.ts";
 import { TEST_LOCK_HELD_ENV } from "../src/test-lock.ts";
 import {
+  checkSettings,
   findPassedRun,
+  ignoredMark,
+  PASSED_MAX_AGE_HOURS,
   type PassedRun,
   passedDir,
+  RECORD_ENV,
   recordPassedRun,
   runTools,
   SKIP_PASSED_ENV,
@@ -132,6 +137,7 @@ function suite(
   };
   delete env[TEST_LOCK_HELD_ENV];
   if (more[SKIP_PASSED_ENV] === undefined) delete env[SKIP_PASSED_ENV];
+  if (more[RECORD_ENV] === undefined) delete env[RECORD_ENV];
   const r = spawnSync(process.execPath, [RUNNER, ...args], {
     cwd,
     env,
@@ -173,42 +179,87 @@ const tools = {
   bun: "1.5.0",
   git: "git version 2.50.1",
 };
+const AT = "2026-12-25T09:43:00.000Z";
 const passed = (tree: string): PassedRun => ({
   ...tools,
   tree,
-  at: "2026-12-25T09:43:00.000Z",
-  cwd: "/berth/t1",
+  at: AT,
+  cwd: "/check/t1",
   pass: 9000,
   skip: 12,
+  settings: "s1",
+  ignored: "i1",
 });
+/** What a landing looks for, an hour after the record was made. */
+const want = { settings: "s1", ignored: "i1", now: Date.parse(AT) + 3600_000 };
+/** The mark a landing's check hands its suite, in these tests. */
+const LANDING = { [RECORD_ENV]: "the-landing" };
 
 describe("the record of a run that passed whole", () => {
   test("is found again for the same tree, machine, system and tool versions; any difference finds none", () => {
     const lock = lockFile();
     const tree = "a".repeat(40);
-    expect(findPassedRun(lock, tree, tools)).toBeUndefined();
+    expect(findPassedRun(lock, tree, tools, want)).toBeUndefined();
     recordPassedRun(lock, passed(tree));
     expect(readdirSync(passedDir(lock))).toEqual([`${tree}.json`]);
-    expect(findPassedRun(lock, tree, tools)).toEqual(passed(tree));
-    expect(findPassedRun(lock, "b".repeat(40), tools)).toBeUndefined();
+    expect(findPassedRun(lock, tree, tools, want)).toEqual(passed(tree));
+    expect(findPassedRun(lock, "b".repeat(40), tools, want)).toBeUndefined();
     for (const k of Object.keys(tools) as (keyof typeof tools)[])
       expect(
-        findPassedRun(lock, tree, { ...tools, [k]: `${tools[k]}x` }),
+        findPassedRun(lock, tree, { ...tools, [k]: `${tools[k]}x` }, want),
       ).toBeUndefined();
     // Another lock file is another machine's worth of records.
-    expect(findPassedRun(lockFile(), tree, tools)).toBeUndefined();
+    expect(findPassedRun(lockFile(), tree, tools, want)).toBeUndefined();
+  });
+
+  test("another check or setting, other ignored files, or a record over a day old finds none", () => {
+    const lock = lockFile();
+    const tree = "e".repeat(40);
+    recordPassedRun(lock, passed(tree));
+    expect(
+      findPassedRun(lock, tree, tools, { ...want, settings: "s2" }),
+    ).toBeUndefined();
+    expect(
+      findPassedRun(lock, tree, tools, { ...want, settings: "" }),
+    ).toBeUndefined();
+    expect(
+      findPassedRun(lock, tree, tools, { ...want, ignored: "i2" }),
+    ).toBeUndefined();
+    // The landing's first look, before the packages are installed, does not know the folder yet.
+    expect(
+      findPassedRun(lock, tree, tools, { settings: "s1", now: want.now }),
+    ).toEqual(passed(tree));
+    const hour = 3600_000;
+    const at = Date.parse(AT);
+    const aged = (now: number) =>
+      findPassedRun(lock, tree, tools, { ...want, now });
+    expect(aged(at + PASSED_MAX_AGE_HOURS * hour)).toEqual(passed(tree));
+    expect(aged(at + PASSED_MAX_AGE_HOURS * hour + 1)).toBeUndefined();
+    // Dated ahead of now: not this machine's clock.
+    expect(aged(at - hour)).toBeUndefined();
+    // A record from before these were kept (no settings, no ignored files) never counts.
+    const old = JSON.parse(
+      readFileSync(join(passedDir(lock), `${tree}.json`), "utf8"),
+    ) as Record<string, unknown>;
+    delete old.ignored;
+    writeFileSync(join(passedDir(lock), `${tree}.json`), JSON.stringify(old));
+    expect(
+      findPassedRun(lock, tree, tools, { settings: "s1", now: want.now }),
+    ).toBeUndefined();
   });
 
   test("a record with a tool version unknown never counts", () => {
     const lock = lockFile();
     const tree = "c".repeat(40);
     recordPassedRun(lock, { ...passed(tree), bun: "" });
-    expect(findPassedRun(lock, tree, { ...tools, bun: "" })).toBeUndefined();
+    expect(
+      findPassedRun(lock, tree, { ...tools, bun: "" }, want),
+    ).toBeUndefined();
   });
 
   test("the words say which tree passed, when, where and with what", () => {
     expect(skippedWords(passed("d".repeat(40)))).toBe(
-      "the tests were not run again: this exact tree (dddddddddddd) passed whole on this machine at 2026-12-25T09:43:00.000Z in /berth/t1 (9000 pass, 12 skip), on the same system with the same Bun 1.5.0 and git version 2.50.1",
+      "the tests were not run again: this exact tree (dddddddddddd) passed whole in a landing's check on this machine at 2026-12-25T09:43:00.000Z in /check/t1 (9000 pass, 12 skip), on the same system with the same Bun 1.5.0 and git version 2.50.1, the same check and settings and the same installed packages",
     );
   });
 
@@ -230,10 +281,88 @@ describe("the record of a run that passed whole", () => {
     expect(treeOfFolder(dir)).toEqual({ tree, clean: false });
     expect(treeOfFolder(base)).toBeUndefined();
   });
+
+  test("the check's mark changes with a step or a setting that changes a run, not with the queue's own", () => {
+    const steps = ["bun install --frozen-lockfile", "bun run check"];
+    const m = checkSettings(steps, { PATH: "/a" });
+    expect(m).toMatch(/^[0-9a-f]{32}$/);
+    expect(checkSettings(steps, { PATH: "/b" })).toBe(m);
+    expect(
+      checkSettings(steps, {
+        FLEET_TEST_TASK: "t1",
+        FLEET_TEST_LOCK_HELD: "/x",
+        FLEET_TEST_SKIP_PASSED: "1",
+      }),
+    ).toBe(m);
+    expect(checkSettings([...steps, "bun run more"], {})).not.toBe(m);
+    expect(
+      checkSettings([steps[1] as string, steps[0] as string], {}),
+    ).not.toBe(m);
+    for (const k of ["CI", "TZ", "NODE_ENV", "BUN_CONFIG_X", "FLEET_UI_TESTS"])
+      expect(checkSettings(steps, { [k]: "1" })).not.toBe(m);
+    expect(checkSettings(steps, { CI: "1" })).not.toBe(
+      checkSettings(steps, { CI: "2" }),
+    );
+  });
+
+  test("what git ignores in a folder has a mark: a package's version, a .env's content, a built file", async () => {
+    const dir = await repo(join(base, `marks${n++}`));
+    writeFileSync(
+      join(dir, ".gitignore"),
+      "node_modules\n.fleet/\n.env\ndist/\n",
+    );
+    git(dir, "commit", "-q", "-am", "ignore more");
+    const pkg = (version: string) => {
+      mkdirSync(join(dir, "node_modules", "@s", "p"), { recursive: true });
+      writeFileSync(
+        join(dir, "node_modules", "@s", "p", "package.json"),
+        JSON.stringify({ name: "@s/p", version }),
+      );
+    };
+    pkg("1.0.0");
+    writeFileSync(join(dir, ".env"), "A=1\n");
+    mkdirSync(join(dir, "dist"));
+    writeFileSync(join(dir, "dist", "out.js"), "1;\n");
+    // Git sees none of it.
+    expect(treeOfFolder(dir)?.clean).toBe(true);
+    const m = ignoredMark(dir);
+    expect(m).toMatch(/^[0-9a-f]{32}$/);
+    expect(ignoredMark(dir)).toBe(m);
+    pkg("1.0.1");
+    expect(ignoredMark(dir)).not.toBe(m);
+    pkg("1.0.0");
+    expect(ignoredMark(dir)).toBe(m);
+    writeFileSync(join(dir, ".env"), "A=2\n");
+    expect(ignoredMark(dir)).not.toBe(m);
+    writeFileSync(join(dir, ".env"), "A=1\n");
+    writeFileSync(join(dir, "dist", "out.js"), "12;\n");
+    expect(ignoredMark(dir)).not.toBe(m);
+    writeFileSync(join(dir, "dist", "out.js"), "1;\n");
+    writeFileSync(join(dir, "dist", "more.js"), "");
+    expect(ignoredMark(dir)).not.toBe(m);
+    expect(ignoredMark(join(base, "no-such-folder"))).toBeUndefined();
+  });
 });
 
-describe("the suite records only a whole run of a clean tree", () => {
-  test("a whole pass is recorded; a run of named files, a slice, a changed folder or a failing run never is", async () => {
+describe("the suite records only a landing's whole run of a clean tree", () => {
+  test("an agent's own whole pass is never recorded, and never stands in for a run", async () => {
+    const marks = join(base, `marks${n++}`);
+    const dir = await repo(marks);
+    const lock = lockFile();
+    let r = suite(dir, lock);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("RECORDED:");
+    expect(existsSync(passedDir(lock))).toBe(false);
+    expect(ran(marks)).toBe(1);
+    // Asking for a record without a landing's mark changes nothing: it runs.
+    r = suite(dir, lock, [], { [SKIP_PASSED_ENV]: "1" });
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("SKIPPED:");
+    expect(ran(marks)).toBe(2);
+    expect(existsSync(passedDir(lock))).toBe(false);
+  });
+
+  test("a landing's whole pass is recorded; a run of named files, a slice, a changed folder or a failing run never is", async () => {
     const marks = join(base, `marks${n++}`);
     const dir = await repo(marks);
     const lock = lockFile();
@@ -241,16 +370,16 @@ describe("the suite records only a whole run of a clean tree", () => {
       existsSync(passedDir(lock)) ? readdirSync(passedDir(lock)) : [];
 
     // Some files only.
-    let r = suite(dir, lock, ["./one.test.ts"]);
+    let r = suite(dir, lock, ["./one.test.ts"], LANDING);
     expect(r.code).toBe(0);
     expect(r.out).not.toContain("RECORDED:");
-    r = suite(dir, lock, ["--slice=1/1"]);
+    r = suite(dir, lock, ["--slice=1/1"], LANDING);
     expect(r.code).toBe(0);
     expect(records()).toEqual([]);
 
     // A file git has not committed.
     writeFileSync(join(dir, "note.txt"), "not committed\n");
-    r = suite(dir, lock);
+    r = suite(dir, lock, [], LANDING);
     expect(r.code).toBe(0);
     expect(r.out).toContain(
       "NOTE: the pass was not recorded: the folder has changes git has not committed",
@@ -265,7 +394,7 @@ describe("the suite records only a whole run of a clean tree", () => {
     );
     git(dir, "add", "two.test.ts");
     git(dir, "commit", "-q", "-m", "a failing test");
-    r = suite(dir, lock);
+    r = suite(dir, lock, [], LANDING);
     expect(r.code).toBe(1);
     expect(records()).toEqual([]);
     git(dir, "rm", "-q", "two.test.ts");
@@ -273,29 +402,53 @@ describe("the suite records only a whole run of a clean tree", () => {
 
     // The whole suite, clean, passing.
     const tree = git(dir, "rev-parse", "HEAD^{tree}");
-    r = suite(dir, lock);
+    const ignored = ignoredMark(dir) as string;
+    r = suite(dir, lock, [], LANDING);
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      `RECORDED: tree ${tree.slice(0, 12)} passed whole on this machine`,
+      `RECORDED: tree ${tree.slice(0, 12)} passed whole in this landing's check`,
     );
     expect(records()).toEqual([`${tree}.json`]);
-    expect(findPassedRun(lock, tree, runTools())).toMatchObject({
-      tree,
-      pass: 1,
-      cwd: realpathSync(dir),
-    });
+    expect(
+      findPassedRun(lock, tree, runTools(), {
+        settings: "the-landing",
+        ignored,
+      }),
+    ).toMatchObject({ tree, pass: 1, cwd: realpathSync(dir) });
 
     // An agent's own run of the same tree still runs; only a landing asks for the record.
     const before = ran(marks);
     r = suite(dir, lock);
     expect(r.out).not.toContain("SKIPPED:");
     expect(ran(marks)).toBe(before + 1);
-    r = suite(dir, lock, [], { [SKIP_PASSED_ENV]: "1" });
+    // The same landing check does not.
+    const again = { ...LANDING, [SKIP_PASSED_ENV]: "1" };
+    r = suite(dir, lock, [], again);
     expect(r.code).toBe(0);
     expect(r.out).toContain(
-      `SKIPPED: the tests were not run again: this exact tree (${tree.slice(0, 12)}) passed whole on this machine`,
+      `SKIPPED: the tests were not run again: this exact tree (${tree.slice(0, 12)}) passed whole in a landing's check on this machine`,
     );
     expect(ran(marks)).toBe(before + 1);
+    // Another package version in the folder, which git does not see: it runs.
+    mkdirSync(join(dir, "node_modules", "p"), { recursive: true });
+    writeFileSync(
+      join(dir, "node_modules", "p", "package.json"),
+      '{ "name": "p", "version": "2.0.0" }\n',
+    );
+    expect(treeOfFolder(dir)).toEqual({ tree, clean: true });
+    r = suite(dir, lock, [], again);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("SKIPPED:");
+    expect(ran(marks)).toBe(before + 2);
+    // That run is on record with the folder as it is now. A landing with another check or
+    // setting still runs.
+    r = suite(dir, lock, [], {
+      [SKIP_PASSED_ENV]: "1",
+      [RECORD_ENV]: "another-check",
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("SKIPPED:");
+    expect(ran(marks)).toBe(before + 3);
   });
 });
 
@@ -305,12 +458,19 @@ describe("a landing whose merged tree already passed", () => {
     const dir = await repo(marks);
     const lock = lockFile();
     const berth = work(dir, { "one.txt": "1\n" });
-    // The agent's own whole run, in its berth, of the tree the landing will make.
-    const mine = suite(berth, lock);
-    expect(mine.code).toBe(0);
-    expect(mine.out).toContain("RECORDED:");
-    expect(ran(marks)).toBe(1);
     const tree = git(berth, "rev-parse", "HEAD^{tree}");
+    // The agent's own whole run, in its own folder: it runs and leaves no record.
+    expect(suite(berth, lock).code).toBe(0);
+    expect(ran(marks)).toBe(1);
+    expect(existsSync(passedDir(lock))).toBe(false);
+    // A landing's check of this tree passes (a landing that then did not finish, say).
+    const first = await withLock(lock, {}, () =>
+      runRepoCheck(dir, git(berth, "rev-parse", "HEAD"), "t1"),
+    );
+    expect(first).toMatchObject({ ran: true, ok: true });
+    expect((first as { notes?: string[] }).notes).toBeUndefined();
+    expect(ran(marks)).toBe(2);
+    expect(readdirSync(passedDir(lock))).toEqual([`${tree}.json`]);
 
     // Another suite holds the machine's one run place the whole time: the landing does not wait.
     writeFileSync(
@@ -330,12 +490,12 @@ describe("a landing whose merged tree already passed", () => {
         ),
     );
     expect(err.join("\n")).toContain(
-      `fleetctl ship: the check: the tests were not run again: this exact tree (${tree.slice(0, 12)}) passed whole on this machine`,
+      `fleetctl ship: the check: the tests were not run again: this exact tree (${tree.slice(0, 12)}) passed whole in a landing's check on this machine`,
     );
     expect(code).toBe(0);
     expect(git(dir, "rev-parse", "main^{tree}")).toBe(tree);
-    // No second run.
-    expect(ran(marks)).toBe(1);
+    // No second run by a landing.
+    expect(ran(marks)).toBe(2);
     expect(
       readLedger(ledgerPath(dir)).records.some(
         (r) => r.kind === "ship.merge-refused",
@@ -348,9 +508,12 @@ describe("a landing whose merged tree already passed", () => {
     const dir = await repo(marks);
     const lock = lockFile();
     const berth = work(dir, { "one.txt": "1\n" });
-    expect(suite(berth, lock).out).toContain("RECORDED:");
+    const first = await withLock(lock, {}, () =>
+      runRepoCheck(dir, git(berth, "rev-parse", "HEAD"), "t1"),
+    );
+    expect(first).toMatchObject({ ran: true, ok: true });
     expect(ran(marks)).toBe(1);
-    // One byte more, committed after the run that passed.
+    // One byte more, committed after the check that passed.
     work(dir, { "one.txt": "12\n" });
     const tree = git(berth, "rev-parse", "HEAD^{tree}");
     const err: string[] = [];
@@ -365,34 +528,45 @@ describe("a landing whose merged tree already passed", () => {
     expect(code).toBe(0);
     expect(ran(marks)).toBe(2);
     // The landing's own whole pass is on record now, for this tree.
-    expect(findPassedRun(lock, tree, runTools())).toMatchObject({ tree });
+    expect(readdirSync(passedDir(lock)).sort()).toContain(`${tree}.json`);
   });
 
-  test("the landing check itself: a record skips the run and is named; another tool version runs it", async () => {
+  test("the landing check itself: its record skips the next run and is named; another tool version, or a day gone by, runs it", async () => {
     const marks = join(base, `marks${n++}`);
     const dir = await repo(marks);
     const lock = lockFile();
-    expect(suite(dir, lock).out).toContain("RECORDED:");
     const commit = git(dir, "rev-parse", "HEAD");
     const tree = git(dir, "rev-parse", "HEAD^{tree}");
-    let r = await withLock(lock, {}, () => runRepoCheck(dir, commit, "t1"));
+    const check = () =>
+      withLock(lock, {}, () => runRepoCheck(dir, commit, "t1"));
+    const notes = (r: unknown) => (r as { notes?: string[] }).notes;
+    let r = await check();
     expect(r).toMatchObject({ ran: true, ok: true });
-    expect((r as { notes?: string[] }).notes?.[0]).toStartWith(
+    expect(notes(r)).toBeUndefined();
+    expect(ran(marks)).toBe(1);
+    r = await check();
+    expect(r).toMatchObject({ ran: true, ok: true });
+    expect(notes(r)?.[0]).toStartWith(
       `the tests were not run again: this exact tree (${tree.slice(0, 12)})`,
     );
     expect(ran(marks)).toBe(1);
     // The same tree, passed with another Bun: not this machine's tools, so it runs.
     const file = join(passedDir(lock), `${tree}.json`);
-    writeFileSync(
-      file,
-      JSON.stringify({
-        ...JSON.parse(readFileSync(file, "utf8")),
-        bun: "0.0.1",
-      }),
-    );
-    r = await withLock(lock, {}, () => runRepoCheck(dir, commit, "t1"));
+    const kept = JSON.parse(readFileSync(file, "utf8")) as PassedRun;
+    writeFileSync(file, JSON.stringify({ ...kept, bun: "0.0.1" }));
+    r = await check();
     expect(r).toMatchObject({ ran: true, ok: true });
-    expect((r as { notes?: string[] }).notes).toBeUndefined();
+    expect(notes(r)).toBeUndefined();
     expect(ran(marks)).toBe(2);
+    // The record that run left, made to look over a day old: it runs.
+    const fresh = JSON.parse(readFileSync(file, "utf8")) as PassedRun;
+    expect(fresh.bun).toBe(Bun.version);
+    const longAgo = new Date(
+      Date.now() - (PASSED_MAX_AGE_HOURS + 1) * 3600_000,
+    ).toISOString();
+    writeFileSync(file, JSON.stringify({ ...fresh, at: longAgo }));
+    r = await check();
+    expect(notes(r)).toBeUndefined();
+    expect(ran(marks)).toBe(3);
   });
 });
