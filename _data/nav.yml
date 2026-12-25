@@ -29,6 +29,7 @@
   links:
     - { title: Development, url: /docs/development.html }
     - { title: What not to commit, url: /docs/what-not-to-commit.html }
+    - { title: Section parts, url: /docs/parts/ }
     - { title: Agent docs, url: /docs/agents/ }
     - { title: Spikes, url: /docs/spikes/ }
     - { title: Design, url: /docs/design/chain-of-command.html }
