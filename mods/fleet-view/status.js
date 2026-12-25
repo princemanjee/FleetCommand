@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, fleetAnswered, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, listsKnown, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { waitWords } from "./counts.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
@@ -260,7 +260,6 @@ export class Status {
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
-    if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
     // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
@@ -268,8 +267,11 @@ export class Status {
     const copyNow = liveUsable() && liveProjectsReady();
     const { running: live, working: busy } = runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []));
     // Until the spacedocks are built from the local copy the count is not known: never a 0.
-    const known = liveBaseReady() && (copyNow || countKnown({ read: this.projects != null && (liveUsable() || demo() || fleetAnswered()), fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
+    const known = liveBaseReady() && (copyNow || countKnown({ read: this.projects != null && listsKnown(), fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
     const old = known ? oldText() : ""; // counts of the last values say how old they are (task P30.SS1.SH1.T32)
+    // One state (review, message 1): while the counts are read the bar says "agents: reading…" alone, with no "0 working"
+    // of the project and no second "reading" beside it.
+    if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${old ? ` ${old}` : ""}` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
       go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
@@ -288,7 +290,7 @@ export class Status {
     // Task P30.SS2.SH4.T5: "0 waiting for orders" stood beside about 20 idle agents; the line says how many are idle
     // and how many of all need him (counts.js waitWords).
     const ww = waitWords({ running: live, working: busy, needYou: waiting, known, old });
-    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: ww.text, tip: `${ww.tip}\nEnter: jump to one stopped at a prompt (Ctrl+J)`,
+    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: ww.text, tip: `${ww.tip}\nEnter: jump to one stopped at a prompt (Ctrl+J)`,
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));

@@ -9,8 +9,8 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { TASK_EN, moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
+import { DEFAULT_LABELS, LEVELS, levelNames, plural as pluralName, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
@@ -178,14 +178,26 @@ async function convert(a, project) {
 }
 
 // ------------------------------------------------------------ the branching tree
-const LEVEL = { epic: ["Epic", INFO], feature: ["Feature", "#b48ead"], sprint: ["Sprint", WARN], task: ["Task", OK], item: ["Work item", "#9aa3ad"] };
-const STATE = { done: ["Done", OK], doing: ["Working", OK], review: ["In review", INFO], blocked: ["Blocked", BAD], todo: ["Ready", INFO], backlog: ["Not started", "#9aa3ad"] };
-const PLURAL = { epic: "epics", feature: "features", sprint: "sprints", task: "tasks", item: "work items" };
+// One set of words with the Plan tab (task P30.SS2.SH4.T5, the decision in message 7): a level is named by the plan's
+// own labels, else the glossary's (planmodel.js levelNames: Planet, Space Station, Ship, Task, Target), and a status by
+// TASK_EN. This page said Epic, Feature, Sprint and Not started where the Plan tab said Planet, Space Station, Ship
+// and "Backlog" for the same items. No level or status word is fixed here: LEVEL holds the colours alone.
+const LEVEL = { epic: INFO, feature: "#b48ead", sprint: WARN, task: OK, item: "#9aa3ad" };
+const STATE_COLOR = { done: OK, doing: OK, review: INFO, blocked: BAD, todo: INFO, backlog: "#9aa3ad" };
+/** A level's name, one or many, as the Plan tab says it. */
+export const levelWord = (labels, l, n = 1) => pluralName(levelNames(labels)[l] ?? l, n);
+// The Epics page keeps its name (the owner says "epics"); its first line says once what the plan calls them:
+// "Planets are this project's epics." Nothing where the plan itself calls them epics.
+export function epicsNote(labels) {
+  const many = levelWord(labels, "epic", 2);
+  return many.toLowerCase() === "epics" ? "" : `${many} are this project's epics.`;
+}
+/** A status's word and colour, as the Plan tab's board names its columns. */
+export const statusWord = (s) => [TASK_EN[s] ?? TASK_EN.backlog, STATE_COLOR[s] ?? STATE_COLOR.backlog];
 // A tree row's status word and colour. A parent's status is the rolled one (rollUpStatuses, the same as
-// `fleetctl plan list`): some started reads "In progress", not "Working".
+// `fleetctl plan list`).
 export function rowStatus(x) {
-  const parentLevel = x.level !== "task" && x.level !== "item";
-  return parentLevel && x.status === "doing" ? ["In progress", OK] : STATE[x.status] ?? STATE.backlog;
+  return statusWord(x.status);
 }
 // "1 epic", "2 epics": a count of one takes the singular (task 162).
 export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -246,9 +258,9 @@ export function cardText(r) {
 // work items; clicking a Task or a work item shows its detail beside the tree (task P10.SS1.SH1.T84).
 export function planTree(t, items, ns, labels = null) {
   items = rollUpStatuses(items);
-  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
-  const plural = (l) => (labels?.[l] ? `${labels[l].toLowerCase()}s` : PLURAL[l]);
-  const counted = (n, l) => countedLabel(n, (labels?.[l] || LEVEL[l]?.[0] || l).toLowerCase(), plural(l));
+  const name = (l) => levelWord(labels, l);
+  const plural = (l) => levelWord(labels, l, 2);
+  const counted = (n, l) => countedLabel(n, name(l), plural(l));
   const kids = new Map();
   const ids = new Set(items.map((x) => x.id));
   for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
@@ -283,7 +295,7 @@ export function planTree(t, items, ns, labels = null) {
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
   const row = ({ x, lead }) => {
     const c = kids.get(x.id) ?? [];
-    const color = LEVEL[x.level]?.[1] ?? t.dim, label = name(x.level);
+    const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
@@ -348,7 +360,7 @@ export function mapSum(x, ts) {
 }
 export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
   items = rollUpStatuses(items);
-  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
+  const name = (l) => levelWord(labels, l);
   const kids = new Map();
   const ids = new Set(items.map((x) => x.id));
   const byId = new Map(items.map((x) => [x.id, x]));
@@ -385,7 +397,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
     const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
-    const stl = isHot ? "Under attack" : isBlk ? "Blocked: waiting on you" : (STATE[x.status] ?? STATE.backlog)[0];
+    const stl = isHot ? "Under attack" : isBlk ? "Blocked: waiting on you" : statusWord(x.status)[0];
     if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
@@ -402,7 +414,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const open = (kids.get(x.id) ?? []).filter((y) => y.level === "item" && y.status !== "done");
     open.slice(0, 3).forEach((y, k) => {
       const ix = tx + w / 2 + 10, iy = ty - h / 2 + 4 + k * 15;
-      els.push(at(div().id(`mp-pm-${ns}-i-${y.id}`).tooltip(`${y.title}\n${name("item")} · ${(STATE[y.status] ?? STATE.backlog)[0]} · ${x.title}`)
+      els.push(at(div().id(`mp-pm-${ns}-i-${y.id}`).tooltip(`${y.title}\n${name("item")} · ${statusWord(y.status)[0]} · ${x.title}`)
         .child(image(PIC(itemPic(y.id))).w(20).h(15)), ix, iy, 20, 15));
     });
     if (open.length > 3) els.push(at(div().text_size(T.text.micro).text_color("#c9d3e0").child(`+${open.length - 3}`), tx + w / 2 + 10, ty - h / 2 + 49, 24, 12));
@@ -485,7 +497,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     .child(legendItem("debris", 24, 21, "Destroyed (done)"));
 
   const taskRow = (x, withPath) => {
-    const [stLabel, stColor] = hot(x.status) ? ["Under attack", ATTACK] : STATE[x.status] ?? STATE.backlog;
+    const [stLabel, stColor] = hot(x.status) ? ["Under attack", ATTACK] : statusWord(x.status);
     return h_flex().id(`mp-pm-${ns}-r-${x.id}`).min_h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
       .when(sel === x.id, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { S[ns] = sel === x.id ? null : x.id; cx.notify(); })
@@ -616,7 +628,7 @@ export function artifactsView(ws, t, cx) {
       .child(tab("map", "Map"))
       .when(n > 0 && Boolean(project), (el) => el.child(a.planOf === project
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
-        : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
+        : button(t, "mp-art-convert", busy ? "Converting…" : `Convert to ${levelWord(body.labels, "epic", 2)} and ${levelWord(body.labels, "task", 2)}`, doConvert, { primary: true, small: true }))))
     .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
     .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))

@@ -99,6 +99,54 @@ spawnSync(
   { cwd: repo },
 );
 note(`commission: ${fc(["commission", "."]).out.split("\n").pop()}`);
+// A small plan, so the Plan tab, the Epics page and Artifacts have the same items to name (messages 2 and 7).
+for (const a of [
+  ["plan", "init"],
+  ["plan", "add", "--level", "epic", "--title", "Proof planet"],
+  [
+    "plan",
+    "add",
+    "--level",
+    "feature",
+    "--parent",
+    "P1",
+    "--title",
+    "Proof station",
+  ],
+  [
+    "plan",
+    "add",
+    "--level",
+    "sprint",
+    "--parent",
+    "P1.SS1",
+    "--title",
+    "Proof ship",
+  ],
+  [
+    "plan",
+    "add",
+    "--level",
+    "task",
+    "--parent",
+    "P1.SS1.SH1",
+    "--title",
+    "First proof task",
+  ],
+  [
+    "plan",
+    "add",
+    "--level",
+    "task",
+    "--parent",
+    "P1.SS1.SH1",
+    "--title",
+    "Second proof task",
+  ],
+]) {
+  const r = fc(a);
+  note(`${a.slice(0, 4).join(" ")}: ${r.ok ? "ok" : r.out.split("\n").pop()}`);
+}
 // The First Mate's history, as the ledger keeps it: what the owner wrote to it and what it answered.
 for (const [to, text, from] of [
   ["first-mate", "P30 T5 proof: an earlier line to the First Mate", "admiral"],
@@ -276,6 +324,16 @@ async function openWindow(tag: string, first: boolean) {
       join(appHome, "window.json"),
       JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
     );
+    // Herdr's own "Updated to <version>" note shows once in a Herdr home that has not run this version, over the status
+    // bar's right end. The owner's home has run it, so this new home says so too (as dev/t13-real-window.ts does).
+    const ver = /(\d+\.\d+\.\d+)/.exec(
+      spawnSync(app, ["--version"], { encoding: "utf8" }).stdout ?? "",
+    )?.[1];
+    if (ver)
+      writeFileSync(
+        join(appHome, "update-notes.json"),
+        JSON.stringify({ last_run: ver, presented: [ver] }),
+      );
   }
   kid = openProofWindow({
     app,
@@ -296,6 +354,14 @@ async function openWindow(tag: string, first: boolean) {
   // The First Mate's conversation, as the header's button opens it.
   run(["do", "fleet-view.first-mate"]);
   await sleep(6000);
+}
+// The window has read its lists (fleetctl's first answer takes over half a minute on a loaded PC): a picture that is
+// to show a list or a conversation is taken after this. A hidden window reads only while something drives it.
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    run(["do", "fleet-view.first-mate"]);
+    await sleep(10_000);
+  }
 }
 async function closeWindow() {
   try {
@@ -328,6 +394,9 @@ try {
     "the First Mate's conversation is open",
   );
   await sleep(10_000);
+  // The first seconds: every list says it is being read, never 0 and never the empty words.
+  shot("0-first-seconds-reading");
+  await settle();
   shot("1-first-mate-chat-history");
   run(["do", `fleet-view.chat-type:${SENT}`]);
   await until(
@@ -366,6 +435,7 @@ try {
     !drafts()["chat:first-mate"],
     "after the restart no draft is saved for the box",
   );
+  await settle();
   shot("4-after-restart-box-empty-line-in-chat");
   // An unsent line must come back.
   run(["do", `fleet-view.chat-type:${UNSENT}`]);
@@ -382,7 +452,22 @@ try {
     drafts()["chat:first-mate"] === UNSENT,
     "after the restart the unsent line is still saved",
   );
+  await settle();
   shot("5-after-restart-unsent-line-back");
+
+  // ---- The same items on the Plan tab, the Epics page and Artifacts: one set of words, and a board that says it scrolls.
+  note("---- the plan's words");
+  for (const [name, cmd] of [
+    ["8-plan-tab-board", "fleet-view.go:project:FleetCommand@plan"],
+    ["9-epics-page", "fleet-view.go:project:FleetCommand@epics"],
+    ["10-artifacts", "fleet-view.go:artifacts"],
+  ] as const) {
+    for (let i = 0; i < 3; i++) {
+      run(["do", cmd]);
+      await sleep(8000);
+    }
+    shot(name);
+  }
 
   // ---- 3 (before 2, so the explorer is open under both): the Agents explorer.
   note("---- 3. the Agents explorer");
@@ -407,8 +492,11 @@ try {
     "--folder",
     // The terminal's title shows its folder: this checkout's, never a temporary one inside the home folder.
     repoRoot,
+    // A plain terminal, and named so: the window's own terminal is not one of the private core's, so it cannot be made
+    // an agent's here. Its pane's header shows the program's name ("Bun"), where Herdr's own showed the program's
+    // path; an agent's pane shows the agent's name (test/p30-sh4-t5-window-faults.test.ts, 6.4).
     "--tab",
-    "first-mate",
+    "shell",
     "--argv",
     JSON.stringify([process.execPath, "-e", "setInterval(() => {}, 1e6)"]),
   ]);

@@ -368,7 +368,9 @@ describe("the bars of every page before anything was read", () => {
       bar.items({ dim: "", accent: "" }).find((i: Any) => i.id === id)?.text;
     wait(true);
     try {
-      expect(text("wait")).toBe("idle: reading…");
+      // One state (task P30.SS2.SH4.T5, message 1): "agents: reading…" alone says it, with no second cell beside it.
+      expect(text("wait")).toBe(undefined);
+      expect(text("fleet")).toBe("agents: reading…");
       expect(text("vms")).toBe("machines: reading…");
     } finally {
       wait(false);

@@ -739,8 +739,117 @@ describe("9b. a list read before fleetctl answered is not a count of 0 (message 
   it("the status bar waits for fleetctl's first answer where no copy feeds it", () => {
     expect(typeof lib.fleetAnswered()).toBe("boolean");
     expect(src("status.js")).toContain(
-      "read: this.projects != null && (liveUsable() || demo() || fleetAnswered())",
+      "read: this.projects != null && listsKnown()",
     );
+  });
+});
+
+describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
+  it("6.3: the explorer's count says reading until the lists can be a count", () => {
+    expect(src("sidebar.js")).toContain(
+      '(this.listsRead && everyPageRead() && this.listsCounted) ? String(group.count) : "reading…"',
+    );
+    // Its own list, as it was read: the status bar's list being in does not make an older empty one a 0.
+    expect(src("sidebar.js")).toContain("this.listsCounted = listsKnown();");
+    expect(typeof lib.listsKnown()).toBe("boolean");
+  });
+
+  it("6.4: a pane's header names the agent, never a program's path", async () => {
+    const ph = await import(url("panehead.js"));
+    const terms = [
+      { address: "t1", role: "first-mate", name: "first-mate" },
+      { address: "t2", role: "commander", name: "cmd-p28.ss1.sh1.t2" },
+      { address: "t3", name: "helper" },
+    ];
+    const path =
+      "C:\\Program Files\\WindowsApps\\Microsoft.PowerShell\\pwsh.exe";
+    expect(ph.paneTitle({ terminal: "t1", title: path }, terms)).toBe(
+      "First Mate",
+    );
+    expect(ph.paneTitle({ terminal: "t2", title: path }, terms)).toBe(
+      "P28.1.1 T2",
+    );
+    expect(ph.paneTitle({ terminal: "t3", title: path }, terms)).toBe("helper");
+    // No agent: the pane's name, the title a program chose, then the program's name alone.
+    expect(ph.paneTitle({ terminal: "t9", name: "build" }, terms)).toBe(
+      "build",
+    );
+    expect(ph.paneTitle({ terminal: "t9", title: "vim notes" }, terms)).toBe(
+      "vim notes",
+    );
+    expect(ph.paneTitle({ terminal: "t9", title: path }, terms)).toBe("pwsh");
+    expect(ph.paneTitle({ terminal: "t9" }, terms)).toBe("terminal");
+    for (const f of ["fleet-view.json", "fleet-view-lcars.json"]) {
+      const layout = readFileSync(
+        joinPath(p, import.meta.dir, "..", "layouts", f),
+        "utf8",
+      );
+      expect(layout).not.toContain('"mod": "pane"');
+      expect(layout).toContain('"role": "pane-head"');
+    }
+    expect(src("views.js")).toContain('"pane-head": PaneHead');
+  });
+
+  it("6.5 and 2.3: the hints in the chat's box are short enough to fit", () => {
+    const hints = [
+      ...src("chat.js").matchAll(/placeholder: "(Message [^"]+)"/g),
+    ].map((m) => m[1]);
+    expect(hints.length).toBe(2);
+    for (const h of hints) expect(String(h).length).toBeLessThanOrEqual(26);
+  });
+
+  it("1.2: while the counts are read the status bar says so once, with no number beside it", () => {
+    const s = src("status.js");
+    expect(s).toContain('if (p && !p.loose && known) out.push({ id: "work"');
+    expect(s).toContain('if (known || waiting) out.push({ id: "wait"');
+  });
+
+  it("2.4: Artifacts names levels and statuses as the Plan tab does, by one shared function (message 7)", async () => {
+    const art = await import(url("artifacts.js"));
+    const pm = await import(url("planmodel.js"));
+    // The glossary's words where the plan sets none; the plan's own where it does.
+    expect(art.levelWord(null, "epic")).toBe(pm.levelNames(null).epic);
+    expect(art.levelWord(null, "epic")).toBe("Planet");
+    expect(art.levelWord(null, "feature", 2)).toBe("Space Stations");
+    expect(art.levelWord(null, "sprint")).toBe("Ship");
+    expect(art.levelWord({ epic: "Goal" }, "epic", 2)).toBe("Goals");
+    // The statuses are the board's column names.
+    expect(art.statusWord("backlog")[0]).toBe(lib.TASK_EN.backlog);
+    expect(art.rowStatus({ level: "epic", status: "doing" })[0]).toBe(
+      lib.TASK_EN.doing,
+    );
+    // No level or status word is fixed in the page.
+    const s = src("artifacts.js");
+    for (const w of ['"Epic"', '"Feature"', '"Sprint"', '"Not started"'])
+      expect(s.includes(w)).toBe(false);
+    // The Epics page keeps its name and says once what the plan calls them.
+    expect(art.epicsNote(null)).toBe("Planets are this project's epics.");
+    expect(art.epicsNote({ epic: "Epic" })).toBe("");
+    expect(src("workspace.js")).toContain("mp-epics-note");
+    expect(pm.DEFAULT_LABELS.epic).toBe("Planet");
+  });
+
+  it("2.5: the board says how many columns it has and that it scrolls", async () => {
+    const pm = await import(url("planmodel.js"));
+    const cols = ["backlog", "todo", "doing", "review", "blocked", "done"].map(
+      (status, i) => ({ status, tasks: new Array(i) }),
+    );
+    expect(pm.boardSign(cols, { backlog: "Backlog", todo: "To Do" })).toBe(
+      "6 columns, scroll sideways for all: Backlog 0 · To Do 1 · doing 2 · review 3 · blocked 4 · done 5",
+    );
+    expect(pm.boardSign(cols.slice(0, 3))).toBe("");
+    expect(src("planview.js")).toContain("mp-plan-board-sign");
+  });
+
+  it("2.6: no two entries of the icon rail share an icon", () => {
+    const rail = src("sidebar.js")
+      .split("\n")
+      .filter((l) => /^ {2}\{ id: "[a-z-]+", icon: "/.test(l));
+    expect(rail.length).toBeGreaterThan(10);
+    const pics = rail.map(
+      (l) => /img: "([^"]+)"/.exec(l)?.[1] ?? /icon: "([^"]+)"/.exec(l)?.[1],
+    );
+    expect(new Set(pics).size).toBe(pics.length);
   });
 });
 
@@ -781,12 +890,14 @@ describe("7b. the First Mate's chat says it is reading, never the empty words fi
     expect(chat.fmEvents.length).toBe(1);
   });
 
-  it("the draw asks again while it is unread, and gives up after half a minute", () => {
-    expect(chatMod.fmAskAgain({ asked: 0, first: 0, now: 500 })).toBe("wait");
-    expect(chatMod.fmAskAgain({ asked: 0, first: 0, now: 2500 })).toBe("ask");
-    expect(chatMod.fmAskAgain({ asked: 29000, first: 0, now: 31000 })).toBe(
-      "none",
-    );
+  it("the draw asks again while it is unread; only a listed fleet with no FleetCommand project has no history", () => {
+    expect(chatMod.fmAskAgain({ asked: null, now: 0 })).toBe("ask");
+    expect(chatMod.fmAskAgain({ asked: 0, now: 500 })).toBe("wait");
+    expect(chatMod.fmAskAgain({ asked: 0, now: 2500 })).toBe("ask");
+    // Never by a count of seconds: the first list took over half a minute on a loaded PC (message 6, picture 2).
+    expect(chatMod.fmAskAgain({ asked: 600000, now: 602500 })).toBe("ask");
+    expect(chatMod.fmUnread({ listed: false })).toBe("again");
+    expect(chatMod.fmUnread({ listed: true })).toBe("none");
     const s = src("chat.js");
     expect(s).toContain("fmEmptyText({");
     expect(s).not.toContain("this.fmEvents ??= [];");

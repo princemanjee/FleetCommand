@@ -76,7 +76,7 @@ export const VIEWS = [
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
   { cmd: "tokens", title: "Tokens & Access", icon: "key", words: "secrets credentials passwords keys", go: goView(openSecrets) },
-  { cmd: "topology", title: "Fleet topology", icon: "layers", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
+  { cmd: "topology", title: "Fleet topology", icon: "network", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
   { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },

@@ -3001,6 +3001,8 @@ export function withCommanders(agentList, fleet, spacedock, list) {
 // launched, role, task }). null while fleetctl has not answered (or is older than this FleetView).
 /** Whether fleetctl has answered with the fleet's lists at all: until then a list built from them is empty, not read (task P30.SS2.SH4.T5). */
 export const fleetAnswered = () => Boolean(ST.fleet?.val);
+/** Whether a list of the fleet's agents and projects can be a count: from the copy, or after fleetctl's first answer. */
+export const listsKnown = () => demo() || liveUsable() || fleetAnswered();
 export function fleetTerminals() { const t = ST.fleet?.val?.terminals; return Array.isArray(t) ? t : null; }
 const hereName = () => HERE.m?.name ?? (typeof ST.fleet?.val?.here?.name === "string" && ST.fleet.val.here.name.trim() ? ST.fleet.val.here.name.trim() : "this-machine");
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";

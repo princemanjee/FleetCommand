@@ -15,7 +15,7 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath, sayArgv, pause,
+  readChatFile, localSpacedockPath, sayArgv, pause, listsKnown,
   chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
@@ -53,10 +53,13 @@ export const adminTeamLine = (e) => e?.type === "message" && e.from === "ty" && 
 export const fmEmptyText = ({ label, elsewhere, read }) => elsewhere && !read
   ? `Reading your conversation with ${label}…`
   : `Write to ${label}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`;
-export const FM_ASK_EVERY_MS = 2000, FM_ASK_FOR_MS = 30000;
-// Whether a draw asks for the unread conversation now: "ask", "wait" (asked under 2 seconds ago), or "none" (half a
-// minute of asking found nowhere to read: this machine has no FleetCommand project).
-export const fmAskAgain = ({ asked, first, now }) => now - first > FM_ASK_FOR_MS ? "none" : asked == null || now - asked >= FM_ASK_EVERY_MS ? "ask" : "wait";
+export const FM_ASK_EVERY_MS = 2000;
+// Whether a draw asks for the unread conversation now: "ask", or "wait" (asked under 2 seconds ago).
+export const fmAskAgain = ({ asked, now }) => asked == null || now - asked >= FM_ASK_EVERY_MS ? "ask" : "wait";
+// What a read that found nowhere to read means: "none" when the projects were listed before it began (this machine has
+// no FleetCommand project, so there is no history), else "again": the list was not in yet. Never a count of seconds: on
+// a loaded PC the first list took over half a minute, and the empty words stood before the history (message 6).
+export const fmUnread = ({ listed }) => (listed ? "none" : "again");
 export const fmKeptElsewhere = (project) => !project || Boolean(project.loose) || !isEngineProject(project);
 // Which names the chat's header row shows (task P30.SS2.SH4.T5): the First Mate's pill alone while its conversation is
 // on show, else the project's name and the pill of the agent whose box is open. Never two for one conversation.
@@ -272,8 +275,8 @@ export class Chat {
     this.scroll = ScrollHandle.new();
     // Two composers: the team's, and the First Mate's while its pill is on (`input` picks the one shown). A placeholder
     // is fixed when the input is made, so the First Mate's has its own (task P8.SS1.SH1.T41: it said "Message the team").
-    this.teamInput = InputState.new({ placeholder: "Message the team… (@ to ask one agent)" });
-    this.fmInput = InputState.new({ placeholder: "Message the First Mate… (typed into its terminal)" });
+    this.teamInput = InputState.new({ placeholder: "Message the team… or @name" });
+    this.fmInput = InputState.new({ placeholder: "Message the First Mate…" });
     this.input = this.teamInput;
     for (const box of [this.teamInput, this.fmInput]) {
       // Enter: completes the highlighted @name while the popup is open, otherwise sends.
@@ -1456,19 +1459,20 @@ export class Chat {
     }
     // Its history at once, not at the next reload (task P30.SS2.SH4.T5).
     // Until it is read the list says "Reading…", never the empty words (review, message 5): a read before the projects
-    // are listed finds nowhere to read, so it is asked again every 2 seconds, for half a minute.
+    // are listed finds nowhere to read, so it is asked again every 2 seconds until they are.
     const fmAsk = this.fmTo && fmKeptElsewhere(this.project) && !this.fmEvents && !this.fmAsked
-      ? fmAskAgain({ asked: this.fmAskedAt ?? null, first: (this.fmFirstAt ??= Date.now()), now: Date.now() }) : "wait";
-    if (fmAsk === "none") this.fmEvents = [];
+      ? fmAskAgain({ asked: this.fmAskedAt ?? null, now: Date.now() }) : "wait";
     if (fmAsk === "ask") {
       this.fmAsked = true;
       this.fmAskedAt = Date.now();
       // From a timer: work begun inside a draw does not finish until a later frame.
       cx.timer.after(1, (cx) => cx.spawn(async (cx) => {
+        const listed = listsKnown();
         const read = await this.readFirstMateEvents().catch(() => false);
         this.fmAsked = false;
-        // Not read: a draw 2 seconds on asks again.
-        if (!read) cx.timer.after(FM_ASK_EVERY_MS + 50, (cx) => cx.notify());
+        // Not read: no history where the projects were listed, else a draw 2 seconds on asks again.
+        if (!read && fmUnread({ listed }) === "none") this.fmEvents = [];
+        else if (!read) cx.timer.after(FM_ASK_EVERY_MS + 50, (cx) => cx.notify());
         try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
         cx.notify();
       }));

@@ -144,8 +144,9 @@ describe("bug B33: a parent the plan marks done shows Done", () => {
     for (const id of ["P11", "H1", "S1", "S1.SS1.SH1", "P8.SS1", "P8.SS2"])
       expect([id, word(id)]).toEqual([id, "Done"]);
     for (const id of ["P8", "R1", "P2"])
-      expect([id, word(id)]).toEqual([id, "In progress"]);
-    expect(word("R2")).toBe("Not started");
+      expect([id, word(id)]).toEqual([id, "In Progress"]);
+    // The Plan tab's words (task P30.SS2.SH4.T5, message 7): this page said "Not started" for its "Backlog".
+    expect(word("R2")).toBe("Backlog");
     const tasksUnder = (id: string): PlanItem[] =>
       tree
         .filter((x) => x.parent === id)

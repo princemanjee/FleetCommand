@@ -26,7 +26,7 @@ import { loadSecretRequests } from "./secretrequests.js";
 import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "./secrets.js";
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
-import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
+import { artifactsView, loadArtifacts, planTree, epicsNote } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
@@ -457,7 +457,10 @@ export class Workspace {
       case "activity": return activityView(this, t, p);
       case "prs": return prsView(t, p, cx);
       case "tasks": return this.tasksTab(t, p);
-      case "epics": return p.tree?.length ? planTree(t, p.tree, `p:${p.slug}`, p.labels) : this.epicsTab(t, p);
+      case "epics": return p.tree?.length
+        ? v_flex().gap(T.sp.md).when(Boolean(epicsNote(p.labels)), (el) => el.child(div().id("mp-epics-note").text_size(T.text.sm).text_color(t.muted).child(epicsNote(p.labels))))
+          .child(planTree(t, p.tree, `p:${p.slug}`, p.labels))
+        : this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);
       case "board": return boardTab(this, t, p);
       case "resources": // old name (code sources + machines); sources have no UI any more
