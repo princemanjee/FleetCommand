@@ -402,11 +402,19 @@ async function refuseUnread(
   if (state !== "done" && state !== "paused") return;
   if (!berth?.startsWith(BERTH_PREFIX) || berth === BERTH_PREFIX) return;
   const task = berth.slice(BERTH_PREFIX.length);
-  const { giveUnread } = await import("./inbox.ts");
-  const { text } = await giveUnread(root, task, "report", {
-    ...o,
-    doubtful: true,
-  });
+  const { giveUnread, InboxError } = await import("./inbox.ts");
+  let text: string;
+  try {
+    ({ text } = await giveUnread(root, task, "report", {
+      ...o,
+      doubtful: true,
+    }));
+  } catch (e) {
+    if (!(e instanceof InboxError)) throw e;
+    throw new ReportError(
+      `${state} is refused: a message for the task cannot be read (${e.message}); report blocked so the supervisor sends it again`,
+    );
+  }
   if (text !== "")
     throw new ReportError(
       `${state} is refused: the task has messages you had not read.\n${text}\nReport again once you have acted on them.`,
