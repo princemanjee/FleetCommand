@@ -2778,6 +2778,10 @@ Checks: `bun test test/first-page.test.ts`. In the real window: `bun dev/t19-fir
 - **The first load** waits for the projects to be built from the copy (`everyPageReady`), as the side column does.
 
 Checks: `bun test test/t26-chat-local-copy.test.ts`. In the real window, on the Mac: `bun dev/t26-chat-window.ts <out folder> --agent '<machine>:<project>|<name>'` (hidden; a throwaway store with a copy of the real store's data, a second private core as the other machine): pictures at 1 s from the cache, with the link up, with it cut, and with the store stopped. `--task <id>` opens that Task's Chat tab instead. `--as prince-desktop` with an agent of the Mac shows the PC's view. The pictures hold real values: never commit them.
+### The live store's container is kept running (task P30.SS1.SH1.T54)
+
+The Mac's watcher looks at the live store's container every 15 s (`src/livestore-guard.ts`, beside the loop, so a long pass does not hold it up), starts one that is down on two looks in a row, and wakes the supervisor once with how long it was away. `fleetctl livestore down` leaves a mark that keeps it down until `livestore up`. Never send the container a signal with `docker kill`: Docker then takes it for one stopped by hand and does not start it after a restart, which is what kept the store down on 25 Dec. The whole story is in `containers/live-store/README.md`, "Kept running". Checks: `bun test test/livestore-guard.test.ts`, and with `FLEET_LIVESTORE_TEST_DOCKER=1` on the Mac against a throwaway store.
+
 ### The live store's machine is away (task P30.SS1.SH1.T32)
 
 On 24 Dec the Mac was off the network from 09:17. The PC's window kept drawing the PC's own decisions, tasks and agents as of hours before, and counted the Mac as online, for each machine's value says `reachable: true` about itself.

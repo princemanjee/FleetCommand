@@ -127,6 +127,7 @@ import {
 import { lessonsWakeBlock } from "./lesson-wake.ts";
 import { terminalAgentPass } from "./livestore-agents.ts";
 import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
+import { GUARD_EVERY_MS, guardLiveStore } from "./livestore-guard.ts";
 import { readSpendValues } from "./livestore-spend.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
@@ -498,6 +499,14 @@ export interface WatchOptions {
   kernelMs?: number | null;
   /** How often the Mac's `security` service is probed, and the owner told when it stops answering (task P10.SS1.SH1.T117); `null` never. Mac only. Default 5 min. */
   macSecurityMs?: number | null;
+  /**
+   * How often the live store's container is looked at and, when it is down and `fleetctl livestore down` was not given,
+   * started again (task P30.SS1.SH1.T54, src/livestore-guard.ts); `null` never. Only on the Mac, in a fleet home where
+   * `fleetctl livestore up` has run. Default 15 s (GUARD_EVERY_MS).
+   */
+  liveStoreMs?: number | null;
+  /** The container it looks at; a test names its own. Default: the live store's. */
+  liveStoreContainer?: string;
   /**
    * How often Herdr's name and icon are checked and, when a Herdr update put its own back, applied
    * again with Herdr open (task P4.SS1.SH1.T2); `null` never. Default 2 min (BRAND_EVERY_MS). Off
@@ -1307,6 +1316,29 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     },
     Math.max(50, o.beatMs ?? 2000),
   );
+  // Beside the loop too, so a long pass does not leave the live store down past its minute (task P30.SS1.SH1.T54).
+  let guarding = false;
+  const guard =
+    o.liveStoreMs === null || process.platform !== "darwin"
+      ? undefined
+      : setInterval(async () => {
+          if (guarding || stop.signal.aborted) return;
+          guarding = true;
+          try {
+            await guardLiveStore({
+              fleetHome: o.fleetHome ?? getFleetHome(),
+              wakes,
+              container: o.liveStoreContainer,
+              log: o.log,
+            });
+          } catch (e) {
+            o.log?.(
+              `live store: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          } finally {
+            guarding = false;
+          }
+        }, o.liveStoreMs ?? GUARD_EVERY_MS);
   let failure: unknown;
   let lastDeliver = 0;
   let lastScan = Date.now();
@@ -2167,6 +2199,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
     clearInterval(beating);
+    clearInterval(guard);
     const reason = o.signal?.reason;
     releaseWatcher(paths, token, {
       by: "itself",
