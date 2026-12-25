@@ -10,7 +10,8 @@
 //   expect <id> <field> <JSON value>   what the plan's own file holds
 //   order <parent or -> <ids,...>      the siblings as `plan list` gives them
 //   restart               the window closed and opened again
-//   away | back           the plan's folder taken away, and put back
+//   install               the mods as they are now put in (then restart)
+//   away | back          the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
 import {
@@ -86,7 +87,9 @@ function plan(): void {
       title,
       status: "backlog",
       desc,
-      ...(level === "task" ? { ref: ++ref, after: [], priority: "normal" } : {}),
+      ...(level === "task"
+        ? { ref: ++ref, after: [], priority: "normal" }
+        : {}),
     });
   };
   add("P1", "epic", "Harbour lights", "Every lamp on the quay.\nOwner asked.");
@@ -122,6 +125,20 @@ const inPlan = (id: string): Record<string, unknown> =>
   JSON.parse(readFileSync(planFile, "utf8")).items.find(
     (x: { id: string }) => x.id === id,
   ) ?? {};
+
+function install(): void {
+  const said: string[] = [];
+  const code = runInstallCommand(["ui"], {
+    out: (l) => said.push(l),
+    err: (l) => said.push(l),
+    herdrHome: appHome,
+    env,
+    srcDir: join(top, "src"),
+    execPath: process.execPath,
+    ask: () => false,
+  });
+  if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
+}
 
 let win: ProofWindow | undefined;
 let inputs = 0;
@@ -219,13 +236,14 @@ async function step(line: string): Promise<string> {
       const [parent, want] = more;
       const rows = JSON.parse(must("plan", "list", "--json", "--root", proj));
       const have = rows
-        .filter(
-          (x: { parent: string | null }) => (x.parent ?? "-") === parent,
-        )
+        .filter((x: { parent: string | null }) => (x.parent ?? "-") === parent)
         .map((x: { id: string }) => x.id)
         .join(",");
       return check(have === want, `under ${parent}: ${have}`);
     }
+    case "install":
+      install();
+      return "";
     case "restart":
       await close();
       await open();
@@ -238,8 +256,11 @@ async function step(line: string): Promise<string> {
       rmSync(planFile, { recursive: true });
       renameSync(`${planFile}.away`, planFile);
       return "";
-    default:
-      return hand(line);
+    default: {
+      const said = await hand(line);
+      await wait(300); // a field takes text only once it was drawn with the focus
+      return /^\d+x\d+$/.test(said) ? "" : check(false, said);
+    }
   }
 }
 
@@ -253,17 +274,7 @@ try {
   git("commit", "-q", "--allow-empty", "-m", "start");
   must("commission", proj);
   plan();
-  const il: string[] = [];
-  const ic = runInstallCommand(["ui"], {
-    out: (l) => il.push(l),
-    err: (l) => il.push(l),
-    herdrHome: appHome,
-    env,
-    srcDir: join(top, "src"),
-    execPath: process.execPath,
-    ask: () => false,
-  });
-  if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
+  install();
   writeFileSync(
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),

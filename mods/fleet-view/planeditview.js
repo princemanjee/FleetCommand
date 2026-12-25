@@ -64,7 +64,11 @@ function openForm(o, item, from = null) {
   f.title = InputState.new({ placeholder: "Title", value: v.title });
   f.desc = TextareaState.new({ placeholder: "What it is, and how to know it is done", value: v.desc, rows: 14 });
   try { f.desc.set_soft_wrap(true); } catch {}
-  for (const box of [f.title, f.desc]) box.on("change", () => { try { keepDraft(k, f); } catch {} });
+  for (const box of [f.title, f.desc]) box.on("change", (_e, cx) => {
+    const had = Boolean(draftsStore().get(k));
+    try { keepDraft(k, f); } catch {}
+    if (had !== Boolean(draftsStore().get(k))) { try { cx?.notify?.(); } catch {} } // the row's "Unsaved edit"
+  });
   f.title.on("submit", (_e, cx) => f.save?.(cx));
   U.forms.set(k, f);
   U.dropped.delete(k);
@@ -206,7 +210,7 @@ function choices(o, item) {
 export function priorityChip(o, t, item, where = "row") {
   const id = `mp-pe-${o.ns}-${where}-prio-${item.id}`, open = U.menu === id;
   const p = priorityOf(o.view.byId, item);
-  const chip = h_flex().id(id).flex_none().w(where === "row" ? 84 : undefined).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
+  const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(84)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
     .child(div().flex_none().size(T.dot).rounded_full().bg(COLOR(p.value)))
     .child(div().text_color(p.from ? t.dim : t.foreground).child(WORD(p.value)))
     .tooltip(p.from ? `${WORD(p.value)}, from ${p.from.id} ${p.from.title}` : `Priority: ${WORD(p.value)}`);
@@ -322,7 +326,8 @@ function editForm(o, t, item, f) {
     cx.notify();
   };
   const prio = choices(o, item);
-  return v_flex().id(`mp-pe-${o.ns}-form`).key_context("MpPlanEdit").gap(T.sp.lg)
+  // A press on the page gives the page the keyboard (workspace.js), so the form keeps its own presses: a box clicked keeps it.
+  return v_flex().id(`mp-pe-${o.ns}-form`).key_context("MpPlanEdit").gap(T.sp.lg).on_mouse_down("left", stop)
     .when(Boolean(globalThis.__fvPlanEditKeys), (el) => el.on_action("mp_plan_save", (_e, cx) => f.save(cx)))
     .child(v_flex().gap(T.sp.xs).child(label(t, "Title")).child(field(Input.new(f.title), false).h(T.h.inputLg)))
     .child(v_flex().gap(T.sp.xs).child(label(t, "Details")).child(field(Textarea.new(f.desc), true).h(300)))
