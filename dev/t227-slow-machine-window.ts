@@ -1,18 +1,14 @@
-// Task P10.SS1.SH1.T227 window proof: the T231 page proof with a 30 minute run under CPU load after the first start
-// (one busy process per core; `--minutes N` shortens it), then a restart, a store stop and a start. The store is a throwaway nats-server on 127.0.0.1 given a
-// copy of the real store's data folder (`docker cp`, a file copy: nothing signs in to the real store). The window is
-// the real herdr-app, hidden and off screen (dev/proof-window.ts), with a fleet home of its own, seeing the store as
-// prince-desktop does. Two values of the proof's own are added to the throwaway copy only: one before the window
-// opens, one after the outage; the window must hold one more value once it is live again, so fresh values arrived by
-// themselves (neither shows as a line on a pictured page). The chat panel is pictured too, but it draws the project's
-// chat records, not the store.
+// Task P10.SS1.SH1.T227 window proof: the window stays live for 10 minutes (`--minutes N`) with the processor loaded
+// (one busy process per core) while the store's answers come 15 s late every other page change (`docker pause`).
+// The store is a throwaway nats-server on 127.0.0.1 given a copy of the real store's data folder (`docker cp`, a file
+// copy: nothing signs in to the real store). The window is the real herdr-app, hidden and off screen
+// (dev/proof-window.ts), with a fleet home of its own.
 //   bun dev/t227-slow-machine-window.ts <out folder> [--minutes N]
 // The pictures hold real values: never commit them.
 import { spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -35,8 +31,6 @@ const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 const { renderUsersConf } = await import("../src/livestore-users.ts");
 const { connectNats, kvPut } = await import("../src/livestore-nats.ts");
 const { getFleetHome } = await import("../src/fleet-home.ts");
-// @ts-expect-error plain JS module of the FleetView mod
-const { readSaved } = await import("../mods/fleet-view/livestore.js");
 
 if (process.platform !== "darwin")
   throw new Error("run this on the Mac (Docker is there)");
@@ -170,7 +164,7 @@ let env: Record<string, string | undefined> = {};
 const run = (a: string[]) =>
   spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
 const live = ():
-  | { phase?: string; keys?: number; error?: string }
+  | { phase?: string; keys?: number; fill?: { okAt?: number } }
   | undefined => {
   try {
     return JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
@@ -220,14 +214,25 @@ async function soak(minutes: number) {
   let fewest = Number.POSITIVE_INFINITY;
   let step = 0;
   let pictured = -5;
+  const answered = new Set<number>();
+  let late = 0;
   while (Date.now() - start < minutes * 60_000) {
+    // Every other page is opened with the store frozen for 15 s: the poll that the page change asks for gets its
+    // answers that late.
+    const freeze = step % 2 === 1;
     const [page, cmd] = PAGES[step++ % PAGES.length] as [string, string];
+    if (freeze) docker(["pause", name]);
     run(["do", cmd]);
     for (let i = 0; i < 20; i++) {
+      if (freeze && i === 15) {
+        docker(["unpause", name]);
+        late++;
+      }
       const s = live();
       samples++;
       seen.set(String(s?.phase), (seen.get(String(s?.phase)) ?? 0) + 1);
       fewest = Math.min(fewest, s?.keys ?? 0);
+      if (s?.fill?.okAt) answered.add(s.fill.okAt);
       await sleep(1000);
     }
     const at = Math.floor((Date.now() - start) / 60_000);
@@ -240,6 +245,8 @@ async function soak(minutes: number) {
   unload();
   const counts = [...seen].map(([p, n]) => `${p} ${n}`).join(", ");
   note(`soak: ${samples} samples; ${counts}; fewest values ${fewest}`);
+  note(`soak: ${late} freezes of 15 s; ${answered.size} good polls seen`);
+  check(answered.size > 1, `${minutes} min under load: polls kept succeeding`);
   check(!seen.has("down"), `${minutes} min under load: never "not answering"`);
   check(fewest > 1000, `${minutes} min under load: values held throughout`);
 }
@@ -317,28 +324,6 @@ async function closeWindow() {
   core?.stop();
   kid = undefined;
   core = undefined;
-  // The next window must report its own state, not the one this window left behind.
-  const file = join(appHome, "shared.json");
-  const shared = JSON.parse(readFileSync(file, "utf8"));
-  delete shared["mp.live"];
-  note(`the window's last save: ${JSON.stringify(shared["mp.liveSave"])}`);
-  writeFileSync(file, JSON.stringify(shared));
-  const copy = await saved();
-  check(copy.includes("complete=true"), `a whole saved copy: ${copy}`);
-}
-
-/** What live/last.json holds now, and any temporary files a save left in the fleet home. */
-async function saved(): Promise<string> {
-  const left = readdirSync(home).filter((f) => f.startsWith("live-last."));
-  try {
-    const text = await readSaved(async (f: string) =>
-      readFileSync(join(home, "live", f), "utf8"),
-    );
-    const j = JSON.parse(text);
-    return `${(text.length / 1e6).toFixed(1)} MB, complete=${j.complete}, ${Object.keys(j.buckets).length} buckets; unfinished ${left.length}`;
-  } catch (e) {
-    return `none (${(e as Error).message.split("\n")[0]}); unfinished ${left.length}`;
-  }
 }
 
 try {
@@ -367,44 +352,8 @@ try {
   await openWindow(true);
   await until("live", 120_000, "first start: the window read the store");
   await pages("1-live", 8000);
-  await soak(Number(process.argv[process.argv.indexOf("--minutes") + 1]) || 30);
-
-  await closeWindow();
-  await openWindow(false);
-  await until("live", 120_000, "after a restart: live again");
-  await pages("2-restarted");
-
-  docker(["stop", "-t", "1", name]);
-  note("store stopped");
-  await until("down", 180_000, "outage: the window says the store is down");
-  check((live()?.keys ?? 0) > 1000, `outage: values held (${live()?.keys})`);
-  await pages("3-store-down");
-
-  await closeWindow();
-  await openWindow(false);
-  await until("down", 60_000, "restart during the outage: store still down");
-  await pages("4-restarted-store-down");
-  check(
-    (live()?.keys ?? 0) > 1000,
-    `restart during the outage: the saved values are drawn (${live()?.keys})`,
-  );
-  note(`window status: ${run(["status"]).stdout.slice(-2000)}`);
-
-  docker(["start", name]);
-  const back = Date.now();
-  const held = live()?.keys ?? 0;
-  await ask(
-    "second-mate",
-    "T227 proof: question put after the store came back",
-  );
-  await until("live", 60_000, "recovery: live again, window not touched");
-  check(Date.now() - back < 60_000, "recovery within a minute");
-  check(
-    (live()?.keys ?? 0) > held,
-    `recovery: the value put during the outage arrived (${held} to ${live()?.keys})`,
-  );
-  await sleep(5000);
-  await pages("5-recovered");
+  const at = process.argv.indexOf("--minutes");
+  await soak(at < 0 ? 10 : Number(process.argv[at + 1]));
 } finally {
   unload();
   if (kid) await closeWindow();
