@@ -169,7 +169,7 @@ export function branchHome(
   // the branch was the default branch itself, is not a landing. A fetch that failed leaves such a name.
   const proof =
     hasOrigin && commitOf(root, originBase) !== undefined
-      ? mergedProof(root, task, proofInput)
+      ? mergedProof(root, task, { ...proofInput, askOrigin: true })
       : undefined;
   const remote =
     proof?.origin === "gone"

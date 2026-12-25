@@ -41,6 +41,11 @@ export interface MergedProofInput {
   base?: string;
   /** Count only origin's default branch (a landing asks whether origin has the work), not the local one. */
   originOnly?: boolean;
+  /**
+   * Ask origin where the branch stands even when what is here already says it is not merged (a landing needs
+   * `origin` in the answer). Left out, origin is asked only for a Task that looks merged from here.
+   */
+  askOrigin?: boolean;
   /** This machine's ledger records; read from the spacedock when left out. */
   records?: readonly LedgerRecord[];
   /** When the Task was last started, ms (the plan's `started`): an older commit naming the Task is not its work. */
@@ -268,7 +273,7 @@ export function mergedProof(
   const tracking = commitOf(root, `refs/remotes/origin/${branch}`);
 
   // What this machine holds already says no, with no word from origin needed.
-  if (known.length > 0) {
+  if (known.length > 0 && input.askOrigin !== true) {
     if (reported !== undefined && on(reported) === undefined)
       return notOn(reported, "the commit its agent last reported,");
     if (local !== undefined && on(local) === undefined)

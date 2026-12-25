@@ -143,13 +143,14 @@ describe("a clone that has the branch only as it was at dispatch", () => {
     expect(git(rog, "rev-parse", `origin/${BRANCH}`)).toBe(
       git(rog, "rev-parse", "origin/main"),
     );
-    const p = mergedProof(rog, T);
-    expect(p.merged).toBe(false);
-    expect(p.origin).toBe(work);
-    expect(p.why).toContain(`${work.slice(0, 8)} is not on main`);
+    // The sweep first, on the clone exactly as the ROG was.
     const r = await settleReviews(rog);
     expect(r.closed).toEqual([]);
     expect(status(rog)).toBe("review");
+    const p = mergedProof(rog, T, { askOrigin: true });
+    expect(p.merged).toBe(false);
+    expect(p.origin).toBe(work);
+    expect(p.why).toContain(`${work.slice(0, 8)} is not on main`);
   });
 
   test("the branch gone from origin and no record here: the machine cannot know, leaves it and says why", async () => {
