@@ -8,6 +8,7 @@ import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, ag
 import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
+import { createSharedReads, SHARED_FILE, sharedTtl } from "./sharedreads.js";
 import { LiveValues, temporaryFolder } from "./livestore.js";
 import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
@@ -760,15 +761,32 @@ export function isReadCall(positional) {
   return READ_ONLY.some((r) => r.every((w, k) => p[i + k] === w));
 }
 export const fleetctlStarts = () => RC.started;
-export function resetReads() { RC.cache.clear(); RC.flight.clear(); RC.last.clear(); RC.started = 0; RC.changed = 0; }
+export function resetReads() { RC.cache.clear(); RC.flight.clear(); RC.last.clear(); RC.started = 0; RC.changed = 0; sharedReads().reset(); }
+// Task P10.SS1.SH1.T237: some reads are shared by every window on this machine through a file in the fleet home
+// (sharedreads.js), so more windows start no more programs.
+const SR = (globalThis.__fvSharedReads ??= { reads: null });
+export const sharedReadsFile = () => `${fleetHome()}/${SHARED_FILE}`;
+export function sharedReads() {
+  return (SR.reads ??= createSharedReads({
+    read: () => readTextFile(sharedReadsFile()),
+    write: (text, expected) => writeTextFile(sharedReadsFile(), text, expected),
+  }));
+}
 // An event says something changed: answers older than `minAge` ms are dropped (a burst of events does not
 // drop an answer that was only just read).
 export function dropReads(minAge = 1500) {
   const now = Date.now();
   for (const [k, v] of RC.cache) if (now - v.at >= minAge) RC.cache.delete(k);
+  sharedReads().drop(minAge);
 }
-// A change from here: kept answers and reads still running are both from before it.
-function forgetReads() { RC.cache.clear(); RC.flight.clear(); RC.gen = (RC.gen ?? 0) + 1; }
+// A change from here: kept answers and reads still running are both from before it, in every window.
+function forgetReads() { RC.cache.clear(); RC.flight.clear(); RC.gen = (RC.gen ?? 0) + 1; sharedReads().changed().catch(() => {}); }
+// One read, through the answers every window shares when it is one of those (sharedTtl), else started here.
+function readNow(positional, options, timeout) {
+  const ttl = sharedTtl(buildEngineArgs(positional, options));
+  if (!ttl) return runFleetctlNow(positional, options, timeout);
+  return sharedReads().get(JSON.stringify([positional, options ?? {}]), ttl, () => runFleetctlNow(positional, options, timeout));
+}
 async function runFleetctl(positional, options, timeout, input) {
   // A model call only keeps its suggestions (decision-suggestions.json, which no screen reads from the store): it
   // changes nothing the screens show, so it is not a change. As one, each of the Decisions page's asks threw away
@@ -793,7 +811,7 @@ async function runFleetctl(positional, options, timeout, input) {
   if (p && Date.now() - (p.at ?? 0) > (Number(timeout) || 60000) + GRACE) p = null; // left by a build that went away
   if (!p) {
     const gen = RC.gen ?? 0;
-    p = runFleetctlNow(positional, options, timeout, input)
+    p = readNow(positional, options, timeout)
       .then((r) => {
         // A read that started before a change from here ended answers with the state before it: it is not kept
         // (task 166: after Remove of the last agent the next read was that old answer, and the agent stayed on screen).
@@ -5237,7 +5255,7 @@ export async function loadLocalStats() {
   // Beside the local copy nothing asks `screen fleet`, which carried these: this machine's own figures alone (0.2 s).
   if (liveListed() || liveUsable()) {
     await primeFleetHome();
-    const r = await runFleetctlNow(["stats"], { json: true, path: statsPath() }, 15000).catch(() => null);
+    const r = await readNow(["stats"], { json: true, path: statsPath() }, 15000).catch(() => null); // shared by every window (T237)
     return r?.ok && r.json && typeof r.json === "object" ? { ok: true, out: "", json: r.json } : { ok: false, out: "", json: null };
   }
   const f = await fleetData();
