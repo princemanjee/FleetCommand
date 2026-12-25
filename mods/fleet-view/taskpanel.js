@@ -319,7 +319,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
   };
   const proof = proofWords(p.proofs?.[x.id]);
   const after = arr(x.after);
-  const blocks =p.tasks.filter((y) => arr(y.after).some((d) => String(d) === String(x.id)));
+  const blocks = p.tasks.filter((y) => arr(y.after).some((d) => String(d) === String(x.id)));
   return v_flex().gap(16)
     .when(x.status === "blocked", (el) => el.child(h_flex().gap(8).pl(T.sp.md).py(T.sp.xs).border_l_2().border_color(BAD).items_start()
       .child(iconEl("alert", BAD, 14)).child(div().flex_1().text_size(T.text.sm).text_color(BAD).whitespace_normal().child(x.blocked_reason || "Blocked, no reason given"))))

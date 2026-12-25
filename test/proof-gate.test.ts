@@ -36,6 +36,7 @@ import { type Proof, proofFile, whyNotRun } from "../src/proof.ts";
 import { acceptProof, runProofCommand } from "../src/proof-cli.ts";
 import { report } from "../src/report.ts";
 import { settleReviews } from "../src/review-close.ts";
+import { proofsAt } from "../src/screen-snapshot.ts";
 import { mergeTask } from "../src/ship-merge.ts";
 import { runTaskAccept } from "../src/window-proof-cli.ts";
 
@@ -448,6 +449,8 @@ test("the live store keeps how a proof went: made, held, refused with its reason
     commit: git(s.berth, "rev-parse", "HEAD"),
   });
   expect(String(last()?.why)).toContain("ended with exit 1");
+  // A window that reads through fleetctl, with no live store, is given the same.
+  expect(proofsAt(s.repo).proofs.T1 as unknown).toEqual(last());
   await acceptItem(s.repo, "T1", "x");
   await accept(s.repo, "owner");
   expect(last()).toMatchObject({ state: "passed over" });
