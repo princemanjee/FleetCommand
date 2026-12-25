@@ -441,6 +441,14 @@ Commanders commit at each working step, and every `fleetctl report` from a berth
 
 **The merge guard.** `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, a branch that changes a guarded file its Task does not name (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts, the tool sections of `pyproject.toml` and `setup.cfg`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`; the full list is in the Technical Manual), and a branch whose merged tree fails the repository's check (`[verify] check`, else the `check` script), run in `<repo>/.fleet/merge-check/<task>` with the packages of the merged tree's own lockfile, whatever the main folder has installed. A refusal prints `nothing was merged` with the file or the failing step and its last 30 lines. `--skip-check "<the owner's words>"` skips both, only on your explicit word; the words are kept on the merge record.
 
+**The test queue.** Full test runs on a machine wait their turn, and `fleetctl tests queue` (add `--json` for a program) shows what runs and what waits, in the order they will go:
+
+```sh
+fleetctl tests queue
+```
+
+The next run goes to the most urgent waiting Task (its own priority in the plan, else its nearest ancestor's), a landing before an agent of the same priority, then the longest waiting. A running suite is never stopped, and a process that ended never holds anything up. More than one run goes at once where the machine can carry it: at most the charter's `[verify] test_runs` (2 when not set), fewer while the machine is short of idle cores or free memory, and always at least one. A landing whose merged tree already passed whole on this machine, with the same system and tool versions, does not run the tests again; `fleetctl ship merge` and the landing's record say `the check: the tests were not run again: this exact tree (...) passed whole on this machine at ...`. One byte of difference runs them.
+
 **Local Ship landing:**
 
 ```sh
