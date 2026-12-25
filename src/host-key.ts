@@ -35,6 +35,11 @@ export function hostKeyArgs(target: string): string[] {
     "ConnectTimeout=15",
     "-o",
     "StrictHostKeyChecking=accept-new",
+    // Only the key is wanted: nothing the account's ssh settings would forward goes to the other machine.
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ClearAllForwardings=yes",
     ...(plain ? ["-p", m?.[2] as string] : []),
     ...sshDestinationArgs(dest),
     "exit",

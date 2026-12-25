@@ -23,6 +23,21 @@ export function sshDestinationProblem(dest: string): string | undefined {
   return undefined;
 }
 
+/**
+ * The same for a target in herdr-core's forms (`ssh://user@host:port`, `user@host:port`, `user@[v6]:port`): the
+ * scheme and the port are taken off, and what is left is checked as a destination.
+ */
+export function sshTargetProblem(target: string): string | undefined {
+  let t = target.replace(/^ssh:\/\//i, "");
+  const m = /^(.*):(\d+)$/.exec(t);
+  // One colon is a port; more are an IPv6 address, which carries a port only after `]`.
+  if (m !== null) {
+    const rest = m[1] ?? "";
+    if (!rest.includes(":") || rest.endsWith("]")) t = rest;
+  }
+  return sshDestinationProblem(t);
+}
+
 /** `dest` as given, or an error saying why ssh must not be given it. */
 export function safeSshDestination(dest: string): string {
   const problem = sshDestinationProblem(dest);
