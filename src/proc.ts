@@ -58,10 +58,16 @@ function isZombie(pid: number): boolean {
   return (r.stdout ?? "").trim().startsWith("Z");
 }
 
-/** End a process outright, the way `SIGKILL` does on POSIX; a no-op when it is gone. */
-export function processEnd(pid: number): void {
+/**
+ * End a process outright, the way `SIGKILL` does on POSIX; a no-op when it is gone.
+ * `alone` (Windows): without `/T`, which also ends whatever names this pid as its parent, and
+ * that can be an unrelated program once Windows has given the pid out again. A caller that
+ * has worked out the tree itself (src/agent-tree.ts) ends each process alone.
+ */
+export function processEnd(pid: number, o: { alone?: boolean } = {}): void {
   if (platform === "win32") {
-    spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)], {
+    const args = o.alone ? ["/F"] : ["/F", "/T"];
+    spawnSync("taskkill", [...args, "/PID", String(pid)], {
       encoding: "utf8",
       timeout: 15_000,
       windowsHide: true,
