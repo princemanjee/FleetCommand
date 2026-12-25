@@ -264,6 +264,54 @@ describe("the review's gaps", () => {
     ]);
   });
 
+  test("one private address, a Windows home folder and a name Windows made are refused; ranges and words are not", () => {
+    const said1 = (t: string) =>
+      findPrivateText("docs/a.md", `see ${t} here`).map((f) => f.what);
+    const net = ["private network address"];
+    for (const a of [
+      addr(10, 0, 0, 5),
+      addr(192, 168, 1, 20),
+      addr(172, 16, 0, 1),
+      addr(172, 31, 255, 9),
+      addr(100, 64, 0, 1),
+      addr(100, 127, 3, 4),
+      `${addr(192, 168, 1, 20)}/24`,
+      `${addr(10, 0, 0, 0)}/32`,
+      `http://${addr(10, 1, 2, 3)}:8080/x`,
+    ])
+      expect(said1(a)).toEqual(net);
+    for (const a of [
+      `${addr(10, 0, 0, 0)}/8`,
+      `${addr(172, 16, 0, 0)}/12`,
+      `${addr(100, 64, 0, 0)}/10`,
+      addr(172, 32, 0, 1),
+      addr(100, 128, 0, 1),
+      addr(192, 0, 2, 5),
+    ])
+      expect(said1(a)).toEqual([]);
+
+    const who = "jane";
+    for (const p of [
+      `C:\\Users\\${who}\\x`,
+      `c:/users/${who}`,
+      `C:\\\\Users\\\\${who}\\\\x`,
+      `\\Users\\${who}\\x`,
+      `/c/Users/${who}/x`,
+      `/mnt/c/Users/${who}`,
+    ])
+      expect(said1(p)).toEqual(folder);
+    for (const p of ["C:\\Users\\<name>\\x", "\\Users\\Public", "/c/Users/me"])
+      expect(said1(p)).toEqual([]);
+
+    const made = ["machine name made by Windows"];
+    for (const n of ["A1B2C3D", "ABCDEFG"])
+      for (const kind of ["LAPTOP", "DESKTOP"])
+        expect(said1(`${kind}-${n}`)).toEqual(made);
+    expect(said1(`desktop-${"a1b2c3d"}.local`)).toEqual(made);
+    for (const w of ["desktop-publish", "DESKTOP-ONE", "laptop-stand", "my-pc"])
+      expect(said1(w)).toEqual([]);
+  });
+
   test("a path with a space or an accented letter, and a named account's home folder, are refused", () => {
     for (const p of [
       "~/Code Letters/a.txt",

@@ -633,7 +633,7 @@
     },
     {
       "file": "docs/manuals/faq/img/pc-upgrade.png",
-      "sha256": "7e7e26c31199714912630f61034b478cf070422796a345c3d9556f70149001ed",
+      "sha256": "864f20c5fde7fa375cddcdf12c05a0ecaff5ccd68290ca377ceae73abe7a2765",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -699,13 +699,13 @@
     },
     {
       "file": "docs/manuals/installation/img/pc-install-ui.png",
-      "sha256": "f419b8ebef18a1b1a59ee0efa26ee7818d5ce84b6c7d89d6f7c1429fc8c0fb54",
+      "sha256": "88a8971d1246db8a4a45343587ce051ce069975671f35836eb3cdb33f60d4b1e",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/installation/img/pc-upgrade.png",
-      "sha256": "3799942e0137fe9ac0eb02bdabc8adb51222a63c26918a6aee913c6b85eb4c6b",
+      "sha256": "f1d16533aac94cfec49f9662dddd797d795ee750bcf66dd74b0aba3ed055b009",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -969,13 +969,13 @@
     },
     {
       "file": "docs/manuals/user/img/pc-bugs-form.png",
-      "sha256": "0bb391701e251e7abfcf9c1277233c6a2e85a4476ecd142e889a7b52727cc09e",
+      "sha256": "100a6d7d4e19fe5e4592b6b48f176cbde7cc60d6f101527e5979575384ad5649",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-bugs-list.png",
-      "sha256": "fcfe3957510ecf9f80cdef6c0d469958d770175b171ecb23d3aa73508ec82704",
+      "sha256": "bf3de7c972ae3fa13f65f2a9c8c2fa53bd72d680d904c5abb97df6079cf5a45f",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
