@@ -22,6 +22,7 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SAY_KIND = "message.say";
 export const ACK_KIND = "message.ack";
@@ -160,6 +161,7 @@ function applyRecord(db: Database, r: LedgerRecord): void {
 export function openIndex(root: string, o: MailboxOptions = {}): Database {
   requireCommissioned(root, o);
   const file = indexPath(root, o);
+  refuseRealWrite(file, "a real project's mailbox index");
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
   });

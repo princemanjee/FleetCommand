@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** Errors Windows gives for a rename over a file another process has open at that moment. */
 const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
@@ -31,8 +32,12 @@ export function renameOver(
   }
 }
 
-/** Write `file` whole, in one rename, so a reader sees the old text or the new one. */
+/** What a test is told it tried to write (src/test-guard.ts). */
+export const REAL_PLAN = "a real project's plan";
+
+/** Write `file`, a plan or what is kept beside it, whole, in one rename: a reader sees the old text or the new one. */
 export function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, REAL_PLAN);
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
   try {

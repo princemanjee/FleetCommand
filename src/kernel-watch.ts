@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { joinPath, type Platform } from "./paths.ts";
 import { enqueueWake, type WakeQueuePaths } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -188,6 +189,7 @@ export function kernelTick(o: KernelTickOptions): boolean {
     (s) => now - Date.parse(s.ts) <= KEEP_MS,
   );
   const next = [...prior, sample];
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${next.map((s) => JSON.stringify(s)).join("\n")}\n`);
 
   // Compare with the oldest sample still inside the window.

@@ -1821,7 +1821,7 @@ export async function setItem(
   root: string,
   id: string,
   changes: ItemChanges,
-  o: PlanOptions = {},
+  o: PlanOptions & { byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; changed: string[]; before: PlanItem }> {
   return updatePlan(root, o, (current) => {
     if (current === undefined)
@@ -1842,6 +1842,15 @@ export async function setItem(
           )
         : { ...before };
     const changed: string[] = [];
+    if (
+      changes.status === "blocked" &&
+      o.byHand === true &&
+      next.level === "task" &&
+      next.blocked_reason === undefined
+    ) {
+      next.blocked_reason = HAND_BLOCK;
+      changed.push("blocked_reason");
+    }
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
     if (changes.agent !== undefined) {
@@ -1952,6 +1961,14 @@ export const VERB_STATUS = {
 export type StatusVerb = keyof typeof VERB_STATUS;
 
 /**
+ * The reason recorded when the First Mate or the owner blocks a Task and gives none (task P30.SS1.SH1.T72). A Task
+ * blocked with a reason is never reopened by the automatic Unblock it (src/outside-block.ts); on 25 Dec one the
+ * First Mate had blocked with no reason was, and an agent was started on it again.
+ */
+export const HAND_BLOCK =
+  "Set by hand, no reason given; it stays blocked until it is lifted by hand.";
+
+/**
  * Move an item to the status a verb names. A finished item cannot be started or blocked (set
  * its status to reopen it); doing the same thing twice changes nothing.
  */
@@ -1959,7 +1976,7 @@ export async function moveItem(
   root: string,
   id: string,
   verb: StatusVerb,
-  o: PlanOptions & { reason?: string } = {},
+  o: PlanOptions & { reason?: string; byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
   const status: Status = VERB_STATUS[verb];
   const r = await updatePlan<{
@@ -1976,12 +1993,17 @@ export async function moveItem(
       throw new PlanError("--reason belongs to block only");
     if (before.status === status) {
       // Blocking again with a reason records the reason; anything else changes nothing.
+      const reason =
+        o.reason ??
+        (o.byHand === true && before.blocked_reason === undefined
+          ? HAND_BLOCK
+          : undefined);
       if (
         verb === "block" &&
-        o.reason !== undefined &&
-        before.blocked_reason !== o.reason
+        reason !== undefined &&
+        before.blocked_reason !== reason
       ) {
-        const again: PlanItem = { ...before, blocked_reason: o.reason };
+        const again: PlanItem = { ...before, blocked_reason: reason };
         return {
           plan: {
             ...current,
@@ -2013,6 +2035,7 @@ export async function moveItem(
       const implied = impliedReason(current, next, NO_OUTSIDE_CHECKS);
       if (implied !== undefined)
         next.blocked_reason = formatBlockReason(implied);
+      else if (o.byHand === true) next.blocked_reason = HAND_BLOCK;
     }
     return {
       plan: {

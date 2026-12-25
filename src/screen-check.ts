@@ -37,6 +37,7 @@ import {
   renderPages,
 } from "./screen-check-render.ts";
 import { selfCommand } from "./self-command.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SCREEN_CHECK_USAGE = [
   'Usage: fleetctl screen check [--json] [--accept "<reason>"] [--pages decisions,dashboard,tasks,machines,map,...]',
@@ -1084,12 +1085,17 @@ export async function runScreenCheck(
     ...(o.accept ? { accepted: o.accept } : {}),
   };
   mkdirSync(dir, { recursive: true });
+  refuseRealWrite(joinPath(p, dir, "last.json"), "the real fleet home");
   writeFileSync(joinPath(p, dir, "last.json"), `${JSON.stringify(run)}\n`);
   for (const m of machines)
     for (const pg of m.render?.pages ?? []) {
       const at = joinPath(p, dir, "pictures", m.machine);
       mkdirSync(at, { recursive: true });
       const choice = String(pg.choice).replace(/[^\w.-]+/g, "_");
+      refuseRealWrite(
+        joinPath(p, at, `${pg.page}-${choice}.svg`),
+        "the real fleet home",
+      );
       writeFileSync(
         joinPath(p, at, `${pg.page}-${choice}.svg`),
         pagePicture(
@@ -1099,8 +1105,10 @@ export async function runScreenCheck(
       );
     }
   const good = differences.length === 0 || Boolean(o.accept);
-  if (good && !(o.pages || o.choices || o.machines))
+  if (good && !(o.pages || o.choices || o.machines)) {
+    refuseRealWrite(goodPath, "the real fleet home");
     writeFileSync(goodPath, `${JSON.stringify(run)}\n`);
+  }
   if (o.json)
     io.out(
       JSON.stringify({

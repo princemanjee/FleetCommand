@@ -73,7 +73,8 @@ import {
   validatePlan,
 } from "./plan-store.ts";
 import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
-import { writeAtomic } from "./rename-over.ts";
+import { REAL_PLAN, writeAtomic } from "./rename-over.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
 export const PLAN_DIR = ".fleet-plan";
@@ -266,6 +267,7 @@ export function isUnshared(root: string): boolean {
   return existsSync(unsharedPath(root));
 }
 export function markUnshared(root: string): void {
+  refuseRealWrite(unsharedPath(root), REAL_PLAN);
   try {
     writeFileSync(unsharedPath(root), "");
   } catch {

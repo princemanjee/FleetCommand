@@ -20,6 +20,7 @@ import { SILO_DIR } from "./commission.ts";
 import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const BRIDGE_LOG_SCHEMA_VERSION = 1;
 export const SHIP_BRANCH_PREFIX = "fleet/ship/sprint-";
@@ -379,6 +380,7 @@ function writeAtomic(file: string, text: string): void {
     recursive: true,
   });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, text);
   renameSync(tmp, file);
 }
@@ -449,6 +451,7 @@ function withShipLock<T>(
   const deadline = Date.now() + 30_000;
   for (;;) {
     try {
+      refuseRealWrite(lock, "the real fleet home");
       writeFileSync(lock, String(process.pid), { flag: "wx" });
       break;
     } catch (e) {

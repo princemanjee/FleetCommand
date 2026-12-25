@@ -19,7 +19,8 @@ import {
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { type PlanConflict, type SharedPlan, stable } from "./plan-merge.ts";
-import { writeAtomic } from "./rename-over.ts";
+import { REAL_PLAN, writeAtomic } from "./rename-over.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** A number per writing checkout; a copy has seen all another has when none of its numbers is lower. */
 export type Version = Record<string, number>;
@@ -222,6 +223,7 @@ export function newerKept(root: string, v: Version): SharedPlan | undefined {
 export function remember(root: string, text: string | undefined): void {
   if (text === undefined || text.trim() === "") return;
   if (!existsSync(join(root, ".fleet"))) return;
+  refuseRealWrite(historyDir(root), REAL_PLAN);
   try {
     const hash = createHash("sha256").update(text).digest("hex").slice(0, 24);
     const list = readIndex(root);
@@ -262,6 +264,7 @@ export function writerId(root: string): string | undefined {
   };
   const had = read();
   if (had !== undefined) return had;
+  refuseRealWrite(file, REAL_PLAN);
   const id = randomUUID().replace(/-/g, "").slice(0, 12);
   try {
     mkdirSync(join(root, ".fleet", "ledger"), { recursive: true });

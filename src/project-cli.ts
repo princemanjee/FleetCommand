@@ -14,6 +14,7 @@ import {
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
        fleetctl spacedock show <name> [--json]
@@ -280,6 +281,7 @@ export function readSources(): SourceRecord[] {
 
 function writeSources(list: SourceRecord[]): void {
   mkdirSync(getFleetHome(), { recursive: true });
+  refuseRealWrite(sourcesFile(), "the real fleet home");
   writeFileSync(sourcesFile(), `${JSON.stringify(list, null, 2)}\n`);
 }
 
