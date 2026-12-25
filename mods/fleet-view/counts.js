@@ -96,6 +96,43 @@ const findAnsweredHold = (e, holds) => {
 const isOpenAsk = (q) => Boolean(q) && q.from !== "ty" && !q.fm && q.to === "ty" && asksSomething(q);
 const isUnthreaded = (x) => !x?.thread || x.thread === x.id;
 
+// Task P30.SS1.SH1.T60: where the lines that can answer are, and the open questions, once per conversation. Reading the rest of
+// it for each question held the window's one thread for 0.4 s at every count of the Mailbox. Kept with the list it was made
+// from, and made again when a line was added to it.
+const INDEXED = new WeakMap(); // the list -> { n, last, answers, asks, asksFrom, threadAsk }
+function indexOf(list) {
+  const had = INDEXED.get(list);
+  if (had && had.n === list.length && had.last === list[list.length - 1]) return had;
+  const ix = {
+    n: list.length, last: list[list.length - 1],
+    answers: [], // the places of your lines, and of the records that name what they answer
+    asks: [], asksFrom: new Map(), // the places of the open questions: all, and by sender
+    threadAsk: new Map(), // a thread -> the place of its newest open question
+  };
+  list.forEach((x, i) => {
+    if (x?.from === "ty" || x?.answers != null) ix.answers.push(i);
+    if (!isOpenAsk(x)) return;
+    ix.asks.push(i);
+    const mine = ix.asksFrom.get(x.from);
+    if (mine) mine.push(i); else ix.asksFrom.set(x.from, [i]);
+    ix.threadAsk.set(replyThread(x), i);
+  });
+  INDEXED.set(list, ix);
+  return ix;
+}
+// The first of `places` (rising) after `i`: its position in the list of places.
+function firstAfter(places, i) {
+  let lo = 0, hi = places.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (places[mid] > i) hi = mid; else lo = mid + 1; }
+  return lo;
+}
+// The first line after `i` that can answer and does (`is(line, place)`), or undefined.
+function firstAnswer(list, i, is) {
+  const { answers } = indexOf(list);
+  for (let k = firstAfter(answers, i); k < answers.length; k++) if (is(list[answers[k]], answers[k])) return list[answers[k]];
+  return undefined;
+}
+
 /** Whether a mailbox done Set marks event `e` done (by bare id, legacy id, thread, approvalId, hold, or `<key>:<id>`). */
 export function isMarkedDone(e, done, keys = []) {
   if (!e || !done || !done.size) return false;
@@ -119,17 +156,20 @@ export function questionAnswer(events, i, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const e = list[i];
   if (!e) return null;
-  const later = list.slice(i + 1);
   if (e.type === "approval") {
     const apId = approvalIdOf(e);
     const re = apId != null ? new RegExp(`^(Approved|Rejected) #${apId}\\b`) : null;
-    const hit = later.find((x) => (apId != null && x.answers === apId)
+    const hit = firstAnswer(list, i, (x) => (apId != null && x.answers === apId)
       || (re && x.from === "ty" && x.to === e.from && re.test(x.text ?? "")));
     if (hit) return { kind: "approval", text: String(hit.text ?? "").trim() || "Decided", at: hit.ts ?? null, event: hit };
   } else {
     const th = replyThread(e);
     const answerer = opts.answerer ? String(opts.answerer) : null;
-    const hit = later.find((x, off) => {
+    // The first open question after this one, from anyone or from its sender: a line after it does not answer this one.
+    const { asks, asksFrom } = indexOf(list);
+    const nextOf = (places) => places?.[firstAfter(places, i)] ?? Infinity;
+    const nextAsk = nextOf(asks), nextMine = nextOf(asksFrom.get(e.from));
+    const hit = firstAnswer(list, i, (x, at) => {
       if (x.from !== "ty") return false;
       // 1) Explicit reply in this question's thread: always answers this question.
       if (th != null && replyThread(x) === th && !isUnthreaded(x)) return true;
@@ -139,10 +179,7 @@ export function questionAnswer(events, i, opts = {}) {
       const toMe = x.to === e.from;
       const toTeam = Boolean(answerer && e.from === answerer && (!x.to || x.to === "all"));
       if (!toMe && !toTeam) return false;
-      const end = i + 1 + off;
-      const between = list.slice(i + 1, end);
-      const hasNewer = between.some((q) => isOpenAsk(q) && (toTeam || q.from === e.from));
-      return !hasNewer;
+      return (toTeam ? nextAsk : nextMine) > at;
     });
     if (hit) return { kind: "reply", text: String(hit.text ?? "").trim() || "Answered", at: hit.ts ?? null, event: hit };
   }
@@ -166,7 +203,7 @@ export function supersededInThread(events, i) {
   const e = list[i];
   const th = replyThread(e);
   if (!e || !th) return false;
-  return list.slice(i + 1).some((x) => isOpenAsk(x) && replyThread(x) === th);
+  return (indexOf(list).threadAsk.get(th) ?? -1) > i;
 }
 
 export function answeredLater(events, i, opts = {}) {
