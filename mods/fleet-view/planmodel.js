@@ -6,7 +6,10 @@
 export const LEVELS = ["epic", "feature", "sprint", "task", "item"];
 export const STATUSES = ["backlog", "todo", "doing", "review", "blocked", "done"];
 export const PRIORITIES = ["urgent", "high", "normal", "low"];
-export const DEFAULT_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" };
+// The owner's words (task P30.SS1.SH1.T62): a plan is read as epics, features, sprints, tasks and work items on every page,
+// also one whose own labels are the fleet's (Planet, Space Station, Ship, Target). A plan with other names keeps them.
+export const DEFAULT_LABELS = { epic: "Epic", feature: "Feature", sprint: "Sprint", task: "Task", item: "Work item" };
+const FLEET_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", item: "Target" };
 const PRIO_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
@@ -16,7 +19,7 @@ export const isTaskItem = (x) => x?.level === "task" && !isDecision(x);
 // The level names come from the plan's own labels; a level with no label keeps its default name.
 export function levelNames(labels) {
   const out = { ...DEFAULT_LABELS };
-  for (const l of LEVELS) if (typeof labels?.[l] === "string" && labels[l] !== "") out[l] = labels[l];
+  for (const l of LEVELS) if (typeof labels?.[l] === "string" && labels[l] !== "" && labels[l] !== FLEET_LABELS[l]) out[l] = labels[l];
   return out;
 }
 // "Space Station" -> "Space Stations" (a name that ends in s, x or h gets "es").
@@ -120,14 +123,14 @@ export function treeRows(model, open) {
   return rows;
 }
 
-// A header line: "2 Planets · 3 Space Stations · 5 Ships · 9 Tasks".
+// A header line: "2 epics · 3 features · 5 sprints · 9 tasks".
 export function summaryLine(model) {
-  return ["epic", "feature", "sprint", "task"].map((l) => `${model.levelCount[l]} ${plural(model.names[l], model.levelCount[l])}`).join(" · ");
+  return ["epic", "feature", "sprint", "task"].map((l) => `${model.levelCount[l]} ${plural(model.names[l], model.levelCount[l]).toLowerCase()}`).join(" · ");
 }
 // One row's progress text: "3/5 done".
 export const progressText = (c) => `${c.done}/${c.total} done`;
 
-// The board: tasks in status columns, optionally only those under one item, ordered by priority then number.
+// The board: tasks in status columns, optionally only those under one item, in the order work is picked.
 export function boardColumns(model, scopeId) {
   const inScope = (item) => {
     if (!scopeId) return true;
@@ -140,8 +143,10 @@ export function boardColumns(model, scopeId) {
   const tasks = model.items.filter((i) => isTaskItem(i) && inScope(i));
   const cols = STATUSES.map((s) => ({ status: s, tasks: [] }));
   for (const t of tasks) (cols.find((c) => c.status === t.status) ?? cols[0]).tasks.push(t);
-  const rank = new Map(tasks.map((x) => [x, PRIO_RANK[priorityOf(model.byId, x).value] ?? 2])); // the one that counts
-  for (const c of cols) c.tasks.sort((a, b) => rank.get(a) - rank.get(b) || (a.ref ?? 1e9) - (b.ref ?? 1e9) || (model.order.get(a.id) ?? 0) - (model.order.get(b.id) ?? 0));
+  // The order work is picked in (pickOrder of src/plan-order.ts): the priority that counts, the owner's order, then the number.
+  const rank = new Map(tasks.map((x) => [x, PRIO_RANK[priorityOf(model.byId, x).value] ?? 2]));
+  const place = (model.place ??= workPlaces(model.mine ? model : planView(null, model.items)));
+  for (const c of cols) c.tasks.sort((a, b) => rank.get(a) - rank.get(b) || (place.get(a.id) ?? 1e9) - (place.get(b.id) ?? 1e9));
   return cols;
 }
 
@@ -532,6 +537,6 @@ export function detailRows(model, item, skillSources) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
-import { priorityOf } from "./planedit.js";
+import { priorityOf, planView, workPlaces } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("planmodel", SELF_MOD);

@@ -20,6 +20,7 @@ const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is 
 import { openForm } from "./form.js";
 import { openTermShell } from "./termshell.js";
 import { skillsOf } from "./planmodel.js";
+import { planCtx } from "./planedit.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
@@ -173,11 +174,13 @@ export function taskPanel(host, t, tp) {
         act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", status: s });
       } })));
   const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
+  const own = x.own_priority ?? x.priority ?? "normal"; // the one the list changes; the one shown may come from above it
   const prioDd = dropdown("prio",
     h_flex().id("mp-tp-prio").h(24).px(6).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
-      .child(div().size(T.dot).rounded_full().bg(pcolor)).child(div().text_size(T.text.sm).text_color(t.foreground).child(plabel)).child(chevron()),
-    Object.keys(PRIO).map((k) => ({ key: k, label: PRIO[k][0], on: k === (x.priority ?? "normal"), lead: div().size(T.dot).rounded_full().bg(PRIO[k][1]),
-      pick: (_e, cx) => { if (k === x.priority) return; if (!isEngineProject(p)) return notHere("Priority"); x.priority = k; act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
+      .child(div().size(T.dot).rounded_full().bg(pcolor)).child(div().text_size(T.text.sm).text_color(t.foreground).child(plabel))
+      .when(Boolean(x.priority_from), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`from ${x.priority_from}`))).child(chevron()),
+    Object.keys(PRIO).map((k) => ({ key: k, label: PRIO[k][0], on: k === (own || (x.priority_from ? "" : "normal")), lead: div().size(T.dot).rounded_full().bg(PRIO[k][1]),
+      pick: (_e, cx) => { if (k === own) return; if (!isEngineProject(p)) return notHere("Priority"); act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
   // Task actions: only what fleetctl offers; with nothing to offer there is no button (an empty menu read as broken).
   const moreItems = [
       ...(!engineHas("task", "assign") ? [] : [{ key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) }]),
@@ -226,7 +229,9 @@ export function taskPanel(host, t, tp) {
   else if (tab === "terminal") body = scrollY("mp-tp-scroll-term", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(12).child(terminalTab(host, t, p, x, w, live, events)));
   else body = scrollY("mp-tp-scroll", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(overviewTab(host, t, p, x, w, live, prioDd, act)));
 
-  return shell(v_flex().size_full().child(top(moreDd)).child(head).child(body));
+  return shell(v_flex().size_full().child(top(h_flex().gap(T.sp.xs).items_center()
+    .when(Boolean(planCtx(p)), (el) => el.child(iconButton(t, "mp-tp-edit", "pencil", () => modOf("planview", () => import("./planview.js")).then((m) => m.openInPlan(p.slug, x.id, true)), "Edit its title, details, priority and place in the plan")))
+    .when(Boolean(moreDd), (el) => el.child(moreDd)))).child(head).child(body));
 }
 
 // Merge (task branch → default branch, hp worktree merge → fleetctl berth merge) and Archive (prune the worktree, mark done).
@@ -654,5 +659,5 @@ function worktreeRow(host, t, p, x, act) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./taskpanel.js";
-import { registerMod } from "./modreg.js";
+import { registerMod, modOf } from "./modreg.js";
 registerMod("taskpanel", SELF_MOD);
