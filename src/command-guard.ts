@@ -6,7 +6,8 @@
 // what the hook uses) applies all three, because an agent on Windows can run `cmd /c` from
 // Git Bash and `rm -rf` from PowerShell. Commands are split into segments at `; & | ( )`
 // and new lines, and the text inside `bash -c`, `powershell -Command` (also -EncodedCommand),
-// `cmd /c`, `eval` and `$( )` is checked again. Standard library only.
+// `cmd /c`, `eval` and `$( )` is checked again. The text of a heredoc that only writes a file is
+// data and is not judged (task P30.SS1.SH1.T65). Standard library only.
 
 export type GuardShell = "posix" | "powershell" | "cmd" | "any";
 
@@ -210,6 +211,172 @@ export function catastrophicTarget(raw: string): string | null {
   return null;
 }
 
+// ---- Heredocs that only write a file -------------------------------------------------------
+
+/** Scan one line outside any heredoc: the line with quoted text and comments blanked (same
+ * length), and the quote still open at its end. */
+function maskLine(
+  line: string,
+  open: string | null,
+): { masked: string; quote: string | null } {
+  let masked = "";
+  let quote = open;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
+    if (c === "\\" && quote !== "'") {
+      masked += "  ".slice(0, line.length - i);
+      i++;
+    } else if (quote !== null) {
+      if (c === quote) quote = null;
+      masked += quote === null ? c : " ";
+    } else if (c === "#" && (i === 0 || /[\s;&|()]/.test(line.charAt(i - 1)))) {
+      masked += " ".repeat(line.length - i);
+      break;
+    } else {
+      if (c === "'" || c === '"') quote = c;
+      masked += c;
+    }
+  }
+  return { masked, quote };
+}
+
+interface Heredoc {
+  at: number;
+  strip: boolean;
+  delim: string;
+  quoted: boolean;
+}
+
+function heredocsOn(line: string, masked: string): Heredoc[] {
+  const out: Heredoc[] = [];
+  for (const m of masked.matchAll(/(?<!<)<<(?!<)(-?)[ \t]*/g)) {
+    const d = /^(['"]?)(\\?)([A-Za-z_][\w.-]*)\1/.exec(
+      line.slice(m.index + m[0].length),
+    );
+    if (d === null) continue;
+    out.push({
+      at: m.index,
+      strip: m[1] === "-",
+      delim: d[3] as string,
+      quoted: d[1] !== "" || d[2] !== "",
+    });
+  }
+  return out;
+}
+
+/**
+ * The files a heredoc's text lands in, when that is all that happens to it: `cat` or `tee` reads
+ * it and writes files. Empty for everything else (a shell or interpreter reads it, a pipe takes
+ * it on, it goes to the terminal or a device), and then the text is judged as a command.
+ */
+function filesWritten(line: string, masked: string, doc: Heredoc): string[] {
+  if (/[<>]\(|\\\s*$/.test(masked)) return [];
+  let from = 0;
+  for (const m of masked.slice(0, doc.at).matchAll(/[;&|()]/g))
+    from = m.index + 1;
+  const rest = /&&|\|\||;|(?<![>])&(?!>)/.exec(masked.slice(doc.at));
+  const to = rest === null ? line.length : doc.at + rest.index;
+  const pipeline = segmentsOfPipeline(
+    line.slice(from, to),
+    masked.slice(from, to),
+  );
+  const files: string[] = [];
+  for (const [n, part] of pipeline.entries()) {
+    const redirects = [
+      ...part.matchAll(/(?<![<>])>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s<>]+)/g),
+    ].map((m) => m[1] as string);
+    const words = (
+      segments(
+        part.replace(/\d*(<<-?|>>?)[ \t]*("[^"]*"|'[^']*'|[^\s<>]+)/g, " "),
+      )[0] ?? []
+    ).filter((w) => w !== "");
+    const prog = programName(stripToProgram(words)[0] ?? "");
+    if (prog !== "tee" && !(prog === "cat" && n === 0)) return [];
+    if (prog === "tee")
+      files.push(
+        ...stripToProgram(words)
+          .slice(1)
+          .filter((w) => !isFlag(w)),
+      );
+    files.push(...redirects.map((r) => r.replace(/^["']|["']$/g, "")));
+  }
+  if (files.some((f) => f.startsWith("&"))) return [];
+  return files.filter((f) => !f.startsWith("/dev/"));
+}
+
+/** The commands of one pipeline, split at the unquoted `|`. */
+function segmentsOfPipeline(line: string, masked: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const m of masked.matchAll(/(?<!>)\|/g)) {
+    out.push(line.slice(from, m.index));
+    from = m.index + 1;
+  }
+  out.push(line.slice(from));
+  return out;
+}
+
+/** Programs that run a file they are given (`chmod` is the step before running it). */
+const RUNS_FILES =
+  /^(sh|bash|zsh|dash|ksh|fish|source|\.|pwsh|powershell|cmd|chmod)$/;
+
+/** Whether the command also runs one of these files: then what was written is a command. */
+function runsAny(command: string, files: string[]): boolean {
+  const base = (f: string) => f.split("/").pop() ?? f;
+  const names = new Set(files.map(base));
+  return segments(command).some((words) => {
+    const w = stripToProgram(words);
+    const first = w[0] ?? "";
+    if (first.includes("/") && names.has(base(first))) return true;
+    const runner = first === "." ? "." : programName(first);
+    if (!RUNS_FILES.test(runner)) return false;
+    // A shell with nothing named reads its input: `cat x.sh | sh`.
+    const args = w.slice(1).filter((a) => !isFlag(a));
+    return args.length === 0 || args.some((a) => names.has(base(a)));
+  });
+}
+
+/**
+ * The command without the text of the heredocs that only write a file. With an unquoted
+ * delimiter the shell still runs `$( )` and backticks, so such text is judged whole.
+ */
+function withoutFileText(text: string): string {
+  const lines = text.split("\n");
+  const kept: string[] = [];
+  const dropped: { files: string[]; body: string }[] = [];
+  let quote: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    const startedIn: string | null = quote;
+    const scan = maskLine(line, quote);
+    quote = scan.quote;
+    kept.push(line);
+    for (const doc of heredocsOn(line, scan.masked)) {
+      let end = i + 1;
+      while (end < lines.length) {
+        const l = (lines[end] as string).replace(/\r$/, "");
+        if ((doc.strip ? l.replace(/^\t+/, "") : l) === doc.delim) break;
+        end++;
+      }
+      // No end line: nothing is certain, so nothing is left out.
+      if (end === lines.length) return text;
+      const body = lines.slice(i + 1, end).join("\n");
+      const expands = !doc.quoted && /\$\(|`/.test(body);
+      const files =
+        !expands && startedIn === null && quote === null
+          ? filesWritten(line, scan.masked, doc)
+          : [];
+      if (files.length === 0) kept.push(...lines.slice(i + 1, end));
+      else dropped.push({ files, body });
+      kept.push(lines[end] as string);
+      i = end;
+    }
+  }
+  const out = kept.join("\n");
+  const run = dropped.filter((d) => runsAny(out, d.files));
+  return [out, ...run.map((d) => d.body)].join("\n");
+}
+
 // ---- The rules -----------------------------------------------------------------------------
 
 const DELETE_PROGRAMS = new Set([
@@ -286,8 +453,9 @@ function diskRule(prog: string, args: string[]): GuardVerdict {
   const lower = args.map((a) => a.toLowerCase());
   if (/^mkfs(\..+)?$/.test(prog) || prog === "mkswap" || prog === "newfs")
     return refuse("format-disk", `${prog} formats a disk or partition`);
-  const known = DISK_PROGRAMS[prog];
-  if (known !== undefined) return refuse("format-disk", `${prog} ${known}`);
+  // Own keys only: `constructor` is a member of every object, not a disk program.
+  if (Object.hasOwn(DISK_PROGRAMS, prog))
+    return refuse("format-disk", `${prog} ${DISK_PROGRAMS[prog]}`);
   if (prog === "dd") {
     const of = args.find((a) => /^of=/i.test(a));
     if (of !== undefined && isDiskDevice(of.slice(3)))
@@ -463,6 +631,15 @@ function appliesTo(rule: "posix" | "powershell" | "cmd", shell: GuardShell) {
   return shell === "any" || shell === rule;
 }
 
+const MATCH_SHOWN = 120;
+
+/** The refusal with the words that matched added to its reason. */
+function matching(v: GuardRefusal, words: string): GuardRefusal {
+  const shown =
+    words.length > MATCH_SHOWN ? `${words.slice(0, MATCH_SHOWN)}...` : words;
+  return refuse(v.rule, `${v.reason}; matched: \`${shown}\``);
+}
+
 function checkSegment(
   words: string[],
   shell: GuardShell,
@@ -533,10 +710,18 @@ function checkText(
   depth: number,
 ): GuardVerdict {
   if (depth > 4 || text.trim() === "") return ALLOWED;
-  for (const [re, what] of FORK_BOMBS)
-    if (re.test(text)) return refuse("fork-bomb", `it is ${what}`);
-  if (DISK_REDIRECT.test(text))
-    return refuse("wipe-disk", "it writes straight onto a disk device");
+  if (appliesTo("posix", shell) && text.includes("<<"))
+    text = withoutFileText(text);
+  for (const [re, what] of FORK_BOMBS) {
+    const m = re.exec(text);
+    if (m) return matching(refuse("fork-bomb", `it is ${what}`), m[0]);
+  }
+  const redirect = DISK_REDIRECT.exec(text);
+  if (redirect)
+    return matching(
+      refuse("wipe-disk", "it writes straight onto a disk device"),
+      redirect[0],
+    );
   for (const m of text.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) {
     const inner = m[1] ?? m[2] ?? "";
     const v = checkText(inner, shell, depth + 1);
@@ -544,7 +729,11 @@ function checkText(
   }
   for (const words of segments(text)) {
     const v = checkSegment(words, shell, depth);
-    if (v.blocked) return v;
+    // A nested shell's refusal already names its own words.
+    if (v.blocked)
+      return v.reason.includes("; matched: ")
+        ? v
+        : matching(v, words.join(" "));
   }
   return ALLOWED;
 }
@@ -562,7 +751,7 @@ export function refusalMessage(v: GuardRefusal, task?: string): string {
   const key = "guard-refused";
   const report = `fleetctl report blocked "command guard refused: ${v.rule}" --key ${key}`;
   return [
-    `Command guard: refused. ${v.reason}.`,
+    `Command guard: refused. Rule ${v.rule}: ${v.reason}.`,
     "Do not retry this command or look for another way round it.",
     `Report it as blocked and wait for the supervisor: ${report}`,
     ...(task === undefined ? [] : [`(task ${task})`]),
