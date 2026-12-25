@@ -135,7 +135,15 @@ function commitOn(
     writeFileSync(join(wt, f), text);
   }
   git(wt, "add", ".");
-  git(wt, "commit", "-q", "-m", "work on T1");
+  // git reads the machine's clock: the commit gets the test's time, so it stays beside what the code under
+  // test compares it with when the tests' clock is moved (test/shifted-clock.ts).
+  const given = process.env.GIT_COMMITTER_DATE;
+  process.env.GIT_COMMITTER_DATE = given ?? new Date().toISOString();
+  try {
+    git(wt, "commit", "-q", "-m", "work on T1");
+  } finally {
+    if (given === undefined) delete process.env.GIT_COMMITTER_DATE;
+  }
   if (!o.keep) git(dir, "worktree", "remove", "--force", wt);
   return wt;
 }
