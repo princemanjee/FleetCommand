@@ -87,7 +87,8 @@ export const PAGE_READS: readonly PageRead[] = [
   },
   {
     what: "the live store FleetView reads",
-    match: /^src\/(livestore-[a-z-]+|live-store-cli|live-socket)\.ts$/,
+    match:
+      /^src\/(livestore-[a-z-]+|live-store-cli|live-socket|own-values)\.ts$/,
     pages: fixed(ANY_PAGE),
   },
   {
