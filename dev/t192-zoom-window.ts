@@ -5,11 +5,21 @@
 // ctrl-=, ctrl-+, ctrl--, ctrl-0 to app.zoom_in, app.zoom_in, app.zoom_out, app.zoom_reset).
 //   bun dev/t192-zoom-window.ts <out folder> [--show-window]
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { openProofWindow, type ProofWindow, showWindowFlag } from "./proof-window.ts";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const out = resolve(process.argv[2] ?? "t192-shots");
 mkdirSync(out, { recursive: true });
@@ -18,7 +28,9 @@ const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 
 const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" }).stdout.split(/\r?\n/)[0]?.trim() as string;
+  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
+    .stdout.split(/\r?\n/)[0]
+    ?.trim() as string;
 const hcPath = which("hc");
 const hc =
   process.platform === "win32"
@@ -28,7 +40,8 @@ const app = findHerdrApp({ includeDefault: true }) as string;
 const appHome = mkdtempSync(join(tmpdir(), "fh-t192-"));
 const core = startCore(hc, getFleetHome());
 const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
-const run = (a: string[]) => spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
+const run = (a: string[]) =>
+  spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
 const zoom = (): number => {
   const r = run(["status"]);
   return JSON.parse(r.stdout).zoom as number;
@@ -45,7 +58,13 @@ const shot = (name: string) => {
 };
 let win: ProofWindow | undefined;
 const open = async (tag: string) => {
-  win = openProofWindow({ app, env, appHome, name: `fc-proof-t192-${process.pid}-${tag}`, show: showWindowFlag() });
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t192-${process.pid}-${tag}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -70,7 +89,10 @@ try {
     ask: () => false,
   });
   if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
-  writeFileSync(join(appHome, "shared.json"), JSON.stringify({ "frame.welcomed": "finished" }));
+  writeFileSync(
+    join(appHome, "shared.json"),
+    JSON.stringify({ "frame.welcomed": "finished" }),
+  );
   const keys = JSON.parse(readFileSync(join(appHome, "keys.json"), "utf8"));
   for (const layout of ["fleet-view", "fleet-view-lcars"]) {
     const sec = keys[`layout:${layout}`] ?? {};
