@@ -145,6 +145,52 @@ describe("the start on a slow PC", () => {
   });
 });
 
+describe("a password that is slow to come", () => {
+  /** What the client says after each of `n` polls whose password read gives `r`. */
+  async function polls(r: Any, n: number) {
+    const said: Any[] = [];
+    const c = store.createLiveClient({
+      join: { machine: "pc", host: "store", wsPort: 1 },
+      connect: async () => {
+        throw new Error("never asked without a password");
+      },
+      password: async () => r,
+      values: new store.LiveValues(),
+      cursors: new Map(),
+      sleep: async () => {},
+    });
+    for (let i = 0; i < n; i++) {
+      await c.pollOne([]);
+      said.push([c.state().phase, c.state().error]);
+    }
+    return said;
+  }
+
+  test("a read that ran out of time is asked again, and is no missing password", async () => {
+    const undo = mock.keepModState();
+    mock.setExecHandler(async () => {
+      throw new Error("fleetctl took longer than 30000 ms");
+    });
+    const r = await lib.readSecretValue("livestore-window", undefined, {
+      urgent: true,
+    });
+    undo();
+    expect(r).toMatchObject({ ok: false, missing: false, slow: true });
+    const said = await polls(r, store.DOWN_AFTER);
+    expect(said[0][0]).not.toBe("down");
+    const [phase, error] = said.at(-1);
+    expect(phase).toBe("down");
+    expect(error).toContain("slow");
+    expect(error).not.toContain("no live store password");
+  });
+
+  test("a password that is not there is said at once", async () => {
+    const [[phase, error]] = await polls({ ok: false, missing: true }, 1);
+    expect(phase).toBe("down");
+    expect(error).toContain("no live store password");
+  });
+});
+
 describe("the last values say how old they are", () => {
   test("while the store is being read, as while it is down", () => {
     const say = (phase: string, held = true) =>

@@ -418,6 +418,8 @@ export function plainError(e, { host, user, pass } = {}) {
   let s;
   if (e instanceof AuthError) s = `The live store${where} refused this window's sign-in (${user}); run fleetctl livestore join again.`;
   else if (e?.noPassword) s = `This machine has no live store password; run fleetctl livestore join.`;
+  // Task P30.SS1.SH1.T64: a password read that ran out of time is a slow machine, asked again, and no missing password.
+  else if (e?.slowPassword) s = `This machine is slow and has not given the live store's password yet; asking again shortly.`;
   else if (e instanceof StaleError) s = `The live store${where} stopped answering; asking again shortly.`;
   else if (e?.unreachable) s = `The live store${where} cannot be reached; asking again shortly.`;
   else if (/closed|reset|eof|broken pipe/i.test(String(e?.message ?? e))) s = `The live store${where} closed the connection; asking again shortly.`;
@@ -473,7 +475,7 @@ export function createLiveClient(o) {
   async function pollOnce(reads = null, urgent = null) {
     if (pass == null) {
       const r = await o.password();
-      if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); e.noPassword = true; throw e; }
+      if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); if (r?.slow) e.slowPassword = true; else e.noPassword = true; throw e; }
       pass = r.value;
     }
     let rx = 0; // reads the socket has given: a wait with one in it was not silent
