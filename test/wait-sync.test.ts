@@ -34,6 +34,8 @@ import {
 import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { appendEvent } from "../src/ledger.ts";
+import { emptyPlan } from "../src/plan-command.ts";
+import { serializePlan } from "../src/plan-store.ts";
 import { folderSide } from "../src/private-share.ts";
 import { sectorSshHost } from "../src/sector.ts";
 import { PATH_REFRESH } from "../src/windows-path.ts";
@@ -679,7 +681,10 @@ describe("fleetctl sync", () => {
   test("a plan change waiting for its commit is committed, not refused (P8.SS1.SH1.T90)", async () => {
     const m = machines("plan-pending");
     mkdirSync(join(m.here, ".fleet-plan"));
-    writeFileSync(join(m.here, ".fleet-plan", "plan.json"), "{}\n");
+    writeFileSync(
+      join(m.here, ".fleet-plan", "plan.json"),
+      serializePlan(emptyPlan("plan-pending")),
+    );
     const core = macCore(m);
     const s = syncOpts(m, core, []);
     const c = capture();
