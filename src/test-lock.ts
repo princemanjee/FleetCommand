@@ -392,9 +392,8 @@ export async function takeTestLock(
         }
       }
       const line = waitingLine(pid, waiting, running, most, why);
-      const shape = line
-        .replace(/started \d+ s ago/, "")
-        .replace(/load [\d.]+/, "");
+      // Said at once when its place or who is ahead changed, and each minute otherwise.
+      const shape = line.split("; running, ")[0] as string;
       if (
         saidLine === "" ||
         (shape !== saidLine && waiting.some((t) => t.pid === pid)) ||

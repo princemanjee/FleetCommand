@@ -262,6 +262,7 @@ describe("a check that fails on plain main too", () => {
     const env = {
       FLEET_TEST_LOCK: lock,
       FLEET_TEST_LOCK_WAIT_MINUTES: "0.001",
+      FLEET_TEST_RUNS: "1",
     };
     const before = Object.keys(env).map((k) => [k, process.env[k]] as const);
     Object.assign(process.env, env);
