@@ -541,10 +541,13 @@ describe("doctor essentials", () => {
       [repo],
       probe({
         watcher: () => undefined,
+        // Task P30.SS1.SH1.T66: what src/wake-late.ts says of wakes that wait too long.
+        wakes: () => "wakes: 48 for the First Mate wait on this machine",
         which: (x) => (x === "claude" ? "/bin/claude" : undefined),
       }).probe,
     );
     expect(r.code).toBe(0);
+    expect(r.out.join("\n")).toContain("wakes: 48 for the First Mate wait");
     expect(r.out.join("\n")).toContain("watcher: not running");
     expect(r.out.join("\n")).toContain("fleetctl: not on PATH");
   }, 30000);
