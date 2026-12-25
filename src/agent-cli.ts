@@ -338,6 +338,23 @@ export async function runAgentCommand(
       else if (rows.length === 0) o.out("no agents");
       else for (const line of table(rows)) o.out(line);
     } else if (verb === "close") {
+      // The same refusals as `stop`: never the supervisor's, the watcher's or the Orchestrator's
+      // terminal, never the caller's own, and from an agent only a helper it started itself.
+      // A terminal the core no longer knows is refused nothing: closing it ends nothing.
+      const target = await client
+        .call("terminal.get", { terminal: positional[0] as string })
+        .catch(() => undefined);
+      const refused =
+        target === undefined
+          ? null
+          : await stopRefusal(
+              target,
+              o.env ?? process.env,
+              (id) => client.call("terminal.get", { terminal: id }),
+              "close",
+            );
+      if (refused !== null)
+        throw new AdapterError("blocked", `refused: ${refused}`);
       const s = await closeAgent(client, positional[0] as string);
       // "closed" only when the look after the ending found nothing of it running.
       o.out(stopLine("closed", positional[0] as string, s));

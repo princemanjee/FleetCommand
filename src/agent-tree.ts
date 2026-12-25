@@ -21,7 +21,7 @@
 // reach it through `closeAgent` or `fleetctl agent stop`), and `seeTree` + `endTree` for a
 // caller that ends a tree without a terminal.
 import { spawnSync } from "node:child_process";
-import { processName, processStarted } from "./check-procs.ts";
+import { processEndExact, processName, processStarted } from "./check-procs.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -52,14 +52,22 @@ export interface TreeHost {
   /** When each of these started, for the ones running now. */
   started(pids: number[]): Promise<Map<number, string>>;
   /**
-   * End exactly these processes, each alone. Not `force`: ask (SIGTERM; on Windows a close
-   * request, which a program without a window does not hear). `force`: end outright.
+   * End exactly these processes, each alone. Not `force`: ask (SIGTERM; Windows has no way to
+   * ask a program without a window, so there it is only waited for). `force`: end outright.
+   * `seen` gives each one's start, for a machine that can end a process only while it is still
+   * the one noted.
    */
-  end(pids: number[], force: boolean): Promise<void>;
+  end(pids: number[], force: boolean, seen?: readonly Seen[]): Promise<void>;
   /** The program name of each of these, where the machine tells. */
   names?(pids: number[]): Promise<Map<number, string>>;
   /** A `started` value in milliseconds, for telling how long after another one it was. */
   ms?(started: string): number;
+  /**
+   * The present moment, worded like `started`, on a machine where `parentsGoStale` and this
+   * program's clock is the machine's own. With it, what a process started just before it was
+   * ended here is still found (see `under`).
+   */
+  now?(): string;
   /** Processes never ended: the program doing the closing and what it runs under. */
   spare?(parents: Map<number, number>): Set<number>;
 }
@@ -83,6 +91,7 @@ async function under(
   host: TreeHost,
   parents: Map<number, number>,
   roots: Seen[],
+  endedAt?: ReadonlyMap<number, string>,
 ): Promise<Seen[]> {
   const children = new Map<number, number[]>();
   for (const [pid, ppid] of parents) {
@@ -97,6 +106,26 @@ async function under(
   const found = new Map<number, string>();
   let level = roots.filter((r) => rootAt.get(r.pid) === r.started);
   for (const r of level) found.set(r.pid, r.started);
+  // What a noted process started in the instant before it was ended here (a program that starts
+  // a new one every 100 ms). Where a child keeps its parent's number, it is still found by it:
+  // the number is no running program's now, and the child started while the noted one ran, so
+  // it cannot be the child of a later program with the same number.
+  if (host.parentsGoStale && endedAt !== undefined && endedAt.size > 0) {
+    const kids = roots
+      .filter((r) => !parents.has(r.pid) && endedAt.has(r.pid))
+      .flatMap((p) => (children.get(p.pid) ?? []).map((k) => [k, p] as const))
+      .filter(([k]) => !found.has(k));
+    const at =
+      kids.length > 0 ? await host.started(kids.map(([k]) => k)) : new Map();
+    for (const [k, parent] of kids) {
+      const started = at.get(k);
+      if (started === undefined || found.has(k)) continue;
+      if (!startedAfter(started, parent.started)) continue;
+      if (!startedAfter(endedAt.get(parent.pid) as string, started)) continue;
+      found.set(k, started);
+      level.push({ pid: k, started });
+    }
+  }
   while (level.length > 0) {
     const kids = level
       .flatMap((p) => (children.get(p.pid) ?? []).map((k) => [k, p] as const))
@@ -138,6 +167,11 @@ export interface EndTreeOptions {
   graceMs?: number;
   /** How many times what is left is forced and looked at again; default 4. */
   passes?: number;
+  /**
+   * How long the whole ending may take, in ms; default 10000. Past it nothing more is forced:
+   * one last look says what still runs. (A look at another machine can take seconds.)
+   */
+  budgetMs?: number;
   /** The pause between two looks, in ms; default 250. */
   waitMs?: number;
 }
@@ -173,12 +207,18 @@ interface Ending {
   host: TreeHost;
   mine: Map<number, string>;
   told: Set<number>;
+  /** When the ending began, for `budgetMs`. */
+  from: number;
+  /** A moment at which each of these still ran, taken just before it was ended (`TreeHost.now`). */
+  endedAt: Map<number, string>;
 }
 
 const ending = (host: TreeHost, seen: Seen[]): Ending => ({
   host,
   mine: new Map(seen.map((s) => [s.pid, s.started])),
   told: new Set(),
+  from: Date.now(),
+  endedAt: new Map(),
 });
 
 /** What of the tree runs now, the spared ones left out; undefined when the machine cannot tell. */
@@ -189,6 +229,7 @@ async function look(e: Ending): Promise<Seen[] | undefined> {
     e.host,
     parents,
     [...e.mine].map(([pid, started]) => ({ pid, started })),
+    e.endedAt,
   );
   const spare = e.host.spare?.(parents) ?? new Set<number>();
   const left = running.filter((p) => !spare.has(p.pid));
@@ -197,11 +238,20 @@ async function look(e: Ending): Promise<Seen[] | undefined> {
   return left;
 }
 
+/** Note the moment before these are ended: each was just seen running, so it ran until now. */
+function stamp(e: Ending, running: readonly Seen[]): void {
+  const now = e.host.now?.();
+  if (now === undefined) return;
+  for (const p of running) if (!e.endedAt.has(p.pid)) e.endedAt.set(p.pid, now);
+}
+
 async function tell(e: Ending, left: Seen[], hard: boolean): Promise<void> {
   if (left.length === 0) return;
+  if (hard) stamp(e, left);
   await e.host.end(
     left.map((p) => p.pid),
     hard,
+    left,
   );
   for (const p of left) e.told.add(p.pid);
 }
@@ -234,7 +284,10 @@ async function force(e: Ending, o: EndTreeOptions): Promise<EndResult> {
   let left = await look(e);
   if (left === undefined) return unknown;
   const passes = o.passes ?? 4;
+  const until = e.from + (o.budgetMs ?? 10_000);
   for (let pass = 0; pass < passes && left.length > 0; pass++) {
+    // What is left is always forced once; after that only while there is time.
+    if (pass > 0 && Date.now() >= until) break;
     await tell(e, left, true);
     await sleep(o.waitMs ?? 250);
     left = await look(e);
@@ -386,18 +439,19 @@ export function localTreeHost(): TreeHost {
       }
       return out;
     },
-    end: async (pids, force) => {
+    end: async (pids, force, seen) => {
       if (pids.length === 0) return;
-      // One close request for all of them: a program with a window hears it, one without does not.
-      if (!force && windows) {
-        local(
-          "taskkill",
-          pids.flatMap((p) => ["/PID", String(p)]),
-        );
-        return;
-      }
+      // Windows cannot ask a program without a window, and `taskkill` without /F took seconds to
+      // say so for each: nothing is sent, and the wait that follows lets a short program finish.
+      if (!force && windows) return;
+      const at = new Map((seen ?? []).map((p) => [p.pid, p.started]));
       for (const pid of pids) {
-        if (force) processEnd(pid, { alone: true });
+        const started = at.get(pid);
+        // Windows: ended through the system directly and only while it is the one noted; each
+        // alone, never with `/T`, which would follow parent numbers that may be another program's.
+        if (force && windows && started !== undefined) {
+          if (!processEndExact(pid, started)) processEnd(pid, { alone: true });
+        } else if (force) processEnd(pid, { alone: true });
         else
           try {
             process.kill(pid, "SIGTERM");
@@ -410,6 +464,13 @@ export function localTreeHost(): TreeHost {
     ms: (started) =>
       startMs(started, windows ? "filetime" : linux ? "ticks" : "date"),
     spare: spareOf,
+    // Windows counts a start in 100 ns steps from the year 1601.
+    ...(windows
+      ? {
+          now: () =>
+            String((BigInt(Date.now()) + 11_644_473_600_000n) * 10_000n),
+        }
+      : {}),
   };
 }
 
@@ -597,6 +658,11 @@ export async function stopTerminal(
         e = ending(host, seen);
         // The terminal still stands, so a `git commit` under it can finish and leave no `index.lock`.
         await ask(e, o.end ?? {}, new Set([root]));
+        // The core ends the program next: if it still runs now, what it started up to now is its own.
+        const at = (await host.started([root])).get(root);
+        const noted = e.mine.get(root);
+        if (at !== undefined && at === noted)
+          stamp(e, [{ pid: root, started: at }]);
       }
     } catch {
       // The terminal is ended below all the same.
