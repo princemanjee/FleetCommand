@@ -1,0 +1,10 @@
+{
+  "name": "five-jobs-cards",
+  "title": "Five jobs: art cards",
+  "description": "A grid of cards with a wide picture on top. The first two cards take half the row each, the rest a third.",
+  "markup": "../shared/section.html",
+  "layout": "../../assets/css/look-cards.css",
+  "content": "../shared/five-jobs.json",
+  "pictures": "../../assets/img/home",
+  "look": {}
+}

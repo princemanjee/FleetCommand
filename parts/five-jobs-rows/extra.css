@@ -1,0 +1,12 @@
+/* The five jobs in rows: the job is a small label and the benefit line is the large text; words keep a readable width. */
+.part .part-kicker {
+  color: var(--part-text-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.part-item .part-title {
+  font-size: calc(var(--part-size) * 1.6);
+}
+.part-text > * {
+  max-width: 600px;
+}
