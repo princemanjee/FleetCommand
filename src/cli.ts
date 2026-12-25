@@ -84,6 +84,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
+import { fileKeptVersions, takeExpectFlag } from "./kept-versions.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
@@ -95,7 +96,9 @@ import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
+import { runScreenOwn } from "./own-values.ts";
 import { runOwnerEditCommand } from "./owner-edit.ts";
+import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -112,7 +115,6 @@ import { runReportQuery } from "./report-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
-import { runScreenOwn } from "./own-values.ts";
 import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
@@ -140,7 +142,6 @@ import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
-import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsWhere } from "./skills.ts";
 import { runSkillsLint } from "./skills-lint.ts";
@@ -339,6 +340,14 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // Task P10.SS1.SH1.T237: another machine kept this fleetctl's version and sends it along; a different build refuses
+  // before doing anything, so that machine asks the version again and sends the command once more.
+  const expect = takeExpectFlag(args, getVersion());
+  if ("refusal" in expect) {
+    err(expect.refusal);
+    return expect.code;
+  }
+  args = expect.rest;
   // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
   const refusal = readOnlyRefusal(args);
   if (refusal !== undefined) {
@@ -373,6 +382,7 @@ export function main(
       out,
       err,
       cwd: fleetFlag.cwd,
+      keptVersions: fileKeptVersions(getFleetHome()),
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
