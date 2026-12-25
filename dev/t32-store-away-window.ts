@@ -9,9 +9,12 @@
 //   4. The other machine is not counted online. The same in a window opened while the store is away.
 //   5. The store answers again: all is live, with no reload.
 //   bun dev/t32-store-away-window.ts <out folder>
+// `--records <repo>`: only a window opened while the store is away, on a copy of that project's plan and ledger, to see
+// that a project of real size is read whole and no draw is cut off.
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -60,6 +63,9 @@ const check = (ok: boolean, what: string) => {
   note(`${ok ? "PASS" : "FAIL"} ${what}`);
 };
 
+class Done extends Error {}
+const recordsAt = process.argv.indexOf("--records");
+const records = recordsAt > 0 ? process.argv[recordsAt + 1] : undefined;
 const HERE = "pc32";
 const AWAY = "mac32";
 const DOCK = "T32proof";
@@ -355,6 +361,40 @@ try {
     JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
   );
 
+  if (records !== undefined) {
+    for (const f of ["plan.json", "events.jsonl"])
+      copyFileSync(
+        join(records, ".fleet", "ledger", f),
+        join(repo, ".fleet", "ledger", f),
+      );
+    answers = false;
+    await openWindow(1);
+    run(["do", "fleet-view.tasks-page"]);
+    await until(
+      () => (shared()["mp.liveOwn"]?.reads ?? 0) > 0,
+      60_000,
+      "the project's records are read whole",
+    );
+    await sleep(4000);
+    shot("real-size-tasks");
+    run(["do", "fleet-view.go:decisions"]);
+    await sleep(4000);
+    // The copied plan lacks this proof's own decision; `hold list` puts it back from its file, so the page follows.
+    const want = holds().length;
+    note(`hold list has ${want} open`);
+    await until(
+      () => open()?.n === want && !open()?.old,
+      5000,
+      "the page counts as many",
+    );
+    check(holds().length === want && want === 1, "hold list still agrees");
+    await sleep(500);
+    shot("real-size-decisions");
+    const errors = run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0];
+    check(errors === '"errors": []', `the window reports ${errors}`);
+    throw new Done();
+  }
+
   note("---- 0. the store answers");
   await openWindow(1);
   run(["do", "fleet-view.go:decisions"]);
@@ -460,9 +500,11 @@ try {
   await sleep(1500);
   shot("9-decisions-back");
 } catch (e) {
-  failed++;
-  shot("error");
-  note(`ERROR ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+  if (!(e instanceof Done)) {
+    failed++;
+    shot("error");
+    note(`ERROR ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+  }
 } finally {
   const s = shared();
   note(`mp.live ${JSON.stringify(s["mp.live"])}`);

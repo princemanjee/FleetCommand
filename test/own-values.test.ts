@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sharedStore } from "./herdr-mod-mock.ts";
+import { writeDecisionFile } from "../src/decision-files.ts";
 import type { CoreLook } from "../src/livestore-agents.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { type OwnHead, ownAnswer, runScreenOwn } from "../src/own-values.ts";
@@ -183,6 +184,36 @@ describe("fleetctl screen own", () => {
     const d = c.rows.find(([, k]) => k === "pc.FC.P1.T1.D1");
     expect(d?.[2]?.answer).toBeTruthy();
     expect(c.rows.some(([, k]) => k === "pc.FC.P1.T1")).toBe(false);
+  });
+
+  test("a decision with its file here and no place in this plan is given, as hold list shows it", async () => {
+    const r = rig();
+    const a = await ask(r, { view: "FC" });
+    const record = (state: "open" | "answered") => ({
+      id: "P5.T1.D1",
+      origin: "P5.T1",
+      origin_title: "elsewhere",
+      title: "Decision: q",
+      prompt: "from another machine",
+      options: ["Yes", "No"],
+      reasons: "",
+      state,
+      held_on: "mac",
+    });
+    writeDecisionFile(join(r.root, "FC"), record("open"));
+    const b = await ask(r, { view: "FC", after: a.head.rev });
+    const d = b.rows.find(([, k]) => k === "pc.FC.P5.T1.D1");
+    expect(d?.[2]).toMatchObject({
+      kind: "hold",
+      id: "P5.T1.D1",
+      state: "open",
+      prompt: "from another machine",
+    });
+    writeDecisionFile(join(r.root, "FC"), record("answered"));
+    const c = await ask(r, { view: "FC", after: b.head.rev });
+    expect(c.rows.find(([, k]) => k === "pc.FC.P5.T1.D1")?.[2]?.state).toBe(
+      "answered",
+    );
   });
 
   test("a task taken off the plan is named without a value", async () => {
