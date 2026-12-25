@@ -112,6 +112,7 @@ import {
   newInboxTracker,
   readReceipts,
 } from "./inbox.ts";
+import { tellUnread } from "./inbox-unread.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
@@ -843,6 +844,16 @@ async function inboxDeliverPass(
           readPaint: (address) => readPaint(address, o.connect ?? {}),
         },
       );
+      for (const n of await tellUnread(
+        w.root,
+        w.task,
+        w.spacedock,
+        agent,
+        wakeQueuePaths(o.fleetHome ?? getFleetHome()),
+      ))
+        o.log?.(
+          `${w.spacedock}/${w.task}: told the First Mate message ${n} is unread`,
+        );
       for (const n of r.delivered)
         o.log?.(`${w.spacedock}/${w.task}: delivered message ${n}`);
       for (const n of r.completed)
@@ -924,6 +935,9 @@ async function idleSleepPass(o: WatchOptions, afterMs: number): Promise<void> {
     const slept = await sleepPass(client, docks, {
       afterMs,
       held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
+      // An agent with a run left in the background is not idle (task P30.SS1.SH1.T71).
+      readScreen: async (address) =>
+        (await createTerminalOps(client).read(address)).text,
       log: o.log,
       ...o.sleepDeps,
     });

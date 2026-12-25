@@ -284,7 +284,13 @@ async function guardCheck(
   const c = await runRepoCheck(root, merged, data.task, charterCheck, {
     timeoutMs: checkTimeoutMs,
   });
-  if (!c.ran || c.ok) return;
+  if (!c.ran) return;
+  if (c.ok) {
+    // What the check left out and why, such as a test run this exact tree already passed.
+    for (const note of c.notes ?? [])
+      result.warnings.push(`the check: ${note}`);
+    return;
+  }
   if (c.machine === true)
     await refuse(
       root,

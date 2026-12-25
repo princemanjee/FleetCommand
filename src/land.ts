@@ -62,6 +62,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { withoutAgent } from "./agent-guard.ts";
 import { defaultBase, isClean } from "./berth.ts";
@@ -119,6 +120,7 @@ import {
   takeOrigin,
 } from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
+import { testLockPath, testQueueNow } from "./test-lock.ts";
 import type { WakeEntry } from "./wake-queue.ts";
 import {
   branchChange,
@@ -126,6 +128,7 @@ import {
   recordRefusal,
   WindowProofError,
 } from "./window-proof.ts";
+import { lowerPriority } from "./work-priority.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -634,6 +637,8 @@ export const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    // A landing step (a merge, a build, a step after landing) goes behind the owner's own programs.
+    lowerPriority(p.pid);
     p.stdout?.on("data", (d: Buffer) => {
       output += d;
     });
@@ -1221,11 +1226,17 @@ async function landOne(
         return { kind: "stuck", step: "merge", reason: m };
       }
       warnings.push(...r.warnings);
+      // What the check left out, such as a test run this exact tree already passed (task
+      // P30.SS1.SH1.T71), is part of the merge step's own record.
+      const left = r.warnings.filter((w) => w.startsWith("the check: "));
       await done(
         "merge",
-        r.outcome === "up-to-date"
-          ? `already in ${r.branch}`
-          : `merged into ${r.branch} (${r.head.slice(0, 12)})`,
+        [
+          r.outcome === "up-to-date"
+            ? `already in ${r.branch}`
+            : `merged into ${r.branch} (${r.head.slice(0, 12)})`,
+          ...left,
+        ].join("; "),
       );
     }
   }
@@ -1872,6 +1883,8 @@ export function startLandRun(root: string): boolean {
       stdio: ["ignore", log, log],
       windowsHide: true,
     });
+    // The landing run and all it starts (its checks, builds and steps) go behind the owner's own programs.
+    lowerPriority(child.pid);
     child.on("error", () => {});
     child.unref();
     return child.pid !== undefined;
@@ -2108,6 +2121,109 @@ export interface Waiting extends LandEntry {
   runner_pid?: number;
   /** Ready to go on with no run at work on this queue: `land status` starts one. */
   idle?: boolean;
+  /**
+   * For `landing`: what its check does in the machine's test queue just now (task
+   * P30.SS1.SH1.T71). On 25 Dec a landing waited 28 minutes behind agents' runs while this said
+   * only `landing`, so it looked hung.
+   */
+  tests?: LandTests;
+}
+
+/** A landing's check in the machine's test queue. */
+export interface LandTests {
+  /** `waiting` for a test place, or `testing` once it has one. */
+  state: "waiting" | "testing";
+  /** Since when it waits, or since when it tests (ISO 8601). */
+  since: string;
+  /** How long that is, in milliseconds. */
+  for_ms: number;
+  /** While waiting: its place in the queue, of how many. */
+  place?: number;
+  of?: number;
+  /** While waiting: whose tests run now, each by its Task or else its folder. */
+  behind?: string[];
+  /** The machine the queue is on. */
+  machine: string;
+}
+
+/**
+ * What the landing of `task` in the repository `root` does in the machine's test queue, or
+ * undefined when it neither waits nor tests there (or the queue is off). A run is that landing's
+ * when it is a landing's, names the Task, and is for this repository (named by the run, else by
+ * its folder).
+ */
+export function landTests(
+  root: string,
+  task: string,
+  o: {
+    /** The machine's lock file; default `testLockPath()`. */
+    lock?: string | null;
+    now?: number;
+    alive?: (pid: number) => boolean;
+    machine?: string;
+  } = {},
+): LandTests | undefined {
+  const lock = o.lock === undefined ? testLockPath() : o.lock;
+  if (lock === null) return undefined;
+  const now = o.now ?? Date.now();
+  const fold = (s: string) =>
+    s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+  const here = fold(root);
+  const mine = (r: {
+    cwd: string;
+    task?: string;
+    kind?: string;
+    repo?: string;
+  }): boolean =>
+    r.kind === "landing" &&
+    r.task !== undefined &&
+    r.task.toLowerCase() === task.toLowerCase() &&
+    (r.repo !== undefined
+      ? fold(r.repo) === here
+      : fold(r.cwd) === here || fold(r.cwd).startsWith(`${here}/`));
+  let q: ReturnType<typeof testQueueNow>;
+  try {
+    q = testQueueNow(lock, o.alive === undefined ? {} : { alive: o.alive });
+  } catch {
+    return undefined;
+  }
+  const machine = o.machine ?? hostname();
+  const ms = (since: string) => {
+    const at = Date.parse(since);
+    return Number.isFinite(at) ? Math.max(0, now - at) : 0;
+  };
+  const running = q.running.find(mine);
+  if (running !== undefined)
+    return {
+      state: "testing",
+      since: running.started,
+      for_ms: ms(running.started),
+      machine,
+    };
+  const at = q.waiting.findIndex(mine);
+  if (at < 0) return undefined;
+  const t = q.waiting[at] as (typeof q.waiting)[number];
+  return {
+    state: "waiting",
+    since: t.since,
+    for_ms: ms(t.since),
+    place: at + 1,
+    of: q.waiting.length,
+    behind: q.running.map((r) => r.task ?? r.cwd),
+    machine,
+  };
+}
+
+/** A landing's place in the test queue in words, as `land status` says it. */
+export function landTestsWords(t: LandTests): string {
+  const min = `${Math.floor(t.for_ms / 60_000)} min`;
+  if (t.state === "testing")
+    return `testing on ${t.machine} since ${t.since} (${min})`;
+  const whose =
+    t.behind === undefined || t.behind.length === 0
+      ? "a test place"
+      : `the tests of ${t.behind.join(", ")}`;
+  return `waiting for ${whose} on ${t.machine}, place ${t.place} of ${t.of}, for ${min}`;
 }
 
 /** Every Task accepted and not landed, oldest first, with how long it has waited. */
@@ -2140,6 +2256,11 @@ export function landStatus(repo: string, o: LandOptions = {}): Waiting[] {
       if (last !== null) w.worker = last.state;
       if (finishedUnseen(root, e, records, last, new Date(now)))
         w.unseen = true;
+    }
+    // A landing whose check waits for the machine's test place, or has it, says so.
+    if (e.state === "landing") {
+      const tests = landTests(root, e.task, { now });
+      if (tests !== undefined) w.tests = tests;
     }
     if (holder?.alive !== true) {
       if (e.state === "landing" || (e.state === "queued" && holder)) {
@@ -2209,7 +2330,7 @@ export function waitingLine(w: Waiting): string {
               : w.worker_lacks === undefined
                 ? `${worker} idle without a report, its branch is ready: landing`
                 : `${worker} idle, ${w.worker_told_at === undefined ? "not told yet" : "told once"} what is missing: ${w.worker_lacks}`
-        : `${w.caught_up_at !== undefined ? finished : w.state}${died}`;
+        : `${w.caught_up_at !== undefined ? finished : w.state}${died}${w.tests === undefined ? "" : `: ${landTestsWords(w.tests)}`}`;
   return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
 }
 
