@@ -397,8 +397,36 @@ async function storeProgram(): Promise<number> {
           ),
         );
       // The stand-in for StarFleet Command (no usage rows), and a sample service that answers.
-      if (u.pathname === "/api/usage/history")
-        return Response.json({ history: [] });
+      // The stand-in for StarFleet Command: three requests of today, two for one Task and one for another, so the
+      // pages that show spend through the router have something. `fleetctl spend` reads them as it reads the real one.
+      if (u.pathname === "/api/usage/history") {
+        const at = (minutes: number) =>
+          new Date(Date.now() - minutes * 60_000).toISOString();
+        const row = (
+          n: number,
+          task: string,
+          cost: number,
+          minutes: number,
+        ) => ({
+          id: `sample-request-${n}`,
+          apiKeyName: "sample-key",
+          model: "anthropic/claude-sonnet-4-5",
+          session: task,
+          ship: task.split(".").slice(0, 3).join("."),
+          rank: "commander",
+          spacedock: SHOP,
+          tokens: { input: 12_000 * n, output: 800 * n },
+          cost,
+          timestamp: at(minutes),
+        });
+        return Response.json({
+          history: [
+            row(1, "P1.SS1.SH1.T3", 0.31, 3),
+            row(2, "P1.SS1.SH1.T3", 0.17, 2),
+            row(3, "P1.SS2.SH1.T1", 0.52, 1),
+          ],
+        });
+      }
       if (u.pathname === "/api/keys") return Response.json({ keys: [] });
       if (u.pathname === "/health") return new Response("ok");
       if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
@@ -1466,6 +1494,13 @@ local_allowed = false
           .map((a) => last(a.cwd ?? "")),
       ).size,
       logLines: (await stats()).LOG ?? 0,
+      projectsHere: json<unknown[]>(["spacedock", "ls", "--json"], [], shop)
+        .length,
+      projectsAway: twoCores
+        ? json<unknown[]>(["spacedock", "ls", "--json"], [], site, env2).length
+        : 0,
+      agentsDocs: agents.filter((a) => last(a.cwd ?? "") === DOCS).length,
+      agentsSite: agents.filter((a) => last(a.cwd ?? "") === SITE).length,
       idle: state("idle"),
       blocked: state("blocked"),
       agentsShop: inShop.length,
