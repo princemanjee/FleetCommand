@@ -28,7 +28,10 @@ import { type HcClient, HcRpcError } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
-import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
+import {
+  clearUnreadable,
+  tellFirstMateOfUnreadable,
+} from "./plan-unreadable.ts";
 import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
   hasGitHubOrigin,
@@ -463,6 +466,12 @@ export async function runSyncCommand(
   if (pending.code === 0 && pending.out !== "") {
     const c = commitDecisions(root);
     if (c.committed) o.out(c.line);
+    // A plan or decision file in conflict or unreadable is never added (task P30.SS1.SH1.T73): said, and to the
+    // First Mate once.
+    else if (c.blocked === true) {
+      o.out(c.line);
+      await tellFirstMateOfUnreadable(root);
+    }
   }
   const dirty = runGitHidden(root, [
     "status",
@@ -505,6 +514,9 @@ export async function runSyncCommand(
               homeName: home,
             });
             o.out(`plan: ${r.line}`);
+            // The home's copy reads: a record an earlier share made of this same machine goes too.
+            if (r.plan !== "unreadable")
+              clearUnreadable(root, `sector:${remote.name}`);
           }
           const shared = await shareWithOther(root, side, {
             otherName: remote.name,

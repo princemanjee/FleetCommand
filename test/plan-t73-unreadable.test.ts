@@ -30,6 +30,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
+import { commitDecisions } from "../src/decision-files.ts";
 import { inbox } from "../src/mailbox.ts";
 import { findDoctorFindings, unreadablePlanLines } from "../src/doctor.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
@@ -54,6 +55,8 @@ import {
 } from "../src/plan-store.ts";
 import {
   readUnreadable,
+  type UnreadablePlan,
+  unreadableLine,
   tellFirstMateOfUnreadable,
 } from "../src/plan-unreadable.ts";
 import { folderSide, shareWithOther } from "../src/private-share.ts";
@@ -360,6 +363,9 @@ describe("two machines and the plan home", () => {
     expect(r.plan).toBe("unreadable");
     expect(r.line).toContain("cannot be read");
     expect(r.line).toContain("neither copy was changed");
+    // Removing a copy is never the advice.
+    expect(r.line).toContain("remove nothing");
+    expect(r.line).not.toMatch(/or removed/);
     // Both copies are kept as they were.
     expect(shared(pc)).toBe(damaged);
     expect(shared(mac)).toBe(macBefore);
@@ -408,6 +414,17 @@ describe("two machines and the plan home", () => {
     expect(shared(mac)).toBe(macBefore);
     expect(readUnreadable(mac)[0]).toMatchObject({ where: "home" });
     expect(readUnreadable(mac)[0]?.why).toContain("status: expected one of");
+    // A newer FleetCommand wrote it: the line says so and says to upgrade this machine, never to remove the copy
+    // (removing it is the very loss).
+    for (const line of [
+      r.line,
+      unreadableLine(readUnreadable(mac)[0] as UnreadablePlan),
+    ]) {
+      expect(line).toContain("a newer FleetCommand");
+      expect(line).toContain("upgrade FleetCommand on this machine");
+      expect(line).toContain("remove nothing");
+      expect(line).not.toMatch(/repaired|or removed/);
+    }
     // The line reaches the First Mate's mailbox in this project's chat, once.
     expect((await tellFirstMateOfUnreadable(mac)).length).toBe(1);
     expect(await tellFirstMateOfUnreadable(mac)).toEqual([]);
@@ -486,5 +503,103 @@ describe("two machines and the plan home", () => {
     expect(back.plan).toBe("unreadable");
     expect(shared(pc)).toBe(damaged);
     expect(shared(mac)).toBe(macBefore);
+  });
+
+  test("a record of another machine's copy goes once that copy reads again, whichever sync reads it", async () => {
+    const { pc, mac } = await pair();
+    const good = shared(pc);
+    writeFileSync(sharedPlanPath(pc), "not a plan at all");
+    // `fleetctl sync` with the Sector `windows` records it...
+    await shareWithOther(mac, folderSide(pc), {
+      machine: "mac",
+      otherName: "windows",
+      now: NOW,
+    });
+    expect(readUnreadable(mac)[0]).toMatchObject({ where: "sector:windows" });
+    expect(unreadablePlanLines(mac).length).toBe(1);
+    // ...the copy is repaired, and the next read of it is the sync with the plan home, that same machine.
+    writeFileSync(sharedPlanPath(pc), good);
+    const r = await syncWithHome(mac, folderSide(pc), {
+      ...opts,
+      homeName: "windows",
+    });
+    expect(r.plan).not.toBe("unreadable");
+    expect(readUnreadable(mac)).toEqual([]);
+    expect(
+      findDoctorFindings(mac, { fleetHome }).filter(
+        (f) => f.kind === "plan-unreadable",
+      ),
+    ).toEqual([]);
+  });
+
+  test("a private repository: a plan file in conflict or unreadable is never added or committed", async () => {
+    const dir = checkout("git", plan([task(1), task(2)]));
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+      return `${r.stdout}${r.stderr}`.trim();
+    };
+    const rel = ".fleet-plan/plan.json";
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.invalid");
+    await setItem(dir, `${SH}.T1`, { desc: "shared" });
+    expect(commitDecisions(dir).committed).toBe(true);
+    // The other machine, on a newer fleetctl, adds a Task (with a value this one does not know).
+    git("checkout", "-q", "-b", "theirs");
+    const theirs = JSON.parse(shared(dir)) as Plan;
+    theirs.items.push(
+      task(3, { title: "Made on the other machine", status: "parked" }),
+    );
+    writeFileSync(sharedPlanPath(dir), `${JSON.stringify(theirs, null, 1)}\n`);
+    git("commit", "-q", "-am", "theirs");
+    git("checkout", "-q", "main");
+    // This machine changes its plan too, then pulls: the merge driver cannot read their side and leaves the file
+    // in conflict, holding this side's text.
+    await setItem(dir, `${SH}.T2`, { desc: "ours" });
+    expect(commitDecisions(dir).committed).toBe(true);
+    git("config", "merge.fleet-plan.driver", "exit 1");
+    git("merge", "--no-edit", "theirs");
+    expect(git("ls-files", "-u", "--", rel)).not.toBe("");
+    const head = git("rev-parse", "HEAD");
+    // The next plan commit: nothing is added, nothing committed, both sides are still there.
+    const c = commitDecisions(dir);
+    expect(c.committed).toBe(false);
+    expect(c.blocked).toBe(true);
+    expect(c.line).toContain("git stopped a merge on");
+    expect(c.line).toContain("remove nothing");
+    expect(git("ls-files", "-u", "--", rel)).not.toBe("");
+    expect(git("show", `:3:${rel}`)).toContain("Made on the other machine");
+    expect(git("show", `:2:${rel}`)).toContain('"desc": "ours"');
+    expect(git("rev-parse", "HEAD")).toBe(head);
+    // Doctor names it, and the First Mate hears once.
+    expect(readUnreadable(dir)[0]).toMatchObject({ where: "git", file: rel });
+    const found = findDoctorFindings(dir, { fleetHome }).filter(
+      (f) => f.kind === "plan-unreadable",
+    );
+    expect(found.map((f) => f.line).join("\n")).toContain(
+      "plan and decisions not committed",
+    );
+    const said: string[] = [];
+    const send = async (line: string) => {
+      said.push(line);
+    };
+    await tellFirstMateOfUnreadable(dir, send);
+    commitDecisions(dir);
+    await tellFirstMateOfUnreadable(dir, send);
+    expect(said.length).toBe(1);
+    // No conflict, but the plan file is one this fleetctl cannot read (a pull brought a newer machine's): the same.
+    git("merge", "--abort");
+    const newer = `${JSON.stringify(theirs, null, 1)}\n`;
+    writeFileSync(sharedPlanPath(dir), newer);
+    const again = commitDecisions(dir);
+    expect(again.blocked).toBe(true);
+    expect(again.line).toContain("a newer FleetCommand");
+    expect(again.line).toContain("remove nothing");
+    expect(git("status", "--porcelain", "--", rel)).toBe(`M ${rel}`);
+    expect(shared(dir)).toBe(newer);
+    // Readable again: it commits, and the record goes.
+    git("checkout", "--", rel);
+    await setItem(dir, `${SH}.T1`, { desc: "later" });
+    expect(commitDecisions(dir).committed).toBe(true);
+    expect(readUnreadable(dir)).toEqual([]);
   });
 });
