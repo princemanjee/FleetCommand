@@ -10,9 +10,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { T } from "./tokens.js";
-import { hp, liveSpendRead, liveJoined, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
+import { hp, liveSpendRead, liveJoined, liveUsable, liveWasteHeld, liveWasteNow, wantWasteList, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { stat } from "./safefs.js";
+import { afterDraw } from "./pagerefresh.js";
 
 const MOD = "fleet-view";
 export const WASTE_EVERY = 30000;
@@ -115,7 +116,27 @@ export function ensureWaste(cx, now = Date.now()) {
 }
 
 // { value, sub, tone: "bad" | "dim" | "wait" } for the tile.
-export function wasteTile(st = W) {
+// With `cx` (a draw) a newer report of the copy is worked out after the draw, which shows the last one meanwhile.
+let working = 0;
+function heldReport(cx) {
+  const { rep, fresh } = liveWasteHeld();
+  if (!fresh && Date.now() - working > 10000) {
+    working = Date.now();
+    afterDraw(cx, async (cx) => {
+      try { liveWasteNow(); } finally { working = 0; }
+      cx.notify();
+    });
+  }
+  return rep;
+}
+export function wasteTile(st = W, cx = null) {
+  // Task P30.SS1.SH1.T13 (review 1): with the copy in use the report is the copy's, at each draw (one read path): a read
+  // made before the PC's report was in said "no failure log on this machine" for hours.
+  if (st === W && liveJoined() && liveUsable()) {
+    const rep = cx ? heldReport(cx) : liveWasteNow();
+    if (rep) st = { rep };
+    else return { value: "…", sub: "reading the failure log", tone: "wait" };
+  }
   const r = st.rep;
   if (r && r.file == null) return { value: "—", sub: r.note || "no failure log on this machine", tone: "dim" };
   if (r) {
@@ -125,7 +146,11 @@ export function wasteTile(st = W) {
     // A log read from another machine says whose it is (bug B19).
     // Every machine says whose log it is, the one that holds it too (task P10.SS1.SH1.T93: the same tile everywhere).
     const from = ` · log on ${machineShort(r.fleet && !isLocalFleet(r.fleet) ? r.fleet : null)}`;
-    return { value: wasteUsd(r.total), sub: `${n} failure${n === 1 ? "" : "s"}${last}${from}`, tone: n ? "bad" : "dim" };
+    // Task P30.SS1.SH1.T13 (review 2): the log's own running total line, never the sum of its entries; a report with none
+    // (the log has no such line, or an older fleetctl wrote the report) shows none rather than the sum.
+    if (typeof r.logTotal !== "number")
+      return { value: "—", sub: `${r.logTotal === null ? "no running total line in the failure log" : "the log's running total is not in this report (older fleetctl)"}${from}`, tone: "dim" };
+    return { value: wasteUsd(r.logTotal), sub: `${n} failure${n === 1 ? "" : "s"}${last}${from}`, tone: n ? "bad" : "dim" };
   }
   if (st.err) return { value: "—", sub: st.err, tone: "dim" };
   return { value: "…", sub: "reading the failure log", tone: "wait" };
@@ -170,6 +195,7 @@ export class WasteDialog {
   init(cx) {
     this.p = props() ?? {};
     this.id = this.p.id ?? null;
+    wantWasteList(true); // the list is read now, not with the Dashboard (task P30.SS1.SH1.T13)
     this.query = "";
     this.err = null;
     try { this.scroll = ScrollHandle.new(); } catch { this.scroll = null; }
@@ -191,7 +217,7 @@ export class WasteDialog {
 
   render(_cx) {
     const t = theme();
-    const r = W.rep;
+    const r = liveJoined() && liveUsable() ? liveWasteNow() ?? W.rep : W.rep; // the copy's, as the tile (task P30.SS1.SH1.T13)
     const btn = (id, label, icon, fn) => h_flex().id(id).flex_none().gap(4).items_center().px(8).h(T.h.btnSm).rounded(T.r.ctrl)
       .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => fn())
@@ -205,7 +231,7 @@ export class WasteDialog {
 
     if (this.id) {
       const e = (r?.entries ?? []).find((x) => x.id === this.id);
-      if (!e) return shell(head("Failure", this.id), note(r ? `No failure ${this.id} in the log any more.` : W.err ?? "Reading the failure log…"));
+      if (!e) return shell(head("Failure", this.id), note(r && !r.partial ? `No failure ${this.id} in the log any more.` : W.err ?? "Reading the failure log…"));
       const rows = failureFields(e).map(([k, v], i) => v_flex().id(`fv-ws-f${i}`).flex_none().gap(2)
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(k))
         .child(div().text_size(T.text.sm).text_color(k === "Est. cost" && e.amount != null ? BAD : t.foreground).whitespace_normal().child(String(v))));
@@ -221,6 +247,7 @@ export class WasteDialog {
 
     if (!r) return shell(head("Failures", ""), note(W.err ?? "Reading the failure log…"));
     if (r.file == null) return shell(head("Failures", ""), note(r.note || "no failure log on this machine"));
+    if (r.partial) return shell(head("Failures", `${r.count} in the log`), note("Reading the list…"));
     const list = filterFailures(r.entries, this.query);
     const rows = list.map((e, i) => h_flex().id(`fv-ws-r${i}`).flex_none().h(34).px(16).gap(12).items_center().cursor_pointer()
       .border_b_1().border_color(t.border).hover((s) => s.bg(t.hover))
@@ -230,7 +257,7 @@ export class WasteDialog {
       .child(div().flex_1().min_w(0).text_size(T.text.sm).truncate().child(e.title))
       .child(div().flex_none().w(96).text_size(T.text.sm).text_color(e.amount == null ? t.dim : BAD).child(e.amount == null ? "—" : wasteUsd(e.amount))));
     return shell(
-      head("Failures", `${r.count} in the log · ${wasteUsd(r.total)} est. wasted · newest first${this.query ? ` · ${list.length} match` : ""}`),
+      head("Failures", `${r.count} in the log · ${typeof r.logTotal === "number" ? `${wasteUsd(r.logTotal)} est. wasted (the log's running total)` : "no running total"} · newest first${this.query ? ` · ${list.length} match` : ""}`),
       h_flex().flex_none().mx(16).my(8).px(8).h(30).items_center().rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.surface)
         .child(Input.new(this.input).flex_1().h_full().text_size(T.text.sm).text_color(t.foreground)),
       h_flex().flex_none().px(16).h(24).gap(12).items_center().text_size(T.text.xs).text_color(t.dim).border_b_1().border_color(t.border)
@@ -244,3 +271,8 @@ export class WasteDialog {
     );
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./waste.js";
+import { registerMod } from "./modreg.js";
+registerMod("waste", SELF_MOD);

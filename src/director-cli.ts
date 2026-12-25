@@ -1,8 +1,7 @@
 // `fleetctl director` (task P10.SS1.SH1.T165): see what the Director would start now, run one pass
 // by hand, or run this machine's real login checks and free memory reading (what another machine's Director asks for).
 // The watcher runs the pass on its own every minute. Standard library only.
-import { connectHc } from "./herdr/transport.ts";
-import { createHcClient } from "./herdr/client.ts";
+
 import {
   checkLoginsHere,
   createDirectorRuntime,
@@ -11,8 +10,16 @@ import {
   passLines,
   runDirectorPass,
 } from "./director.ts";
-import { workerOps } from "./director-workers.ts";
 import { OVERRIDE_USAGE, runOverride } from "./director-override-cli.ts";
+import {
+  runDirectorRoute,
+  runDirectorSet,
+  runDirectorShow,
+} from "./director-set-cli.ts";
+import { workerOps } from "./director-workers.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
 import {
   LOCAL_REQUEST_TIMEOUT_MS,
   localSlots,
@@ -21,12 +28,6 @@ import {
   readCapacity,
   writeCapacity,
 } from "./local-capacity.ts";
-import { getFleetHome } from "./fleet-home.ts";
-import {
-  runDirectorRoute,
-  runDirectorSet,
-  runDirectorShow,
-} from "./director-set-cli.ts";
 
 export const DIRECTOR_USAGE =
   "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director set cap|machine|order|primary ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";

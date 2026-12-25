@@ -242,11 +242,11 @@ flowchart TD
 
 ### The agent stopped responding
 
-**What you see:** `fleetctl recover` lists the task as `stopped responding`: it was dispatched, never torn down, and has no live terminal.
+**What you see:** `fleetctl recover` lists the task as `stopped responding`: it was dispatched, never torn down, and has no live terminal with an agent in it. `fleetctl agent ls` may show the agent as `stopped responding` too.
 
-**Why:** herdr-core restarted (or the machine rebooted). A restart keeps the terminals and their labels but not their programs: each comes back finished, with reason `server_stop`.
+**Why:** herdr-core restarted (or the machine rebooted). A restart keeps the terminals and their labels but not their programs: each comes back as a plain shell, or finished with reason `server_stop`.
 
-**What to do:** follow [fleetctl recover](#fleetctl-recover). It prints the exact commands in a safe order.
+**What to do:** while the watcher runs, it resumes a task that is still open into its own conversation, within about half a minute. To do it yourself, run `fleetctl resume <task>`. For anything else, follow [fleetctl recover](#fleetctl-recover). It prints the exact commands in a safe order.
 
 ### The First Mate gets no wakes
 
@@ -464,7 +464,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed, hit a `package.json` script cycle, or timed out (exit 124) on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
-The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.
+The check runs in a new folder each time, `<repo>/.fleet/merge-check/<task>~<unique>`, never the system temp folder, and that folder is removed afterwards. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.
 
 **Skipping it.** Only on the owner's explicit word: `fleetctl ship merge <task> --skip-check "<the owner's words>"`. The words are printed as a warning and kept on the merge record.
 
@@ -634,8 +634,8 @@ The repair is only as good as the mirror. With no mirror, a missing charter is r
 
 | State | Meaning |
 | --- | --- |
-| `running` | Its agent's terminal is live |
-| `stopped responding` | Dispatched, never torn down, no live terminal |
+| `running` | Its terminal is live with its agent inside |
+| `stopped responding` | Dispatched, never torn down, no live terminal with an agent in it |
 | `left over` | A terminal or isolated copy with no open dispatch in the ledger |
 
 For each one it prints the terminal, the isolated copy, the last report and what to run next. For example:

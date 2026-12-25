@@ -45,3 +45,8 @@ export const T = {
 export const snapSpace = (px) => SPACE.reduce((a, b) => (Math.abs(b - px) < Math.abs(a - px) ? b : a), 0);
 // Nearest type step for a raw px value (used by the refactor; prefer the named steps).
 export const snapText = (px) => (px >= 17 ? TEXT.xl : px >= 14 ? TEXT.lg : px >= 12.5 ? TEXT.base : px >= 11.5 ? TEXT.sm : TEXT.xs);
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./tokens.js";
+import { registerMod } from "./modreg.js";
+registerMod("tokens", SELF_MOD);

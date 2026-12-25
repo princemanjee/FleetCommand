@@ -109,6 +109,7 @@ async function dispatchedRepo(
         space: SPACEDOCK,
         tab: "dock-T1",
         model: "haiku",
+        permission_mode: "auto",
       },
     },
     LEDGER,
@@ -287,6 +288,8 @@ describe("fleetctl resume", () => {
       "haiku",
       "--settings",
       "route.json",
+      "--permission-mode",
+      "auto",
     ]);
     expect(run.opts.cwd).toBe(berth);
     expect(run.opts.name).toBe("cmd-t1");
@@ -349,6 +352,8 @@ describe("fleetctl resume", () => {
       "haiku",
       "--session-id",
       "new-session",
+      "--permission-mode",
+      "auto",
     ]);
     expect(run.opts.message).toContain(
       "You were restarted because you still have open task T1",

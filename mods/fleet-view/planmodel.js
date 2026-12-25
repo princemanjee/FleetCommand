@@ -10,6 +10,8 @@ export const DEFAULT_LABELS = { epic: "Planet", feature: "Space Station", sprint
 const PRIO_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
+/** A plan item that is a Task: a decision kept in the plan has a Task's level and is none (task P30.SS1.SH1.T27). */
+export const isTaskItem = (x) => x?.level === "task" && !isDecision(x);
 
 // The level names come from the plan's own labels; a level with no label keeps its default name.
 export function levelNames(labels) {
@@ -81,7 +83,7 @@ export function buildPlanModel(items, labels) {
   const counts = new Map();
   const tally = (item) => {
     const c = emptyCounts();
-    if (item.level === "task") {
+    if (isTaskItem(item) && !isClosedDuplicate(item)) {
       c.total = 1;
       if (c.byStatus[item.status] !== undefined) c.byStatus[item.status] = 1;
       c.done = item.status === "done" ? 1 : 0;
@@ -97,7 +99,7 @@ export function buildPlanModel(items, labels) {
     return c;
   };
   for (const root of children.get(null) ?? []) tally(root);
-  const levelCount = Object.fromEntries(LEVELS.map((l) => [l, list.filter((i) => i.level === l).length]));
+  const levelCount = Object.fromEntries(LEVELS.map((l) => [l, list.filter((i) => (l === "task" ? isTaskItem(i) : i.level === l)).length]));
   return { items: list, byId, children, counts, order, names: levelNames(labels), levelCount };
 }
 
@@ -135,7 +137,7 @@ export function boardColumns(model, scopeId) {
     }
     return false;
   };
-  const tasks = model.items.filter((i) => i.level === "task" && inScope(i));
+  const tasks = model.items.filter((i) => isTaskItem(i) && inScope(i));
   const cols = STATUSES.map((s) => ({ status: s, tasks: [] }));
   for (const t of tasks) (cols.find((c) => c.status === t.status) ?? cols[0]).tasks.push(t);
   for (const c of cols) c.tasks.sort((a, b) => (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2) || (a.ref ?? 1e9) - (b.ref ?? 1e9) || (model.order.get(a.id) ?? 0) - (model.order.get(b.id) ?? 0));
@@ -525,3 +527,9 @@ export function detailRows(model, item, skillSources) {
   }
   return rows;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./planmodel.js";
+import { isDecision, isClosedDuplicate } from "./counts.js";
+import { registerMod } from "./modreg.js";
+registerMod("planmodel", SELF_MOD);

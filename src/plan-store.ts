@@ -270,6 +270,8 @@ export interface Hold {
      * none; it is read as his unless its words are an automatic approval's.
      */
     by?: AnswerBy;
+    /** The owner input this answer came from (task P10.SS1.SH1.T234): sent again after a restart, it answers once. */
+    input?: string;
   };
   /**
    * The docs update decision only (task P2.SS1.SH1.T42): how the publish its answer started went, so the
@@ -286,8 +288,11 @@ export interface Hold {
   };
 }
 
-/** Who may answer a decision: the owner on the Decisions page, or the First Mate (or an agent) with `fleetctl answer`. */
-export const ANSWER_BY = ["fleet-admiral", "first-mate"] as const;
+/**
+ * Who may answer a decision: the owner on the Decisions page, the First Mate (or an agent) with `fleetctl answer`,
+ * or a proof or test window (task P30.SS1.SH1.T21), whose answer is nobody's words.
+ */
+export const ANSWER_BY = ["fleet-admiral", "first-mate", "proof"] as const;
 export type AnswerBy = (typeof ANSWER_BY)[number];
 
 /** The states of a docs publish kept on its decision (src/docs-publish-run.ts). */

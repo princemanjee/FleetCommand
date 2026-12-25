@@ -13,6 +13,8 @@
 //               spacedock of every group (another fleet's with its last ledger records). Keyed by
 //               path, not name: one machine may hold two spacedocks of one name (bug B45).
 // A part that failed is null.
+// With --local (task P10.SS1.SH1.T231) only this machine is read: no other machine is listed or asked. FleetView uses it
+// while the live store is joined but has given it no values it can draw (a store that is down, or a first load not done).
 //
 // `fleetctl --fleet <sector> screen snapshot ...`: the other fleet's own snapshot. When that
 // fleet's fleetctl is older and has no `screen snapshot`, this program asks it for each part
@@ -21,7 +23,6 @@
 // Other fleets are reached through herdr-core, one connection per program.
 
 import { protocolBreak } from "./fleet-protocol.ts";
-import { isReadOnlyCall } from "./screen-check-host.ts";
 import type { FleetListing } from "./fleets.ts";
 import { askVersion, fleetctlOn, listFleets, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
@@ -31,6 +32,7 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { isReadOnlyCall } from "./screen-check-host.ts";
 import {
   assembleSnapshot,
   inPool,
@@ -387,7 +389,7 @@ export function resolvePlanHome(
 }
 
 export const SCREEN_FLEET_USAGE =
-  "Usage: fleetctl screen fleet [--snapshots] [--stats-path <path>] [--json]";
+  "Usage: fleetctl screen fleet [--snapshots] [--local] [--stats-path <path>] [--json]";
 
 interface Group {
   fleet: string;
@@ -411,11 +413,13 @@ export async function runScreenFleet(
   remote: Remote = hcRemote(),
 ): Promise<number> {
   let snapshots = false;
+  let localOnly = false;
   let statsPath: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--json") continue;
     if (a === "--snapshots") snapshots = true;
+    else if (a === "--local") localOnly = true;
     else if (a === "--stats-path" && args[i + 1] !== undefined)
       statsPath = args[++i];
     else {
@@ -445,7 +449,7 @@ export async function runScreenFleet(
     };
   };
   try {
-    const listing = (await remote.listing()) ?? {
+    const listing = (localOnly ? null : await remote.listing()) ?? {
       fleets: [
         {
           name: "local",

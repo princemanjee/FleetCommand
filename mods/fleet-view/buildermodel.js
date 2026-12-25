@@ -228,3 +228,8 @@ export function savedLine(p, scope) {
     ? `Opened FleetCommand Task ${p.task || "(see the plan)"}: the built-in template is added when that Task is reviewed and shipped.`
     : `Saved to this project: ${p.path}`;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./buildermodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("buildermodel", SELF_MOD);

@@ -15,11 +15,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  feedsFromConnz,
   type LiveStoreCommandOptions,
   runLiveStoreCommand,
 } from "../src/live-store-cli.ts";
 import {
   doctorLine,
+  joinPath,
   liveStoreSummary,
   readJoin,
   selfHealth,
@@ -245,7 +247,57 @@ test("join from the PC asks the Mac for its two users, keeps both passwords in f
   }
 });
 
-test("join on the Mac writes the users file, tells the running server to reload and never writes a password", async () => {
+// ---- task P30.SS1.SH1.T23: the Linux containers join over Docker networking ----
+
+test("inside a container join records host.docker.internal, not the Tailscale address (T23)", async () => {
+  const r = rig({ platform: "linux", inContainer: true });
+  expect(await runLiveStoreCommand(["join"], r.o)).toBe(0);
+  expect(readJoin(r.fleetHome)?.host).toBe("host.docker.internal");
+  expect(r.out.join("\n")).toContain("host.docker.internal:4222");
+  expect(r.out.join("\n")).not.toContain("100.64.0.9");
+});
+
+test("--host names the store's address by hand and wins over the Mac's answer (T23)", async () => {
+  const r = rig();
+  expect(await runLiveStoreCommand(["join", "--host", "10.1.2.3"], r.o)).toBe(
+    0,
+  );
+  expect(readJoin(r.fleetHome)?.host).toBe("10.1.2.3");
+});
+
+test("join --if-needed does nothing when joined and reachable, and joins again when the record is gone (T23)", async () => {
+  const r = rig({ platform: "linux", inContainer: true });
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(r.remoteCalls.length).toBe(1);
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(r.remoteCalls.length).toBe(1);
+  rmSync(joinPath(r.fleetHome), { force: true });
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(r.remoteCalls.length).toBe(2);
+});
+
+test("join --if-needed fixes a record that holds the Tailscale address inside a container (T23)", async () => {
+  const r = rig({ platform: "linux", inContainer: true });
+  expect(await runLiveStoreCommand(["join", "--host", "100.64.0.9"], r.o)).toBe(
+    0,
+  );
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(readJoin(r.fleetHome)?.host).toBe("host.docker.internal");
+});
+
+test("status lists the machines feeding the store, once each (T23)", () => {
+  const feeds = feedsFromConnz({
+    connections: [
+      { authorized_user: "fc-arch-feed", ip: "192.168.65.1", start: "a" },
+      { authorized_user: "fc-arch-feed", ip: "192.168.65.1", start: "b" },
+      { authorized_user: "pc-window", ip: "1.2.3.4" },
+      { authorized_user: "mac-feed", ip: "127.0.0.1" },
+    ],
+  });
+  expect(feeds.map((f) => f.machine)).toEqual(["fc-arch", "mac"]);
+});
+
+test("join on the Mac writes the users file,tells the running server to reload and never writes a password", async () => {
   const r = rig({
     platform: "darwin",
     tailscaleIp: () => "100.64.0.1",
@@ -341,7 +393,6 @@ test("up keeps no password: it hands Docker the Tailscale address and the users 
   const r = rig({
     platform: "darwin",
     tailscaleIp: () => "100.64.0.1",
-    dir: join(import.meta.dir, "..", "containers", "live-store"),
   });
   expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
   expect(existsSync(join(usersDir(r.fleetHome), "users.conf"))).toBe(true);
@@ -380,18 +431,22 @@ test("the doctor line says not joined, joined and reachable with the lag, or joi
 
 test("fleetctl doctor prints the live store line and the live store never changes its exit code", async () => {
   const lines: string[] = [];
+  // A fresh empty folder of its own, so doctor never walks the machine's shared temp folder.
+  const target = mkdtempSync(join(tmpdir(), "livestore-doctor-"));
   const base = {
     out: (l: string) => void lines.push(l),
     err: () => {},
-    home: tmpdir(),
+    home: target,
+    // --json runs REA's programs; a stand-in keeps the test off this machine's real tools (they took 8 s).
+    rea: () => null,
   };
-  await runDoctorCommand([tmpdir()], {
+  await runDoctorCommand([target], {
     ...base,
     liveStore: async () => ({ joined: true, reachable: true, lagSeconds: 2 }),
   });
   expect(lines).toContain("live store: joined, reachable, lag 2 s");
   lines.length = 0;
-  const a = await runDoctorCommand([tmpdir()], {
+  const a = await runDoctorCommand([target], {
     ...base,
     liveStore: async () => ({
       joined: true,
@@ -400,7 +455,7 @@ test("fleetctl doctor prints the live store line and the live store never change
       reason: "x",
     }),
   });
-  const b = await runDoctorCommand([tmpdir()], {
+  const b = await runDoctorCommand([target], {
     ...base,
     liveStore: async () => ({
       joined: false,
@@ -410,7 +465,7 @@ test("fleetctl doctor prints the live store line and the live store never change
   });
   expect(a).toBe(b);
   lines.length = 0;
-  await runDoctorCommand([tmpdir(), "--json"], {
+  await runDoctorCommand([target, "--json"], {
     ...base,
     liveStore: async () => ({ joined: true, reachable: true, lagSeconds: 1 }),
   });

@@ -14,13 +14,15 @@ import { LedgerError } from "./ledger.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
 import { mergeBerth, TASK_BRANCH_PREFIX } from "./ship-merge.ts";
+import { WindowProofError } from "./window-proof.ts";
+import { passGate } from "./window-proof-cli.ts";
 
 const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [--json]
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
        fleetctl berth ls [--repo <path>] [--json]
        fleetctl berth diff <task> [--scope all|uncommitted] [--file <path>] [--repo <path>] [--json]
        fleetctl berth relocate [--repo <path>] [--json]
-       fleetctl berth merge <task> [--skip-check "<the owner's words>"] [--repo <path>] [--json]`;
+       fleetctl berth merge <task> [--skip-check "<the owner's words>"] [--owner-override "<the owner's words>"] [--repo <path>] [--json]`;
 
 interface Parsed {
   positional: string[];
@@ -29,6 +31,7 @@ interface Parsed {
   scope?: string;
   file?: string;
   skipCheck?: string;
+  ownerOverride?: string;
   json: boolean;
   force: boolean;
   discard: boolean;
@@ -57,6 +60,7 @@ function parse(args: string[], allowed: string[]): Parsed {
       else if (a === "--scope") p.scope = v;
       else if (a === "--file") p.file = v;
       else if (a === "--skip-check") p.skipCheck = v;
+      else if (a === "--owner-override") p.ownerOverride = v;
       else p.ship = v;
     }
   }
@@ -85,10 +89,35 @@ async function runBerthMerge(
 ): Promise<number> {
   const json = rest.includes("--json");
   try {
-    const p = parse(rest, ["--repo", "--json", "--skip-check"]);
+    const p = parse(rest, [
+      "--repo",
+      "--json",
+      "--skip-check",
+      "--owner-override",
+    ]);
     if (p.positional.length !== 1) throw new BerthError(USAGE);
     if (p.skipCheck !== undefined && p.skipCheck.trim() === "")
       throw new BerthError("--skip-check needs the owner's words");
+    // The window-proof gate (task P10.SS1.SH1.T235): berth merge is a landing path too.
+    const gate = await passGate(
+      findRepoRoot(p.repo, { home: homedir() }),
+      p.positional[0] as string,
+      "merge",
+      p.ownerOverride,
+      { cwd: process.cwd(), home: homedir() },
+      "pass",
+    );
+    if (!gate.ok) {
+      if (p.json)
+        err(
+          JSON.stringify({
+            error: { kind: "window-proof", message: gate.lines.join(" ") },
+          }),
+        );
+      else for (const l of gate.lines) err(`fleetctl berth: ${l}`);
+      return 1;
+    }
+    if (!p.json) for (const l of gate.lines) out(l);
     const r = await mergeBerth(p.repo, p.positional[0] as string, {
       home: homedir(),
       skipCheck: p.skipCheck,
@@ -118,7 +147,8 @@ async function runBerthMerge(
       e instanceof ShipError ||
       e instanceof BerthError ||
       e instanceof PlanError ||
-      e instanceof LedgerError
+      e instanceof LedgerError ||
+      e instanceof WindowProofError
     ) {
       if (json)
         err(JSON.stringify({ error: { kind: "error", message: e.message } }));

@@ -1,22 +1,21 @@
 // `fleetctl fighter launch|accept|ls|reservations` (plan task 107) from the command line. They
 // reach the core the way `fleetctl dispatch` does (directly or through `hc connect`, session from
 // HC_SESSION) and never start one. Standard library only.
-import { makeRouting } from "./launch-route.ts";
+
 import {
   AdapterError,
   findShipClass,
   SHIP_CLASSES,
   type ShipClass,
 } from "./adapters.ts";
-import { CharterError, loadCharter } from "./charter.ts";
 import {
   type AgentTemplate,
   loadTemplates,
   toAgentTemplate,
 } from "./agent-templates.ts";
+import { CharterError, loadCharter } from "./charter.ts";
 import { DispatchError } from "./dispatch.ts";
 import { loadChosenTemplate, runChoice } from "./dispatch-template.ts";
-import { missingSkillsWarning } from "./template-skills.ts";
 import {
   acceptFighter,
   assertFighterTemplate,
@@ -31,6 +30,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { makeRouting } from "./launch-route.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 import {
@@ -39,6 +39,7 @@ import {
   readReservations,
   release,
 } from "./reservations.ts";
+import { missingSkillsWarning } from "./template-skills.ts";
 
 export const FIGHTER_USAGE = `Usage: fleetctl fighter launch --target <id> [--parent <terminal>] [--files <a,b>] [--lease SECONDS] [--shared] [--agent <template>] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--json]
        fleetctl fighter accept --target <id> [--force] [--repo DIR] [--json]

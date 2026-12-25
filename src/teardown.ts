@@ -19,12 +19,13 @@
 //   - a Commander that never reported `done` since it was dispatched.
 //
 // The core keeps its terminals, with their labels, across a restart: the program in each is
-// gone and the terminal shows as finished. `rebuildTaskMap` reads those labels, the ledger
+// gone, and the terminal shows as finished or, when it was kept, as live with only a shell in it
+// (`agentMissing`, task P30.SS1.SH1.T25). `rebuildTaskMap` reads those labels, the ledger
 // and the berths and says, per Task, whether its agent is running, stopped responding or left over.
 // Standard library only.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { closeAgent } from "./adapters.ts";
+import { agentMissing, closeAgent } from "./adapters.ts";
 import {
   type Berth,
   berthRootOf,
@@ -39,13 +40,7 @@ import {
 import { readBridgeLog } from "./bridge-log.ts";
 import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
-import {
-  type PreflightDeps,
-  preflightSession,
-  dispatchSession,
-  type SessionPreflight,
-} from "./session-preflight.ts";
-import { DISPATCH_EVENT, LABEL_TASK } from "./dispatch.ts";
+import { DISPATCH_EVENT, LABEL_ROLE, LABEL_TASK } from "./dispatch.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { asleepOf } from "./idle-sleep.ts";
@@ -59,7 +54,15 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { REPORT_KIND, REPORT_STATES } from "./report.ts";
+import { RESUME_EVENT } from "./resume.ts";
+import {
+  dispatchSession,
+  type PreflightDeps,
+  preflightSession,
+  type SessionPreflight,
+} from "./session-preflight.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
+import { SUPERVISOR_SKIPPED_KIND } from "./supervisor-log.ts";
 
 export const TEARDOWN_EVENT = "ship.teardown";
 /** Where the report of a torn-down Task is kept, under the spacedock's silo. */
@@ -156,6 +159,48 @@ export function lastStatus(reports: readonly KeptReport[]): KeptReport | null {
   return null;
 }
 
+/**
+ * The state of the latest status report of `task`'s berth over its whole history, across every
+ * dispatch (task P10.SS1.SH1.T235): a Commander that reported done, followed by a catch-up
+ * dispatch that has not reported yet, still stands as done.
+ */
+export function lastStatusEver(
+  records: readonly LedgerRecord[],
+  task: string,
+  platform: Platform = process.platform as Platform,
+): string | undefined {
+  const berth = `cmd-${task}`;
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (r.kind !== REPORT_KIND || !sameTask(r.actor, berth, platform)) continue;
+    const state = String(r.data?.state ?? "");
+    if ((REPORT_STATES as readonly string[]).includes(state)) return state;
+  }
+  return undefined;
+}
+
+/**
+ * Why the watcher's last try did not start `task` again (task P30.SS1.SH1.T31): the `not_started` of
+ * its `supervisor.skipped` record. Null when there is none since the latest dispatch or start.
+ */
+export function lastNotStarted(
+  records: readonly LedgerRecord[],
+  task: string,
+  platform: Platform = process.platform as Platform,
+): string | null {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (!sameTask(r.data?.task, task, platform)) continue;
+    if (r.kind === DISPATCH_EVENT || r.kind === RESUME_EVENT) return null;
+    if (
+      r.kind === SUPERVISOR_SKIPPED_KIND &&
+      typeof r.data?.not_started === "string"
+    )
+      return r.data.not_started;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // The map of Tasks to terminals
 
@@ -164,6 +209,8 @@ export interface MapTerminal {
   name: string | null;
   /** `live` or `finished`. */
   state: string;
+  /** Live, but with only a shell where the agent was. */
+  agent_missing?: true;
   /** Why a finished one ended (`server_stop` after a core restart). */
   reason: string | null;
   exitCode: number | null;
@@ -172,9 +219,9 @@ export interface MapTerminal {
 }
 
 export type TaskState =
-  /** A terminal labelled with the Task is live: its agent is running. */
+  /** A terminal labelled with the Task is live with its agent inside. */
   | "running"
-  /** Dispatched and not torn down, but no live terminal: the agent stopped responding. */
+  /** Dispatched and not torn down, but no live terminal with an agent in it. */
   | "stopped responding"
   /** Put to sleep after being idle (task P16.SS2.SH1.T1): no terminal on purpose; the next inbox message wakes it. */
   | "asleep"
@@ -192,6 +239,8 @@ export interface TaskRow {
   report: { state: string; line: string; ts: string } | null;
   /** Whether its native session can be resumed (task P16.SS1.SH1.T2); read-only. */
   session: SessionPreflight;
+  /** Why the watcher did not start it again, when it stopped responding and the last try was refused. */
+  not_started: string | null;
   /** What to run next, in words, naming the commands. */
   next: string;
   /**
@@ -206,6 +255,7 @@ function mapTerminal(t: Terminal): MapTerminal {
     address: t.address,
     name: t.name ?? null,
     state: t.state,
+    ...(agentMissing(t) ? { agent_missing: true as const } : {}),
     reason: t.reason ?? null,
     exitCode: t.exit_code ?? null,
     status: t.status?.state ?? null,
@@ -334,7 +384,12 @@ export async function rebuildTaskMap(
     // A task with no terminal and no isolated copy is not listed.
     if (terminals.length === 0 && (berth === null || berth.state !== "in-use"))
       continue;
-    const live = terminals.some((t) => t.state === "live");
+    const live = terminals.some(
+      (t) =>
+        t.state === "live" &&
+        t.labels?.[LABEL_ROLE] !== "shell" &&
+        !agentMissing(t),
+    );
     const state: TaskState = live
       ? "running"
       : open
@@ -345,6 +400,25 @@ export async function rebuildTaskMap(
     const status = lastStatus(history.reports);
     const dispatched = history.dispatch;
     const ship = dispatched?.data?.ship;
+    const notStarted =
+      state === "stopped responding"
+        ? lastNotStarted(records, task, p.platform)
+        : null;
+    const advised = withSessionAdvice(
+      adviceFor(root, task, state, status, p),
+      state,
+      preflightSession(
+        dispatched === null
+          ? null
+          : dispatchSession(
+              records,
+              records.indexOf(dispatched),
+              task,
+              (a, b) => sameTask(a, b, p.platform),
+            ),
+        { home: deps.home, ...deps.preflight },
+      ),
+    );
     rows.push({
       task,
       ship: typeof ship === "string" ? ship : null,
@@ -369,21 +443,13 @@ export async function rebuildTaskMap(
         status === null
           ? null
           : { state: status.state, line: status.line, ts: status.ts },
-      ...withSessionAdvice(
-        adviceFor(root, task, state, status, p),
-        state,
-        preflightSession(
-          dispatched === null
-            ? null
-            : dispatchSession(
-                records,
-                records.indexOf(dispatched),
-                task,
-                (a, b) => sameTask(a, b, p.platform),
-              ),
-          { home: deps.home, ...deps.preflight },
-        ),
-      ),
+      ...advised,
+      not_started: notStarted,
+      ...(notStarted === null
+        ? {}
+        : {
+            next: `the watcher did not start it again: ${notStarted}; ${advised.next}`,
+          }),
     });
   }
   return rows.sort((a, b) => a.task.localeCompare(b.task));

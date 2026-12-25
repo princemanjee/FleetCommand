@@ -163,11 +163,11 @@ export function roundWords(round, picks) {
 }
 // `fleetctl answer <hold> --words <answers> [--root <project>]`: the round is the same held decision the
 // Decisions page shows, so answering it in either place answers both. null when a question has no answer.
-export function roundAnswerArgs(round, picks, root) {
+export function roundAnswerArgs(round, picks, root, by = "fleet-admiral") {
   if (!round?.hold) return null;
   const qs = arr(round.questions);
   if (!qs.length || qs.some((q, i) => !questionAnswer(q, arr(picks)[i]))) return null;
-  const args = ["answer", str(round.hold), "--by", "fleet-admiral"];
+  const args = ["answer", str(round.hold), "--by", by];
   if (root) args.push("--root", str(root));
   args.push("--words", roundWords(round, picks));
   return args;
@@ -218,3 +218,8 @@ export function sectorChoices(machines) {
   const names = arr(machines).map((m) => str(typeof m === "object" && m ? m.sector ?? m.name : m)).filter(Boolean);
   return [...new Set(names)];
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./assimilationmodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("assimilationmodel", SELF_MOD);

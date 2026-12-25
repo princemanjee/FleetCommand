@@ -240,6 +240,25 @@ describe("a secret set on one machine reaches every other", () => {
     expect(names(f.rog)).toEqual(["second"]);
   });
 
+  test("a sync that learns nothing new leaves secrets-sync.json as it was (task P10.SS1.SH1.T236)", async () => {
+    // The watcher syncs every few minutes; rewriting the file each time only for a new time changed
+    // the real fleet home during every test run.
+    const f = newFleet("quiet");
+    await secret(f, f.pc, ["set", "steady", "-"], "v\n");
+    expect((await secret(f, f.pc, ["sync"])).code).toBe(0);
+    const file = join(f.pc.home, "secrets-sync.json");
+    const before = readFileSync(file, "utf8");
+    expect(before).toContain('"mac"');
+    f.pc.clock += 60_000;
+    expect((await secret(f, f.pc, ["sync"])).code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    // Something new is still recorded.
+    await secret(f, f.mac, ["set", "fresh", "-"], "w\n");
+    expect((await secret(f, f.pc, ["sync"])).code).toBe(0);
+    expect(readFileSync(file, "utf8")).not.toBe(before);
+    expect(readFileSync(file, "utf8")).toContain('"fresh"');
+  });
+
   test("a removal on one machine is told to a machine that was offline, and its old copy never comes back", async () => {
     const f = newFleet("remove");
     await secret(f, f.pc, ["set", "gone", "-"], "old\n");

@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown } from "./lib.js";
+import { moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -30,7 +30,7 @@ const FONT = "Antonio";
 
 const up = (s) => String(s ?? "").toUpperCase();
 const two = (n) => String(n).padStart(2, "0");
-// The status line's counts. NEED YOU is the Mailbox's open items (shared "mp.mailboxN"), the number the
+// The status line's counts. NEED YOU is lib.js needsYouNow (questions, approvals and open decisions), the number the
 // Dashboard's Needs you tile and the activity bar's badge show; it counted blocked and waiting agents, so at
 // 18:04 on 29 Nov it read 01 beside the Dashboard's 13 (P10.SS1.SH1.T9, bug B7). Before the Mailbox is first
 // read, the agents stand in.
@@ -182,12 +182,15 @@ class LcarsPart {
     if (this.polling && Date.now() - this.polling < 60000) return;
     this.polling = Date.now();
     cx.spawn(async (c) => {
-      let next = null;
-      try { next = await shepherdr(); } catch {}
       // The bottom bar counts the fleet's own agents, not Herdr's panes in this window (task 161, note F11).
       if (this.part === "bottom") {
-        try { const f = shipCounts(await listAllProjects(), { tasksKnown: false }); if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
+        // Task P30.SS1.SH1.T13: each number is read as soon as its values are in, not at the next round 12 s later (the bar
+        // said 00 WORKING meanwhile), and before the look for a Shepherdr, whose refused connection can take seconds.
+        try { if (await sharedReady(c)) { ensureSpend(c, true); ensureHistory(c, true); } if (liveListed()) await liveListReady(); } catch {}
+        if (everyPageRead()) try { const all = await listAllProjects(), f = { ...shipCounts(all, { tasksKnown: false }), working: runningAgents(all).working }; if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
       }
+      let next = null;
+      try { next = await shepherdr(); } catch {}
       this.polling = 0;
       if (JSON.stringify(next) !== JSON.stringify(this.shep)) { this.shep = next; c.notify(); }
     });
@@ -247,7 +250,7 @@ class LcarsPart {
       return h_flex().id(`lcars-space-${s.id}`).w_full().h(40).flex_none().bg(color).items_end().justify_between().px(10).pb(2)
         .text_color(C.black).font_weight(700).cursor_pointer()
         .hover((st) => st.opacity(0.85))
-        .when(s.status === "blocked" && !s.active, (el) => el.loop("opacity", { from: 0.55, to: 1, period: 900 }))
+        .when(s.status === "blocked" && !s.active, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.55, to: 1, period: 900 })))
         .on_click(() => run("space.select", { id: s.id }))
         .on_mouse_down("right", onRight(() => menu("space", { id: s.id })))
         .child(div().text_size(12).child(`${two(s.index)}${s.machine ? "-" + up(s.machine) : ""}`))
@@ -258,7 +261,7 @@ class LcarsPart {
       .on_click(() => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); })
       .on_mouse_down("right", onRight(() => menu("pane", { pane: a.pane, terminal: a.address })))
       .child(div().w(14).h_full().bg(STATUS[a.status] ?? C.gray).rounded_l(15)
-        .when(a.status === "blocked", (el) => el.loop("opacity", { from: 0.4, to: 1, period: 700 })))
+        .when(a.status === "blocked", (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 700 }))))
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(13).font_weight(700).text_color(a.focused ? C.orange : C.tan).truncate()
           .child(up(`${a.program?.name ?? a.app ?? "agent"} · ${a.tab_name}`)))
@@ -284,20 +287,20 @@ class LcarsPart {
     const press = (el) => el.cursor_pointer().hover((st) => st.opacity(0.85)).on_click(open);
     const count = (id, n, word, color) => v_flex().id(id).flex_1().h(46).bg(n ? color : C.gray).justify_end()
       .px(8).pb(2).text_color(C.black).font_weight(700)
-      .when(id === "lcars-shepherdr-need" && n > 0, (el) => el.loop("opacity", { from: 0.55, to: 1, period: 900 }))
+      .when(id === "lcars-shepherdr-need" && n > 0, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.55, to: 1, period: 900 })))
       .child(div().text_size(20).child(two(n)))
       .child(div().text_size(10).child(word));
     const row = (r) => h_flex().id(`lcars-shepherdr-${r.key}`).w_full().h(36).flex_none().gap(6).items_center()
       .cursor_pointer().hover((st) => st.opacity(0.85)).on_click(open)
       .child(div().w(14).h_full().bg(r.color).rounded_l(15)
-        .when(r.color === C.red, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 700 })))
+        .when(r.color === C.red, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 700 }))))
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(12).font_weight(700).text_color(C.tan).truncate().child(up(r.label)))
         .child(div().text_size(10).text_color(r.color).truncate().child(up(r.word))));
     const more = s.rows.length - SHEP_ROWS;
     return [
       slab("lcars-shepherdr-label", s.need ? C.red : C.gold, "shepherdr", 26, (el) => press(el)
-        .when(s.need > 0, (el) => el.loop("opacity", { from: 0.55, to: 1, period: 900 }))),
+        .when(s.need > 0, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.55, to: 1, period: 900 })))),
       h_flex().id("lcars-shepherdr-counts").w_full().flex_none().gap(GAP)
         .child(count("lcars-shepherdr-need", s.need, "NEED YOU", C.red))
         .child(count("lcars-shepherdr-ready", s.ready, "READY", C.gold))
@@ -315,7 +318,7 @@ class LcarsPart {
       return h_flex().id(`lcars-tab-${t.id}`).h_full().flex_none().px(16).rounded(15).bg(color).items_center()
         .text_color(C.black).text_size(14).font_weight(700).cursor_pointer()
         .hover((st) => st.opacity(0.85))
-        .when(t.status === "blocked" && !t.active, (el) => el.loop("opacity", { from: 0.5, to: 1, period: 800 }))
+        .when(t.status === "blocked" && !t.active, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 800 })))
         .on_click(() => selectTab(t))
         .on_mouse_down("right", onRight(() => menu("tab", { id: t.id, space: space.id })))
         .child(`${two(t.index)} ${up(t.name)}`);
@@ -331,8 +334,11 @@ class LcarsPart {
   bottom() {
     const crew = agents() ?? [];
     const F = this.fleet;
-    const N = statusCounts(F, crew, shared("mp.mailboxN"));
+    const N = statusCounts(F, crew, needsYouNow());
     const count = (s) => N[s] ?? 0;
+    // A count not read yet is a dash, never 00.
+    const read = everyPageRead() && (Boolean(F) || !liveListed());
+    const shown = (s) => (read || (s === "blocked" && Number.isFinite(needsYouNow())) ? two(count(s)) : "–");
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
@@ -347,9 +353,9 @@ class LcarsPart {
         .child("MENU"));
     const status = div().w_full().flex_1().bg(C.gray).child(
       h_flex().size_full().bg(C.black).rounded_bl(22).items_center().gap(18).pl(18).pr(8).text_size(12).font_weight(700)
-        .child(div().text_color(C.blue).child(`${two(count("working"))} WORKING`))
-        .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${two(count("blocked"))} NEED YOU`))
-        .child(div().text_color(C.gold).child(`${two(count("done"))} DONE`))
+        .child(div().text_color(C.blue).child(`${shown("working")} WORKING`))
+        .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${shown("blocked")} NEED YOU`))
+        .child(div().text_color(C.gold).child(`${shown("done")} DONE`))
         .child(div().text_color(C.lilac).child(`${two(away + 1)} MACHINES`))
         .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
           .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))
@@ -375,3 +381,8 @@ export class LcarsSide extends LcarsPart { constructor() { super("side"); } }
 export class LcarsTabs extends LcarsPart { constructor() { super("tabs"); } }
 export class LcarsBottom extends LcarsPart { constructor() { super("bottom"); } }
 export class LcarsMachines extends LcarsPart { constructor() { super("machines"); } }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./lcars.js";
+import { registerMod } from "./modreg.js";
+registerMod("lcars", SELF_MOD);

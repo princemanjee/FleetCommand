@@ -10,14 +10,16 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { agentMissing, agentState } from "./adapters.ts";
 import { checkTaskName } from "./berth.ts";
 import { loadCharter } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
 import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
@@ -27,8 +29,7 @@ import {
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { SILO_DIR } from "./commission.ts";
-import { agentState } from "./adapters.ts";
+import type { Terminal } from "./herdr/types.ts";
 import {
   appendEvent,
   LedgerError,
@@ -50,6 +51,7 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { screenWaitsOnlyOnShell } from "./prompt-idle.ts";
+import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
 
 export const INBOX_DIR = "inbox";
@@ -975,6 +977,8 @@ export interface InboxCommandOptions {
   /** Where relative paths and the default repository are taken from. */
   home?: string;
   platform?: Platform;
+  /** The environment a proof window is told by (tests); this program's own by default. */
+  env?: Record<string, string | undefined>;
   /** How `send` reaches herdr-core to tell the agent; tests pass a stand-in. */
   core?: () => Promise<InboxCore>;
   /** Mirror folder for ledger appends (tests pass null to skip mirroring). */
@@ -988,6 +992,19 @@ export async function defaultCore(): Promise<InboxCore> {
   const client = createHcClient(session);
   await client.hello();
   return { client, close: () => session.close() };
+}
+
+/** The Commander among a Task's terminals: one with its agent inside before one that lost it. */
+export function commanderAmong(
+  terminals: readonly Terminal[],
+): Terminal | undefined {
+  const live = terminals.filter((t) => t.state !== "finished");
+  return live.find((t) => !agentMissing(t)) ?? live[0];
+}
+
+/** What to say of a Commander whose terminal holds only a shell (task P30.SS1.SH1.T25). */
+function missingWords(task: string, address: string): string {
+  return `the agent for ${task} stopped responding (${address} holds only a shell)`;
 }
 
 /** The text typed into an agent for message `num`: the message itself and how to clear it. */
@@ -1038,9 +1055,11 @@ export async function tellAgent(
         [LABEL_ROLE]: "commander",
       },
     });
-    const agent = terminals.find((t) => t.state !== "finished");
+    const agent = commanderAmong(terminals);
     if (agent === undefined)
       return `no running agent for task ${task} here, ${later}`;
+    if (agentMissing(agent))
+      return `${missingWords(task, agent.address)}, so the message waits until it is resumed: the watcher does that while the task is open, or run fleetctl resume ${task} (accepted)`;
     const ops = createTerminalOps(c.client as HcClient);
     const r = await inboxPass(
       repo,
@@ -1102,10 +1121,14 @@ async function nowViaCore(
           [LABEL_ROLE]: "commander",
         },
       });
-      const found = terminals.find((t) => t.state !== "finished");
+      const found = commanderAmong(terminals);
       if (found === undefined)
         throw new InboxError(
           `no running agent for task ${task} here; the message stays accepted`,
+        );
+      if (agentMissing(found))
+        throw new InboxError(
+          `${missingWords(task, found.address)}; the message stays accepted until it is resumed (fleetctl resume ${task})`,
         );
       agent = found as typeof agent;
     } catch (e) {
@@ -1238,7 +1261,9 @@ export async function runInboxCommand(
     if (verb === "send") {
       const line = positional[1] as string;
       const from =
-        rawFrom === undefined ? "supervisor" : checkInboxFrom(rawFrom);
+        rawFrom === undefined
+          ? "supervisor"
+          : ownerSpeaker(checkInboxFrom(rawFrom), repo, o.env);
       checkInboxTask(task);
       checkInboxLine(line);
       requireSilo(repo, opts);

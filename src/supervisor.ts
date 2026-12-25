@@ -31,7 +31,10 @@ import {
 } from "node:fs";
 import {
   type AgentState,
+  agentMissing,
+  agentMissingHere,
   agentState,
+  closeIfAgentMissing,
   findShipClass,
   launchAgent,
   type ShipClass,
@@ -64,11 +67,13 @@ import {
   getFleetHome,
   listSpacedocks,
   spacedockMirrorDir,
-  thisSector,
 } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { asleepOf } from "./idle-sleep.ts";
+import { readLandQueue } from "./land.ts";
+import { makeRouting } from "./launch-route.ts";
 import {
   appendEvent,
   type LedgerRecord,
@@ -80,22 +85,21 @@ import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { PROOF_SENDER } from "./proof-source.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
+import { type Resumed, type ResumeInput, resumeTask } from "./resume.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
-import { asleepOf } from "./idle-sleep.ts";
-import { makeRouting } from "./launch-route.ts";
-import { planSession, SESSION_EVENT } from "./native-session.ts";
-import {
-  type ResumeInput,
-  type Resumed,
-  resumeTask,
-  taskPreflight,
-  uncertainMessages,
-  uncertainNote,
-} from "./resume.ts";
 import type { PreflightDeps } from "./session-preflight.ts";
-import { SUPERVISOR_RETRIED_KIND } from "./supervisor-log.ts";
-import { lastStatus, taskHistory } from "./teardown.ts";
+import {
+  SUPERVISOR_RETRIED_KIND,
+  SUPERVISOR_SKIPPED_KIND,
+} from "./supervisor-log.ts";
+import {
+  lastNotStarted,
+  lastStatus,
+  lastStatusEver,
+  taskHistory,
+} from "./teardown.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -149,14 +153,15 @@ export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
 export const LABEL_AGENT = "fleet.agent";
 
 const ACTIVE_TASK_STATUSES = new Set(["todo", "doing"]);
-const NON_SUPERVISED_ROLES = new Set([
-  FIRST_MATE_ROLE,
-  "starfleet-command",
-  "tunnel",
-  "memory-hub",
-  "fighter",
-]);
-const HUMAN_SENDERS = new Set([ADMIRAL, "ty"]);
+// Functions, not Sets made at load: this module and mailbox.ts and wake-queue.ts import each other in a
+// cycle (through report.ts, inbox.ts, land.ts, director.ts), and a run that loaded this one first read
+// ADMIRAL and FIRST_MATE_ROLE before they were set (task P10.SS1.SH1.T236: orchestrator.test.ts and
+// wake-queue.test.ts failed on their own). Read imported values only inside functions here.
+const isNonSupervisedRole = (role: string): boolean =>
+  role === FIRST_MATE_ROLE ||
+  ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
+const isHumanSender = (name: string): boolean =>
+  name === ADMIRAL || name === "ty";
 const PRIORITY_RANK: Record<string, number> = {
   urgent: 0,
   high: 1,
@@ -209,7 +214,8 @@ export type SupervisorActionKind =
   | "lease_released"
   | "restart"
   | "gave_up"
-  | "limit_hold";
+  | "limit_hold"
+  | "not_started";
 
 export interface SupervisorAction {
   ts: string;
@@ -293,14 +299,13 @@ export interface SupervisorPassOptions {
   getProviderLeftPct?: (provider: string) => number | null;
   /** Optional Ship Class resolver for tests; defaults to `findShipClass`. */
   resolveShipClass?: (name: string) => ShipClass;
-  /** Optional override for launching a restarted agent (for unit tests). */
+  /** Optional override for launching a woken roster agent, one with no Task (for unit tests). */
   restartLaunch?: (
     client: Pick<HcClient, "call">,
     req: {
       spacedock: string;
       repo: string;
       agent: string;
-      task?: string;
       shipClass: ShipClass;
       cwd: string;
       name: string;
@@ -310,7 +315,7 @@ export interface SupervisorPassOptions {
   ) => Promise<void>;
   /** How a Commander's native session is checked before a restart; tests pass fakes. */
   preflight?: PreflightDeps;
-  /** Optional override for resuming a Commander whose session is ready (for unit tests). */
+  /** Optional override for starting a stopped Commander again, resumed or fresh (for unit tests). */
   resumeLaunch?: (
     client: Pick<HcClient, "call">,
     input: ResumeInput,
@@ -666,7 +671,7 @@ export function mentionsOf(
 
 function isSupervisedTerminal(t: Terminal): boolean {
   const role = t.labels?.[LABEL_ROLE];
-  if (role !== undefined && NON_SUPERVISED_ROLES.has(role)) return false;
+  if (role !== undefined && isNonSupervisedRole(role)) return false;
   return true;
 }
 
@@ -701,7 +706,8 @@ function findLiveTerminal(
   agentOrTask: string,
 ): Terminal | undefined {
   return terminals.find((t) => {
-    if (t.state === "finished" || !isSupervisedTerminal(t)) return false;
+    if (t.state === "finished" || agentMissing(t) || !isSupervisedTerminal(t))
+      return false;
     const dock = terminalSpacedock(t);
     if (dock !== undefined && dock !== spacedock) return false;
     return (
@@ -726,6 +732,7 @@ export function findFirstMateTerminal(
   return terminals.find(
     (t) =>
       t.state !== "finished" &&
+      !agentMissing(t) &&
       t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
       (agent === FIRST_MATE_ROLE ||
         t.name === agent ||
@@ -790,7 +797,7 @@ function findHumanAsk(
     const to = typeof r.data?.to === "string" ? r.data.to : "";
     const text = typeof r.data?.text === "string" ? r.data.text : "";
     if (from === agent) return null; // already answered
-    if (!HUMAN_SENDERS.has(from)) continue;
+    if (!isHumanSender(from)) continue;
     const isTeam = to === "" || to === "all";
     const matches =
       to === agent ||
@@ -843,8 +850,10 @@ export async function runSupervisorPass(
 
   const listed = await client.call("terminal.list", { all: true });
   const allTerminals = listed.terminals;
+  // A terminal of this machine that lost its agent and holds only a shell is not live: its Task is
+  // restarted below. Another machine's stays listed, so the Task is not started here as well.
   const liveTerminals = allTerminals.filter(
-    (term) => term.state !== "finished",
+    (term) => term.state !== "finished" && !agentMissingHere(term),
   );
   const roster = readRoster(fleetHome);
   const rosterByName = new Map(roster.map((a) => [a.name, a]));
@@ -1277,6 +1286,17 @@ export async function runSupervisorPass(
       autorestart: boolean;
     }> = [];
 
+    const landing = (() => {
+      try {
+        return new Set(
+          readLandQueue(dock.path)
+            .filter((e) => e.state !== "landed")
+            .map((e) => e.task),
+        );
+      } catch {
+        return new Set<string>();
+      }
+    })();
     const dispatchedTasks = new Set<string>();
     for (const r of records) {
       if (r.kind === "ship.dispatch" && typeof r.data?.task === "string")
@@ -1313,6 +1333,15 @@ export async function runSupervisorPass(
         item === undefined ||
         item.level !== "task" ||
         !ACTIVE_TASK_STATUSES.has(item.status)
+      )
+        continue;
+      // Task P10.SS1.SH1.T235: an accepted Task, one on the landing queue, or one whose own last
+      // report (across every dispatch, a catch-up worker's included) is done belongs to its landing
+      // now, never to an agent to resume.
+      if (
+        item.accepted !== undefined ||
+        landing.has(taskId) ||
+        lastStatusEver(records, taskId) === "done"
       )
         continue;
       const className =
@@ -1422,7 +1451,14 @@ export async function runSupervisorPass(
           ...(dockStatus[c.agent] as AgentSupervisorStatus),
           gaveUp: true,
         };
-        const line = `${c.agent} keeps stopping (${t.maxRestarts} restarts in ${Math.round(t.restartWindowMs / 60_000)} min) and still has ${c.openTasks.length} open task${c.openTasks.length === 1 ? "" : "s"}. Auto-restart paused; start it manually when fixed.`;
+        const refused =
+          c.task === undefined ? null : lastNotStarted(records, c.task);
+        const mins = Math.round(t.restartWindowMs / 60_000);
+        const what =
+          refused === null
+            ? `keeps stopping (${t.maxRestarts} restarts in ${mins} min)`
+            : `was not started again (${t.maxRestarts} tries in ${mins} min: ${refused})`;
+        const line = `${c.agent} ${what} and still has ${c.openTasks.length} open task${c.openTasks.length === 1 ? "" : "s"}. Auto-restart paused; start it manually when fixed.`;
         enqueueWake(wakes, {
           id: `supervisor-gaveup-${dock.name}-${c.agent}-${recent[recent.length - 1] ?? now}`,
           ts: isoNow,
@@ -1501,20 +1537,18 @@ export async function runSupervisorPass(
       }
       const doingTask = c.openTasks.find((x) => x.status === "doing");
       const handoff = buildHandoffText(runtime.tails.get(key) ?? "", doingTask);
-      const message =
-        c.ask !== null
-          ? `You were started because the human wrote ${c.ask.to === c.agent ? "to you" : "to the whole team and you are the team lead (you answer for the team)"} and is waiting for an answer. Check: fleetctl mailbox inbox ${c.agent} --unread.${handoff}`
-          : `You were restarted because you still have open task ${c.task ?? c.agent}. Continue the task that is In Progress (or start the next To Do) and report with fleetctl report.${handoff}`;
 
-      let shipClass: ShipClass;
-      try {
-        shipClass = (o.resolveShipClass ?? findShipClass)(c.className);
-      } catch (e) {
-        o.log?.(
-          `supervisor restart ${key}: ${e instanceof Error ? e.message : String(e)}`,
-        );
-        continue;
-      }
+      // A roster agent's program; a Commander's is its dispatch's (`resumeTask`).
+      let shipClass: ShipClass | undefined;
+      if (c.task === undefined)
+        try {
+          shipClass = (o.resolveShipClass ?? findShipClass)(c.className);
+        } catch (e) {
+          o.log?.(
+            `supervisor restart ${key}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          continue;
+        }
 
       const termName =
         c.task !== undefined
@@ -1524,7 +1558,8 @@ export async function runSupervisorPass(
               .replace(/[^a-z0-9._-]/g, "-")
               .slice(0, 32);
 
-      // Remove any finished terminal holding the same name before relaunching.
+      // Remove any finished terminal holding the same name before relaunching, and close one that
+      // lost its agent and holds only a shell (task P30.SS1.SH1.T25).
       for (const old of allTerminals) {
         if (
           old.state === "finished" &&
@@ -1532,103 +1567,114 @@ export async function runSupervisorPass(
             (c.task !== undefined && old.labels?.[LABEL_TASK] === c.task))
         ) {
           await ops.remove(old.address).catch(() => {});
+        } else if (
+          agentMissingHere(old) &&
+          terminalSpacedock(old) === dock.name &&
+          (old.name === termName ||
+            (c.task !== undefined && old.labels?.[LABEL_TASK] === c.task))
+        ) {
+          await closeIfAgentMissing(client, old.address).catch(() => {});
         }
       }
 
       runtime.restarts.set(key, [...recent, now]);
       if (c.ask !== null) runtime.wokeMessage.set(key, c.ask.id);
 
-      // Resume first (task P16.SS1.SH1.T3): a Commander whose native session the preflight
-      // finds ready comes back into its own conversation. Otherwise, or when resuming cannot
-      // start, today's path runs: a fresh launch with handoff text, and the reason is recorded.
+      // A Commander is started by `resumeTask` alone (task P30.SS1.SH1.T31): into its own
+      // conversation when its native session is ready (task P16.SS1.SH1.T3), else fresh with handoff
+      // text, both with its dispatch's limits, mode, model and route. What it refuses is not started
+      // any other way: that would have more access than the dispatch gave. `fleetctl recover` says why.
       let how: "resume" | "fresh" = "fresh";
       let notResumed: string | null = null;
-      let relaunched = false;
-      if (c.task !== undefined && c.ask === null) {
-        const pre = taskPreflight(records, c.task, { ...o.preflight });
-        if (pre.status === "ready") {
-          try {
-            const r = await (
-              o.resumeLaunch ??
-              ((cl: Pick<HcClient, "call">, input: ResumeInput) =>
-                resumeTask(cl, input, {
-                  routing: makeRouting({ client: cl as HcClient }),
-                  sandbox: { fleetHome },
-                }))
-            )(client, {
-              task: c.task,
-              repo: dock.path,
-              handoff,
-              by: "supervisor",
-            });
-            how = r.how;
-            notResumed = r.reason;
-            relaunched = true;
-          } catch (e) {
-            notResumed = `resuming could not start: ${e instanceof Error ? e.message : String(e)}`;
-          }
-        } else
-          notResumed = `its native session is ${pre.status}: ${pre.detail}`;
-      }
-      // A message typed before the stop and not completed is named, never typed again.
-      const freshText =
-        c.task !== undefined && c.ask === null
-          ? `${message}${uncertainNote(c.task, uncertainMessages(dock.path, c.task))}`
-          : message;
-
-      try {
-        if (relaunched) {
-          // started above, into its session or (when that failed) fresh with handoff text
-        } else if (o.restartLaunch !== undefined) {
-          await o.restartLaunch(client, {
-            spacedock: dock.name,
+      if (c.task !== undefined) {
+        try {
+          const r = await (
+            o.resumeLaunch ??
+            ((cl: Pick<HcClient, "call">, input: ResumeInput) =>
+              resumeTask(cl, input, {
+                routing: makeRouting({ client: cl as HcClient }),
+                sandbox: { fleetHome },
+                ...(o.preflight === undefined
+                  ? {}
+                  : { preflight: o.preflight }),
+              }))
+          )(client, {
+            task: c.task,
             repo: dock.path,
+            handoff,
+            by: "supervisor",
+            knownMode: true,
+          });
+          how = r.how;
+          notResumed = r.reason;
+        } catch (e) {
+          const why = (e instanceof Error ? e.message : String(e))
+            .replace(/\s+/g, " ")
+            .slice(0, 1000);
+          const act: SupervisorAction = {
+            ts: isoNow,
+            spacedock: dock.name,
             agent: c.agent,
             task: c.task,
-            shipClass,
-            cwd: c.cwd,
-            name: termName,
-            labels: c.labels,
-            message: freshText,
-          });
-        } else {
-          // A restarted Commander keeps the Berth sandbox when it is on (task P9.SS2.SH3.T1).
-          let sandbox: BerthBoundary | undefined;
-          if (readSandboxSetting({ fleetHome }) === "on") {
-            const why = sandboxUnavailable(process.platform as Platform);
-            if (why !== null)
-              throw new Error(`the Berth sandbox is on but ${why}`);
-            sandbox = berthBoundary({
-              berth: c.cwd,
+            kind: "not_started",
+            detail: `did not start ${c.agent} again (try ${recent.length + 1}/${t.maxRestarts}): ${why}`,
+          };
+          emit(act);
+          dockStatus[c.agent] = {
+            ...(dockStatus[c.agent] as AgentSupervisorStatus),
+            restarts: recent.length + 1,
+            lastAction: act,
+          };
+          await recordSupervisorLedger(
+            dock.path,
+            SUPERVISOR_SKIPPED_KIND,
+            "supervisor",
+            {
+              task: c.task,
+              why: `stopped with open task ${c.task}: not started again because ${why}`,
+              not_started: why,
+            },
+            fleetHome,
+          );
+          continue;
+        }
+      }
+
+      try {
+        if (shipClass !== undefined) {
+          const message = `You were started because the human wrote ${c.ask?.to === c.agent ? "to you" : "to the whole team and you are the team lead (you answer for the team)"} and is waiting for an answer. Check: fleetctl mailbox inbox ${c.agent} --unread.${handoff}`;
+          if (o.restartLaunch !== undefined) {
+            await o.restartLaunch(client, {
+              spacedock: dock.name,
               repo: dock.path,
-              className: shipClass.name,
+              agent: c.agent,
+              shipClass,
+              cwd: c.cwd,
+              name: termName,
+              labels: c.labels,
+              message,
+            });
+          } else {
+            // It keeps the Berth sandbox when that is on (task P9.SS2.SH3.T1).
+            let sandbox: BerthBoundary | undefined;
+            if (readSandboxSetting({ fleetHome }) === "on") {
+              const why = sandboxUnavailable(process.platform as Platform);
+              if (why !== null)
+                throw new Error(`the Berth sandbox is on but ${why}`);
+              sandbox = berthBoundary({
+                berth: c.cwd,
+                repo: dock.path,
+                className: shipClass.name,
+              });
+            }
+            await launchAgent(client, shipClass, {
+              cwd: c.cwd,
+              name: termName,
+              labels: c.labels,
+              message,
+              ...(sandbox === undefined ? {} : { sandbox }),
             });
           }
-          // A Commander of a class that is given its session id gets a new one, recorded, so
-          // the next restart can resume this conversation.
-          const plan = c.task === undefined ? null : planSession(shipClass);
-          await launchAgent(client, shipClass, {
-            cwd: c.cwd,
-            name: termName,
-            labels: c.labels,
-            message: freshText,
-            ...(plan?.kind === "fixed" ? { extraArgs: plan.extraArgs } : {}),
-            ...(sandbox === undefined ? {} : { sandbox }),
-          });
-          if (plan?.kind === "fixed" && c.task !== undefined)
-            await recordSupervisorLedger(
-              dock.path,
-              SESSION_EVENT,
-              c.agent,
-              {
-                task: c.task,
-                class: shipClass.name,
-                session: plan.session,
-                berth: c.cwd,
-                sector: thisSector(),
-              },
-              fleetHome,
-            );
         }
         const act: SupervisorAction = {
           ts: isoNow,
@@ -1896,15 +1942,17 @@ function collectPendingChatTargets(
       // kept for the history, never nudged, or the First Mate would get the line twice.
       if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
         continue;
+      // A proof window's line on a real project wakes nobody (task P30.SS1.SH1.T21).
+      if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
-        if (to !== from && !HUMAN_SENDERS.has(to))
+        if (to !== from && !isHumanSender(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
         who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
-      if (ms.length === 0 && HUMAN_SENDERS.has(from)) {
+      if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
           who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });

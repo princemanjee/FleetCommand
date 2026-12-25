@@ -4,22 +4,41 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  type Fleetctl,
-  normalizeRemote,
-  readNumbersViaFleetctl,
-  registeredRoot,
-  writeNumbersViaFleetctl,
   assertCountsOnly,
   countFleet,
   countMachines,
   FIELDS,
+  type Fleetctl,
+  fleetctlIn,
   NUMBERS_FILE,
+  normalizeRemote,
+  readNumbersViaFleetctl,
+  registeredRoot,
   renderNumbers,
   writeNumbers,
+  writeNumbersViaFleetctl,
 } from "../scripts/fleet-numbers.ts";
 import { scratchDir } from "../src/scratch.ts";
 
 const repo = resolve(import.meta.dir, "..");
+
+// T228: the Mac's checkout was on an old branch whose CLI refused the current plan.
+test("fleetctlIn runs the code tree's CLI in the repository's folder", () => {
+  const dir = scratchDir("numbers-cli-");
+  try {
+    for (const tree of ["repo", "code"])
+      mkdirSync(join(dir, tree, "src"), { recursive: true });
+    writeFileSync(join(dir, "repo", "src", "cli.ts"), "process.exit(1);\n");
+    writeFileSync(
+      join(dir, "code", "src", "cli.ts"),
+      'console.log(process.cwd().endsWith("repo"), process.argv.slice(2).join(" "));\n',
+    );
+    const run = fleetctlIn(join(dir, "repo"), join(dir, "code"));
+    expect(run(["task", "list"]).trim()).toBe("true task list");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const items = [
   { level: "task", status: "done", cost: 12.5 },
@@ -163,7 +182,7 @@ describe("fleet numbers", () => {
     const src = readFileSync(join(repo, "scripts", "pages-publish.ts"), "utf8");
     const write = src.indexOf("writeNumbersViaFleetctl(dirs.src");
     expect(write).toBeGreaterThan(0);
-    expect(write).toBeLessThan(src.indexOf('spawnSync("docker"'));
+    expect(write).toBeLessThan(src.indexOf('spawnSync("docker", dockerArgs('));
   });
 });
 

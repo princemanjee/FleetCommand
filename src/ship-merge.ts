@@ -32,10 +32,11 @@ import {
   shipBranchOf,
 } from "./bridge-log.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
-import { syncDocsDecision } from "./docs-publish.ts";
+import { syncDocs } from "./docs-publish-auto.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import { configTampering, runRepoCheck } from "./merge-guard.ts";
+import { type MergeTreeOutput, readMergeTree } from "./merge-tree.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -48,6 +49,39 @@ import {
   whileAccepted,
 } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
+import {
+  landingGate,
+  recordRefusal,
+  WindowProofError,
+} from "./window-proof.ts";
+
+/**
+ * The window-proof gate on every merge (task P10.SS1.SH1.T235). `ship merge` and `task accept`
+ * ran it at the keyboard (T233), but `berth merge`, the landing queue and the standing order's
+ * automatic accept did not, so a FleetView change could land unseen. Every merge comes through
+ * `mergeTask` or `mergeBerth`, so the gate here covers them all. Throws before anything moves.
+ */
+async function windowGateMerge(
+  root: string,
+  task: string,
+  popts: { platform: Platform; home?: string },
+): Promise<void> {
+  let refused: ReturnType<typeof landingGate>;
+  try {
+    refused = landingGate(root, task);
+  } catch (e) {
+    if (e instanceof WindowProofError)
+      throw new ShipError(
+        `${task} is not merged: ${e.message} (nothing was merged)`,
+      );
+    throw e;
+  }
+  if (refused === undefined) return;
+  await recordRefusal(root, task, "land", refused, popts);
+  throw new ShipError(
+    `${task} is not merged: ${refused.message} (nothing was merged)`,
+  );
+}
 
 export const SHIP_MERGE_EVENT = "ship.merge";
 export const SHIP_MERGE_REFUSED_EVENT = "ship.merge-refused";
@@ -99,6 +133,15 @@ function need(root: string, args: string[], env?: NodeJS.ProcessEnv): string {
   if (r.status !== 0)
     throw new ShipError(`git ${args[0]} failed: ${r.err || r.out}`);
   return r.out;
+}
+
+/** What `git merge-tree` printed; output with no tree in it stops the merge. */
+function mergedTree(out: string): MergeTreeOutput {
+  try {
+    return readMergeTree(out);
+  } catch (e) {
+    throw new ShipError((e as Error).message);
+  }
 }
 
 function checkedOutAt(root: string, branch: string): string | undefined {
@@ -336,10 +379,9 @@ export function takeOrigin(root: string, branch: string): TookOrigin {
       theirs,
     ]);
     if (mt.status === 1) {
-      const lines = mt.out.split(/\r?\n/).slice(1);
       return {
         outcome: "conflict",
-        files: [...new Set(lines.filter((l) => l !== ""))],
+        files: [...new Set(mergedTree(mt.out).rest)],
       };
     }
     if (mt.status !== 0)
@@ -348,7 +390,7 @@ export function takeOrigin(root: string, branch: string): TookOrigin {
       root,
       [
         "commit-tree",
-        mt.out.split(/\r?\n/)[0] as string,
+        mergedTree(mt.out).tree,
         "-p",
         old,
         "-p",
@@ -496,9 +538,8 @@ async function mergeIntoDefault(
       theirs.out,
     ]);
     if (mt.status === 1) {
-      const lines = mt.out.split(/\r?\n/).slice(1);
       result.outcome = "conflict";
-      result.files = [...new Set(lines.filter((l) => l !== ""))];
+      result.files = [...new Set(mergedTree(mt.out).rest)];
       try {
         await appendEvent(
           root,
@@ -518,7 +559,7 @@ async function mergeIntoDefault(
     }
     if (mt.status !== 0)
       throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
-    const tree = mt.out.split(/\r?\n/)[0] as string;
+    const { tree } = mergedTree(mt.out);
     next = need(
       root,
       policy === "squash"
@@ -577,10 +618,10 @@ async function mergeIntoDefault(
   }
   result.head = next;
   await markDone(root, task, popts, result);
-  // A change to the manuals' sources joins the one docs update decision; the site is never rebuilt
-  // or published here (P2.SS1.SH1.T20).
+  // A change to the manuals' sources joins the one docs update decision (P2.SS1.SH1.T20), or, with
+  // `[docs] auto_publish = true`, publishes it in the background (P10.SS1.SH1.T153).
   try {
-    await syncDocsDecision(root, { ...popts, start: old.out });
+    await syncDocs(root, { ...popts, start: old.out });
   } catch (e) {
     result.warnings.push(
       `docs update decision not kept: ${(e as Error).message}`,
@@ -654,6 +695,7 @@ export async function mergeBerth(
     throw new ShipError(
       `berth ${berth.path} has uncommitted changes; commit them first (nothing was merged)`,
     );
+  await windowGateMerge(root, task, popts);
   return mergeIntoDefault(
     root,
     item.parent,
@@ -695,6 +737,7 @@ export async function mergeTask(
   if (item.level !== "task" || item.parent === null)
     throw new ShipError(`${task} is not a Task of a Ship`);
   const sprint = item.parent;
+  await windowGateMerge(root, task, popts);
   const log = readBridgeLog(root, sprint, popts);
   // A Ship that was never launched has no integration branch: the Task lands on the
   // default branch, the way its berth started from it, and only with the owner's acceptance
@@ -772,8 +815,7 @@ export async function mergeTask(
     theirs.out,
   ]);
   if (mt.status === 1) {
-    const lines = mt.out.split(/\r?\n/).slice(1);
-    const files = [...new Set(lines.filter((l) => l !== ""))];
+    const files = [...new Set(mergedTree(mt.out).rest)];
     result.outcome = "conflict";
     result.files = files;
     const text = `merge of ${task} into ${branch} refused: conflicts in ${files.join(", ")}; the branch was not moved`;
@@ -803,7 +845,7 @@ export async function mergeTask(
   }
   if (mt.status !== 0)
     throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
-  const tree = mt.out.split(/\r?\n/)[0] as string;
+  const { tree } = mergedTree(mt.out);
 
   // Make sure a commit can be made even where no identity is configured.
   const env = commitEnv(root);

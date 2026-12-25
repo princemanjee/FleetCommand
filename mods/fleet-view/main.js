@@ -1,67 +1,12 @@
-// fleet-view: one mod, many roles (props.role). layouts/fleet-view.json places it
-// in several spots: window lights, sidebar, header, center view, terminal tabs,
-// conversation panel, status bar and dialogs (background jobs: started once, by the status role).
-import { View, div } from "gpui-kit";
-import { props } from "herdr";
-import * as herdr from "herdr"; // setWindowTitle is read from the namespace: an older Herdr without it must still load
-import { Lights, Header, Tabs, VmTermEmpty, ProjectMenu } from "./toolbar.js";
-import { Sidebar } from "./sidebar.js";
-import { Workspace } from "./workspace.js";
-import { Chat } from "./chat.js";
-import { Status } from "./status.js";
-import { Form } from "./form.js";
-import { overlayOpened, overlaySeen, overlayClosed, staleRenew } from "./lib.js";
-import { startDevBridge } from "./devbridge.js";
-import { EditorBar } from "./editor.js";
-import { Splash } from "./splash.js";
-import { Tour } from "./tour.js";
-import { startNotifier } from "./notifier.js";
-import { Palette } from "./palette.js";
-import { startAttention } from "./attention.js";
-import { startMaintenance } from "./maintenance.js";
-import { applyWindowTitle } from "./windowtitle.js";
-import { startLiveStore } from "./livestart.js";
-import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
-import { TermPeek } from "./termpeek.js";
-import { TermShell } from "./termshell.js";
-import { WasteDialog } from "./waste.js";
-import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
+// fleet-view: what Herdr loads for every block, dialog and notification of the mod. The views are in views.js.
+//
+// Task P30.SS1.SH1.T13: Herdr loads this file again (main.js?v=N) for each notification ("toast": "fleet-view" in the layout)
+// and each new block. When N had moved on, that brought a second copy of every module, and each view of the first copy
+// said "Updating…" for good. So this file imports no module of the mod but the two small ones below: a window that has this
+// build's views gets those; only another build (an install, buildid.js) or a source checkout ("dev") loads views.js.
+import { BUILD_ID } from "./buildid.js";
+import { viewsOf } from "./modreg.js";
 
-const ROLES = {
-  toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty,
-  "editor-bar": EditorBar, splash: Splash, tour: Tour, sidebar: Sidebar, view: Workspace, chat: Chat, status: Status,
-  form: Form, palette: Palette, termpeek: TermPeek, termshell: TermShell, waste: WasteDialog,
-  "lcars-top": LcarsTop, "lcars-side": LcarsSide, "lcars-tabs": LcarsTabs, "lcars-bottom": LcarsBottom, "lcars-machines": LcarsMachines,
-};
+const views = await viewsOf(BUILD_ID, () => import("./views.js"));
 
-// Overlay roles: they take the keyboard; their close() gives it back to the zone that had it (lib.js focus manager).
-const OVERLAY_ROLES = new Set(["form", "palette", "pmenu", "tour", "termpeek", "termshell", "waste"]);
-
-export default class MacProjects extends View {
-  init(p, cx) {
-    const pr = p ?? props() ?? {};
-    // A notification overlay has toast props and no role (it used to fall to "view").
-    const role = pr.role ?? (isToastProps(pr) ? "toast" : "view");
-    if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
-    const Role = ROLES[role];
-    this.part = Role ? new Role() : null;
-    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); }
-    this.part?.init?.(cx);
-  }
-
-  // One final call when the overlay goes, whatever closed it (submit, Enter, Esc, Cancel, outside click,
-  // overlay.close): the keyboard goes back to the main window's zone.
-  async close(cx) {
-    if (this.overlayId) { try { overlayClosed(this.overlayId, this.role); } catch {} }
-    // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
-    // socket and reconnect loop running, and the one before it its hc read timer).
-    try { this.part?.gone?.(cx); } catch {}
-  }
-
-  render(cx) {
-    if (this.overlayId) overlaySeen(this.overlayId);
-    // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
-    if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
-    return this.part ? this.part.render(cx) : div().child("fleet-view: unknown role");
-  }
-}
+export default views.default;

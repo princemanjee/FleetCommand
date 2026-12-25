@@ -9,8 +9,9 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows } from "./planmodel.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
+import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 
@@ -71,14 +72,15 @@ async function listHome(h) {
 export function spacedockPlanEntry(sd, items, one = null) {
   const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
     .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
-  const counts = LEVELS.map((l) => [l, tree.filter((x) => x.level === l).length]).filter(([, n]) => n > 0)
+  const counts = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
     .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
-  const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
-  const tasks = tree.filter((x) => x.level === "task").length;
+  const all = tree.filter(isTaskItem), twice = all.filter(isClosedDuplicate).length;
+  const done = all.filter((x) => x.status === "done").length - twice;
+  const tasks = all.length - twice;
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
+  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
@@ -124,6 +126,7 @@ export async function loadArtifacts(force = false) {
   if (!force && Date.now() - A.at < EVERY) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();
+  if (liveListed()) await liveListReady(); // an early read found no plan and kept that (task P30.SS1.SH1.T19)
   try {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
@@ -383,14 +386,14 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
     const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
     const stl = isHot ? "Under attack" : isBlk ? "Blocked: waiting on you" : (STATE[x.status] ?? STATE.backlog)[0];
-    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, w + 18, h + 16));
+    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
       .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${n === 1 ? "target" : "targets"}` : ""}`)
       .on_click((_e, cx) => { S[ns] = isSel ? null : x.id; cx.notify(); })
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(div().absolute().left(0).top(0).w(w).h(h)
-        .when(isHot, (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 }))
+        .when(isHot, (e) => e.when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })))
         .child(image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
     if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
       .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
@@ -458,7 +461,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const step = Math.max(150, Math.min(240, Math.floor((W - 32) / held.length)));
     held.forEach(({ x, p }, i) => {
       const tx = 16 + step * i + step / 2, ty = H + 70;
-      els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, 52, 46));
+      els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, 52, 46));
       els.push(at(div().id(`mp-pm-${ns}-h-${i}`).cursor_pointer().tooltip(`${x.title}\nBlocked: held by firstmate for your call (${p.name})\nClick to open Decisions`)
         .on_click(() => setShared("mp.view", { kind: "decisions", slug: p.slug }))
         .child(image(PIC(itemPic(`${p.slug}:${x.id}`))).w(44).h(33)), tx, ty, 44, 33));
@@ -565,7 +568,7 @@ export function artifactsView(ws, t, cx) {
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;
-  if (!list.length) return empty(t, A.at ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
+  if (!list.length) return empty(t, A.at && everyPageRead() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     const next = pickArtifactSelection(list, want, A.sel);
@@ -587,7 +590,7 @@ export function artifactsView(ws, t, cx) {
   const own = a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
   const tree = own ? own.tree : arr(body.tree);
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
-  const extra = { held: projs.length ? taskSets(projs).blocked.filter(({ x }) => x.hold != null) : [],
+  const extra = { held: projs.length ? taskSets(projs).held : [],
     readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const n = tree.length;
   const busy = A.converting === a.key;
@@ -626,3 +629,8 @@ export function artifactsView(ws, t, cx) {
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
   return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./artifacts.js";
+import { registerMod } from "./modreg.js";
+registerMod("artifacts", SELF_MOD);

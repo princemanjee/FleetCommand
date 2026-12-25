@@ -12,6 +12,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import { hp, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN, engineHas, liveHandle } from "./lib.js";
 import { DEMO_MRS, DEMO_PROJECT } from "./demo.js";
+import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 
 const STEP = 400;     // diff lines shown at once
 const R = {};         // review key -> state
@@ -101,13 +103,26 @@ function commentInput(host, s, p, x, l) {
   if (!s.input) {
     s.input = InputState.new({ placeholder: "What should change?" });
     s.input.on("submit", (_e, cx) => send(host, cx, s, p, x, l));
+    bindDraft(s.input, `review:${l.url}`); // task P10.SS1.SH1.T234
   }
   return s.input;
 }
+// Task P10.SS1.SH1.T234: the review comment is kept in the owner-input backup before it is sent.
 function send(host, cx, s, p, x, l) {
   const text = s.input?.value().trim();
   if (!text || s.busy) return;
-  cx.spawn(async (cx) => decide(host, cx, s, p, x, l, false, text));
+  cx.spawn(async (cx) => {
+    let kept = null;
+    if (!demo()) {
+      try { kept = await keepInput({ kind: "review", where: p.slug, to: l.url, task: x.id, text }); } catch (e) {
+        toast("Not kept, so not sent", `Your comment could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+        cx.notify();
+        return;
+      }
+    }
+    await decide(host, cx, s, p, x, l, false, text);
+    if (kept) { if (s.verdict === "changes") { sentOk(kept); clearDraft(`review:${l.url}`, text); } else sentSuperseded(kept, "the review comment was not sent; the words are still in the box"); }
+  });
 }
 
 // Unified diff lines with the line number they refer to (new side; old side for deletions).
@@ -791,3 +806,8 @@ export function worktreeDiff(host, t, p, x) {
   return box.child(head).child(diffView(t, s, files, "mp-wt", ix, wkey(p, x), tier))
     .when(files.length === 0 && s.scope === "uncommitted", (el) => el.child(div().px(12).pb(8).text_size(T.text.xs).text_color(t.dim).child("Nothing uncommitted: the last turn was committed.")));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./review.js";
+import { registerMod } from "./modreg.js";
+registerMod("review", SELF_MOD);

@@ -1,20 +1,22 @@
 // Command line for `fleetctl ship launch|ls|show` (plan task 104).
 import { homedir } from "node:os";
-import { BridgeLogError } from "./bridge-log.ts";
 import { BerthError } from "./berth.ts";
+import { BridgeLogError } from "./bridge-log.ts";
 import { LedgerError } from "./ledger.ts";
+import { findRepoRoot, PlanError } from "./plan-store.ts";
 import { ReportError } from "./report.ts";
-import { PlanError } from "./plan-store.ts";
 import { resumeShip, ShieldError } from "./shield.ts";
-import { mergeTask } from "./ship-merge.ts";
-import { shipReport, ShipReportError } from "./ship-report.ts";
 import { launchShip, listShips, ShipError, type ShipSummary } from "./ship.ts";
 import { landShip, signOffShip } from "./ship-land.ts";
+import { mergeTask } from "./ship-merge.ts";
+import { ShipReportError, shipReport } from "./ship-report.ts";
+import { WindowProofError } from "./window-proof.ts";
+import { passGate } from "./window-proof-cli.ts";
 
 const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--captain] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]
        fleetctl ship show <sprint-id> [--json] [--repo <path>]
-       fleetctl ship merge <task> [--skip-check "<the owner's words>"] [--repo <path>]
+       fleetctl ship merge <task> [--skip-check "<the owner's words>"] [--owner-override "<the owner's words>"] [--repo <path>]
        fleetctl ship signoff <sprint-id> <the Fleet Admiral's words> [--repo <path>]
        fleetctl ship land <sprint-id> [--repo <path>]
        fleetctl ship report <state> <line> [--ship <sprint-id>] [--key <slug>]
@@ -44,6 +46,10 @@ interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   home?: string;
+  /** The caller's terminal role for the window-proof gate; default asks herdr-core. Tests pass a stand-in. */
+  callerRole?: () => Promise<string | undefined>;
+  /** The caller's environment for the window-proof gate; default the process's own. */
+  env?: Record<string, string | undefined>;
 }
 
 function parse(args: string[], values: string[], bools: string[]) {
@@ -94,11 +100,31 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
       return 0;
     }
     if (sub === "merge") {
-      const p = parse(rest, ["repo", "skip-check"], []);
+      const p = parse(rest, ["repo", "skip-check", "owner-override"], []);
       if (p.positional.length !== 1) throw new ShipError(USAGE);
       const skip = p.flags.get("skip-check") as string | undefined;
       if (skip !== undefined && skip.trim() === "")
         throw new ShipError("--skip-check needs the owner's words");
+      // The window-proof gate (task P10.SS1.SH1.T233): a FleetView change merges only with window
+      // proof on its head, or the owner's --owner-override; --skip-check does not pass it.
+      const gate = await passGate(
+        findRepoRoot(p.repo, { home: io.home }),
+        p.positional[0] as string,
+        "merge",
+        p.flags.get("owner-override") as string | undefined,
+        {
+          cwd: process.cwd(),
+          home: io.home,
+          env: io.env,
+          callerRole: io.callerRole,
+        },
+        "pass",
+      );
+      if (!gate.ok) {
+        for (const l of gate.lines) io.err(`fleetctl ship: ${l}`);
+        return 1;
+      }
+      for (const l of gate.lines) io.out(l);
       const r = await mergeTask(p.repo, p.positional[0] as string, {
         home,
         skipCheck: skip,
@@ -233,7 +259,8 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
       e instanceof PlanError ||
       e instanceof BerthError ||
       e instanceof BridgeLogError ||
-      e instanceof LedgerError
+      e instanceof LedgerError ||
+      e instanceof WindowProofError
     ) {
       for (const l of e.message.split("\n")) io.err(`fleetctl ship: ${l}`);
       return 1;

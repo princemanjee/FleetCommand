@@ -10,19 +10,30 @@
 // An inbox message that was typed before the stop but not completed (its last receipt is
 // `inbox.delivered`) is never typed again: the restart message names it by number only, and the inbox
 // pass never types a delivered or claimed message twice (src/inbox.ts).
+//
+// Both launches carry the dispatch's own limits (effort, tools, MCP servers, settings, skills) and
+// permission mode, from its ledger record (task P30.SS1.SH1.T30): a resume never gives an agent more
+// access than its dispatch did.
 
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   AdapterError,
+  agentMissingHere,
   closeAgent,
+  closeIfAgentMissing,
+  harnessLimits,
   type LaunchDeps,
   type Launched,
   type LaunchOptions,
   launchAgent,
+  probeProgram,
   type SessionFind,
   type ShipClass,
   shipClassNamed,
 } from "./adapters.ts";
+import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import { agentsInWindow } from "./agent-window.ts";
 import {
   type BerthBoundary,
@@ -32,14 +43,22 @@ import {
 } from "./berth-sandbox.ts";
 import { COMMANDER_ENV } from "./command-guard-hook.ts";
 import {
+  askMcpServer,
   commanderLabels,
   DISPATCH_EVENT,
+  givenServers,
   herdrTabOf,
   LABEL_SPACEDOCK,
   LABEL_TASK,
   terminalNameOf,
 } from "./dispatch.ts";
 import { FLEET_HOME_ENV, getFleetHome, thisSector } from "./fleet-home.ts";
+import {
+  type HarnessLimits,
+  type LimitsLaunch,
+  withLimitsEnv,
+  writeLimitsFiles,
+} from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { inboxView } from "./inbox.ts";
@@ -60,6 +79,7 @@ import {
 } from "./native-session.ts";
 import type { Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
+import { REA_MCP_SERVER } from "./rea.ts";
 import {
   dispatchSession,
   type PreflightDeps,
@@ -181,6 +201,60 @@ export function resumeLaunchArgs(cls: ShipClass, id: string): string[] {
   return args.slice(i);
 }
 
+function strings(v: unknown): string[] | undefined {
+  return Array.isArray(v) && v.every((x) => typeof x === "string")
+    ? (v as string[])
+    : undefined;
+}
+
+/**
+ * The limits a dispatch gave its Commander (effort, tools, MCP servers, read-only), from its ledger
+ * record. A dispatch from before they were recorded names its template, whose limits are used as
+ * they are now. `unreadable` says what cannot be read: never taken for no limits (task
+ * P30.SS1.SH1.T31). Neither: it was started without limits.
+ */
+export function limitsOfRecord(
+  data: Record<string, unknown>,
+  o: { repoRoot: string; home?: string; platform?: Platform },
+): { limits?: HarnessLimits; unreadable?: string } {
+  const l = data.limits;
+  if (l !== undefined) {
+    const bad = { unreadable: "the limits in its dispatch record" };
+    if (typeof l !== "object" || l === null || Array.isArray(l)) return bad;
+    const r = l as Record<string, unknown>;
+    const tools = strings(r.tools);
+    const mcp = strings(r.mcp);
+    if (
+      (r.tools !== undefined && tools === undefined) ||
+      (r.mcp !== undefined && mcp === undefined) ||
+      (r.effort !== undefined && typeof r.effort !== "string") ||
+      (r.read_only !== undefined && typeof r.read_only !== "boolean")
+    )
+      return bad;
+    return {
+      limits: {
+        ...(typeof r.effort === "string" ? { effort: r.effort } : {}),
+        ...(tools === undefined ? {} : { tools }),
+        ...(mcp === undefined ? {} : { mcp }),
+        ...(typeof r.read_only === "boolean" ? { readOnly: r.read_only } : {}),
+      },
+    };
+  }
+  if (typeof data.template !== "string") return {};
+  const found = loadTemplates(o).find((t) => t.slug === data.template);
+  if (found?.table === undefined)
+    return { unreadable: `its agent template ${data.template}` };
+  const t = toAgentTemplate(found);
+  return {
+    limits: {
+      effort: t.effort,
+      tools: t.tools.allow,
+      mcp: t.tools.mcp,
+      readOnly: t.tools.read_only,
+    },
+  };
+}
+
 export interface ResumeInput {
   task: string;
   /** A folder inside the spacedock's repository. */
@@ -189,6 +263,11 @@ export interface ResumeInput {
   handoff?: string | ((spacedock: string, task: string) => string);
   /** Never fall back to a fresh launch: refuse instead (`recover --resume` on a session not ready). */
   resumeOnly?: boolean;
+  /**
+   * Refuse a fresh launch when the dispatch's permission mode is not known, instead of letting the
+   * program pick one: the watcher's restarts, which nobody sees start (task P30.SS1.SH1.T31).
+   */
+  knownMode?: boolean;
   /** Who asked, for the ledger record: `owner` (the command), `supervisor` or `wake` (a message to an asleep Task). */
   by?: string;
   /** The first message when resumed into its own conversation; default `resumeMessage`. */
@@ -334,14 +413,17 @@ export async function resumeTask(
   const tab = str(d.tab) ?? herdrTabOf(spacedock, task);
   const name = str(d.name) ?? terminalNameOf(task);
 
-  // One live Commander per Task; a finished terminal that holds the name is removed first.
+  // One live Commander per Task; a finished terminal that holds the name is removed first, and so
+  // is one that lost its agent and holds only a shell (task P30.SS1.SH1.T25).
   const listed = await client.call("terminal.list", { all: true });
   const mine = listed.terminals.filter(
     (t) =>
       t.labels?.[LABEL_TASK] === task &&
       (spacedock === "" || t.labels?.[LABEL_SPACEDOCK] === spacedock),
   );
-  const live = mine.filter((t) => t.state !== "finished");
+  const live = mine.filter(
+    (t) => t.state !== "finished" && !agentMissingHere(t),
+  );
   if (live.length > 0)
     throw new ResumeError(
       "already_running",
@@ -352,6 +434,8 @@ export async function resumeTask(
       await createTerminalOps(client)
         .remove(t.address)
         .catch(() => undefined);
+    else if (mine.includes(t) && agentMissingHere(t))
+      await closeIfAgentMissing(client, t.address).catch(() => undefined);
 
   const rec = dispatchSession(records, last.index, task, sameTaskOn(platform));
   const preflight = preflightSession(rec, {
@@ -362,6 +446,69 @@ export async function resumeTask(
   const uncertain = uncertainMessages(root, task, popts);
   const model = rec?.model ?? str(d.model) ?? undefined;
 
+  // The same limits as the dispatch: its template's effort, tools, MCP servers, settings and skills
+  // (task P30.SS1.SH1.T30). A template that cannot be read any more is a refusal, never more access.
+  const skills = strings(d.skills) ?? [];
+  const rea = d.rea === true;
+  let limits: LimitsLaunch | undefined;
+  try {
+    const was = limitsOfRecord(d, {
+      repoRoot: root,
+      platform,
+      ...(deps.home === undefined ? {} : { home: deps.home }),
+    });
+    if (was.unreadable !== undefined)
+      throw new Error(`${was.unreadable} cannot be read`);
+    if (was.limits !== undefined) {
+      limits = harnessLimits(cls, was.limits, {
+        ...(model === undefined ? {} : { model }),
+        berth,
+        platform,
+        skills,
+        probe: deps.launchDeps?.probe ?? probeProgram,
+        given: givenServers(cls, rea),
+      });
+      writeLimitsFiles(limits);
+    }
+  } catch (e) {
+    throw new ResumeError(
+      "limits",
+      `${task}'s limits could not be set up again: ${problem(e)}`,
+    );
+  }
+  const askModel = limits?.model ?? model;
+
+  // The same permission mode as the dispatch, from its record or, for an older one, the session file.
+  const modeOf = cls.resume?.mode;
+  let modeUnknown = false;
+  let modeArgs: string[] = [];
+  if (modeOf !== undefined) {
+    const transcripts = cls.transcripts?.({
+      home: deps.home ?? homedir(),
+      cwd: berth,
+      platform,
+    });
+    const mode =
+      str(d.permission_mode) ??
+      (rec === null || transcripts === undefined
+        ? null
+        : modeOf.recorded(join(transcripts.dir, `${rec.session}.jsonl`)));
+    modeUnknown = mode === null;
+    modeArgs = mode === null ? [] : modeOf.args(mode);
+    if (modeArgs.length === 0)
+      warnings.push(
+        mode === null
+          ? `the permission mode ${task} was dispatched in is not known: ${cls.name} picks it`
+          : `${task} was dispatched in ${mode} mode, which a resume does not ask for: ${cls.name} picks the mode from its settings`,
+      );
+  }
+  /** The arguments both launches below end with. */
+  const sameArgs = [
+    ...modeArgs,
+    ...(rea ? (cls.mcpServer?.(REA_MCP_SERVER) ?? []) : []),
+    ...(limits?.extraArgs ?? []),
+  ];
+
   // The same route and key as the dispatch: the route's key is the Ship's and rank's, or the Task's own.
   let routed: Awaited<ReturnType<RoutingResolver>> | undefined;
   try {
@@ -371,7 +518,7 @@ export async function resumeTask(
       ship,
       task,
       berth,
-      ...(model === undefined ? {} : { model }),
+      ...(askModel === undefined ? {} : { model: askModel }),
     });
   } catch (e) {
     throw new ResumeError(
@@ -379,7 +526,7 @@ export async function resumeTask(
       `${task}'s model route could not be set up again: ${problem(e)}`,
     );
   }
-  const runModel = routed?.model ?? model;
+  const runModel = routed?.model ?? askModel;
 
   let sandbox: BerthBoundary | undefined;
   if (
@@ -406,11 +553,16 @@ export async function resumeTask(
   const base: LaunchOptions = {
     cwd: berth,
     name,
-    env: {
-      [FLEET_HOME_ENV]: getFleetHome(),
-      [COMMANDER_ENV]: task,
-      ...routed?.env,
-    },
+    env: withLimitsEnv(
+      {
+        [FLEET_HOME_ENV]: getFleetHome(),
+        [COMMANDER_ENV]: task,
+        ...routed?.env,
+      },
+      limits,
+    ),
+    // The ask tool, as at dispatch: the limits turn off every server not given on the launch.
+    mcpServers: [askMcpServer()],
     labels: {
       ...commanderLabels({
         task,
@@ -472,6 +624,7 @@ export async function resumeTask(
             ...resumeLaunchArgs(cls, preflight.id),
             ...(runModel === undefined ? [] : [cls.modelFlag, runModel]),
             ...(routed?.extraArgs ?? []),
+            ...sameArgs,
           ],
         },
         launchDeps,
@@ -488,6 +641,11 @@ export async function resumeTask(
   if (launched === undefined) {
     if (input.resumeOnly === true)
       throw new ResumeError("not_ready", `${task} was not resumed: ${reason}`);
+    if (input.knownMode === true && modeUnknown)
+      throw new ResumeError(
+        "mode",
+        `${task} was not started again: ${reason}; the permission mode it was dispatched in cannot be read, so a fresh start could give it more access: start it yourself with fleetctl resume ${task}`,
+      );
     // Today's path: a fresh conversation in the same isolated copy, told why.
     let handoff = "";
     try {
@@ -512,6 +670,7 @@ export async function resumeTask(
           extraArgs: [
             ...(plan.kind === "fixed" ? plan.extraArgs : []),
             ...(routed?.extraArgs ?? []),
+            ...sameArgs,
           ],
         },
         launchDeps,

@@ -8,15 +8,18 @@
 // side is the conversation of the selected scope or agent, newest first (P1.SS2.SH1.T11), with the reply field
 // above them. Replies go to `fleetctl [--fleet <machine>] shipslog send <to> <text> --root <path>`.
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
- fleetLabel, liveJoined, liveShipsLogNow } from "./lib.js";
+ fleetLabel, liveJoined, livePageReady, liveShipsLogNow } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
+import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -433,16 +436,16 @@ async function readLog() {
 
 // The count of lines waiting on the owner is shared (shared "mp.shipslogN") for the header.
 export async function loadShipsLog() {
+  const here = livePageReady(); // read before the log's lines were in: empty, and read again once they are
   await readLog();
+  S.readWhole = here;
   const n = waitingOnOwner(S.log).length;
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 
 function refresh(cx) {
-  S.loading = true;
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx) => {
     try { await loadShipsLog(); } catch (e) { S.failed = String(e?.message ?? e); S.at = now(); }
-    S.loading = false;
     cx.notify();
   });
 }
@@ -469,6 +472,7 @@ export function shipslogInput(owner) {
   if (!o.input) {
     const input = InputState.new({ placeholder: "Reply…" });
     input.on("submit", (_e, cx) => sendReply(cx, input));
+    bindDraft(input, "shipslog-reply"); // task P10.SS1.SH1.T234
     o.input = input;
   }
   return o.input;
@@ -491,14 +495,22 @@ function sendReply(cx, input) {
   if (demo()) { toast(`Sent to ${to}`, "Demo mode: nothing was sent.", "success"); input.set_value(""); return; }
   const call = sd ? sendCall(sd, to, text) : null;
   if (!call) { toast("Not sent", "A reply is one line and needs a spacedock.", "error"); return; }
-  input.set_value("");
   S.sending = true;
   cx.notify();
   cx.spawn(async (cx) => {
+    // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is sent; the box clears only then.
+    let kept = null;
+    try { kept = await keepInput({ kind: "shipslog", where: sd.path ?? null, fleet: sd.fleet ?? "local", to: String(to), text }); } catch (e) {
+      S.sending = false;
+      toast("Not kept, so not sent", `Your reply could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+      cx.notify();
+      return;
+    }
+    if (liveHandle(input) && input.value().trim() === text) input.set_value("");
     const r = await fleetctlFor(sd.fleet, call[0], call[1]);
     S.sending = false;
-    if (r?.ok) toast(`Sent to ${to}`, String(r.out ?? "").replace(/^sent;\s*/, "") || "It is in the log.", "success");
-    else { toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (liveHandle(input) && !input.value().trim()) input.set_value(text); }
+    if (r?.ok) { sentOk(kept); clearDraft("shipslog-reply", text); toast(`Sent to ${to}`, String(r.out ?? "").replace(/^sent;\s*/, "") || "It is in the log.", "success"); }
+    else { sentSuperseded(kept, `not sent (${r?.err || "fleetctl shipslog send failed"}); the words went back into the box`); toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (liveHandle(input) && !input.value().trim()) input.set_value(text); }
     await loadShipsLog().catch(() => {});
     cx.notify();
   });
@@ -700,7 +712,7 @@ function conversationColumn(t, cx, own) {
         .child(input ? Input.new(input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx, input), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
     .child(scrollY("mp-sl-lines", v_flex().when(Boolean(scroll), (el) => el.track_scroll(scroll))
-      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
+      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at && S.readWhole !== false ? "Nobody has spoken here yet." : "Loading…")))
       .children(lines.map((e, i) => line(t, e, i, waitingSet, showSource)))));
 }
 
@@ -711,8 +723,8 @@ export function shipslogView(ws, t, cx) {
     applyScope();
     const choices = S.choices.length ? S.choices : fleetChoicesNow();
     const needsFetch = targetFleets(fleetSel, choices).some((f) => !S.fleetSources.has(f));
-    if (needsFetch && !S.loading) refresh(cx);
-  } else if (!S.loading && now() - S.at > REFRESH_MS) {
+    if (needsFetch && !busy(S)) refresh(cx);
+  } else if (!busy(S) && (now() - S.at > REFRESH_MS || (S.readWhole === false && livePageReady()))) {
     refresh(cx);
   }
   const scopeBar = h_flex().id("mp-sl-scope").flex_none().px(16).py(8).gap(T.sp.lg).items_center().flex_wrap().border_b_1().border_color(t.border)
@@ -750,3 +762,8 @@ const DEMO_LOG = {
     { id: "d5", ts: new Date(Date.now() - 120000).toISOString(), kind: "say", from: "P1.SS1.SH1.T1", to: OWNER, text: "The index needs a table lock of about 2 minutes. May I run it now?" },
   ],
 };
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./shipslog.js";
+import { registerMod } from "./modreg.js";
+registerMod("shipslog", SELF_MOD);

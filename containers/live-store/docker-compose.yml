@@ -1,6 +1,7 @@
 # The live store: one NATS server with JetStream, run by `fleetctl livestore up` on the Mac only.
 # Needs LIVESTORE_TS_IP (the Mac's Tailscale address) and LIVESTORE_USERS_DIR (the folder holding
 # users.conf, the machines' users as bcrypt hashes) and LIVESTORE_NATS_CONF (its copy of ./nats.conf); fleetctl sets them. Nothing here holds a secret.
+# fleetctl has this file built in and runs the copy it writes to <fleet home>/live-store/, so keep relative paths out of it.
 name: fleet-live-store
 
 services:
@@ -20,7 +21,8 @@ services:
       # TCP for feeds: this Mac and the Tailscale network.
       - "127.0.0.1:4222:4222"
       - "${LIVESTORE_TS_IP:?set by fleetctl livestore up}:4222:4222"
-      # WebSocket for windows, no TLS: the Tailscale address only.
+      # WebSocket for windows, no TLS: the Tailscale address, and this Mac for the Linux containers (host.docker.internal, T23).
+      - "127.0.0.1:8080:8080"
       - "${LIVESTORE_TS_IP:?set by fleetctl livestore up}:8080:8080"
       # Monitoring, for `fleetctl livestore status`: this Mac only.
       - "127.0.0.1:8222:8222"

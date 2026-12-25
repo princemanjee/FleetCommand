@@ -69,7 +69,7 @@ describe("Machines overview keys and the Editor command (t166)", () => {
   });
   it("go:vm:<machine>@editor opens the editor", () => {
     expect(src("palette.js")).toContain(
-      'if (kind === "vm" && gm[4] === "editor") { import("./editor.js").then((m) => m.openEditor(gm[2]))',
+      'if (kind === "vm" && gm[4] === "editor") { modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(gm[2]))',
     );
   });
 });

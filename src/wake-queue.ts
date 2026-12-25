@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { DOCS_PUBLISH_FAILED_EVENT } from "./docs-publish-auto.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { LedgerRecord } from "./ledger.ts";
@@ -35,6 +36,8 @@ export const FIRST_MATE_ROLE = "first-mate";
 export const ROLE_LABEL = "fleet.role";
 /** The ledger kind of a Ship's used-up budget shield (src/shield.ts). */
 export const BUDGET_KIND = "budget.exceeded";
+/** The wake reason and state of a timed sweep that found a change (src/change-check.ts). */
+export const SWEEP_REASON = "sweep";
 
 export interface WakeEntry {
   id: string;
@@ -76,7 +79,8 @@ export function wakeFromRecord(
     record.kind !== REPORT_KIND &&
     record.kind !== SHIP_STATUS_KIND &&
     record.kind !== VICE_FINDING_KIND &&
-    record.kind !== BUDGET_KIND
+    record.kind !== BUDGET_KIND &&
+    record.kind !== DOCS_PUBLISH_FAILED_EVENT
   )
     return undefined;
   const state = record.data?.state;
@@ -159,14 +163,18 @@ export function pendingCount(paths: WakeQueuePaths): number {
   return names(paths.pending).length;
 }
 
-/** Take every queued wake for delivery; only the caller that renames a file gets it. */
-export function claimPending(paths: WakeQueuePaths): WakeEntry[] {
+/** Take the queued wakes (all, or those `take` picks) for delivery; only the caller that renames a file gets it. */
+export function claimPending(
+  paths: WakeQueuePaths,
+  take: (entry: WakeEntry) => boolean = () => true,
+): WakeEntry[] {
   mkdirSync(paths.sent, { recursive: true });
   const got: WakeEntry[] = [];
   for (const n of names(paths.pending)) {
     const from = joinPath(PLAT, paths.pending, n);
     const to = joinPath(PLAT, paths.sent, n);
     const e = readEntry(from);
+    if (e !== undefined && !take(e)) continue;
     try {
       renameSync(from, to);
     } catch {
@@ -303,6 +311,7 @@ export type DeliveryResult =
       held:
         | "nothing-queued"
         | "no-first-mate"
+        | "first-mate-elsewhere"
         | "not-idle"
         | "hook"
         | "settling";
@@ -359,7 +368,8 @@ export function pruneWakes(
 /**
  * Deliver the queued wakes to the First Mate's terminal (the one labelled
  * `fleet.role=first-mate`) only while its status is idle; otherwise hold them. A failed
- * send puts them back.
+ * send puts them back. A First Mate on another machine is never sent this machine's sweep wake,
+ * since its own watcher sweeps; that wake stays queued (task P30.SS1.SH1.T35).
  */
 export async function deliverWakes(
   client: Pick<HcClient, "call">,
@@ -378,6 +388,12 @@ export async function deliverWakes(
     if (o.idle !== undefined) o.idle.since = undefined;
     return { held: "no-first-mate" };
   }
+  const elsewhere = mate.address.includes("/");
+  const sendable = (e: WakeEntry) => !elsewhere || e.reason !== SWEEP_REASON;
+  if (elsewhere && !listPending(paths).some(sendable)) {
+    if (o.idle !== undefined) o.idle.since = undefined;
+    return { held: "first-mate-elsewhere" };
+  }
   const state = agentState(mate);
   if (state !== "idle") {
     if (o.idle !== undefined) o.idle.since = undefined;
@@ -393,7 +409,7 @@ export async function deliverWakes(
     if (now - o.idle.since < (o.idleMs ?? WAKE_IDLE_MS))
       return { held: "settling" };
   }
-  const claimed = claimPending(paths);
+  const claimed = claimPending(paths, sendable);
   const got = pruneWakes(
     claimed.filter((e) => !staleTerminalGone(e, terminals)),
     o.closed,

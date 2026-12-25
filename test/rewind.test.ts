@@ -207,6 +207,7 @@ async function rewindableRepo(
         space: "dock",
         tab: "dock-T1",
         model: "haiku",
+        permission_mode: "auto",
       },
     },
   ])

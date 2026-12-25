@@ -16,6 +16,7 @@ import {
  fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
+import { answerBy } from "./decisions.js";
 import { selectable, refLinks } from "./selectable.js";
 import { FIXTURE_LIST, FIXTURE_SHOW, FIXTURE_TEXT } from "./assimilationfixture.js";
 
@@ -180,7 +181,7 @@ function sendRound(cx, key, a, round, picks) {
       cx.notify();
       return;
     }
-    const r = await fleetctlFor(a.fleet, M.roundAnswerArgs(round, picks, root), {}, 60000);
+    const r = await fleetctlFor(a.fleet, M.roundAnswerArgs(round, picks, root, answerBy()), {}, 60000);
     S.sending[`${key}#${round.n}`] = false;
     if (!r.ok) toast("The answers were not sent", String(r.err || "fleetctl gave no reason.").split("\n")[0], "error");
     else toast(`Round ${round.n} answered`, a.title, "success");
@@ -343,7 +344,7 @@ function listView(t) {
       .child(div().text_size(T.text.sm).text_color(t.muted).child(`${list.length} Assimilation${list.length === 1 ? "" : "s"} on every machine`))
       .children(M.STAGES.filter(([k]) => byStage(k)).map(([k, l]) => pill(t, `${l} ${byStage(k)}`, toneColor(t, M.stageTone(k)))))
       .child(div().flex_1())
-      .child(button(t, "mp-as-new", "New Assimilation", () => import("./form.js").then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
+      .child(button(t, "mp-as-new", "New Assimilation", () => modOf("form", () => import("./form.js")).then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
     .child(S.list === null
       ? skeleton(t, 4)
       : list.length
@@ -501,3 +502,8 @@ export function assimilationsHeader() {
   const waiting = list.filter((x) => ["grilling", "awaiting-build"].includes(M.stageKey(x.stage))).length;
   return { title: a?.title ?? null, sub: a ? M.stageLabel(a.stage) : list.length ? `${list.length} on every machine${waiting ? ` · ${waiting} waiting on you` : ""}` : null };
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./assimilationsview.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("assimilationsview", SELF_MOD);
