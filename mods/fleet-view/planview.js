@@ -389,7 +389,7 @@ function planDrawn(p, s, reading) {
   setShared("mp.planDraw", { plan: p?.name ?? null, planets, reading, at: Date.now() });
 }
 export function planTab(host, t, p, cx) {
-  // Task P10.SS1.SH1.T230: while the plan is read, the Planets already in are drawn under "Reading the plan: N of about T",
+  // Task P10.SS1.SH1.T230: while the plan is read, the Planets already in are drawn under "Reading the plan: N so far",
   // never as a total; before the first one is in, only "Reading the plan…" shows.
   const reading = !demo() && liveReadingPlans();
   const count = reading ? liveReadingCount(p) : null;
@@ -410,7 +410,7 @@ export function planTab(host, t, p, cx) {
   planDrawn(p, s, reading);
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
-  const head = reading ? `Reading the plan: ${count.read} of about ${count.of}` : summaryLine(s.model);
+  const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
       .child(h_flex().gap(T.sp.md).items_center()
