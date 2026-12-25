@@ -641,6 +641,16 @@ if (a.includes("secret") && a.includes("get")) {
           );
       }
       await drawn(`4-restart-${i}`);
+      const seen = (
+        (shared()["mp.planSeen"] ?? []) as { what: string; at: number }[]
+      ).filter((x) => x.at >= at);
+      const first = seen.find((x) => x.what !== "none");
+      check(
+        first !== undefined &&
+          first.at - at < 1000 &&
+          !seen.some((x) => x.what === "none" && x.at > first.at),
+        `4-restart-${i}: the plan is there within 1 s and stays: ${seen.map((x) => `${x.what} at ${x.at - at} ms`).join(", ")}`,
+      );
       if (away) start();
       late = 0;
       await until(() => phase() === "live", 90_000, `restart ${i}: live`);

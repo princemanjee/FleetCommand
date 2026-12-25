@@ -391,10 +391,19 @@ function planDrawn(p, s, reading) {
   if (s) { if (s.drawSig === sig) return; s.drawSig = sig; }
   noteLater("mp.planDraw", { plan: p?.name ?? null, planets, reading, at: Date.now() });
 }
+// What the Plan tab showed since the window opened and when, for the proof: "none", "saved" or "plan".
+const SEEN = (globalThis.__fvPlanSeen ??= []);
+function planSeen(what) {
+  if (SEEN.at(-1)?.what === what || SEEN.length > 20) return;
+  SEEN.push({ what, at: Date.now() });
+  noteLater("mp.planSeen", [...SEEN]);
+}
+const planNone = (el) => { planSeen("none"); return el; };
 /** The plan a restarted window draws until its own is in (planlast.js), with its time; null when none is kept for `slug`. */
 export function planLastView(t, slug) {
   const s = planLast(slug);
   if (!s) return null;
+  planSeen("saved");
   const old = asOfText(s.at);
   return v_flex().id("mp-plan-last").gap(T.sp.lg)
     // The page's own note says the time as soon as the window has read that it joined a store.
@@ -417,14 +426,19 @@ export function planTab(host, t, p, cx) {
   // never as a total; before the first one is in, only "Reading the plan…" shows.
   const reading = !demo() && liveReadingPlans();
   const count = reading ? liveReadingCount(p) : null;
-  if (reading && !count) { planDrawn(p, null, true); return emptyLine(t, "mp-plan-empty", "Reading the plan…", null); }
+  // Until the plan is in and built, its last rows (task P30.SS1.SH1.T64).
+  const last = () => (demo() ? null : planLastView(t, p?.slug));
+  if (reading && !count) { planDrawn(p, null, true); return last() ?? planNone(emptyLine(t, "mp-plan-empty", "Reading the plan…", null)); }
   const s = state(host, p);
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
   if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
   if (!s.model) {
-    return emptyLine(t, "mp-plan-empty", held || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
+    const kept = s.error ? null : last();
+    if (kept) return kept;
+    return planNone(emptyLine(t, "mp-plan-empty", held || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null));
   }
+  planSeen("plan");
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
   const pc = takePlanCommand();
   if (pc && s.model.byId.has(pc)) {
