@@ -109,6 +109,7 @@ import {
   type CpuSample,
   endStuck,
   lookAtStuck,
+  openStuckHold,
   restartNote,
   type Saved,
   type StuckLook,
@@ -119,7 +120,6 @@ import {
   showsQuestion,
   stuckDecision,
   stuckHistory,
-  stuckHold,
   stuckLimits,
   stuckSource,
   whatIsStuck,
@@ -318,6 +318,11 @@ interface StuckState {
   tokens?: { text: string; ts: number };
   /** It was noted that its command is inside its own longer limit. */
   leftRunning?: boolean;
+  /** The First Mate was told that it waits for remote or container work. */
+  remoteTold?: boolean;
+  /** How its work was saved, and when that was over: what the save wrote is not the agent's output. */
+  saved?: Saved;
+  savedAt?: number;
   /** When its processes were last seen in full. */
   seenAt?: number;
   /** When its processes last used the processor with nothing to show for it. */
@@ -829,11 +834,21 @@ async function recordSupervisorLedger(
   }
 }
 
-/** The Decisions item of a stuck Task while it waits for its answer. */
-function openStuckHold(plan: Plan | undefined, task: string) {
-  const item = stuckHold(plan, task);
-  return item?.hold?.state === "answered" ? undefined : item;
-}
+const remoteWords = (remote: string): string =>
+  `has been quiet while it waits for remote or container work (${remote}): it is not ended, so look at that work`;
+
+/** What was done about a stuck Task since its latest dispatch. */
+const stuckSoFar = (records: readonly LedgerRecord[], task: string) =>
+  stuckHistory(lastDispatch(records, task, PLAT.platform)?.after ?? [], task);
+
+/** Whether this dispatch of a Task waits for the answer to its Decisions item. */
+const waitsOnStuckHold = (
+  plan: Plan | undefined,
+  records: readonly LedgerRecord[],
+  task: string,
+): boolean =>
+  stuckSoFar(records, task).decision !== null &&
+  openStuckHold(plan, task) !== undefined;
 
 /** The session file of a Task's agent, where its program keeps one. */
 function transcriptOf(
@@ -1103,6 +1118,18 @@ export async function runSupervisorPass(
      * The last steps on an agent still stuck after the First Mate was woken: save its work, then end it
      * for its one restart, or ask the owner. True when it was ended.
      */
+    const wakeRemote = (agent: string, remote: string, sk: StuckState) => {
+      sk.remoteTold = true;
+      enqueueWake(wakes, {
+        id: `supervisor-remote-${dock.name}-${agent}-${sk.asked}`,
+        ts: isoNow,
+        spacedock: dock.name,
+        actor: agent,
+        state: "blocked",
+        line: `${agent} ${remoteWords(remote)}`,
+        reason: "supervisor-stuck",
+      });
+    };
     const endOrAsk = async (a: {
       task: PlanItem;
       agent: string;
@@ -1158,8 +1185,20 @@ export async function runSupervisorPass(
         }
         return false;
       }
-      const { ended: again, endFailed } = stuckHistory(records, task);
+      if (a.look?.remote !== undefined) {
+        // Quiet, but nothing of that work shows here: it is no hang, and the First Mate can look.
+        if (a.sk.remoteTold !== true) wakeRemote(a.agent, a.look.remote, a.sk);
+        if (a.sk.leftRunning !== true) {
+          a.sk.leftRunning = true;
+          await step(
+            "left_running",
+            `left ${task} alone: ${what} waits for remote or container work (${a.look.remote})`,
+          );
+        }
+        return false;
+      }
       const last = lastDispatch(records, task, PLAT.platform);
+      const { ended: again, endFailed } = stuckSoFar(records, task);
       // It may be working, or nobody can say: it is left alone, its files too, and the owner is asked.
       const unseen =
         a.look === undefined
@@ -1202,8 +1241,9 @@ export async function runSupervisorPass(
         if (left != null && left < t.limitMinPct) return false;
       }
 
-      let saved: Saved | undefined;
-      if (alone === undefined) {
+      // Saved once: until it shows progress its work is the same.
+      let saved = alone === undefined ? a.sk.saved : undefined;
+      if (alone === undefined && saved === undefined) {
         saved = await saveWork({
           berth: a.berth,
           task,
@@ -1221,6 +1261,9 @@ export async function runSupervisorPass(
             why: e instanceof Error ? e.message : String(e),
           }),
         );
+        if (saved.how !== "failed") a.sk.saved = saved;
+        // The commit hook may have written files too; a file's time is finer than this clock.
+        a.sk.savedAt = Date.now() + 2;
         if (saved.how === "failed")
           await step(
             "save_failed",
@@ -1236,7 +1279,12 @@ export async function runSupervisorPass(
             saved.how === "commit"
               ? { sha: saved.sha }
               : saved.how === "folder"
-                ? { folder: saved.dir }
+                ? {
+                    folder: saved.dir,
+                    ...(saved.leftOut.length === 0
+                      ? {}
+                      : { left_out: saved.leftOut.slice(0, 20) }),
+                  }
                 : {},
           );
       }
@@ -1256,6 +1304,8 @@ export async function runSupervisorPass(
         if (
           look === undefined ||
           look.unseen !== undefined ||
+          look.remote !== undefined ||
+          (look.limitUntil ?? 0) > now ||
           (look.outputAt ?? 0) > now ||
           !a.sig.startsWith(`${screenProgress(text)}|`)
         )
@@ -1292,7 +1342,7 @@ export async function runSupervisorPass(
           }),
           noAuto: true,
           source,
-          reuse: (p) => stuckHold(p, task),
+          reuse: (p) => openStuckHold(p, task),
         });
         await step(
           "decision",
@@ -1433,7 +1483,10 @@ export async function runSupervisorPass(
         now - prevAct.ts >= t.stuckMs
       ) {
         const before = runtime.cpu.get(key);
-        look = lookNow(prevAct.ts, before);
+        look = lookNow(
+          Math.max(prevAct.ts, runtime.stuck.get(key)?.savedAt ?? 0),
+          before,
+        );
         // Whether it uses the processor shows from the second look on, so nothing is said before that.
         firstLook = look?.cpu !== undefined && before === undefined;
         if (look?.cpu !== undefined) runtime.cpu.set(key, look.cpu);
@@ -1454,7 +1507,7 @@ export async function runSupervisorPass(
         runtime.stuck.delete(key);
       } else if (
         taskId === undefined ||
-        openStuckHold(plan, taskId) === undefined
+        !waitsOnStuckHold(plan, records, taskId)
       ) {
         const quiet = now - prevAct.ts;
         const sk = runtime.stuck.get(key) ?? {};
@@ -1500,7 +1553,9 @@ export async function runSupervisorPass(
           sk.told = now;
           const mins = Math.max(1, Math.round(quiet / 60_000));
           const askedMins = Math.max(1, Math.round((now - sk.asked) / 60_000));
-          const line = `${agent} has looked stuck for ${mins} min (working, no output or task change; asked ${askedMins} min ago without effect)${doing[0] ? ` on ${doing[0].id} (${doing[0].title})` : ""}`;
+          const remote = own ? look?.remote : undefined;
+          if (remote !== undefined) sk.remoteTold = true;
+          const line = `${agent} has looked stuck for ${mins} min (working, no output or task change; asked ${askedMins} min ago without effect)${doing[0] ? ` on ${doing[0].id} (${doing[0].title})` : ""}${remote === undefined ? "" : `; it ${remoteWords(remote)}`}`;
           enqueueWake(wakes, {
             id: `supervisor-stuck-${dock.name}-${agent}-${prevAct.ts}`,
             ts: isoNow,
@@ -1544,7 +1599,7 @@ export async function runSupervisorPass(
           mine.length > 0 &&
           assignedTask.accepted === undefined &&
           !landing.has(taskId) &&
-          stuckHold(plan, taskId) === undefined
+          stuckSoFar(records, taskId).decision === null
         ) {
           const ended = await endOrAsk({
             task: assignedTask,
@@ -1552,7 +1607,7 @@ export async function runSupervisorPass(
             mins: Math.max(1, Math.round(quiet / 60_000)),
             sk,
             look,
-            lookNow: () => lookNow(now),
+            lookNow: () => lookNow(Math.max(now, sk.savedAt ?? 0)),
             address: live.address,
             className:
               typeof history?.dispatch?.data?.class === "string"
@@ -1735,7 +1790,7 @@ export async function runSupervisorPass(
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
       // Stuck twice: nothing starts it again until the owner answered (task P10.SS1.SH1.T239).
-      if (openStuckHold(plan, taskId) !== undefined) continue;
+      if (waitsOnStuckHold(plan, records, taskId)) continue;
       // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).
       if (waitsOnOpenReport(history.reports)) continue;
       const item = byId.get(taskId);
@@ -1950,8 +2005,7 @@ export async function runSupervisorPass(
       const note =
         c.task === undefined
           ? null
-          : stuckHistory(readLedger(ledgerPath(dock.path)).records, c.task)
-              .note;
+          : stuckSoFar(readLedger(ledgerPath(dock.path)).records, c.task).note;
       const handoff = `${note === null ? "" : ` ${note}`}${buildHandoffText(runtime.tails.get(key) ?? "", doingTask)}`;
 
       // A roster agent's program; a Commander's is its dispatch's (`resumeTask`).

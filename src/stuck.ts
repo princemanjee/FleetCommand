@@ -10,12 +10,9 @@
 // Standard library only.
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   closeSync,
-  cpSync,
   fstatSync,
   lstatSync,
-  mkdirSync,
   mkdtempSync,
   openSync,
   readdirSync,
@@ -27,18 +24,31 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { autocommitBerth } from "./berth-push.ts";
 import { processStarted } from "./check-procs.ts";
 import type { DecisionOption } from "./decision-options.ts";
 import { readFleetSettings } from "./fleet-home.ts";
-import { runGitHidden } from "./git-run.ts";
+import { runGitFree } from "./git-run.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
 import { processAlive, processTreeEnd } from "./proc.ts";
 import { descendantsOf, sampleParents } from "./process-tree.ts";
 import { repoVisibility, type Visibility } from "./repo-visibility.ts";
+import { checkLine, redactSecrets } from "./secrets-check.ts";
+import { testLockPath, waitsForLock } from "./test-lock.ts";
 
 /** The supervisor's ledger record of each step taken on a stuck agent; `stage` names the step. */
 export const SUPERVISOR_STUCK_KIND = "supervisor.stuck";
@@ -50,6 +60,14 @@ const HELPER_START_MS = 30_000;
 const TRANSCRIPT_TAIL = 1024 * 1024;
 /** Processes that use at least this share of one core between two looks are busy. */
 const BUSY_SHARE = 0.01;
+/** The limits of a copy of uncommitted work: what is over them is left out, and listed. */
+const COPY_FILE_BYTES = 10 * 1024 * 1024;
+const COPY_TOTAL_BYTES = 100 * 1024 * 1024;
+const COPY_FILES = 5_000;
+const COPY_MS = 60_000;
+/** Programs that wait for work on another machine or in a container, where nothing of it can be seen here. */
+const REMOTE =
+  /^(?:ssh|scp|sftp|rsync|mosh|docker|docker-compose|podman|nerdctl|kubectl|container)(?:\.exe)?$/i;
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -149,6 +167,8 @@ export interface StuckLook {
   busy?: boolean;
   /** Why it cannot be known whether it still works; absent when everything was seen. */
   unseen?: string;
+  /** The program that waits for remote or container work: a quiet one is no hang. */
+  remote?: string;
   /** For the next look's `before`. */
   cpu?: CpuSample;
 }
@@ -386,10 +406,14 @@ function wasBusy(work: Proc[], now: CpuSample, before?: CpuSample): boolean {
 }
 
 /**
- * Whether one of them waits for the machine's one test suite (src/test-lock.ts): the suite's runner
- * starts its first process only once it holds the lock. It gives up by itself after its own limit.
+ * Whether one of them waits for the machine's one test suite (src/test-lock.ts). It says so beside the
+ * lock; one from a branch without that is known by its runner, which starts its first process only once
+ * it holds the lock. It gives up by itself after its own limit.
  */
 function waitsForTestLock(work: Proc[]): boolean {
+  const lock = testLockPath();
+  if (lock !== null && work.some((p) => waitsForLock(lock, p.pid, p.started)))
+    return true;
   return work.some(
     (p) =>
       /^bun\b/.test(program(p.command)) &&
@@ -536,6 +560,11 @@ export function lookAtStuck(o: LookInput): StuckLook | undefined {
       : inCopy === undefined
         ? "its isolated copy could not be searched"
         : undefined;
+  // Only what a command runs: a server the agent program started with it may run in a container for good.
+  const remote = work
+    .filter((p) => under.has(p.pid) || marked.includes(p))
+    .map((p) => program(p.command))
+    .find((name) => REMOTE.test(name));
   const limit = Math.max(
     work.length === 0 ? 0 : screenLimit(o.screen, o.now),
     work.length === 0 || o.transcript === undefined
@@ -556,6 +585,7 @@ export function lookAtStuck(o: LookInput): StuckLook | undefined {
     limitUntil: limit === 0 ? null : limit,
     busy: busy && open?.piped !== true,
     ...(unseen === undefined ? {} : { unseen }),
+    ...(remote === undefined ? {} : { remote }),
     cpu,
   };
 }
@@ -578,7 +608,7 @@ export function endStuck(look: StuckLook): void {
 
 export type Saved =
   | { how: "commit"; sha: string; branch: string; files: number }
-  | { how: "folder"; dir: string; files: number }
+  | { how: "folder"; dir: string; files: number; leftOut: string[] }
   | { how: "none" }
   | { how: "failed"; why: string };
 
@@ -599,10 +629,122 @@ const exists = (file: string): boolean => {
   }
 };
 
+const SECRET_NAMES = [
+  /^\.env(?:\..+)?$|\.env$|^\.dev\.vars$/i,
+  /^\.(?:netrc|npmrc|pypirc|pgpass|git-credentials)$/i,
+  /^(?:.*[-_.])?(?:credentials?|secrets?|service[-_]?account.*|client_secret.*)(?:\.(?:json|ya?ml|toml|ini|txt|csv))?$/i,
+  /^id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?$/i,
+  /\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ppk)$/i,
+];
+
+/** Whether a file is one that keeps secrets, by its name or its folder's. */
+export function isSecretFile(path: string): boolean {
+  const parts = path.split("/");
+  const name = parts.at(-1) as string;
+  if (/^\.env\.(?:example|sample|template)$/i.test(name)) return false;
+  return (
+    SECRET_NAMES.some((re) => re.test(name)) ||
+    parts.slice(0, -1).some((d) => /^\.(?:ssh|aws|gnupg)$/i.test(d))
+  );
+}
+
+/** Whether a text file has a key in it, as the commit hook finds one. */
+async function hasKey(file: string): Promise<boolean> {
+  const text = await readFile(file, "utf8");
+  return (
+    !text.includes("\0") &&
+    text
+      .split("\n")
+      .some((l) => checkLine(l, "", 0).some((v) => v.type !== "home_path"))
+  );
+}
+
+/** Copy the uncommitted work to `dir`: a patch of the tracked files, and the untracked ones, within the limits. */
+async function copyWork(
+  berth: string,
+  dir: string,
+  changed: string[],
+  untracked: string[],
+  git: (...args: string[]) => ReturnType<typeof runGitFree>,
+): Promise<string[]> {
+  const until = Date.now() + COPY_MS;
+  const leftOut: string[] = [];
+  let bytes = 0;
+  /** Why a file stays out of the copy; undefined when it goes in. */
+  const refused = async (f: string): Promise<string | undefined> => {
+    if (isSecretFile(f)) return "it may hold a secret";
+    const st = await lstat(join(berth, f)).catch(() => undefined);
+    if (st === undefined || !st.isFile()) return undefined;
+    if (st.size > COPY_FILE_BYTES)
+      return `it is ${Math.round(st.size / 1024 / 1024)} MB`;
+    if (bytes + st.size > COPY_TOTAL_BYTES) return "the copy is full";
+    if (Date.now() > until) return "the copy took too long";
+    if (st.size <= 1024 * 1024 && (await hasKey(join(berth, f))))
+      return "it has a key in it";
+    bytes += st.size;
+    return undefined;
+  };
+
+  await mkdir(dirname(dir), { recursive: true });
+  // Only this user reads it.
+  await mkdir(dir, { mode: 0o700 });
+  await chmod(dir, 0o700);
+
+  const without: string[] = [];
+  for (const f of changed) {
+    const why = await refused(f);
+    if (why === undefined) continue;
+    leftOut.push(`${f} (${why})`);
+    without.push(`:(exclude,top,literal)${f}`);
+  }
+  const file = join(dir, "changes.patch");
+  const patch = await git(
+    ...["diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv"],
+    ...["--no-renames", `--output=${file}`, "HEAD", "--", ":(top)", ...without],
+  );
+  if (patch.code !== 0) throw new Error(patch.err);
+  // The old side of a big file that was deleted or shortened is in it too.
+  if ((await lstat(file)).size > 2 * COPY_TOTAL_BYTES)
+    throw new Error("its changes are too big to copy");
+
+  let copied = 0;
+  for (const f of untracked) {
+    // Git names another repository inside this one as a folder.
+    const why = f.endsWith("/")
+      ? "it is a repository of its own"
+      : copied >= COPY_FILES
+        ? "the copy is full"
+        : await refused(f);
+    if (why !== undefined) {
+      leftOut.push(`${f} (${why})`);
+      continue;
+    }
+    const from = join(berth, f);
+    const to = join(dir, "untracked", f);
+    try {
+      const st = await lstat(from);
+      await mkdir(dirname(to), { recursive: true });
+      if (st.isSymbolicLink()) await symlink(await readlink(from), to);
+      else await copyFile(from, to);
+      copied++;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      // Gone meanwhile, or a link this user may not make (Windows): the rest is still worth keeping.
+      if (code !== "ENOENT" && code !== "EPERM") throw e;
+      leftOut.push(`${f} (it could not be copied: ${code})`);
+    }
+  }
+  if (leftOut.length > 0)
+    await writeFile(join(dir, "left-out.txt"), `${leftOut.join("\n")}\n`);
+  return leftOut;
+}
+
 /**
  * Save an agent's uncommitted work: a commit on its Task branch in a repository known to be private;
  * anywhere else, or when that commit is refused, a copy in `dir` (the fleet home, never git), with the
- * isolated copy left as it is. Nothing is saved, and so nothing may be ended, during an unfinished merge.
+ * isolated copy left as it is. The copy leaves out ignored files, files with secrets, repositories inside
+ * this one and what is over its limits, and names them. The caller's process never stands still for it.
+ * Nothing is saved, and so nothing may be ended, during an unfinished merge.
  */
 export async function saveWork(o: {
   berth: string;
@@ -611,13 +753,13 @@ export async function saveWork(o: {
   visibility?: (root: string) => Visibility;
 }): Promise<Saved> {
   const git = (...args: string[]) =>
-    runGitHidden(o.berth, args, 60_000, { GIT_OPTIONAL_LOCKS: "0" });
+    runGitFree(o.berth, args, 60_000, { GIT_OPTIONAL_LOCKS: "0" });
   const failed = (why: string): Saved => ({ how: "failed", why });
-  const gitDir = git("rev-parse", "--absolute-git-dir");
+  const gitDir = await git("rev-parse", "--absolute-git-dir");
   if (gitDir.code !== 0) return failed(gitDir.err);
   const open = UNFINISHED.find(([f]) => exists(join(gitDir.out, f)));
   if (open !== undefined) return failed(`a ${open[1]} is not finished in it`);
-  const unmerged = git("ls-files", "--unmerged");
+  const unmerged = await git("ls-files", "--unmerged");
   if (unmerged.code !== 0) return failed(unmerged.err);
   if (unmerged.out !== "") return failed("it has unresolved conflicts");
 
@@ -634,39 +776,38 @@ export async function saveWork(o: {
     if (c.error === "nothing to commit") return { how: "none" };
   }
 
-  const changed = git("diff", "--name-only", "-z", "HEAD");
-  const others = git("ls-files", "--others", "--exclude-standard", "-z");
+  const changed = await git(
+    ...["diff", "--name-only", "--no-renames", "-z", "HEAD"],
+  );
+  const others = await git(
+    ...["ls-files", "--others", "--exclude-standard", "-z"],
+  );
   if (changed.code !== 0) return failed(changed.err);
   if (others.code !== 0) return failed(others.err);
   const list = (out: string) => out.split("\0").filter((f) => f !== "");
+  const tracked = list(changed.out);
   const untracked = list(others.out);
-  const files = list(changed.out).length + untracked.length;
-  if (files === 0) return { how: "none" };
+  const all = tracked.length + untracked.length;
+  if (all === 0) return { how: "none" };
+  if (exists(o.dir)) return failed("its folder is there already");
   try {
-    // It may hold secrets: only this user reads it.
-    mkdirSync(dirname(o.dir), { recursive: true });
-    mkdirSync(o.dir, { mode: 0o700 });
+    const leftOut = await copyWork(o.berth, o.dir, tracked, untracked, git);
+    return { how: "folder", dir: o.dir, files: all - leftOut.length, leftOut };
   } catch (e) {
+    await rm(o.dir, { recursive: true, force: true }).catch(() => {});
     return failed(e instanceof Error ? e.message : String(e));
   }
-  try {
-    chmodSync(o.dir, 0o700);
-    const patch = git(
-      ...["diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv"],
-      ...[`--output=${join(o.dir, "changes.patch")}`, "HEAD"],
-    );
-    if (patch.code !== 0) throw new Error(patch.err);
-    for (const f of untracked)
-      cpSync(join(o.berth, f), join(o.dir, "untracked", f), {
-        recursive: true,
-        verbatimSymlinks: true,
-        preserveTimestamps: true,
-      });
-    return { how: "folder", dir: o.dir, files };
-  } catch (e) {
-    rmSync(o.dir, { recursive: true, force: true });
-    return failed(e instanceof Error ? e.message : String(e));
-  }
+}
+
+/** What a copy does not have, in words; empty when it has everything. */
+function leftOutWords(s: Saved): string {
+  if (s.how !== "folder" || s.leftOut.length === 0) return "";
+  const n = s.leftOut.length;
+  const more = n > 3 ? ` and ${n - 3} more, listed in its left-out.txt` : "";
+  return ` Not in that copy: ${s.leftOut
+    .slice(0, 3)
+    .map((f) => oneLine(f, 120))
+    .join(", ")}${more}.`;
 }
 
 /** Where the work is, in words for the owner. */
@@ -674,7 +815,7 @@ export function savedWords(s: Saved): string {
   if (s.how === "commit")
     return `Its work is saved on its branch, in commit ${s.sha.slice(0, 10)}.`;
   if (s.how === "folder")
-    return `A copy of its uncommitted work is in ${s.dir}; the work itself is still in its isolated copy.`;
+    return `A copy of its uncommitted work is in ${s.dir}; the work itself is still in its isolated copy.${leftOutWords(s)}`;
   if (s.how === "none") return "It had no uncommitted work.";
   return `Its uncommitted work could not be saved (${oneLine(s.why, 200)}); it is still in its isolated copy, so save it before anything is removed.`;
 }
@@ -689,8 +830,11 @@ export interface StuckHistory {
   endFailed: string | null;
   /** The note of an end with no restart after it yet. */
   note: string | null;
+  /** The id of its Decisions item: there is never a second one. */
+  decision: string | null;
 }
 
+/** What was done about `task`, in the records since its latest dispatch: a new dispatch starts afresh. */
 export function stuckHistory(
   records: readonly LedgerRecord[],
   task: string,
@@ -698,6 +842,7 @@ export function stuckHistory(
   let ended = false;
   let endFailed: string | null = null;
   let note: string | null = null;
+  let decision: string | null = null;
   for (const r of records) {
     if (r.kind !== SUPERVISOR_STUCK_KIND || r.data?.task !== task) continue;
     if (r.data.stage === "ended") ended = true;
@@ -705,15 +850,18 @@ export function stuckHistory(
     if (r.data.stage === "ended" && typeof r.data.note === "string")
       note = r.data.note;
     if (r.data.stage === "restarted") note = null;
+    if (r.data.stage === "decision") decision = String(r.data.decision);
   }
-  return { ended, endFailed, note };
+  return { ended, endFailed, note, decision };
 }
 
 export const stuckSource = (task: string): string => `${SOURCE_PREFIX}${task}`;
 
-/** The Decisions item of a stuck Task, answered or not: there is never a second one. */
-export function stuckHold(plan: Plan | undefined, task: string) {
-  return plan?.items.find((i) => i.hold?.source === stuckSource(task));
+/** The Decisions item of a stuck Task that waits for its answer: there is never a second one beside it. */
+export function openStuckHold(plan: Plan | undefined, task: string) {
+  return plan?.items.find(
+    (i) => i.hold?.source === stuckSource(task) && i.hold.state !== "answered",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -724,11 +872,33 @@ const oneLine = (s: string, max: number): string => {
   return one.length > max ? `${one.slice(0, max - 3)}...` : one;
 };
 
+/** A command line without the secrets given on it: it goes into the ledger, a note and a Decisions item. */
+function withoutSecrets(text: string): string {
+  return redactSecrets(
+    text
+      .replace(/(:\/\/[^\s/:@]*):[^\s/@]+@/g, "$1:[secret removed]@")
+      .replace(
+        /((?:^|[\s'"])(?:-{1,2}[\w-]*|\w*)(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?)[\w-]*(?:=|\s+(?!-)))(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
+        (all, lead: string) =>
+          // A plain word before another one (`test token parser`) is no assignment.
+          lead.endsWith("=") || /^[\s'"]*-/.test(lead)
+            ? `${lead}[secret removed]`
+            : all,
+      )
+      .replace(/(\s-u\s+['"]?[^\s:'"]+):[^\s'"]+/g, "$1:[secret removed]")
+      .replace(/(\bsshpass\s+-p\s*)\S+/g, "$1[secret removed]")
+      .replace(
+        /(authorization:\s*(?:\w+\s+)?)[^\s'"]+/gi,
+        "$1[secret removed]",
+      ),
+  );
+}
+
 /** The command as its writer typed it, out of the wrapper an agent program puts round it. */
 export function commandText(p: Proc): string {
   const m = /\beval '((?:[^']|'\\''|'"'"')*)'/.exec(p.command);
   const text = (m?.[1] ?? p.command).replace(/'\\''|'"'"'/g, "'");
-  return oneLine(text, 160) || `process ${p.pid}`;
+  return oneLine(withoutSecrets(text), 160) || `process ${p.pid}`;
 }
 
 /** What is stuck, in words. */
@@ -754,7 +924,7 @@ export function restartNote(o: {
     s.how === "commit"
       ? ` Your uncommitted work was saved in commit ${s.sha.slice(0, 10)} on your branch.`
       : s.how === "folder"
-        ? ` Your uncommitted work is still in your isolated copy, and a copy of it is in ${s.dir}.`
+        ? ` Your uncommitted work is still in your isolated copy, and a copy of it is in ${s.dir}.${leftOutWords(s)}`
         : "";
   return `You were stuck: ${o.what} showed no progress for ${o.minutes} min and you did not answer when asked, so it was ended and you were restarted.${where} If a command hung, do not run it again the same way: find out why it hangs, give it a time limit, or report blocked. If you get stuck again you are not restarted; the owner is asked.`;
 }
