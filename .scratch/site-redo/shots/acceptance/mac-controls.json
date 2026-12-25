@@ -1,0 +1,71 @@
+{
+ "search": {
+  "searching": true,
+  "hits": 60
+ },
+ "filterBoth": [
+  11,
+  11
+ ],
+ "filter_mac": [
+  11,
+  0
+ ],
+ "filter_pc": [
+  0,
+  11
+ ],
+ "filter_all": [
+  11,
+  11
+ ],
+ "tabStart": {
+  "sel": "By job",
+  "shown": [
+   "features-jobs",
+   "sf1-panel-plan"
+  ]
+ },
+ "tabRight": {
+  "sel": "By the five areas",
+  "shown": [
+   "features-areas",
+   "sf1-panel-plan"
+  ]
+ },
+ "tabEnd": {
+  "sel": "By team size",
+  "shown": [
+   "features-sizes",
+   "sf1-panel-plan"
+  ]
+ },
+ "calculator": {
+  "at40": "Tokens your agents would use in a week\n\n517.9 million tokens\nEstimate\n\n40 agent hours at 0.6 hours per task is about 67 ",
+  "at80": "Tokens your agents would use in a week\n\n1.0 billion tokens\nEstimate\n\n80 agent hours at 0.6 hours per task is about 133 t"
+ },
+ "replayMoving": [
+  72,
+  72
+ ],
+ "replayStill": [
+  72,
+  72
+ ],
+ "prismText": "Prism Hyperreal 3D Mode Light Dark Hybrid System Mixing model Analogous Split-comp Complement Hue 263° Contrast AA AAA Swatches Palettes Reset to defaults",
+ "aaa": "AAA",
+ "prismPages": [
+  [
+   "index.html",
+   true
+  ],
+  [
+   "about.html",
+   true
+  ],
+  [
+   "creator.html",
+   true
+  ]
+ ]
+}
