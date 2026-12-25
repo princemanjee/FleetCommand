@@ -37,10 +37,11 @@ import {
   PC,
   PROJECTS,
   SECRETS,
+  SETUP_SCREENS,
   type Side,
   sessionLogs,
 } from "./manual-fleet.ts";
-import { SHOTS, type Shot } from "./manual-shots.ts";
+import { cropFilter, SHOTS, type Shot } from "./manual-shots.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => {
@@ -78,8 +79,13 @@ const tree = mkdtempSync(join(win ? tmpdir() : "/tmp", "fc-manual-"));
 const farHome = join(tree, "far");
 const appHome = join(tree, "herdr");
 const bin = join(shownHome, "bin", win ? "fleetctl.exe" : "fleetctl");
+// The way to the second made-up machine is "ssh <name>", as on a real fleet. This ssh is the made-up fleetctl under
+// another name, first on the made-up machines' PATH: it never leaves this computer.
+const ssh = join(dirname(bin), win ? "ssh.exe" : "ssh");
 
 let pw: ProofWindow | undefined;
+/** The address of each terminal this run opened on the near machine, by its name. */
+const address = new Map<string, string>();
 const cores: GateCore[] = [];
 const sizes = JSON.parse(
   readFileSync(join(here, "scripts", "manual-sizes.json"), "utf8"),
@@ -285,6 +291,24 @@ function terminal(
   return addr;
 }
 
+/** A command of a shot with "{name}" replaced by that terminal's address. A setup screen's terminal opens when asked. */
+function filled(m: Machine, command: string) {
+  return command.replace(/\{([^}]+)\}/g, (_, name: string) => {
+    const screen = SETUP_SCREENS[name];
+    if (screen && !address.has(name))
+      address.set(
+        name,
+        terminal(m, name, m.home, screen, "idle", {
+          "herdr.space": "setup",
+          "herdr.tab": name,
+        }),
+      );
+    const a = address.get(name);
+    if (!a) throw new Error(`no terminal is named ${name}`);
+    return a;
+  });
+}
+
 function agents(m: Machine, built: BuiltProject[]) {
   terminal(m, "first-mate", m.home, FIRST_MATE_SCREEN, "idle", {
     "fleet.role": "first-mate",
@@ -306,13 +330,14 @@ function agents(m: Machine, built: BuiltProject[]) {
         "fleet.kind": "build",
         "herdr.space": r.project,
       };
-      terminal(m, r.name, cwd, r.agent.screen, r.agent.state, {
+      const at = terminal(m, r.name, cwd, r.agent.screen, r.agent.state, {
         ...base,
         "fleet.role": "commander",
         "fleet.class": r.agent.class,
         "fleet.model": r.agent.model,
         "herdr.tab": `${r.project}:${r.task}`,
       });
+      if (!address.has(r.name)) address.set(r.name, at);
       if (r.agent.fighter)
         terminal(
           m,
@@ -349,7 +374,7 @@ function finish(shot: Shot, frame: string) {
 }
 
 function cut(shot: Shot, frame: string, to: string, [w, h]: [number, number]) {
-  const crop = shot.crop ? `crop=${shot.crop.join(":")},` : "";
+  const crop = cropFilter(shot);
   const png = to.replace(/\.\w+$/, ".png");
   must(
     `size ${shot.file}`,
@@ -419,6 +444,7 @@ try {
       here,
     ),
   );
+  copyFileSync(bin, ssh);
   await new Promise<void>((r) => gateway.listen(0, "127.0.0.1", () => r()));
   const url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
   const near = machine(shownHome, side, HERE, url);
@@ -426,7 +452,7 @@ try {
   const far = machine(farHome, side === "mac" ? "pc" : "mac", THERE, url);
   agents(near, near.built);
   agents(far, far.built);
-  const viaEnv = join(tree, "far.json");
+  const viaEnv = join(dirname(bin), "ssh.json");
   put(viaEnv, {
     ...Object.fromEntries(
       [
@@ -452,7 +478,7 @@ try {
       "add",
       "--json",
       "--via",
-      `${bin} manual-via ${viaEnv}`,
+      `ssh ${THERE}`,
       "--name",
       THERE,
       "--session",
@@ -560,9 +586,9 @@ try {
       await sleep(500);
     }
     run(app, ["do", "app.theme", "--name", look.theme], env);
-    await live(25_000);
+    await live(40_000);
     for (const s of shots) {
-      for (const c of s.go) {
+      for (const c of s.go.map((g) => filled(near, g))) {
         if (c.startsWith("app:"))
           run(app, ["do", ...c.slice(4).split(" ")], env);
         else if (c.startsWith("wait:")) await live(Number(c.slice(5)) * 1000);

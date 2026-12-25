@@ -7,11 +7,13 @@
 //
 // Two verbs of its own serve the script:
 //   manual-replay <file> <state>    an agent's terminal: shows the file's lines, says its state, then waits
-//   manual-via <env file> <line>    the way to the second made-up machine, a private core on this same computer
+//   ssh [options] <machine> <line>  this program under the name ssh: the way to the second made-up machine, which is a
+//                                   private core on this same computer (its environment is in ssh.json beside it)
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
+import { basename, dirname, join } from "node:path";
 
 const argv = process.argv.slice(2);
 if (argv[0] === "manual-replay") {
@@ -26,20 +28,55 @@ if (argv[0] === "manual-replay") {
     setInterval(() => {}, 60_000);
   });
 }
-if (argv[0] === "manual-via") {
-  const add = JSON.parse(readFileSync(argv[1] as string, "utf8")) as Record<
-    string,
-    string
-  >;
+if (/^ssh(\.exe)?$/i.test(basename(process.execPath))) {
+  const add = JSON.parse(
+    readFileSync(join(dirname(process.execPath), "ssh.json"), "utf8"),
+  ) as Record<string, string>;
+  // ssh's own options, some with a value of their own, come before the machine's name.
+  let i = 0;
+  while (argv[i]?.startsWith("-"))
+    i += /^-[bcDEeFIiJLlmOopQRSWw]$/.test(argv[i] as string) ? 2 : 1;
+  const line = argv.slice(i + 1).join(" ");
+  // Windows has no sh of its own; Git brings one.
+  const shell =
+    process.platform === "win32" ? "C:\\Program Files\\Git\\bin\\sh.exe" : "sh";
   const env: Record<string, string | undefined> = { ...process.env, ...add };
   for (const k of ["HC_SOCKET", "HC_TERMINAL_SOCKET", "HC_TERMINAL_ID"])
     delete env[k];
-  const r = spawnSync("sh", ["-c", argv[2] ?? ""], {
+  const r = spawnSync(shell, ["-c", line], {
     env,
     stdio: "inherit",
     windowsHide: true,
   });
   process.exit(r.status ?? 1);
+}
+
+// Settings asks which editors a machine has: the made-up machines answer the same few, not the ones installed here.
+if (argv.slice(0, 3).join(" ") === "screen editor list") {
+  const far = argv.includes("--ssh");
+  const editor = (id: string, name: string) => ({
+    id,
+    name,
+    kind: "terminal",
+    path: id,
+    args: [],
+    here: !far || id === "neovim",
+  });
+  console.log(
+    JSON.stringify({
+      machine: argv[3],
+      where: far ? `over SSH (${argv[3]})` : "this computer",
+      remote: far,
+      editors: [
+        editor("neovim", "Neovim"),
+        editor("vim", "Vim"),
+        editor("nano", "nano"),
+      ],
+      choice: null,
+      default: "neovim",
+    }),
+  );
+  process.exit(0);
 }
 
 const host = process.env.FC_MANUAL_HOST;

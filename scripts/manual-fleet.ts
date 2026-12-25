@@ -2,8 +2,9 @@
 // decisions, messages, bugs, Assimilations, failures and session logs. Every name, figure and address here is invented;
 // scripts/manual-pictures.ts writes it into a throwaway fleet home and takes the manuals' pictures from it.
 // Times are counted back from the moment of the run, so "today" and "this week" always have something in them.
-import type { BugRecord } from "../src/bugs.ts";
+
 import type { AssimilationRecord } from "../src/assimilation.ts";
+import type { BugRecord } from "../src/bugs.ts";
 import type { Plan, PlanItem, Priority, Status } from "../src/plan-store.ts";
 
 export const MAC = "my-mac";
@@ -1183,6 +1184,49 @@ export const FIRST_MATE_SCREEN = [
   "  stops an agent today.",
   "",
 ];
+
+/** Two terminals of a first setup on the made-up PC, as fleetctl prints them there. */
+const PS = "\x1b[90mPS C:\\fleet-demo>\x1b[0m ";
+const typed = (line: string) => `${PS}\x1b[33m${line}\x1b[0m`;
+const THEMES = [
+  "fleet-view-nightdrive",
+  "hyper-view-dark",
+  "hyper-view-light",
+  "lcars-colours",
+];
+const PROGRAM = "C:\\fleet-demo\\bin\\fleetctl.exe";
+export const SETUP_SCREENS: Record<string, string[]> = {
+  install: [
+    typed("fleetctl install ui"),
+    "layout fleet-view-lcars: installed",
+    "layout fleet-view: installed",
+    "mod fleet-view: installed",
+    ...THEMES.map((t) => `theme ${t}: installed`),
+    "keys: added 34 binding(s)",
+    `fleetctl: the screens run ${PROGRAM}`,
+    "check passed: C:\\fleet-demo\\.config\\herdr-app\\mods\\fleet-view",
+    "REA: 6.5.0 is installed, as pinned",
+    "REA program Ghidra: not installed (winget has no Ghidra package; get it from https://ghidra-sre.org and put ghidraRun on PATH)",
+    "omlx provider: omlx answers on my-mac",
+    typed("herdr-app check $env:HERDR_APP_HOME\\mods\\fleet-view"),
+    "check passed: C:\\fleet-demo\\.config\\herdr-app\\mods\\fleet-view",
+    PS,
+  ],
+  upgrade: [
+    typed(".\\new-build\\fleetctl.exe upgrade"),
+    `fleetctl: ${PROGRAM} is already this build`,
+    "fleetctl: added C:\\fleet-demo\\bin to your Windows user path; new PowerShell windows will find fleetctl",
+    "layout fleet-view-lcars: up to date",
+    "layout fleet-view: up to date",
+    "mod fleet-view: up to date",
+    ...THEMES.map((t) => `theme ${t}: up to date`),
+    "keys: no changes",
+    `fleetctl: the screens run ${PROGRAM}`,
+    "REA: 6.5.0 is installed, as pinned",
+    "omlx provider: an omlx provider is already set up",
+    PS,
+  ],
+};
 
 export const CLIPS = (now = Date.now()) => ({
   items: [
