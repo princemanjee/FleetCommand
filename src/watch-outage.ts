@@ -52,7 +52,7 @@ const STOPPED = "stopped.json";
 const ENDED = "ended.json";
 const OUTAGE = "outage.json";
 
-function readJson(file: string): Record<string, unknown> | undefined {
+export function readJson(file: string): Record<string, unknown> | undefined {
   try {
     const v = JSON.parse(readFileSync(file, "utf8"));
     return typeof v === "object" && v !== null ? v : undefined;
@@ -61,7 +61,7 @@ function readJson(file: string): Record<string, unknown> | undefined {
   }
 }
 
-function writeJson(dir: string, name: string, value: unknown): void {
+export function writeJson(dir: string, name: string, value: unknown): void {
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.${name}.${process.pid}.tmp`);
   writeFileSync(tmp, JSON.stringify(value));
@@ -252,8 +252,8 @@ export function duration(ms: number): string {
   return two(`${Math.floor(h / 24)} days`, h % 24, "h");
 }
 
-const clock = (iso: string) => {
-  const d = new Date(iso);
+export const clock = (at: string | number) => {
+  const d = new Date(at);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}`;
 };
