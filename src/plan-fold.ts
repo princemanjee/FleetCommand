@@ -5,8 +5,8 @@
 //
 //   * An item that is the same work as one in the one plan joins it: the same id with the same level and title,
 //     else the same level and title under the parent it maps to, else (a task or work item, never a decision) the
-//     only item of that level and title anywhere in the plan. The one plan's copy is kept as it is; the join is
-//     recorded.
+//     only item of that level and title anywhere in the plan. The one plan's copy is kept as it is, but for a
+//     title, description, priority or order edited later in the other copy; the join is recorded.
 //   * Any other item is added. It keeps its id when that id is free in the one plan and its parent kept its id;
 //     under a parent that moved or joined, it takes the parent's id as its prefix; an id already taken moves to the
 //     next free one beside it. Every move is recorded with the old and the new id.
@@ -21,6 +21,7 @@ import {
   type PlanConflict,
   type SharedPlan,
 } from "./plan-merge.ts";
+import { EDIT_FIELDS, sameButRetitled, withNewerEdits } from "./plan-order.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
 
 export interface FoldOptions {
@@ -38,6 +39,8 @@ export interface FoldResult {
   joined: Array<{ from: string; to: string }>;
   /** Other-plan ids added under a new id. */
   moved: Array<{ from: string; to: string }>;
+  /** Ids of the one plan that took a later edit (title, description, priority, order) from the other plan. */
+  edited: string[];
   /** Other-plan ids added under their own id. */
   kept: string[];
   /** The records this fold added to `plan.conflicts`. */
@@ -93,6 +96,7 @@ export function foldPlan(
   const joined: FoldResult["joined"] = [];
   const moved: FoldResult["moved"] = [];
   const kept: string[] = [];
+  const edits = new Map<string, PlanItem>();
   const added: PlanConflict[] = [];
   // A record the plan already lists (an earlier run of the same fold) is not listed again, so the fold is safe to
   // run again: a second run adds no item and no record.
@@ -131,7 +135,7 @@ export function foldPlan(
     if (
       same !== undefined &&
       free(same) &&
-      key(same) === key(x) &&
+      (key(same) === key(x) || sameButRetitled(same, x)) &&
       same.parent === parent
     )
       match = same;
@@ -160,6 +164,13 @@ export function foldPlan(
       used.add(match.id);
       map.set(x.id, match.id);
       joined.push({ from: x.id, to: match.id });
+      // An order counts only among the same siblings.
+      const newer = withNewerEdits(
+        match,
+        x,
+        match.parent === parent ? EDIT_FIELDS : ["title", "desc", "priority"],
+      );
+      if (newer !== match) edits.set(match.id, newer);
       // The same id for the same work needs no word to the First Mate; only a join under another id is news.
       // (Every such join was listed, and each run of a fold listed the items it had added before: the 1,400-odd
       // "duplicate" records of the 16 Dec fold, task P10.SS1.SH1.T123.)
@@ -212,11 +223,11 @@ export function foldPlan(
     title: home.title,
     project: home.project,
     labels: home.labels,
-    items,
+    items: items.map((i) => edits.get(i.id) ?? i),
   };
   const conflicts = [...(home.conflicts ?? []), ...added];
   if (conflicts.length > 0) plan.conflicts = conflicts;
-  return { plan, joined, moved, kept, added, map };
+  return { plan, joined, moved, edited: [...edits.keys()], kept, added, map };
 }
 
 /** The open (not done) tasks and work items of a plan. */
