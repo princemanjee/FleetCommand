@@ -82,17 +82,17 @@ export async function ensurePlanSprint(sd, preferredParent = "", epic = null) {
   let epicId = epic ?? items.find((x) => x.level === "epic")?.id ?? null;
   if (!epicId) {
     const e = await fleetctlFor(fleet, ["plan", "add"], { level: "epic", title: sd.name || "Project", root: sd.path }, 20000);
-    if (!e.ok) return { ok: false, err: e.err || "Could not create the epic." };
+    if (!e.ok) return { ok: false, err: e.err || `Could not create the ${DEFAULT_LABELS.epic}.` };
     epicId = parseAddedId(e.out);
   }
   let featureId = items.find((x) => x.level === "feature" && x.parent === epicId)?.id ?? (epic == null ? items.find((x) => x.level === "feature")?.id : null) ?? null;
   if (!featureId) {
     const f = await fleetctlFor(fleet, ["plan", "add"], { level: "feature", parent: epicId, title: "General", root: sd.path }, 20000);
-    if (!f.ok) return { ok: false, err: f.err || "Could not create the feature." };
+    if (!f.ok) return { ok: false, err: f.err || `Could not create the ${DEFAULT_LABELS.feature}.` };
     featureId = parseAddedId(f.out);
   }
   const s = await fleetctlFor(fleet, ["plan", "add"], { level: "sprint", parent: featureId, title: "Backlog", root: sd.path }, 20000);
-  if (!s.ok) return { ok: false, err: s.err || "Could not create the sprint." };
+  if (!s.ok) return { ok: false, err: s.err || `Could not create the ${DEFAULT_LABELS.sprint}.` };
   return { ok: true, id: parseAddedId(s.out) };
 }
 
@@ -372,13 +372,13 @@ function spec(p, data) {
         fields: [
           { key: "spacedock", label: "Spacedock", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, data.project?.name ?? defaultDock, data.project?.name ?? defaultDock]] },
           // Task or Epic (Planet); opened from an epic ({ epic }) it is always a task of it.
-          { key: "kind", label: "Kind", type: "seg", value: p.asEpic ? "epic" : "task", choices: [["task", "Task"], ["epic", "Epic"]] },
+          { key: "kind", label: "Kind", type: "seg", value: p.asEpic ? "epic" : "task", choices: [["task", "Task"], ["epic", DEFAULT_LABELS.epic]] },
           { key: "title", label: "Title", ph: "Deploy API to staging" },
           { key: "desc", label: "Description", type: "textarea", rows: 3, optional: true, ph: "Details, links, what done looks like" },
           { key: "for", label: "Agent", type: "choice", optional: true, value: p.for ?? (p.asEpic ? "@lead" : "team"), choices: forChoices(data.project, agents) },
           { key: "priority", label: "Priority", type: "seg", value: "normal", choices: [["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]] },
           { key: "status", label: "Column", type: "seg", value: "todo", choices: [["backlog", "Backlog"], ["todo", "To Do"]] },
-          { key: "parent", label: "Sprint", type: "choice", optional: true, value: p.parent ?? "", choices: [["", "Auto"], ...sprints] },
+          { key: "parent", label: DEFAULT_LABELS.sprint, type: "choice", optional: true, value: p.parent ?? "", choices: [["", "Auto"], ...sprints] },
           { key: "machine", label: "Machine", type: "choice", optional: true, value: "", choices: [["", "Any"], ...projMachines] },
           { key: "after", label: "Waits for", optional: true, ph: "P1.SS1.SH1.T1 or #2" },
           { key: "source", label: "Source", type: "choice", optional: true, value: "", choices: [["", "None"], ...sources] },
@@ -997,7 +997,7 @@ export class Form {
         if (this.p.tour || demo()) { toast("Demo mode", "Nothing was created.", "info"); return null; }
         const sd = await this.resolveSpacedock();
         const r = await createTaskInSpacedock(sd, v, { epic: this.p.epic, parent: this.p.parent });
-        if (r.ok && r.epic) toast("Epic created", `${r.id} in ${sd.name}`, "success");
+        if (r.ok && r.epic) toast(`${DEFAULT_LABELS.epic} created`, `${r.id} in ${sd.name}`, "success");
         return r.ok ? null : r.err;
       }
       case "task-assign": {
@@ -1162,7 +1162,7 @@ export class Form {
           .child("More options")
           .when(!more && extra > 0, (el) => el.child(div().text_color(t.dim).child(`· ${extra} set`))))
         .when(more, (el) => el.child(h_flex().pt(T.sp.md).gap(T.sp.lg).items_start()
-          .when(Boolean(F.parent), (e) => e.child(block("Sprint", this.dropdown(t, F.parent, 140)).flex_none()))
+          .when(Boolean(F.parent), (e) => e.child(block(DEFAULT_LABELS.sprint, this.dropdown(t, F.parent, 140)).flex_none()))
           .child(block("Waits for", box("after", Input.new(this.inputs.after)).h(T.h.input)).w(120).flex_none())
           .child(block("Source", this.dropdown(t, F.source, 140)).flex_none())))))
       .when(Boolean(this.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.blocked ?? BAD).whitespace_normal().child(this.error)));
@@ -1344,5 +1344,6 @@ export function accessEditor(t, access, machines, idp, onChange) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./form.js";
+import { DEFAULT_LABELS } from "./planmodel.js";
 import { registerMod, modOf } from "./modreg.js";
 registerMod("form", SELF_MOD);

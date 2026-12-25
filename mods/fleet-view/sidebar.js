@@ -19,7 +19,7 @@ import {
   everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote, centerShown } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
@@ -806,7 +806,8 @@ export class Sidebar {
         : main && main.pct < 15 ? { r, main, text: `${r.name}: ${Math.round(main.pct)}% left${main.reset ? ` · resets in ${until(main.reset)}` : ""}` } : null;
     }).filter(Boolean);
     // Task P30.SS1.SH1.T10: while the live store is down the explorer keeps its last agents and says so here.
-    const down = liveDownNote();
+    // The page in the centre says it already (workspace.js); this line is for when a terminal stands there.
+    const down = centerShown() === "mp-view" ? null : liveDownNote();
     if (!warn.length && !down) return null;
     return v_flex().id("mp-limits").flex_none().py(T.sp.xs).border_t_1().border_color(t.border)
       .on_size_change(measure("side.limits"))

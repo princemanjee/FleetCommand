@@ -19,7 +19,7 @@ import { bindDraft, clearDraft } from "./drafts.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
 import { openTermShell } from "./termshell.js";
-import { skillsOf } from "./planmodel.js";
+import { skillsOf, levelNames } from "./planmodel.js";
 import { planCtx } from "./planedit.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
@@ -369,23 +369,23 @@ export function epicPlanLabel(p, e) {
   if (e.plan === "revise") return ["Revise plan", BAD];
   // The epic's status follows its tasks (bug B4): all done, done; none started, not started; else in progress.
   const s = kids.every((k) => k.status === "done") ? "done" : kids.every((k) => k.status === "backlog" || k.status === "todo") ? "backlog" : "doing";
-  return [s === "doing" ? "In progress" : s === "backlog" ? "Not started" : TASK_EN[s], TASK_COLOR[s]];
+  return [TASK_EN[s], TASK_COLOR[s]];
 }
 function epicSection(t, p, x, section) {
   const kids = epicKids(p, x);
   const done = kids.filter((y) => y.status === "done").length;
-  const [plan, pc] = epicPlanLabel(p, x);
+  const [plan, pc] = epicPlanLabel(p, x), word = levelNames(p.labels).epic;
   const ORDER = { doing: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5 };
   const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
   return v_flex().gap(4)
-    .child(section(`Tasks in this epic${kids.length ? ` · ${done}/${kids.length}` : ""}`,
+    .child(section(`Tasks in this ${word}${kids.length ? ` · ${done}/${kids.length}` : ""}`,
       button(t, "mp-tp-epic-add", "Add task", () => openForm("task-add", { project: p.slug, epic: x.id }), { small: true, ghost: true, iconName: "plus" })))
     .child(h_flex().gap(8).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(pc ?? t.dim))
       .child(div().flex_none().text_size(T.text.xs).text_color(pc ?? t.muted).child(plan))
       .child(div().flex_1().child(meter(t, kids.length ? (100 * done) / kids.length : 0, OK, 3))))
     .when(kids.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-      .child(isEngineProject(p) ? "No tasks yet: Add task puts one in this epic." : `${x.agent ?? "The lead"} breaks it into tasks (hp epic plan ${x.id}); you approve the plan in the Mailbox.`)))
+      .child(isEngineProject(p) ? `No tasks yet: Add task puts one in this ${word}.` : `${x.agent ?? "The lead"} breaks it into tasks (hp epic plan ${x.id}); you approve the plan in the Mailbox.`)))
     .children(sorted.map((y) => h_flex().id(`mp-tp-ek-${y.id}`).h(T.h.rowDense).px(6).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openTaskPanel(p.slug, y.id)).tooltip(`${TASK_EN[y.status] ?? y.status}${arr(y.after).length ? " · after " + arr(y.after).map((d) => "#" + d).join(", ") : ""}`)
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[y.status] ?? t.dim))

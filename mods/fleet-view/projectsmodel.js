@@ -21,9 +21,6 @@ export const STATES = ["admiral", "working", "waiting", "idle"];
 /** Each state in the Fleet Admiral's words. */
 export const STATE_WORDS = { admiral: "Waiting on you", working: "Working", waiting: "Waiting", idle: "Idle" };
 
-const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
-const rankOf = (p) => PRIORITY_RANK[str(p)] ?? PRIORITY_RANK.normal;
-
 /** A plan item that is a Task (a decision kept in the plan is not: it carries `hold`). */
 export const isTask = (x) => Boolean(x) && typeof x === "object" && (!x.level || x.level === "task") && !isDecision(x);
 
@@ -132,15 +129,17 @@ export function projectSummary(dock, now = Date.now()) {
     else other.push({ kind: "unstaffed", id, title, text: "In progress, but no Commander is on it." });
   }
 
-  // What is next: the first Task ready to start, by priority, then plan order.
+  // What is next: the first Task ready to start, in the order the Director picks them (planedit.js pickPlaces).
   const doneIds = new Set(tasks.filter((t) => t.status === "done").map((t) => str(t.id)));
   const unmet = (t) => arr(t.after).filter((d) => byId.has(str(d)) && !doneIds.has(str(d)));
   const queued = tasks
     .map((t, i) => ({ t, i }))
     .filter(({ t }) => (t.status === "todo" || t.status === "backlog") && !liveByTask.has(str(t.id)) && !decided.has(str(t.id)));
-  const ready = queued.filter(({ t }) => unmet(t).length === 0).sort((a, b) => rankOf(a.t.priority) - rankOf(b.t.priority) || a.i - b.i);
+  const ready = queued.filter(({ t }) => unmet(t).length === 0);
+  const view = ready.length ? planView(null, items) : null, place = view ? pickPlaces(view) : null;
+  ready.sort((a, b) => (place.get(a.t.id) ?? 1e9) - (place.get(b.t.id) ?? 1e9) || a.i - b.i);
   const n0 = ready[0]?.t;
-  const next = n0 ? { id: str(n0.id), title: str(n0.title) || str(n0.id), priority: str(n0.priority) || "normal" } : null;
+  const next = n0 ? { id: str(n0.id), title: str(n0.title) || str(n0.id), priority: priorityOf(view.byId, n0).value } : null;
   const blockedByOthers = queued.length - ready.length;
 
   // The Ship in hand: the one being worked on, else the one something waits in, else the next Task's, else the
@@ -337,5 +336,6 @@ export function ago(iso, now = Date.now()) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
+import { planView, pickPlaces, priorityOf } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("projectsmodel", SELF_MOD);

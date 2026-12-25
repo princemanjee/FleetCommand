@@ -32,6 +32,7 @@ let drafts: Any;
 let model: Any;
 let lib: Any;
 let Workspace: Any;
+let projects: Any;
 
 // Text boxes that hold their words, as the app's do.
 class Box {
@@ -91,6 +92,7 @@ beforeAll(async () => {
   model = await load("planmodel.js");
   lib = await load("lib.js");
   Workspace = (await load("workspace.js")).Workspace;
+  projects = await load("projectsmodel.js");
   setExecHandler(async (_c, args = []) => {
     const i = args.indexOf("plan");
     if (i >= 0 && ["set", "move"].includes(args[i + 1] ?? "")) {
@@ -461,6 +463,135 @@ describe("the form", () => {
   });
 });
 
+describe("what a save refuses", () => {
+  const typeAndSave = async (title: string) => {
+    const p = page();
+    click(p.row("P1"));
+    click(p.part("edit"));
+    boxes[0]?.type(title);
+    p.draw();
+    click(p.part("save"));
+    await settle();
+    return p;
+  };
+  test("an empty title, and one longer than 200 characters; the words stay", async () => {
+    const empty = await typeAndSave("  ");
+    expect(texts(empty.part("form-err"))).toEqual([
+      "The title is empty. Give it one, then save.",
+    ]);
+    expect(calls).toEqual([]);
+    click(empty.part("cancel"));
+    (globalThis as Any).__fvPlanEditUi.dropped.clear();
+    boxes.length = 0;
+    const long = await typeAndSave("x".repeat(201));
+    expect(texts(long.part("form-err")).join("")).toContain(
+      "The title has 201 characters; 200 is the most.",
+    );
+    expect(calls).toEqual([]);
+    expect(boxes[0]?.value()).toBe("x".repeat(201));
+    boxes[0]?.type("x".repeat(200));
+    click(long.part("save"));
+    await settle();
+    expect(calls).toHaveLength(1);
+  });
+  test("a priority alone is a change; an option's name never reaches the screen", () => {
+    const base = { title: "a", desc: "b", priority: "" };
+    expect(pe.changesOf({ ...base, priority: "low", base })).toEqual({
+      priority: "low",
+    });
+    expect(pe.changesOf({ ...base, base })).toEqual({});
+    expect(pe.whyNot("fleetctl plan set: --title must be a text")).toBe(
+      "fleetctl on this computer did not accept the title.",
+    );
+  });
+});
+
+describe("an item removed while it is edited", () => {
+  test("keeps the words on screen, says so, and lets them be dropped", () => {
+    const items = ITEMS.map((x) => ({ ...x }));
+    const p = page(items);
+    click(p.row("P2"));
+    click(p.part("edit"));
+    boxes[0]?.type("My long thought");
+    items.splice(1, 1);
+    (globalThis as Any).__fvPlanEdits.ver++;
+    const said = texts(p.part("gone")).join(" ");
+    expect(said).toContain("P2 is no longer in the plan");
+    expect(said).toContain("My long thought");
+    click(p.part("gone-drop"));
+    expect(p.panel()).toBeNull();
+    expect((globalThis as Any).__fvPlanEditUi.forms.size).toBe(0);
+  });
+  test("with nothing typed the panel closes", () => {
+    const items = ITEMS.map((x) => ({ ...x }));
+    const p = page(items);
+    click(p.row("P2"));
+    items.splice(1, 1);
+    (globalThis as Any).__fvPlanEdits.ver++;
+    expect(p.panel()).toBeNull();
+  });
+});
+
+describe("a change over the plan's copy", () => {
+  const plan = (o: number[]) =>
+    ["P1", "P2", "P3"].map((id, i) => epic(id, { order: o[i] }));
+  const order = (items: Any[], now?: number) =>
+    pe
+      .planView("k", items, "mine", now)
+      .kids.get("")
+      .map((x: Any) => x.id);
+  const move = (ids: string[], id: string, slot: number) =>
+    pe.saveOrder(
+      { ...CTX, key: "k" },
+      epic(id),
+      pe.slotMove(ids, id, slot),
+      ids,
+      async (a: string[]) => {
+        calls.push(a);
+        return { ok: a[2] !== "P9" };
+      },
+    );
+  test("a move holds over an older copy, and ends with the copy that has it, a third order or 15 minutes", async () => {
+    const old = plan([1, 2, 3]);
+    await move(["P1", "P2", "P3"], "P1", 3);
+    expect(calls[0]?.slice(3, 5)).toEqual(["--below", "P3"]);
+    expect(order(old)).toEqual(["P2", "P3", "P1"]);
+    expect(order(old, Date.now() + pe.HOLD_MS + 1000)).toEqual([
+      "P1",
+      "P2",
+      "P3",
+    ]);
+    await move(["P1", "P2", "P3"], "P1", 3);
+    expect(order(plan([2, 3, 1]))).toEqual(["P3", "P1", "P2"]);
+    expect(order(old)).toEqual(["P1", "P2", "P3"]);
+    await move(["P1", "P2", "P3"], "P1", 3);
+    expect(order(plan([3, 1, 2]))).toEqual(["P2", "P3", "P1"]);
+    expect(order(old)).toEqual(["P1", "P2", "P3"]);
+  });
+  test("a row dropped further down lands where the line was", () => {
+    const l = ["a", "b", "c", "d"];
+    expect(pe.slotMove(l, "a", 2).ids).toEqual(["b", "a", "c", "d"]);
+    expect(pe.slotMove(l, "d", 1).ids).toEqual(["a", "d", "b", "c"]);
+    expect(pe.slotMove(l, "b", 2)).toBeNull();
+  });
+  test("saves run one at a time, and one that breaks does not stop the next", async () => {
+    let running = 0;
+    let most = 0;
+    const slow = (fail: boolean) => async () => {
+      running++;
+      most = Math.max(most, running);
+      await Bun.sleep(10);
+      running--;
+      if (fail) throw new Error("broke");
+      return { ok: true };
+    };
+    const a = pe.saveFields(CTX, epic("P1"), { title: "1" }, slow(true));
+    const b = pe.saveFields(CTX, epic("P2"), { title: "2" }, slow(false));
+    expect([await a, await b]).toEqual(["broke.", null]);
+    expect(most).toBe(1);
+  });
+});
+
 describe("two windows typing for the same item", () => {
   const K = "plan-edit|local|c:/x|P1";
   test("keep both drafts, and saving one leaves the other's", async () => {
@@ -568,6 +699,103 @@ describe("the sort", () => {
   });
 });
 
+describe("one order on every page", () => {
+  const task = (id: string, parent: string, more = {}) => ({
+    id,
+    level: "task",
+    parent,
+    title: id,
+    status: "todo",
+    ...more,
+  });
+  // An urgent Task under a Planet of no priority, another Planet High, two Tasks at the same place, one placed by hand.
+  const PLAN: Any[] = [
+    epic("P1", { priority: "high" }),
+    epic("P2"),
+    epic("P3", { priority: "low" }),
+    task("P1.T1", "P1", { ref: 1 }),
+    task("P1.T2", "P1", { ref: 2, order: 5, priority: "low" }),
+    task("P2.T3", "P2", { ref: 3 }),
+    task("P2.T4", "P2", { ref: 4, priority: "urgent" }),
+    task("P2.T10", "P2", { ref: 5, order: 7 }),
+    task("P2.T9", "P2", { ref: 6, order: 7 }),
+    task("P3.T7", "P3", { ref: 7 }),
+  ];
+  const want = PLAN.filter((x) => x.level === "task")
+    .sort(pickOrder({ items: PLAN } as unknown as Plan) as Any)
+    .map((x) => x.id);
+
+  test("the board, the Tasks page and the Projects page have the Director's", () => {
+    expect(want.slice(0, 3)).toEqual(["P2.T4", "P1.T2", "P1.T1"]);
+    expect([...pe.pickPlaces(pe.planView(null, PLAN)).keys()]).toEqual(want);
+    const board = model.boardColumns(model.buildPlanModel(PLAN, null));
+    expect(board.flatMap((c: Any) => c.tasks.map((x: Any) => x.id))).toEqual(
+      want,
+    );
+    const tasks = lib
+      .buildPlanView(PLAN)
+      .tasks.filter((x: Any) => x.id.includes("."));
+    expect(
+      tasks.sort((a: Any, b: Any) => a.pick - b.pick).map((x: Any) => x.id),
+    ).toEqual(want);
+    const next = projects.projectSummary({ name: "x", plan: PLAN }).next;
+    expect([next.id, next.priority]).toEqual(["P2.T4", "urgent"]);
+    const second = projects.projectSummary({
+      name: "x",
+      plan: PLAN.map((x) => (x.id === "P2.T4" ? { ...x, status: "done" } : x)),
+    }).next;
+    expect([second.id, second.priority]).toEqual(["P1.T2", "high"]);
+  });
+
+  test("sorted by Priority, the Planet with the next Task stands first, and its Tasks as they are picked", () => {
+    const v = pe.planView(null, PLAN, "priority");
+    const ids = (k: string) => v.kids.get(k).map((x: Any) => x.id);
+    expect(ids("")).toEqual(["P2", "P1", "P3"]);
+    for (const k of ["P1", "P2", "P3"])
+      expect(ids(k)).toEqual(want.filter((x) => x.startsWith(`${k}.`)));
+    // Its urgent Task done, the Planet falls back to its next one.
+    const after = PLAN.map((x) =>
+      x.id === "P2.T4" ? { ...x, status: "done" } : x,
+    );
+    const w = pe.planView(null, after, "priority");
+    expect(w.kids.get("").map((x: Any) => x.id)).toEqual(["P1", "P2", "P3"]);
+  });
+});
+
+describe("the status in the panel", () => {
+  const PLAN: Any[] = [
+    epic("P1", { status: "todo" }),
+    epic("P2", { status: "todo" }),
+    {
+      id: "T1",
+      level: "task",
+      parent: "P1",
+      title: "Paint",
+      desc: "",
+      status: "todo",
+    },
+  ];
+  test("a Task's is picked from a list, by a click or a number, and is saved", async () => {
+    const p = page(PLAN).select("T1");
+    click(p.row("T1"));
+    click(p.part("panel-status-T1"));
+    p.press("3");
+    await settle();
+    expect(calls.map((c) => c.slice(0, 5))).toEqual([
+      ["plan", "set", "T1", "--status", "doing"],
+    ]);
+    expect(texts(p.part("note")).join("")).toMatch(/^Status saved at /);
+    expect(texts(p.part("panel-status-T1"))).toEqual(["In Progress"]);
+  });
+  test("one that follows what is under it has no list; an empty Planet's has", () => {
+    const p = page(PLAN);
+    click(p.row("P1"));
+    expect(arg(p.part("panel-status-P1"), "on_click")).toBeUndefined();
+    click(p.row("P2"));
+    expect(arg(p.part("panel-status-P2"), "on_click")).toBeDefined();
+  });
+});
+
 describe("priority shown", () => {
   test("a row whose priority comes from above names the level it is from; the panel names the item", () => {
     const p = page([
@@ -575,10 +803,10 @@ describe("priority shown", () => {
       { ...(ITEMS[3] as Any), priority: "low" },
     ]);
     expect(texts(p.row("P1.SS1"))).toContain("Urgent");
-    expect(texts(p.row("P1.SS1"))).toContain("from epic");
+    expect(texts(p.row("P1.SS1"))).toContain("from Planet");
     click(p.row("P1.SS1"));
     expect(texts(p.part("prio-from"))).toEqual([
-      "from its epic P1; its own is Low",
+      "from its Planet P1; its own is Low",
     ]);
   });
   test("every other page's Task carries the priority that counts, and its own beside it", () => {
@@ -600,7 +828,7 @@ describe("the open item", () => {
     const p = page();
     expect(p.panel()).toBeNull();
     click(p.row("P1.SS1"));
-    expect(texts(p.panel())).toContain("Feature P1.SS1");
+    expect(texts(p.panel())).toContain("Space Station P1.SS1");
     expect(p.ws.sideW).toBeGreaterThan(300);
   });
 
@@ -632,9 +860,9 @@ describe("the open item", () => {
     };
     for (const [id, words] of [
       ["p-P1", "Epic P1"],
-      ["s-P1.SS1", "Feature P1.SS1"],
+      ["s-P1.SS1", "Space Station P1.SS1"],
       ["t-P1.SS1.SH1.T1", "Task P1.SS1.SH1.T1"],
-      ["up", "Sprint P1.SS1.SH1"],
+      ["up", "Ship P1.SS1.SH1"],
     ] as const) {
       click(byId(map(), `mp-pm-m62-${id}`));
       map();
@@ -664,23 +892,26 @@ describe("the open item", () => {
 });
 
 describe("the levels' names", () => {
-  test("are the owner's words, also for a plan labelled with the fleet's", () => {
-    const fleet = {
-      epic: "Planet",
-      feature: "Space Station",
-      sprint: "Ship",
-      item: "Target",
+  test("are the plan's own labels, by default the glossary's", () => {
+    const tree = (labels: Any) =>
+      texts(art.planTree(t, ITEMS, "words", labels, { ctx: CTX }));
+    expect(tree(null)).toContain(
+      "3 Planets · 1 Space Station · 0 of 0 tasks done",
+    );
+    expect(tree({ epic: "World" })).toContain(
+      "3 Worlds · 1 Space Station · 0 of 0 tasks done",
+    );
+  });
+
+  test("the Epics page says once that its Planets are the project's epics", () => {
+    const note = (labels: Any) => {
+      const ws = new Workspace();
+      ws.width = 1600;
+      ws.navClear({ is_focused: () => true, focus() {} });
+      const p = { slug: "y", name: "y", path: "C:/y", tree: ITEMS, labels };
+      return texts(ws.epicsTree(t, p, cx)).filter((x) => /epics\./.test(x));
     };
-    expect(model.levelNames(fleet)).toEqual({
-      epic: "Epic",
-      feature: "Feature",
-      sprint: "Sprint",
-      task: "Task",
-      item: "Work item",
-    });
-    expect(model.levelNames({ epic: "World" }).epic).toBe("World");
-    const ns = "words";
-    const tree = art.planTree(t, ITEMS, ns, fleet, { ctx: CTX });
-    expect(texts(tree)).toContain("3 epics · 1 feature · 0 of 0 tasks done");
+    expect(note(null)).toEqual(["Planets are this project's epics."]);
+    expect(note({ epic: "Epic" })).toEqual([]);
   });
 });

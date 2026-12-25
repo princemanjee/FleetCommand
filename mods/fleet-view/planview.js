@@ -17,7 +17,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
 import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, rowMark, itemPanel, planSaved, canEdit, startEdit } from "./planeditview.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, rowMark, itemPanel, gonePanel, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -156,7 +156,7 @@ function treeView(o, t, p, s) {
     } : null;
     const mark = rowMark(o, t, item);
     return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
-      .bg(s.sel === item.id || s.scope === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)), item, { toggle, open })
+      .bg((s.sel ?? s.scope) === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)), item, { toggle, open })
       .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
         .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
@@ -366,8 +366,8 @@ function tabBody(host, t, p, s, x) {
   const merge = runPanel(host, p, "merge", async () => { st.mergeArmed = null; return call(p, mergeCall(x.id, root)); });
   const arm = (_e, cx) => { st.mergeArmed = x.id; cx.notify(); };
   return v_flex().gap(T.sp.md)
-    .child(div().text_size(T.text.xs).text_color(t.dim).child("Merges this task's branch into its sprint's branch. Run it only after the Fleet Admiral has said to."))
-    .child(button(t, "mp-plan-merge", armed ? "Click again to merge" : "Merge into the sprint", armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" }))
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(`Merges this task's branch into the branch of its ${s.model?.names?.sprint ?? "Ship"}. Run it only after the Fleet Admiral has said to.`))
+    .child(button(t, "mp-plan-merge", armed ? "Click again to merge" : `Merge into the ${s.model?.names?.sprint ?? "Ship"}`, armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" }))
     .child(out("merge", "Not merged."));
 }
 
@@ -447,7 +447,7 @@ export function planTab(host, t, p, cx) {
   if (s.wantEdit && canEdit(o, s.wantEdit)) { const id = s.wantEdit; s.wantEdit = null; cx?.timer?.after?.(1, (cx) => startEdit(o, id, cx)); }
   const x = s.sel ? s.view.byId.get(s.sel) : null;
   const scope = s.scope ? s.view.byId.get(s.scope) : null;
-  const panel = x ? itemPanelView(host, o, t, p, s, x) : null;
+  const panel = x ? itemPanelView(host, o, t, p, s, x) : s.sel ? gonePanel(o, t) : null;
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host.takeSide);
   if (aside) { host.takeSide(); host.side = panel; }

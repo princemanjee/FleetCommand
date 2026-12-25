@@ -259,7 +259,7 @@ export class Status {
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
-    if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
+    if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working here`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
     // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
@@ -279,7 +279,7 @@ export class Status {
       // Task P10.SS1.SH1.T231: a poll every couple of minutes, and one at once on Enter or a click here.
       const at = (ms) => fmtTime(new Date(ms).toISOString());
       const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
-      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
+      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `Live store away${asOf}` : `Live store: reading…${asOf}`;
       const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
       out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
         tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });

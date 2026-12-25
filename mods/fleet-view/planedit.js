@@ -75,7 +75,9 @@ export function inMyOrder(list) {
 }
 
 // ------------------------------------------------------------ changes drawn over the copy
-const FIELDS = ["title", "desc", "priority"];
+const FIELDS = ["title", "desc", "priority", "status"];
+/** The longest title a save takes; more belongs in the details. */
+export const TITLE_MAX = 200;
 function fieldNow(o, name, row, now) {
   const f = o[name];
   if (!f) return undefined;
@@ -114,8 +116,8 @@ function ordered(key, parent, list, now) {
 }
 /**
  * The plan as a page draws it: { items, byId, kids } with the changes made here and every parent's children (`kids`, by the
- * parent's id, "" for the epics) in the owner's order, or by priority and then in that order. `mine` is them in the
- * owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
+ * parent's id, "" for the epics) in the owner's order, or by priority: as work is picked (pickPlaces), an item standing where
+ * the first Task under it does, so an urgent Task under a normal epic lifts that epic. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
  */
 export function planView(key, items, sort = "mine", now = Date.now()) {
   const list = key == null ? items : items.map((x) => edited(key, x, now));
@@ -135,11 +137,28 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
     let upto = -1;
     if (moved) s.forEach((x, i) => { if (moved.has(x.id)) upto = i; });
     s.forEach((x, i) => { if (i <= upto || (typeof x.order === "number" && Number.isFinite(x.order))) placed.add(x.id); });
-    if (sort === "priority") s = s.map((x, i) => [x, RANK[priorityOf(byId, x).value], i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x);
     kids.set(k, s);
+  }
+  if (sort === "priority") {
+    const place = pickPlaces({ byId, mine, placed }), first = new Map();
+    // [rank, place]: a Task's own; else those of the first unfinished Task under the item; else its priority, after the Tasks alike.
+    const of = (x) => {
+      if (first.has(x.id)) return first.get(x.id);
+      let best = [RANK[priorityOf(byId, x).value], place.get(x.id) ?? Infinity];
+      if (!isTask(x)) {
+        const under = (mine.get(x.id) ?? []).filter((y) => y.level !== "item" && y.status !== "done").map(of).filter((r) => r[1] !== Infinity).sort((a, b) => a[1] - b[1]);
+        if (under.length) best = under[0];
+      }
+      first.set(x.id, best);
+      return best;
+    };
+    for (const [k, l] of mine) {
+      kids.set(k, l.map((x, i) => [x, of(x), i]).sort(([, a, i], [, b, j]) => a[0] - b[0] || (a[1] === b[1] ? i - j : a[1] - b[1])).map(([x]) => x));
+    }
   }
   return { items: list, byId, kids, mine, placed };
 }
+const isTask = (x) => x.level === "task" || !x.level;
 /**
  * Each Task's place as work is picked among equally urgent ones (workOrder of src/plan-order.ts): what the owner put in
  * order first, from the epic down, then the rest by number. A Map of id to place; `v` is a planView.
@@ -161,16 +180,25 @@ export function workPlaces(v) {
     return out;
   };
   const under = (k) => {
-    const all = v.mine.get(k) ?? [], tasks = (x) => (x.level === "task" ? [x] : under(x.id));
+    const all = v.mine.get(k) ?? [], tasks = (x) => (isTask(x) ? [x] : under(x.id));
     return [...all.filter((x) => v.placed.has(x.id)).flatMap(tasks), ...byRef(all.filter((x) => !v.placed.has(x.id)).map(tasks))];
   };
   return new Map(under("").map((x, i) => [x.id, i]));
+}
+/**
+ * The one order every page shows Tasks in, the Director's (pickOrder of src/plan-order.ts): the priority that counts, then the
+ * owner's order, then the number. A Map of id to place; `v` is a planView.
+ */
+export function pickPlaces(v) {
+  const work = [...workPlaces(v).keys()];
+  const rank = new Map(work.map((id) => [id, RANK[priorityOf(v.byId, v.byId.get(id)).value]]));
+  return new Map(work.map((id, i) => [id, i]).sort((a, b) => rank.get(a[0]) - rank.get(b[0]) || a[1] - b[1]).map(([id], i) => [id, i]));
 }
 /** A model of planmodel.js (buildPlanModel) with the changes made here, in the chosen order. */
 export function withEdits(model, key, sort) {
   const v = planView(key, model.items, sort);
   const children = new Map([...v.kids].map(([k, l]) => [k === "" ? null : k, l]));
-  return { ...model, items: v.items, byId: v.byId, children, mine: v.mine, placed: v.placed };
+  return { ...model, items: v.items, byId: v.byId, children, mine: v.mine, placed: v.placed, place: undefined };
 }
 
 // ------------------------------------------------------------ moving a row
@@ -233,6 +261,8 @@ export function whyNot(err, where = "") {
   if (/\bENOSPC\b/.test(e)) return `the disk of ${there} is full.`;
   if (/\b(EISDIR|EACCES|EPERM|EBUSY|EIO|EROFS)\b/.test(e)) return `the plan's file on ${there} cannot be read or written now.`;
   if (/unknown (verb|command|option)|usage: fleetctl|belong(s)? to tasks only/i.test(e)) return `fleetctl on ${there} is too old for this. Upgrade it, then save again.`;
+  const opt = /--(title|desc|priority|status)\b/.exec(e)?.[1];
+  if (opt) return `fleetctl on ${there} did not accept the ${opt === "desc" ? "details" : opt}.`;
   if (/cannot start|could not run fleetctl|not found/i.test(e)) return `fleetctl could not be started on ${there}.`;
   return e ? `${e.slice(0, 240)}${/[.!?]$/.test(e) ? "" : "."}` : "fleetctl gave no reason.";
 }

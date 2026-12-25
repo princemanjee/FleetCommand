@@ -9,13 +9,13 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
-import { DEFAULT_LABELS, levelNames, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
+import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, planSaved, resumeEdit } from "./planeditview.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, gonePanel, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -183,15 +183,12 @@ async function convert(a, project) {
 }
 
 // ------------------------------------------------------------ the branching tree
-const LEVEL = { epic: ["Epic", INFO], feature: ["Feature", "#b48ead"], sprint: ["Sprint", WARN], task: ["Task", OK], item: ["Work item", "#9aa3ad"] };
-const STATE = { done: ["Done", OK], doing: ["Working", OK], review: ["In review", INFO], blocked: ["Blocked", BAD], todo: ["Ready", INFO], backlog: ["Not started", "#9aa3ad"] };
-const PLURAL = { epic: "epics", feature: "features", sprint: "sprints", task: "tasks", item: "work items" };
-// A tree row's status word and colour. A parent's status is the rolled one (rollUpStatuses, the same as
-// `fleetctl plan list`): some started reads "In progress", not "Working".
-export function rowStatus(x) {
-  const parentLevel = x.level !== "task" && x.level !== "item";
-  return parentLevel && x.status === "doing" ? ["In progress", OK] : STATE[x.status] ?? STATE.backlog;
-}
+const LEVEL = { epic: INFO, feature: "#b48ead", sprint: WARN, task: OK, item: "#9aa3ad" }; // each level's colour; its name is the plan's (levelNames)
+const STATE_COLOR = { done: OK, doing: OK, review: INFO, blocked: BAD, todo: INFO, backlog: "#9aa3ad" };
+// The status words are the ones every page uses (TASK_EN).
+const STATE = Object.fromEntries(Object.entries(STATE_COLOR).map(([s, c]) => [s, [TASK_EN[s], c]]));
+// A tree row's status word and colour. A parent's status is the rolled one (rollUpStatuses, the same as `fleetctl plan list`).
+export const rowStatus = (x) => STATE[x.status] ?? STATE.backlog;
 // "1 epic", "2 epics": a count of one takes the singular (task 162).
 export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // The palette's "plan-open:<id>" and "plan-pick:<id>" (task P10.SS1.SH1.T84): the plans page shows the plan that holds
@@ -221,7 +218,7 @@ export async function planGo(id, pick) {
 function itemDetailCard(o, t, id, progress) {
   const { ns, view: { byId } } = o;
   const x = byId.get(id);
-  if (!x) return null;
+  if (!x) return gonePanel(o, t);
   const path = [];
   for (let cur = x.parent != null ? byId.get(x.parent) : null, hops = 0; cur && hops < 64; hops++) { path.unshift(cur.title); cur = cur.parent != null ? byId.get(cur.parent) : null; }
   const run = x.level !== "task" && x.level !== "item" ? null : v_flex().gap(T.sp.sm).children(detailRows({ byId }, x).filter((r) => r.key !== "requires" || String(r.value).trim() !== String(x.desc ?? "").trim()).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
@@ -268,8 +265,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   items = o.view.items;
   if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
   const name = o.names;
-  const plural = (l) => (name(l) === LEVEL[l][0] ? PLURAL[l] : `${name(l).toLowerCase()}s`);
-  const counted = (n, l) => countedLabel(n, name(l).toLowerCase(), plural(l));
+  const many = (l) => plural(name(l), 2);
+  const counted = (n, l) => countedLabel(n, name(l), many(l));
   const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
   const isOpen = (x) => open[x.id] ?? (x.level === "epic");
@@ -302,7 +299,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
   const row = ({ x, lead }) => {
     const c = kids.get(x.id) ?? [];
-    const color = LEVEL[x.level]?.[1] ?? t.dim, label = name(x.level);
+    const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
@@ -331,11 +328,12 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const sum = sel ? roll.get(sel.id) : null;
   const panel = openPanel(o, t, sum?.n && sel.level !== "task" && sel.level !== "item" ? doneText(sum.d, sum.n) : "");
   return v_flex().gap(T.sp.md)
+    .when(Boolean(edit.note), (el) => el.child(div().id(`mp-pt-${ns}-note`).text_size(T.text.sm).text_color(t.muted).child(edit.note)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(div().text_size(T.text.sm).text_color(t.muted).child([...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
       .child(div().flex_1())
       .child(sortSwitch(t, ns))
-      .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
+      .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${many(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
@@ -414,7 +412,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
-      .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${n === 1 ? "work item" : "work items"}` : ""}`)
+      .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}`)
       .on_click(show(x.id))
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(div().absolute().left(0).top(0).w(w).h(h)
@@ -500,7 +498,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
     .child(legendItem("planet", 30, 21, name("epic")))
     .child(legendItem("feature-0", 32, 24, `${name("feature")} not finished`))
     .child(legendItem("station", 22, 21, `${name("feature")} finished`))
-    .child(legendItem("task-0", 32, 24, `${name("task")} not started`))
+    .child(legendItem("task-0", 32, 24, `${name("task")} not finished`))
     .child(legendItem("item-3", 24, 18, `${name("item")} still open`))
     .child(legendItem("dogfight", 34, 25, "Under attack"))
     .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted)

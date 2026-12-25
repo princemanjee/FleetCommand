@@ -8,14 +8,14 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, toast, PRIO, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
-import { LEVELS } from "./planmodel.js";
+import { LEVELS, STATUSES } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, clashesOf,
-  fullPlan, readFull, FULL_MS,
+  fullPlan, readFull, FULL_MS, TITLE_MAX,
 } from "./planedit.js";
 
 // What is open on screen; no plan data. It outlives a redraw, a page change and a reload of the page's code.
@@ -166,7 +166,7 @@ function withDetails(o, item) {
 }
 
 // ---------------------------------------------------------------- saving
-const HOW = { title: "title", desc: "details", priority: "priority", order: "place" };
+const HOW = { title: "title", desc: "details", priority: "priority", status: "status", order: "place" };
 const failTitle = (item, what) => `${item.id}: ${what.map((w) => HOW[w]).join(" and ")} not saved`;
 
 async function saveForm(o, item, cx) {
@@ -175,6 +175,7 @@ async function saveForm(o, item, cx) {
   item = withDetails(o, item); // a short row does not say what the details are now; the plan's own file does
   const d = typed(f), changes = changesOf(d);
   if (!d.title.trim()) { f.err = "The title is empty. Give it one, then save."; cx.notify(); return; }
+  if ((changes.title?.length ?? 0) > TITLE_MAX) { f.err = `The title has ${changes.title.length} characters; ${TITLE_MAX} is the most. Put the rest in the details, then save.`; cx.notify(); return; }
   if (!Object.keys(changes).length) { closeForm(k); cx.notify(); return; }
   f.saving = true;
   f.err = null;
@@ -238,6 +239,20 @@ export function setPriority(o, item, value, cx) {
     if (!why) await fadeSaved(cx);
   });
 }
+/** Sets one item's status at once; only where it is the item's own (followsBelow). */
+export function setStatus(o, item, value, cx) {
+  U.menu = null;
+  cx.notify();
+  if (!o.ctx || item.status === value) return;
+  cx.spawn(async (cx) => {
+    const why = await saveFields(o.ctx, item, { status: value }, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
+    if (why) toast(failTitle(item, ["status"]), sentence(why), "error"); else o.refresh(cx);
+    cx.notify();
+    if (!why) await fadeSaved(cx);
+  });
+}
+/** Whether an item's status comes from what is under it: any but a Task or work item, once it has more than work items below. */
+const followsBelow = (o, item) => item.level !== "task" && item.level !== "item" && (o.view.kids.get(item.id) ?? []).some((x) => x.level !== "item");
 const sentence = (s) => s[0].toUpperCase() + s.slice(1);
 const siblingsOf = (o, item) => (o.view.kids.get(item.parent != null && o.view.byId.has(item.parent) ? item.parent : "") ?? []).map((x) => x.id);
 function moveTo(o, item, move, cx) {
@@ -265,8 +280,8 @@ function overOwn(o, item, own) {
   const p = own ? priorityOf(o.view.byId, { ...item, priority: own }) : null;
   return p?.from ? `It shows and counts as ${WORD(p.value)}, from its ${levelWord(o, p.from)} ${p.from.id}.` : "";
 }
-const levelWord = (o, x) => String(o.names(x.level)).toLowerCase();
-/** Where the priority an item shows comes from, when it is not its own: "from its epic P1; its own is Normal". */
+const levelWord = (o, x) => String(o.names(x.level));
+/** Where the priority an item shows comes from, when it is not its own: "from its Planet P1; its own is Normal". */
 function fromWords(o, item) {
   const p = priorityOf(o.view.byId, item);
   return p.from ? `from its ${levelWord(o, p.from)} ${p.from.id}${item.priority ? `; its own is ${WORD(item.priority)}` : ""}` : "";
@@ -280,10 +295,10 @@ const CHIP_W = 98;
 export function priorityChip(o, t, item, where = "row") {
   const id = `mp-pe-${o.ns}-${where}-prio-${item.id}`, open = U.menu === id;
   const p = priorityOf(o.view.byId, item);
-  // One it has from above says so on the row: "Urgent, from epic"; beside an open panel or in a narrow window an arrow stands
+  // One it has from above says so on the row: "Urgent, from Planet"; beside an open panel or in a narrow window an arrow stands
   // for the words, so the titles keep their room.
   const worded = !o.sel && (o.host?.layoutW?.() ?? 1000) >= 900;
-  const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(worded ? CHIP_W + 90 : CHIP_W)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
+  const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(worded ? CHIP_W + 130 : CHIP_W)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
     .child(div().flex_none().size(T.dot).rounded_full().bg(COLOR(p.value)))
     .child(div().flex_none().text_color(p.from ? t.muted : t.foreground).child(WORD(p.value)))
     .when(where === "row" && Boolean(p.from), (el) => el.child(div().flex_none().text_color(t.dim).child(worded ? `from ${levelWord(o, p.from)}` : "↑")))
@@ -292,16 +307,32 @@ export function priorityChip(o, t, item, where = "row") {
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.
   if (!open) return live.on_click((_e, cx) => openMenu(id, cx));
+  return pickList(t, id, live, choices(o, item), String(item.priority ?? ""), (v, cx) => setPriority(o, item, v, cx));
+}
+/** An open list under `trigger`: `rows` are [value, words, colour], each with the number that picks it. */
+function pickList(t, id, trigger, rows, now, pick) {
   return Popover.new(`${id}-menu`).anchor("top_left").open(true).on_open_change((on, cx) => { if (!on && U.menu === id) { U.menu = null; cx.notify(); } })
-    .trigger(live)
+    .trigger(trigger)
     .content(v_flex().id(`${id}-list`).w(210).py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover ?? t.surface).border_1().border_color(t.border).shadow_md()
-      .children(choices(o, item).map(([v, label, color], i) => h_flex().id(`${id}-${v || "parent"}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+      .children(rows.map(([v, label, color], i) => h_flex().id(`${id}-${v || "parent"}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
         .text_size(T.text.sm).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click((_e, cx) => setPriority(o, item, v, cx))
+        .on_click((_e, cx) => pick(v, cx))
         .child(div().flex_none().size(T.dot).rounded_full().bg(color))
         .child(div().flex_1().min_w(0).truncate().child(label))
-        .child(String(item.priority ?? "") === v ? iconEl("check", t.accent, 12) : div().w(12))
+        .child(now === v ? iconEl("check", t.accent, 12) : div().w(12))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(i + 1))))));
+}
+const statusRows = STATUSES.map((s) => [s, TASK_EN[s], TASK_COLOR[s]]);
+/** The open item's status: a list to change it where it is the item's own, else the word alone with where it comes from. */
+function statusChip(o, t, item, [word, color]) {
+  const id = `mp-pe-${o.ns}-panel-status-${item.id}`, open = U.menu === id;
+  const chip = h_flex().id(id).flex_none().h(22).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs).text_color(t.foreground)
+    .child(div().flex_none().size(T.dot).rounded_full().bg(color)).child(word);
+  if (!o.ctx) return chip;
+  if (followsBelow(o, item)) return chip.tooltip("Its status follows what is under it");
+  const live = chip.px(T.sp.sm).cursor_pointer().hover((s) => s.bg(t.raised)).tooltip(`Status: ${word}`).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
+  if (!open) return live.on_click((_e, cx) => openMenu(id, cx));
+  return pickList(t, id, live, statusRows, item.status, (v, cx) => setStatus(o, item, v, cx));
 }
 // An open list takes the keyboard when it is drawn; the page gets it back at once, so the page's list keys pick from it.
 function openMenu(id, cx) {
@@ -309,12 +340,13 @@ function openMenu(id, cx) {
   cx.notify();
   if (id) cx.timer?.after?.(60, () => { if (U.menu === id) toView(); });
 }
-/** While a list of priorities is open, its numbers pick one and Esc closes it, whichever row the keyboard is on. */
+/** While a list of priorities or statuses is open, its numbers pick one and Esc closes it, whichever row the keyboard is on. */
 function menuKeys(o) {
-  const m = o.host && U.menu?.startsWith(`mp-pe-${o.ns}-`) ? /-prio-(.+)$/.exec(U.menu) : null;
-  const item = m && o.ctx ? o.view.byId.get(m[1]) : null;
+  const m = o.host && U.menu?.startsWith(`mp-pe-${o.ns}-`) ? /-(prio|status)-(.+)$/.exec(U.menu) : null;
+  const item = m && o.ctx ? o.view.byId.get(m[2]) : null;
   if (!item) return;
-  o.host.navKeys = Object.fromEntries(choices(o, item).map(([v], i) => [String(i + 1), (cx) => setPriority(o, item, v, cx)]));
+  const [rows, set] = m[1] === "prio" ? [choices(o, item), setPriority] : [statusRows, setStatus];
+  o.host.navKeys = Object.fromEntries(rows.map(([v], i) => [String(i + 1), (cx) => set(o, item, v, cx)]));
   o.host.navEsc = () => { U.menu = null; };
 }
 /** What a row says of its last change: being saved, not saved (with why), or an edit not yet saved. */
@@ -488,6 +520,28 @@ function details(o, t, item, cxRead) {
 }
 
 /**
+ * The open item was taken out of the plan while words typed for it were not saved: they stay on screen, to copy or to drop.
+ * Null when no words are kept for it.
+ */
+export function gonePanel(o, t) {
+  const k = formKey(o, o.sel ?? ""), f = o.ctx && o.sel ? U.forms.get(k) : null;
+  const d = f ? typed(f) : o.sel ? draftOf(o, o.sel) : null;
+  if (!d || !Object.keys(changesOf(d)).length) return null;
+  const words = [d.title, d.desc].filter((x) => x.trim()).join("\n\n");
+  return v_flex().id(`mp-pe-${o.ns}-gone`).gap(T.sp.lg)
+    .child(div().text_size(T.text.xs).text_color(t.muted).child(o.sel))
+    .child(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(`${o.sel} is no longer in the plan: it was removed while you were editing it. Your words are not saved; they are kept here.`))
+    .child(v_flex().gap(T.sp.xs).child(label(t, "Title")).child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(d.title || "(empty)")))
+    .child(v_flex().gap(T.sp.xs).child(label(t, "Details")).child(paragraphs(t, `mp-pe-${o.ns}-gone-desc`, d.desc)))
+    .child(h_flex().gap(T.sp.md).items_center()
+      .child(button(t, `mp-pe-${o.ns}-gone-copy`, "Copy the words", (_e, cx) => cx.spawn(async (cx) => {
+        const ok = await modOf("clipboard", () => import("./clipboard.js")).then((m) => m.copyText(words, cx)).catch(() => false);
+        toast(ok ? "Copied" : "Not copied", ok ? "Your title and details are on the clipboard." : "The clipboard did not take them; they are still in the panel.", ok ? "success" : "error");
+      }), { small: true, iconName: "copy" }))
+      .child(button(t, `mp-pe-${o.ns}-gone-drop`, "Drop them", (_e, cx) => { closeForm(k); draftsStore().set(k + OTHER_WINDOW, ""); o.close(cx); }, { small: true, ghost: true })));
+}
+
+/**
  * The open item: its title, status, priority and full details, with Edit and the moves; `extra` is what the page adds below
  * (a Task's run, chat and so on), `status` its status line ([word, colour]), `progress` its Tasks done, `path` what is above it.
  */
@@ -497,9 +551,9 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
   const reading = withDetails(o, item).desc === undefined;
   const mine = o.sort !== "priority";
   const act = (id, icon, text, on, click, tip) => {
-    if (on) return button(t, `mp-pe-${o.ns}-${id}`, text, click, { small: true, iconName: icon }).tooltip(tip);
+    if (on) return button(t, `mp-pe-${o.ns}-${id}`, text, click, { small: true, ...(icon ? { iconName: icon } : {}) }).tooltip(tip);
     return h_flex().id(`mp-pe-${o.ns}-${id}`).flex_none().gap(T.sp.sm).items_center().h(T.h.btnSm).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).opacity(0.45)
-      .text_size(T.text.sm).font_medium().text_color(t.muted).tooltip(tip).child(iconEl(icon, t.muted, T.icon.sm)).child(text);
+      .text_size(T.text.sm).font_medium().text_color(t.muted).tooltip(tip).when(Boolean(icon), (el) => el.child(iconEl(icon, t.muted, T.icon.sm))).child(text);
   };
   const step = (way) => (_e, cx) => moveStep(o, item, way, cx);
   const off = mine ? null : "Rows move only when the sort is My order";
@@ -512,7 +566,7 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
       .child(iconButton(t, `mp-pe-${o.ns}-close`, "x", (_e, cx) => { o.close(cx); toView(); }, unsaved(o, item.id) ? "Close (Esc on the list). Your unsaved words are kept." : "Close (Esc)")))
     .child(div().text_size(T.text.lg).font_semibold().whitespace_normal().child(item.title))
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
-      .when(Boolean(status), (el) => el.child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.foreground).child(div().size(T.dot).rounded_full().bg(status[1])).child(status[0])))
+      .when(Boolean(status), (el) => el.child(statusChip(o, t, item, status)))
       .when(!f, (el) => el.child(priorityChip(o, t, item, "panel")))
       .when(!f && Boolean(fromWords(o, item)), (el) => el.child(div().id(`mp-pe-${o.ns}-prio-from`).text_size(T.text.xs).text_color(t.muted).child(fromWords(o, item))))
       .when(Boolean(progress), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).child(progress))))
@@ -521,7 +575,7 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
       .child(act("edit", "pencil", "Edit", !reading, (_e, cx) => startEdit(o, item.id, cx), reading ? "Its details are still being read" : "Edit the title, details and priority (E)"))
       .child(act("up", "chevron-up", "Move up", mine && i > 0, step("up"), off ?? (i > 0 ? "Move up (Shift+Up on its row)" : "It is the first")))
       .child(act("down", "chevron-down", "Move down", mine && i >= 0 && i < ids.length - 1, step("down"), off ?? (i < ids.length - 1 ? "Move down (Shift+Down on its row)" : "It is the last")))
-      .child(act("top", "pin", "To top", mine && i > 0, step("top"), off ?? (i > 0 ? "Move to the top (Shift+Home on its row)" : "It is the first")))))
+      .child(act("top", null, "To top", mine && i > 0, step("top"), off ?? (i > 0 ? "Move to the top (Shift+Home on its row)" : "It is the first")))))
     .when(Boolean(noteLine(o, t, item)) && !f?.err, (el) => el.child(noteLine(o, t, item)))
     .when(Boolean(dropped) && !f, (el) => el.child(h_flex().id(`mp-pe-${o.ns}-dropped`).gap(T.sp.md).items_center()
       .child(div().text_size(T.text.xs).text_color(t.muted).child("Your changes were dropped."))
@@ -540,5 +594,5 @@ export function planSaved(ctx, cx) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planeditview.js";
-import { registerMod } from "./modreg.js";
+import { registerMod, modOf } from "./modreg.js";
 registerMod("planeditview", SELF_MOD);
