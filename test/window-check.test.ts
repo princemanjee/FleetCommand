@@ -418,6 +418,14 @@ describe("window check: green only when everything was proven", () => {
       "CPU 12%",
       "2/2 online",
     ];
+    // The picture shows what every part drew, the page's texts first.
+    if (!("read" in more))
+      c.read = shot([
+        ...page.slice(1),
+        ...c.parts
+          .filter((p) => !p.part.startsWith("view"))
+          .flatMap((p) => p.words),
+      ]);
     return c;
   };
   const row = (c: Capture, s = full) =>
@@ -434,9 +442,9 @@ describe("window check: green only when everything was proven", () => {
       "3 numbers equal the made-up fleet's",
       "the page shows 1 text of the made-up fleet",
       'the picture\'s header says "Bugs"',
-      "the picture shows 4 of the page's 4 texts",
+      "no text of the page is cut off in the picture",
+      "the picture shows 5 of the page's 5 texts",
       "no text lies over another",
-      "no text in the picture is cut off",
     ]);
   });
 
@@ -511,7 +519,7 @@ describe("window check: green only when everything was proven", () => {
     const over = proven();
     over.read = {
       ...shot(good),
-      lines: [...shot(good).lines, line("2 reported", 310, 182)],
+      lines: [...shot(good).lines, line("READY ZONE", 310, 182)],
     };
     expect(red(over)).toEqual(["picture"]);
     // content of the made-up fleet that is gone

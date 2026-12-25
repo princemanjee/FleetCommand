@@ -5,11 +5,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Read } from "../src/window-check-proof.ts";
+import { mergeRead, type Read } from "../src/window-check-proof.ts";
 
 export interface Reader {
   /** Read these pictures: the file's path → what was read. A picture that could not be read is left out. */
-  read(files: string[]): Map<string, Read>;
+  read(files: string[]): Promise<Map<string, Read>>;
 }
 
 /** The reader of this machine, built into `dir`; or why there is none. */
@@ -29,16 +29,22 @@ export function pictureReader(dir: string): Reader | { none: string } {
       };
   }
   return {
-    read(files) {
+    async read(files) {
       const out = new Map<string, Read>();
-      // A few at a time: one call's answer stays small, and one bad picture costs only its own.
-      for (let i = 0; i < files.length; i += 12) {
-        const r = spawnSync(bin, files.slice(i, i + 12), {
-          encoding: "utf8",
-          timeout: 120_000,
-          maxBuffer: 64 * 1024 * 1024,
-        });
-        for (const line of (r.stdout ?? "").split("\n")) {
+      // One picture to a reader, six readers at a time: a picture is read three times over (whole and in bands), which
+      // takes some seconds, and one bad picture costs only its own.
+      const one = async (file: string): Promise<string> => {
+        const p = Bun.spawn([bin, file], { stdout: "pipe", stderr: "ignore" });
+        const stop = setTimeout(() => p.kill(), 180_000);
+        try {
+          return await new Response(p.stdout).text();
+        } finally {
+          clearTimeout(stop);
+        }
+      };
+      for (let i = 0; i < files.length; i += 6) {
+        const said = await Promise.all(files.slice(i, i + 6).map(one));
+        for (const line of said.join("\n").split("\n")) {
           if (!line.trim()) continue;
           try {
             const j = JSON.parse(line) as Read & {
@@ -46,11 +52,11 @@ export function pictureReader(dir: string): Reader | { none: string } {
               error?: string;
             };
             if (j.error === undefined && Array.isArray(j.lines))
-              out.set(j.file, {
-                width: j.width,
-                height: j.height,
-                lines: j.lines,
-              });
+              // The reader's three readings of the picture, joined into one.
+              out.set(
+                j.file,
+                mergeRead({ width: j.width, height: j.height, lines: j.lines }),
+              );
           } catch {
             // a line that is not an answer
           }

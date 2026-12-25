@@ -4,12 +4,59 @@ import {
   clockAge,
   isCutOff,
   isLoading,
+  mergeRead,
   proveNumbers,
   provePicture,
+  type RawLine,
   type Read,
+  type ReadLine,
   rawError,
   staleBesideLive,
 } from "../src/window-check-proof.ts";
+
+describe("window check proofs: the three readings of a picture joined into one", () => {
+  const raw = (
+    text: string,
+    x: number,
+    y: number,
+    w: number,
+    pass: string,
+    tx: number,
+    ty: number,
+    tw = 1900,
+    th = 200,
+  ): RawLine => ({ text, x, y, w, h: 14, sure: 1, pass, tx, ty, tw, th });
+  const pic = (lines: RawLine[]) =>
+    mergeRead({ width: 1900, height: 986, lines });
+  test("a text read by two readings is one line; every reading's text is kept for looking up", () => {
+    const r = pic([
+      raw("Pull requests", 500, 165, 100, "whole", 0, 0, 1900, 986),
+      raw("Pull requests", 501, 166, 99, "band", 0, 140),
+      raw("Show the delivery date", 570, 207, 290, "band", 0, 140),
+    ]);
+    expect(r.lines.map((l) => l.text)).toEqual([
+      "Pull requests",
+      "Show the delivery date",
+    ]);
+    expect(r.texts?.length).toBe(3);
+  });
+  test("a line that touches the cut edge of its piece is dropped: the piece ends there, not the text", () => {
+    const r = pic([
+      raw("Show the delivery da", 800, 207, 298, "half", 0, 140, 1100, 200),
+      raw("half a line of letters", 300, 141, 200, "band", 0, 140),
+      raw("at the picture's own edge", 4, 400, 200, "band", 0, 280),
+    ]);
+    expect(r.lines.map((l) => l.text)).toEqual(["at the picture's own edge"]);
+  });
+  test("two lines of one piece that lie on each other are both kept: the texts lie on each other", () => {
+    const r = pic([
+      raw("cmd-p1.ss1", 900, 300, 140, "band", 0, 280),
+      raw("READY ZONE", 960, 302, 120, "band", 0, 280),
+    ]);
+    expect(r.lines.length).toBe(2);
+    expect(r.lines[0]?.tile).toBe(r.lines[1]?.tile);
+  });
+});
 
 describe("window check proofs: raw errors", () => {
   test("an error name, undefined, NaN, [object, a parser's message and a path are raw errors", () => {
@@ -225,10 +272,74 @@ describe("window check proofs: the picture is read", () => {
     expect(p.open).toEqual([]);
     expect(p.proven).toEqual([
       'the picture\'s header says "Settings"',
+      "no text of the page is cut off in the picture",
       "the picture shows 6 of the page's 6 texts",
       "no text lies over another",
-      "no text in the picture is cut off",
     ]);
+  });
+  test("a text the page drew and the picture does not show is NOT PROVEN: covered, crushed or further down", () => {
+    const p = provePicture(
+      { ...good, lines: good.lines.filter((l) => l.text !== "sample-pc") },
+      o,
+    );
+    expect(p.wrong).toEqual([]);
+    expect(p.open).toEqual([
+      'the picture does not show 1 text that was drawn (covered, crushed, off the edge, or further down than the window shows): "sample-pc"',
+    ]);
+  });
+  test("a text of any length is looked for; one that wraps is found line by line", () => {
+    const long =
+      "The courier's date is read; the order page shows it by Friday, and the customer is told by email.";
+    const ws = [...words, long];
+    const wrapped = provePicture(
+      {
+        ...good,
+        lines: [
+          ...good.lines,
+          line("The courier's date is read; the order", 300, 300, 400),
+          line("page shows it by Friday, and the customer", 300, 320, 400),
+          line("is told by email.", 300, 340, 200),
+        ],
+      },
+      { ...o, words: ws, all: ws },
+    );
+    expect(wrapped.wrong).toEqual([]);
+    expect(wrapped.open).toEqual([]);
+    const absent = provePicture(good, { ...o, words: ws, all: ws });
+    expect(absent.open.length).toBe(1);
+    expect(absent.open[0]).toContain("The courier's date is read");
+  });
+  test("a text whose beginning only is in the picture is cut off: red, with dots and without", () => {
+    const ws = [
+      ...words,
+      "Check for outdated packages every night",
+      "Message the team (@ to ask one agent)",
+    ];
+    const p = provePicture(
+      {
+        ...good,
+        lines: [
+          ...good.lines,
+          line("Check for outdated pa...", 900, 400, 260),
+          line("Message the team (@ to ask o", 900, 500, 260),
+        ],
+      },
+      { ...o, words: ws, all: ws },
+    );
+    expect(p.wrong).toEqual([
+      'text is cut off in the picture, only its beginning is shown: "Check for outdated packages every night", "Message the team (@ to ask one agent)"',
+    ]);
+    expect(p.open).toEqual([]);
+  });
+  test("a choice of a closed list is handed over and not drawn: it is not looked for", () => {
+    const ws = [...words, "All agents"];
+    expect(provePicture(good, { ...o, words: ws, all: ws }).open.length).toBe(
+      1,
+    );
+    expect(
+      provePicture(good, { ...o, words: ws, all: ws, hidden: ["All agents"] })
+        .open,
+    ).toEqual([]);
   });
   test("a picture of another page is red: by its header, and by its words", () => {
     const spend: Read = {
@@ -245,42 +356,43 @@ describe("window check proofs: the picture is read", () => {
       "the picture shows 0 of the page's 6 texts: it is not a picture of the words that were read",
     ]);
   });
-  test("two texts over each other, and a text that ends in dots, are red", () => {
-    const p = provePicture(
+  test("two texts that the reading of the whole picture saw over each other are red; one text read twice is not", () => {
+    const two = [
+      line("cmd-p1.ss1", 900, 300, 120),
+      line("READY ZONE", 960, 302, 120),
+    ];
+    const over = provePicture({ ...good, whole: two }, o);
+    expect(over.wrong).toEqual([
+      'texts lie over each other in the picture: "cmd-p1.ss1" and "READY ZONE"',
+    ]);
+    // The same text from the whole picture and from a band: two lines in `lines`, one in `whole`.
+    const twice = provePicture(
       {
         ...good,
         lines: [
           ...good.lines,
-          line("cmd-p1.ss1", 900, 300, 120),
-          line("READY ZONE", 960, 302, 120),
-          line("Check for outdated pa...", 900, 400, 260),
+          two[0] as ReadLine,
+          line("cmd-pl.ssl", 901, 301, 120),
+        ],
+        whole: [two[0] as ReadLine],
+      },
+      o,
+    );
+    expect(twice.wrong).toEqual([]);
+    // A line and a part of it, both from the whole picture, are one text.
+    const part = provePicture(
+      {
+        ...good,
+        whole: [
+          line("Board By agent Search tasks", 500, 130, 400),
+          line("Board By agent", 500, 131, 140),
         ],
       },
       o,
     );
-    expect(p.wrong).toEqual([
-      'texts lie over each other in the picture: "cmd-p1.ss1" and "READY ZONE"',
-      'text is cut off in the picture: "Check for outdated pa..."',
-    ]);
+    expect(part.wrong).toEqual([]);
   });
-  test("a field's hint with dots is not cut off; a line the reader cannot read leaves the page not proven", () => {
-    const p = provePicture(
-      {
-        ...good,
-        lines: [
-          ...good.lines,
-          line("Message the team... (@ to ask o", 1548, 845, 190),
-          line("aeTaUcE noaeL", 1742, 344, 80, 6, 0.3),
-        ],
-      },
-      { ...o, all: [...words, "Message the team… (@ to ask one agent)"] },
-    );
-    expect(p.wrong).toEqual([]);
-    expect(p.open).toEqual([
-      "the reader could not read 1 line of the picture (text under other text, or too small): at 1742,344",
-    ]);
-  });
-  test("a small graph beside a text, read as letters after it, is not an unread line", () => {
+  test("a small graph or an icon read as letters is no text of the page: nothing is said", () => {
     const p = provePicture(
       {
         ...good,
