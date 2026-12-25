@@ -113,7 +113,7 @@ const list = [
 ];
 const first = await client.pollOne(list);
 if (!first.ok) errors.push(`listing: ${first.err ?? "failed"}`);
-const plan = await client.pollOne(reads.planReadsOf(c, values));
+const plan = await client.pollOne(reads.planReadsOf(c));
 if (!plan.ok) errors.push(`plan: ${plan.err ?? "failed"}`);
 const fullSec = sec();
 const taskKeys = values

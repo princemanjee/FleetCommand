@@ -6,9 +6,9 @@
 // The values are the real ones: each project's plan is `fleetctl plan export` read in its own repository, and the key
 // changes come from src/livestore-keys.ts (planChanges, dockPassChanges), the functions the watcher uses. Nothing is
 // invented: a plan's items are put as the watcher puts them.
-//   bun dev/t230-stand-in-plan-window.ts <out folder> --plans <file@name@path,...> [--picks <name>|<id>,...]
+//   bun dev/t230-stand-in-plan-window.ts <out folder> --plans <file@name@path,...> [--pictures]
 // e.g. --plans "plan-FleetCommand.json@FleetCommand@W:/Code/Github/FleetCommand,plan-DeskCam.json@DeskCam@W:/Code/Github/DeskCam"
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -328,6 +328,40 @@ try {
         await sleep(100);
       }
     };
+    // Task P30.SS1.SH1.T60: --pictures takes a picture every 0.2 s for the first 5 s, and keeps every change of what the
+    // Plan tab says it drew (plan-draws.json), so a partial count shown as a total is seen even for a moment.
+    const shots: Promise<void>[] = [];
+    const draws: unknown[] = [];
+    let burst: ReturnType<typeof setInterval> | undefined;
+    let watch: ReturnType<typeof setInterval> | undefined;
+    if (args.includes("--pictures")) {
+      const dir = join(out, `${p.name}-every-200ms`);
+      mkdirSync(dir, { recursive: true });
+      burst = setInterval(() => {
+        const ms = Date.now() - t0;
+        if (ms > 5200) return clearInterval(burst);
+        const file = join(dir, `${String(ms).padStart(5, "0")}.png`);
+        shots.push(
+          new Promise((done) => {
+            const c = spawn(app, ["shot", file], {
+              env: env as NodeJS.ProcessEnv,
+              windowsHide: true,
+              stdio: "ignore",
+            });
+            c.on("exit", () => done());
+            c.on("error", () => done());
+          }),
+        );
+      }, 200);
+      let last = "";
+      watch = setInterval(() => {
+        const d = shared()["mp.planDraw"];
+        const text = JSON.stringify(d ?? null);
+        if (text === last) return;
+        last = text;
+        draws.push({ sec: (Date.now() - t0) / 1000, ...d });
+      }, 20);
+    }
     go(`go:project:${p.name}@plan`);
     await until(3500);
     shot(`${p.name}-1-plan-3s`);
@@ -365,15 +399,26 @@ try {
       await until(Math.round(openedClickSec * 1000) + 1500); // polls the Planet's counts while it draws
       shot(`${p.name}-1b-planet-opened-3s`);
     }
-    // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds.
-    await until(30_000);
-    shot(`${p.name}-2-plan-30s`);
-    while (full === null && Date.now() - t0 < 240_000) {
+    // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds. With --pictures the
+    // run ends once the plan is whole (a minute at most).
+    if (!args.includes("--pictures")) {
+      await until(30_000);
+      shot(`${p.name}-2-plan-30s`);
+    }
+    const most = args.includes("--pictures") ? 60_000 : 240_000;
+    while (full === null && Date.now() - t0 < most) {
       poll();
       await sleep(100);
     }
     await sleep(1000);
     shot(`${p.name}-3-plan-end`);
+    clearInterval(burst);
+    clearInterval(watch);
+    await Promise.all(shots);
+    writeFileSync(
+      join(out, `${p.name}-plan-draws.json`),
+      JSON.stringify(draws, null, 1),
+    );
     // The opened Planet is whole when its count reaches the last value it drew (its tasks, all in).
     const finalOpen = openHist.at(-1);
     const openedWhole = finalOpen
@@ -408,7 +453,7 @@ try {
     const task = (Array.isArray(planItems.items) ? planItems.items : []).find(
       (x: { level?: string }) => x?.level === "task",
     );
-    if (task) {
+    if (task && !args.includes("--pictures")) {
       run(["do", `fleet-view.plan-select:${task.id}`]);
       await sleep(3000);
       shot(`${p.name}-4-task-click`);

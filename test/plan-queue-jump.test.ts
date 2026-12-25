@@ -31,7 +31,7 @@ describe("a Planet opened while the plan is read", () => {
     // The poll asks for the P3 tasks once, after the first read: the owner opened P3 meanwhile.
     let asked = 0;
     const urgent = () => (++asked === 2 ? reads.planetReadsOf(c, "P3") : null);
-    const plan = [...reads.planReadsOf(c, values)];
+    const plan = [...reads.planReadsOf(c)];
     const r = await client.pollOne(plan, urgent);
     expect(r.ok).toBe(true);
     // The store logs each filter with its bucket's prefix ("$KV.tasks.mac.Alpha.P3.>"): match the end of it.
