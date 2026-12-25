@@ -15,7 +15,8 @@ import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
- fleetLabel, liveJoined, livePageReady, liveShipsLogNow } from "./lib.js";
+ fleetLabel, fleetReturns, liveJoined, livePageReady, liveShipsLogNow } from "./lib.js";
+import { returnLines } from "./fleetroster.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
@@ -185,6 +186,13 @@ export function conversation(log, id) {
   return entries.filter((e) => e.from === id || e.to === id);
 }
 
+// The log with the machines' returns (fleetroster.js returnLines) in their place by time, counted with the fleet's lines.
+export function withReturns(log, lines) {
+  if (!lines.length) return log;
+  const entries = [...log.entries, ...lines].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  return { ...log, entries, nodes: log.nodes.map((n) => (n.id === OWNER ? { ...n, count: entries.length, last: entries.at(-1).ts } : n)) };
+}
+
 // Who a reply goes to: the selected agent, or on the Fleet Admiral / spacedock row whoever last wrote to
 // the owner in that scope (the First Mate when nobody has).
 export function replyTarget(log, selected) {
@@ -203,7 +211,7 @@ export function replyDestination(log, selected, fallbackSd = null) {
   if (selected && selected !== OWNER) return { to: selected, sd: n?.sd ?? fallbackSd };
   const last = [...entries].reverse().find((e) => e.kind !== "supervisor" && e.to === OWNER && e.from !== OWNER);
   if (last) return { to: last.from, sd: last.sd ?? fallbackSd };
-  const lastAny = entries.at(-1);
+  const lastAny = entries.findLast((e) => e.kind !== "beacon");
   return { to: FIRST_MATE, sd: lastAny?.sd ?? fallbackSd };
 }
 
@@ -375,6 +383,8 @@ function applyScope() {
     S.pickedSd = null;
   }
   S.log = mergeLogs(activeSources);
+  // Task P30.SS1.SH1.T37: a machine that came back is a line of the fleet's, not of one spacedock.
+  if (!S.sdKey) S.log = withReturns(S.log, returnLines(fleetReturns(), (name) => fleetSel === ALL_FLEETS || normFleet(fleetSel) === name || (normFleet(fleetSel) === "local" && name === fleetLabel("local"))));
   S.sd = S.pickedSd ?? activeSources[0]?.sd ?? inFleetProjects[0] ?? null;
   const scopeErrors = [];
   for (const c of choices) {
@@ -518,7 +528,7 @@ function sendReply(cx, input) {
 
 const RANK_COLOR = { "fleet-admiral": WARN, spacedock: INFO, "first-mate": INFO, captain: INFO, commander: OK, fighter: OK, agent: null };
 const STATE_COLOR = { working: OK, done: OK, blocked: BAD, failed: BAD, "needs-decision": WARN, paused: WARN };
-const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", order: "orders" };
+const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", order: "orders", beacon: "tells the" };
 export const SUPERVISOR_ACTION_WORD = {
   checked: "checked",
   nudged: "nudged",

@@ -115,7 +115,7 @@ describe("the page on screen before its values are read", () => {
       "Checking",
     );
     expect(lib.vmHealth({ ok: false, err: "no route" }, null)[0]).toBe(
-      "Offline",
+      "Not connected",
     );
   });
 });

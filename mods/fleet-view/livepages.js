@@ -806,7 +806,7 @@ export function liveTopology(values, { here, silent = null, heardText = () => "n
     const unheard = silent?.has(m);
     const reachable = mv.reachable !== false && !unheard;
     const f = { name: fleetOf(m, here), local: m === here, reachable, spacedocks: [], counts: { spacedocks: 0, ships: 0, captains: 0, commanders: 0, fighters: 0 } };
-    if (!reachable) { f.reason = unheard ? heardText(silent.get(m)) : "not reachable"; fleets.push(f); continue; }
+    if (!reachable) { f.reason = unheard ? heardText(silent.get(m)) : "not reachable"; if (unheard) f.unheard = true; fleets.push(f); continue; }
     f.first_mate = null;
     const byShip = new Map();
     for (const k of values.keys("agents").sort()) {

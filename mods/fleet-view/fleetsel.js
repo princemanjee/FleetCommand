@@ -8,7 +8,8 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet, chooseFleet, fleetLabel, liveUsable, liveHere, liveFleetListingNow } from "./lib.js";
+import { NOT_JOINED } from "./fleetroster.js";
+import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, WARN, BAD, sessionFleet, chooseFleet, fleetLabel, liveUsable, liveHere, liveFleetListingNow } from "./lib.js";
 
 export const ALL = "all";
 
@@ -218,7 +219,7 @@ export const fleetChoicesNow = () => L.choices;
 export function useLiveChoices(listing, here = null) {
   const next = fleetChoices(listing, null, here);
   // A listing a fleet-wide read gave (richer: hosts, routes) stays while it names the same fleets alike.
-  const key = (list) => list.map((c) => `${c.value}:${c.reachable}`).sort().join("|");
+  const key = (list) => list.map((c) => `${c.value}:${c.reachable}${c.reason === NOT_JOINED ? ":connected" : ""}`).sort().join("|");
   if (key(next) !== key(L.choices)) keepChoices(next);
   L.at = Date.now();
   return L.choices;
@@ -268,12 +269,13 @@ export function fleetBar(t, cx, idPrefix = "mp-fleet") {
     .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("Fleet"))
     .children(choices.map((c) => {
       const on = sel === c.value;
+      const outside = !c.reachable && c.reason === NOT_JOINED; // it is connected (task P30.SS1.SH1.T37)
       return h_flex().id(`${idPrefix}-${c.value}`).h(22).px(T.sp.md).gap(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer()
         .bg(on ? t.surface : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
-        .tooltip(c.reachable ? c.label : `${c.label} cannot be reached: ${c.reason}`)
+        .tooltip(c.reachable ? c.label : outside ? `${c.label} is connected and ${NOT_JOINED}` : `${c.label} cannot be reached: ${c.reason}`)
         .on_click((_e, cx2) => { setSelectedFleet(c.value); cx2.notify(); })
-        .when(!c.all, (e) => e.child(div().flex_none().size(T.dot).rounded_full().bg(c.reachable ? OK : BAD)))
-        .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : c.reachable ? t.muted : BAD).child(c.reachable ? c.label : `${c.label} · unreachable`));
+        .when(!c.all, (e) => e.child(div().flex_none().size(T.dot).rounded_full().bg(c.reachable ? OK : outside ? WARN : BAD)))
+        .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : c.reachable ? t.muted : outside ? WARN : BAD).child(c.reachable ? c.label : `${c.label} · ${outside ? "not joined" : "unreachable"}`));
     }));
 }
 
