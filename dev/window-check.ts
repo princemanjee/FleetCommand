@@ -1528,7 +1528,25 @@ local_allowed = false
         runFaults.push(
           `the window did not switch to the ${look.name}: ${sw.stderr.trim().slice(0, 200)}`,
         );
+      // A layout switch builds every part again and each reads again. The pages are visited when the status bar has
+      // its values, as after a start; how long that took is said, and more than 90 seconds is a fault of the run.
+      const switched = Date.now();
       await sleep(10_000);
+      for (;;) {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        const bar = (await words()).find((p) => p.part === "status");
+        if (bar && !bar.words.some((w) => /reading(…|\.\.\.)/.test(w))) break;
+        if (Date.now() - switched > 90_000) {
+          runFaults.push(
+            `90 seconds after the switch to the ${look.name} the status bar still said that it was reading`,
+          );
+          break;
+        }
+        await sleep(3000);
+      }
+      note(
+        `the ${look.name}: the status bar had its values ${Math.round((Date.now() - switched) / 1000)} s after the switch`,
+      );
       const rows: { spec: PageOf; captures: Capture[] }[] = [];
       for (const spec of pages) {
         rows.push({
