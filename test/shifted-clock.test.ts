@@ -48,6 +48,34 @@ describe("the shifted clock preload", () => {
     ).toBe(60);
   });
 
+  test("a test that stubs Date.now and puts it back still gets the moved clock", () => {
+    expect(
+      run(
+        "60",
+        `${AHEAD} const was = Date.now; Date.now = () => 0; const stubbed = Date.now();
+          Date.now = was; console.log(JSON.stringify([stubbed, ahead(Date.now())]))`,
+      ),
+    ).toEqual([0, 60]);
+  });
+
+  test("file times move with the clock, and a time a test sets reads back as set", () => {
+    expect(
+      run(
+        "60",
+        `${AHEAD} const fs = require("node:fs"); const os = require("node:os");
+          const f = os.tmpdir() + "/fc-shift-" + process.pid;
+          fs.writeFileSync(f, "");
+          const fresh = ahead(fs.statSync(f).mtimeMs);
+          const at = new Date("2026-01-02T03:04:05.000Z");
+          fs.utimesSync(f, at, at);
+          fs.promises.stat(f).then((s) => {
+            console.log(JSON.stringify([fresh, s.mtime.toISOString()]));
+            fs.rmSync(f);
+          })`,
+      ),
+    ).toEqual([60, "2026-01-02T03:04:05.000Z"]);
+  });
+
   test("a clock a test froze is not moved", () => {
     expect(
       run(
