@@ -36,11 +36,13 @@ import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
+  type MergedProof,
   type MergedProofInput,
   mergedProof,
+  type RepoSnapshot,
   repoSnapshot,
 } from "./merged-proof.ts";
-import { originFresh, readOriginRead } from "./origin-read.ts";
+import { originFresh, readOrigin, readOriginRead } from "./origin-read.ts";
 import {
   acceptItem,
   moveItem,
@@ -65,6 +67,9 @@ export const REVIEW_PROMPT = "Ready for review";
 export const ACCEPT_WAIT =
   "it lands only on fleetctl task accept, which has not been given";
 
+/** How long origin may take to answer about the Tasks a sweep is about to close; `fleetctl bearings` waits on it. */
+const CLOSE_READ_MS = 10_000;
+
 export interface SettleResult {
   /** Tasks whose work is proven to be on the default branch already: accepted and done. */
   closed: string[];
@@ -73,11 +78,12 @@ export interface SettleResult {
   /** Tasks left for the owner (outward work, their sign-off, holds, stacked or integration branches), with why. */
   waiting: Array<{ task: string; why: string }>;
   /**
-   * Tasks whose branch looks merged here but is not proven to be (task P30.SS1.SH1.T67): not closed, with why.
+   * Tasks whose branch looks merged here but is not proven to be (task P30.SS1.SH1.T67), or was merged and has a
+   * commit made after that which is not on the default branch (task P30.SS1.SH1.T89): not closed, with why.
    * They go on through the other rules like any Task in review.
    */
   unproven: Array<{ task: string; why: string }>;
-  /** When the watcher last read origin.s default branch here, ISO; left out when it never did. */
+  /** When the watcher last read origin's default branch here, ISO; left out when it never did. */
   originRead?: string;
 }
 
@@ -161,7 +167,7 @@ export async function settleReviews(
     waiting: [],
     unproven: [],
   };
-  const plan = readPlan(root, o);
+  let plan = readPlan(root, o);
   if (plan === undefined) return out;
   let records: readonly LedgerRecord[] = [];
   try {
@@ -169,22 +175,72 @@ export async function settleReviews(
   } catch {
     // no ledger here: the branches alone say what is known
   }
-  const tasks = reviewTasks(plan);
-  // The sweep never asks origin (task P30.SS1.SH1.T67): the watcher reads it, and what it read says what may be
-  // gone by here. With no reading, or an old one, a Task that is not proven merged is "cannot know".
+  let tasks = reviewTasks(plan);
+  // The sweep does not ask origin about every Task (task P30.SS1.SH1.T67): the watcher reads it, and what it read
+  // says what may be gone by here. With no reading, or an old one, a Task not proven merged is "cannot know".
   const seen = readOriginRead(root);
   const snap = tasks.length > 0 ? repoSnapshot(root) : undefined;
   if (tasks.length > 0 && seen.main !== undefined) out.originRead = seen.main;
-  for (const t of tasks) {
-    // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
-    // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67).
-    const proof = mergedProof(root, t.id, {
+  const prove = (
+    t: PlanItem,
+    origin: { fresh: boolean; unreached?: string },
+    at: RepoSnapshot | undefined,
+  ) =>
+    mergedProof(root, t.id, {
       records,
       since: Date.parse(t.started ?? "") || 0,
-      ...originFresh(seen, t.id),
-      ...(snap === undefined ? {} : { snap }),
+      ...origin,
+      ...(at === undefined ? {} : { snap: at }),
     });
-    if (!proof.merged && proof.unknown)
+  const proofs = new Map<string, MergedProof>();
+  for (const t of tasks)
+    proofs.set(t.id, prove(t, originFresh(seen, t.id), snap));
+  // That reading may be minutes old, and a commit pushed after the merge is not in it (task P30.SS1.SH1.T89): the
+  // Tasks about to be closed are read on origin once more, together, and judged on that.
+  const held = plan;
+  const closing = tasks.filter(
+    (t) =>
+      proofs.get(t.id)?.merged === true &&
+      openHoldsFor(held, t.id).length === 0 &&
+      ownerGate(root, t) === undefined,
+  );
+  /** Tasks that looked merged on the old reading and are not closed on the new one. */
+  const kept = new Set<string>();
+  if (closing.length > 0 && snap?.hasOrigin !== false) {
+    const again = await readOrigin(root, {
+      tasks: closing.map((t) => t.id),
+      timeoutMs: CLOSE_READ_MS,
+      budgetMs: CLOSE_READ_MS,
+      record: false,
+    });
+    const now = repoSnapshot(root);
+    // Asking origin takes a moment: a Task moved, or a question put on it, meanwhile is as the plan has it now.
+    plan = readPlan(root, o);
+    if (plan === undefined) return out;
+    tasks = reviewTasks(plan).filter((t) => proofs.has(t.id));
+    for (const t of closing) {
+      const old = proofs.get(t.id) as MergedProof;
+      const proof: MergedProof = again.read.includes(t.id)
+        ? prove(t, { fresh: true }, now)
+        : {
+            merged: false,
+            unknown: true,
+            origin: "unreachable",
+            why: `it looked merged (${old.why}), but origin did not answer when its branch was read once more before closing it`,
+          };
+      proofs.set(t.id, proof);
+      if (!proof.merged) kept.add(t.id);
+    }
+  }
+  for (const t of tasks) {
+    // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
+    // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67), and
+    // one merged in part, with a commit after the merge, is named with that commit (task P30.SS1.SH1.T89).
+    const proof = proofs.get(t.id) as MergedProof;
+    if (
+      !proof.merged &&
+      (proof.unknown || proof.partly !== undefined || kept.has(t.id))
+    )
       out.unproven.push({ task: t.id, why: proof.why });
     if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
@@ -194,6 +250,8 @@ export async function settleReviews(
         out.waiting.push({ task: t.id, why: gate });
         continue;
       }
+      // Not among those read again (its question was answered while origin was asked): the next sweep closes it.
+      if (!closing.some((c) => c.id === t.id)) continue;
       if (t.accepted === undefined)
         await acceptItem(root, t.id, MERGED_WORDS, o);
       await moveItem(root, t.id, "done", o);
