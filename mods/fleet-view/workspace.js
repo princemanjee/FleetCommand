@@ -17,7 +17,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
+  liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, taskCacheGen, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -84,6 +84,22 @@ const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; }
 
 // Views with their own search field (Ctrl+F / "/" focus it; elsewhere the sidebar search).
 export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
+
+// A project's Tasks by status, kept until its list or a Task in it changes (task P30.SS1.SH1.T64: worked out at every draw).
+// Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked Planet and its blocked
+// Task showed "Blocked 2" for one blocked Task).
+const COUNTS = new WeakMap();
+export function taskCounts(tasks) {
+  const list = Array.isArray(tasks) ? tasks : NO_TASKS;
+  const kept = COUNTS.get(list), gen = taskCacheGen();
+  if (kept && kept.gen === gen && kept.n === list.length) return kept.counts;
+  const only = tasksOnly(list);
+  const of = (s) => only.filter((x) => x.status === s).length;
+  const counts = { open: openTaskCount(list), done: only.filter((x) => x.status === "done" && !isClosedDuplicate(x)).length, doing: of("doing"), blocked: of("blocked"), review: of("review") };
+  COUNTS.set(list, { gen, n: list.length, counts });
+  return counts;
+}
+const NO_TASKS = [];
 
 export class Workspace {
   init(cx) {
@@ -479,14 +495,7 @@ export class Workspace {
   }
   kpis(t, p) {
     const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
-    const open = openTaskCount(p.tasks);
-    // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
-    // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
-    const only = tasksOnly(p.tasks);
-    const done = only.filter((x) => x.status === "done" && !isClosedDuplicate(x)).length;
-    const doing = only.filter((x) => x.status === "doing").length;
-    const blocked = only.filter((x) => x.status === "blocked").length;
-    const review = only.filter((x) => x.status === "review").length;
+    const { open, done, doing, blocked, review } = taskCounts(p.tasks);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [

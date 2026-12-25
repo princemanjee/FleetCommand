@@ -168,6 +168,16 @@ export function sideAgents(project, events) {
   return out;
 }
 
+// How many of them one draw of the strip shows (task P30.SS1.SH1.T64: a project's ledger holds hundreds of agents, and
+// their icons took half of what a draw may); the rest are a click away, and the one in view is always there.
+export const STRIP_PAGE = 60;
+export function stripPage(names, all, on = null) {
+  if (all || names.length <= STRIP_PAGE) return { names, more: 0 };
+  const few = names.slice(0, STRIP_PAGE);
+  if (on && names.includes(on) && !few.includes(on)) few.push(on);
+  return { names: few, more: names.length - few.length };
+}
+
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
 // How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
@@ -1276,7 +1286,7 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripPage(sideAgents(p, this.events), this.stripAll === p.slug).names) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
@@ -1298,8 +1308,8 @@ export class Chat {
   // (First Mate and Director), then one icon per other agent; the lit one is the box on show.
   agentStrip(t) {
     const p = this.project;
-    const names = sideAgents(p, this.events);
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
+    const { names, more } = stripPage(sideAgents(p, this.events), this.stripAll === p?.slug, on);
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
@@ -1313,7 +1323,9 @@ export class Chat {
         // Task on hover, and a short label under it.
         .children(names.map((name) => entry(`mp-cs-${name}`, `${agentTip(p, this.events, name)}: its own messages`, on === name, name,
           v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
-            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`)))))));
+            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`))))))
+        .when(more > 0, (el) => el.child(div().id("mp-cs-more").flex_none().cursor_pointer().text_size(T.text.xs).text_color(t.accent).tooltip(`Show ${more} more agents`)
+          .on_click((_e, cx) => { this.stripAll = p?.slug; cx.notify(); }).child(`+${more}`)))));
   }
 
   render(cx) {
