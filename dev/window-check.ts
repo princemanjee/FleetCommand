@@ -1741,7 +1741,7 @@ local_allowed = false
       const last = results.flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
-      const read = reader.read(last.map((c) => join(out, c.picture)));
+      const read = await reader.read(last.map((c) => join(out, c.picture)));
       for (const c of last) {
         const r = read.get(join(out, c.picture));
         if (r) c.read = r;

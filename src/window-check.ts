@@ -25,7 +25,10 @@ import {
   type Read,
   type Reading,
   rawError,
+  sayCut,
+  sayUnseen,
   staleBesideLive,
+  textsInPicture,
   type Truth,
 } from "./window-check-proof.ts";
 
@@ -112,6 +115,8 @@ export interface PageSpec {
   head?: string;
   /** Texts of the made-up fleet that must be on the page. */
   must?: string[];
+  /** Texts this page hands over and does not draw (the choices of a list that is closed): not looked for in the picture. */
+  hidden?: string[];
   /** Numbers in a line of text, with the true value's name. */
   readings?: Reading[];
   /** The true value's name for the figure drawn after a label. */
@@ -1049,10 +1054,23 @@ export function provePage(
         head: spec.head,
         words: page?.words ?? [],
         all,
+        ...(spec.hidden ? { hidden: spec.hidden } : {}),
       });
       for (const w of pic.wrong) add("picture", c, "view", w, w.slice(0, 24));
       for (const w of pic.open) open("picture", c, "view", w);
       proven.push(...pic.proven);
+      // The texts of every other part are looked for in the picture too: the header and the side list count against
+      // the page, the chat, the status bar and the bottom line against the frame. At full width the chat is the page.
+      if (c.read !== undefined)
+        for (const p of c.parts) {
+          if (p === page || p.part.split(" ")[0] === "dialog") continue;
+          const t = textsInPicture(c.read, p.words, [
+            ...FRAME_HIDDEN,
+            ...(spec.hidden ?? []),
+          ]);
+          if (t.cut.length) add("picture", c, p.part, sayCut(t.cut), "cut");
+          if (t.unseen.length) open("picture", c, p.part, sayUnseen(t.unseen));
+        }
     } else if (c.withheld === undefined)
       open(
         "picture",
@@ -1103,6 +1121,8 @@ const FRAME = [
   "status",
   "lcars-bottom",
 ];
+/** Texts the frame hands over and does not draw. Filled from what a run shows, each with its reason. */
+const FRAME_HIDDEN: string[] = [];
 export const FRAME_ROW: PageSpec = {
   id: "frame",
   title: "The frame around every page: chat, status bar, bottom line",
