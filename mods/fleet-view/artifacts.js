@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -386,14 +386,14 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
     const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
     const stl = isHot ? "Under attack" : isBlk ? "Blocked: waiting on you" : (STATE[x.status] ?? STATE.backlog)[0];
-    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, w + 18, h + 16));
+    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
       .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${n === 1 ? "target" : "targets"}` : ""}`)
       .on_click((_e, cx) => { S[ns] = isSel ? null : x.id; cx.notify(); })
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(div().absolute().left(0).top(0).w(w).h(h)
-        .when(isHot, (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 }))
+        .when(isHot, (e) => e.when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })))
         .child(image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
     if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
       .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
@@ -461,7 +461,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const step = Math.max(150, Math.min(240, Math.floor((W - 32) / held.length)));
     held.forEach(({ x, p }, i) => {
       const tx = 16 + step * i + step / 2, ty = H + 70;
-      els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, 52, 46));
+      els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, 52, 46));
       els.push(at(div().id(`mp-pm-${ns}-h-${i}`).cursor_pointer().tooltip(`${x.title}\nBlocked: held by firstmate for your call (${p.name})\nClick to open Decisions`)
         .on_click(() => setShared("mp.view", { kind: "decisions", slug: p.slug }))
         .child(image(PIC(itemPic(`${p.slug}:${x.id}`))).w(44).h(33)), tx, ty, 44, 33));
