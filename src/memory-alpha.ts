@@ -40,6 +40,7 @@ import {
   localSectorName,
   pairedSectors,
 } from "./sector-names.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export class MemoryError extends Error {}
 
@@ -280,6 +281,7 @@ export function writeMemPalaceArchivePath(
   mkdirSync(configDir, { recursive: true });
   doc.palace_path = normalized;
   const tmp = `${configFile}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`);
   renameSync(tmp, configFile);
   return { configFile, archivePath: normalized, previous };
@@ -474,6 +476,7 @@ export function claimWriter(
     ...(o.terminal === undefined ? {} : { terminal: o.terminal }),
   };
   try {
+    refuseRealWrite(writerFile(o), "the real fleet home");
     writeFileSync(writerFile(o), `${JSON.stringify(claim)}\n`, { flag: "wx" });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "EEXIST") {
@@ -548,6 +551,7 @@ export async function startHub(
       started_at: new Date().toISOString(),
     };
     saveRecord(o, { hub });
+    refuseRealWrite(writerFile(o), "the real fleet home");
     writeFileSync(
       writerFile(o),
       `${JSON.stringify({ holder: "hub", terminal: t.address, at: hub.started_at })}\n`,
