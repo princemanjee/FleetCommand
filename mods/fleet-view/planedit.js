@@ -43,10 +43,17 @@ export function priorityOf(byId, item) {
   }
   return { value: "normal", from: null };
 }
-/** Siblings in the owner's order: by `order`, those without one after them, in the plan's own sequence. */
+/** An id as a text that sorts by its numbers ("P2" before "P10"); this engine's localeCompare does not. */
+export const idPlace = (id) => str(id).replace(/\d+/g, (d) => d.padStart(7, "0"));
+/** Siblings in the owner's order, as src/plan-order.ts has them: by `order` (two alike by id), those without one after them, as the plan has them. */
 export function inMyOrder(list) {
   const n = (x) => (typeof x?.order === "number" && Number.isFinite(x.order) ? x.order : Infinity);
-  return list.map((x, i) => [x, i]).sort((a, b) => (n(a[0]) === n(b[0]) ? a[1] - b[1] : n(a[0]) - n(b[0]))).map(([x]) => x);
+  if (!list.some((x) => n(x) !== Infinity)) return list.slice();
+  return list.map((x, i) => [x, i]).sort(([a, i], [b, j]) => {
+    if (n(a) !== n(b)) return n(a) - n(b);
+    const p = idPlace(a.id), q = idPlace(b.id);
+    return n(a) === Infinity || p === q ? i - j : p < q ? -1 : 1;
+  }).map(([x]) => x);
 }
 
 // ------------------------------------------------------------ changes drawn over the copy

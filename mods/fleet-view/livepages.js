@@ -462,7 +462,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
     }
     // The store gives a plan's items in the order they last changed. They are put in the order of their ids, the order they were
     // made in, so siblings the owner never moved stand still, and alike on every machine (task P30.SS1.SH1.T62).
-    const place = new Map(planItems.map((x) => [x, String(x.id).replace(/\d+/g, (d) => d.padStart(7, "0"))]));
+    const place = new Map(planItems.map((x) => [x, idPlace(x.id)]));
     planItems.sort((a, b) => { const p = place.get(a), q = place.get(b); return p < q ? -1 : p > q ? 1 : 0; });
     yield { built: sd };
     const view = build(planItems, {
