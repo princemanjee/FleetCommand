@@ -205,7 +205,7 @@ export function vmView(ws, t, v, cx) {
   // overview
   const connText = m.here ? "This machine: the terminal core runs here"
     : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
-  const showDesc = Boolean(m.desc) && m.desc !== connText && !lost;
+  const showDesc = Boolean(m.desc) && m.desc !== connText;
   return v_flex().gap(16)
     .child(strip(ws, t, "mp-vm-og", [metric(ws, t, "mp-vm-o-cpu", "cpu", t.accent, "CPU", pct(st?.cpu), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
       metric(ws, t, "mp-vm-o-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} / ${fmtBytes(st.memTotal)}` : "", st?.ram),
@@ -221,7 +221,7 @@ export function vmView(ws, t, v, cx) {
           .child(connText ? ws.metaRow(t, "Connection", connText, lost ? BAD : undefined) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
-          .when(showDesc, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
+          .when(showDesc && !lost, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
       .child(sideCol(card(t, "mp-vm-rel"), ws.contentW(), 340).child(cardHeader(t, `Projects (${projects.length})`))
         .child(v_flex().px(12).pb(12)
           .when(projects.length === 0, (el) => el.child(emptyLine(t, "mp-vm-ov-p-empty", "Not attached to a project.", ["Attach", () => openVm(m.name, "access")])))
