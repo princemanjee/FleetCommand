@@ -13,6 +13,7 @@
 // - A function that updates a value is given the value the store holds now (`Current`); it never searches.
 
 import type { LedgerRecord } from "./ledger.ts";
+import { forFirstMate } from "./plan-store.ts";
 import type { MachineStats } from "./stats.ts";
 
 export const BUCKETS = [
@@ -796,13 +797,20 @@ export interface PlanItem {
 /** A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. */
 export function taskValue(it: PlanItem): Record<string, unknown> {
   const { hold, ...rest } = it;
-  return hold ? { ...rest, held: str(obj(hold).state) ?? "open" } : rest;
+  if (!hold) return rest;
+  const state = str(obj(hold).state) ?? "open";
+  // Open for the First Mate, not the owner: `unknown`, so no page counts it as waiting on the owner.
+  return {
+    ...rest,
+    held: state !== "answered" && forFirstMate(obj(hold)) ? "unknown" : state,
+  };
 }
 
 /** A held plan item's `decisions` value: what the Decisions page shows for it. */
 export function holdValue(it: PlanItem): Record<string, unknown> {
   return {
-    kind: "hold",
+    // A kind of its own: a window or watcher of an older version leaves out a kind it does not know.
+    kind: forFirstMate(obj(it.hold)) ? "unknown" : "hold",
     id: it.id,
     title: it.title,
     status: it.status,

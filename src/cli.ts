@@ -298,7 +298,11 @@ async function runReport(
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
     for (const id of r.held ?? [])
-      out(`held ${id}: on the Decisions page for the owner`);
+      out(
+        rest[0] === "unknown"
+          ? `held ${id}: for the First Mate to answer`
+          : `held ${id}: on the Decisions page for the owner`,
+      );
     for (const id of r.closed ?? [])
       out(`closed ${id}: the decision is closed`);
     if (r.holdWarning !== undefined)

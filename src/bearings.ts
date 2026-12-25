@@ -151,6 +151,8 @@ export const BEARINGS_SCHEMA = {
         },
       },
     },
+    // What an agent could not establish: the First Mate's to answer, never the owner's (task P29.SS2.SH1.T1).
+    firstMate: { type: "array", items: { type: "object" } },
     decisions: {
       type: "array",
       items: {

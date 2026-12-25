@@ -6,6 +6,7 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
+import { forFirstMate } from "./counts.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 
@@ -14,6 +15,7 @@ export function taskState(item) {
   const status = item?.status;
   if (status === "done") return "done";
   if (item?.accepted) return "accepted";
+  if (item?.hold && item.hold.state !== "answered" && forFirstMate(item)) return "waiting on the First Mate";
   if (item?.hold?.state === "open") return "waiting on you";
   switch (status) {
     case "backlog":

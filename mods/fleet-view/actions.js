@@ -160,7 +160,7 @@ function otherTaskActions(p, x) {
     items: [
       { id: "open", title: "Open", icon: "check-square", go: () => { selectProject(slug, "tasks"); center(); modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(slug, x.id)); } },
       ...(pr ? [{ id: "pr", title: "Open pull request", icon: "git-merge", sub: pr.url.replace(/^https?:\/\//, ""), go: () => openPath(pr.url).catch(() => toast("Could not open the link", pr.url, "error")) }] : []),
-      ...(x.hold || x.status === "blocked" ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
+      ...((x.hold && !forFirstMate(x)) || (!x.hold && x.status === "blocked") ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
       whyItem(p),
     ],
   };
@@ -331,5 +331,6 @@ export function openActions(ref) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./actions.js";
+import { forFirstMate } from "./counts.js";
 import { registerMod, modOf } from "./modreg.js";
 registerMod("actions", SELF_MOD);

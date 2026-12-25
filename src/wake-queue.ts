@@ -24,7 +24,7 @@ import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { REPORT_KIND } from "./report.ts";
+import { REPORT_KIND, shownState } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
 import { classifyWake } from "./wake.ts";
@@ -106,8 +106,11 @@ export function wakeFromRecord(
     typeof record.data?.item === "string"
       ? { ship: record.data.item }
       : {}),
-    state,
-    line: text,
+    state: shownState(record.data),
+    line:
+      record.data?.unknown === true
+        ? `${text} (yours to answer: fleetctl hold list names it, then fleetctl answer <id> --option <number>)`
+        : text,
     reason: d.reason,
   };
 }

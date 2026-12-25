@@ -27,6 +27,7 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { planGateOf } from "./plan-gate.ts";
 import {
   findSpacedockRoot,
+  forFirstMate,
   PlanError,
   type PlanItem,
   readPlan,
@@ -105,6 +106,8 @@ export interface DockStatus {
   inFlight: TaskStatus[];
   queued: number;
   waiting: BearingHold[];
+  /** What an agent could not establish, held for the First Mate (task P29.SS2.SH1.T1). */
+  firstMate: BearingHold[];
   decided: Decided[];
   finished: Finished[];
   /** Whether build Tasks wait for an approved spec and a real breakdown, and the line that says so (task P30.SS1.SH1.T40). */
@@ -284,6 +287,7 @@ export function readStatus(
       finished.push({ task, at: r.ts, how: "done", line: text(r.data?.line) });
   }
   const newest = (a: Said, b: Said) => b.at.localeCompare(a.at);
+  const open = plan === undefined ? [] : openHolds(root, po);
   return {
     spacedock: name,
     path: root,
@@ -291,7 +295,8 @@ export function readStatus(
     sinceHours,
     inFlight,
     queued,
-    waiting: plan === undefined ? [] : openHolds(root, po),
+    waiting: open.filter((h) => !forFirstMate(h)),
+    firstMate: open.filter(forFirstMate),
     ...planGateOf(root, plan),
     decided: decided.sort(newest),
     finished: finished
@@ -366,12 +371,18 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
   const out: string[] = [];
   const parts = [`${s.inFlight.length} in flight`, `${s.queued} queued`];
   if (s.waiting.length > 0) parts.push(`${s.waiting.length} waiting on you`);
+  if (s.firstMate.length > 0)
+    parts.push(`${s.firstMate.length} waiting on the First Mate`);
   const opens = s.inFlight.reduce((n, t) => n + t.open.length, 0);
   if (opens > 0) parts.push(`${opens} open in tasks`);
   out.push(`${s.spacedock}: ${parts.join(", ")}`);
   for (const h of s.waiting)
     out.push(
       `  WAITING ON YOU ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}${h.recommendation ? ` [recommended: ${c(h.recommendation)}]` : ""}`,
+    );
+  for (const h of s.firstMate)
+    out.push(
+      `  WAITING ON THE FIRST MATE ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}`,
     );
   for (const t of s.inFlight) {
     const last =
@@ -573,7 +584,8 @@ export async function runStatusCommand(
       try {
         const s = readStatus(d.path, so, d.name);
         if (
-          s.inFlight.length + s.queued + s.waiting.length > 0 ||
+          s.inFlight.length + s.queued + s.waiting.length + s.firstMate.length >
+            0 ||
           root !== undefined
         )
           all.push(s);
