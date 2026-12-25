@@ -1494,6 +1494,14 @@ local_allowed = false
           .map((a) => last(a.cwd ?? "")),
       ).size,
       logLines: (await stats()).LOG ?? 0,
+      decisionsShop: holdsIn(shop, env1),
+      decisionsHere: holdsIn(shop, env1) + holdsIn(docs, env1),
+      decisionsSite: twoCores ? holdsIn(site, env2) : 0,
+      decisionsAway: twoCores ? holdsIn(site, env2) : 0,
+      // No decision of the made-up fleet is answered.
+      decided: 0,
+      // This computer's own.
+      cores: cpus().length,
       projectsHere: json<unknown[]>(["spacedock", "ls", "--json"], [], shop)
         .length,
       projectsAway: twoCores
@@ -1521,20 +1529,59 @@ local_allowed = false
       spendWeek: cost(since(7)),
       spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
       spendAll: cost(""),
-      // What went through the stand-in router today, as fleetctl reads it.
+      // What went through the stand-in router, as fleetctl reads it on each machine (both ask the same stand-in, so
+      // the fleet's figure is twice one machine's). Where the router has spend the tiles show its dollars; where it
+      // has none they show the estimate from the session logs.
       ...(() => {
-        const panel = json<{
-          total?: { requests?: number; cost_usd?: number };
-        }>(["spend", "panel", "--json"], {});
+        type Totals = { requests?: number; cost_usd?: number };
+        type Panel = {
+          total?: Totals;
+          week?: { total?: Totals } | null;
+          month?: { total?: Totals } | null;
+        };
+        const panels = [
+          json<Panel>(["spend", "panel", "--json"], {}, shop, env1),
+          ...(twoCores
+            ? [json<Panel>(["spend", "panel", "--json"], {}, site, env2)]
+            : []),
+        ];
+        const sum = (of: (p: Panel) => Totals | undefined, k: keyof Totals) =>
+          panels.reduce((n, p) => n + (of(p)?.[k] ?? 0), 0);
+        const day = (p: Panel) => p.total;
+        const week = (p: Panel) => p.week?.total;
+        const month = (p: Panel) => p.month?.total;
+        const some = sum(day, "requests") > 0;
         return {
-          routerRequests: panel.total?.requests ?? 0,
-          routerToday: (panel.total?.cost_usd ?? 0).toFixed(2),
+          routerRequests: sum(day, "requests"),
+          routerWeekRequests: sum(week, "requests"),
+          routerMonthRequests: sum(month, "requests"),
+          routerToday: sum(day, "cost_usd").toFixed(2),
+          spendTileToday: some
+            ? sum(day, "cost_usd").toFixed(2)
+            : cost(dayOf(today)),
+          spendTileWeek:
+            sum(week, "requests") > 0
+              ? sum(week, "cost_usd").toFixed(2)
+              : cost(since(7)),
+          spendTileMonth:
+            sum(month, "requests") > 0
+              ? sum(month, "cost_usd").toFixed(2)
+              : cost(`${dayOf(today).slice(0, 8)}01`),
         };
       })(),
       bugsOpen: (
         json<{ bugs?: { status?: string }[] }>(["bug", "list", "--json"], {})
           .bugs ?? []
       ).filter((b) => b.status === undefined || b.status === "open").length,
+      ...(() => {
+        const bugs =
+          json<{ bugs?: { status?: string }[] }>(["bug", "list", "--json"], {})
+            .bugs ?? [];
+        return {
+          bugsFixing: bugs.filter((b) => b.status === "fixing").length,
+          bugsClosed: bugs.filter((b) => b.status === "closed").length,
+        };
+      })(),
     } satisfies Truth);
     // The window's own list of spaces and terminals, for SPACES and CREW in the frame's side.
     const own = sh(app, ["ls"]);
@@ -1569,9 +1616,23 @@ local_allowed = false
                 id.toLowerCase(),
                 `cmd-${id.toLowerCase()}`,
                 `cmd-${id}`,
-                ...(m ? [`P${m[1]}.${m[2]}.${m[3]}`, `T${m[4]}`] : []),
+                ...(m
+                  ? [
+                      `P${m[1]}.${m[2]}.${m[3]}`,
+                      `T${m[4]}`,
+                      // a Task's first decision, short ("T2·D1")
+                      `T${m[4]}·D1`,
+                    ]
+                  : []),
               ];
             }),
+            // the sample pull request's number, and the lines of the sample ledger (the Ship's Log shows them)
+            "#12",
+            ...sample.ledger.flatMap((e) =>
+              Object.values(
+                (e as { data?: Record<string, unknown> }).data ?? {},
+              ).filter((v): v is string => typeof v === "string"),
+            ),
             ...agents.map((a) => a.name ?? ""),
             // every item of the sample plan, and each id's parents ("P1", "P1.SS1")
             ...plan.items.flatMap((it) => {

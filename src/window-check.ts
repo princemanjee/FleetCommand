@@ -289,8 +289,8 @@ export const READINGS: Reading[] = [
   {
     what: "spend, in the bottom line",
     in: "lcars-bottom",
-    find: /^~\$([\d.,]+) TODAY · ~\$([\d.,]+) THIS WEEK · ~\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE [A-Z]{3} \d{4}$/,
-    truth: ["spendToday", "spendWeek", "spendMonth", "spendAll"],
+    find: /^~?\$([\d.,]+) TODAY · ~?\$([\d.,]+) THIS WEEK · ~?\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE [A-Z]{3} \d{4}$/,
+    truth: ["spendTileToday", "spendTileWeek", "spendTileMonth", "spendAll"],
   },
   // ---- the same facts on the pages: wherever one is shown it is held against the made-up fleet
   {
@@ -350,6 +350,48 @@ export const READINGS: Reading[] = [
     truth: ["logLines"],
   },
   {
+    what: "projects, in the Ship's Log's filter",
+    in: "view shipslog",
+    find: /^All spacedocks \((\d+)\)$/,
+    truth: ["projects"],
+  },
+  {
+    what: "decisions waiting and decided on this fleet",
+    in: "view decisions",
+    find: /^fleet This fleet · (\d+) waiting · (\d+) decided$/,
+    truth: ["decisionsHere", "decided"],
+  },
+  {
+    what: "decisions waiting and decided on the second machine",
+    in: "view decisions",
+    find: /^fleet sample-pc · (\d+) waiting · (\d+) decided$/,
+    truth: ["decisionsAway", "decided"],
+  },
+  {
+    what: "decisions of the open project, on its Overview",
+    in: "view project/overview",
+    find: /^(\d+) decisions?$/,
+    truth: ["decisionsShop"],
+  },
+  {
+    what: "live agents of the open project",
+    in: "view project/overview",
+    find: /^(\d+) live$/,
+    truth: ["agentsShop"],
+  },
+  {
+    what: "machines in the spawn order",
+    in: "view vm/settings",
+    find: /spawn order of (\d+)$/,
+    truth: ["machines"],
+  },
+  {
+    what: "this computer's cores",
+    in: "view vm/overview",
+    find: /^(\d+) cores$/,
+    truth: ["cores"],
+  },
+  {
     what: "decisions of a project, on the Projects page",
     in: "view projects-page",
     find: /^waiting on you \((\d+) items?\)$/,
@@ -394,6 +436,21 @@ export const READINGS: Reading[] = [
     find: /\b(\d+) requests through StarFleet Command\b/,
     truth: ["routerRequests"],
   },
+  {
+    what: "requests through the router today, under the tile",
+    find: /^(\d+) requests? · through StarFleet Command$/,
+    truth: ["routerRequests"],
+  },
+  {
+    what: "requests through the router today, with their tokens",
+    find: /^(\d+) requests? · (?=[\d.,]+[KMB]? in · )/,
+    truth: ["routerRequests"],
+  },
+  {
+    what: "requests through the router in the last 7 days",
+    find: /^(?:\d{4}-\d\d-\d\d) to (?:\d{4}-\d\d-\d\d) · (\d+) requests?$/,
+    truth: ["routerWeekRequests"],
+  },
 ];
 
 /** The true value's name for a figure drawn after a label, on every page. */
@@ -404,10 +461,10 @@ export const UNDER: Record<string, string> = {
   "sidebar:SPACEDOCKS": "projects",
   "sidebar:MACHINES": "machines",
   "sidebar:AGENTS": "agents",
-  "Spent today": "spendToday",
-  "Spend today": "spendToday",
-  "Spent this week": "spendWeek",
-  "Spent this month": "spendMonth",
+  "Spent today": "spendTileToday",
+  "Spend today": "spendTileToday",
+  "Spent this week": "spendTileWeek",
+  "Spent this month": "spendTileMonth",
   "Agents working": "working",
   "Needs you": "needYou",
   "Machines online": "online/machines",
@@ -422,6 +479,14 @@ export const UNDER: Record<string, string> = {
   "view machines:Online": "online",
   "view project/machines:Machines": "machines",
   "view mailbox:All open": "needYou",
+  "view mailbox:Questions": "blocked",
+  "view bugs:Fixing": "bugsFixing",
+  "view bugs:Closed": "bugsClosed",
+  "view decisions:sample-shop": "decisionsShop",
+  "view decisions:sample-site": "decisionsSite",
+  "view shipslog:All spacedocks": "logLines",
+  "view vm/services:Hosted on sample-mac": "services",
+  "view vm/overview:Projects": "projectsHere",
   // The side lists: projects of each fleet, agents of each project, the load of each machine.
   "sidebar:This fleet": "projectsHere",
   "sidebar:sample-pc": "projectsAway",
@@ -455,6 +520,14 @@ export const FIXED: RegExp[] = [
   // Periods the product names in its labels.
   /\b(7d|7 days|30 days|24h)\b/,
   /\bflag above 10%/,
+  // Choices and legends the product lists.
+  /^(5|30) minutes$/,
+  /^(1|4) hours?$/,
+  /^1 day$/,
+  /^< 20%$/,
+  /^85%\+$/,
+  /^Disks ≥ 85%$/,
+  /^1\. sample-mac {3}2\. sample-pc$/,
   // Names of models and tools the product lists.
   /\bgpt-5\.5\b/,
   /\bgemini-3-pro\b/,
