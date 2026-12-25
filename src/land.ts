@@ -126,6 +126,7 @@ import {
   recordRefusal,
   WindowProofError,
 } from "./window-proof.ts";
+import { lowerPriority } from "./work-priority.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -634,6 +635,8 @@ export const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    // A landing step (a merge, a build, a step after landing) goes behind the owner's own programs.
+    lowerPriority(p.pid);
     p.stdout?.on("data", (d: Buffer) => {
       output += d;
     });
@@ -1878,6 +1881,8 @@ export function startLandRun(root: string): boolean {
       stdio: ["ignore", log, log],
       windowsHide: true,
     });
+    // The landing run and all it starts (its checks, builds and steps) go behind the owner's own programs.
+    lowerPriority(child.pid);
     child.on("error", () => {});
     child.unref();
     return child.pid !== undefined;
