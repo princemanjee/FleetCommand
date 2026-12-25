@@ -316,6 +316,15 @@ describe("a backlog is one short summary (T22)", () => {
     expect(text.length).toBeLessThan(600);
     expect(text).not.toContain("number 7 ");
   });
+  test("the newest ten are named, also when all came in at the same moment", () => {
+    const received = "2026-11-25T05:00:00.000Z";
+    for (const batch of [many, many.map((e) => ({ ...e, received }))]) {
+      const text = formatWakeMessage(batch);
+      expect(text).toContain("The newest 10: FleetCommand/T49 (done), ");
+      expect(text).toContain("FleetCommand/T40 (blocked). ");
+      expect(text).not.toContain("T39");
+    }
+  });
   test("a few wakes are still listed in full", () => {
     expect(formatWakeMessage(many.slice(0, 2))).toContain("number 1 ");
   });

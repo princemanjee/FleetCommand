@@ -455,6 +455,7 @@ function summariseWakes(entries: WakeEntry[]): string {
       : ` The Fleet Admiral's answers: ${answers.map(wakeItem).join(" | ")}.`;
   const newest = entries
     .filter((e) => e.reason !== ANSWER_REASON)
+    .reverse() // the queue is oldest first, so of wakes received in the same moment the later one comes first
     .sort((a, b) => waitsSince(b) - waitsSince(a))
     .slice(0, SUMMARY_NAMES)
     .map((e) => `${wakeWho(e)} (${e.state})`);
