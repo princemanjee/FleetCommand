@@ -497,7 +497,7 @@ export function provePage(
           "interrupted",
           c,
           p.part,
-          `a draw of the ${partName(p.part)} began and never ended`,
+          `a draw of the ${partName(p.part)} began and never ended: Herdr stopped it (a draw has about 50 ms of script time; the run notes say the longest draws)`,
         );
       if (p.words.some((w) => w.trim() === "Updating…"))
         add("updating", c, p.part, `the ${partName(p.part)} says "Updating…"`);

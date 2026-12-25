@@ -459,7 +459,8 @@ async function storeProgram(): Promise<number> {
         : {}),
       machinePass: () => ({
         version: getVersion(),
-        os: process.platform,
+        // The second machine is a Windows computer: the pages must name it so.
+        os: machine === AWAY ? "win32" : process.platform,
         reachable: true,
         watcher: { pid: process.pid, startedAt },
         stats: stats(),
@@ -748,12 +749,18 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       })[];
     };
     let ref = 0;
+    let askedPr = false;
     for (const it of plan.items) {
       delete it.agent;
       delete it.machine;
       if (it.level === "task") {
         it.ref = ++ref;
         it.after ??= [];
+        // One open pull request, for the PRs page: the first Task in work.
+        if (it.status === "doing" && !askedPr) {
+          askedPr = true;
+          it.pr = "https://example.com/sample-shop/pull/12";
+        }
       }
       if (it.hold) {
         it.status = "blocked";
@@ -987,6 +994,31 @@ local_allowed = false
       core(env2, AWAY);
       if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
       note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
+    }
+
+    // ---- one Assimilation, for its page. Its one program to study is on the second machine, so no Scan starts here
+    // (fleetctl would start a worker for a Scan on this machine).
+    {
+      const old = join(tree, "old-shop");
+      mkdirSync(old, { recursive: true });
+      const made = fc(
+        [
+          "assimilation",
+          "new",
+          "--species",
+          `${old}@${twoCores ? AWAY : HERE}`,
+          "--understand",
+          "How the old shop takes payments",
+          "--project",
+          DOCS,
+        ],
+        docs,
+      );
+      if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
+      else
+        runFaults.push(
+          `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
+        );
     }
 
     // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
@@ -1364,6 +1396,9 @@ local_allowed = false
       working: agents.filter((a) => a.status === "working").length,
       decisions: holds.length,
       bugs: count(json<unknown>(["bug", "list", "--json"], []), "bugs"),
+      prs: count(json<unknown>(["pr", "list", "--json"], []), "prs"),
+      assimilations: json<unknown[]>(["assimilation", "list", "--json"], [])
+        .length,
       secrets: count(
         json<unknown>(["secret", "list", "--json"], []),
         "secrets",
@@ -1486,6 +1521,21 @@ local_allowed = false
         ),
       ],
     };
+    // Herdr stops a part's draw after about 50 ms of script time (docs/development.md, "A draw has about 50 ms"): a
+    // draw that "began and never ended" is one it stopped. The longest draws that did end say how near each part is.
+    const draws = shared()["mp.drawCuts"] as
+      | { cut?: Record<string, number>; slowestMs?: Record<string, number> }
+      | undefined;
+    const slow = Object.entries(draws?.slowestMs ?? {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+    note(
+      `the longest draws that ended, of about 50 ms each part has before Herdr stops it: ${slow.map(([k, v]) => `${k} ${v} ms`).join(", ") || "none was said"}; draws that were stopped: ${
+        Object.entries(draws?.cut ?? {})
+          .map(([k, v]) => `${k} ${v}`)
+          .join(", ") || "none"
+      }; load ${loadavg()[0]?.toFixed(1)} on ${cpus().length} cores`,
+    );
     note(
       `fleetctl says: ${Object.entries(truth)
         .map(([k, v]) => `${k} ${v}`)
