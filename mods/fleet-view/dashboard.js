@@ -611,7 +611,7 @@ function series() {
     : U.days && U.ext ? { gemini: tok.map((x) => U.days[x.day]?.gemini ?? 0), agy: tok.map((x) => U.days[x.day]?.agy ?? 0) }
     : extDays(tok.map((x) => x.day));
   const otherTok = tok.map((x) => (!D && U.days ? U.days[x.day]?.other ?? 0 : 0));
-  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, other: otherTok, gemini: ext.gemini, agy: ext.agy, tasks };
+  SER = { at: S.at, of: S.projects.length, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, other: otherTok, gemini: ext.gemini, agy: ext.agy, tasks };
   return SER;
 }
 const sum = (a, from = 0, to = a.length) => a.slice(from, to).reduce((s, x) => s + x, 0);
@@ -866,6 +866,11 @@ function straysPanel(t) {
 }
 
 // ------------------------------------------------------------ view
+/**
+ * Task P30.SS1.SH1.T60: the page's list was read before the store's projects were in, so it is empty while the store has some
+ * (or has not said), or the charts were made from that empty list (`of` projects). Its 0s are then not totals.
+ */
+export const dashUnread = (mine, of = null) => liveUsable() && (mine.length ? of === 0 : !liveProjectsReady() || liveProjectsNow().length > 0);
 export function dashboardView(ws, t, cx) {
   decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
@@ -879,9 +884,9 @@ export function dashboardView(ws, t, cx) {
   const needsN = needsTotal(G);
   const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
   if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
-  if (!S.at) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  if (!S.at || dashUnread(S.projects)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
   const X = seriesNow(cx);
-  if (!X) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  if (!X || dashUnread(S.projects, X.of)) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
   sample(G);
   const cw = ws.contentW();
   const wide = cw >= 1000;
