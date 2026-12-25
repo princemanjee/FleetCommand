@@ -5,9 +5,7 @@
 // The gate itself is src/window-proof.ts; this file reads the flags, tells whether the caller
 // is the owner, and runs the gate before `task accept` (src/plan-command.ts) and `ship merge`.
 import { hostname } from "node:os";
-import { LABEL_ROLE } from "./dispatch.ts";
-import { createHcClient } from "./herdr/client.ts";
-import { connectHc } from "./herdr/transport.ts";
+import { terminalRole } from "./agent-guard.ts";
 import type { Platform } from "./paths.ts";
 import { type PlanCommandOptions, runPlanCommand } from "./plan-command.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
@@ -25,23 +23,6 @@ import {
 
 export const PROOF_USAGE =
   "Usage: fleetctl task proof <task> --pictures <folder> --pages <page,page...> [--machine <name>] [--root <path>]";
-
-/** The role label of the terminal named by HC_TERMINAL_ID, asked of herdr-core. */
-async function terminalRole(
-  env: Record<string, string | undefined>,
-): Promise<string | undefined> {
-  const id = (env.HC_TERMINAL_ID ?? "").trim();
-  if (id === "") return undefined;
-  const session = await connectHc();
-  try {
-    const client = createHcClient(session);
-    await client.hello();
-    const t = await client.call("terminal.get", { terminal: id });
-    return t.labels?.[LABEL_ROLE];
-  } finally {
-    session.close();
-  }
-}
 
 export interface GateIo {
   cwd?: string;

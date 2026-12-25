@@ -162,6 +162,8 @@ export function startCore(hc: string, fleetHome: string): GateCore {
     "HC_TERMINAL_SOCKET",
     "HC_TERMINAL_ID",
     "HC_SCOPE",
+    // The gate accepts and merges as the owner, also when an agent runs it (task P30.SS1.SH1.T47).
+    "FLEET_COMMANDER_TASK",
   ])
     delete env[name];
   env.HC_SESSION = session;
