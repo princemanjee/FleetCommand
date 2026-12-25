@@ -2,7 +2,7 @@
 
 This glossary maps the plain words used in the agent contract and agent-facing documentation to their screen names (the Starfleet tactical terms displayed on the FleetCommand screens).
 
-The chain of command, top to bottom, is Fleet Admiral (the owner), Orchestrator, First Mate, Admiral, Captain, Commander, Fighter; each reports one link up (`fleetctl chain`).
+The chain of command, top to bottom, is Fleet Admiral (the owner), Orchestrator, Director, First Mate, Admiral, Commodore, Captain, Commander, Fighter; each reports one link up (`fleetctl chain`). Every layer below the owner is an orchestrator of its own level (decision D31).
 
 Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, `fleetctl sector`) and internal `.fleet/` directory names remain unchanged.
 
@@ -10,11 +10,13 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | --- | --- | --- |
 | owner | Fleet Admiral | The human user who owns the fleet and repository, and accepts finished tasks. |
 | top orchestrator | Orchestrator | The one agent at the top of the chain of command that the owner talks to; it commands each fleet through that fleet's First Mate (decision D18). |
-| supervisor | First Mate | The orchestrator agent of one fleet (one machine): it directs that fleet's agents, reviews checked work, answers agent decisions and reports to the Orchestrator. Each fleet has its own. |
-| epic orchestrator | Admiral | The agent that holds one Planet: it is given only the epic's brief and commands that Planet's Captains. |
-| sprint orchestrator | Captain | The agent that holds one Ship: it is given only the Ship's Tasks and commands their Commanders. Every Ship has one. |
-| agent | Commander | The worker agent running in an isolated copy to complete a single task. |
-| sub agent | Fighter | A worker its Commander starts for one Target (a single work item). |
+| director | Director | The layer under the Orchestrator, one for all fleets. It is code, not a model: it places work on the machine that has room, within the caps and spawn order of the charter (decision D34). |
+| machine agent | First Mate | The agent of one fleet (one machine), which the agent contract calls the supervisor: it takes the work the Director places there, directs that fleet's agents, reviews checked work and answers agent decisions. Each fleet has its own. |
+| epic agent | Admiral | The agent that holds one Planet: it is given only the epic's brief. |
+| feature agent | Commodore | The rank that holds one Space Station: it is given only that Space Station and its Ships by title and status. `fleetctl` does not start this agent yet. |
+| sprint agent | Captain | The agent that holds one Ship: it is given only the Ship's Tasks and commands their Commanders. Every Ship has one. |
+| task agent | Commander | The worker agent running in an isolated copy to complete a single task. |
+| work item agent | Fighter | A worker its Commander starts for one Target (a single work item). |
 | machine | Sector | A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003). |
 | service | Service | A long-running program the fleet relies on (OmniRoute, the live store, a Docker service, the plan home, the watcher). Each has a probe, a keeper and a host; the list is `<fleet home>/services.json` (`fleetctl services list`). |
 | host | Host | The Sector a service runs on, or `every` for a per-machine service such as the watcher. A machine checks only the services it hosts; the plan home service's host is the `plan_home_sector` setting. |
