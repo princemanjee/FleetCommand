@@ -344,21 +344,6 @@ try {
     120_000,
     "the sent line is in the window's backup",
   );
-  if (process.env.P30_T5_DEBUG) {
-    const gen = join(appHome, "mods", "fleet-view", ".gen");
-    note(
-      `debug .gen: ${existsSync(gen) ? readdirSync(gen).join(", ") : "none"}`,
-    );
-    note(
-      `debug backup: ${existsSync(backup) ? readdirSync(backup).join(", ") : "none"}`,
-    );
-    for (const f of ["owner-inputs.log", "chat-first.log"])
-      if (existsSync(join(gen, f)))
-        note(`debug ${f}:\n${readFileSync(join(gen, f), "utf8").slice(-3000)}`);
-    note(`debug inputs: ${JSON.stringify(inputs()).slice(0, 3000)}`);
-    note(`debug status: ${run(["status"]).stdout.slice(0, 2000)}`);
-    throw new Error("debug stop");
-  }
   const kept = inputs().find((x) => String(x.text ?? "").includes(SENT));
   check(
     String(kept?.text ?? "").includes("notes.txt"),
