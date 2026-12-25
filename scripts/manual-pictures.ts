@@ -261,7 +261,7 @@ function terminal(
         "--json",
         "--no-parent",
         "--name",
-        name.replace(/[^a-z0-9_-]/g, "-").slice(0, 32),
+        name.replace(/[^a-z0-9_.-]/g, "-").slice(0, 32),
         "--cwd",
         cwd,
         "--",
@@ -310,6 +310,7 @@ function agents(m: Machine, built: BuiltProject[]) {
         ...base,
         "fleet.role": "commander",
         "fleet.class": r.agent.class,
+        "fleet.model": r.agent.model,
         "herdr.tab": `${r.project}:${r.task}`,
       });
       if (r.agent.fighter)
@@ -321,7 +322,10 @@ function agents(m: Machine, built: BuiltProject[]) {
           "working",
           {
             ...base,
-            "fleet.role": "lieutenant",
+            "fleet.role": "fighter",
+            "fleet.rank": "lieutenant",
+            "fleet.target": `${r.task}.TG1`,
+            "fleet.model": r.agent.fighter.model,
             "fleet.class": r.agent.class,
             "herdr.tab": `${r.project}:${r.task}`,
           },
@@ -494,6 +498,11 @@ try {
     .replace(
       /export const FLEET_EVERY = \d+;/,
       "export const FLEET_EVERY = 5000;",
+    )
+    // With no live store joined the status bar would say "agents: reading..." for good.
+    .replace(
+      /export const liveBaseReady = .*/,
+      "export const liveBaseReady = () => true;",
     );
   if (!/windowHidden\(\) \{ return false/.test(awake) || awake === source)
     throw new Error("FleetView's windowHidden() has changed; see this line");
