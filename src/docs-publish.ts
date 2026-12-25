@@ -622,14 +622,13 @@ export async function afterDocsAnswer(
     };
   });
   if (found === undefined) return undefined;
-  if (
-    found.hold?.answer?.by === "fleet-admiral" &&
-    (found.hold.answer.chosen?.length ?? 0) === 0
-  )
+  const owners =
+    found.hold?.answer?.by === "fleet-admiral" ||
+    found.hold?.answer?.quoted === true;
+  if (owners && (found.hold?.answer?.chosen?.length ?? 0) === 0)
     return "docs update not published, and not asked again: the First Mate settles these words (fleetctl hold docs-answer publish|not-now|ask)";
   if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
-    return found.hold?.answer?.by === "fleet-admiral" &&
-      found.hold.answer.chosen?.includes(LATER_OPTION)
+    return owners && found.hold?.answer?.chosen?.includes(LATER_OPTION)
       ? "docs update not published, and not asked again until this answer is changed (fleetctl hold docs-answer publish|ask)"
       : "docs update not published; the next manuals change asks again, listing every change since the last publish";
   // Only the plan home publishes (task P10.SS1.SH1.T175): a container or another machine's copy never does.

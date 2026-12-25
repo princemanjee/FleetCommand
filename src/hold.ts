@@ -62,6 +62,7 @@ import {
   type DocsPublisher,
   openDocsQuestion,
   publishTip,
+  raisesDocsDecision,
 } from "./docs-publish.ts";
 import {
   runAutoPublish,
@@ -80,6 +81,7 @@ import { fileDecision } from "./memory-filing.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { expirePermissions } from "./permission.ts";
+import { planHome } from "./plan-home.ts";
 import { finishUnmergedPlan } from "./plan-share.ts";
 import {
   ANSWER_BY,
@@ -101,7 +103,7 @@ import {
 import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
-import { settleReviews } from "./review-close.ts";
+import { isAutomatic, settleReviews } from "./review-close.ts";
 import { listShips } from "./ship.ts";
 
 export interface HoldInput {
@@ -285,6 +287,8 @@ export interface AnswerInput {
   words: string;
   /** The words as their own (not an option's text), kept as the answer's own words. */
   own?: string;
+  /** The words are the Fleet Admiral's, recorded by someone else (`hold answer`). */
+  quoted?: boolean;
   /** Who answered (task P10.SS1.SH1.T134); left out for an automatic approval, which no one answered. */
   by?: AnswerBy;
   /** The decision this one is closed as a copy of (task P10.SS1.SH1.T160); set by `closeAsCopy` only. */
@@ -533,6 +537,7 @@ function answerInPlan(
           ...(input.own === undefined || input.own.trim() === ""
             ? {}
             : { own: input.own }),
+          ...(input.quoted === true ? { quoted: true } : {}),
         },
       },
     };
@@ -1261,6 +1266,11 @@ async function docsAnswerCommand(
     )
       throw new PlanError(`give one of: ${STANDING_ANSWERS.join(", ")}`);
     await refuseAgentAnswer(root, o);
+    // Only the plan home publishes, and its file is the one read: a change made elsewhere would do nothing.
+    if (!raisesDocsDecision(po))
+      throw new PlanError(
+        `not changed: only the plan home publishes; run this on ${planHome(po) ?? "the plan home"}: fleetctl hold docs-answer ${value}`,
+      );
     await setStandingAnswer(root, value as StandingAnswer, po);
     await syncDocs(root, po);
     o.out(`docs update standing answer: ${value}`);
@@ -1516,7 +1526,13 @@ export async function runHoldCommand(
       await refuseAgentAnswer(root, o);
       const item = await answerHold(
         root,
-        { id: target, option, words, by: answeredBy(f, o.env) },
+        {
+          id: target,
+          option,
+          words,
+          by: answeredBy(f, o.env),
+          quoted: !isAutomatic(words),
+        },
         po,
       );
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
