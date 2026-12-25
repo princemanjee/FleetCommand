@@ -113,18 +113,36 @@ const shot = (name: string) => {
 // macOS puts a hidden app to sleep some 30 s after its last frame (priority 46 falls to 4, and under a load it then gets
 // no processor time at all), which it does not do to a window in view: a wait takes a frame every second.
 let framed = 0;
-const awake = async (ms: number) => {
-  if (Date.now() - framed > 1000) {
-    run(["shot", join(out, ".frame.png")]);
-    framed = Date.now();
+// The store answers from this program, so a picture is waited for without holding the program up. How long the slowest one
+// took and the window's lowest priority say whether the window itself was kept from running.
+let slowestFrame = 0;
+let lowest = 99;
+const frame = async () => {
+  const from = Date.now();
+  const p = Bun.spawn([app, "shot", join(out, ".frame.png")], {
+    env,
+    stdout: "ignore",
+    stderr: "ignore",
+    windowsHide: true,
+    timeout: 60_000,
+  });
+  await p.exited;
+  framed = Date.now();
+  slowestFrame = Math.max(slowestFrame, framed - from);
+  if (process.platform !== "win32" && win?.pid) {
+    const ps = spawnSync("ps", ["-o", "pri=", "-p", String(win.pid)]);
+    lowest = Math.min(lowest, Number(ps.stdout.toString().trim() || 99));
   }
+};
+const awake = async (ms: number) => {
+  if (Date.now() - framed > 1000) await frame();
   await sleep(ms);
 };
 // A window hidden on a Mac draws a frame only when a picture is taken, so a page's first picture is its first draw, from
 // before anything it asked for came in. Frames nobody keeps, 250 ms apart, stand for the ones a window in view draws.
 const frames = async (ms: number) => {
   for (const to = Date.now() + ms; Date.now() < to; await sleep(250))
-    run(["shot", join(out, ".frame.png")]);
+    await frame();
 };
 // biome-ignore lint/suspicious/noExplicitAny: the window's shared values
 const shared = (): Record<string, any> => {
@@ -155,11 +173,21 @@ let answers = 0;
 let server: ReturnType<typeof serve> | undefined;
 let port = 0;
 function serve(at: number) {
-  return Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
+  return Bun.serve<{
+    s: ReturnType<FakeStore["connect"]>;
+    at: number;
+    owed: number;
+    asked: string;
+  }>({
     hostname: "127.0.0.1",
     port: at,
     fetch(req, srv) {
-      if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
+      if (
+        srv.upgrade(req, {
+          data: { s: store.connect(), at: Date.now(), owed: 0, asked: "" },
+        })
+      )
+        return undefined;
       return new Response("a store for a proof", { status: 400 });
     },
     websocket: {
@@ -178,11 +206,18 @@ function serve(at: number) {
         // The answer to a request comes `late` ms after it, as from a store or a window that is slow to get its turn.
         if (!/^(PING|PUB)/.test(text)) return void ws.data.s.write(text);
         answers++;
-        void sleep(late).then(() => ws.data.s.write(text));
+        ws.data.owed++;
+        ws.data.asked = text.split("\r\n")[0]?.slice(0, 90) ?? "";
+        void sleep(late).then(() => {
+          ws.data.owed--;
+          ws.data.s.write(text);
+        });
       },
       close(ws, code, reason) {
-        if (code !== 1000 && code !== 1005)
-          note(`  a connection closed: ${code} ${reason}`);
+        if ((code !== 1000 && code !== 1005) || ws.data.owed > 0)
+          note(
+            `  a connection closed by the window: ${code} ${reason}, ${((Date.now() - ws.data.at) / 1000).toFixed(1)} s old, ${ws.data.owed} answers owed, the last to ${ws.data.asked}`,
+          );
         ws.data.s.close();
       },
     },
@@ -335,6 +370,7 @@ const pictures = async (prefix: string) => {
 /**
  * That no view was left as it was before a draw the runtime cut off ("This view could not be re-rendered"). The runtime
  * counts by the clock, so on a machine others use too a cut now and then is nothing the window can help: it draws again.
+ * A page that was still cut off when the next one was opened was never seen, whatever was drawn after it.
  */
 const drawn = async (what: string) => {
   let d = shared()["mp.drawCuts"];
@@ -349,14 +385,15 @@ const drawn = async (what: string) => {
     0,
   );
   const left = (d?.left ?? []) as string[];
+  const never = Object.keys((d?.never ?? {}) as Record<string, number>);
   const slowest = Object.entries((d?.slowestMs ?? {}) as Record<string, number>)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 4)
     .map((c) => c.join(" "))
     .join(", ");
   check(
-    d !== undefined && left.length === 0,
-    `${what}: ${n} draws cut off, ${left.length ? `left so: ${left.join(", ")}` : "every one drawn again"}; the longest took, in ms: ${slowest}`,
+    d !== undefined && left.length === 0 && never.length === 0,
+    `${what}: ${n} draws cut off, ${left.length ? `left so: ${left.join(", ")}` : never.length ? `never drawn while open: ${never.join(", ")}` : "every one drawn again"}; the longest took, in ms: ${slowest}`,
   );
 };
 
@@ -479,7 +516,7 @@ if (a.includes("secret") && a.includes("get")) {
       shot(`1-loaded-${round}-${name}`);
       if (n % PAGES.length === 0)
         note(
-          `minute ${((Date.now() - from) / 60_000).toFixed(1)}: load average ${loadavg()[0]?.toFixed(0)}; ${seen.at(-1)}; polls ended well ${polls.size}`,
+          `minute ${((Date.now() - from) / 60_000).toFixed(1)}: load average ${loadavg()[0]?.toFixed(0)}; ${seen.at(-1)}; polls ended well ${polls.size}; the slowest picture ${slowestFrame} ms, the window's lowest priority ${lowest}`,
         );
     }
     check(

@@ -1199,6 +1199,22 @@ const recText = (d) => {
 // Task P30.SS1.SH1.T32: a row a machine not heard from listed last says so, and how old it is.
 const agedChip = (fleet, aged) => div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`${fleetLabel(fleet)} ${aged}`);
 const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
+/**
+ * Task P30.SS1.SH1.T64: the rows of one page of the list. Every draw drew every decision ever decided, 40 ms for 250 of them:
+ * with the machine a little slower the runtime cut each draw off, and the page before it stayed under this one's header.
+ * What waits comes first, over every spacedock; then the decided ones. `lists`: [{ g, rows }], a row being { open, ... }.
+ * Gives the same shape with this page's rows, each spacedock's in their own order, and how many are before and after them.
+ */
+export const DEC_PAGE = 40;
+export function decisionPage(lists, page = 0, size = DEC_PAGE) {
+  const all = [];
+  for (const open of [true, false]) for (const l of lists) for (const r of l.rows) if (Boolean(r.open) === open) all.push(r);
+  const last = Math.max(0, Math.ceil(all.length / size) - 1);
+  const at = Math.min(last, Math.max(0, page));
+  const on = new Set(all.slice(at * size, (at + 1) * size));
+  return { page: at, before: at * size, after: Math.max(0, all.length - (at + 1) * size), total: all.length,
+    lists: lists.map((l) => ({ g: l.g, rows: l.rows.filter((r) => on.has(r)) })).filter((l) => l.rows.length) };
+}
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
@@ -1377,16 +1393,17 @@ export function decisionsView(ws, t, cx, openForm) {
         .child(button(t, `mp-dec-pa2-${rid}`, PROMPT_ANSWERS[1], answerWith(PROMPT_ANSWERS[1]), { small: true }))
         .child(button(t, `mp-dec-pa3-${rid}`, PROMPT_ANSWERS[2], answerWith(PROMPT_ANSWERS[2]), { small: true })));
   };
-  const group = (g) => {
+  const held = grillingHolds();
+  const listed = (g) => (G.tab === "prompts"
+    ? g.items.filter(promptOpen).map((d) => ({ open: true, draw: () => promptRow(g, d) }))
+    : [...g.items.filter((d) => !held.has(String(d.key)) && !isPrompt(d)).map((d) => ({ open: !d.answer, draw: () => row(g, d) })),
+      ...g.plan.map((it) => ({ open: true, draw: () => planRow(g, it) }))]);
+  const group = ({ g, rows: mine }) => {
     // What only a machine not heard from lists may still wait there: never "All decided" (task P30.SS1.SH1.T32).
     const old = oldText();
     const [label, color] = g.level ? ALERT[g.level] : g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
-    const held = grillingHolds();
-    const rows = G.tab === "prompts"
-      ? g.items.filter(promptOpen).map((d) => promptRow(g, d))
-      : [...g.items.filter((d) => !held.has(String(d.key)) && !isPrompt(d)).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it))];
-    if (!rows.length) return div();
+    const rows = mine.map((r) => r.draw());
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
@@ -1396,6 +1413,15 @@ export function decisionsView(ws, t, cx, openForm) {
   };
   const byFilter = G.filter ? groups.filter((g) => g.key === G.filter) : groups;
   const shown = G.tab === "prompts" ? byFilter.filter((g) => g.items.some(promptOpen)) : byFilter;
+  // Another list (a chip, a tab, the page opened again) starts at its first page.
+  const listKey = `${G.tab ?? ""}|${G.filter ?? ""}|${sel}|${vKey}`;
+  if (G.pageOf !== listKey) { G.pageOf = listKey; G.page = 0; }
+  const on = decisionPage(shown.map((g) => ({ g, rows: listed(g) })), G.page ?? 0);
+  const turn = (id, label, page) => button(t, id, label, (_e, cx2) => { G.page = page; cx2.notify(); }, { small: true });
+  const turns = on.before || on.after ? h_flex().id("mp-dec-turn").gap(T.sp.md).items_center()
+    .when(on.before > 0, (el) => el.child(turn("mp-dec-prev", "Previous", on.page - 1)))
+    .child(div().text_size(T.text.sm).text_color(t.muted).child(`${on.before + 1} to ${on.total - on.after} of ${on.total}`))
+    .when(on.after > 0, (el) => el.child(turn("mp-dec-next", `Next (${on.after})`, on.page + 1))) : null;
   const nPrompts = groups.reduce((n, g) => n + g.items.filter(promptOpen).length, 0);
   const tab = (id, label, n, on) => h_flex().id(`mp-dec-tab-${id}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
@@ -1414,7 +1440,8 @@ export function decisionsView(ws, t, cx, openForm) {
     .child(chips)
     .when(Boolean(grill) && G.tab !== "prompts", (el) => el.child(grill))
     .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`)))
-    .children(shown.map(group));
+    .children(on.lists.map(group))
+    .when(Boolean(turns), (el) => el.child(turns));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
