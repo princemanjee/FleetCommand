@@ -765,6 +765,8 @@ export async function dispatchTask(
             }),
           }),
     });
+    if (unsure)
+      message += `\n\nYour tools can only read. If this Task turns out to need a file changed or written, do not work around it: run fleetctl report blocked "<which file must be written>" --key cannot-write`;
   }
   if (deps.routeGate !== undefined) {
     const gate = await deps.routeGate({ repo, ship, charter });

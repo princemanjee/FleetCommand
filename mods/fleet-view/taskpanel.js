@@ -601,9 +601,10 @@ export function startableAgent(p, x) {
   if (!who || x.status === "done") return null;
   return p.agents?.find((a) => a.name === who) ?? p.agents?.find((a) => a.name === x.assignee) ?? { name: who };
 }
-export function startTaskAgent(p, x) {
+// `kind` is "build" from the Start as build button, so a template that cannot write is refused; Start agent names none.
+export function startTaskAgent(p, x, kind) {
   const agent = startableAgent(p, x);
-  if (agent && startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
+  if (agent && startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id, kind })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
 }
 function terminalTab(host, t, p, x, w, live, events) {
   const who = workerOf(p, x);
@@ -622,6 +623,7 @@ function terminalTab(host, t, p, x, w, live, events) {
       .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
       .when(Boolean(w) && !w.pruned && Boolean(w.path) && !w.machine && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-shell", "Open live shell", () => { openTermShell(x.id, `Shell · #${x.id}`); }, { small: true, iconName: "terminal" })))
       .when(!live && isEngineProject(p) && Boolean(startableAgent(p, x)), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => startTaskAgent(p, x), { small: true, iconName: "play" })))
+      .when(!live && isEngineProject(p) && Boolean(startableAgent(p, x)), (el) => el.child(button(t, "mp-tp-term-build", "Start as build", () => startTaskAgent(p, x, "build"), { small: true })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && Boolean(p.fm), (el) => el.child(agent.startReq?.state === "pending"
         ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)
         : button(t, "mp-tp-term-req", "Ask firstmate to start it", () => { askFirstmateStart(p, agent, `asked from task #${x.id}`); }, { small: true, iconName: "play" })))

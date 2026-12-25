@@ -4893,7 +4893,8 @@ export function startAgent(project, agent, goal, opts = {}) {
   const cls = ENGINE_CLASS[agent?.app];
   const dispatch = (id) => {
     keepRefusal(project, id, "");
-    return fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
+    // `opts.kind` is the kind the owner picked (the panel's Start as build); with none, fleetctl decides.
+    return fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}), ...(opts?.kind ? { kind: opts.kind } : {}) })
       .then((r) => {
         if (r?.ok) return;
         const why = r?.err || `fleetctl dispatch ${id} failed`;

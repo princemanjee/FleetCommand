@@ -201,7 +201,8 @@ export function runCommand(c) {
   }
   // "task-start:<spacedock>|<task id>" opens the Task's Terminal tab and presses its Start agent button, so a check can
   // show the real window without the pointer (task P30.SS2.SH5.T4).
-  const ts = /^task-start[:=]([^|]+)\|(.+)$/.exec(String(c));
+  // A third part, "|build", presses Start as build.
+  const ts = /^task-start[:=]([^|]+)\|([^|]+)(?:\|(build))?$/.exec(String(c));
   if (ts) {
     const slug = cachedSpacedock(ts[1].trim())?.slug ?? ts[1].trim();
     const id = ts[2].trim();
@@ -210,7 +211,7 @@ export function runCommand(c) {
       m.openTaskPanel(slug, id, "terminal");
       const full = await loadProject(slug);
       const x = full?.tasks?.find((y) => String(y.id) === id);
-      if (x) m.startTaskAgent(full, x);
+      if (x) m.startTaskAgent(full, x, ts[3]);
     }).catch(() => {});
     showCenter("mp-view");
     return;

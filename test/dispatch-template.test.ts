@@ -887,6 +887,9 @@ describe("a Task that must change files needs a template that can write", () => 
       expect(r.brief).toContain("(scout)");
       expect(wakes().length).toBe(before + 1);
       expect(wakes().join("\n")).toContain("has no Files line");
+      // And the agent is told to report it, should it find it must write after all.
+      expect(r.brief).toContain("fleetctl report blocked");
+      expect(r.brief).toContain("--key cannot-write");
     }
   });
 
