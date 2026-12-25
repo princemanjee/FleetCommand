@@ -28,8 +28,25 @@ Walked through on 25 Dec 2026. Built site: commit `ca96576d` (branch `fleet/cmd/
 | Every page at both widths on both machines | Yes, table below |
 | Home, About, Creator in the hybrid style | Yes |
 | Docs and manuals in LCARS, search and Mac/PC filter working (D11) | Yes, "Controls driven" below |
-| `bun run check` passes | See "Check" below |
+| `bun run check` passes | **Not run here** (supervisor's order, message 0002): see "Check" below |
 | Publish decision on the Decisions page | Raised with this Task's report |
+
+## Check
+
+The full `bun run check` did **not** finish on this branch. A first run, before the fixes, had no failing test and exited 1 only because this walk-through was writing screenshots into the copy while it ran. A second run waited in the one-suite-at-a-time queue until the supervisor ordered it stopped (message 0002); the landing runs the full check on this branch combined with `main`.
+
+Run after merging `origin/main` (commit `90b6dd5c`), all passing:
+
+```
+bun run check:plain-words    pass
+bun run check:secrets:all    pass
+bun run lint                 pass
+bun run format:check         pass
+bun run typecheck            pass
+bun test <38 affected files> 397 pass, 3 skip, 0 fail
+```
+
+The dry run was repeated on `90b6dd5c`: link check 0 problems, 354 files staged, nothing pushed. The screenshots are of `ca96576d`, before that merge.
 
 ## Found and fixed here
 
