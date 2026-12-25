@@ -254,7 +254,7 @@ describe("the Captain's brief", () => {
     expect(brief).toContain("at most 2 Commanders active at once");
     // The Captain reports up the chain of command to its Planet's Admiral (decision D18).
     expect(brief).toContain("When you must ask the Admiral of P1");
-    expect(brief).toContain('fleetctl captain send big "<line>" --to admiral');
+    expect(brief).toContain("fleetctl captain send big '<line>' --to admiral");
     expect(brief).not.toContain("--to first-mate");
     expect(brief).toContain("fleetctl inbox list big");
     expect(brief).not.toContain(repo);

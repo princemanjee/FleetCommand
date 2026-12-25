@@ -35,14 +35,14 @@ allow = [
   "Bash(git blame:*)",
   "Bash(git rev-parse:*)",
   "Bash(git branch --list:*)",
+  "Bash(git remote -v:*)",
+  "Bash(git stash list:*)",
   "Bash(ls:*)",
-  "Bash(cat:*)",
   "Bash(head:*)",
   "Bash(tail:*)",
   "Bash(grep:*)",
   "Bash(wc:*)",
   "Bash(pwd:*)",
-  "Bash(cd:*)",
 ]
 mcp = []
 read_only = false
