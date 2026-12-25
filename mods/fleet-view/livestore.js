@@ -739,6 +739,8 @@ export function createLiveClient(o) {
       await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), silent(() => written || failed, () => new Error("no answer to CONNECT"))]);
       written = true;
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
+      // Task P30.SS1.SH1.T64: a store that answers again is being read, not down, though all of it may take a while.
+      if (state.phase === "down") setState({ phase: "loading", error: null });
       if (reads) {
         const streams = new Map();
         // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only

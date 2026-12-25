@@ -62,6 +62,7 @@ export default class MacProjects extends View {
     // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
     // socket and reconnect loop running, and the one before it its hc read timer).
     try { this.part?.gone?.(cx); } catch {}
+    DRAWS.open.delete(this);
   }
 
   render(cx) {
@@ -69,7 +70,7 @@ export default class MacProjects extends View {
     // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
     if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
     if (!this.part) return div().child("fleet-view: unknown role");
-    const d = drawBegins(this);
+    const d = drawBegins(this, cx);
     const el = this.part.render(cx);
     drawEnds(this, d);
     return el;
@@ -79,28 +80,54 @@ export default class MacProjects extends View {
 // Task P30.SS1.SH1.T13 (message 30): a draw the runtime cuts off runs no catch and is in no log; the view then says "could not
 // be re-rendered". So each draw is noted when it begins and when it ends: one that began and never ended was cut off. A proof
 // run reads the counts from the window's kept values (mp.drawCuts), and the longest draw of each view with them.
+// `open`: the views whose last draw did not end, so what they show is older than what they were asked to show.
 const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
+DRAWS.open ??= new Map();
 /** "<view>" or, for the two that draw by page, "<view> <page>[/<tab>]". */
 function drawName(role) {
   if (role !== "view" && role !== "sidebar") return role;
   try { const p = view(); return `${role} ${p?.kind ?? "?"}${p?.tab ? `/${p.tab}` : ""}`; } catch { return role; }
 }
-function drawBegins(v) {
+// Task P30.SS1.SH1.T64: the runtime counts a draw's time by the clock, so with every processor busy even the header's 1 ms is
+// cut off, and the view stayed on "could not be re-rendered" over the page before it until something else changed. A view
+// whose last draw was cut off asks for another, after REDRAW_MS and twice as long after each further cut.
+export const REDRAW_MS = 250;
+const REDRAW_MAX_MS = 8000;
+function lookAfter(v, cx) {
+  const now = Date.now();
+  if (v.lookAt && now < v.lookAt + 5000) return; // one timer at a time; one that was lost is not waited for
+  const ms = Math.min(REDRAW_MAX_MS, REDRAW_MS * 2 ** (v.cutRow ?? 0));
+  try {
+    cx.timer.after(ms, (c) => {
+      v.lookAt = 0;
+      if (!v.drawing) return;
+      v.cutRow = Math.min(10, (v.cutRow ?? 0) + 1);
+      (c ?? cx).notify();
+    });
+    v.lookAt = now + ms;
+  } catch {}
+}
+function drawBegins(v, cx) {
+  lookAfter(v, cx);
   if (v.drawing) DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
   v.drawing = drawName(v.roleName ?? "?");
+  DRAWS.open.set(v, Date.now());
   return Date.now();
 }
 function drawEnds(v, from) {
   const name = v.drawing || "?", ms = Date.now() - from;
   v.drawing = false;
+  v.cutRow = 0;
+  DRAWS.open.delete(v);
   if (ms > (DRAWS.slow[name] ?? 0)) DRAWS.slow[name] = ms;
 }
 /** Says the counts in the window's kept values, when they moved. */
 export function sayDraws() {
-  const text = JSON.stringify([DRAWS.cut, DRAWS.slow]);
+  const left = [...DRAWS.open].filter(([v]) => v.drawing).map(([v]) => v.drawing);
+  const text = JSON.stringify([DRAWS.cut, DRAWS.slow, left]);
   if (text === DRAWS.said) return;
   DRAWS.said = text;
-  setShared("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow } });
+  setShared("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow }, left });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

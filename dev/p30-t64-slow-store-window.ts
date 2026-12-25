@@ -1,10 +1,13 @@
-// Task P30.SS1.SH1.T64 proof: the real Herdr window, hidden, whose live store stops, comes back or answers 15 s late. It has
-// a Herdr home, a fleet home, a herdr-core and a spacedock of its own, and a store in this program's memory on 127.0.0.1
-// (test/fake-live-store.ts over a web socket), so the owner's window, core, records and store are never touched.
-//   1. Only with `--minutes` (task P10.SS1.SH1.T227): every processor is busy and every answer 15 s late: it stays live.
+// The proof of tasks P30.SS1.SH1.T64 and P10.SS1.SH1.T227: the real Herdr window, hidden, on a Mac or a Windows PC, whose
+// live store answers 15 s late, stops and comes back. It has a Herdr home, a fleet home, a herdr-core and a spacedock of its
+// own, a made-up fleet as large as the real one (dev/made-up-fleet.ts), a store in this program's memory on 127.0.0.1
+// (test/fake-live-store.ts over a web socket) and a made-up password, so the owner's window, core, records, secrets and
+// store are never touched and the pictures show nothing real.
+//   1. Only with `--minutes`: the processor is loaded and every answer 15 s late: the window stays live.
 //   2. The store is stopped: every page and the chat keep their values with their time. It is started: live in seconds.
-//   3. The window is opened again, with late answers and then with no store: the chat and Plans show at once.
-//   bun dev/p30-t64-slow-store-window.ts <out folder> [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
+//   3. The processor is loaded and the window opened again, with late answers, with no store, and with a password that
+//      takes longer than the window waits for it: the chat and Plans show at once, and no page is cut off.
+//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
 // `--src` runs the same steps on another build's window, for example main's, to see what they find there.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
@@ -17,7 +20,6 @@ import {
 import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { getFleetHome } from "../src/fleet-home.ts";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { planChanges } from "../src/livestore-keys.ts";
@@ -27,6 +29,7 @@ import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { startCore } from "./dev-gate.ts";
+import { madeUpPlan, writeMadeUpProject } from "./made-up-fleet.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -41,7 +44,9 @@ const out = resolve(process.argv[2] ?? "t64-shots");
 mkdirSync(out, { recursive: true });
 const MINUTES = Number(flag("minutes") ?? 0);
 const LATE = Number(flag("late") ?? 15_000);
-const LOAD = Number(flag("load") ?? availableParallelism());
+// Half the processors for the ten minutes, since others work on the machine too; all of them for the short restarts.
+const LOAD = Number(flag("load") ?? Math.ceil(availableParallelism() / 2));
+const STEPS = (flag("steps") ?? "1,2,3").split(",");
 const root = resolve(import.meta.dir, "..");
 const srcDir = resolve(flag("src") ?? join(root, "src"));
 const platform = process.platform as Platform;
@@ -76,6 +81,7 @@ const tree = mkdtempSync(join(tmpdir(), "fc-t64-"));
 const home = join(tree, "home");
 const repo = join(tree, DOCK);
 const appHome = join(tree, "herdr");
+const slowPassword = join(tree, "password.ms");
 let env: Record<string, string | undefined> = {
   ...process.env,
   FLEET_HOME: home,
@@ -184,36 +190,25 @@ const put = (id: string, v: unknown) => {
   const cut = id.indexOf("/");
   store.put(id.slice(0, cut), id.slice(cut + 1), v);
 };
-const farPlan = {
-  items: [
-    { id: "P1", title: "The far Planet", level: "epic", parent: null },
-    { id: "P1.SS1", title: "A station", level: "feature", parent: "P1" },
-    { id: "P1.SS1.SH1", title: "A ship", level: "sprint", parent: "P1.SS1" },
-    ...Array.from({ length: 12 }, (_, i) => ({
-      id: `P1.SS1.SH1.T${i + 1}`,
-      title: `Far task ${i + 1}`,
-      level: "task",
-      parent: "P1.SS1.SH1",
-      status: i < 5 ? "done" : "backlog",
-    })),
-  ],
-};
-/** One pass of both machines' watchers. */
+// The other machine's projects: some 26, with a hundred values each.
+const farPlans = [
+  FAR,
+  ...Array.from({ length: 25 }, (_, i) => `Far${i + 2}`),
+].map((name) => madeUpPlan(name, 42));
+/** What both machines' watchers put: everything once, then only that they are there. */
 function pass() {
   const { values, log: lines } = desiredState(HERE, [
     { name: DOCK, path: repo },
   ]);
-  values.set(`spacedocks/${AWAY}.${FAR}.listing`, {
-    name: FAR,
-    path: "/far/away",
-  });
-  for (const c of planChanges(
-    { machine: AWAY, spacedock: FAR },
-    null,
-    // biome-ignore lint/suspicious/noExplicitAny: a plan as short as the page needs
-    farPlan as any,
-  ))
-    if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+  for (const plan of farPlans) {
+    const w = { machine: AWAY, spacedock: plan.project };
+    values.set(`spacedocks/${AWAY}.${plan.project}.listing`, {
+      name: plan.project,
+      path: `/far/away/${plan.project}`,
+    });
+    for (const c of planChanges(w, null, plan))
+      if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+  }
   const sums = new Summaries(() => Date.now());
   for (const [id, v] of values) {
     const cut = id.indexOf("/");
@@ -221,36 +216,34 @@ function pass() {
   }
   for (const c of sums.changes())
     if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+  for (const [id, v] of values) put(id, v);
+  for (const [key, v] of lines) store.log(key, v);
+  beat();
+  note(`the store holds ${given.size} values and ${lines.size} log lines`);
+}
+function beat() {
   for (const m of [HERE, AWAY])
-    values.set(`fleet/${m}._.machine`, {
+    put(`fleet/${m}._.machine`, {
       reachable: true,
       version: getVersion(),
       os: "x",
       watcher: { lastPassAt: new Date().toISOString() },
     });
-  for (const [id, v] of values) put(id, v);
-  for (const [key, v] of lines) {
-    if (given.has(`log/${key}`)) continue;
-    given.set(`log/${key}`, "");
-    store.log(key, v);
-  }
 }
 
 let win: ProofWindow | undefined;
 let core: ReturnType<typeof startCore> | undefined;
 let feeding: ReturnType<typeof setInterval> | undefined;
 let busy: ChildProcess[] = [];
-const load = (on: boolean) => {
+const load = (n: number) => {
   for (const p of busy) p.kill();
-  busy = on
-    ? Array.from({ length: LOAD }, () =>
-        spawn(
-          process.execPath,
-          ["-e", "const e=Date.now()+1800000;while(Date.now()<e);"],
-          { stdio: "ignore", windowsHide: true },
-        ),
-      )
-    : [];
+  busy = Array.from({ length: n }, () =>
+    spawn(
+      process.execPath,
+      ["-e", "const e=Date.now()+1800000;while(Date.now()<e);"],
+      { stdio: "ignore", windowsHide: true },
+    ),
+  );
 };
 const openWindow = async (n: number) => {
   const from = Date.now();
@@ -269,7 +262,7 @@ const openWindow = async (n: number) => {
 };
 async function stop() {
   clearInterval(feeding);
-  load(false);
+  load(0);
   try {
     win?.close();
   } catch {}
@@ -281,35 +274,65 @@ async function stop() {
 for (const sig of ["SIGINT", "SIGTERM"] as const)
   process.on(sig, () => void stop().then(() => process.exit(2)));
 
-const PAGES: [string, string][] = [
-  ["dashboard", "go:dashboard"],
-  ["decisions", "go:decisions"],
-  ["tasks", "tasks-page"],
-  ["mailbox", "go:mailbox"],
-  ["machines", "go:machines"],
-  ["plans", "go:artifacts"],
-  ["far-plan", `go:project:${AWAY}:${FAR}@plan`],
-  ["plan", `go:project:local:${DOCK}@plan`],
-];
+const ONLY = flag("pages")?.split(",");
+const PAGES = (
+  [
+    ["dashboard", "go:dashboard"],
+    ["decisions", "go:decisions"],
+    ["tasks", "tasks-page"],
+    ["mailbox", "go:mailbox"],
+    ["machines", "go:machines"],
+    ["plans", "go:artifacts"],
+    ["far-plan", `go:project:${AWAY}:${FAR}@plan`],
+    ["plan", `go:project:local:${DOCK}@plan`],
+    // Its chat panel is open beside it.
+    ["overview", `go:project:local:${DOCK}`],
+  ] as [string, string][]
+).filter(([name]) => !ONLY || ONLY.includes(name));
+/** Waits until the window has read all it asks for: some seconds in which it began to read nothing whole. */
+const settled = async () => {
+  for (let had = -1, still = 0, n = 0; still < 6 && n < 60; n++) {
+    const whole = store.asked.filter((x) => x.from === 1).length;
+    still = whole === had ? still + 1 : 0;
+    had = whole;
+    await sleep(1000);
+  }
+};
 const pictures = async (prefix: string) => {
   for (const [name, to] of PAGES) {
     go(to);
     await frames(2500);
     shot(`${prefix}-${name}`);
   }
+  await drawn(prefix);
+};
+/**
+ * That no view was left as it was before a draw the runtime cut off ("This view could not be re-rendered"). The runtime
+ * counts by the clock, so with the processor loaded a cut now and then is nothing the window can help: it draws again.
+ * Without a load there must be none.
+ */
+const drawn = async (what: string) => {
+  await frames(5500); // the window says its counts every 5 s
+  const d = shared()["mp.drawCuts"];
+  const n = Object.values((d?.cut ?? {}) as Record<string, number>).reduce(
+    (sum, x) => sum + x,
+    0,
+  );
+  const left = (d?.left ?? []) as string[];
+  const slowest = Object.entries((d?.slowestMs ?? {}) as Record<string, number>)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map((c) => c.join(" "))
+    .join(", ");
+  check(
+    left.length === 0 && (n === 0 || busy.length > 0),
+    `${what}: ${n} draws cut off, ${left.length ? `left so: ${left.join(", ")}` : "every one drawn again"}; the longest took, in ms: ${slowest}`,
+  );
 };
 
 try {
   mkdirSync(join(home, "live-store"), { recursive: true });
   mkdirSync(repo);
-  // The name of the window's password, never its value; this program's store asks for none and keeps nothing of it.
-  const names = JSON.parse(
-    readFileSync(join(getFleetHome({}), "secrets.json"), "utf8"),
-  ) as { name: string }[];
-  writeFileSync(
-    join(home, "secrets.json"),
-    JSON.stringify(names.filter((x) => x.name === "livestore-window")),
-  );
   start();
   writeJoin(home, {
     machine: HERE,
@@ -328,8 +351,7 @@ try {
     { cwd: repo, windowsHide: true },
   );
   fc(["commission", "."]);
-  for (let i = 1; i <= 4; i++)
-    fc(["task", "add", "--adhoc", "--desc", `T64 proof task ${i}`]);
+  writeMadeUpProject(repo, madeUpPlan(DOCK, 1492));
   for (let i = 1; i <= 6; i++)
     fc(["say", "admiral", `T64 chat line ${i}`, "--from", "first-mate"]);
   core = startCore(hc, home);
@@ -341,7 +363,7 @@ try {
     FLEET_HOME: home,
   };
   pass();
-  feeding = setInterval(pass, 5000);
+  feeding = setInterval(beat, 5000);
 
   const said: string[] = [];
   const code = runInstallCommand(["ui"], {
@@ -354,6 +376,25 @@ try {
     ask: () => false,
   });
   if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
+  // The window's fleetctl is this copy's, but for the store's password: a made-up one, after as long as `password.ms` says.
+  const standIn = join(tree, "fleetctl.ts");
+  writeFileSync(slowPassword, "0");
+  writeFileSync(
+    standIn,
+    `import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+const a = process.argv.slice(2);
+if (a.includes("secret") && a.includes("get")) {
+  await Bun.sleep(Number(readFileSync(${JSON.stringify(slowPassword)}, "utf8")));
+  console.log("made-up");
+} else
+  process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src", "cli.ts"))}, ...a], { stdio: "inherit", windowsHide: true }).status ?? 1);
+`,
+  );
+  writeFileSync(
+    join(appHome, "mods", "fleet-view", "fleetctl.json"),
+    JSON.stringify({ command: process.execPath, args: [standIn] }),
+  );
   note(`the window's files are those of ${srcDir}`);
   writeFileSync(
     join(appHome, "shared.json"),
@@ -374,34 +415,40 @@ try {
   await pictures("0-live");
   await sleep(3000); // the pages' caches are saved
 
-  if (MINUTES > 0) {
+  if (STEPS.includes("1") && MINUTES > 0) {
     note(
       `---- 1. ${LOAD} busy programs on ${availableParallelism()} processors, every answer ${LATE} ms late, ${MINUTES} minutes`,
     );
-    load(true);
+    load(LOAD);
     late = LATE;
     const from = Date.now();
     const before = answers;
     const polls = new Set<number>();
     const seen: string[] = [];
-    for (let n = 0; Date.now() - from < MINUTES * 60_000; n++) {
-      // Another page each minute: each asks the store at once.
-      if (n % 60 === 0)
-        go((PAGES[(n / 60) % PAGES.length] as string[])[1] ?? "");
+    let fewest = Number.POSITIVE_INFINITY;
+    const look = () => {
       const l = shared()["mp.live"];
-      if (l?.liveAt) polls.add(l.liveAt);
-      const s = `${l?.phase}${l?.error ? `: ${l.error}` : ""}`;
-      if (seen.at(-1) !== s) {
-        seen.push(s);
-        note(`the link: ${s}`);
-      }
-      if (n % 120 === 0)
+      if (!l) return;
+      if (l.liveAt) polls.add(l.liveAt);
+      fewest = Math.min(fewest, l.keys ?? 0);
+      const s = `${l.phase}${l.error ? `: ${l.error}` : ""}`;
+      if (seen.at(-1) === s) return;
+      seen.push(s);
+      note(`the link: ${s}`);
+    };
+    // A page every 20 s, drawn as a window in view is: each asks the store at once.
+    for (let n = 0; Date.now() - from < MINUTES * 60_000; n++) {
+      const [name, to] = PAGES[n % PAGES.length] as [string, string];
+      go(to);
+      for (const end = Date.now() + 20_000; Date.now() < end; look())
+        await frames(1000);
+      const round = Math.floor(n / PAGES.length);
+      shot(`1-loaded-${round}-${name}`);
+      if (n % PAGES.length === 0)
         note(
-          `load average ${loadavg()[0]?.toFixed(1)}; ${s}; polls ended well ${polls.size}`,
+          `minute ${((Date.now() - from) / 60_000).toFixed(1)}: load average ${loadavg()[0]?.toFixed(0)}; ${seen.at(-1)}; polls ended well ${polls.size}`,
         );
-      await sleep(1000);
     }
-    shot("1-loaded");
     check(
       seen.length === 1 && seen[0] === "live",
       `live for ${MINUTES} minutes: ${seen.join(" -> ")}`,
@@ -410,44 +457,80 @@ try {
       polls.size > 1,
       `${answers - before} late answers, ${polls.size} polls ended well meanwhile`,
     );
-    load(false);
+    check(fewest > 1000, `the values were held: never fewer than ${fewest}`);
+    await drawn("1. loaded");
+    load(0);
     late = 0;
+    await until(() => phase() === "live", 90_000, "live");
   }
 
-  note("---- 2. the store is stopped");
-  stopStore();
-  go("go:machines"); // a page change asks the store at once
-  await until(() => phase() === "down", 60_000, "the window knows it");
-  await pictures("2-stopped");
-  start();
-  await until(() => phase() === "live", 10_000, "started: live again");
-  await pictures("2-back");
+  if (STEPS.includes("2")) {
+    note("---- 2. the store is stopped");
+    await settled();
+    stopStore();
+    go("go:machines"); // a page change asks the store at once
+    await until(() => phase() === "down", 60_000, "the window knows it");
+    await pictures("2-stopped");
+    start();
+    await until(() => phase() === "live", 10_000, "started: live again");
+    await pictures("2-back");
+  }
 
-  note("---- 3. the window again, answers late");
-  const reopen = async (n: number, name: string) => {
-    // Closed on the project's Plan tab, whose chat is beside it: that is what the next window opens with.
-    go(`go:project:local:${DOCK}@plan`);
-    await sleep(6000);
-    win?.close();
-    await sleep(1500);
-    const at = await openWindow(n);
-    for (const ms of [0, 1500, 3000]) {
-      await frames(ms - (Date.now() - at));
-      note(`picture ${Date.now() - at} ms after the start; ${phase()}`);
-      shot(`${name}-plan-${ms}`);
-    }
-    go("go:artifacts");
-    await frames(2500);
-    shot(`${name}-plans`);
-    note(`trace:\n${(shared()["mp.copyTrace"] ?? []).join("\n")}`);
-  };
-  late = LATE;
-  await reopen(2, "3-late");
-  late = 0;
-  await until(() => phase() === "live", 90_000, "live");
-  note("---- 3. the window again, no store");
-  stopStore();
-  await reopen(3, "3-none");
+  if (STEPS.includes("3")) {
+    note(
+      `---- 3. ${availableParallelism()} busy programs, the window again, answers late`,
+    );
+    const reopen = async (n: number, name: string) => {
+      // Closed on the project's Plan tab, whose chat is beside it: that is what the next window opens with.
+      go(`go:project:local:${DOCK}@plan`);
+      await sleep(6000);
+      win?.close();
+      await sleep(1500);
+      const at = await openWindow(n);
+      for (const ms of [0, 1500, 3000]) {
+        await frames(ms - (Date.now() - at));
+        note(`picture ${Date.now() - at} ms after the start; ${phase()}`);
+        shot(`${name}-plan-${ms}`);
+      }
+      go("go:artifacts");
+      await frames(2500);
+      shot(`${name}-plans`);
+      note(`trace:\n${(shared()["mp.copyTrace"] ?? []).join("\n")}`);
+      await drawn(name);
+    };
+    load(availableParallelism());
+    late = LATE;
+    await reopen(2, "3-late");
+    late = 0;
+    await until(() => phase() === "live", 90_000, "live");
+    note("---- 3. the window again, no store");
+    stopStore();
+    await reopen(3, "3-none");
+    note(
+      "---- 3. the window again, its password slower than the 30 s it waits",
+    );
+    start();
+    writeFileSync(slowPassword, "40000");
+    const said = new Set<string>();
+    const hear = setInterval(() => {
+      const l = shared()["mp.live"];
+      if (l?.error) said.add(l.error);
+    }, 200);
+    await reopen(4, "3-slow-password");
+    await sleep(20_000);
+    writeFileSync(slowPassword, "0");
+    await until(
+      () => phase() === "live",
+      60_000,
+      "live once the password came",
+    );
+    clearInterval(hear);
+    check(
+      ![...said].some((x) => /no live store password/.test(x)),
+      `it never said there is no password: ${[...said].join(" | ") || "no error at all"}`,
+    );
+    load(0);
+  }
   try {
     note(
       `the chat's first lines:\n${readFileSync(join(appHome, "mods/fleet-view/.gen/chat-first.log"), "utf8").trim()}`,

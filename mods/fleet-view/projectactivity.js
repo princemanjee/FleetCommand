@@ -24,8 +24,19 @@ const PAGE = 300;
 const S = (globalThis.__fvProjAct ??= { top: 0, topDay: null, shown: null });
 
 // Every item of the project, newest first; each has .a (agent, "ty" for you).
+// Kept for the same messages and sessions (task P30.SS1.SH1.T64): a third of the Overview's draw went here, at every draw.
+// Every reload reads the messages into a new list, so it is told by its ends and its length (messages are only added).
+const ITEMS = new Map();
 export function projectItems(ws, p) {
-  return [...actItems(p.slug, null), ...hpItems(ws.events ?? [], null)].sort((a, b) => b.t - a.t);
+  const events = ws.events ?? [], acts = actItems(p.slug, null);
+  const end = (e) => `${e?.id ?? ""} ${e?.ts ?? ""} ${e?.type ?? ""}`;
+  const key = `${events.length}|${end(events[0])}|${end(events.at(-1))}|${acts.length}|${acts[0]?.t ?? 0}|${acts.at(-1)?.t ?? 0}`;
+  const kept = ITEMS.get(p.slug);
+  if (kept?.key === key) return kept.items;
+  const items = [...acts, ...hpItems(events, null)].sort((a, b) => b.t - a.t);
+  if (ITEMS.size > 8) ITEMS.clear();
+  ITEMS.set(p.slug, { key, items });
+  return items;
 }
 
 function state(ws, p) {

@@ -49,7 +49,8 @@ export function hpItems(events, name) {
       const who = e.from === name ? (e.to && e.to !== "all" ? `To ${e.to === "ty" ? "you" : e.to}` : "To team") : `From ${e.from === "ty" ? "you" : e.from}`;
       const all = !name;
       const label = all ? `${e.to && e.to !== "all" ? `To ${e.to === "ty" ? "you" : e.to}` : "To team"}: ` : `${who}: `;
-      out.push({ t, k: "message", l: `${label}${String(e.text ?? "").replace(/\s+/g, " ")}`, s: "hp", task: e.task, a: e.from, to: e.to, txt: String(e.text ?? "").replace(/\s+/g, " ") });
+      const txt = String(e.text ?? "").replace(/\s+/g, " ");
+      out.push({ t, k: "message", l: `${label}${txt}`, s: "hp", task: e.task, a: e.from, to: e.to, txt });
     } else if (e.type === "task") out.push({ t, k: "task", l: String(e.text ?? ""), s: "hp", task: e.task, a: e.from });
     else if (e.type === "tool" && (!name || e.from === name)) out.push({ t, k: "bash", l: String(e.text ?? ""), s: "hp", a: e.from });
   }

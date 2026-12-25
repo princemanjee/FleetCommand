@@ -1,7 +1,7 @@
 // Task P30.SS1.SH1.T64: on a slow or loaded PC the start waits for no program, a long read is not taken for a stalled one,
 // and no page says "none" for what was not read. The link itself (livestore.js) is task P10.SS1.SH1.T227's.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { forgetLive } from "./fake-live-store.ts";
+import { FakeStore, forgetLive } from "./fake-live-store.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -14,6 +14,10 @@ const read: Any = await import(mod("livestore-read.js"));
 const saved: Any = await import(mod("chatsaved.js"));
 const lib: Any = await import(mod("lib.js"));
 const artifacts: Any = await import(mod("artifacts.js"));
+const chat: Any = await import(mod("chat.js"));
+const views: Any = await import(mod("views.js"));
+const workspace: Any = await import(mod("workspace.js"));
+const activity: Any = await import(mod("projectactivity.js"));
 
 /** A clock `by` times as fast as the real one. */
 function fast(by: number) {
@@ -188,6 +192,146 @@ describe("a password that is slow to come", () => {
     const [[phase, error]] = await polls({ ok: false, missing: true }, 1);
     expect(phase).toBe("down");
     expect(error).toContain("no live store password");
+  });
+});
+
+test("a store that answers again is being read, not down, until all of it is in", async () => {
+  const s = new FakeStore();
+  for (let i = 0; i < 9; i++) s.put("tasks", `mac.Alpha.T${i}`, { id: i });
+  let up = false;
+  const phases: string[] = [];
+  const c = store.createLiveClient({
+    join: { machine: "pc", host: "store", wsPort: 1 },
+    connect: async () => {
+      if (!up) throw new Error("connection refused");
+      return s.connect();
+    },
+    password: async () => ({ ok: true, value: "x" }),
+    values: new store.LiveValues(),
+    cursors: new Map(),
+    pageBatch: 3,
+    sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    onState: (x: Any) => {
+      if (phases.at(-1) !== x.phase) phases.push(x.phase);
+    },
+  });
+  const reads = [{ bucket: "tasks", filter: "mac.Alpha.>" }];
+  for (let i = 0; i < store.DOWN_AFTER; i++) await c.pollOne(reads);
+  expect(phases.at(-1)).toBe("down");
+  up = true;
+  await c.pollOne(reads);
+  expect(phases.slice(-3)).toEqual(["down", "loading", "live"]);
+  expect(c.state().error).toBeNull();
+});
+
+describe("a view whose draw the runtime cut off", () => {
+  /** A view whose draw ends when `ok` says so (a cut-off draw runs nothing after it; here it throws), and its clock. */
+  function cutView(ok: () => boolean) {
+    const timers: { ms: number; f: (c: Any) => void }[] = [];
+    let asked = 0;
+    const cx: Any = {
+      timer: { after: (ms: number, f: Any) => timers.push({ ms, f }) },
+      notify: () => {
+        asked++;
+      },
+    };
+    const v = new views.default();
+    v.roleName = "header";
+    v.part = {
+      render() {
+        if (!ok()) throw new Error("interrupted");
+        return "drawn";
+      },
+    };
+    const draw = () => {
+      try {
+        return v.render(cx);
+      } catch {
+        return null;
+      }
+    };
+    /** Runs the timers set so far; how long each waited. */
+    const tick = () => {
+      const due = timers.splice(0);
+      for (const t of due) t.f(cx);
+      return due.map((t) => t.ms);
+    };
+    return { draw, tick, asked: () => asked };
+  }
+
+  test("is drawn again by itself, less often each time, and left alone once it is drawn", () => {
+    let ok = false;
+    const w = cutView(() => ok);
+    const waits: number[] = [];
+    for (let i = 1; i <= 8; i++) {
+      w.draw();
+      waits.push(...w.tick());
+      expect(w.asked()).toBe(i);
+    }
+    expect(waits[0]).toBeLessThanOrEqual(500);
+    expect(waits.at(-1)).toBeGreaterThan(waits[0] as number);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(10_000);
+    ok = true;
+    expect(w.draw()).toBe("drawn");
+    w.tick();
+    expect(w.asked()).toBe(8);
+  });
+
+  test("many draws in a row set one timer", () => {
+    const w = cutView(() => true);
+    for (let i = 0; i < 20; i++) w.draw();
+    expect(w.tick()).toHaveLength(1);
+  });
+});
+
+describe("the project's Overview", () => {
+  const ev = (n: number) => ({
+    type: "message",
+    ts: new Date(n * 1000).toISOString(),
+    from: "a",
+    to: "all",
+    text: `line ${n}`,
+  });
+  test("works its activity out once for the same messages", () => {
+    const ws: Any = { events: [ev(1), ev(2)] };
+    const p = { slug: "local:T64" };
+    const once = activity.projectItems(ws, p);
+    expect(once.map((x: Any) => x.txt)).toEqual(["line 2", "line 1"]);
+    // The same messages read again are another list.
+    ws.events = [ev(1), ev(2)];
+    expect(activity.projectItems(ws, p)).toBe(once);
+    ws.events = [...ws.events, ev(3)];
+    expect(activity.projectItems(ws, p)).toHaveLength(3);
+  });
+  test("the chat's strip draws the newest agents, and says how many more there are", () => {
+    const names = Array.from({ length: 200 }, (_, i) => `a${i}`);
+    const few = chat.stripPage(names, false);
+    expect(few.names).toEqual(names.slice(0, chat.STRIP_PAGE));
+    expect(few.more).toBe(200 - chat.STRIP_PAGE);
+    expect(chat.stripPage(names, true)).toEqual({ names, more: 0 });
+    expect(chat.stripPage(names.slice(0, 9), false).more).toBe(0);
+    // The one whose box is open is always there.
+    expect(chat.stripPage(names, false, "a150").names).toContain("a150");
+  });
+  test("counts its Tasks again when they changed", () => {
+    const tasks: Any[] = [
+      { id: "1", level: "task", status: "done" },
+      { id: "2", level: "task", status: "doing" },
+      { id: "3", level: "task", status: "review" },
+      { id: "P1", level: "epic", status: "doing" },
+    ];
+    const first = workspace.taskCounts(tasks);
+    expect(first).toEqual({
+      open: 2,
+      done: 1,
+      doing: 1,
+      blocked: 0,
+      review: 1,
+    });
+    expect(workspace.taskCounts(tasks)).toBe(first);
+    tasks[1].status = "done"; // as the task panel does before the plan says so
+    lib.dropTaskCache();
+    expect(workspace.taskCounts(tasks)).toMatchObject({ done: 2, doing: 0 });
   });
 });
 
