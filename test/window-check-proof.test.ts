@@ -493,7 +493,7 @@ describe("window check proofs: the picture is read", () => {
     const cutOne = line("sample-docs · This f...", 300, 210);
     expect(
       textsInPicture({ ...good, lines: [...shown, cutOne] }, words).dotted,
-    ).toEqual(['sample-docs · This f... (of "This fleet")']);
+    ).toEqual(['sample-docs · This f… (of "This fleet")']);
     // a field's own hint ends in dots in the window's words too: not cut
     expect(textsInPicture({ ...good, lines: shown }, words).dotted).toEqual([]);
   });

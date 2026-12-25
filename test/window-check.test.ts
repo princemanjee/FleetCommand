@@ -20,6 +20,7 @@ import {
   sameTwice,
   tabsAgainstRows,
   totalsAgainstRows,
+  twoStates,
 } from "../src/window-check.ts";
 
 describe("a filter's count against the rows under it", () => {
@@ -99,6 +100,30 @@ describe("a filter's count against the rows under it", () => {
       "Commander P1.SS1.SH1.T1",
     ];
     expect(totalsAgainstRows(topo(3))).toEqual([]);
+    // an agent under its Task's id, twice; and one Task as working and as waiting on you
+    const tasks = [
+      "P1.SS1.SH1.T1",
+      "P1.SS1.SH1.T1",
+      "Mac",
+      "waiting",
+      "P1.SS2.SH1.T1",
+      "Deploy to staging · cmd-p1.ss2.sh1.t1",
+      "Mac",
+      "waiting on you",
+      "P1.SS1.SH1.T1",
+      "P1.SS1.SH1.T1",
+      "sample",
+      "working",
+      "P1.SS2.SH1.T1",
+      "Deploy to staging",
+      "working",
+    ];
+    expect(namesTwice(tasks)).toEqual([
+      '"P1.SS1.SH1.T1" 2 times: one name for 2 agents',
+    ]);
+    expect(twoStates(tasks)).toEqual([
+      'P1.SS2.SH1.T1 as "working" and as "waiting on you"',
+    ]);
     // the same row twice is one name for two agents
     expect(namesTwice(topo(3))).toEqual([]);
     expect(namesTwice([...topo(3), "Commander P1.SS1.SH1.T1"])).toEqual([

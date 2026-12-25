@@ -729,22 +729,34 @@ export function textsInPicture(
   );
   const own = [...words, ...every].filter((w) => /…|\.{3}/.test(w)).map(plain);
   const dotted: string[] = [];
-  for (const l of read.whole ?? lines) {
-    const m = /^(.*[A-Za-z0-9])\s?(?:…|\.{3})$/.exec(l.text.trim());
-    if (!m) continue;
-    const lead = plain(m[1] as string);
-    if (lead.length < 4 || own.some((q) => q.includes(lead.slice(-8))))
-      continue;
-    const of = whole.find((w) => {
-      const p = plain(w);
-      for (let k = Math.min(lead.length, p.length - 1); k >= 4; k--)
-        if (lead.endsWith(p.slice(0, k)))
-          return k === lead.length || lead[lead.length - k - 1] === " ";
-      return false;
-    });
-    // Said already, where the text is nowhere whole in the picture.
-    if (of !== undefined && !cut.includes(of))
-      dotted.push(`${l.text.trim()} (of "${short(of)}")`);
+  // The dots may stand in the middle of a line, before the next text on it, and the reader gives two dots or three.
+  for (const l of [...(read.whole ?? []), ...lines]) {
+    const t = l.text.trim();
+    for (const m of t.matchAll(/[A-Za-z0-9](?:…|\.{2,})(?=\s|$)/g)) {
+      const upTo = t.slice(0, (m.index ?? 0) + 1);
+      const lead = plain(upTo);
+      if (lead.length < 4 || own.some((q) => q.includes(lead.slice(-8))))
+        continue;
+      const of = whole.find((w) => {
+        const p = plain(w);
+        // Four letters are enough where the line is nothing else ("samp..."); after other words, six: the end of
+        // a field's hint ("Message the team…") is the first word of many texts.
+        for (let k = Math.min(lead.length, p.length - 1); k >= 4; k--)
+          if (lead.endsWith(p.slice(0, k)))
+            return (
+              k === lead.length || (k >= 6 && lead[lead.length - k - 1] === " ")
+            );
+        return false;
+      });
+      // Said already, where the text is nowhere whole in the picture; and once for each text.
+      const tail = ` (of "${short(of ?? "")}")`;
+      if (
+        of !== undefined &&
+        !cut.includes(of) &&
+        !dotted.some((d) => d.endsWith(tail))
+      )
+        dotted.push(`${upTo}…${tail}`);
+    }
   }
   return {
     judged,

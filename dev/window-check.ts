@@ -1513,10 +1513,22 @@ local_allowed = false
     // ---- the other looks: the plain look, and the plain look in the dark mode. Every page is visited again in each.
     const inLooks: { spec: PageOf; captures: Capture[] }[][] = [];
     for (const look of LOOKS.filter((l) => looks.includes(l.id))) {
-      sh(app, ["do", "layout.switch", "--name", look.layout]);
-      await sleep(4000);
-      sh(app, ["do", "app.theme", "--name", look.theme]);
-      await sleep(6000);
+      // The plain layout takes its colours from the system's light or dark setting, which a check must not depend on
+      // or change. So a copy of it that names one theme is put into the throwaway home and switched to.
+      const plain = JSON.parse(
+        readFileSync(join(appHome, "layouts", `${look.layout}.json`), "utf8"),
+      ) as Record<string, unknown>;
+      const name = `${look.layout}-${look.id}`;
+      writeFileSync(
+        join(appHome, "layouts", `${name}.json`),
+        JSON.stringify({ ...plain, theme: look.theme }),
+      );
+      const sw = sh(app, ["do", "layout.switch", "--name", name]);
+      if (sw.status !== 0)
+        runFaults.push(
+          `the window did not switch to the ${look.name}: ${sw.stderr.trim().slice(0, 200)}`,
+        );
+      await sleep(10_000);
       const rows: { spec: PageOf; captures: Capture[] }[] = [];
       for (const spec of pages) {
         rows.push({

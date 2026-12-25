@@ -279,9 +279,39 @@ export function namesTwice(words: string[]): string[] {
     if (/^(Commander|Captain|Fighter) \S+$/.test(t))
       seen.set(t, (seen.get(t) ?? 0) + 1);
   }
+  // A row whose name is its Task's id ("P1.SS1.SH1.T1", "P1.SS1.SH1.T1"): an agent shown with no name of its own.
+  words.forEach((w, i) => {
+    const t = w.trim();
+    if (TASK_ID.test(t) && (words[i + 1] ?? "").trim() === t)
+      seen.set(t, (seen.get(t) ?? 0) + 1);
+  });
   return [...seen]
     .filter(([, n]) => n > 1)
     .map(([t, n]) => `"${t}" ${n} times: one name for ${n} agents`);
+}
+
+const TASK_ID = /^P\d+\.SS\d+\.SH\d+\.T\d+$/;
+/**
+ * One Task in two states on one page: the row of its agent says "waiting on you" and its own row says "working"
+ * (the reviewer read this on a green page). The state is the first of these words within six after the Task's id.
+ */
+export function twoStates(words: string[]): string[] {
+  const STATES = ["working", "waiting on you"];
+  const of = new Map<string, Set<string>>();
+  words.forEach((w, i) => {
+    const id = w.trim();
+    if (!TASK_ID.test(id)) return;
+    for (const next of words.slice(i + 1, i + 7)) {
+      const s = next.trim();
+      if (TASK_ID.test(s) && s !== id) break;
+      if (!STATES.includes(s)) continue;
+      of.set(id, (of.get(id) ?? new Set()).add(s));
+      break;
+    }
+  });
+  return [...of]
+    .filter(([, s]) => s.size > 1)
+    .map(([id]) => `${id} as "working" and as "waiting on you"`);
 }
 
 /** The report's name for a part: "view bugs" is "page (bugs)". */
@@ -1065,6 +1095,7 @@ export function provePage(
           ...tabsAgainstRows(p.words),
           ...totalsAgainstRows(p.words),
           ...namesTwice(p.words),
+          ...twoStates(p.words),
         ])
           add("count", c, p.part, `the ${partName(p.part)} shows ${w}`);
       if (n.open.length)
