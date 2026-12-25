@@ -96,6 +96,9 @@ const trace = (s: string) =>
 
 // ---- the store: a websocket FakeStore on 127.0.0.1
 const store = new FakeStore();
+const natsWs = process.env.T230_NATS_WS
+  ? Number(process.env.T230_NATS_WS)
+  : undefined;
 // Replies of at most 32 KB: a plan's page sent in one burst overruns the socket and Bun drops frames (see below).
 // T230_PAGE_BYTES: the reply cap (default 32 KB, the stand-in's cap so far); 262144 is what the window asks for.
 store.pageBytes = Number(process.env.T230_PAGE_BYTES ?? 32 * 1024);
@@ -197,7 +200,9 @@ try {
     hub: "mac",
     host: "127.0.0.1",
     tcpPort: 1,
-    wsPort: server.port as number,
+    // T230_NATS_WS=<port>: the window reads a real NATS (a throwaway on the Mac, through a tunnel to this port), filled
+    // beforehand by dev/t230-nats-fill.ts; the fake store above then takes no part.
+    wsPort: natsWs ?? (server.port as number),
     joinedAt: new Date().toISOString(),
   });
   // This machine's presence, kept fresh as the watcher keeps it (every 5 s, as dev/t37-roster-window.ts does).
