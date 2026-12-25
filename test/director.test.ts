@@ -19,6 +19,7 @@ import {
   machineStates,
   planStarts,
   type ReadyTask,
+  readLoginBook,
   spacedockRootOn,
   writeLoginBook,
 } from "../src/director.ts";
@@ -740,29 +741,62 @@ describe("a Director pass in a throwaway home", () => {
     expect(fleet.starts).toHaveLength(0);
   });
 
-  test("a machine signed out of antigravity gets one chat line a day and no AGY work (T185)", async () => {
+  test("a machine whose store has no antigravity sign-in gets one chat line a day and no AGY work (T185, T229)", async () => {
     fleet = await makeStandinFleet({ tasks: 2 });
     const lines: string[] = [];
     fleet.deps.postOwner = async (l: string) => {
       lines.push(l);
     };
+    const out = {
+      signedIn: false,
+      state: "signed-out",
+      detail: "no Antigravity sign-in in the login Keychain",
+      at: "",
+    };
     fleet.deps.checkHere = async () => ({
       "claude-code": { signedIn: true, detail: "ok", at: "" },
-      antigravity: { signedIn: false, detail: "not signed in", at: "" },
+      antigravity: out,
     });
     fleet.deps.checkOn = async () => ({
       "claude-code": { signedIn: true, detail: "ok", at: "" },
-      antigravity: { signedIn: false, detail: "not signed in", at: "" },
+      antigravity: out,
     });
     const r = await fleet.pass();
     expect(r.started.some((s) => s.class === "antigravity")).toBe(false);
     expect(lines.length).toBeGreaterThan(0);
-    expect(lines.every((l) => l.includes("fleetctl signin antigravity"))).toBe(
-      true,
-    );
+    expect(lines.every((l) => l.includes("run agy in a terminal"))).toBe(true);
+    expect(lines.some((l) => l.includes("--code"))).toBe(false);
     const first = lines.length;
     await fleet.pass();
     expect(lines.length).toBe(first);
+  });
+
+  test("an older fleetctl's file-only 'not signed in' posts no line and holds no AGY work back (T229)", async () => {
+    fleet = await makeStandinFleet({ tasks: 2 });
+    const lines: string[] = [];
+    fleet.deps.postOwner = async (l: string) => {
+      lines.push(l);
+    };
+    const old = {
+      signedIn: false,
+      detail: "not signed in (no worker sign-in file; agy was not started)",
+      at: "",
+    };
+    fleet.deps.checkHere = async () => ({
+      "claude-code": { signedIn: true, detail: "ok", at: "" },
+      antigravity: old,
+    });
+    fleet.deps.checkOn = async () => ({
+      "claude-code": { signedIn: true, detail: "ok", at: "" },
+      antigravity: old,
+    });
+    await fleet.pass();
+    expect(lines).toEqual([]);
+    const book = readLoginBook(fleet.fleetHome);
+    const machines = Object.values(book.machines);
+    expect(machines.length).toBeGreaterThan(0);
+    for (const m of machines)
+      expect(m.antigravity).toMatchObject({ signedIn: true, state: "unknown" });
   });
 
   test("a Task naming its machine by Sector name runs there", async () => {

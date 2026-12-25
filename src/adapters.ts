@@ -18,7 +18,7 @@ import {
   AGY_PROBE_TIMEOUT_MS,
   agyMaySignIn,
   agyProbeEnv,
-  agySignedOutHere,
+  agySignedInHere,
   isAgyProgram,
 } from "./agy-guard.ts";
 import {
@@ -202,9 +202,10 @@ function codexMcp(s: McpServer): string[] {
 }
 
 /**
- * agy's own switch that keeps its sign-in in a file of its own instead of
- * the macOS Keychain (task P10.SS1.SH1.T96). Read from agy 1.5's log: "Using file-based token
- * storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set".
+ * agy's own switch that keeps its sign-in in a file of its own instead of the system store
+ * ("Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set"). Task
+ * P10.SS1.SH1.T96 set it on every agy; with it agy ignores the owner's sign-in, so FleetCommand
+ * never sets it (task P10.SS1.SH1.T229). Named here so the tests can say it is absent.
  */
 export const AGY_FILE_TOKEN_ENV = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
@@ -322,6 +323,13 @@ export interface ShipClass {
   cheapModel: string;
   /** Environment overrides for the program; omit to keep the core's own. */
   env?: Record<string, string>;
+  /**
+   * The program reads the owner's own sign-in from the system store (the macOS login Keychain).
+   * On a Mac it is started through `fleetctl owner-session` (src/owner-session.ts), which runs it
+   * in the owner's desktop session when the core's session cannot read the Keychain (task
+   * P10.SS1.SH1.T229). Elsewhere it changes nothing.
+   */
+  ownerSession?: boolean;
   /** Prompts to answer when they show up while the agent starts. */
   trustPrompts: TrustPrompt[];
   /**
@@ -957,12 +965,13 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       },
     ],
     messageFlag: "-i",
-    // Task P10.SS1.SH1.T96: agy keeps its sign-in in the macOS Keychain unless it believes it
-    // is in an ssh session, when it uses a file. A worker cannot read the Keychain item (it
-    // answers error 36), and a sign-in made in one mode is not found by a worker in the other,
-    // so every launch of agy, and `fleetctl signin antigravity`, forces the file with agy's own
-    // switch. Without it the worker's mode depends on where herdr-core was started from.
-    env: { [AGY_FILE_TOKEN_ENV]: "1" },
+    // Task P10.SS1.SH1.T229: a worker uses the sign-in the owner made by running agy himself,
+    // kept in the system store (the macOS login Keychain, Windows Credential Manager). agy reads
+    // it first whatever else it is told ("ChainedAuth: authenticated via keyring"). Task
+    // P10.SS1.SH1.T96 forced agy's file store instead (AGY_CLI_FORCE_FILE_TOKEN_STORAGE), which
+    // held no sign-in on any machine, so workers saw "not signed in"; that is gone. On a Mac whose
+    // core cannot read the Keychain (error 36), agy is started in the owner's desktop session.
+    ownerSession: true,
     // agy 1.5.22 not signed in (bug B24, read from a core terminal on the Mac): "You are
     // currently not signed in." with "Signing in..." while it tries a silent sign-in, then a
     // "Select login method" menu. Only the menu is a login screen; choosing a method starts the
@@ -974,7 +983,6 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       "not logged in",
       "select login method",
     ],
-    signinCommand: "fleetctl signin antigravity",
     limits: agyLimits,
     requireProgram: true,
     maxLive: 5,
@@ -1511,13 +1519,21 @@ const probed = new Map<string, string | null>();
  * cannot be run. Each argument list is run once per process. A Windows npm shim is run
  * through the program it starts, since a batch file cannot be run without a shell.
  */
-export function probeProgram(argv: string[]): string | null {
+export function probeProgram(
+  argv: string[],
+  deps: { agySignedIn?: () => boolean } = {},
+): string | null {
   const key = argv.join("\u0000");
   if (probed.has(key)) return probed.get(key) ?? null;
   const isAgy = isAgyProgram(argv[0] as string);
-  // agy signed out opens a browser page and waits for a code nobody sees (task P10.SS1.SH1.T185):
-  // never start it for anything but help or a version while the worker sign-in is missing.
-  if (isAgy && agyMaySignIn(argv) && agySignedOutHere()) {
+  // agy without a sign-in it can read opens a browser page and waits for a code nobody sees
+  // (tasks P10.SS1.SH1.T185, P10.SS1.SH1.T229): never start it for anything but help or a version
+  // unless the owner's own sign-in is readable from this process.
+  if (
+    isAgy &&
+    agyMaySignIn(argv) &&
+    !(deps.agySignedIn ?? (() => agySignedInHere()))()
+  ) {
     probed.set(key, null);
     return null;
   }
@@ -1800,12 +1816,33 @@ export async function launchAgent(
       },
       deps.sandboxLaunch ?? {},
     );
+  // The owner's sign-in is in his Keychain (task P10.SS1.SH1.T229): on a Mac the program goes
+  // through the hop that starts it in his desktop session when the core's session cannot read it.
+  // Outermost, so a Berth sandbox still bounds the program inside the hop.
+  // The core always finds the hop (a full path), so the program inside it is found here as bug
+  // B21's fallback finds it: by its full path, with a PATH that finds the owner's programs.
+  let hopPath: Record<string, string> = {};
+  if (
+    cls.ownerSession === true &&
+    (deps.platform ?? process.platform) === "darwin"
+  ) {
+    const name = argv[0] as string;
+    if (!/[\\/]/.test(name)) {
+      const found = find(name);
+      if (found.path !== null) {
+        argv = [found.path, ...argv.slice(1)];
+        hopPath = { PATH: found.pathEnv };
+      }
+    }
+    argv = [...(deps.self ?? selfCommand()), "owner-session", "--", ...argv];
+  }
   const runEnv =
     cls.env === undefined &&
     opts.env === undefined &&
-    Object.keys(caEnv).length === 0
+    Object.keys(caEnv).length === 0 &&
+    hopPath.PATH === undefined
       ? undefined
-      : { ...caEnv, ...cls.env, ...opts.env };
+      : { ...caEnv, ...cls.env, ...hopPath, ...opts.env };
   const runParams = (env: Record<string, string> | undefined) => ({
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),

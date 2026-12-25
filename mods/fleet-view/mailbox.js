@@ -570,7 +570,7 @@ export function mailboxView(ws, t, cx) {
   const openN = countOpen(), needsN = countNeeds();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
   if (S.at > 0 && !S.failed) publishCount(needsN);
-  const decN = shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
+  const decN = shared("mp.decisions")?.old ? 0 : shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
   const snoozedN = S.items.filter((x) => !isDone(x) && snoozedUntil(x)).length;
   const doneN = S.items.filter(isDone).length;
   const match = (x) => (S.filter === "needs" ? isNeeded(x) : S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));

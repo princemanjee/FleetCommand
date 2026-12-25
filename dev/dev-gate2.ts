@@ -93,12 +93,15 @@ const SAMPLE_PLAN = {
     [T2, "task", SHIP, "Second"],
     [T3, "task", SHIP, "Third"],
     [TARGET, "item", T1, "Say ready"],
+    // Work already done, in a Ship of its own: a running project, which the plan gate lets go on (P30.SS1.SH1.T40).
+    ["E1.F1.S0", "sprint", "E1.F1", "Before the gate"],
+    ["E1.F1.S0.T1", "task", "E1.F1.S0", "Built before"],
   ].map(([id, level, parent, title], n) => ({
     id,
     level,
     parent,
     title,
-    status: "backlog",
+    status: id === "E1.F1.S0.T1" ? "done" : "backlog",
     desc:
       level === "item"
         ? "Reply with the single word ready.\nFiles: a.txt"

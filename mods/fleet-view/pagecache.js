@@ -5,10 +5,10 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
-import { splitKey } from "./livestore-read.js";
+import { splitKey, token } from "./livestore-read.js";
 import { bareWaste, spendReadOf } from "./livepages.js";
 
 export const BASE_NAME = "base";
@@ -77,13 +77,15 @@ export const BASE_SAVE_EVERY_MS = 60000;
 /**
  * - values, cursors: the window's values and the client's cursors
  * - view(), project(): what is on screen, and the project in view: { name, machine } (whose copy the page shows) or null
+ * - panel(): the name of the project whose Task is open in the side panel, or null: its chat is read too (P30.SS1.SH1.T26)
  * - wasteList(): whether the waste report's list is open
  * - meta(): { here, home }; readFile(page, name): a cache file's text or null
  * - writeFile(name, text), commit(name, page): a new file in the fleet home, and `fleetctl screen live-save <name> <page>`
  */
-export function createPages({ values, cursors, view, project, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
+export function createPages({ values, cursors, view, project, panel = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
+  const chatsRead = new Set(); // the chats the store was read for since the window started: a cache may be older than an agent
   const dirty = new Set(); // names whose values moved since their last save
   let saves = 0, baseSavedAt = -Infinity, opening = 0;
   const briefs = new Map(); // a waste report's key -> its totals, last seen: { brief, rev }
@@ -101,6 +103,8 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
   let reading = null; // the page a read is on now: the page on screen may change while it runs
   const inView = () => { const p = project(); return { project: p?.name ?? null, machine: p?.machine ?? null }; };
   const current = () => cacheName(view(), inView());
+  // The projects whose chat is on screen: the one in view, and the open Task's.
+  const chats = () => [...new Set([inView().project, panel()].filter(Boolean))].map((name) => ({ project: name }));
   // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
   const sharedOnly = () => readsOf(view(), inView()).length === 0;
 
@@ -113,9 +117,8 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     if (putting) return;
     fresh.add(`${bucket} ${key}`);
     if (bucket === "log") {
-      const c = inView();
-      if (inReads(chatReads(c), bucket, key)) dirty.add(chatCache(c));
-      if (!inReads(readsOf(view(), c), bucket, key)) return;
+      for (const x of chats()) if (inReads(chatReads(x), bucket, key)) dirty.add(chatCache(x));
+      if (!inReads(readsOf(view(), inView()), bucket, key)) return;
     }
     if (inReads(BASE, bucket, key)) dirty.add(BASE_NAME);
     else if (bucket === "decisions") { dirty.add(BASE_NAME); dirty.add(reading ?? current()); }
@@ -246,10 +249,10 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
       try {
         const shared = await once(BASE_NAME);
         if (shared) await onShared?.(shared);
-        const own = current(), chat = chatCache(inView());
+        const own = current(), talk = chats().map(chatCache);
         const texts = readsOf(view(), inView()).some((r) => r.bucket === "tasks");
         const here = await once(own);
-        if (chat) await once(chat);
+        for (const chat of talk) await once(chat);
         if (here) await onOwn?.();
         if (here && texts) await once(textName(own), true);
         const named = decisionsNamed(values);
@@ -265,7 +268,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
      * in. `done` after a read that went well: the data is here, and what moved is saved.
      */
     plan() {
-      const v = view(), p = inView(), name = cacheName(v, p);
+      const v = view(), p = inView(), name = cacheName(v, p), talk = chats();
       let own = [];
       reading = name;
       return {
@@ -273,19 +276,34 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
         reads: [...BASE, () => openReads(decisionsNamed(values)),
           () => (own = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) })),
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
-          ...chatReads(p)],
+          ...talk.flatMap(chatReads)],
         async done() {
           const first = !ready.has(name);
           ready.add(BASE_NAME); ready.add(name);
           savedAt.delete(name);
           reading = null;
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
-          const chat = chatCache(p), newChat = Boolean(chat) && !ready.has(chat);
-          if (chat) ready.add(chat);
+          const toSave = talk.filter((x) => dirty.has(chatCache(x)) || !ready.has(chatCache(x)));
+          for (const x of talk) { ready.add(chatCache(x)); chatsRead.add(chatCache(x)); }
           if (own.length && (dirty.has(name) || first)) await saveOwn(name, own);
-          if (chat && (dirty.has(chat) || newChat)) await save(chat, chatReads(p));
+          for (const x of toSave) await save(chatCache(x), chatReads(x));
         },
       };
+    },
+    /**
+     * This machine's own records were read (task P30.SS1.SH1.T32), with the tasks and agents of project `asked`: what every page
+     * shares is here, and the page on screen where it needs nothing more; nothing else would say so while the store is away.
+     */
+    ownRead(asked, here) {
+      const v = view(), p = inView();
+      ready.add(BASE_NAME);
+      // With a project's tasks and agents its log came too. A page that reads no project needs neither.
+      const given = Boolean(asked && p.project) && token(p.project) === token(asked) && (p.machine == null || p.machine === here);
+      if (given) ready.add(chatCache(p));
+      else if (readsProject(v, p)) return;
+      if (["spend", "bugs", "assimilations", "shipslog"].includes(v?.kind)) return;
+      ready.add(cacheName(v, p));
+      savedAt.delete(cacheName(v, p));
     },
     stop() { unsub(); },
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
@@ -297,8 +315,12 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
      * summary then says more, so an agent that ended since is not drawn at work (lib.js pageVals).
      */
     behind: () => savedAt.has(current()) && savedAt.get(current()) < (savedAt.get(BASE_NAME) ?? (ready.has(BASE_NAME) ? Infinity : 0)),
-    /** Whether the messages of the project in view are here. */
-    chatReady: () => { const c = chatCache(inView()); return Boolean(c) && ready.has(c); },
+    /** Whether the messages of a project (the one in view, when none is named) are here. */
+    chatReady: (name = inView().project) => { const c = chatCache({ project: name }); return Boolean(c) && ready.has(c); },
+    /** Whether the store was read for them since the window started (task P30.SS1.SH1.T26). */
+    chatRead: (name) => chatsRead.has(chatCache({ project: name })),
+    /** Whether those of every chat on screen are. */
+    chatsReady: () => chats().every((x) => ready.has(chatCache(x))),
     saves: () => saves,
   };
 }

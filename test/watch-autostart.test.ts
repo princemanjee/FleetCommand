@@ -18,6 +18,7 @@ import {
   RUN_KEY,
   RUN_VALUE,
   runValue,
+  taskXml,
 } from "../src/watch-autostart.ts";
 import {
   ENSURE_WAIT_MS,
@@ -27,10 +28,15 @@ import {
 import { watcherPaths } from "../src/watcher.ts";
 
 const HOME = join(tmpdir(), "t81-home");
-function fake(platform: Platform, program = "/opt/fleet/bin/fleetctl") {
+function fake(
+  platform: Platform,
+  program = "/opt/fleet/bin/fleetctl",
+  o: { noTasks?: boolean } = {},
+) {
   const files = new Map<string, string>();
   const ran: string[][] = [];
   let reg: string | undefined;
+  let task: string | undefined;
   const d: AutostartDeps = {
     platform,
     home: HOME,
@@ -38,6 +44,14 @@ function fake(platform: Platform, program = "/opt/fleet/bin/fleetctl") {
     uid: 501,
     run: async (argv) => {
       ran.push(argv);
+      if (argv[0] === "schtasks") {
+        if (argv[1] === "/create" && !o.noTasks)
+          task = files.get(argv[argv.indexOf("/xml") + 1] as string);
+        if (argv[1] === "/delete") task = undefined;
+        return task === undefined && argv[1] !== "/delete"
+          ? { code: 1, stdout: "", stderr: "ERROR: Access is denied." }
+          : { code: 0, stdout: task ?? "", stderr: "" };
+      }
       if (argv[0] === "reg" && argv[1] === "add") {
         reg = argv[argv.indexOf("/d") + 1];
         return { code: 0, stdout: "", stderr: "" };
@@ -70,7 +84,7 @@ function fake(platform: Platform, program = "/opt/fleet/bin/fleetctl") {
 }
 
 describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machine", () => {
-  test("macOS: a LaunchAgent that runs `watch --ensure` at login and every 5 minutes, loaded with launchctl", async () => {
+  test("macOS: a LaunchAgent that runs `watch --ensure` at login and every 30 s, loaded with launchctl", async () => {
     const { d, files, ran } = fake("darwin");
     expect((await autostartStatus(d)).on).toBe(false);
     const r = await enableAutostart(d);
@@ -79,7 +93,7 @@ describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machin
     expect(plist).toContain("<string>/opt/fleet/bin/fleetctl</string>");
     expect(plist).toContain("<string>--ensure</string>");
     expect(plist).toContain("<key>RunAtLoad</key>");
-    expect(plist).toContain("<integer>300</integer>");
+    expect(plist).toContain("<integer>30</integer>");
     expect(ran).toContainEqual([
       "launchctl",
       "bootstrap",
@@ -101,9 +115,58 @@ describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machin
     expect(await autostartStatus(d)).toMatchObject({ on: true, stale: false });
   });
 
-  test("Windows: a Run value (no administrator) through a headless console, so no window opens", async () => {
-    const { d } = fake("win32", "D:/Fleet/bin/fleetctl.exe");
-    expect((await enableAutostart(d)).ok).toBe(true);
+  test("P30.SS1.SH1.T38: an item with the old 5 minutes is brought up to date on macOS and Linux", async () => {
+    for (const platform of ["darwin", "linux"] as const) {
+      const { d, files } = fake(platform);
+      await enableAutostart(d);
+      const [path, text] = [...files].find(([, t]) =>
+        /<integer>30<|OnUnitActiveSec=30/.test(t),
+      ) as [string, string];
+      files.set(
+        path,
+        text.replace(/(<integer>|OnUnitActiveSec=)30/, (_, k) => `${k}300`),
+      );
+      expect((await autostartStatus(d)).stale).toBe(true);
+      await enableAutostart(d);
+      expect((await autostartStatus(d)).stale).toBe(false);
+    }
+  });
+
+  test("P30.SS1.SH1.T38, Windows: a scheduled task every 30 s, on battery too, one run at a time; the Run value goes", async () => {
+    const { d, files, ran } = fake("win32", "D:/R&D/bin/fleetctl.exe");
+    await d.run(["reg", "add", RUN_KEY, "/d", runValue(d.program)]);
+    expect(await autostartStatus(d)).toMatchObject({ on: true, stale: true });
+    const r = await enableAutostart(d);
+    expect(r).toMatchObject({ ok: true });
+    expect(r.line).toContain("every 30 s");
+    expect(files.size).toBe(0); // the task's file is taken away again
+    expect(await autostartStatus(d)).toMatchObject({
+      on: true,
+      stale: false,
+      command: runValue(d.program),
+    });
+    expect((await d.run(["reg", "query", RUN_KEY])).code).toBe(1);
+    const task = taskXml(d.program);
+    // Windows repeats a trigger once a minute at most: two of them, half a minute apart.
+    expect(task.match(/<Interval>PT1M</g)).toHaveLength(2);
+    expect(task).toContain("T00:00:00</StartBoundary>");
+    expect(task).toContain("T00:00:30</StartBoundary>");
+    expect(task).toContain("<MultipleInstancesPolicy>IgnoreNew<");
+    expect(task).toContain("<DisallowStartIfOnBatteries>false<");
+    expect(task).toContain("<RunLevel>LeastPrivilege<");
+    ran.length = 0;
+    expect((await enableAutostart(d)).line).toContain("already on");
+    expect(ran.some((a) => a[1] === "/create")).toBe(false);
+    await disableAutostart(d);
+    expect((await autostartStatus(d)).on).toBe(false);
+  });
+
+  test("Windows, the task refused: a Run value (no administrator) through a headless console, and the line says so", async () => {
+    const { d } = fake("win32", "D:/Fleet/bin/fleetctl.exe", { noTasks: true });
+    const r = await enableAutostart(d);
+    expect(r.ok).toBe(true);
+    expect(r.line).toContain("at login only");
+    expect(r.line).toContain("Access is denied");
     const st = await autostartStatus(d);
     expect(st.on).toBe(true);
     expect(st.command).toBe(runValue(d.program));

@@ -16,7 +16,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
-  everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
@@ -435,8 +435,8 @@ export class Sidebar {
         icon: () => iconEl("layout", t.muted, 13), open: () => { setShared("mp.view", { kind: "machines" }); showCenter("mp-view"); } });
       if (!q && this.machines.length) rows.push({ key: "m:svc", level: 1, label: "Services", sec, exp: null, sel: v.kind === "services",
         icon: () => iconEl("server", t.muted, 13), open: () => { setShared("mp.view", { kind: "services" }); showCenter("mp-view"); } });
-      for (const m of this.machines) {
-        const st = stats[m.name];
+      for (const m of machinesNow(this.machines)) {
+        const st = m.unheard ? undefined : stats[m.name];
         if (q && !hit(`${m.name} ${m.host} ${m.os ?? ""} ${st?.os ?? ""}`)) continue;
         const key = `m:${m.name}`;
         const open = this.isOpen(key);

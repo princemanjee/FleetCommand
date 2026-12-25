@@ -56,6 +56,17 @@ const PLAN = {
     item({ id: "P1", level: "epic", title: "E", parent: null }),
     item({ id: "P1.SS1", level: "feature", title: "F", parent: "P1" }),
     item({ id: "P1.SS1.SH1", level: "sprint", title: "S", parent: "P1.SS1" }),
+    // Work already done: a running project, which the plan gate lets go on (task P30.SS1.SH1.T40).
+    item({
+      id: "P1.SS1.SH1.T90",
+      level: "task",
+      title: "Built before",
+      parent: "P1.SS1.SH1",
+      status: "done",
+      ref: 90,
+      after: [],
+      priority: "normal",
+    }),
     item({
       id: REA_TASK,
       level: "task",

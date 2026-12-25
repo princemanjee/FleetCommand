@@ -285,8 +285,11 @@ describe("the owner's answer", () => {
     const { root, fleetHome } = setup();
     const id = hold(root);
     await answered(root, id, OWNER);
+    // A second later: an answer in the same millisecond as the first pass counts as made since it.
     expect(
-      answerWakePass(fleetHome, [{ name: "cloudroom", path: root }]),
+      answerWakePass(fleetHome, [{ name: "cloudroom", path: root }], {
+        now: () => new Date(Date.now() + 1000),
+      }),
     ).toEqual([]);
     const state = JSON.parse(
       readFileSync(answerWakesState(fleetHome), "utf8"),
@@ -364,6 +367,7 @@ describe("the watcher runs it", () => {
       monitorMs: null,
       clonesMs: null,
       rosterMs: null,
+      presenceMs: null,
       berthPushMs: null,
       providerMs: null,
       routeMs: null,
