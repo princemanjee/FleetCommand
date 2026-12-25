@@ -220,6 +220,7 @@ import {
   type WatcherEnd,
   wasStopping,
 } from "./watch-outage.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 /**
@@ -343,6 +344,7 @@ export async function acquireWatcher(
       started: new Date().toISOString(),
       build: getVersion(),
     };
+    refuseRealWrite(paths.pid, "the real fleet home");
     writeFileSync(paths.pid, JSON.stringify(body));
     return { token, ...(outage === undefined ? {} : { outage }) };
   });
@@ -434,6 +436,7 @@ export function readPositions(file: string): Positions {
 
 function writePositions(file: string, p: Positions): void {
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(p, null, 1));
   renameSync(tmp, file);
 }
@@ -699,6 +702,7 @@ async function followCore(
         signal,
       });
       for await (const item of gen) {
+        refuseRealWrite(paths.coreEvents, "the real fleet home");
         appendFileSync(
           paths.coreEvents,
           `${JSON.stringify({ ts: new Date().toISOString(), item })}\n`,
@@ -1288,6 +1292,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const stop = new AbortController();
   o.signal?.addEventListener("abort", () => stop.abort(), { once: true });
   const sink = (name: string, record: LedgerRecord) => {
+    refuseRealWrite(paths.records, "the real fleet home");
     appendFileSync(
       paths.records,
       `${JSON.stringify({ spacedock: name, record })}\n`,

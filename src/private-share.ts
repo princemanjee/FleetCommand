@@ -28,15 +28,29 @@ import {
   writeDecisionFile,
 } from "./decision-files.ts";
 import { stripBom } from "./paths.ts";
-import { mergePlans } from "./plan-merge.ts";
+import { mergePlans, type SharedPlan } from "./plan-merge.ts";
+import {
+  covers,
+  HISTORY_REL,
+  keptBefore,
+  meet,
+  parseIndex,
+  pickKept,
+  unpack,
+  type Version,
+  versionOf,
+} from "./plan-seal.ts";
 import {
   PLAN_DIR,
   parseShared,
+  planTextHash,
   planTextProblem,
   SHARED_PLAN_FILE,
+  sealedText,
   serializeShared,
   sharedPlanPath,
   stripConflicts,
+  swapShared,
 } from "./plan-share.ts";
 import { validatePlan } from "./plan-store.ts";
 import {
@@ -44,6 +58,7 @@ import {
   noteUnreadable,
   unreadableAdvice,
 } from "./plan-unreadable.ts";
+import { writeAtomic } from "./rename-over.ts";
 
 const RANK = { open: 0, deferred: 1, answered: 2 } as const;
 
@@ -77,7 +92,13 @@ export function mergePlanTexts(
   base: string | undefined,
   here: string | undefined,
   there: string | undefined,
-  o: { machine?: string; now?: string } = {},
+  o: {
+    machine?: string;
+    now?: string;
+    /** The checkout that writes the result: it seals it (src/plan-seal.ts). */
+    root?: string;
+    ancestor?: (v: Version) => SharedPlan | undefined;
+  } = {},
 ): string | undefined {
   // A side that holds a text which cannot be read as a plan is not "no plan" (task P30.SS1.SH1.T73): taking it
   // for none sent the other side's copy over it. Nothing is merged; the caller says which side and why.
@@ -90,6 +111,7 @@ export function mergePlanTexts(
   const theirs = parseShared(there);
   if (ours === undefined) return theirs === undefined ? undefined : there;
   if (theirs === undefined) return here;
+  if (here === there && (base === undefined || base === here)) return here;
   const b =
     base === undefined || base.trim() === "" ? undefined : parseShared(base);
   const r = mergePlans(b, ours, theirs, {
@@ -97,16 +119,111 @@ export function mergePlanTexts(
     now: o.now,
     oursName: "this machine",
     theirsName: "the other machine",
+    ...(o.ancestor === undefined ? {} : { ancestor: o.ancestor }),
   });
-  if (validatePlan(stripConflicts(r.plan)).length > 0) return undefined;
-  return serializeShared(stripConflicts(r.plan), r.plan.conflicts ?? []);
+  const plan = stripConflicts(r.plan);
+  if (validatePlan(plan).length > 0) return undefined;
+  return o.root === undefined
+    ? serializeShared(plan, r.plan.conflicts ?? [])
+    : sealedText(o.root, plan, r.plan.conflicts, "sync");
+}
+
+/**
+ * The newest copy both sides have seen: `agreed`, the one a sync wrote to both last, or a later one this checkout
+ * kept (task P30.SS1.SH1.T76). A sync that wrote the other side and was then refused here, by a save made meanwhile,
+ * leaves `agreed` behind; merged from that, a text changed twice here looked changed on both sides, and the older
+ * of the two won.
+ */
+export function newestCommon(
+  root: string,
+  agreed: string | undefined,
+  here: string | undefined,
+  there: string | undefined,
+): string | undefined {
+  if (agreed === undefined || here === undefined || there === undefined)
+    return agreed;
+  if (here === there) return agreed;
+  const kept = keptBefore(
+    root,
+    meet(versionOf(parseShared(here)), versionOf(parseShared(there))),
+  );
+  if (kept === undefined) return agreed;
+  const had = versionOf(parseShared(agreed));
+  return covers(kept.version, had) && !covers(had, kept.version)
+    ? serializeShared(stripConflicts(kept.plan), kept.plan.conflicts)
+    : agreed;
+}
+
+/**
+ * Where a merge finds the copy an old copy was made from (task P30.SS1.SH1.T76): this checkout's history, or the
+ * other machine's when that one knows a newer. It is asked only when a side has not seen all of the base.
+ */
+export async function ancestorsFor(
+  root: string,
+  other: OtherSide,
+  base: string | undefined,
+  sides: (string | undefined)[],
+): Promise<(v: Version) => SharedPlan | undefined> {
+  const found: { version: Version; plan: SharedPlan }[] = [];
+  const vb = versionOf(parseShared(base));
+  for (const side of sides) {
+    const v = versionOf(parseShared(side));
+    if (base === undefined || side === undefined || covers(v, vb)) continue;
+    const want = meet(vb, v);
+    const mine = keptBefore(root, want);
+    if (mine !== undefined) {
+      found.push(mine);
+      if (covers(mine.version, want)) continue;
+    }
+    const k = pickKept(
+      parseIndex(await other.read(`${HISTORY_REL}/index.json`)),
+      want,
+    );
+    if (k === undefined || (mine && covers(mine.version, k.version))) continue;
+    const plan = unpack(await other.read(`${HISTORY_REL}/${k.hash}.txt`));
+    if (plan !== undefined) found.push({ version: k.version, plan });
+  }
+  return (v) => {
+    let best: (typeof found)[number] | undefined;
+    for (const f of found)
+      if (
+        covers(v, f.version) &&
+        (best === undefined || covers(f.version, best.version))
+      )
+        best = f;
+    return best?.plan;
+  };
+}
+
+/** The other machine's FleetCommand is too old to check its plan before it is written, so nothing is written there. */
+export class SwapUnavailable extends Error {}
+
+/** How many times two copies are read, merged and written again when one of them changed meanwhile. */
+export const SYNC_TRIES = 5;
+
+/** Wait a little before another try, longer each time and not in step with the machine that got in first. */
+export function pauseBeforeRetry(attempt: number): Promise<void> {
+  return new Promise((r) =>
+    setTimeout(r, Math.random() * Math.min(1_000, 40 * 2 ** attempt)),
+  );
 }
 
 /** How this side reaches the other Sector's copy of the repository: injected, so tests use a folder. */
 export interface OtherSide {
   /** A file under the other checkout (`rel` is repository-relative), or undefined when there is none. */
   read(rel: string): Promise<string | undefined>;
+  /** Write a file whole, whatever is there now. Never the shared plan: that is `swap`. */
   write(rel: string, text: string): Promise<void>;
+  /**
+   * Write the other side's shared plan only when it is still `seen`, the text `read` gave (undefined: none there),
+   * checked and written in one step on that machine (`swapShared`, task P30.SS1.SH1.T76). "changed": another write
+   * landed meanwhile and nothing was written. Throws {@link SwapUnavailable} when that machine cannot do it.
+   */
+  swap(
+    rel: string,
+    seen: string | undefined,
+    text: string,
+  ): Promise<"written" | "changed">;
   /** The file names in a folder of the other checkout (none when it is missing). */
   list(rel: string): Promise<string[]>;
   /**
@@ -118,8 +235,11 @@ export interface OtherSide {
 }
 
 export interface ShareResult {
-  /** unreadable: a copy exists but could not be read; neither copy was changed (task P30.SS1.SH1.T73). */
-  plan: "none" | "same" | "merged" | "unreadable";
+  /**
+   * unreadable: a copy exists but could not be read; neither copy was changed (task P30.SS1.SH1.T73). busy: no merge
+   * got through (a copy changed at every try, or the other FleetCommand is too old; task P30.SS1.SH1.T76).
+   */
+  plan: "none" | "same" | "merged" | "unreadable" | "busy";
   /** Decision ids written here and there. */
   here: string[];
   there: string[];
@@ -151,16 +271,57 @@ export function pairBasePath(root: string, other: string): string {
 export async function shareWithOther(
   root: string,
   other: OtherSide,
-  o: {
-    machine?: string;
-    now?: string;
-    otherName?: string;
-    plan?: boolean;
-  } = {},
+  o: ShareOptions = {},
 ): Promise<ShareResult> {
   const me = o.machine ?? hostname();
+  let shared: PlanShare | undefined;
+  const busyKey = `busy:${o.otherName ?? "other"}`;
+  let busy = `one of the two copies changed at each of ${SYNC_TRIES} tries`;
+  try {
+    for (let i = 1; i <= SYNC_TRIES && shared === undefined; i++) {
+      if (i > 1) await pauseBeforeRetry(i);
+      shared = await sharePlanOnce(root, other, o, me);
+    }
+  } catch (e) {
+    if (!(e instanceof SwapUnavailable)) throw e;
+    busy = e.message;
+  }
+  if (shared !== undefined) {
+    if (o.plan !== false) clearUnreadable(root, busyKey);
+  } else {
+    noteUnreadable(root, {
+      where: busyKey,
+      file: `${o.otherName ?? "the other machine"}'s ${PLAN_DIR}/${SHARED_PLAN_FILE}`,
+      why: busy,
+      ...(o.now === undefined ? {} : { now: o.now }),
+    });
+    shared = { plan: "busy", stopped: busy };
+  }
+  const { plan, stopped, stoppedWhy } = shared;
+  return shareDecisions(root, other, o, me, plan, stopped, stoppedWhy);
+}
+
+interface ShareOptions {
+  machine?: string;
+  now?: string;
+  otherName?: string;
+  plan?: boolean;
+}
+
+interface PlanShare {
+  plan: ShareResult["plan"];
+  stopped?: string | undefined;
+  stoppedWhy?: string | undefined;
+}
+
+/** One try at the plan; undefined when either copy changed after it was read, and the merge must start again. */
+async function sharePlanOnce(
+  root: string,
+  other: OtherSide,
+  o: ShareOptions,
+  me: string,
+): Promise<PlanShare | undefined> {
   const planRel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
-  // The plan.
   let plan: ShareResult["plan"] = "none";
   const baseFile =
     o.otherName === undefined ? undefined : pairBasePath(root, o.otherName);
@@ -204,26 +365,52 @@ export async function shareWithOther(
   }
   if (stopped !== undefined) plan = "unreadable";
   else if (hereText !== undefined || thereText !== undefined) {
-    const merged = mergePlanTexts(
+    const base = newestCommon(
+      root,
       baseFile === undefined ? undefined : readLocal(baseFile),
       hereText,
       thereText,
-      { machine: me, now: o.now },
     );
+    const merged = mergePlanTexts(base, hereText, thereText, {
+      machine: me,
+      now: o.now,
+      root,
+      ancestor: await ancestorsFor(root, other, base, [hereText, thereText]),
+    });
     if (merged !== undefined) {
       plan = merged === hereText && merged === thereText ? "same" : "merged";
-      const silo = existsSync(join(root, ".fleet"));
-      if (merged !== hereText && silo)
-        writeFileSync(sharedPlanPath(root), merged);
-      if (merged !== thereText) await other.write(planRel, merged);
-      // Both sides now hold `merged`: it is what this pair agreed.
-      if (baseFile !== undefined && silo) {
-        mkdirSync(join(baseFile, ".."), { recursive: true });
-        if (readLocal(baseFile) !== merged) writeFileSync(baseFile, merged);
+      // Each copy is written only while it is still the one that was read (task P30.SS1.SH1.T76).
+      if (
+        merged !== thereText &&
+        (await other.swap(planRel, thereText, merged)) === "changed"
+      )
+        return undefined;
+      if (existsSync(join(root, ".fleet"))) {
+        const here = await swapShared(root, planTextHash(hereText), merged, {
+          // Both sides now hold `merged`: it is what this pair agreed.
+          also: () => {
+            if (baseFile === undefined || readLocal(baseFile) === merged)
+              return;
+            writeAtomic(baseFile, merged);
+          },
+        });
+        if (here === "changed") return undefined;
       }
     }
   }
-  // The decisions.
+  return { plan, stopped, stoppedWhy };
+}
+
+/** The decisions of both sides, and the line that says how the plan and they went. */
+async function shareDecisions(
+  root: string,
+  other: OtherSide,
+  o: ShareOptions,
+  me: string,
+  plan: ShareResult["plan"],
+  stopped: string | undefined,
+  stoppedWhy: string | undefined,
+): Promise<ShareResult> {
   const mine = readDecisionFiles(root);
   const theirs = new Map<string, DecisionRecord>();
   for (const n of await other.list(DECISIONS_DIR)) {
@@ -274,6 +461,7 @@ export function folderSide(dir: string): OtherSide {
       mkdirSync(join(f, ".."), { recursive: true });
       writeFileSync(f, text);
     },
+    swap: (_rel, seen, text) => swapShared(dir, planTextHash(seen), text),
     list: async (rel) => {
       try {
         return readdirSync(join(dir, rel));

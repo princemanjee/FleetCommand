@@ -24,6 +24,7 @@ import {
   type SelfCore,
 } from "./fleet-roster.ts";
 import type { MachineView } from "./herdr/types.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const PRESENCE_FILE = "fleet-presence.json";
 export const PRESENCE_EVERY_MS = 10_000;
@@ -207,6 +208,7 @@ export function worthWriting(prev: Presence | null, next: Presence): boolean {
 export function writePresence(p: Presence, fleetHome?: string): void {
   const file = presencePath(fleetHome);
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(p)}\n`);
   renameSync(tmp, file);
 }

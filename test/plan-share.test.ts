@@ -27,7 +27,7 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { commitDecisions, DECISIONS_DIR } from "../src/decision-files.ts";
 import { holdTask } from "../src/hold.ts";
-import { mergePlans, type SharedPlan } from "../src/plan-merge.ts";
+import { mergePlans, recordGone, type SharedPlan } from "../src/plan-merge.ts";
 import {
   beforeSharedPath,
   finishUnmergedPlan,
@@ -203,8 +203,9 @@ describe("the merge of two plans", () => {
     });
   });
 
-  test("removed on one side and untouched on the other goes; removed and changed is kept and listed", () => {
-    const ours = planOf(start.items.filter((i) => i.id !== T2));
+  test("removed on one side (and recorded there) and untouched on the other goes; removed and changed is kept and listed", () => {
+    const left = planOf(start.items.filter((i) => i.id !== T2));
+    const ours = { ...left, conflicts: recordGone(start, left, [], OPTS) };
     const theirs = edit(start, T1, { desc: "more" });
     const gone = mergePlans(start, ours, theirs, OPTS);
     expect(byId(gone.plan, T2)).toBeUndefined();

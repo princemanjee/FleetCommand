@@ -35,6 +35,7 @@ import {
   readPlan,
 } from "./plan-store.ts";
 import { KEYED_OPEN, RESOLVED } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const STATUS_FILE = "status.md";
 /** The window, in hours, for decisions made and work finished. */
@@ -514,6 +515,7 @@ export function writeStatusFile(root: string, o: StatusOptions = {}): string {
   const s = readStatus(root, { ...o, now });
   const file = joinPath(p, normalizePath(root, p), SILO_DIR, STATUS_FILE);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, statusMarkdown(s, now));
   renameSync(tmp, file);
   return file;

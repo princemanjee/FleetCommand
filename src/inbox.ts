@@ -60,6 +60,7 @@ import {
   ReportError,
   resolveSpacedock,
 } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const INBOX_DIR = "inbox";
 /** The subfolder a message moves to when acknowledged. */
@@ -243,6 +244,7 @@ export function formatNumber(n: number): string {
 }
 
 function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, "a real project's inbox");
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
   });

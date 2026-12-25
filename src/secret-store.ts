@@ -24,6 +24,7 @@ import { linuxSecretBackend } from "./linux-secrets.ts";
 import { type MigrateOutcome, macSecretBackend } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 import { windowsSecretBackend } from "./windows-secrets.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
 export const SECRET_SERVICE = "fleetctl";
@@ -168,6 +169,7 @@ export function writeSecretRegistry(
   records: SecretRecord[],
 ): void {
   mkdirSync(homeDir, { recursive: true });
+  refuseRealWrite(secretsFile(homeDir), "the real fleet home");
   writeFileSync(secretsFile(homeDir), `${JSON.stringify(records, null, 2)}\n`);
 }
 
@@ -213,6 +215,7 @@ export function readSecretsSync(homeDir: string): SecretsSyncFile {
 
 export function writeSecretsSync(homeDir: string, f: SecretsSyncFile): void {
   mkdirSync(homeDir, { recursive: true });
+  refuseRealWrite(homePath(homeDir, SECRETS_SYNC_FILE), "the real fleet home");
   writeFileSync(
     homePath(homeDir, SECRETS_SYNC_FILE),
     `${JSON.stringify(f, null, 2)}

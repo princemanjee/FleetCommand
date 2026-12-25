@@ -448,10 +448,12 @@ describe("two machines and the plan home", () => {
       },
       opts,
     );
-    expect(r.plan).toBe("unreadable");
+    expect(r.plan).toBe("away");
     expect(r.line).toContain("the link dropped");
     expect(shared(pc)).toBe(homeBefore);
-    // A dropped link is not a damaged plan: nothing for doctor or the First Mate.
+    // A dropped link is not a damaged plan, and it is recorded until a sync gets through (task P30.SS1.SH1.T76).
+    expect(readUnreadable(mac)).toMatchObject([{ where: "home-away" }]);
+    await syncWithHome(mac, side, opts);
     expect(readUnreadable(mac)).toEqual([]);
   });
 
