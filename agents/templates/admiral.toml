@@ -8,8 +8,30 @@ effort = "high"
 skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
 machines = []
 
+# The shell runs only the commands named here (fleetctl guard level): the fleetctl verbs an
+# Admiral needs and commands that only read.
 [tools]
-allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl plan:*)",
+  "Bash(fleetctl task:*)",
+  "Bash(fleetctl inbox:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl status:*)",
+  "Bash(fleetctl chain:*)",
+  "Bash(fleetctl admiral send:*)",
+  "Bash(fleetctl admiral ack:*)",
+  "Bash(fleetctl admiral brief:*)",
+  "Bash(fleetctl captain send:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+  "Bash(ls:*)",
+  "Bash(cat:*)",
+]
 mcp = []
 read_only = false
 

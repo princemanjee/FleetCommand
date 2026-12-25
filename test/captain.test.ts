@@ -628,8 +628,8 @@ describe.skipIf(findHc() === undefined)(
       const info = JSON.parse(started.out.join("\n"));
       expect(info.template).toMatchObject({
         template: "captain",
-        model: "sonnet",
-        effort: "medium",
+        model: "opus",
+        effort: "high",
       });
       const found = await captains();
       expect(found).toHaveLength(1);

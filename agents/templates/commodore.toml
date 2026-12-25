@@ -3,13 +3,35 @@ title = "Commodore agent (feature agent)"
 rank = "commodore"
 role = "Commodore agent: the feature agent of {task}; plans its Ships and delegates each to its Captain; edits no code."
 class = "claude-code"
-model = "sonnet"
-effort = "medium"
+model = "opus"
+effort = "high"
 skills = ["mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
 machines = []
 
+# The shell runs only the commands named here (fleetctl guard level): the fleetctl verbs a
+# Commodore needs and commands that only read.
 [tools]
-allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl plan:*)",
+  "Bash(fleetctl task:*)",
+  "Bash(fleetctl inbox:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl status:*)",
+  "Bash(fleetctl chain:*)",
+  "Bash(fleetctl commodore send:*)",
+  "Bash(fleetctl commodore ack:*)",
+  "Bash(fleetctl commodore brief:*)",
+  "Bash(fleetctl captain send:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+  "Bash(ls:*)",
+  "Bash(cat:*)",
+]
 mcp = []
 read_only = false
 

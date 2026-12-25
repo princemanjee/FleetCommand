@@ -3,18 +3,41 @@ title = "Captain agent (sprint agent)"
 rank = "captain"
 role = "Captain agent: the sprint agent of {task}; plans its Tasks and directs the Commanders working on them; edits no code."
 class = "claude-code"
-model = "sonnet"
-effort = "medium"
+model = "opus"
+effort = "high"
 skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
 machines = []
 
+# The shell runs only the commands named here (fleetctl guard level): the fleetctl verbs a
+# Captain needs and commands that only read. Secrets, teardown, merging and accepting are never
+# a Captain's.
 [tools]
-allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl plan:*)",
+  "Bash(fleetctl task:*)",
+  "Bash(fleetctl dispatch:*)",
+  "Bash(fleetctl inbox:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl status:*)",
+  "Bash(fleetctl captain send:*)",
+  "Bash(fleetctl captain ack:*)",
+  "Bash(fleetctl captain brief:*)",
+  "Bash(fleetctl ship show:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+  "Bash(ls:*)",
+  "Bash(cat:*)",
+]
 mcp = []
 read_only = false
 
 [done]
-checked_by = "its Commodore"
+checked_by = "its Commodore when its Space Station has one, else the next rank up"
 steps = "The plan written, its Tasks dispatched and their reports read, with each Task's Try it steps stated."
 
 [brief]

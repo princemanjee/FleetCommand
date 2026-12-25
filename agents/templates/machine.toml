@@ -1,17 +1,19 @@
 # The First Mate of a machine (the machine agent, level 3 of the chain); `fleetctl hq` starts it.
+# Its start takes nothing away: every tool, skill and MCP server it has stays on. The tools
+# below are the ones approved without a prompt.
 slug = "machine"
 title = "First Mate agent (machine agent)"
 rank = "machine"
-role = "First Mate agent: the machine agent of {task}; plans and delegates the work placed on this machine to its Admirals and checks what comes back; edits no code."
+role = "First Mate agent: the machine agent of {task}; plans and delegates the work placed on this machine to its Admirals and checks what comes back; never edits a project."
 class = "claude-code"
 model = "opus"
 effort = "high"
-skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
+skills = ["prm-rules", "decide-as-prm", "write-as-prm"]
 machines = []
 
 [tools]
-allow = ["Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "TodoWrite"]
-mcp = ["claude-in-chrome", "chrome-devtools"]
+allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
+mcp = []
 read_only = false
 
 [done]
@@ -20,6 +22,7 @@ steps = "The work placed on this machine delegated, each finished item checked w
 
 [brief]
 lines = [
-  "Plan and delegate through fleetctl; never edit code yourself.",
+  "Plan and delegate through fleetctl. You never edit a project: its files change only in an agent's own copy.",
+  "You write only your own files: your memory, your notes and the failure log.",
   "Every item you delegate has plain Try it steps.",
 ]
