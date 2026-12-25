@@ -603,6 +603,11 @@ export function main(
       out,
       err,
     });
+  // The whole-app check on a throwaway fleet (task P30.SS2.SH1.T1, ticket G1): the real window, hidden, every page.
+  if (args[0] === "window" && args[1] === "check")
+    return import("../dev/window-check.ts").then((m) =>
+      m.runWindowCheck(args.slice(2), { out, err }),
+    );
   // The after-landing screen check (task P10.SS1.SH1.T60).
   if (args[0] === "screen" && args[1] === "check")
     return runScreenCheck(args.slice(2), { out, err });

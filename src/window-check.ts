@@ -29,6 +29,8 @@ export interface Capture {
   parts: Part[];
   /** Parts whose count of cut-off draws rose since the page was opened. */
   cut: string[];
+  /** Parts the page's layout hides (the chat column, on the Dashboard and other full-width pages). */
+  hidden?: string[];
 }
 
 /** The true values, from `fleetctl` run on the throwaway fleet. A value not known is left out and not compared. */
@@ -56,6 +58,12 @@ export interface PageSpec {
   title: string;
   /** The window command that opens it (`herdr-app do <go>`). */
   go: string;
+  /** Commands run before `go`, with two seconds for the window to settle: the page the window must be on first. */
+  first?: string[];
+  /** Commands that put the window back as it was, run after the page was recorded. */
+  after?: string[];
+  /** The page is one whose layout shows the chat column (a project's pages, an agent's). */
+  chat?: boolean;
   expect?: Expect[];
   none?: NoneRule[];
 }
@@ -113,25 +121,41 @@ export function partName(part: string): string {
   return rest.length ? `${name} (${rest.join(" ")})` : name;
 }
 
-/** Counts every page's frame shows; each must equal fleetctl's. */
-export const CHROME: Expect[] = [
+/** One fact the window's frame shows in one or more places: the places must agree, and equal fleetctl's value. */
+export interface Fact {
+  what: string;
+  /** The true value's name; when it is not known the places are only compared with each other. */
+  truth: string;
+  places: { in: string; find: RegExp }[];
+}
+
+/** The counts on every page's frame. */
+export const FACTS: Fact[] = [
   {
-    what: "working agents in the bottom line",
-    in: "lcars-bottom",
-    find: /^(\d+) WORKING$/,
+    what: "working agents",
     truth: "working",
+    places: [
+      { in: "lcars-bottom", find: /^(\d+) WORKING$/ },
+      { in: "status", find: /^\d+ agents? · (\d+) working$/ },
+    ],
   },
   {
-    what: "items that need you in the bottom line",
-    in: "lcars-bottom",
-    find: /^(\d+) NEED YOU$/,
-    truth: "needYou",
+    what: "running agents",
+    truth: "agents",
+    places: [{ in: "status", find: /^(\d+) agents? · \d+ working$/ }],
   },
   {
-    what: "machines in the bottom line",
-    in: "lcars-bottom",
-    find: /^(\d+) MACHINES$/,
+    what: "machines",
     truth: "machines",
+    places: [
+      { in: "lcars-bottom", find: /^(\d+) MACHINES$/ },
+      { in: "status", find: /^\d+\/(\d+) online$/ },
+    ],
+  },
+  {
+    what: "items that need you",
+    truth: "needYou",
+    places: [{ in: "lcars-bottom", find: /^(\d+) NEED YOU$/ }],
   },
 ];
 
@@ -213,6 +237,11 @@ export function judgePage(
     if (!atLimit) continue;
     for (const role of REQUIRED) {
       const p = partOf(c, role);
+      if (c.hidden?.includes(role)) {
+        if (role === "chat" && spec.chat)
+          add("missing", c, role, "the chat is hidden on a page that shows it");
+        continue;
+      }
       if (p === undefined || p.words.length === 0)
         add("missing", c, role, `the ${partName(role)} is not drawn`);
     }
@@ -237,20 +266,54 @@ export function judgePage(
           `the page says "${said}", and fleetctl has ${have}`,
         );
     }
-    for (const e of [...(spec.expect ?? []), ...CHROME]) {
+    const shownIn = (p: Part, find: RegExp): number | undefined => {
+      for (const w of p.words) {
+        const m = find.exec(w.trim());
+        if (m?.[1] !== undefined) return Number(m[1].replace(/,/g, ""));
+      }
+      return undefined;
+    };
+    for (const f of FACTS) {
+      const want = truth[f.truth];
+      const seen: { part: string; n: number }[] = [];
+      let gone: string | undefined;
+      for (const place of f.places) {
+        const p = partOf(c, place.in);
+        if (p === undefined) continue; // a missing part is reported above
+        const n = shownIn(p, place.find);
+        // A part still being read is reported as loading, once; its missing counts are not reported on top.
+        if (n === undefined && p.words.some(isLoading)) gone ??= "";
+        else if (n === undefined) gone ??= p.part;
+        else seen.push({ part: p.part, n });
+      }
+      if (gone !== undefined) {
+        if (gone !== "")
+          add(
+            "count",
+            c,
+            gone,
+            `${f.what}: not shown in the ${partName(gone)}`,
+          );
+        continue;
+      }
+      const off = seen.find(
+        (s) => s.n !== (want ?? (seen[0] as { n: number }).n),
+      );
+      if (off !== undefined)
+        add(
+          "count",
+          c,
+          off.part,
+          `${f.what}: ${seen.map((s) => `the ${partName(s.part)} says ${s.n}`).join(", ")}${want === undefined ? "" : `, and fleetctl says ${want}`}`,
+        );
+    }
+    for (const e of spec.expect ?? []) {
       const want = truth[e.truth];
       if (want === undefined) continue;
       const role = e.in ?? "view";
       const p = partOf(c, role);
       if (p === undefined) continue; // a missing part is reported above
-      let shown: number | undefined;
-      for (const w of p.words) {
-        const m = e.find.exec(w.trim());
-        if (m?.[1] !== undefined) {
-          shown = Number(m[1].replace(/,/g, ""));
-          break;
-        }
-      }
+      const shown = shownIn(p, e.find);
       if (shown === undefined)
         add(
           "count",
@@ -274,6 +337,60 @@ export interface PageResult {
   spec: PageSpec;
   captures: Capture[];
   findings: Finding[];
+  /** How many faults of the frame were seen while this page was open; they are listed in the frame's own row. */
+  frame?: number;
+}
+
+/** The parts around the page that are the same on every page; the header and the side list change with the page. */
+const FRAME = [
+  "lcars-top",
+  "lcars-side",
+  "lcars-tabs",
+  "lights",
+  "chat",
+  "status",
+  "lcars-bottom",
+];
+export const FRAME_ROW: PageSpec = {
+  id: "frame",
+  title: "The frame around every page: chat, status bar, bottom line",
+  go: "",
+};
+
+/**
+ * Judge a whole run. A fault of the frame would turn every page red, so the frame gets a row of its own: each of its
+ * faults once, with the pages it was seen on. A page's row holds what is wrong with the page, its header and its side
+ * list.
+ */
+export function judgeRun(
+  results: { spec: PageSpec; captures: Capture[] }[],
+  truth: Truth,
+): { rows: PageResult[] } {
+  const frame = new Map<string, { f: Finding; pages: string[] }>();
+  const pages: PageResult[] = [];
+  for (const r of results) {
+    const own: Finding[] = [];
+    let n = 0;
+    for (const f of judgePage(r.spec, r.captures, truth)) {
+      if (!FRAME.includes(f.part.split(" ")[0] as string)) {
+        own.push(f);
+        continue;
+      }
+      n++;
+      const key = `${f.rule}|${f.text}`;
+      const have = frame.get(key);
+      if (have) have.pages.push(r.spec.title);
+      else frame.set(key, { f, pages: [r.spec.title] });
+    }
+    pages.push({ ...r, findings: own, frame: n });
+  }
+  const findings = [...frame.values()].map(({ f, pages: on }) => ({
+    ...f,
+    text: `${f.text} (${on.length === results.length ? `on all ${on.length} pages` : `on ${on.length} of ${results.length} pages: ${on.join(", ")}`})`,
+  }));
+  return {
+    rows: [{ spec: FRAME_ROW, captures: [], findings }, ...pages],
+  };
 }
 
 export interface Report {
@@ -303,7 +420,10 @@ export function renderReport(r: Report): string {
                 `<li><b>${esc(f.rule)}</b> at ${f.second} s: ${esc(f.text)}</li>`,
             )
             .join("")}</ul>`
-        : '<p class="ok">Nothing wrong was found in any part of the window.</p>';
+        : `<p class="ok">${p.spec.id === FRAME_ROW.id ? "Nothing wrong was found in the frame on any page." : "Nothing wrong was found on this page, in its header or in its side list."}</p>`;
+      const frame = p.frame
+        ? `<p class="also">The frame showed ${p.frame} fault${p.frame === 1 ? "" : "s"} while this page was open: see <a href="#page-${FRAME_ROW.id}">the frame's row</a>.</p>`
+        : "";
       const pictures = p.captures
         .map(
           (c) =>
@@ -318,10 +438,12 @@ export function renderReport(r: Report): string {
                 (x) =>
                   `<tr><th>${esc(partName(x.part))}${x.drawing ? " (draw cut off)" : ""}</th><td>${x.words.map((w) => `<span>${esc(w)}</span>`).join(" ")}</td></tr>`,
               )
-              .join("")}</table></details>`,
+              .join(
+                "",
+              )}${(c.hidden ?? []).map((h) => `<tr><th>${esc(partName(h))}</th><td><i>hidden on this page by its layout</i></td></tr>`).join("")}</table></details>`,
         )
         .join("");
-      return `<section id="page-${attr(p.spec.id)}" class="row ${bad ? "red" : "green"}"><h2><span class="mark">${bad ? "RED" : "GREEN"}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}<div class="pictures">${pictures}</div>${words}</section>`;
+      return `<section id="page-${attr(p.spec.id)}" class="row ${bad ? "red" : "green"}"><h2><span class="mark">${bad ? "RED" : "GREEN"}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}<div class="pictures">${pictures}</div>${words}</section>`;
     })
     .join("\n");
   const index = r.pages
@@ -344,7 +466,7 @@ h1{margin:0 0 4px}h2{margin:0 0 8px;font-size:17px}code{font-size:12px;color:#66
 .row{background:#fff;border-left:8px solid;padding:14px 16px;margin:0 0 16px;border-radius:4px}
 .row.red{border-color:#b3261e}.row.green{border-color:#1e7d32}
 .mark{color:#fff;padding:2px 8px;border-radius:3px;font-size:12px;vertical-align:middle}
-.findings{margin:0 0 10px;padding-left:20px}.ok{margin:0 0 10px;color:#1e7d32}
+.findings{margin:0 0 10px;padding-left:20px}.also{margin:0 0 10px;color:#555}.ok{margin:0 0 10px;color:#1e7d32}
 .pictures{display:flex;gap:10px;flex-wrap:wrap}figure{margin:0}
 figure img{width:560px;max-width:100%;border:1px solid #ccc;display:block}figcaption{font-size:12px;color:#555}
 details{margin-top:8px}table.words{border-collapse:collapse;margin-top:6px}
@@ -352,7 +474,7 @@ table.words th{text-align:left;vertical-align:top;padding:3px 12px 3px 0;white-s
 table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;padding:0 4px;margin:1px;display:inline-block}
 </style></head><body>
 <h1>FleetView window check</h1>
-<p class="sum"><b>${red} of ${r.pages.length} pages red.</b> Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
+<p class="sum"><b>${red} of ${r.pages.length} rows red.</b> Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 ${r.notes?.length ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
 <nav class="index">${index}</nav>

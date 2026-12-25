@@ -21,24 +21,44 @@ function on() {
 
 const keep = (x) => { if (W.cur && (typeof x === "string" || typeof x === "number") && String(x).trim() !== "") W.cur.push(String(x)); };
 
-/** All elements share one prototype; its child() and children() are where a text is handed over. */
-function patch(el) {
+/**
+ * An element's child() and children() are where a text is handed over. The elements of gpui-kit (div) and of gpui-base
+ * (h_flex, v_flex) do not share a prototype, so each maker's own chain is looked through, once.
+ */
+function patch(makers) {
   W.patched = true;
-  const P = Object.getPrototypeOf(el);
-  const child = P.child, children = P.children;
-  if (typeof child === "function") P.child = function (...a) { for (const x of a) keep(x); return child.apply(this, a); };
-  if (typeof children === "function") P.children = function (...a) { for (const x of a.flat()) keep(x); return children.apply(this, a); };
-  W.undo = () => { P.child = child; P.children = children; };
+  const undo = [];
+  const done = new Set();
+  for (const make of makers) {
+    let P;
+    try { P = Object.getPrototypeOf(make()); } catch { continue; }
+    for (; P && P !== Object.prototype && !done.has(P); P = Object.getPrototypeOf(P)) {
+      done.add(P);
+      const proto = P;
+      for (const name of ["child", "children"]) {
+        if (!Object.prototype.hasOwnProperty.call(proto, name) || typeof proto[name] !== "function") continue;
+        const was = proto[name];
+        proto[name] = function (...a) { for (const x of a.flat()) keep(x); return was.apply(this, a); };
+        undo.push(() => { proto[name] = was; });
+      }
+    }
+  }
+  W.undo = () => { for (const u of undo) u(); };
 }
 
-/** A part begins to draw. `make` gives any element (div), from which the shared prototype is found the first time. */
-export function wordsBegin(v, make) {
+/** A part begins to draw. `makers` give one element of each kind (div, h_flex, v_flex): their prototypes are found the first time. */
+export function wordsBegin(v, ...makers) {
   if (!on()) return;
-  if (!W.patched) { try { patch(make()); } catch {} }
+  if (!W.patched) { try { patch(makers); } catch {} }
   const e = W.parts.get(v) ?? { part: v.roleName ?? "?", words: [], drawing: false };
   W.parts.set(v, e);
   e.drawing = true;
+  // A draw of this part that never ended (the runtime cut it off) is no longer open.
+  W.open = (W.open ?? []).filter((a) => a !== e.next);
   e.next = [];
+  // Another part may draw in the middle of this one's draw (a kept value set while a page draws makes the header draw
+  // at once): the draws open are a stack, and a word belongs to the innermost.
+  W.open.push(e.next);
   W.cur = e.next;
 }
 
@@ -50,7 +70,8 @@ export function wordsEnd(v, name) {
   e.part = name;
   e.words = e.next ?? [];
   e.drawing = false;
-  if (W.cur === e.next) W.cur = null;
+  W.open = (W.open ?? []).filter((a) => a !== e.next);
+  W.cur = W.open[W.open.length - 1] ?? null;
 }
 
 /** A text drawn another way than as an element's child (a markdown block). */
@@ -72,7 +93,7 @@ export function sayWords(tag) {
 /** Tests: as a window just started. */
 export function resetWords() {
   W.undo?.();
-  W.on = null; W.patched = false; W.cur = null; W.undo = undefined;
+  W.on = null; W.patched = false; W.cur = null; W.open = []; W.undo = undefined;
   W.parts = new Map();
 }
 

@@ -34,7 +34,7 @@ export interface ProofWindowOptions {
   appHome?: string;
   /** Show the window on the owner's screen. Only after the owner said yes. */
   show?: boolean;
-  /** A shown window's output (stdout and stderr) goes to this file, so a window that exits says why. */
+  /** The window's output (stdout and stderr) goes to this file: a shown window's, and a hidden one's on a Mac. */
   log?: string;
   /** Tests: the platform and the program runner. */
   platform?: NodeJS.Platform;
@@ -81,6 +81,7 @@ export function macBundleOf(program: string): string | undefined {
 export function macOpenArgs(
   bundle: string,
   env: Record<string, string | undefined>,
+  log?: string,
 ): string[] {
   // LaunchServices does not pass this program's environment, so the window's own variables go by --env.
   const keep = Object.entries(env).filter(
@@ -94,6 +95,8 @@ export function macOpenArgs(
     "-j",
     "-a",
     bundle,
+    // The window's own output, where a draw the runtime cut off is named (task P30.SS2.SH1.T1).
+    ...(log === undefined ? [] : ["--stdout", log, "--stderr", log]),
     ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
   ];
 }
@@ -227,7 +230,9 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
       exe = realpathSync(o.app);
     } catch {}
     const before = pidsOf(exe, run);
-    const r = run("open", macOpenArgs(bundle, env), { encoding: "utf8" });
+    const r = run("open", macOpenArgs(bundle, env, o.log), {
+      encoding: "utf8",
+    });
     if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
     let pid: number | undefined;
     for (let i = 0; i < 40 && pid === undefined; i++) {

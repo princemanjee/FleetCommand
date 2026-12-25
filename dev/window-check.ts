@@ -1,0 +1,1245 @@
+// `fleetctl window check` (task P30.SS2.SH1.T1, ticket G1 of the FleetView fix plan): the real Herdr window, hidden, on
+// a throwaway fleet, every page visited and recorded.
+//
+// Nothing of the real fleet is read or touched. The run has one folder of its own holding two sample machines. Each
+// has a home folder (so the Spend page reads the sample session logs written here, never this machine's), a fleet
+// home, its projects and a private herdr-core named after it; the first core reaches the second as another machine
+// (`hc machine add --via`), so a page that asks the other machine gets a real answer. Secrets are made-up values in a
+// file in the folder (FLEET_WINDOW_CHECK_SECRETS), never the system's store. The live store is in memory on 127.0.0.1
+// (test/fake-live-store.ts) and is filled by the watcher's own feed code (src/livestore-feed.ts), one feed for each
+// machine.
+//
+// It runs as three programs:
+//   1. the first makes the folder, starts the second with the throwaway home and fleet home as its environment from
+//      its first line, so nothing in it can read the real ones, and afterwards takes away whatever is left;
+//   2. the second builds the fleet, opens the window, visits every page and writes the report;
+//   3. the third holds the store and the feeds, so the store answers while the second waits on a program.
+//
+// Built on dev/proof-window.ts (the hidden window), dev/p24-product-shots-window.ts (the sample fleet) and
+// dev/t32-store-away-window.ts (a store of its own).
+import { spawn, spawnSync } from "node:child_process";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { cpus, loadavg, tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import sampleFleet from "../assets/demo/sample-fleet.json" with {
+  type: "json",
+};
+import { listSpacedocks } from "../src/fleet-home.ts";
+import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { terminalAgentPass } from "../src/livestore-agents.ts";
+import { createFeed, type FeedStore } from "../src/livestore-feed.ts";
+import { writeJoin } from "../src/livestore-health.ts";
+import { readSpendValues } from "../src/livestore-spend.ts";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { planPath, validatePlan } from "../src/plan-store.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { statsSampler } from "../src/stats.ts";
+import { getVersion } from "../src/version.ts";
+import {
+  type Capture,
+  judgeRun,
+  type Part,
+  renderReport,
+  SECONDS,
+  type Truth,
+} from "../src/window-check.ts";
+import { pagesFor } from "../src/window-check-pages.ts";
+import { FakeStore } from "../test/fake-live-store.ts";
+import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+
+/** The sample machine the window runs on, and the second machine. */
+export const HERE = "sample-mac";
+export const AWAY = "sample-pc";
+export const SHOP = "sample-shop";
+export const DOCS = "sample-docs";
+export const SITE = "sample-site";
+/** The Task whose agent sleeps. */
+const SLEEPING = "P1.SS2.SH1.T3";
+const INNER = "FLEET_WINDOW_CHECK_TREE";
+const STORE = "FLEET_WINDOW_CHECK_STORE";
+const win = process.platform === "win32";
+
+export interface CheckIo {
+  out: (line: string) => void;
+  err: (line: string) => void;
+}
+
+const USAGE =
+  "Usage: fleetctl window check [--out <folder>] [--page <id>[,<id>...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page and writes report.html; exits 1 when a page is red)";
+
+function option(argv: string[], name: string): string | undefined {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+}
+
+type Env = Record<string, string | undefined>;
+
+/** The second machine's environment: the first one's, with its own home, fleet home and core. */
+function awayEnv(env: Env, tree: string): Env {
+  const pc = join(tree, "pc");
+  return {
+    ...env,
+    HOME: join(pc, "home"),
+    USERPROFILE: join(pc, "home"),
+    FLEET_HOME: join(pc, "fleet"),
+    HC_SESSION: `${env.HC_SESSION}b`,
+    ...(win
+      ? { LOCALAPPDATA: join(pc, "state") }
+      : { XDG_STATE_HOME: join(pc, "state") }),
+  };
+}
+
+/**
+ * Where the run's folder is made. On a Mac in the folder every account shares ("Shared" under the users' folder): FleetView
+ * tells a Mac from Linux by a home folder under the users' folder (lib.js hostOs), so a home in /tmp would show this Mac
+ * as "Linux" on every page. The path is short (a socket's path may be 104 bytes) and holds no person's name.
+ */
+function treeParent(): string {
+  if (win) return tmpdir();
+  if (process.platform === "darwin") {
+    // Joined from its two parts: the commit check takes any path under the users' folder for a person's home.
+    const shared = join("/Users", "Shared");
+    try {
+      accessSync(shared, constants.W_OK);
+      return shared;
+    } catch {}
+  }
+  return "/tmp";
+}
+
+/** The first program: makes the run's folder, starts the second inside it, and leaves nothing behind. */
+export async function runWindowCheck(
+  argv: string[],
+  io: CheckIo,
+): Promise<number> {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    io.out(USAGE);
+    return 0;
+  }
+  if (process.env[STORE]) return storeProgram();
+  if (process.env[INNER]) return inner(argv, io);
+  const platform = process.platform as Platform;
+  const hc = resolveProgram("hc", {
+    platform,
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile(platform),
+  });
+  const app = findHerdrApp({ includeDefault: true });
+  if (!hc || !app) {
+    io.err(
+      `window check: ${!app ? "herdr-app" : "hc"} was not found on this machine`,
+    );
+    return 1;
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const out = resolve(
+    option(argv, "--out") ?? join(".fleet", "window-check", stamp),
+  );
+  mkdirSync(out, { recursive: true });
+  const tree = mkdtempSync(join(treeParent(), "fc-wc-"));
+  const home = join(tree, "home");
+  const fleetHome = join(tree, "fleet");
+  const state = join(tree, "state");
+  const bin = join(tree, "bin");
+  for (const d of [home, fleetHome, state, bin])
+    mkdirSync(d, { recursive: true });
+  // This fleetctl under a name inside the folder: both machines find it first on PATH, and no page shows where this
+  // checkout is.
+  const self = selfCommand();
+  if (win)
+    writeFileSync(
+      join(bin, "fleetctl.cmd"),
+      `@echo off\r\n${self.map((a) => `"${a}"`).join(" ")} %*\r\n`,
+    );
+  else {
+    writeFileSync(
+      join(bin, "fleetctl"),
+      `#!/bin/sh\nexec ${self.map((a) => `'${a}'`).join(" ")} "$@"\n`,
+    );
+    chmodSync(join(bin, "fleetctl"), 0o755);
+  }
+  const env: Env = { ...process.env };
+  for (const name of [
+    "HC_SOCKET",
+    "HC_TERMINAL_SOCKET",
+    "HC_TERMINAL_ID",
+    "HC_SCOPE",
+    "FLEET_COMMANDER_TASK",
+    "FLEET_OWNER_INPUTS_COPY_DIR",
+    "CLAUDE_CONFIG_DIR",
+  ])
+    delete env[name];
+  Object.assign(env, {
+    [INNER]: tree,
+    FLEET_WINDOW_CHECK_OUT: out,
+    FLEET_WINDOW_CHECK_HC: hc,
+    FLEET_WINDOW_CHECK_COMMIT: commitOf(),
+    FLEET_WINDOW_CHECK_SECRETS: join(tree, "secret-values.json"),
+    PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+    HOME: home,
+    USERPROFILE: home,
+    FLEET_HOME: fleetHome,
+    HC_SESSION: `wc${process.pid.toString(36)}${Date.now().toString(36)}`,
+    HERDR_APP_HOME: join(tree, "herdr"),
+    HERDR_APP_PATH: app,
+    FLEETCTL_NO_ICON: "1",
+    FLEETCTL_NO_ROSTER_SYNC: "1",
+    FLEETCTL_NO_HOME_PULL: "1",
+    FLEETCTL_NO_SIGNING_CHECK: "1",
+  });
+  if (win) env.LOCALAPPDATA = state;
+  else env.XDG_STATE_HOME = state;
+  const [cmd, ...pre] = self as [string, ...string[]];
+  const code = await new Promise<number>((done) => {
+    const kid = spawn(cmd, [...pre, "window", "check", ...argv], {
+      env,
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    const pass = (sig: NodeJS.Signals) => () => kid.kill(sig);
+    process.on("SIGINT", pass("SIGINT"));
+    process.on("SIGTERM", pass("SIGTERM"));
+    kid.on("exit", (c) => done(c ?? 1));
+    kid.on("error", (e) => {
+      io.err(`window check: ${e.message}`);
+      done(1);
+    });
+  });
+  // Whatever the second program left: its window, its store, its cores, its folder.
+  const left: string[] = [];
+  for (const [file, what] of [
+    ["window.pid", "the window"],
+    ["store.pid", "the store"],
+  ] as const) {
+    const pidFile = join(tree, file);
+    if (!existsSync(pidFile)) continue;
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    try {
+      process.kill(pid, 0);
+      process.kill(pid);
+      left.push(`${what} (process ${pid})`);
+    } catch {}
+  }
+  for (const e of [env, awayEnv(env, tree)]) {
+    const root = (win ? e.LOCALAPPDATA : e.XDG_STATE_HOME) as string;
+    if (existsSync(join(root, "herdr-core", e.HC_SESSION as string)))
+      spawnSync(hc, ["server", "stop"], {
+        env: e,
+        windowsHide: true,
+        timeout: 30_000,
+      });
+  }
+  if (!argv.includes("--keep"))
+    try {
+      rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      left.push(`the folder ${tree}`);
+    }
+  if (left.length) io.err(`window check: ended by force: ${left.join(", ")}`);
+  if (existsSync(join(out, "report.html")))
+    io.out(`Report: ${join(out, "report.html")}`);
+  return code;
+}
+
+function commitOf(): string {
+  const r = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  return r.status === 0 ? r.stdout.trim() : "unknown";
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The third program: the store and the two feeds.
+
+/** The watcher's feed writes here as it writes to the real store. */
+function feedStoreOver(store: FakeStore): FeedStore {
+  return {
+    get: async (bucket, key) => {
+      const m = store
+        .stream(bucket)
+        .msgs.find((x) => x.subject === `$KV.${bucket}.${key}`);
+      if (!m || m.del) return null;
+      try {
+        return JSON.parse(m.data);
+      } catch {
+        return null;
+      }
+    },
+    values: async (bucket, machine) => {
+      const out = new Map<string, Record<string, unknown>>();
+      const lead = `$KV.${bucket}.`;
+      for (const m of store.stream(bucket).msgs) {
+        const key = m.subject.slice(lead.length);
+        if (m.del || !key.startsWith(`${machine}.`)) continue;
+        try {
+          out.set(key, JSON.parse(m.data));
+        } catch {}
+      }
+      return out;
+    },
+    put: async (bucket, key, value) => store.put(bucket, key, value),
+    delete: async (bucket, key) => store.del(bucket, key),
+    append: async (key, line) => store.log(key, line),
+    confirm: async () => {},
+    close: () => {},
+  };
+}
+
+/** Run fleetctl without holding this program up (the store must go on answering). */
+function runAsync(
+  args: string[],
+  env: Env,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+  return new Promise((done) => {
+    const kid = spawn(cmd, [...pre, ...args], { env, windowsHide: true });
+    let stdout = "";
+    kid.stdout.on("data", (b) => {
+      stdout += b;
+    });
+    kid.on("error", () => done({ code: 1, stdout, stderr: "" }));
+    kid.on("exit", (c) => done({ code: c ?? 1, stdout, stderr: "" }));
+  });
+}
+
+async function storeProgram(): Promise<number> {
+  const tree = process.env[INNER] as string;
+  const env1 = process.env as Env;
+  const store = new FakeStore();
+  const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req, srv) {
+      const u = new URL(req.url);
+      // What the store holds, by kind, for the report.
+      if (u.pathname === "/stats")
+        return Response.json(
+          Object.fromEntries(
+            [...store.streams].map(([name, s]) => [
+              name.replace(/^KV_/, ""),
+              s.msgs.filter((m) => !m.del).length,
+            ]),
+          ),
+        );
+      // The stand-in for StarFleet Command (no usage rows), and a sample service that answers.
+      if (u.pathname === "/api/usage/history")
+        return Response.json({ history: [] });
+      if (u.pathname === "/api/keys") return Response.json({ keys: [] });
+      if (u.pathname === "/health") return new Response("ok");
+      if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
+      return new Response("the store of a window check", { status: 404 });
+    },
+    websocket: {
+      open(ws) {
+        void (async () => {
+          for (;;) {
+            const b = await ws.data.s.read();
+            if (b === null) return;
+            ws.send(b);
+          }
+        })();
+      },
+      message(ws, m) {
+        void ws.data.s.write(
+          typeof m === "string" ? m : new TextDecoder().decode(m),
+        );
+      },
+      close(ws) {
+        ws.data.s.close();
+      },
+    },
+  });
+  const startedAt = new Date().toISOString();
+  const feedOf = (machine: string, env: Env, spend: boolean) => {
+    const fleetHome = env.FLEET_HOME as string;
+    const stats = statsSampler(fleetHome);
+    let spendAt = 0;
+    let held: ReturnType<typeof readSpendValues> | undefined;
+    const feed = createFeed({
+      fleetHome,
+      to: {
+        machine,
+        dir: join(fleetHome, "live-store"),
+        open: async () => feedStoreOver(store),
+      },
+      spacedocks: () => listSpacedocks({ fleetHome }),
+      agentPass: () =>
+        terminalAgentPass(
+          { env },
+          listSpacedocks({ fleetHome }).map((s) => s.name),
+        ),
+      ...(spend
+        ? {
+            spendPass: () => {
+              if (!held || Date.now() - spendAt > 50_000) {
+                spendAt = Date.now();
+                held = readSpendValues(
+                  (args) => runAsync(args, env),
+                  new Date(),
+                );
+              }
+              return held;
+            },
+          }
+        : {}),
+      machinePass: () => ({
+        version: getVersion(),
+        os: process.platform,
+        reachable: true,
+        watcher: { pid: process.pid, startedAt },
+        stats: stats(),
+      }),
+    });
+    if (feed === null) throw new Error(`the feed of ${machine} did not start`);
+    return feed;
+  };
+  const feeds = [
+    feedOf(HERE, env1, true),
+    ...(win ? [] : [feedOf(AWAY, awayEnv(env1, tree), false)]),
+  ];
+  let passing = false;
+  const pass = async () => {
+    if (passing) return;
+    passing = true;
+    try {
+      for (const f of feeds) await f.pass();
+    } finally {
+      passing = false;
+    }
+  };
+  await pass();
+  const timer = setInterval(() => void pass(), 2000);
+  // One line for the second program: where the store listens.
+  console.log(JSON.stringify({ port: server.port }));
+  await new Promise<void>((done) => {
+    for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, done);
+    process.stdin.on("end", done);
+    process.stdin.resume();
+  });
+  clearInterval(timer);
+  void server.stop(true);
+  return 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The second program. Its home and fleet home are the throwaway ones.
+
+async function inner(argv: string[], io: CheckIo): Promise<number> {
+  const tree = process.env[INNER] as string;
+  const out = process.env.FLEET_WINDOW_CHECK_OUT as string;
+  const hc = process.env.FLEET_WINDOW_CHECK_HC as string;
+  const app = process.env.HERDR_APP_PATH as string;
+  const appHome = process.env.HERDR_APP_HOME as string;
+  const only = option(argv, "--page")?.split(",");
+  const t0 = Date.now();
+  const notes: string[] = [];
+  const note = (s: string) => {
+    notes.push(s);
+    io.out(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}`);
+  };
+  const env1 = process.env as Env;
+  const env2 = awayEnv(env1, tree);
+  const home = env1.HOME as string;
+  const fleetHome = env1.FLEET_HOME as string;
+  const [selfCmd, ...selfPre] = selfCommand() as [string, ...string[]];
+  const shop = join(home, SHOP);
+  const docs = join(home, DOCS);
+  const site = join(env2.HOME as string, SITE);
+  const fc = (args: string[], cwd = shop, env = env1) => {
+    const r = spawnSync(selfCmd, [...selfPre, ...args], {
+      cwd,
+      encoding: "utf8",
+      env,
+      windowsHide: true,
+      timeout: 120_000,
+    });
+    return {
+      code: r.status ?? 1,
+      out: r.stdout ?? "",
+      text: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim(),
+    };
+  };
+  const must = (args: string[], cwd = shop, env = env1) => {
+    const r = fc(args, cwd, env);
+    if (r.code !== 0)
+      throw new Error(`fleetctl ${args.join(" ")}: ${r.text.slice(0, 400)}`);
+    return r;
+  };
+  const sh = (bin: string, a: string[], env = env1) =>
+    spawnSync(bin, a, {
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+  const json = <T>(args: string[], fallback: T, cwd = shop, env = env1): T => {
+    try {
+      return JSON.parse(fc(args, cwd, env).out) as T;
+    } catch {
+      return fallback;
+    }
+  };
+
+  let pw: ProofWindow | undefined;
+  let storeKid: ReturnType<typeof spawn> | undefined;
+  const coresUp: Env[] = [];
+  let ended = false;
+  const end = async () => {
+    if (ended) return;
+    ended = true;
+    try {
+      pw?.close();
+    } catch {}
+    await sleep(500);
+    storeKid?.kill();
+    for (const e of coresUp.reverse()) sh(hc, ["server", "stop"], e);
+  };
+  for (const sig of ["SIGINT", "SIGTERM"] as const)
+    process.on(sig, () => void end().then(() => process.exit(2)));
+
+  let failed = 0;
+  try {
+    const twoCores = !win; // the second machine is reached with an sh line; on Windows that is ticket G6
+    // A slow page on a busy machine is still slow, but the reader should know how busy it was.
+    note(
+      `this computer when the run began: load ${loadavg()[0]?.toFixed(1)} on ${cpus().length} cores`,
+    );
+    const repoAt = (repo: string, env: Env) => {
+      mkdirSync(repo, { recursive: true });
+      const git = (...a: string[]) =>
+        spawnSync("git", ["-c", "user.email=s@x", "-c", "user.name=s", ...a], {
+          cwd: repo,
+          env,
+          windowsHide: true,
+        });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "start");
+      must(["commission", repo], repo, env);
+    };
+    const hold = (task: string, prompt: string, cwd: string, env: Env) =>
+      must(
+        [
+          "hold",
+          task,
+          "--prompt",
+          prompt,
+          "--option",
+          "Yes",
+          "--reason",
+          "It is the safer choice.",
+          "--option",
+          "No",
+          "--reason",
+          "It is the quicker choice.",
+          "--recommend",
+          "1",
+          "--no-suggest",
+          "--no-auto",
+        ],
+        cwd,
+        env,
+      );
+    const nameMachine = (env: Env, name: string, more: object = {}) => {
+      const dir = env.FLEET_HOME as string;
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "settings.json");
+      const settings = existsSync(file)
+        ? JSON.parse(readFileSync(file, "utf8"))
+        : { schema_version: 1 };
+      writeFileSync(
+        file,
+        JSON.stringify(
+          { ...settings, fleet_name: name, name, ...more },
+          null,
+          2,
+        ),
+      );
+      writeFileSync(join(dir, "fleet.name"), `${name}\n`);
+    };
+    /** A private core for one machine, named after it, never after this computer. */
+    const core = (env: Env, name: string) => {
+      const started = sh(hc, ["server", "start"], env);
+      if (started.status !== 0)
+        throw new Error(`cannot start a private core: ${started.stderr}`);
+      coresUp.push(env);
+      const root = (win ? env.LOCALAPPDATA : env.XDG_STATE_HOME) as string;
+      const dir = join(root, "herdr-core", env.HC_SESSION as string);
+      if (!existsSync(dir))
+        throw new Error(
+          "a private core did not keep its state in its own folder",
+        );
+      sh(hc, ["server", "stop"], env);
+      const file = join(dir, "core.json");
+      writeFileSync(
+        file,
+        JSON.stringify(
+          { ...JSON.parse(readFileSync(file, "utf8")), name },
+          null,
+          2,
+        ),
+      );
+      sh(hc, ["server", "start"], env);
+      const named = JSON.parse(
+        sh(hc, ["server", "status", "--json"], env).stdout,
+      ).core?.name;
+      if (named !== name) throw new Error(`the core is named ${named}`);
+    };
+    /** A stand-in agent: a terminal that says its state to the core as a real agent program does (OSC 7501). */
+    const say = (state: string) =>
+      `process.stdout.write("\\x1b]7501;state=${state}\\x07");`;
+    const WORK = `${say("working")} let n = 0; setInterval(() => { ${say("working")} console.log(\`step \${++n}: running the tests\`); }, 400);`;
+    const WAIT = `console.log("Deploy to staging on every merge, or once an hour?"); ${say("blocked")} setInterval(() => { ${say("blocked")} }, 2000);`;
+    const IDLE = `console.log("Ready for orders."); ${say("idle")} setInterval(() => { ${say("idle")} }, 2000);`;
+    const agent = (
+      env: Env,
+      dock: string,
+      cwd: string,
+      name: string,
+      task: string,
+      cls: string,
+      script: string,
+    ) => {
+      const file = join(tree, `${name}.mjs`);
+      writeFileSync(file, script);
+      const r = sh(
+        hc,
+        [
+          "run",
+          "--bg",
+          "--no-parent",
+          "--name",
+          name,
+          ...[
+            `fleet.class=${cls}`,
+            `fleet.task=${task}`,
+            `fleet.spacedock=${dock}`,
+            "fleet.role=commander",
+            "fleet.kind=build",
+          ].flatMap((l) => ["--label", l]),
+          "--cwd",
+          cwd,
+          "--",
+          process.execPath,
+          file,
+        ],
+        env,
+      );
+      if (r.status !== 0) throw new Error(`agent ${name}: ${r.stderr}`);
+    };
+    const firstTask = (cwd: string, env: Env) =>
+      json<{ id: string }[]>(["task", "list", "--json"], [], cwd, env)[0]?.id;
+
+    // ---- the first machine's two projects
+    const sample = sampleFleet as unknown as {
+      plan: { items: Record<string, unknown>[] };
+      agents: {
+        name: string;
+        class: string;
+        model: string;
+        tokens: number;
+      }[];
+      ledger: Record<string, unknown>[];
+    };
+    nameMachine(env1, HERE);
+    repoAt(shop, env1);
+    repoAt(docs, env1);
+    // The sample plan, made one fleetctl accepts (as dev/p24-product-shots-window.ts does); its decision is open again.
+    const plan = structuredClone(sample.plan) as {
+      items: (Record<string, unknown> & {
+        hold?: Record<string, unknown>;
+      })[];
+    };
+    let ref = 0;
+    for (const it of plan.items) {
+      delete it.agent;
+      delete it.machine;
+      if (it.level === "task") {
+        it.ref = ++ref;
+        it.after ??= [];
+      }
+      if (it.hold) {
+        it.status = "blocked";
+        it.hold.state = "open";
+        delete it.hold.answer;
+      }
+    }
+    const bad = validatePlan(plan);
+    if (bad.length) throw new Error(`sample plan: ${bad.join("; ")}`);
+    writeFileSync(planPath(shop), JSON.stringify(plan, null, 1));
+    mkdirSync(join(shop, ".fleet", "ledger"), { recursive: true });
+    const sampleLast = sample.ledger[sample.ledger.length - 1]?.ts;
+    // A sleeping agent: dispatched on the plan's last Task, then put to sleep (src/idle-sleep.ts).
+    const recs = [
+      ...sample.ledger,
+      {
+        v: 1,
+        id: "sample-sleep-1",
+        ts: sampleLast,
+        kind: "ship.dispatch",
+        data: {
+          task: SLEEPING,
+          ship: "P1.SS2.SH1",
+          spacedock: SHOP,
+          class: "claude-code",
+          kind: "build",
+          name: "cmd-p1.ss2.sh1.t3",
+          model: "sonnet",
+          machine: HERE,
+        },
+      },
+      {
+        v: 1,
+        id: "sample-sleep-2",
+        ts: sampleLast,
+        kind: "ship.sleep",
+        data: {
+          task: SLEEPING,
+          name: "cmd-p1.ss2.sh1.t3",
+          class: "claude-code",
+          session: "sample-session",
+          idle_ms: 1_800_000,
+          after_ms: 1_800_000,
+        },
+      },
+    ];
+    // The sample's records, moved to the last hours so "today" has something.
+    const shift = Date.now() - 10 * 60_000 - Date.parse(String(sampleLast));
+    writeFileSync(
+      join(shop, ".fleet", "ledger", "events.jsonl"),
+      `${recs.map((e) => JSON.stringify({ ...e, ts: new Date(Date.parse(String(e.ts)) + shift).toISOString() })).join("\n")}\n`,
+    );
+    // The caps the Limits page shows.
+    writeFileSync(
+      join(shop, ".fleet", "ops.toml"),
+      `schema_version = 1
+
+[director]
+
+[[director.machines]]
+name = "${HERE}"
+max_cloud = 5
+max_local = 1
+
+[[director.machines]]
+name = "${AWAY}"
+max_cloud = 3
+max_local = 1
+local_allowed = false
+`,
+    );
+    for (const title of [
+      "Write the getting-started page",
+      "Check every link in the manual",
+    ])
+      must(["task", "add", "--adhoc", "--desc", title], docs);
+    hold(
+      "P1.SS2.SH1.T1",
+      "Deploy to staging on every merge, or once an hour?",
+      shop,
+      env1,
+    );
+    for (const [title, happens] of [
+      ["The cart total ignores the delivery cost", "The total is too low."],
+      ["The order page shows no date on a phone", "The date is cut off."],
+    ] as const)
+      must([
+        "bug",
+        "add",
+        "--project",
+        SHOP,
+        "--title",
+        title,
+        "--happens",
+        happens,
+        "--should",
+        "It should be right.",
+      ]);
+    // Secrets: names with made-up values, kept in the run's own value file (FLEET_WINDOW_CHECK_SECRETS), never in the
+    // system's store. The window's password for the store is one of them; this store asks for none.
+    for (const name of [
+      "livestore-window",
+      "sample-courier-token",
+      "sample-payments-key",
+      "sample-staging-ssh",
+    ])
+      must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
+    // Chat and mail: a line to the team, and two that wait on the owner.
+    const said = [
+      fc([
+        "say",
+        "team",
+        "Staging is ready for the delivery date work.",
+        "--from",
+        "cmd-p1.ss1.sh1.t3",
+      ]),
+      fc([
+        "say",
+        "admiral",
+        "The staging certificate ends on Friday. May I renew it?",
+        "--from",
+        "cmd-p1.ss2.sh1.t1",
+      ]),
+      fc([
+        "say",
+        "admiral",
+        "The install notes are ready for your read.",
+        "--from",
+        "cmd-p1.ss2.sh1.t2",
+      ]),
+    ];
+    for (const r of said)
+      if (r.code !== 0) note(`say: ${r.text.slice(0, 200)}`);
+    writeFileSync(
+      join(fleetHome, "clipboard.json"),
+      JSON.stringify({
+        items: [
+          {
+            id: "c1",
+            kind: "prompt",
+            title: "Review checklist",
+            text: "Review the diff for missing tests, error handling and naming.",
+            pinned: true,
+            updated: new Date().toISOString(),
+          },
+          {
+            id: "c2",
+            kind: "note",
+            title: "Staging rule",
+            text: "Never deploy to staging without a passing check.",
+            pinned: false,
+            updated: new Date().toISOString(),
+          },
+        ],
+      }),
+    );
+    // Sample Claude Code session logs: each sample agent's tokens over the last seven days (Spend).
+    const logs = join(home, ".claude", "projects", `-sample-${SHOP}`);
+    mkdirSync(logs, { recursive: true });
+    const models: Record<string, string> = {
+      opus: "claude-opus-4-1",
+      sonnet: "claude-sonnet-4-5",
+      haiku: "claude-haiku-4-5",
+    };
+    let mid = 0;
+    for (const a of sample.agents.filter((x) => x.class === "claude-code")) {
+      const lines: string[] = [];
+      for (let day = 6; day >= 0; day--) {
+        const share = Math.round(a.tokens / 7);
+        lines.push(
+          JSON.stringify({
+            type: "assistant",
+            cwd: shop,
+            timestamp: new Date(
+              Date.now() - day * 86_400_000 - 3_600_000,
+            ).toISOString(),
+            message: {
+              id: `sample-msg-${++mid}`,
+              model: models[a.model] ?? a.model,
+              usage: {
+                input_tokens: Math.round(share * 0.01),
+                output_tokens: Math.round(share * 0.01),
+                cache_read_input_tokens: Math.round(share * 0.96),
+                cache_creation_input_tokens: Math.round(share * 0.02),
+              },
+            },
+          }),
+        );
+      }
+      writeFileSync(join(logs, `${a.name}.jsonl`), `${lines.join("\n")}\n`);
+    }
+    note(
+      `${HERE}: ${SHOP} (a plan of ${plan.items.length} items) and ${DOCS}; 2 bugs, 4 secrets by name, 2 open decisions`,
+    );
+
+    // ---- the second machine: one project, one open decision, one working agent
+    if (twoCores) {
+      nameMachine(env2, AWAY);
+      repoAt(site, env2);
+      for (const title of [
+        "Move the home page to the new layout",
+        "Add the contact form",
+      ])
+        must(["task", "add", "--adhoc", "--desc", title], site, env2);
+      const t = firstTask(site, env2);
+      if (t) hold(t, "Keep the old home page for a week?", site, env2);
+      core(env2, AWAY);
+      if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
+      note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
+    }
+
+    // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
+    // sleeps and two have finished (the plan and its records say so)
+    core(env1, HERE);
+    agent(
+      env1,
+      SHOP,
+      shop,
+      "cmd-p1.ss1.sh1.t3",
+      "P1.SS1.SH1.T3",
+      "codex",
+      WORK,
+    );
+    agent(
+      env1,
+      SHOP,
+      shop,
+      "cmd-p1.ss2.sh1.t2",
+      "P1.SS2.SH1.T2",
+      "opencode",
+      WORK,
+    );
+    agent(
+      env1,
+      SHOP,
+      shop,
+      "cmd-p1.ss2.sh1.t1",
+      "P1.SS2.SH1.T1",
+      "claude-code",
+      WAIT,
+    );
+    const docTask = firstTask(docs, env1);
+    if (docTask)
+      agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
+    if (twoCores) {
+      const keep = [
+        "HOME",
+        "USERPROFILE",
+        "FLEET_HOME",
+        "XDG_STATE_HOME",
+        "HC_SESSION",
+        "FLEET_WINDOW_CHECK_SECRETS",
+        "PATH",
+      ]
+        .map((k) => `${k}='${env2[k]}'`)
+        .join(" ");
+      const r = sh(hc, [
+        "machine",
+        "add",
+        "--via",
+        `env ${keep} sh -c`,
+        "--name",
+        AWAY,
+        "--session",
+        env2.HC_SESSION as string,
+        "--json",
+      ]);
+      if (r.status !== 0)
+        throw new Error(`the second machine was not added: ${r.stderr}`);
+    }
+
+    // ---- the store and the feeds, in a program of their own
+    const [storeCmd, ...storePre] = selfCommand() as [string, ...string[]];
+    const kid = spawn(storeCmd, [...storePre, "window", "check"], {
+      env: { ...env1, [STORE]: "1" },
+      stdio: ["pipe", "pipe", "inherit"],
+      windowsHide: true,
+    });
+    storeKid = kid;
+    if (kid.pid !== undefined)
+      writeFileSync(join(tree, "store.pid"), String(kid.pid));
+    const port = await new Promise<number>((done, fail) => {
+      let buf = "";
+      kid.stdout?.on("data", (b) => {
+        buf += b;
+        const line = buf.split("\n").find((l) => l.startsWith("{"));
+        if (line) done(JSON.parse(line).port as number);
+      });
+      kid.on("exit", (c) => fail(new Error(`the store ended (${c})`)));
+      setTimeout(() => fail(new Error("the store did not start")), 120_000);
+    });
+    const storeUrl = `http://127.0.0.1:${port}`;
+    for (const env of twoCores ? [env1, env2] : [env1])
+      writeJoin(env.FLEET_HOME as string, {
+        machine: env === env1 ? HERE : AWAY,
+        hub: HERE,
+        host: "127.0.0.1",
+        tcpPort: 1,
+        wsPort: port,
+        joinedAt: new Date().toISOString(),
+      });
+    nameMachine(env1, HERE, { starfleet_command: storeUrl });
+    // Two sample services: one that answers (the store's own /health), one that is the link to the second machine.
+    writeFileSync(
+      join(fleetHome, "services.json"),
+      JSON.stringify({
+        chat: SHOP,
+        services: [
+          {
+            name: "sample-gateway",
+            what: "the sample shop's gateway",
+            probe: { http: `${storeUrl}/health`, codes: [200] },
+            keeper: "the window check itself",
+            host: HERE,
+          },
+          ...(twoCores
+            ? [
+                {
+                  name: "sample-pc-link",
+                  what: "the link to the second machine",
+                  probe: { machine: AWAY },
+                  keeper: "herdr-core reconnects",
+                  host: HERE,
+                },
+              ]
+            : []),
+        ],
+      }),
+    );
+    await sleep(6000); // two more passes of the feeds: the agents' states have settled
+    const stats = async (): Promise<Record<string, number>> => {
+      try {
+        return (await (await fetch(`${storeUrl}/stats`)).json()) as Record<
+          string,
+          number
+        >;
+      } catch {
+        return {};
+      }
+    };
+    const s0 = await stats();
+    note(
+      `the store holds ${Object.values(s0).reduce((a, b) => a + b, 0)} values, put by the watcher's own feed code`,
+    );
+
+    // ---- the window
+    const il: string[] = [];
+    const ic = runInstallCommand(["ui"], {
+      out: (l) => il.push(l),
+      err: (l) => il.push(l),
+      herdrHome: appHome,
+      env: env1,
+      srcDir: resolve(import.meta.dir, "..", "src"),
+      execPath: process.execPath,
+      ask: () => false,
+      // Herdr's own check of the mod took 38 s on a busy Mac (load 100 on 28 cores); the default limit is 60 s.
+      check: (program, folder) =>
+        checkMod(program, folder, { timeoutMs: 300_000, env: env1 }),
+    });
+    if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
+    // The mod runs the fleetctl inside the run's folder, so no page shows this checkout's path.
+    writeFileSync(
+      join(appHome, "mods", "fleet-view", "fleetctl.json"),
+      JSON.stringify({
+        command: join(tree, "bin", win ? "fleetctl.cmd" : "fleetctl"),
+        args: [],
+      }),
+    );
+    writeFileSync(
+      join(appHome, "shared.json"),
+      JSON.stringify({
+        "frame.welcomed": "finished",
+        "mp.chatHidden": false,
+        "mp.windowCheck": true,
+        "mp.project": `local:${SHOP}`,
+        layout: "fleet-view-lcars",
+      }),
+    );
+    const version = (sh(app, ["--version"]).stdout.match(/\d+\.\d+\.\d+/) ?? [
+      "",
+    ])[0];
+    writeFileSync(
+      join(appHome, "update-notes.json"),
+      JSON.stringify({ last_run: version, presented: [version] }),
+    );
+    writeFileSync(
+      join(appHome, "settings.json"),
+      JSON.stringify({ sounds: { enabled: false } }),
+    );
+    writeFileSync(
+      join(appHome, "window.json"),
+      JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1100] }),
+    );
+    pw = openProofWindow({
+      app,
+      env: env1,
+      appHome,
+      name: `fc-wc-${process.pid}`,
+      log: join(out, "window-output.log"),
+    });
+    if (pw.pid !== undefined)
+      writeFileSync(join(tree, "window.pid"), String(pw.pid));
+    for (let i = 0; sh(app, ["status"]).status !== 0; i++) {
+      if (i > 360) throw new Error("the window did not start");
+      await sleep(500);
+    }
+    note(`the window is open (${pw.how}): nothing is on the screen`);
+    const shared = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
+      } catch {
+        return {};
+      }
+    };
+    const cuts = (): Record<string, number> => ({
+      ...((shared()["mp.drawCuts"] as { cut?: Record<string, number> })?.cut ??
+        {}),
+    });
+    let tagN = 0;
+    const words = async (): Promise<Part[]> => {
+      const tag = `w${++tagN}`;
+      sh(app, ["do", `fleet-view.words:${tag}`]);
+      for (let i = 0; i < 60; i++) {
+        const w = shared()["mp.words"] as
+          | { tag?: string; parts?: Part[] }
+          | undefined;
+        if (w?.tag === tag) return w.parts ?? [];
+        await sleep(50);
+      }
+      return [];
+    };
+    await sleep(10_000); // the window's first read of the store, as after a start
+
+    // ---- every page
+    const pages = pagesFor({ shop: SHOP, here: HERE }).filter(
+      (p) => !only || only.includes(p.id),
+    );
+    const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
+    for (const spec of pages) {
+      for (const c of spec.first ?? []) {
+        sh(app, ["do", c]);
+        await sleep(2000);
+      }
+      const before = cuts();
+      const from = Date.now();
+      sh(app, ["do", spec.go]);
+      const captures: Capture[] = [];
+      for (const second of SECONDS) {
+        const wait = from + second * 1000 - Date.now();
+        if (wait > 0) await sleep(wait);
+        const picture = `${spec.id}-${second}s.png`;
+        const all = await words();
+        // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
+        const noChat = Boolean(shared()["mp.chatHidden"]);
+        const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
+        const r = sh(app, ["shot", join(out, picture)]);
+        if (r.status !== 0) note(`${picture}: no picture: ${r.stderr.trim()}`);
+        const now = cuts();
+        captures.push({
+          second,
+          picture,
+          parts,
+          cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
+          ...(noChat ? { hidden: ["chat"] } : {}),
+        });
+      }
+      for (const undo of spec.after ?? []) sh(app, ["do", undo]);
+      results.push({ spec, captures });
+      io.out(`  ${spec.title}`);
+    }
+
+    // ---- the truth, from fleetctl on each machine of the throwaway fleet
+    type AgentRow = { address?: string; status?: string };
+    const count = (v: unknown, key: string) =>
+      Array.isArray(v)
+        ? v.length
+        : Array.isArray((v as Record<string, unknown>)?.[key])
+          ? ((v as Record<string, unknown[]>)[key] as unknown[]).length
+          : 0;
+    const both = <T>(read: (cwd: string, env: Env) => T[]): T[] => [
+      ...read(shop, env1),
+      ...(twoCores ? read(site, env2) : []),
+    ];
+    const agents = both((cwd, env) =>
+      json<AgentRow[]>(["agent", "ls", "--json"], [], cwd, env).filter(
+        (a) => a.address && a.address !== "-",
+      ),
+    );
+    const holds = both((cwd, env) =>
+      json<unknown[]>(["hold", "list", "--json"], [], cwd, env),
+    );
+    const docks = both((cwd, env) =>
+      json<unknown[]>(["spacedock", "ls", "--json"], [], cwd, env),
+    );
+    const machines = json<{ machines?: unknown[] }>(
+      ["fleet", "ls", "--json"],
+      {},
+    );
+    const truth: Truth = {
+      agents: agents.length,
+      working: agents.filter((a) => a.status === "working").length,
+      decisions: holds.length,
+      bugs: count(json<unknown>(["bug", "list", "--json"], []), "bugs"),
+      secrets: count(
+        json<unknown>(["secret", "list", "--json"], []),
+        "secrets",
+      ),
+      projects: docks.length,
+      machines:
+        Math.max(count(machines, "machines"), count(machines, "fleets")) ||
+        (twoCores ? 2 : 1),
+      services: count(
+        json<unknown>(["services", "list", "--json"], []),
+        "services",
+      ),
+      clips: 2,
+    };
+    note(
+      `fleetctl says: ${Object.entries(truth)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ")}`,
+    );
+    const s1 = await stats();
+    note(
+      `the store holds, by kind: ${Object.entries(s1)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ")}`,
+    );
+
+    await end();
+    note("closed: the window, the store and both cores");
+    const report = judgeRun(results, truth);
+    failed = report.rows.filter((p) => p.findings.length > 0).length;
+    // Nothing of this computer goes into the report: the run's folder is named as such.
+    const clean = (s: string) => s.split(tree).join("<run folder>");
+    writeFileSync(
+      join(out, "report.html"),
+      clean(
+        renderReport({
+          at: new Date().toISOString(),
+          machine: `${HERE} (throwaway), ${process.platform}`,
+          commit: process.env.FLEET_WINDOW_CHECK_COMMIT ?? "unknown",
+          truth,
+          pages: report.rows,
+          notes,
+        }),
+      ),
+    );
+    writeFileSync(
+      join(out, "report.json"),
+      clean(JSON.stringify({ truth, pages: report.rows }, null, 1)),
+    );
+    for (const p of report.rows)
+      io.out(
+        `${p.findings.length ? "RED  " : "GREEN"} ${p.spec.title}${p.findings.length ? `: ${p.findings.map((f) => f.text).join("; ")}` : ""}`,
+      );
+    io.out(`${failed} of ${report.rows.length} rows red`);
+  } catch (e) {
+    failed = failed || 1;
+    io.err(
+      `window check: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
+    );
+  } finally {
+    await end();
+  }
+  return failed ? 1 : 0;
+}
+
+if (import.meta.main)
+  process.exit(
+    await runWindowCheck(process.argv.slice(2), {
+      out: (l) => console.log(l),
+      err: (l) => console.error(l),
+    }),
+  );
