@@ -408,6 +408,9 @@ export async function takeTestLock(
       const running = runningSuites(path, alive, true);
       const mine = running.find((r) => r.pid === pid);
       if (mine !== undefined) return release(mine.place);
+      // A child of a running suite never waits on it, also when it did not get the held variable
+      // (task P10.SS1.SH1.T238).
+      if (running.some((r) => r.pid === process.ppid)) return () => {};
 
       let why: string | undefined;
       if (waiting[0]?.pid === pid) {

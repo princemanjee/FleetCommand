@@ -219,6 +219,50 @@ test("nested", () => {
   }, 120_000);
 });
 
+// `Bun.spawn` without `env` hands on the environment the process started with, not later changes,
+// so a child never sees a variable its parent set for it.
+describe("a child started without the holder's variable", () => {
+  const groupSize = FREE_TEST_FILES + 1;
+
+  test("bun run test's own groups do not wait on it", async () => {
+    const dir = repo("groups", 12 * groupSize);
+    const lock = join(base, "groups.lock");
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      FLEET_TEST_LOCK: lock,
+    };
+    delete env[TEST_LOCK_HELD_ENV];
+    const runner = join(import.meta.dir, "..", "scripts", "test-all.ts");
+    const child = spawn(process.execPath, [runner], { cwd: dir, env });
+    const limit = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    const code = await new Promise((r) => child.on("close", r));
+    clearTimeout(limit);
+    expect(code).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  }, 30_000);
+
+  test("a run started by a direct bun test does not wait on it", async () => {
+    const dir = repo("plain-child", groupSize);
+    const lock = join(base, "plain-child.lock");
+    writeFileSync(
+      join(dir, "test", "f0.test.ts"),
+      `import { expect, test } from "bun:test";
+test("nested", () => {
+  const fs = require("node:fs");
+  if (fs.existsSync("nested")) return;
+  fs.writeFileSync("nested", "");
+  const r = Bun.spawnSync([process.execPath, "test", "test/"], {
+    timeout: 10000,
+  });
+  expect(r.exitCode).toBe(0);
+}, 20000);
+`,
+    );
+    const run = bunTest(dir, lock, ["test/"]);
+    expect(await run.exit).toBe(0);
+  }, 30_000);
+});
+
 describe("checking the holder on Windows", () => {
   test("starts no process", () => {
     const path = process.env.PATH;

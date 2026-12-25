@@ -8,12 +8,7 @@ import { Glob } from "bun";
 import { afterAll } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import {
-  TEST_LOCK_HELD_ENV,
-  takeTestLock,
-  runningSuites,
-  testLockPath,
-} from "./test-lock.ts";
+import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 
 /** The most test files a direct `bun test` runs without the lock. */
 export const FREE_TEST_FILES = 5;
@@ -168,12 +163,8 @@ export async function gateDirectTestRun(): Promise<void> {
   const argv = ownArgv();
   if (argv && testRunFiles(argv, process.cwd()) <= FREE_TEST_FILES) return;
   // A `--parallel` worker takes the lock in the name of the run that started it, which its sibling
-  // workers then find held; it is taken over once that run has ended.
+  // workers then find held by their parent; it is taken over once that run has ended.
   const worker = argv?.includes("--test-worker") === true;
-  if (worker && runningSuites(path).some((r) => r.pid === process.ppid)) {
-    process.env[TEST_LOCK_HELD_ENV] = path;
-    return;
-  }
   let release: () => void;
   try {
     release = await takeTestLock({
