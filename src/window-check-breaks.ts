@@ -157,19 +157,19 @@ export const BREAKS: Break[] = [
     put: (c) => {
       const under = c.read?.lines.find((l) => l.w > 60 && l.text.length > 6);
       if (!c.read || !under) return undefined;
+      const over = {
+        ...under,
+        text: "A label drawn over it",
+        x: under.x + 4,
+        y: under.y + 2,
+      };
+      // Two boxes on each other in the reading of the whole picture: what one reading saw at once.
       return {
         ...c,
         read: {
           ...c.read,
-          lines: [
-            ...c.read.lines,
-            {
-              ...under,
-              text: "A label drawn over it",
-              x: under.x + 4,
-              y: under.y + 2,
-            },
-          ],
+          lines: [...c.read.lines, over],
+          whole: [...(c.read.whole ?? c.read.lines), under, over],
         },
       };
     },

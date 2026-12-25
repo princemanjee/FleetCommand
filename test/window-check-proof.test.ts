@@ -12,6 +12,7 @@ import {
   type ReadLine,
   rawError,
   staleBesideLive,
+  textsInPicture,
 } from "../src/window-check-proof.ts";
 
 describe("window check proofs: the three readings of a picture joined into one", () => {
@@ -430,6 +431,33 @@ describe("window check proofs: the picture is read", () => {
       o,
     );
     expect(part.wrong).toEqual([]);
+  });
+  test("a text drawn over the beginning of another is read as one line of mixed letters: red", () => {
+    const body =
+      "Review the diff for missing tests, error handling and naming.";
+    const words = ["Review checklist", body, "Staging rule", "Copy this"];
+    const mixed = line(
+      "Reviewithechirklfsr missing tests, error handling and naming.",
+      303,
+      139,
+      442,
+    );
+    const rest = [line("Staging rule", 1100, 140), line("Copy this", 300, 220)];
+    const over = textsInPicture({ ...good, lines: [mixed, ...rest] }, words);
+    expect(over.covered).toEqual([body]);
+    expect(over.unseen).toEqual(["Review checklist"]);
+    // a letter read wrongly at the beginning is not that; nor is an end that another text of the window shares
+    const misread = line(`Meta ${body.replace("Review", "Reviev")}`, 303, 139);
+    expect(
+      textsInPicture({ ...good, lines: [misread, ...rest] }, words).covered,
+    ).toEqual([]);
+    const shared = line(`Decision ${body.slice(11)}`, 303, 139);
+    expect(
+      textsInPicture({ ...good, lines: [shared, ...rest] }, [
+        ...words,
+        body.slice(11),
+      ]).covered,
+    ).toEqual([]);
   });
   test("a small graph or an icon read as letters is no text of the page: nothing is said", () => {
     const p = provePicture(

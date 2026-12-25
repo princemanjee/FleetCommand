@@ -1646,6 +1646,19 @@ local_allowed = false
       tasksShopBlocked: shopTasks.filter((t) => t.status === "blocked").length,
       // The open project's plan, item by item, as fleetctl lists it (src/window-check-pages.ts planFacts).
       ...planFacts(json<PlanRow[]>(["plan", "list", "--json"], [], shop, env1)),
+      // Each machine's own counts, as fleetctl topology gives them: "topology:sample-mac:commanders".
+      ...Object.fromEntries(
+        (
+          json<{
+            fleets?: { name?: string; counts?: Record<string, number> }[];
+          }>(["topology", "--json"], {}, shop, env1).fleets ?? []
+        ).flatMap((f) =>
+          Object.entries(f.counts ?? {}).map(([k, v]) => [
+            `topology:${f.name}:${k}`,
+            v,
+          ]),
+        ),
+      ),
       spendToday: cost(dayOf(today)),
       spendWeek: cost(since(7)),
       spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
