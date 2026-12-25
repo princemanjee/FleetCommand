@@ -75,6 +75,27 @@ describe("startWatcherTerminal", () => {
     expect(r.ok).toBe(false); // the terminal is there but holds no lock yet: reported, not doubled
   });
 
+  test("P30.SS1.SH1.T38: a kept terminal left with a shell (after `watch stop`) gets the start line, no second terminal", async () => {
+    const home = join(base, "h-shell");
+    const sent: unknown[] = [];
+    const c = {
+      call: async (method: string, params: Record<string, unknown>) => {
+        if (method === "terminal.list")
+          return { terminals: [{ address: "t9", state: "live" }] };
+        if (method !== "terminal.send") throw new Error(`unexpected ${method}`);
+        sent.push(params.text);
+        await acquireWatcher(watcherPaths(home));
+        return {};
+      },
+    };
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 50,
+    });
+    expect(r).toMatchObject({ ok: true, started: true });
+    expect(sent).toHaveLength(1);
+  });
+
   test("a terminal that never takes the lock is reported", async () => {
     const home = join(base, "h4");
     const c = fakeClient({});

@@ -24,6 +24,7 @@ import {
   runInboxCommand,
   sendInbox,
 } from "../src/inbox.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 
 // Each command asks git for the repository root, which is slow on a loaded machine.
 setDefaultTimeout(60_000);
@@ -358,6 +359,107 @@ describe("fleetctl inbox (command line)", () => {
       ).toBe(true);
       expect(existsSync(join(berth, ".fleet", "ledger"))).toBe(false);
     });
+
+  /** A commissioned repository with a linked worktree at `.fleet/spacedock/<name>`. */
+  function repoWithCopy(name: string): { repo: string; copy: string } {
+    const repo = sampleRepo();
+    writeFileSync(join(repo, "f.txt"), "x");
+    git(repo, "add", "f.txt");
+    git(
+      repo,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-qm",
+      "c",
+    );
+    const copy = join(repo, ".fleet", "spacedock", name);
+    git(repo, "worktree", "add", "-q", "-b", `fleet/${name}`, copy);
+    return { repo, copy };
+  }
+
+  // Task P30.SS1.SH1.T41: a command that wrote the plan inside the copy left a ledger folder
+  // there, and the inbox was then read from the copy, where no message ever arrives.
+  test("a copy with a ledger folder of its own still uses the main repo's inbox", async () => {
+    const { repo, copy } = repoWithCopy("cmd-42");
+    mkdirSync(join(copy, ".fleet", "ledger", "inbox", "42"), {
+      recursive: true,
+    });
+    for (const line of ["one", "two", "three"])
+      expect((await fleetctl(repo, "send", "42", line)).code).toBe(0);
+    expect((await fleetctl(copy, "list", "42")).out).toEqual([
+      "0001  [accepted]  one",
+      "0002  [accepted]  two",
+      "0003  [accepted]  three",
+    ]);
+    expect(await fleetctl(copy, "ack", "42", "1")).toEqual({
+      code: 0,
+      out: ["handled 0001"],
+      err: [],
+    });
+    expect(await fleetctl(copy, "cancel", "42", "2")).toEqual({
+      code: 0,
+      out: ["cancelled 0002"],
+      err: [],
+    });
+    // A second acknowledge records nothing more, and one of a cancelled message leaves it cancelled.
+    expect((await fleetctl(copy, "ack", "42", "1")).code).toBe(0);
+    expect((await fleetctl(copy, "ack", "42", "2")).code).toBe(0);
+    expect((await fleetctl(repo, "list", "42", "--all")).out).toEqual([
+      "0001  [completed]  one",
+      "0002  [cancelled]  two",
+      "0003  [accepted]  three",
+    ]);
+    const done = readLedger(ledgerPath(repo)).records.filter(
+      (x) => x.kind === "inbox.completed",
+    );
+    expect(done.map((x) => [x.data?.num, x.data?.by])).toEqual([[1, "ack"]]);
+  });
+
+  test("with no task named, list, ack and cancel in a copy use the copy's own task", async () => {
+    const { repo, copy } = repoWithCopy("cmd-P1.SS1.SH1.T2");
+    for (const line of ["one", "two"])
+      expect((await fleetctl(repo, "send", "P1.SS1.SH1.T2", line)).code).toBe(
+        0,
+      );
+    await fleetctl(repo, "send", "other", "not mine");
+    expect((await fleetctl(copy, "list")).out).toEqual([
+      "0001  [accepted]  one",
+      "0002  [accepted]  two",
+    ]);
+    expect((await fleetctl(copy, "ack", "1")).out).toEqual(["handled 0001"]);
+    expect((await fleetctl(copy, "cancel", "2")).out).toEqual([
+      "cancelled 0002",
+    ]);
+    expect((await fleetctl(copy, "list")).out).toEqual(["no messages"]);
+    // A task with its number forgotten is not taken for a number.
+    const r = await fleetctl(copy, "ack", "P1.SS1.SH1.T2");
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("Usage: fleetctl inbox ack");
+  });
+
+  test("with no task named outside a task's copy, the command says to name one", async () => {
+    const { repo, copy } = repoWithCopy("proof-1");
+    for (const dir of [repo, copy])
+      for (const args of [["list"], ["ack", "1"], ["cancel", "1"]]) {
+        const r = await fleetctl(dir, ...args);
+        expect(r.code).toBe(1);
+        expect(r.err.join("\n")).toContain("name the task");
+      }
+  });
+
+  test("a commissioned worktree of a repository with no ledger keeps its own inbox", async () => {
+    const { repo, copy } = repoWithCopy("cmd-42");
+    rmSync(join(repo, ".fleet", "ledger"), { recursive: true, force: true });
+    mkdirSync(join(copy, ".fleet", "ledger"), { recursive: true });
+    expect((await fleetctl(copy, "send", "42", "here")).code).toBe(0);
+    expect(existsSync(join(inboxPath(copy, "42"), "0001.msg"))).toBe(true);
+    expect((await fleetctl(copy, "list", "42")).out).toEqual([
+      "0001  [accepted]  here",
+    ]);
+  });
 
   test("an empty inbox lists no messages", async () => {
     const repo = sampleRepo();

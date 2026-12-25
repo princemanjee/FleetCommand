@@ -52,7 +52,7 @@ import {
   type PluginInstaller,
 } from "./template-skills.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--json]
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--owner-override "<the owner's words>"] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
@@ -76,6 +76,10 @@ export interface DispatchCommandOptions {
   homePull?: (root: string) => Promise<HomePullResult>;
   /** Test hook: override the owner's skills library folder(s). */
   skillsDir?: string | string[];
+  /** Who is calling, for `--owner-override`: the environment and the terminal's role; tests pass stand-ins. */
+  env?: Record<string, string | undefined>;
+  callerRole?: () => Promise<string | undefined>;
+  cwd?: string;
   /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
   installPlugin?: PluginInstaller | false;
 }
@@ -104,6 +108,7 @@ const VALUE_FLAGS = new Set([
   "repo",
   "root",
   "ready-timeout",
+  "owner-override",
   "local-server",
   "local-model",
   "local-key",
@@ -250,6 +255,23 @@ export async function runDispatchCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${readySeconds}"`,
       );
+    // The owner's word past the plan gate (task P30.SS1.SH1.T40) is his alone, as at `task accept` and `ship merge`.
+    const ownerOverride = str("owner-override");
+    if (ownerOverride !== undefined) {
+      if (ownerOverride.trim() === "")
+        throw new DispatchError(
+          "usage",
+          "--owner-override needs the owner's words",
+        );
+      const { callerContext } = await import("./window-proof-cli.ts");
+      const { notOwner } = await import("./window-proof.ts");
+      const why = notOwner(await callerContext(o));
+      if (why !== null)
+        throw new DispatchError(
+          "not_owner",
+          `${why}; only the owner passes --owner-override, from the owner's own terminal. Nothing was started`,
+        );
+    }
     // An agent template (task P23.SS1.SH1.T3): its class and model unless named here, and its
     // effort, tool allow list and MCP servers on this launch.
     // Not the plan home: the Task may have been made there a moment ago (task P10.SS1.SH1.T97);
@@ -353,6 +375,7 @@ export async function runDispatchCommand(
         ...(readySeconds === undefined
           ? {}
           : { readyTimeoutMs: Number(readySeconds) * 1000 }),
+        ...(ownerOverride === undefined ? {} : { ownerOverride }),
         show,
       },
       {

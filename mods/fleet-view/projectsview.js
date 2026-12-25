@@ -22,7 +22,7 @@ import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
-import { projectSummary, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
+import { projectSummary, planGateText, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
@@ -126,6 +126,7 @@ async function dockOf(c, ix, rest) {
     live: full ? await liveOn(full, ix, rest) : [],
     planAt: plan?.at ?? full?.planAt ?? null,
     planFrom: plan?.from ?? null,
+    planGate: full?.planGate ?? base.status?.planGate ?? null,
     // Nothing read of its plan yet, and a read still due: the card shows what was saved, marked "as of".
     pending: unread && !plan?.err && !(got && got.full === null),
     error: unread && plan?.err ? plan.err : unread && got && got.full === null ? "Its plan could not be read; the page tries again shortly." : null,
@@ -484,6 +485,17 @@ function machineLines(t, id, r) {
   return lines;
 }
 
+/**
+ * What a project lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40), in fleetctl's own words: amber
+ * while its build Tasks wait for it, a quiet line where the project goes on. Drawn on its card and on its Overview.
+ */
+export function planGateLine(t, id, gate) {
+  const g = planGateText(gate);
+  return h_flex().id(id).gap(T.sp.md).items_start()
+    .child(div().flex_none().pt(T.sp.xxs).child(badge(g.tag, g.held ? WARN : "#8a8f98")))
+    .child(wrapText(t, g.text, { color: g.held ? t.foreground : t.muted }).flex_1());
+}
+
 function projectCard(t, r) {
   const id = `mp-pj-${safe(r.key)}`;
   const color = STATE_COLOR[r.state] ?? INFO;
@@ -516,6 +528,7 @@ function projectCard(t, r) {
   const parts = [head, wrapText(t, r.pending ? "Reading its plan file…" : r.headline, { color: r.pending ? t.dim : t.muted }), prog];
   if (r.error) parts.push(wrapText(t, r.error, { color: BAD }));
   else if (r.noPlan) parts.push(wrapText(t, "No plan yet: nothing to count.", { color: t.dim }));
+  if (r.planGate) parts.push(planGateLine(t, `${id}-plan`, r.planGate));
 
   if (asks) {
     parts.push(v_flex().id(`${id}-you`).gap(T.sp.sm).px(T.pad.card).py(T.sp.md).rounded(T.r.ctrl).bg(`${WARN}1a`).border_1().border_color(WARN)

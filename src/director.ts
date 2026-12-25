@@ -76,7 +76,8 @@ import {
 } from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { type PlanItem, readPlan, setItem } from "./plan-store.ts";
+import { startRefusal } from "./plan-gate.ts";
+import { findItem, type PlanItem, readPlan, setItem } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { readyTasksFor } from "./supervisor.ts";
@@ -1449,6 +1450,7 @@ export async function runDirectorPass(
       ),
   );
   const ready: ReadyTask[] = [];
+  const unplanned: Skip[] = [];
   for (const d of docks) {
     let plan: ReturnType<typeof readPlan>;
     try {
@@ -1462,11 +1464,19 @@ export async function runDirectorPass(
     )) {
       const failed = rt.failedAt.get(taskKey(t));
       if (failed !== undefined && now - failed < START_RETRY_MS) continue;
+      // Dispatch would refuse it (task P30.SS1.SH1.T40): said once as a skip, never tried pass after pass.
+      const refusal = startRefusal(d.root, plan, findItem(plan, t.id), {
+        kind: "build",
+      });
+      if (refusal !== undefined) {
+        unplanned.push({ task: t, why: refusal });
+        continue;
+      }
       ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
     }
   }
 
-  const { starts, skips } = planStarts({
+  const { starts, skips: waiting } = planStarts({
     def: def,
     machines,
     classTotals,
@@ -1475,6 +1485,7 @@ export async function runDirectorPass(
     login,
     refusedRoutes: readRefusedRoutes(fleetHome),
   });
+  const skips = [...unplanned, ...waiting];
   const result: PassResult = {
     ...(from === undefined ? {} : { from }),
     started: [],
