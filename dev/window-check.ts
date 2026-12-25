@@ -62,6 +62,7 @@ import {
   SECONDS,
   type Truth,
 } from "../src/window-check.ts";
+import { selfTest } from "../src/window-check-breaks.ts";
 import {
   type AppPages,
   pagesFor,
@@ -1559,6 +1560,27 @@ local_allowed = false
         part: "log",
         text: `the window's log says "interrupted" ${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
       });
+    // The check, tested on itself: the reviewer's breaks are put into the record of every page, one at a time, and
+    // the check must turn red for each. A break it does not see fails the run.
+    const self = results
+      .filter((r) => r.captures.length > 0)
+      .map((r) => ({
+        page: r.spec.title,
+        breaks: selfTest(r.spec, r.captures, truth, known),
+      }));
+    const unseen = self.flatMap((s) =>
+      s.breaks.filter((b) => !b.red).map((b) => `${s.page}: ${b.what}`),
+    );
+    note(
+      `the check tested on itself: ${self.reduce((n, s) => n + s.breaks.filter((b) => b.red).length, 0)} of ${self.reduce((n, s) => n + s.breaks.length, 0)} breaks seen on ${self.length} pages`,
+    );
+    if (unseen.length > 0)
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: `the check did not see ${unseen.length} break${unseen.length === 1 ? "" : "s"} put into the record: ${unseen.slice(0, 6).join("; ")}${unseen.length > 6 ? ` and ${unseen.length - 6} more` : ""}`,
+      });
     // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
     const rowsOf = countRows(report.rows);
     // The known-faults file: a fault it lists stays red and does not fail the run; a new one fails it, and so does a
@@ -1607,6 +1629,7 @@ local_allowed = false
           pages: report.rows,
           notes,
           held,
+          self,
         }),
       ),
     );

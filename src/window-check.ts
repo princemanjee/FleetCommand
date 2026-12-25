@@ -983,6 +983,11 @@ export interface Report {
   notes?: string[];
   /** What the known-faults file did in this run. */
   held?: Held;
+  /** The check tested on itself: for each page, the breaks put into its record and whether the check saw each. */
+  self?: {
+    page: string;
+    breaks: { id: string; what: string; red: boolean; said: string }[];
+  }[];
 }
 
 const esc = (s: string) =>
@@ -1071,6 +1076,23 @@ export function countRows(rows: PageResult[]): {
   };
 }
 
+/** The report's lines about the check's test of itself: how many breaks it saw, and each one it did not see. */
+function selfSection(r: Report): string {
+  if (!r.self) return "";
+  const all = r.self.flatMap((s) => s.breaks.map((b) => ({ page: s.page, b })));
+  const missed = all.filter((x) => !x.b.red);
+  const kinds = [...new Map(all.map((x) => [x.b.id, x.b.what])).values()];
+  return `<section class="held"><h2>The check, tested on itself</h2><p class="sum">${kinds.length} breaks were put, one at a time, into the record of each of ${r.self.length} pages: ${kinds.map(esc).join("; ")}. The check must turn red for each. ${
+    missed.length === 0
+      ? `<b>It did, ${all.length} times of ${all.length}.</b>`
+      : `<b>It did not for ${missed.length} of ${all.length}: the run fails.</b>`
+  } A break is put into what was recorded of the page, not into the window's own code.</p>${
+    missed.length
+      ? `<ul class="findings wrong">${missed.map((x) => `<li>${esc(x.page)}, ${esc(x.b.what)}: ${esc(x.b.said)}</li>`).join("")}</ul>`
+      : ""
+  }</section>`;
+}
+
 /** The report page: one row for each FleetView page, green or red, its pictures, and the words of the whole window. */
 export function renderReport(r: Report): string {
   const count = countRows(r.pages);
@@ -1155,6 +1177,7 @@ table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;
 <p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 <p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
+${selfSection(r)}
 ${
   r.held
     ? `<section class="held"><h2>Known faults</h2><p class="sum">${
