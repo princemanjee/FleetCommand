@@ -256,6 +256,56 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(a[a.indexOf("--kind") + 1]).toBe("build");
   });
 
+  it("the panel's two buttons are wired so: Start agent with no kind, Start as build with build", () => {
+    const tp = readFileSync(joinPath(p, modDir, "taskpanel.js"), "utf8");
+    expect(tp).toContain('"Start agent", () => startTaskAgent(p, x),');
+    expect(tp).toContain(
+      '"Start as build", () => startTaskAgent(p, x, "build"),',
+    );
+  });
+
+  it("a start says one thing at a time: Starting, then the refusal in plain words", async () => {
+    const lib = await load("lib.js");
+    const tp = await load("taskpanel.js");
+    let answer: ((r: ExecResult) => void) | undefined;
+    setExecHandler(
+      (_command, args) =>
+        (args ?? []).includes("P1.SS1.SH1.T12")
+          ? new Promise<ExecResult>((r) => {
+              answer = r;
+            })
+          : Promise.resolve({ code: 0, stdout: "", stderr: "" } as ExecResult),
+      { raw: true },
+    );
+    const x = {
+      id: "P1.SS1.SH1.T12",
+      title: "Build it",
+      status: "backlog",
+      agent: "looker",
+    };
+    tp.startTaskAgent(project([x]), x, "build");
+    for (let i = 0; i < 200 && !answer; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(lib.startPending(project(), x.id)).toBe(true);
+    expect(notifyCalls).toEqual([]);
+    answer?.({
+      code: 1,
+      stdout: "",
+      stderr: `cannot_write: ${x.id} must change files (--kind build was asked for) and template looker can only read; use template builder: fleetctl plan set ${x.id} --agent builder, then start it again. Or if it writes no file: fleetctl dispatch ${x.id} --kind scout`,
+    } as ExecResult);
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(notifyCalls.map((n) => n.title)).toEqual([
+      "Use the builder template",
+    ]);
+    expect(lib.refusalText(lib.startRefused(project(), x.id), x.id)).toBe(
+      `The looker template can only read, and it was started as a build. Use the builder template: run fleetctl plan set ${x.id} --agent builder, then start it again. If it writes no file, press Start agent instead.`,
+    );
+    expect(
+      lib.refusalText("fleetctl dispatch: not_built: Build it first.", x.id),
+    ).toBe("Build it first.");
+  });
+
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
     const files = readdirSync(modDir).filter((f) => f.endsWith(".js"));
     for (const f of files.filter((f) => f !== "lib.js" && f !== "lcars.js")) {
@@ -266,9 +316,9 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     }
     // The task panel names the Task it starts the agent on.
     const tp = readFileSync(joinPath(p, modDir, "taskpanel.js"), "utf8");
-    expect(
-      /startAgent\(p, agent, [^\n]*\{ task: x\.id, kind \}\)/.test(tp),
-    ).toBe(true);
+    expect(/startAgent\(p, agent, [^\n]*\{ task: x\.id, kind,/.test(tp)).toBe(
+      true,
+    );
   });
 
   it("the recipe no longer says UI starts bypass the Berth", () => {

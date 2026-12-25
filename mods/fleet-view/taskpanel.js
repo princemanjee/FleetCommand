@@ -12,7 +12,7 @@ import {
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
-  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused,
+  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
@@ -604,7 +604,8 @@ export function startableAgent(p, x) {
 // `kind` is "build" from the Start as build button, so a template that cannot write is refused; Start agent names none.
 export function startTaskAgent(p, x, kind) {
   const agent = startableAgent(p, x);
-  if (agent && startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id, kind })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
+  // No notice until fleetctl answers: the panel says Starting, then the refusal or the agent, one at a time.
+  if (agent) startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id, kind, onStarted: () => toast(`Started ${agent.name}`, `On task #${x.id}`, "info") });
 }
 function terminalTab(host, t, p, x, w, live, events) {
   const who = workerOf(p, x);
@@ -628,9 +629,10 @@ function terminalTab(host, t, p, x, w, live, events) {
         ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)
         : button(t, "mp-tp-term-req", "Ask firstmate to start it", () => { askFirstmateStart(p, agent, `asked from task #${x.id}`); }, { small: true, iconName: "play" })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && !p.fm, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Ended. Start it in its Herdr space."))))
+    .when(!live && startPending(p, x.id), (el) => el.child(div().id("mp-tp-term-starting").text_size(T.text.sm).text_color(t.dim).child("Starting…")))
     // Why the last start was refused, whole: the notice shows only its first words.
     .when(!live && Boolean(startRefused(p, x.id)), (el) => el.child(div().id("mp-tp-term-refused").w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(BAD)
-      .child(`Not started. ${startRefused(p, x.id).replace(/^fleetctl dispatch: \w+: /, "")}`)))
+      .child(`Not started. ${refusalText(startRefused(p, x.id), x.id)}`)))
     .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(isEngineProject(p) ? `No Commander on this task. fleetctl dispatch ${x.id} puts one on it.` : "Assign an agent to work on this task (… → Reassign).")))
     .when(Boolean(w), (el) => el.child(h_flex().min_h(T.h.rowDense).gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
