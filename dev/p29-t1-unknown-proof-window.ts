@@ -48,7 +48,7 @@ const expectThat = (what: string, ok: boolean) => {
 };
 
 const core = startCore(hc, fleetHome);
-// A home folder of its own, so no page reads this computer's session logs, and a core that is not named after it.
+// A home folder of its own and a core not named after this computer. The Overview still shows this computer's spend.
 const fakeHome = join(root, "home");
 mkdirSync(fakeHome);
 core.env.HOME = fakeHome;
@@ -62,7 +62,10 @@ const coreJson = join(
   "core.json",
 );
 const server = (verb: string) =>
-  spawnSync(hc, ["server", verb], { env: core.env, windowsHide: true });
+  spawnSync(hc, ["server", verb], {
+    env: { ...core.env, USERPROFILE: fakeHome },
+    windowsHide: true,
+  });
 server("stop");
 writeFileSync(
   coreJson,
