@@ -486,6 +486,30 @@ describe("waiting for a test run", () => {
     (await me)();
   });
 
+  test("two runs that arrive in the same moment never both start where one may run", async () => {
+    for (let round = 0; round < 5; round++) {
+      const path = lockFile();
+      const went: string[] = [];
+      const all = [1, 2, 3, 4, 5, 6].map((i) =>
+        waiter(path, `run ${i}`, went, { pid: 200 + i, most: 1, pollMs: 1 }),
+      );
+      let most = 0;
+      const ended: Promise<void>[] = [];
+      for (const one of all)
+        ended.push(
+          one.then(async (release) => {
+            most = Math.max(most, runningSuites(path, () => true).length);
+            await wait(10);
+            most = Math.max(most, runningSuites(path, () => true).length);
+            release();
+          }),
+        );
+      await Promise.all(ended);
+      expect(went).toHaveLength(6);
+      expect(most).toBe(1);
+    }
+  });
+
   test("a run that gave up waiting leaves the queue", async () => {
     const path = lockFile();
     const went: string[] = [];

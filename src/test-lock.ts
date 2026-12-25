@@ -449,9 +449,27 @@ export async function takeTestLock(
             priority: ticket.priority,
             kind: ticket.kind,
           };
-          for (let place = 1; place <= RUN_PLACES; place++)
-            if (tryCreate(runPlacePath(path, place), holder))
-              return release(place);
+          for (let place = 1; place <= RUN_PLACES; place++) {
+            if (!tryCreate(runPlacePath(path, place), holder)) continue;
+            // Two runs that arrived in the same moment can each have seen itself first in the
+            // queue. Of the runs that started since this one looked, only the earliest keeps its
+            // place; the others give theirs back and wait on.
+            const known = new Set(running.map((r) => r.pid));
+            const fresh = runningSuites(path, alive).filter(
+              (r) => !known.has(r.pid),
+            );
+            const first = fresh.reduce(
+              (a, b) =>
+                a.started < b.started ||
+                (a.started === b.started && a.pid <= b.pid)
+                  ? a
+                  : b,
+              { ...holder, place },
+            );
+            if (first.pid === pid) return release(place);
+            release(place)();
+            break;
+          }
         }
       }
       const line = waitingLine(pid, waiting, running, most, why);
