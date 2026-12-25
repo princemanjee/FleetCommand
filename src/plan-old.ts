@@ -38,6 +38,7 @@ import {
   conflictKey,
   freeIdBeside,
   HOLD_RANK,
+  isBack,
   type PlanConflict,
   recordGone,
   type SharedPlan,
@@ -786,12 +787,7 @@ export function takeOld(
   }
   const said = new Set(conflicts.map((c) => c.line));
   const more = list.filter((c) => !said.has(c.line));
-  conflicts = [
-    ...conflicts.filter(
-      (c) => c.kind !== "gone" || c.field !== undefined || !items.has(c.id),
-    ),
-    ...more,
-  ];
+  conflicts = [...conflicts.filter((c) => !isBack(c, items)), ...more];
   plan.conflicts = conflicts;
   const changed =
     more.length > 0 ||
@@ -935,10 +931,14 @@ function moveIn(root: string): boolean {
   const none = { taken: {}, refused: {}, hide: [] };
   const e = entryFor(log, plan, copyHash(plan), [], none);
   if (e !== undefined) writeLog(root, log, e);
+  // As it is, with no seal of this build: what an older build took away in it has no record, and the next merge must
+  // see that it was one (src/plan-merge.ts `recorded`).
   const listed = (plan.conflicts ?? []).filter((c) => c.kind !== "copy");
   writeAtomic(
     sharedPlanPath(root),
-    sealedText(root, stripConflicts(plan), listed),
+    listed.length === (plan.conflicts ?? []).length
+      ? text
+      : serializeShared(stripConflicts(plan), listed),
   );
   return true;
 }

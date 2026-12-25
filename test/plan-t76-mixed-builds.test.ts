@@ -37,6 +37,7 @@ import {
   type SharedPlan,
   stable,
 } from "../src/plan-merge.ts";
+import { OLD_PLAN_REL, oldPlanPath } from "../src/plan-old.ts";
 import {
   covers,
   isSealed,
@@ -46,6 +47,7 @@ import {
 } from "../src/plan-seal.ts";
 import {
   parseShared,
+  SHARED_PLAN_REL,
   sharedConflicts,
   sharedPlanPath,
   stripConflicts,
@@ -81,7 +83,6 @@ afterAll(() => rmSync(base, { recursive: true, force: true }));
 const SHIP = "P1.SS1.SH1";
 const T = (n: number) => `${SHIP}.T${n}`;
 const NOW = "2026-12-25T19:00:00.000Z";
-const REL = ".fleet-plan/plan.json";
 /** main before this task. */
 const BEFORE = "734b7aa4";
 const ROOT = resolve(import.meta.dir, "..");
@@ -177,6 +178,8 @@ const at = (p: Plan | undefined, id: string) =>
 const titles = (p: Plan | undefined) =>
   (p?.items ?? []).filter((i) => i.level === "task").map((i) => i.title);
 const homeText = (dir: string) => readFileSync(sharedPlanPath(dir), "utf8");
+/** The file the older build reads and writes. */
+const oldText = (dir: string) => readFileSync(oldPlanPath(dir), "utf8");
 const opts = (machine: string) => ({ machine, homeName: "pc" });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const lines = (dir: string) => planConflicts(dir).map((c) => c.line);
@@ -224,7 +227,7 @@ function during(dir: string, between: () => Promise<unknown>): OtherSide {
     ...real,
     read: async (rel) => {
       const text = await real.read(rel);
-      if (!ran && rel === REL) {
+      if (!ran && (rel === SHARED_PLAN_REL || rel === OLD_PLAN_REL)) {
         ran = true;
         await between();
       }
@@ -277,19 +280,22 @@ describe.skipIf(!hasBefore)(
       expect(said.every((l) => l.includes("older FleetCommand"))).toBe(true);
     });
 
-    test("the same when a third machine meets the change before the home reads it", async () => {
+    test("the same when a third machine writes to the home before the home reads it", async () => {
       const { pc, mac, rog } = await mixed(start());
       await old.store.rejectItem(mac, T(1));
       await old.store.removeItem(mac, T(3));
+      await setItem(rog, T(2), { desc: "the ROG's text" });
       await oldSync(mac, folderSide(pc), "mac");
+      // The home's `plan swap` takes the Mac's in first, says the copy changed, and the ROG merges again.
       await newSync(rog, pc, "rog");
       for (const p of [readPlan(rog), readPlan(pc)]) {
         expect(at(p, T(1))?.accepted).toBeUndefined();
+        expect(at(p, T(2))?.desc).toBe("the ROG's text");
         expect(at(p, T(3))).toBeUndefined();
       }
     });
 
-    test("an old copy written over the home's newest: what the home had comes back and is listed, what the Mac did stands", async () => {
+    test("an old copy written over the home's newest copy: the shared plan never loses a thing, what the Mac did stands", async () => {
       const { pc, mac, rog } = await mixed(start());
       await old.store.removeItem(mac, T(3));
       await old.store.setItem(mac, T(5), { desc: "the Mac's text" });
@@ -301,7 +307,8 @@ describe.skipIf(!hasBefore)(
         await addItem(pc, { level: "task", title: "Added", parent: SHIP });
       });
       await oldSync(mac, side, "mac");
-      expect(at(parseShared(homeText(pc)), T(1))?.desc).toBe("first text 1");
+      expect(at(parseShared(oldText(pc)), T(1))?.desc).toBe("first text 1");
+      expect(at(parseShared(homeText(pc)), T(1))?.desc).toBe("new text");
       readPlan(pc);
       await newSync(rog, pc, "rog");
       await oldSync(mac, folderSide(pc), "mac");
@@ -316,19 +323,11 @@ describe.skipIf(!hasBefore)(
         expect(titles(p)).toContain("Added");
         expect(at(p, T(3))).toBeUndefined();
       }
-      const said = lines(pc);
-      expect(said).toContainEqual(
-        expect.stringContaining(`${T(1)} "Task 1": its description, priority`),
-      );
-      expect(said).toContainEqual(
-        expect.stringContaining('"New title": its title'),
-      );
-      expect(said).toContainEqual(
-        expect.stringContaining('"Added": it had gone'),
-      );
+      // Nothing was gone, so nothing is said to be back; the removal is listed.
+      expect(lines(pc)).toEqual([expect.stringContaining(`${T(3)} "Task 3"`)]);
     });
 
-    test("the home puts back a copy it was sent and had not read when it was written over", async () => {
+    test("a copy the home was sent and had not read is not written over by the old machine", async () => {
       const { pc, mac, rog } = await mixed(start());
       await setItem(rog, T(1), { desc: "the ROG's text" });
       await old.store.setItem(mac, T(5), { desc: "the Mac's text" });
@@ -337,14 +336,14 @@ describe.skipIf(!hasBefore)(
         during(pc, () => newSync(rog, pc, "rog")),
         "mac",
       );
-      expect(at(parseShared(homeText(pc)), T(1))?.desc).toBe("first text 1");
+      expect(at(parseShared(oldText(pc)), T(1))?.desc).toBe("first text 1");
       // The ROG is away: only the home can know.
       const p = readPlan(pc);
       expect(at(p, T(1))?.desc).toBe("the ROG's text");
       expect(at(p, T(5))?.desc).toBe("the Mac's text");
     });
 
-    test("a machine that has not the copy an old one was made from asks the home for it", async () => {
+    test("a removal on the old machine from a copy another machine never saw reaches that machine", async () => {
       const { pc, mac, rog } = await mixed(start());
       await setItem(pc, T(1), { desc: "home text" });
       await oldSync(mac, folderSide(pc), "mac"); // the Mac has it, the ROG never saw this copy
@@ -356,7 +355,8 @@ describe.skipIf(!hasBefore)(
         newest = homeText(pc);
       });
       await oldSync(mac, side, "mac");
-      expect(homeText(pc)).not.toBe(newest);
+      expect(homeText(pc)).toBe(newest);
+      readPlan(pc);
       await newSync(rog, pc, "rog");
       const p = readPlan(rog);
       expect(at(p, T(2))?.desc).toBe("the ROG's text");
@@ -421,17 +421,17 @@ describe.skipIf(!hasBefore)(
       }
       const want = [1, 2, 3, 4, 5].map((i) => `Task ${i}`);
       for (let i = 0; i < 12; i++) want.push(`pc ${i}`, `rog ${i}`, `mac ${i}`);
-      for (const p of [readPlan(pc), readPlan(rog), old.store.readPlan(mac)]) {
+      for (const p of [readPlan(pc), readPlan(rog)]) {
         expect(titles(p).sort()).toEqual([...want].sort());
         expect(at(p, T(1))?.desc).toBe("pc text 11");
         expect(at(p, T(2))?.desc).toBe("rog text 11");
-        // The older build can settle its own two texts the wrong way round; it lists the other one.
-        if (at(p, T(3))?.desc !== "mac text 11")
-          expect(sharedConflicts(pc).map((c) => c.other)).toContain(
-            "mac text 11",
-          );
+        expect(at(p, T(3))?.desc).toBe("mac text 11");
         expect(at(p, T(1))?.accepted).toEqual(accepted);
       }
+      // The old Mac is not shown a Task whose id meant another one there; the rest it has.
+      const shown = titles(old.store.readPlan(mac));
+      for (const t of shown) expect(want).toContain(t);
+      for (let i = 1; i <= 5; i++) expect(shown).toContain(`Task ${i}`);
     });
   },
 );
@@ -444,17 +444,18 @@ describe.skipIf(!hasBefore)(
       const pc = checkout("pc", p);
       const mac = checkout("mac", p);
       await old.store.setItem(pc, "P1", { desc: "shared" });
-      await syncPlan(mac);
-      // As when both were on the old build: they have met.
+      // Both on the old build: they have met. Then the Mac is upgraded.
+      await old.store.syncPlan(mac);
       await oldSync(mac, folderSide(pc), "mac");
-      readPlan(mac);
+      old.store.readPlan(mac);
       old.store.readPlan(pc);
+      readPlan(mac);
 
       await old.store.rejectItem(pc, T(1));
       await old.store.removeItem(pc, T(3));
       await acceptItem(mac, T(2), "good");
       await addItem(mac, { level: "task", title: "On the Mac", parent: SHIP });
-      const there = homeText(pc);
+      const there = oldText(pc);
       const here = homeText(mac);
       const r = await syncWithHome(
         mac,
@@ -467,7 +468,8 @@ describe.skipIf(!hasBefore)(
         opts("mac"),
       );
       expect(r.plan).toBe("busy");
-      expect(homeText(pc)).toBe(there);
+      expect(oldText(pc)).toBe(there);
+      expect(existsSync(sharedPlanPath(pc))).toBe(false);
       expect(homeText(mac)).toBe(here);
 
       // The home is upgraded.
@@ -604,7 +606,7 @@ describe("a save that is stopped or refused half way", () => {
     "a change that was saved is not reported as failed; the next read shares it, with what it took away",
     async () => {
       const { pc, mac } = await pair(planOf([task(1, { accepted }), task(2)]));
-      const dir = join(mac, ".fleet-plan");
+      const dir = join(mac, ".fleet-plan", "v2");
       chmodSync(dir, 0o555);
       try {
         await rejectItem(mac, T(1));
@@ -636,7 +638,7 @@ describe("a save that is stopped or refused half way", () => {
         await addItem(pc, { ...add, title });
         writeFileSync(sharedPlanPath(mac), homeText(pc));
       };
-      const dir = join(mac, ".fleet-plan");
+      const dir = join(mac, ".fleet-plan", "v2");
       for (const title of ["Theirs", "Theirs too"]) {
         await theirs(title);
         chmodSync(dir, 0o555);
@@ -675,7 +677,7 @@ describe("the guards of the first part", () => {
       {
         ...side,
         read: async (rel) => {
-          if (rel === REL) writes++;
+          if (rel === SHARED_PLAN_REL) writes++;
           return side.read(rel);
         },
       },
