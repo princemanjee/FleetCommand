@@ -29,7 +29,9 @@ const RULES: [RegExp, string][] = [
 const TEXT = /\.(html|md|js|json|txt|xml|svg|yml|vtt|sh|ps1|cmd)$/i;
 
 const KEPT = "[quote kept off the site]";
-const HIS_WORDS = /(?:owner|Fleet Admiral)(?:'|’|&#39;)s (?:words|own words)\b/;
+// "The owner's words", "The owner, 16 Dec:", "The owner wrote", "(reported 4 Dec 2026):".
+const HIS_WORDS =
+  /(?:owner|Fleet Admiral)(?:'|’|&#39;)s (?:words|own words)\b|[Tt]he owner(?:, [^“"]{0,80}:| (?:wrote|said|asked|reported)\b)|\(reported \d{1,2} \w+ \d{4}\):/;
 
 /** Quotes that follow "the owner's words" on the same line, and the block quoted below such a line. */
 function dropQuotes(text: string): string {
