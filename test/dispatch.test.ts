@@ -4,6 +4,7 @@
 // (test/fixtures/fake-harness.mjs) in it; they skip where there is no `hc` program. The one
 // proof with a real harness is opt-in (test/ship-proof.test.ts style): see below.
 // The same command on macOS and Windows: bun test --timeout 120000 test/dispatch.test.ts
+
 import {
   afterAll,
   beforeAll,
@@ -49,6 +50,7 @@ import {
   type WindowNamer,
 } from "../src/dispatch.ts";
 import { runDispatchCommand } from "../src/dispatch-cli.ts";
+import { globalInstructionsOff } from "../src/harness-limits.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
@@ -387,16 +389,22 @@ describe("dispatch against a fake core", () => {
       unknown
     >;
     // ...then the ask tool's MCP server (task P21.SS1.SH1.T1), nothing else.
-    expect((run.argv as string[]).slice(0, 6)).toEqual([
+    expect((run.argv as string[]).slice(0, 5)).toEqual([
       "claude",
       "--model",
       "haiku",
       "--session-id",
       "11111111-2222-4333-8444-555555555555",
-      "--mcp-config",
     ]);
-    expect(run.argv as string[]).toHaveLength(7);
-    expect((run.argv as string[])[6]).toContain("fleet-ask");
+    // No template: the owner's global instructions are off all the same (task P29.SS5.SH1.T1).
+    expect((run.argv as string[]).slice(5, 9)).toEqual(
+      globalInstructionsOff("claude-code").extraArgs,
+    );
+    expect((run.argv as string[])[5]).toBe("--setting-sources");
+    expect((run.argv as string[])[6]).toBe("project,local");
+    expect((run.argv as string[])[9]).toBe("--mcp-config");
+    expect(run.argv as string[]).toHaveLength(11);
+    expect((run.argv as string[])[10]).toContain("fleet-ask");
     expect(run.cwd).toBe(r.berth.path);
     expect(run.name).toBe("cmd-p1.ss1.sh2.t1");
     expect(run.line).toBeUndefined();
