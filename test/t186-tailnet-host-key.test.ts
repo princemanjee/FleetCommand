@@ -18,7 +18,13 @@ import {
 } from "../src/fleet-roster.ts";
 import { type HcClient, HcRpcError } from "../src/herdr/client.ts";
 import type { MachineView } from "../src/herdr/types.ts";
-import { acceptHostKey, hostKeyArgs, hostKeyRefused } from "../src/host-key.ts";
+import {
+  acceptHostKey,
+  hostKeyArgs,
+  hostKeyCheckArgs,
+  hostKeyRefused,
+  hostKeyState,
+} from "../src/host-key.ts";
 import type { SshResult } from "../src/run-captured.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fc-t186-"));
@@ -107,6 +113,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
       tailscalePeers: () => PEERS,
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         known.add(t);
@@ -132,6 +139,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
       tailscalePeers: () => PEERS,
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return true;
@@ -246,23 +254,166 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       expect(tailscaleHost(h)).toBe(false);
   });
 
+  test("a key that changed at one Tailscale address stops every address of that machine, and says so", async () => {
+    const f = fakeCore(new Set());
+    const learned: string[] = [];
+    const checked: string[] = [];
+    const r = await applyRoster(f.client, rog, {
+      fleetHome: join(tmp, "changed-stops-all"),
+      incoming: { schema_version: 1, members: [mac()] },
+      addresses: () => [ROG_TS.ip],
+      tailscale: () => ROG_TS,
+      tailscalePeers: () => PEERS,
+      // The key held for the name differs; the address, tried first, has none yet and would be recorded fresh.
+      checkHostKey: async (t) => {
+        checked.push(t);
+        return t.endsWith(MAC_TS) ? "changed" : "unknown";
+      },
+      learnHostKey: async (t) => {
+        learned.push(t);
+        return true;
+      },
+    });
+    // The name is looked at first; once it is found changed nothing more is asked.
+    expect(checked).toEqual([`tester@${MAC_TS}`]);
+    // Nothing was recorded, the address was not tried a second time, and the name not at all.
+    expect(learned).toEqual([]);
+    expect(f.added.filter((t) => t === `tester@${MAC_IP}`)).toHaveLength(1);
+    expect(f.added).not.toContain(`tester@${MAC_TS}`);
+    expect(r.done).toEqual([]);
+    expect(r.failed).toHaveLength(1);
+    expect(r.failed[0]).toContain(
+      `the host key recorded for ${MAC_TS} has changed`,
+    );
+    expect(r.failed[0]).toContain("no other address of studio was tried");
+  });
+
+  test("a key ssh itself finds changed while recording stops the rest the same way", async () => {
+    const f = fakeCore(new Set());
+    const learned: string[] = [];
+    const r = await applyRoster(f.client, rog, {
+      fleetHome: join(tmp, "changed-while-recording"),
+      incoming: { schema_version: 1, members: [mac()] },
+      addresses: () => [ROG_TS.ip],
+      tailscale: () => ROG_TS,
+      tailscalePeers: () => PEERS,
+      checkHostKey: async () => "unreached",
+      learnHostKey: async (t) => {
+        learned.push(t);
+        return "changed";
+      },
+    });
+    expect(learned).toEqual([`tester@${MAC_IP}`]);
+    expect(f.added).not.toContain(`tester@${MAC_TS}`);
+    expect(r.failed[0]).toContain(
+      `the host key recorded for ${MAC_IP} has changed`,
+    );
+  });
+
+  test("looking at a held key records nothing and tells held, unknown, changed and not reached apart", async () => {
+    const answer = (r: Partial<SshResult>) => async () =>
+      ({ code: 0, stdout: "", stderr: "", ...r }) as SshResult;
+    const argv = hostKeyCheckArgs(`ssh://tester@${MAC_IP}:2222`);
+    expect(argv).toContain("StrictHostKeyChecking=yes");
+    expect(argv).not.toContain("StrictHostKeyChecking=accept-new");
+    expect(argv).toContain("ForwardAgent=no");
+    expect(argv.slice(-3)).toEqual(["--", `tester@${MAC_IP}`, "exit"]);
+    const state = (r: Partial<SshResult>) =>
+      hostKeyState(`tester@${MAC_IP}`, answer(r));
+    expect(await state({ code: 0 })).toBe("held");
+    expect(
+      await state({
+        code: 255,
+        stderr: "tester@x: Permission denied (publickey).",
+      }),
+    ).toBe("held");
+    expect(
+      await state({
+        code: 255,
+        stderr: `No ED25519 host key is known for ${MAC_IP} and you have requested strict checking.\n${REFUSED}`,
+      }),
+    ).toBe("unknown");
+    expect(
+      await state({
+        code: 255,
+        stderr: `@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\n${REFUSED}`,
+      }),
+    ).toBe("changed");
+    expect(await state({ code: 255, stderr: REFUSED })).toBe("changed");
+    expect(
+      await state({
+        code: 255,
+        stderr: `ssh: connect to host ${MAC_IP} port 22: Connection timed out`,
+      }),
+    ).toBe("unreached");
+    expect(await state({ code: 124, timedOut: true })).toBe("unreached");
+    expect(await hostKeyState("-oProxyCommand=calc", answer({ code: 0 }))).toBe(
+      "unreached",
+    );
+  });
+
+  const peer = (
+    name: string,
+    ip: string,
+    over: Record<string, unknown>,
+  ): Record<string, unknown> => ({
+    DNSName: `${name}.tail0000.ts.net.`,
+    TailscaleIPs: [ip],
+    UserID: 42,
+    ShareeNode: false,
+    ExitNode: false,
+    ExitNodeOption: false,
+    Tags: null,
+    ...over,
+  });
+
   test("the peers this machine's own Tailscale lists", () => {
     const status = JSON.stringify({
       BackendState: "Running",
-      Self: { DNSName: `${ROG_TS.name}.`, TailscaleIPs: [ROG_TS.ip] },
+      Self: {
+        DNSName: `${ROG_TS.name}.`,
+        TailscaleIPs: [ROG_TS.ip],
+        UserID: 42,
+      },
       Peer: {
         "nodekey:1": {
           DNSName: "Studio.Tail0000.ts.net.",
           TailscaleIPs: [MAC_IP, "FD7A:115C:A1E0::1234"],
+          UserID: 42,
+          ShareeNode: false,
+          ExitNode: false,
+          ExitNodeOption: false,
+          Tags: null,
         },
-        "nodekey:2": { DNSName: "", TailscaleIPs: ["100.70.1.1", 7] },
+        "nodekey:2": {
+          DNSName: "",
+          TailscaleIPs: ["100.70.1.1", 7],
+          UserID: 42,
+        },
         "nodekey:3": "not a peer",
+        // Third review (25 Dec): only this account's own plain machines count. Not another account's machine,
+        // one shared in, a tagged one, an exit node, or one whose owner is not said.
+        "nodekey:4": peer("other-account", "100.70.1.4", { UserID: 43 }),
+        "nodekey:5": peer("shared-in", "100.70.1.5", { ShareeNode: true }),
+        "nodekey:6": peer("tagged", "100.70.1.6", { Tags: ["tag:server"] }),
+        "nodekey:7": peer("exit-in-use", "100.70.1.7", { ExitNode: true }),
+        "nodekey:8": peer("exit-offered", "100.70.1.8", {
+          ExitNodeOption: true,
+        }),
+        "nodekey:9": {
+          DNSName: "no-owner.tail0000.ts.net.",
+          TailscaleIPs: ["100.70.1.9"],
+        },
       },
     });
     expect(parseTailscalePeers(status)).toEqual([
       { name: MAC_TS, ips: [MAC_IP, "fd7a:115c:a1e0::1234"] },
       { name: "", ips: ["100.70.1.1"] },
     ]);
+    // Without this machine's own owner in the answer, nobody is its own.
+    const noSelf = JSON.parse(status) as { Self: { UserID?: number } };
+    delete noSelf.Self.UserID;
+    expect(parseTailscalePeers(JSON.stringify(noSelf))).toEqual([]);
     expect(
       parseTailscalePeers(JSON.stringify({ BackendState: "Stopped" })),
     ).toEqual([]);
@@ -295,6 +446,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
       tailscalePeers: () => PEERS,
+      checkHostKey: async () => "unknown",
       learnHostKey: async () => false,
     });
     expect(r.done).toEqual([]);
@@ -320,6 +472,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
       tailscalePeers: () => PEERS,
+      checkHostKey: async () => "unknown",
       dial: async (h) => h === MAC_IP,
       learnHostKey: async (t) => {
         learned.push(t);
@@ -397,7 +550,7 @@ describe("T186: recording a host key", () => {
         "a@100.1.1.1",
         answer({ code: 255, stderr: REFUSED }),
       ),
-    ).toBe(false);
+    ).toBe("changed");
     expect(
       await acceptHostKey(
         "a@100.1.1.1",

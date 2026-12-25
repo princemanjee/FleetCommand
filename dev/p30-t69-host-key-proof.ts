@@ -240,6 +240,11 @@ try {
     "the merge says the host key was refused",
   );
   check(
+    /the host key recorded for \S+ has changed/.test(why) &&
+      why.includes(`no other address of ${member.name} was tried`),
+    "it says the recorded key has changed and that no other address was tried",
+  );
+  check(
     readFileSync(known, "utf8") === changed,
     "the recorded key was not replaced",
   );
