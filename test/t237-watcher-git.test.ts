@@ -16,7 +16,11 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), "t237-git-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 function git(cwd: string, ...args: string[]): string {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 }
