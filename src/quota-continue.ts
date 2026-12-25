@@ -29,6 +29,7 @@ import { joinPath, type Platform } from "./paths.ts";
 import { recordedSession } from "./session-preflight.ts";
 import { type ResumeResult, resumeExpiredShips } from "./shield.ts";
 import { hashScreen, taskIsDone } from "./stale.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -650,6 +651,7 @@ export function writeQuotaHolds(
   mkdirSync(fleetHome, { recursive: true });
   const file = stateFile(fleetHome);
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
   renameSync(tmp, file);
 }

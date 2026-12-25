@@ -43,6 +43,7 @@ import {
 import { takeLock } from "./memory-remote.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { execOnSector } from "./sector.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const BACKUP_FOLDER = "memory-alpha-backup";
 export const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -211,6 +212,7 @@ function partBase(dest: string, rel: string): string {
 function writeJson(file: string, v: unknown): void {
   mkdirSync(joinPath(native(), file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(v)}\n`);
   renameSync(tmp, file);
 }
@@ -260,6 +262,7 @@ export function receiveChunk(
     throw new MemoryError("a chunk needs the file's sha256");
   if (h.offset === 0) {
     mkdirSync(joinPath(native(), part, ".."), { recursive: true });
+    refuseRealWrite(part, "the real fleet home");
     writeFileSync(part, data);
     writeJson(meta, { rel: h.rel, sha256: h.sha256, total: h.total });
   } else {
@@ -269,6 +272,7 @@ export function receiveChunk(
       throw new MemoryError(
         `offset mismatch: have ${have}, chunk starts at ${h.offset}`,
       );
+    refuseRealWrite(part, "the real fleet home");
     appendFileSync(part, data);
   }
   if (h.offset + data.length < h.total) return false;
