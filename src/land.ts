@@ -24,6 +24,11 @@
 // `stuck` with the step and the reason; `fleetctl land status` lists every Task accepted and not
 // landed, with how long it has waited, and the watcher wakes the First Mate after 10 minutes.
 //
+// A landing never waits on a process that is gone (task P30.SS1.SH1.T28): an entry at `landing` with no
+// live holder of the run lock had its runner die, and a catch-up worker whose merge is committed and
+// quiet for CATCHUP_QUIET_MS finished without a report. `land status` says so and starts a run; the
+// watcher's pass and any other run take the entry up too. After MAX_RUNNER_DEATHS it is left stuck.
+//
 // One machine lands for a spacedock (bug B36, task P2.SS1.SH1.T62): `[land] machine` names it (the
 // Sector that can push, which `fleetctl land setup` records). On any other machine accept does not
 // queue, the queue never runs and the watcher leaves it alone, so a machine that cannot push never
@@ -54,10 +59,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { defaultBase } from "./berth.ts";
-import { isSelfMachine } from "./director.ts";
+import { defaultBase, isClean } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { cancelChecks } from "./check-procs.ts";
 import { SILO_DIR } from "./commission.ts";
+import { isSelfMachine } from "./director.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
@@ -78,6 +84,8 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
+import type { LandingRow } from "./livestore-keys.ts";
+import { CHECK_CANCELLED } from "./merge-guard.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -89,6 +97,7 @@ import {
 import { processAlive } from "./proc.ts";
 import { entryOfTask, isSyncTask, landSyncRepo } from "./repo-sync.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
+import { REPORT_KIND } from "./report.ts";
 import { localSectorName } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
 import {
@@ -99,6 +108,12 @@ import {
 } from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
+import {
+  branchChange,
+  landingGate,
+  recordRefusal,
+  WindowProofError,
+} from "./window-proof.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -110,6 +125,10 @@ export const LAND_STEP_EVENT = "land.step";
 export const LAND_CATCHUP_EVENT = "land.catchup";
 export const LAND_STUCK_EVENT = "land.stuck";
 export const LAND_LANDED_EVENT = "land.landed";
+/** A machine that does not land pushed an accepted Task's branch to origin for the one that does. */
+export const LAND_HANDED_EVENT = "land.handed";
+/** A notes-only branch's failed landing check was run again, with no catch-up worker. */
+export const LAND_RETRY_EVENT = "land.retry";
 
 /**
  * When the task landed, its merge commit and the landing's checks, recorded on the task's detail (task
@@ -142,6 +161,10 @@ export const LAND_PASSED_EVENT = "land.passed";
 export const LAND_OVERDUE_MS = 10 * 60_000;
 /** Catch-up workers dispatched for one Task before its landing is left stuck. */
 export const MAX_CATCHUPS = 3;
+/** A catch-up worker with its merge committed, no report and no sign of life this long has finished. */
+export const CATCHUP_QUIET_MS = 10 * 60_000;
+/** Dead runners a landing is taken up after before it is left stuck. */
+export const MAX_RUNNER_DEATHS = 3;
 /** The catch-up worker's whole brief (the owner's fixed words for it). */
 export const CATCHUP_BRIEF =
   "merge main into this branch, keep both sides, run the check, report done";
@@ -175,8 +198,21 @@ export interface LandEntry {
   catchup_at?: string;
   /** When the last catch-up worker reported done and the Task went back on the queue. */
   caught_up_at?: string;
+  /** The default branch's commit when the last catch-up worker was sent. */
+  catchup_main?: string;
+  /** The last catch-up worker finished without a report (task P30.SS1.SH1.T28). */
+  unseen?: boolean;
+  /** Runners that died while landing it, since it was last queued. */
+  runner_deaths?: number;
   /** Things that went less than perfectly and did not stop the landing. */
   warnings: string[];
+  /**
+   * Stuck because its branch is on another machine and not on origin (task P10.SS1.SH1.T235): the
+   * watcher's pass queues it again once that machine has handed the branch over.
+   */
+  elsewhere?: boolean;
+  /** Check runs retried for a notes-only branch, which never gets a catch-up worker (task P10.SS1.SH1.T235). */
+  retries?: number;
   landed_at?: string;
   updated_at: string;
 }
@@ -314,6 +350,22 @@ export function readLandQueue(root: string): LandEntry[] {
   return readQueueFile(root).entries;
 }
 
+/**
+ * What waits to land in the spacedock at `root`, as its listing value carries it to every window (task P30.SS1.SH1.T27: the
+ * windows counted the landing records, and one with no recorded end stayed counted for good).
+ */
+export function landingRows(root: string): LandingRow[] {
+  return readLandQueue(root)
+    .filter((e) => e.state !== "landed")
+    .map((e) => ({
+      task: e.task,
+      state: e.state,
+      accepted_at: e.accepted_at,
+      ...(e.step !== undefined ? { step: e.step } : {}),
+      ...(e.reason !== undefined ? { reason: e.reason.slice(0, 200) } : {}),
+    }));
+}
+
 /** Change the queue under its lock; the file is replaced whole, so a reader never sees half. */
 async function updateQueue<T>(
   root: string,
@@ -377,6 +429,13 @@ export async function enqueueLanding(
   task: string,
   o: LandOptions = {},
 ): Promise<LandEntry> {
+  // The window-proof gate on every way into the queue (task P10.SS1.SH1.T235): a FleetView change
+  // with no proof on its head is never queued, whoever accepted it. Its merge is gated again.
+  const refused = isSyncTask(task) ? undefined : landingGate(root, task);
+  if (refused !== undefined) {
+    await recordRefusal(root, task, "land", refused, popts(o));
+    throw new WindowProofError(`not queued: ${refused.message}`);
+  }
   const now = (o.now ?? (() => new Date()))();
   const at = now.toISOString();
   const e = await updateQueue(root, (entries) => {
@@ -394,6 +453,10 @@ export async function enqueueLanding(
         delete open.reason;
         delete open.step;
         delete open.caught_up_at;
+        delete open.unseen;
+        delete open.runner_deaths;
+        delete open.elsewhere;
+        delete open.retries;
         open.updated_at = at;
       }
       return { ...open };
@@ -428,7 +491,10 @@ export async function cancelLanding(
     const i = entries.findIndex((x) => x.task === task && x.state !== "landed");
     if (i < 0) return undefined;
     const e = entries[i] as LandEntry;
-    if (e.state === "landing" && lockHeld(root))
+    // A merge check is stopped with all it started: nothing is merged yet. Past the check the
+    // landing is moving refs and cannot be stopped safely.
+    const stopped = cancelChecks(root, task);
+    if (e.state === "landing" && !stopped && lockHeld(root))
       throw new Error(
         `${task} is landing now; wait for it to finish or stop, then cancel`,
       );
@@ -482,15 +548,27 @@ function tryLock(root: string): string | undefined {
 
 /** Whether a live process other than this one holds the run lock. */
 function lockHeld(root: string): boolean {
+  const h = lockHolder(root);
+  return h !== undefined && h.pid !== process.pid && h.alive;
+}
+
+/** The process the run lock names, this one included, and whether it lives; undefined with no lock. */
+function lockHolder(root: string): { pid: number; alive: boolean } | undefined {
   try {
     const pid = Number(
       (JSON.parse(readFileSync(lockPath(root), "utf8")) as { pid?: number })
         .pid,
     );
-    return pid > 0 && pid !== process.pid && processAlive(pid);
+    if (!(pid > 0)) return undefined;
+    return { pid, alive: pid === process.pid || processAlive(pid) };
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** Whether any live process, this one included, is running the queue now. */
+function landRunning(root: string): boolean {
+  return lockHolder(root)?.alive === true;
 }
 
 function unlock(root: string, token: string): void {
@@ -790,7 +868,7 @@ async function defaultDispatchCatchup(
 type Outcome =
   | { kind: "landed" }
   | { kind: "passed"; reason: string; merged: boolean }
-  | { kind: "stuck"; step: string; reason: string }
+  | { kind: "stuck"; step: string; reason: string; elsewhere?: boolean }
   | { kind: "catch-up"; step: string; reason: string };
 
 /**
@@ -856,8 +934,11 @@ async function passLanding(
 }
 
 /**
- * Drop the stuck entries whose branch is not on this machine (task P10.SS1.SH1.T103): queued before
- * the check existed, or stuck since. The watcher's landing pass runs it, so no wake is raised for them.
+ * Look again at the stuck entries whose merge has not run (task P10.SS1.SH1.T103, T235): one whose
+ * branch is already in origin's default branch, or exists nowhere, is dropped with no wake; one
+ * that waited for another machine to hand its branch over (`elsewhere`) is queued again once the
+ * branch is on origin or here. One still elsewhere stays stuck and shown. The watcher's landing
+ * pass runs it. Resolves with the Tasks dropped.
  */
 export async function passStuckElsewhere(
   root: string,
@@ -875,16 +956,89 @@ export async function passStuckElsewhere(
   for (const e of stuck) {
     if (e.steps.includes("merge") || isSyncTask(e.task)) continue;
     const home = whereBranch(root, e.task, charter, o);
-    if (
-      home.kind !== "in-origin" &&
-      home.kind !== "elsewhere" &&
-      home.kind !== "none"
-    )
-      continue;
-    await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
-    passed.push(e.task);
+    if (home.kind === "in-origin" || home.kind === "none") {
+      await passLanding(
+        root,
+        e.task,
+        home.reason,
+        home.kind === "in-origin",
+        o,
+      );
+      passed.push(e.task);
+    } else if (
+      e.elsewhere === true &&
+      (home.kind === "origin" || home.kind === "here")
+    ) {
+      await patchEntry(
+        root,
+        e.task,
+        {
+          state: "queued",
+          step: undefined,
+          reason: undefined,
+          elsewhere: undefined,
+        },
+        (o.now ?? (() => new Date()))(),
+      );
+      o.log?.(`${e.task}: its branch was handed over; queued again`);
+    }
   }
   return passed;
+}
+
+/**
+ * On a machine that does not land for the spacedock (task P10.SS1.SH1.T235): push to origin the
+ * branch of every accepted Task not done whose branch is here and that origin lacks, so the
+ * landing machine takes it from there. A report pushes the branch already; this covers one whose
+ * push failed or that was committed after. Never throws; resolves with the Tasks handed over.
+ */
+export async function handOverBranches(
+  root: string,
+  o: LandOptions = {},
+): Promise<string[]> {
+  const run = o.run ?? realRun;
+  let items: { id: string; status: string; accepted?: unknown }[];
+  try {
+    items = requirePlan(root, popts(o)).items.filter((i) => i.level === "task");
+  } catch {
+    return [];
+  }
+  const handed: string[] = [];
+  for (const t of items) {
+    if (t.accepted === undefined || t.status === "done") continue;
+    const branch = `${TASK_BRANCH_PREFIX}${t.id}`;
+    const tip = runGitHidden(root, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `refs/heads/${branch}^{commit}`,
+    ]).out;
+    if (tip === "") continue;
+    const theirs = runGitHidden(root, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `refs/remotes/origin/${branch}^{commit}`,
+    ]).out;
+    if (theirs === tip) continue;
+    const refused = publicPushProblem(root, [`refs/heads/${branch}`]);
+    if (refused !== undefined) {
+      o.log?.(`${t.id}: branch not handed over: ${refused}`);
+      continue;
+    }
+    const p = await run("git", ["push", "--quiet", "origin", branch], {
+      cwd: root,
+    });
+    if (p.code !== 0) {
+      o.log?.(
+        `${t.id}: branch not handed over: ${failureText(p.output, p.code)}`,
+      );
+      continue;
+    }
+    await record(root, LAND_HANDED_EVENT, { task: t.id, branch, tip }, o);
+    handed.push(t.id);
+  }
+  return handed;
 }
 
 /** Run the steps of one Task's landing that are not done yet, recording each. */
@@ -939,15 +1093,21 @@ async function landOne(
     const home = whereBranch(root, task, charter, o);
     // Task P10.SS1.SH1.T179: a branch whose changes are already in main, or that exists nowhere,
     // leaves the queue quietly: no check, no merge, no repair worker, no retry.
-    if (
-      home.kind === "in-origin" ||
-      home.kind === "elsewhere" ||
-      home.kind === "none"
-    )
+    if (home.kind === "in-origin" || home.kind === "none")
       return {
         kind: "passed",
         reason: home.reason,
         merged: home.kind === "in-origin",
+      };
+    // Task P10.SS1.SH1.T235: accepted work on another machine and not on origin stays on this
+    // queue, stuck and shown, until that machine hands its branch over (`handOverBranches`); the
+    // watcher's pass looks again each time. Dropping it left accepted work landed nowhere.
+    if (home.kind === "elsewhere")
+      return {
+        kind: "stuck",
+        step: "merge",
+        reason: home.reason,
+        elsewhere: true,
       };
     if (home.kind === "origin") {
       try {
@@ -988,6 +1148,13 @@ async function landOne(
         { task, step: "merge", ok: false, detail: m },
         o,
       );
+      // Cancelled meanwhile: no catch-up worker and nothing stuck.
+      if (
+        !readLandQueue(root).some(
+          (x) => x.task === task && x.state !== "landed",
+        )
+      )
+        return { kind: "passed", reason: CHECK_CANCELLED, merged: false };
       return catchable(m)
         ? { kind: "catch-up", step: "merge", reason: m }
         : { kind: "stuck", step: "merge", reason: m };
@@ -1236,6 +1403,86 @@ function degradedHere(
   )?.degraded;
 }
 
+/** How many times a notes-only branch's failed landing check is run again before it is left stuck. */
+export const MAX_NOTE_RETRIES = 2;
+
+/**
+ * Files that are notes: an agent cannot make them pass a check that failed for another reason.
+ * Markdown, the issue notes under `.scratch/`, and the plan and decision records fleetctl keeps in
+ * git (`.fleet-plan/`, `.fleet-decisions/`), which a branch carries when its copy committed them.
+ */
+const NOTE_FILE =
+  /^(\.scratch|\.fleet-plan|\.fleet-decisions)\/|(^|\/)\.scratch\/|\.(md|markdown)$/i;
+
+/**
+ * Whether `task`'s branch changes notes only (task P10.SS1.SH1.T235): every file it changes from
+ * where it left the default branch is a note ({@link NOTE_FILE}). A branch that cannot be read is not.
+ */
+export function notesOnly(root: string, task: string): boolean {
+  try {
+    const files = branchChange(root, task).files;
+    return files.length > 0 && files.every((f) => NOTE_FILE.test(f));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A notes-only branch never gets a catch-up worker (task P10.SS1.SH1.T235): a catch-up agent was
+ * started for a test timeout or a flaky test when the branch only added notes. A failed check is
+ * run again, up to {@link MAX_NOTE_RETRIES} times; a conflict, a default branch that moved on, or
+ * a check that still fails leaves it stuck for `fleetctl land retry`, with no agent started.
+ */
+async function notesRetry(
+  root: string,
+  entry: LandEntry,
+  out: Extract<Outcome, { kind: "catch-up" }>,
+  o: LandOptions,
+): Promise<"queued" | "stuck"> {
+  const now = (o.now ?? (() => new Date()))();
+  const tries = entry.retries ?? 0;
+  if (
+    out.reason.includes("fails the repository's check") &&
+    tries < MAX_NOTE_RETRIES
+  ) {
+    await patchEntry(
+      root,
+      entry.task,
+      {
+        state: "queued",
+        retries: tries + 1,
+        step: out.step,
+        reason: out.reason,
+      },
+      now,
+    );
+    await record(
+      root,
+      LAND_RETRY_EVENT,
+      { task: entry.task, attempt: tries + 1, why: out.reason },
+      o,
+    );
+    o.log?.(
+      `${entry.task}: notes only; the check is run again (${tries + 1} of ${MAX_NOTE_RETRIES}), no catch-up worker`,
+    );
+    return "queued";
+  }
+  const reason = `${out.reason}; the branch changes notes only, so no catch-up worker was sent; fleetctl land retry ${entry.task} runs it again`;
+  await patchEntry(
+    root,
+    entry.task,
+    { state: "stuck", step: out.step, reason },
+    now,
+  );
+  await record(
+    root,
+    LAND_STUCK_EVENT,
+    { task: entry.task, step: out.step, reason },
+    o,
+  );
+  return "stuck";
+}
+
 /** Send a catch-up worker, or leave the landing stuck when enough have been sent or none can go. */
 async function catchUp(
   root: string,
@@ -1281,6 +1528,18 @@ async function catchUp(
   }
   // Noted before the dispatch, so the worker's own dispatch record comes after it.
   const at = now.toISOString();
+  let main: string | undefined;
+  try {
+    const tip = runGitHidden(root, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `refs/heads/${defaultBase(root)}^{commit}`,
+    ]);
+    main = tip.code === 0 ? tip.out : undefined;
+  } catch {
+    main = undefined;
+  }
   try {
     const where = await (o.dispatchCatchup ?? defaultDispatchCatchup)(
       root,
@@ -1295,6 +1554,8 @@ async function catchUp(
         reason: out.reason,
         catchups: entry.catchups + 1,
         catchup_at: at,
+        catchup_main: main,
+        unseen: undefined,
       },
       now,
     );
@@ -1341,6 +1602,73 @@ function workerReport(
 }
 
 /**
+ * Whether the catch-up worker of `e` finished without saying so (task P30.SS1.SH1.T28; DeskCam's
+ * P1.SS1.SH1.T9 merged main in, committed and never reported, and its landing waited 20 minutes).
+ * The branch shows it: committed to since the worker was sent, with the default branch of that moment
+ * in it, nothing uncommitted in its isolated copy, and neither a commit nor a turn of the worker's for
+ * `CATCHUP_QUIET_MS`. A worker that says it waits (paused, needs-decision) is left to its wait. A
+ * wrong guess merges nothing bad: the landing runs the merge's own check. Never throws.
+ */
+function finishedUnseen(
+  root: string,
+  e: LandEntry,
+  records: Parameters<typeof taskHistory>[0],
+  last: KeptReport | null,
+  now: Date,
+): boolean {
+  if (last !== null && last.state !== "working") return false;
+  const sent = Date.parse(e.catchup_at ?? e.updated_at);
+  const quietSince = now.getTime() - CATCHUP_QUIET_MS;
+  if (!(sent <= quietSince)) return false;
+  try {
+    const branch = `${TASK_BRANCH_PREFIX}${e.task}`;
+    const tip = runGitHidden(root, [
+      "log",
+      "-1",
+      "--format=%ct",
+      `refs/heads/${branch}`,
+      "--",
+    ]);
+    const committed = Number(tip.out) * 1000;
+    if (tip.code !== 0 || !(committed > 0)) return false;
+    // git keeps whole seconds
+    if (committed < Math.floor(sent / 1000) * 1000 || committed > quietSince)
+      return false;
+    const main = e.catchup_main ?? `refs/heads/${defaultBase(root)}`;
+    if (
+      runGitHidden(root, [
+        "merge-base",
+        "--is-ancestor",
+        main,
+        `refs/heads/${branch}`,
+      ]).code !== 0
+    )
+      return false;
+    if (
+      records.some(
+        (r) =>
+          Date.parse(r.ts) > quietSince &&
+          ((r.kind === "usage.tokens" && r.data?.task === e.task) ||
+            (r.kind === REPORT_KIND && r.actor === `cmd-${e.task}`)),
+      )
+    )
+      return false;
+    let folder = "";
+    for (const l of runGitHidden(root, [
+      "worktree",
+      "list",
+      "--porcelain",
+    ]).out.split(/\r?\n/))
+      if (l.startsWith("worktree ")) folder = l.slice("worktree ".length);
+      else if (l === `branch refs/heads/${branch}` && existsSync(folder))
+        return isClean(folder);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Catch-up workers that have reported: `done` puts the Task back on the queue (first in line);
  * `failed` or `blocked` leaves it stuck with the worker's words. Safe to run from several
  * processes at once: an entry changes only while it is still `catching-up`.
@@ -1352,7 +1680,10 @@ async function collectCatchups(root: string, o: LandOptions): Promise<void> {
   const now = (o.now ?? (() => new Date()))();
   for (const e of waiting) {
     const last = workerReport(records, e, popts(o).platform);
-    if (last?.state === "done")
+    const unseen = finishedUnseen(root, e, records, last, now);
+    if (unseen)
+      o.log?.(`${e.task}: its catch-up worker finished without a report`);
+    if (last?.state === "done" || unseen)
       await updateQueue(root, (entries) => {
         const i = entries.findIndex(
           (x) => x.task === e.task && x.state === "catching-up",
@@ -1361,6 +1692,7 @@ async function collectCatchups(root: string, o: LandOptions): Promise<void> {
         const [x] = entries.splice(i, 1) as [LandEntry];
         x.state = "queued";
         x.caught_up_at = now.toISOString();
+        if (unseen) x.unseen = true;
         x.updated_at = now.toISOString();
         const first = entries.findIndex((y) => y.state !== "landed");
         entries.splice(first < 0 ? entries.length : first, 0, x);
@@ -1393,10 +1725,11 @@ async function collectCatchups(root: string, o: LandOptions): Promise<void> {
 /**
  * Start `fleetctl land run --root <root>` as its own detached process, so the landing goes on after
  * the reporting command returns and after the landing's teardown closes the worker's terminal. What
- * it says goes to `.fleet/land/run.log`; the ledger has every step. Off while FLEETCTL_NO_AUTOLAND=1.
+ * it says goes to `.fleet/land/run.log`; the ledger has every step. Off while FLEETCTL_NO_AUTOLAND=1:
+ * resolves with whether a run was started.
  */
-export function startLandRun(root: string): void {
-  if (process.env.FLEETCTL_NO_AUTOLAND === "1") return;
+export function startLandRun(root: string): boolean {
+  if (process.env.FLEETCTL_NO_AUTOLAND === "1") return false;
   const [cmd, ...pre] = selfCommand() as [string, ...string[]];
   mkdirSync(landDir(root), { recursive: true });
   const log = openSync(join(landDir(root), LAND_RUN_LOG), "a");
@@ -1409,6 +1742,7 @@ export function startLandRun(root: string): void {
     });
     child.on("error", () => {});
     child.unref();
+    return child.pid !== undefined;
   } finally {
     closeSync(log);
   }
@@ -1416,7 +1750,7 @@ export function startLandRun(root: string): void {
 
 export interface CatchupReportOptions extends LandOptions {
   /** Runs the queue once the Task is back on it; default {@link startLandRun}. */
-  start?: (root: string) => void | Promise<void>;
+  start?: (root: string) => unknown;
 }
 
 /**
@@ -1498,6 +1832,35 @@ export async function runLandQueue(
         );
         if (next === undefined) break;
         const now = (o.now ?? (() => new Date()))();
+        // This run holds the lock, so an entry still at `landing` was left by a runner that died
+        // (task P30.SS1.SH1.T28). It is taken up at the step it had reached, a few times at most: a
+        // landing that kills its own runner must not start again for ever.
+        if (next.state === "landing") {
+          const deaths = (next.runner_deaths ?? 0) + 1;
+          if (deaths > MAX_RUNNER_DEATHS) {
+            const step = "landing";
+            const reason = `its runner died ${deaths} times before the landing ended (done so far: ${next.steps.join(", ") || "nothing"}); fleetctl land retry ${next.task} runs it again`;
+            await patchEntry(
+              root,
+              next.task,
+              { state: "stuck", step, reason },
+              now,
+            );
+            await record(
+              root,
+              LAND_STUCK_EVENT,
+              { task: next.task, step, reason },
+              o,
+            );
+            result.stuck.push({ task: next.task, step, reason });
+            continue;
+          }
+          await patchEntry(root, next.task, { runner_deaths: deaths }, now);
+          const why =
+            "the runner died before the landing ended; taken up again";
+          await record(root, LAND_QUEUED_EVENT, { task: next.task, why }, o);
+          o.log?.(`${next.task}: ${why}`);
+        }
         await patchEntry(root, next.task, { state: "landing" }, now);
         o.log?.(`landing ${next.task}`);
         let out: Outcome;
@@ -1524,7 +1887,12 @@ export async function runLandQueue(
           await patchEntry(
             root,
             next.task,
-            { state: "stuck", step: out.step, reason: out.reason },
+            {
+              state: "stuck",
+              step: out.step,
+              reason: out.reason,
+              elsewhere: out.elsewhere === true ? true : undefined,
+            },
             after,
           );
           await record(
@@ -1542,6 +1910,19 @@ export async function runLandQueue(
           const fresh = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
           );
+          if (notesOnly(root, next.task)) {
+            const r = await notesRetry(root, fresh ?? next, out, o);
+            if (r === "stuck")
+              result.stuck.push({
+                task: next.task,
+                step: out.step,
+                reason:
+                  readLandQueue(root).find(
+                    (e) => e.task === next.task && e.state !== "landed",
+                  )?.reason ?? out.reason,
+              });
+            continue;
+          }
           await catchUp(root, fresh ?? next, out, o, charter);
           const now2 = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
@@ -1568,6 +1949,11 @@ export interface Waiting extends LandEntry {
   waited_ms: number;
   /** For `catching-up`: the state of the worker's latest report, when it has made one. */
   worker?: string;
+  /** The process that was landing it is gone (task P30.SS1.SH1.T28); `runner_pid` names it when known. */
+  runner_died?: boolean;
+  runner_pid?: number;
+  /** Ready to go on with no run at work on this queue: `land status` starts one. */
+  idle?: boolean;
 }
 
 /** Every Task accepted and not landed, oldest first, with how long it has waited. */
@@ -1583,7 +1969,14 @@ export function landStatus(repo: string, o: LandOptions = {}): Waiting[] {
     } catch {
       records = undefined;
     }
-  return open.map((e) => {
+  // The lock is read after the queue, and the queue again after the lock: a run that ended between
+  // the two has left its entry's last state there, and is not taken for a dead one.
+  const holder = open.length === 0 ? undefined : lockHolder(root);
+  const fresh =
+    holder?.alive === true || !open.some((e) => e.state === "landing")
+      ? open
+      : readLandQueue(root).filter((e) => e.state !== "landed");
+  return fresh.map((e) => {
     const w: Waiting = {
       ...e,
       waited_ms: Math.max(0, now - Date.parse(e.accepted_at)),
@@ -1591,6 +1984,21 @@ export function landStatus(repo: string, o: LandOptions = {}): Waiting[] {
     if (e.state === "catching-up" && records !== undefined) {
       const last = workerReport(records, e, popts(o).platform);
       if (last !== null) w.worker = last.state;
+      if (finishedUnseen(root, e, records, last, new Date(now)))
+        w.unseen = true;
+    }
+    if (holder?.alive !== true) {
+      if (e.state === "landing" || (e.state === "queued" && holder)) {
+        w.runner_died = true;
+        if (holder !== undefined) w.runner_pid = holder.pid;
+      }
+      if (
+        e.state === "landing" ||
+        e.state === "queued" ||
+        (e.state === "catching-up" &&
+          (w.unseen === true || w.worker === "done"))
+      )
+        w.idle = true;
     }
     return w;
   });
@@ -1617,18 +2025,22 @@ export function waitedText(ms: number): string {
 export function waitingLine(w: Waiting): string {
   const why = (w.reason ?? "").split(/\r?\n/)[0];
   const worker = `catch-up worker ${w.catchups} of ${MAX_CATCHUPS}`;
+  const finished = w.unseen
+    ? `${worker} finished without a report, landing`
+    : `${worker}: worker reported done, landing`;
+  const died = w.runner_died
+    ? `: its runner${w.runner_pid === undefined ? "" : ` (process ${w.runner_pid})`} died`
+    : "";
   const where =
     w.state === "stuck"
       ? `stuck at ${w.step ?? "?"}: ${why}`
       : w.state === "catching-up"
-        ? w.worker === "done"
-          ? `${worker}: worker reported done, landing`
+        ? w.worker === "done" || w.unseen
+          ? finished
           : w.worker === "failed" || w.worker === "blocked"
             ? `${worker} reported ${w.worker} (${why})`
             : `${worker} working (${why})`
-        : w.caught_up_at !== undefined
-          ? `${worker}: worker reported done, landing`
-          : w.state;
+        : `${w.caught_up_at !== undefined ? finished : w.state}${died}`;
   return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
 }
 
@@ -1690,22 +2102,37 @@ export async function landPass(
 ): Promise<WakeEntry[]> {
   if (!autoLandOn(root, o)) return [];
   // Another machine lands here: its queue, its catch-up workers and its wakes are that machine's.
-  if (landElsewhereAt(root, o) !== undefined) return [];
+  // This one hands it the branches of accepted work it holds (task P10.SS1.SH1.T235).
+  if (landElsewhereAt(root, o) !== undefined) {
+    try {
+      await handOverBranches(root, o);
+    } catch (e) {
+      o.log?.(`${spacedock}: landing: ${problem(e)}`);
+    }
+    return [];
+  }
+  try {
+    await passStuckElsewhere(root, o);
+  } catch (e) {
+    o.log?.(`${spacedock}: landing: ${problem(e)}`);
+  }
   const q = readLandQueue(root);
-  if (q.some((e) => e.state === "queued" || e.state === "catching-up"))
+  // `landing` too: with a live runner the run finds it busy, with a dead one it takes it up again.
+  if (q.some((e) => e.state !== "stuck" && e.state !== "landed"))
     try {
       await runLandQueue(root, o);
     } catch (e) {
       o.log?.(`${spacedock}: landing: ${problem(e)}`);
     }
   try {
-    await passStuckElsewhere(root, o);
-  } catch (e) {
-    o.log?.(`${spacedock}: landing: ${problem(e)}`);
-  }
-  try {
+    // While a run is at work (its check can take 15 minutes), the Task it is landing and the ones
+    // queued behind it are not overdue (task P30.SS1.SH1.T20).
+    const running = landRunning(root);
+    const waiting = landStatus(root, o).filter(
+      (w) => !(running && (w.state === "landing" || w.state === "queued")),
+    );
     return [
-      ...landingWakes(spacedock, landStatus(root, o)),
+      ...landingWakes(spacedock, waiting),
       ...machineUpdateWakes(spacedock, readLandQueue(root)),
     ];
   } catch {

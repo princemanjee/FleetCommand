@@ -8,13 +8,20 @@
 // The check worktree lives under the repository's own `.fleet/`, never in the system temp
 // folder (owner rule: nothing runs on C: or in the profile).
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import {
+  type CheckWatch,
+  endDeadChecks,
+  liveCheckDirs,
+  watchCheck,
+} from "./check-procs.ts";
 import { type Platform, resolveProgram } from "./paths.ts";
-import { installFolders } from "./program-path.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
+import { installFolders } from "./program-path.ts";
+import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 import { parseToml } from "./toml.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
@@ -781,6 +788,9 @@ export function failureOutput(text: string, n = 30): string {
   return blocks.join("\n\n");
 }
 
+/** What a check stopped by `fleetctl land cancel` says. */
+export const CHECK_CANCELLED = "the landing was cancelled";
+
 /**
  * The environment a check step runs in (B35). A merge started over ssh, or by a service, gets a
  * PATH of only `/usr/bin:/bin:/usr/sbin:/sbin`, where bun and node are not, so the folders an
@@ -811,16 +821,51 @@ function bunProgram(env: NodeJS.ProcessEnv): string {
   );
 }
 
-/** The folder a Task's check worktree lives in: under the repository's own `.fleet/`. */
+/**
+ * A new folder for one run of a Task's check worktree, under the repository's own `.fleet/`:
+ * `<task>~<unique>`, never one used before, so a leftover that cannot be removed is in nobody's way.
+ */
 export function checkDir(root: string, task: string): string {
-  return join(root, ".fleet", "merge-check", task);
+  const unique = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return join(root, ".fleet", "merge-check", `${task}~${unique}`);
 }
 
-/** Remove a check worktree and its folder, and forget it in git. */
+/**
+ * Remove a check worktree and its folder, and forget it in git. Best-effort: on Windows a folder
+ * some process still holds cannot be removed (EBUSY), which never fails a landing.
+ */
 function dropWorktree(root: string, dir: string): void {
   git(root, ["worktree", "remove", "--force", dir]);
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  try {
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+  } catch {
+    // left for a later run to remove
+  }
   git(root, ["worktree", "prune"]);
+}
+
+/** End what dead checks of `task` left running, and remove their folders where possible. */
+function dropLeftovers(root: string, task: string): void {
+  endDeadChecks(root, task);
+  const home = join(root, ".fleet", "merge-check");
+  const inUse = liveCheckDirs(root, task);
+  let names: string[];
+  try {
+    names = readdirSync(home);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (name !== task && !name.startsWith(`${task}~`)) continue;
+    if (name.includes(".procs.json") || name.endsWith(".cancel")) continue;
+    const dir = join(home, name);
+    if (!inUse.has(dir)) dropWorktree(root, dir);
+  }
 }
 
 function formatTimeout(ms: number): string {
@@ -847,6 +892,7 @@ function runStep(
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  watch: CheckWatch,
 ): Promise<StepResult> {
   return new Promise((resolve) => {
     const posixGroup = process.platform !== "win32";
@@ -858,6 +904,7 @@ function runStep(
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    if (child.pid !== undefined) watch.step(child.pid);
 
     const outChunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
@@ -879,6 +926,7 @@ function runStep(
     child.stderr?.on("data", (d: Buffer) => collect(errChunks, d, true));
 
     const killTree = () => {
+      watch.endStrays();
       if (child.pid !== undefined)
         processTreeEnd(child.pid, {
           group: posixGroup,
@@ -939,7 +987,7 @@ function runStep(
 
 /**
  * Run the repository's check on `commit`'s tree in a worktree at
- * `<root>/.fleet/merge-check/<task>`, one `&&` step at a time through Bun's shell (so a step
+ * `<root>/.fleet/merge-check/<task>~<unique>`, one `&&` step at a time through Bun's shell (so a step
  * reads the same in PowerShell, Git Bash and zsh). The check is the charter's `verify.check`
  * when given (`charterCheck`), so a fleet can pick a faster one; otherwise the `check` script
  * of the tree's package.json. The worktree sits inside the repository, never in the system
@@ -949,8 +997,8 @@ function runStep(
  * Before starting any process, package.json scripts reachable from the check are searched for
  * cycles (e.g. `a -> b -> a`); a cycle is refused immediately. Each step runs under a time
  * limit (`opts.timeoutMs`, default 30 minutes) and its whole process tree is killed on timeout
- * or exit on Windows and macOS (bug B22). The worktree is removed afterwards, and a leftover
- * from an interrupted run is removed first.
+ * or exit on Windows and macOS (bug B22). The worktree is removed afterwards, and leftovers of
+ * earlier runs are removed first, where they can be: one that cannot never fails the check.
  */
 export async function runRepoCheck(
   root: string,
@@ -1020,7 +1068,7 @@ export async function runRepoCheck(
       : DEFAULT_CHECK_TIMEOUT_MS;
 
   const dir = checkDir(root, task);
-  if (existsSync(dir)) dropWorktree(root, dir);
+  dropLeftovers(root, task);
   mkdirSync(join(root, ".fleet", "merge-check"), { recursive: true });
   const add = git(root, [
     "worktree",
@@ -1031,7 +1079,7 @@ export async function runRepoCheck(
     commit,
   ]);
   if (add.status !== 0) {
-    rmSync(dir, { recursive: true, force: true });
+    dropWorktree(root, dir);
     return {
       ran: true,
       ok: false,
@@ -1040,46 +1088,88 @@ export async function runRepoCheck(
       output: add.err,
     };
   }
+  // One full suite at a time on a machine (task P10.SS1.SH1.T235): the landing check takes the
+  // machine's test lock before its timed steps, so waiting for another suite never counts against
+  // a step's limit, and tells its own suite the lock is held so it does not wait again.
+  const watch = watchCheck(dir, task);
+  const cancelled: CheckOutcome = {
+    ran: true,
+    ok: false,
+    step: "cancelled",
+    code: 1,
+    output: CHECK_CANCELLED,
+  };
+  let release: (() => void) | undefined;
+  let outcome: CheckOutcome;
+  let wasCancelled = false;
   try {
+    try {
+      release = await takeTestLock();
+    } catch (e) {
+      return {
+        ran: true,
+        ok: false,
+        step: "wait for the machine's test lock",
+        code: 1,
+        output: (e as Error).message,
+      };
+    }
     const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
-    for (const step of steps) {
-      const r = await runStep(step, dir, env, timeoutMs);
-      if (r.error !== undefined)
-        return {
-          ran: true,
-          ok: false,
-          step,
-          code: 1,
-          output: `could not start bun: ${r.error}`,
-        };
-      if (r.timedOut) {
-        const partial = failureOutput(`${r.stdout}\n${r.stderr}`).trim();
-        return {
-          ran: true,
-          ok: false,
-          step,
-          code: 124,
-          timedOut: true,
-          output: [
-            `step timed out after ${formatTimeout(timeoutMs)}; killed the process tree`,
-            partial,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        };
-      }
-      if (r.code !== 0)
-        return {
-          ran: true,
-          ok: false,
-          step,
-          code: r.code,
-          output: failureOutput(`${r.stdout}\n${r.stderr}`),
-        };
-    }
-    return { ran: true, ok: true, steps };
+    const held = testLockPath();
+    if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
+    outcome = await runSteps(steps, dir, env, timeoutMs, watch);
   } finally {
+    wasCancelled = watch.close();
+    release?.();
     dropWorktree(root, dir);
   }
+  return wasCancelled ? cancelled : outcome;
+}
+
+/** The check's steps in the worktree `dir`, stopping at the first that fails or on a cancel. */
+async function runSteps(
+  steps: string[],
+  dir: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  watch: CheckWatch,
+): Promise<CheckOutcome> {
+  for (const step of steps) {
+    if (watch.cancelled()) break;
+    const r = await runStep(step, dir, env, timeoutMs, watch);
+    if (r.error !== undefined)
+      return {
+        ran: true,
+        ok: false,
+        step,
+        code: 1,
+        output: `could not start bun: ${r.error}`,
+      };
+    if (r.timedOut) {
+      const partial = failureOutput(`${r.stdout}\n${r.stderr}`).trim();
+      return {
+        ran: true,
+        ok: false,
+        step,
+        code: 124,
+        timedOut: true,
+        output: [
+          `step timed out after ${formatTimeout(timeoutMs)}; killed the process tree`,
+          partial,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      };
+    }
+    if (r.code !== 0)
+      return {
+        ran: true,
+        ok: false,
+        step,
+        code: r.code,
+        output: failureOutput(`${r.stdout}\n${r.stderr}`),
+      };
+  }
+  return { ran: true, ok: true, steps };
 }

@@ -120,6 +120,14 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
         text: "Waiting · queued for the First Mate's turn",
       });
       expect(c.input()).toBe("");
+      // Task P10.SS1.SH1.T234: typed once the owner-input backup holds it. The first write and the backup are each work
+      // of no view (freeTask), which waits up to a second when an earlier file in this process left a timer lent.
+      const until = async (ok: () => boolean) => {
+        const end = Date.now() + 5000;
+        while (!ok() && Date.now() < end)
+          await new Promise((r) => setTimeout(r, 1));
+      };
+      await until(() => sends.length === 1);
       expect(sends.length).toBe(1);
 
       // The owner sends the same line again while it waits: shown once, sent once.
@@ -130,6 +138,7 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
 
       // The composer is not blocked: another line goes out (and waits too).
       Chat.prototype.sendFirstMate.call(c.self, c.cx, "and the PC?");
+      await until(() => sends.length === 2);
       expect(sends.length).toBe(2);
       expect(sends[1]?.slice(0, 3)).toEqual(["send", "--json", "t9"]);
       expect(sends[1]?.[3]).toEndWith("\nand the PC?");
@@ -166,6 +175,7 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
         "Delivered",
       );
       Chat.prototype.sendFirstMate.call(c.self, c.cx, "status?");
+      await until(() => sends.length === 3);
       expect(sends.length).toBe(3);
       for (const r of held.splice(0)) r();
       await Promise.all(c.pending.splice(0));

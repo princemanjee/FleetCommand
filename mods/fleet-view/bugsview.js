@@ -151,7 +151,7 @@ async function openTaskOf(b) {
   if (!sd) return;
   selectProject(sd.slug, "tasks");
   showCenter("mp-view");
-  import("./taskpanel.js").then((m) => m.openTaskPanel(sd.slug, b.task)).catch(() => {});
+  modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(sd.slug, b.task)).catch(() => {});
 }
 
 // ------------------------------------------------------------ the view
@@ -227,3 +227,8 @@ export function bugsView(ws, t, cx, openForm) {
 
   return v_flex().gap(T.sp.xl).child(report).children(notes).child(list);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./bugsview.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("bugsview", SELF_MOD);

@@ -11,3 +11,8 @@ export const settle = (f) => (...args) => {
 const out = {};
 for (const [k, f] of Object.entries(raw)) if (typeof f === "function") out[k] = settle(f);
 export const { readFile, writeFile, readdir, exists, unlink, rmdir, mkdir, stat, rm } = out;
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./safefs.js";
+import { registerMod } from "./modreg.js";
+registerMod("safefs", SELF_MOD);

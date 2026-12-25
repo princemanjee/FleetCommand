@@ -6,21 +6,24 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
+import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
+import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause, openDecisions,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
 import { loadConversation, liveConversation, marksFleet } from "./conversation.js";
 import { asOfText } from "./chatsaved.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 import { traceFirstMailbox } from "./chattrace.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
@@ -48,10 +51,24 @@ async function readState() {
   if (!o) return local;
   return { ...local, done: Array.isArray(o.done) ? o.done : [], snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {}, home };
 }
+// Task P30.SS1.SH1.T13: the marks for a list read from the local copy: this machine's file, and the plan home's as last read.
+// The home is asked beside it, at most once a minute, and never waited for: the list draws with the store or the network gone.
+const HOME_MARKS = { at: 0, last: null };
+async function readMarksNow() {
+  if (!demo() && Date.now() - HOME_MARKS.at > 60000) {
+    HOME_MARKS.at = Date.now();
+    readState().then((o) => { if (o?.home) HOME_MARKS.last = { done: o.done, snooze: o.snooze }; }, () => {});
+  }
+  const local = await readLocalState();
+  const h = HOME_MARKS.last;
+  return h ? { ...local, done: [...new Set([...h.done, ...local.done])], snooze: { ...local.snooze, ...h.snooze } } : local;
+}
 // A mark made here goes to the plan home's file too (when it is another machine): true when it was kept there.
 async function markAtHome(ids, flag, until) {
   const home = await marksFleet().catch(() => null);
   if (!home) return true;
+  const kept = HOME_MARKS.last;
+  if (kept && (flag === "--open" || flag === "--unsnooze")) { if (flag === "--open") kept.done = kept.done.filter((x) => !ids.includes(x)); else for (const x of ids) delete kept.snooze[x]; }
   const r = await fleetctlFor(home, ["mailbox", "mark", ...ids.map(String), flag, ...(until ? [until] : [])], {}, 20000).catch(() => null);
   return Boolean(r?.ok);
 }
@@ -134,7 +151,7 @@ export function conversationItems(events, { key, many = false, fallback = null, 
     // and its answer is a ledger approval.decide that names it (answers).
     if (e.type === "approval") {
       const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
-      items.push({ ...at, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answeredLater(events, i),
+      items.push({ ...at, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, hold: e.hold || undefined, thread: replyThread(e), auto: answeredLater(events, i),
         epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
       return;
     }
@@ -149,9 +166,13 @@ export function conversationItems(events, { key, many = false, fallback = null, 
 // doneIds: only the ones marked done. snooze: { id: ISO time } still in the future.
 // Task P26.SS4.SH1.T1: `{ live: true }` reads the live values (the store's open questions, approvals and plans) in place of
 // the spacedock list, each plan and each conversation: no fleetctl program and no other machine. The done and snoozed
-// marks are this machine's own file then (the plan home's file is read through fleetctl only on today's path).
-export async function loadMailbox({ live: fromLive = false } = {}) {
-  const [projects, { done, notify: notifyPref, snooze: snoozeAll }] = await Promise.all([fromLive ? liveProjectsNow() : listProjects(), fromLive ? readLocalState() : readState()]);
+// marks are this machine's own file then, and the plan home's as last read (readMarksNow).
+// Task P30.SS1.SH1.T13: in a window that loads page by page every caller reads the local copy, so the badge, the Mailbox, the
+// notices and the Dashboard give one number (the badge said 27 and the Dashboard 72).
+export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 } = {}) {
+  // An empty list read too early would be kept as the last one, and all of the next would be news to the notifier.
+  if (fromLive && liveListed() && !(await liveListReady(wait))) throw new Error("the local copy is not read yet");
+  const [projects, { done, notify: notifyPref, snooze: snoozeAll }] = await Promise.all([fromLive ? liveProjectsNow() : listProjects(), fromLive ? readMarksNow() : readState()]);
   publishNotify(notifyPref);
   const doneSet = new Set(done);
   const snooze = live(snoozeAll);
@@ -167,7 +188,9 @@ export async function loadMailbox({ live: fromLive = false } = {}) {
   // agent reads. `legacy` is the id the item had before, so a mark made then still holds.
   const projOf = new Map(projs.map((x) => [x.slug, x]));
   const keyOf = new Map();
+  const slice = slicer(() => pause(1));
   for (const proj0 of projs) {
+    await slice();
     if (keyOf.has(proj0.slug)) continue;
     const conv = fromLive ? liveConversation(projects, proj0.slug) : await loadConversation(proj0.slug);
     const key = conv.many && conv.key ? conv.key : proj0.slug;
@@ -205,11 +228,13 @@ export async function loadMailbox({ live: fromLive = false } = {}) {
 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
-const S = { items: [], done: new Set(), snooze: {}, filter: "open", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
+const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
 const isDone = (it) => it.auto || S.done.has(it.id);
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
 const countOpen = () => S.items.filter(isOpen).length;
+const isNeeded = (it) => isOpen(it) && waitsOnYou(it); // counts.js needsYouItems, on this page's own marks
+const countNeeds = () => S.items.filter(isNeeded).length;
 // Importance order (Linear groups / Superhuman split inbox): what blocks an agent first, FYI last.
 const GROUPS = [
   ["approval", "Approvals", WARN], ["ask", "Questions", WARN], ["blocked", "Blocked", BAD],
@@ -261,14 +286,13 @@ export function restoreMailbox(st = S) {
 }
 
 function refresh(cx) {
-  S.loading = true;
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx) => {
     try {
       const r = await loadMailbox();
       S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; S.asOf = null;
       saveMailbox(r);
     } catch { S.failed = true; }
-    S.at = now(); S.loading = false;
+    S.at = now();
     cx.notify();
   });
 }
@@ -276,7 +300,7 @@ function setDone(cx, it, on) {
   if (on) S.done.add(it.id); else S.done.delete(it.id);
   if (S.replyId === it.id) S.replyId = null;
   if (S.snoozeId === it.id) S.snoozeId = null;
-  publishCount(countOpen());
+  publishCount(countNeeds());
   cx.notify();
   cx.spawn(async () => {
     if (!(await changeDone((set) => { if (on) set.add(it.id); else set.delete(it.id); return set; }))) toast("Could not save", "The mailbox file changed; try again.", "error");
@@ -309,7 +333,7 @@ function setSnooze(cx, it, until) {
   if (until) S.snooze[it.id] = until; else delete S.snooze[it.id];
   S.snoozeId = null;
   if (S.replyId === it.id) S.replyId = null;
-  publishCount(countOpen());
+  publishCount(countNeeds());
   if (until) toast("Snoozed", `Back ${whenLabel(until)}`, "info");
   cx.notify();
   cx.spawn(async () => {
@@ -325,15 +349,21 @@ function toggleSnoozeMenu(cx, it) {
   cx.notify();
 }
 
-function say(cx, it, text) {
+// `input`: the owner input it carries (task P10.SS1.SH1.T234); a failed reply is kept and sent again until it lands.
+function say(cx, it, text, input = null) {
   if (demo()) toast(`Sent to ${it.from}`, "Demo mode: nothing was sent.", "success");
   else cx.spawn(async (cx) => {
     const p = it.proj;
-    const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
+    const to = replyTo(it);
     // In the asked message's thread, so the asker sees what this answers (P8.SS1.SH1.T40).
-    const r = await sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread);
+    const r = await sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread, input);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
-    if (!r.ok) { toast("Message not sent", r.err, "error"); if (it.kind !== "approval") setDone(cx, it, false); }
+    if (r.ok && input) sentOk(input);
+    if (!r.ok) {
+      if (input) { sentFailed(input, r.err); toast("Reply not delivered yet", `${r.err}. It is kept and sent again until it lands.`, "error"); }
+      else toast("Message not sent", r.err, "error");
+      if (it.kind !== "approval") setDone(cx, it, false);
+    }
   });
   // A reply answers a question, but an approval request waits for Approve or Reject: it stays open (task
   // P8.SS1.SH1.T10: a reply moved a pending fleetctl ask to Done while the agent still waited on it).
@@ -344,10 +374,11 @@ function say(cx, it, text) {
 // and sends "Approved #N" / "Rejected #N" to the agent.
 // Epic plans (hp epic submit): Approve moves the epic's tasks to To Do; Revise asks for a note (the reply line)
 // and sends it back to the lead (hp reject --note).
-function decide(cx, it, verb, note) {
+function decide(cx, it, verb, note, input = null) {
   if (demo()) toast(verb === "approve" ? `Approved #${it.approvalId}` : it.epicPlan ? `Plan #${it.approvalId} sent back` : `Rejected #${it.approvalId}`, "Demo mode: nothing was sent.", "success");
   else cx.spawn(async (cx) => {
     const r = await hp([verb, String(it.approvalId)], { p: it.slug, as: "ty", note: note || undefined });
+    if (input) { if (r.ok) sentOk(input); else sentSuperseded(input, `not sent (${r.err}); your note is kept`); }
     if (!r.ok) { toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error"); setDone(cx, it, false); }
   });
   setDone(cx, it, true);
@@ -387,6 +418,7 @@ export function openMailboxItem(words) {
   const it = S.items.find((x) => want && String(x.text ?? "").toLowerCase().includes(want));
   if (!it) return false;
   if (!isOpen(it)) S.filter = isDone(it) ? "done" : "snoozed";
+  else if (S.filter !== "needs" || !isNeeded(it)) S.filter = "open";
   if (S.openId !== it.id) toggleOpen(it);
   return true;
 }
@@ -410,17 +442,35 @@ function replyInput() {
   if (!S.input) {
     S.input = InputState.new({ placeholder: "Reply…" });
     S.input.on("submit", (_e, cx) => sendReply(cx));
+    bindDraft(S.input, "mailbox-reply"); // task P10.SS1.SH1.T234
   }
   return S.input;
 }
+// Task P10.SS1.SH1.T234: the reply is kept in the owner-input backup before anything is sent, and the box clears only
+// then; a reply that cannot be kept stays in the box.
 function sendReply(cx) {
   const it = S.items.find((x) => x.id === S.replyId);
   const text = S.input?.value().trim();
   if (!it || !text) return;
-  S.input.set_value("");
-  if (S.reviseId === it.id) { S.reviseId = null; S.replyId = null; decide(cx, it, "reject", text); return; }
-  say(cx, it, text);
+  const revise = S.reviseId === it.id;
+  if (demo()) { S.input.set_value(""); if (revise) { S.reviseId = null; S.replyId = null; decide(cx, it, "reject", text); } else say(cx, it, text); return; }
+  cx.spawn(async (cx) => {
+    const to = replyTo(it);
+    let input = null;
+    try {
+      input = await keepInput({ kind: "mailbox", where: it.slug, to: revise ? `revise #${it.approvalId}` : to, task: it.task ?? null, thread: it.thread ?? null, text, ...(revise ? {} : { act: { type: "fleetctl", argv: sayArgv(it.slug, to, text, it.task, undefined, it.thread) } }) });
+      clearDraft("mailbox-reply", text);
+    } catch (e) {
+      toast("Not kept, so not sent", `Your reply could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+      cx.notify();
+      return;
+    }
+    if (S.input?.value().trim() === text) S.input.set_value("");
+    if (revise) { S.reviseId = null; S.replyId = null; decide(cx, it, "reject", text, input); } else say(cx, it, text, input);
+    cx.notify();
+  });
 }
+const replyTo = (it) => (it.proj?.loose ? it.proj.agents[0]?.name ?? it.from : it.from);
 
 // Decision buttons (approve / reject) stay visible: outlined, colored text, no tinted fill; key chip on hover.
 const small = (t, id, label, color, onClick, key) => h_flex().id(id).flex_none().h(22).pl(8).pr(key ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -510,19 +560,20 @@ function navItem(it) {
 
 // "go:mailbox@done" (and @open, @snoozed) opens that list, once per command (P8.SS1.SH1.T48: the tab was ignored).
 export function takeTab(v, st = S) {
-  if (["open", "snoozed", "done"].includes(v?.tab) && v.at !== st.tabAt) { st.tabAt = v.at; st.filter = v.tab; }
+  if (["needs", "open", "snoozed", "done"].includes(v?.tab) && v.at !== st.tabAt) { st.tabAt = v.at; st.filter = v.tab; }
   return st.filter;
 }
 export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
   restoreMailbox();
-  if (!S.loading && now() - S.at > 3000) refresh(cx);
-  const openN = countOpen();
+  if (!busy(S) && now() - S.at > 3000) refresh(cx);
+  const openN = countOpen(), needsN = countNeeds();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
-  if (S.at > 0 && !S.failed) publishCount(openN);
+  if (S.at > 0 && !S.failed) publishCount(needsN);
+  const decN = shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
   const snoozedN = S.items.filter((x) => !isDone(x) && snoozedUntil(x)).length;
   const doneN = S.items.filter(isDone).length;
-  const match = (x) => (S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
+  const match = (x) => (S.filter === "needs" ? isNeeded(x) : S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
   const shown = S.items.filter(match).slice(0, S.filter === "done" ? 150 : 1000);
   const groups = GROUPS.map(([g, label, color]) => ({ g, label, color, items: shown.filter((it) => groupOf(it) === g) })).filter((x) => x.items.length);
   if (groups.length) traceFirstMailbox(shown.length, S.asOf ? "saved" : "load");
@@ -530,10 +581,10 @@ export function mailboxView(ws, t, cx) {
     .bg(S.filter === k ? t.surface : clear).text_color(S.filter === k ? t.foreground : t.muted)
     .on_click((_e, cx) => { S.filter = k; S.replyId = null; S.snoozeId = null; cx.notify(); })
     .child(label).child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
-  const empty = { open: ["All clear. Nothing waits for you.", "Show done", "done"], snoozed: ["Nothing snoozed.", "Show open", "open"], done: ["Nothing done yet.", "Show open", "open"] }[S.filter];
+  const empty = { needs: ["Nothing here waits for you.", openN ? `Show the ${openN} open` : "Show done", openN ? "open" : "done"], open: ["All clear. Nothing waits for you.", "Show done", "done"], snoozed: ["Nothing snoozed.", "Show open", "open"], done: ["Nothing done yet.", "Show open", "open"] }[S.filter];
   return v_flex().gap(12)
     .child(h_flex().gap(8).items_center().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
-      .child(chip("open", "Open", openN)).child(chip("snoozed", "Snoozed", snoozedN)).child(chip("done", "Done", doneN)))
+      .child(chip("needs", "Needs you", needsN + decN)).child(chip("open", "All open", openN)).child(chip("snoozed", "Snoozed", snoozedN)).child(chip("done", "Done", doneN)))
       .child(div().id("mp-mb-keys").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)
         .tooltip("j/k move · Enter open · A approve · X reject · R reply · E done · S snooze (1-4 picks the time)")
         .child("A approve · X reject · R reply · E done · S snooze"))
@@ -544,8 +595,14 @@ export function mailboxView(ws, t, cx) {
       .child(iconButton(t, "mp-mb-bell", notifyOn() ? "bell" : "bell-off", () => setNotify(!notifyOn()),
         notifyOn() ? "Notifications on: new questions, blocked agents and tasks. Click to mute." : "Notifications off. Click to turn on.",
         { size: T.h.btnSm, color: notifyOn() ? t.accent : t.dim })))
+    .when(S.filter === "needs" && decN > 0, (el) => el.child(card(t, "mp-mb-dec").overflow_hidden()
+      .child(h_flex().id("mp-mb-dec-open").h(T.h.row).px(12).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click(() => { openDecisions(); showCenter("mp-view"); })
+        .child(div().flex_none().size(T.dot).rounded_full().bg(WARN))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(`${decN} decision${decN === 1 ? " waits" : "s wait"} for your answer on the Decisions page`))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.accent).child("Open Decisions")))))
     .when(groups.length === 0 && !S.at, (el) => el.child(skeleton(t, 6)))
-    .when(groups.length === 0 && Boolean(S.at), (el) => el.child(emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
+    .when(groups.length === 0 && Boolean(S.at) && !(S.filter === "needs" && decN > 0), (el) => el.child(emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
     .children(groups.map(({ g, label, color, items }) => card(t, `mp-mb-g-${g}`).overflow_hidden()
       .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(color ?? (g === "review" ? TASK_COLOR.review : t.dim)))
@@ -553,3 +610,8 @@ export function mailboxView(ws, t, cx) {
         .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(items.length))))
       .children(items.map((it, i) => ws.navMark(row(t, it, `${g}-${i}`), navItem(it))))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./mailbox.js";
+import { registerMod } from "./modreg.js";
+registerMod("mailbox", SELF_MOD);

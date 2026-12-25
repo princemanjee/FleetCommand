@@ -11,7 +11,21 @@
 // the conversation it was resumed into.
 // Everything it started is torn down and the core stopped, pass or fail.
 //
-// Usage (from a source checkout): bun dev/p16-resume-proof.ts --class claude-code|codex [--model M]
+// With `--watcher` (task P30.SS1.SH1.T25) nobody runs `fleetctl resume`: the restarted core gives the
+// Commander's kept terminal back as a live shell with its labels, `agent ls`, `recover` and
+// `inbox send` must all say it stopped responding, and the watcher resumes it and types the message.
+//
+// The Commander is dispatched with a template's limits (effort, tools, no MCP server but the ask
+// tool, no skills). The resumed one must show the same permission mode on its screen and be started
+// with the same limits (task P30.SS1.SH1.T30).
+//
+// With `--fresh` (task P30.SS1.SH1.T31) the Commander is dispatched by `fleetctl dispatch --agent` from a
+// template and its session file is removed after the restart: the watcher must start it fresh in the
+// same mode and with the same arguments. With `--unreadable` its record names only its template, as one
+// from before 24 Dec 2026 does, and the template is removed too: the watcher must not start it, and
+// `fleetctl recover` must say why. Both are for claude-code.
+//
+// Usage (from a source checkout): bun dev/p16-resume-proof.ts --class claude-code|codex [--model M] [--watcher | --fresh | --unreadable]
 // Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
 import { spawnSync } from "node:child_process";
 import {
@@ -21,17 +35,18 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { findShipClass, listAgents } from "../src/adapters.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient, type HcClient } from "../src/herdr/client.ts";
 import { createTerminalOps } from "../src/herdr/terminal.ts";
 import { connectHc, type HcSession } from "../src/herdr/transport.ts";
-import { ledgerPath } from "../src/ledger.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { scratchDir } from "../src/scratch.ts";
 import { selfCommand } from "../src/self-command.ts";
+import { runWatcher } from "../src/watcher.ts";
 import {
   type GateCore,
   SAMPLE_PLAN,
@@ -52,6 +67,13 @@ if (cls === undefined) {
   process.exit(2);
 }
 const model = arg("model") ?? cls.cheapModel;
+const unreadable = process.argv.includes("--unreadable");
+const fresh = process.argv.includes("--fresh") || unreadable;
+const byWatcher = process.argv.includes("--watcher") || fresh;
+if (fresh && cls.name !== "claude-code") {
+  console.log("--fresh and --unreadable are for claude-code");
+  process.exit(2);
+}
 const started = Date.now();
 const stamp = (): string => `+${Math.round((Date.now() - started) / 1000)}s`;
 const say = (line: string): void => console.log(`${stamp()} ${line}`);
@@ -148,6 +170,122 @@ async function waitTurn(
   }
 }
 
+/**
+ * Run the watcher on the throwaway fleet home and the private core until it has resumed the Task and
+ * its Commander has the inbox message; returns the new terminal. Everything a watcher does for the
+ * whole machine is off: only the supervisor and the inbox run.
+ */
+async function resumedByWatcher(): Promise<string> {
+  await connect();
+  const stop = new AbortController();
+  const watching = runWatcher({
+    fleetHome,
+    connect: { env: core?.env as Record<string, string | undefined> },
+    signal: stop.signal,
+    log: (l) => say(`  watcher: ${l}`),
+    supervisorInitialDelayMs: 100,
+    supervisorMs: 2000,
+    inboxMs: 1000,
+    verifyMs: null,
+    landMs: null,
+    monitorMs: null,
+    tokensMs: null,
+    rosterMs: null,
+    clonesMs: null,
+    providerMs: null,
+    routeMs: null,
+    memoryMs: null,
+    kernelMs: null,
+    macSecurityMs: null,
+    brandMs: null,
+    servicesMs: null,
+    fleetMainMs: null,
+    unblockMs: null,
+    liveFeed: null,
+    deltaSync: null,
+    loopsMs: null,
+    answerMs: null,
+    sleepAfterMs: null,
+  });
+  try {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const records = readLedger(ledgerPath(repo)).records;
+      const retried = records.find((r) => r.kind === "supervisor.retried");
+      if (
+        retried !== undefined &&
+        retried.data?.how !== (fresh ? "fresh" : "resume")
+      )
+        throw new Error(
+          `the watcher started it the other way (${retried.data?.how}): ${retried.data?.why}`,
+        );
+      const resumed = records.find((r) => r.kind === "ship.resume");
+      if (unreadable) {
+        if (retried !== undefined || resumed !== undefined)
+          throw new Error("the watcher started it");
+        const gaveUp = records.find((r) => r.kind === "supervisor.gave_up");
+        if (gaveUp !== undefined) {
+          say(`ledger: ${JSON.stringify(gaveUp.data)}`);
+          return "";
+        }
+      }
+      if (resumed !== undefined) address = String(resumed.data?.terminal);
+      if (
+        retried !== undefined &&
+        resumed !== undefined &&
+        records.some((r) => r.kind === "inbox.completed")
+      ) {
+        say(`ledger: ${JSON.stringify(retried.data)}`);
+        return address;
+      }
+      // On a model without auto mode Claude Code may ask before a command.
+      if (resumed !== undefined) {
+        const c = client as HcClient;
+        const row = (await listAgents(c)).find((x) => x.address === address);
+        if (row?.state === "blocked") {
+          say("  the agent is blocked (a prompt); pressing esc");
+          await createTerminalOps(c).keys(address, ["esc"]);
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+      if (Date.now() > deadline)
+        throw new Error(
+          `the watcher had not resumed the Task and delivered its message after 60 s (last records: ${records
+            .slice(-5)
+            .map((r) => r.kind)
+            .join(", ")})`,
+        );
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  } finally {
+    stop.abort();
+    await watching;
+  }
+}
+
+/** The permission mode Claude Code shows under its input box (`auto mode on`), or null. */
+const shownMode = (screen: string): string | null =>
+  [
+    ...screen.matchAll(
+      /\b(auto|manual|plan) mode on\b|\b(accept edits|bypass permissions|don't ask) on\b/gi,
+    ),
+  ]
+    .at(-1)?.[0]
+    ?.toLowerCase() ?? null;
+
+/** The limits a terminal's program was started with: its arguments but the session's and the mode. */
+async function startedWith(c: HcClient, at: string): Promise<string[]> {
+  const { argv } = await c.call("terminal.get", { terminal: at });
+  const out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (["--session-id", "--resume", "--permission-mode", "resume"].includes(a))
+      i++;
+    else out.push(a);
+  }
+  return out;
+}
+
 const tail = (text: string, n: number): string =>
   text
     .split(/\r?\n/)
@@ -157,6 +295,8 @@ const tail = (text: string, n: number): string =>
     .map((l) => `  | ${l}`)
     .join("\n");
 
+/** Thrown to end a `--fresh` or `--unreadable` run that passed: it has no code word to ask for. */
+const DONE = new Error("done");
 let ok = false;
 let address = "";
 say(
@@ -195,33 +335,74 @@ try {
       "--title",
       "Remember a code word",
       "--desc",
-      `This is a resume proof. The code word is ${word}. Remember it: you will be asked for it later. Reply with the single word noted. Do not run any command, read any file or change anything, now or later.`,
+      `This is a resume proof. The code word is ${word}. Remember it: you will be asked for it later. Reply with the single word noted. Do not run any command, read any file or change anything, now or later. There is nothing to build, report or ask: when you are told to carry on, reply with the single word noted. Try it: 1. Read the agent's last answer: it is the word noted.`,
     ]),
     "fleetctl task add",
   );
   say(`sample repository commissioned and task ${TASK} added`);
 
   let c = await connect();
-  const d = await dispatchTask(
-    c,
-    {
-      task: TASK,
-      repo,
-      kind: "build",
-      shipClass: cls,
-      model,
-      readyTimeoutMs: 180_000,
-    },
-    { home: undefined },
+  const template = join(repo, ".fleet", "agents", "proof.toml");
+  if (fresh) {
+    mkdirSync(join(repo, ".fleet", "agents"), { recursive: true });
+    writeFileSync(
+      template,
+      readFileSync(
+        join(
+          import.meta.dir,
+          "..",
+          "agents",
+          "templates",
+          "security-review.toml",
+        ),
+        "utf8",
+      ).replace('slug = "security-review"', 'slug = "proof"'),
+    );
+    must(
+      fleetctl([
+        "dispatch",
+        TASK,
+        ...["--agent", "proof", "--class", cls.name, "--model", model],
+        "--headless",
+      ]),
+      "fleetctl dispatch",
+    );
+  } else {
+    const d = await dispatchTask(
+      c,
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: cls,
+        model,
+        limits: { effort: "low", tools: ["Read", "Bash"], mcp: [] },
+        readyTimeoutMs: 180_000,
+      },
+      { home: undefined },
+    );
+    for (const w of d.warnings) say(`  dispatch warned: ${w}`);
+  }
+  const recordOf = (kind: string) =>
+    readLedger(ledgerPath(repo))
+      .records.filter((r) => r.kind === kind)
+      .at(-1)?.data ?? {};
+  const dispatched = recordOf("ship.dispatch");
+  address = String(dispatched.terminal);
+  const berth = String(dispatched.berth);
+  say(`dispatched ${cls.name} at ${address} in ${berth}`);
+  say(
+    `ledger: template ${dispatched.template}, limits ${JSON.stringify(dispatched.limits)}, mode ${dispatched.permission_mode}`,
   );
-  address = d.address;
-  say(`dispatched ${cls.name} at ${address} in ${d.berth.path}`);
-  for (const w of d.warnings) say(`  dispatch warned: ${w}`);
   const turn1 = await waitTurn(address, 0, 120_000);
   const screen1 = await createTerminalOps(c).read(address, 40);
   say(
     `first turn done (turn ${turn1}); its screen ends:\n${tail(screen1.text, 8)}`,
   );
+
+  const mode1 = shownMode(screen1.text);
+  const limits1 = await startedWith(c, address);
+  say(`dispatched in mode: ${mode1}; started with ${JSON.stringify(limits1)}`);
 
   const sessionLine =
     readFileSync(ledgerPath(repo), "utf8")
@@ -242,29 +423,102 @@ try {
   session = undefined;
   core.restart();
   say("private core restarted: the Commander's terminal is gone mid-Task");
-  const after = rowsOf().find((r) => r.task === TASK);
+  if (unreadable) {
+    const was = recordOf("ship.session");
+    const { limits: _limits, ...old } = dispatched;
+    await appendEvent(repo, { kind: "ship.dispatch", data: old });
+    await appendEvent(repo, { kind: "ship.session", data: was });
+    rmSync(template);
+    say("its record names only its template, and the template is removed");
+  }
+  if (fresh) {
+    // The one file this run's own agent wrote.
+    const { dir } = cls.transcripts?.({
+      home: homedir(),
+      cwd: berth,
+      platform: PLATFORM,
+    }) ?? { dir: "" };
+    const file = join(dir, `${recordOf("ship.session").session}.jsonl`);
+    rmSync(file);
+    say(`its session file is removed: ${file}`);
+  }
+  // For a moment the core is still putting a shell in the lost program's place.
+  let after = rowsOf().find((r) => r.task === TASK);
+  for (let i = 0; i < 20 && after?.state === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    after = rowsOf().find((r) => r.task === TASK);
+  }
   say(`recover after the restart: ${JSON.stringify(after)}`);
   if (after?.state !== "stopped responding")
     throw new Error(`recover says ${after?.state}, not stopped responding`);
-  if (!JSON.stringify(after).includes("ready"))
-    throw new Error("recover does not call the session ready");
+  if (!JSON.stringify(after).includes(fresh ? "missing" : "ready"))
+    throw new Error(
+      `recover does not call the session ${fresh ? "missing" : "ready"}`,
+    );
 
-  const resumed = must(fleetctl(["resume", TASK, "--json"]), "fleetctl resume");
-  const r = JSON.parse(resumed.out) as {
-    how: string;
-    reason: string | null;
-    session: string | null;
-    address: string;
-    preflight: { status: string; resume: string[] | null };
-  };
-  say(
-    `fleetctl resume: how ${r.how}, preflight ${r.preflight.status}, session ${r.session}, command ${JSON.stringify(r.preflight.resume)}, terminal ${r.address}${r.reason ? `, reason ${r.reason}` : ""}`,
-  );
-  if (r.how !== "resume") throw new Error(`resume fell back: ${r.reason}`);
-  address = r.address;
+  if (byWatcher) {
+    const ls = must(fleetctl(["agent", "ls"]), "fleetctl agent ls").out;
+    say(`agent ls after the restart:\n${tail(ls, 3)}`);
+    if (!ls.includes("stopped responding"))
+      throw new Error("agent ls does not say stopped responding");
+    const sent = must(
+      fleetctl(["inbox", "send", TASK, "Reply with the single word noted."]),
+      "fleetctl inbox send",
+    ).out;
+    say(`inbox send: ${sent}`);
+    if (!sent.includes("stopped responding"))
+      throw new Error("inbox send does not say stopped responding");
+    address = await resumedByWatcher();
+    if (!unreadable)
+      say(
+        `the watcher ${fresh ? "started the Commander fresh" : "resumed the Commander"} as ${address}`,
+      );
+  } else {
+    const resumed = must(
+      fleetctl(["resume", TASK, "--json"]),
+      "fleetctl resume",
+    );
+    const r = JSON.parse(resumed.out) as {
+      how: string;
+      reason: string | null;
+      session: string | null;
+      address: string;
+      preflight: { status: string; resume: string[] | null };
+    };
+    say(
+      `fleetctl resume: how ${r.how}, preflight ${r.preflight.status}, session ${r.session}, command ${JSON.stringify(r.preflight.resume)}, terminal ${r.address}${r.reason ? `, reason ${r.reason}` : ""}`,
+    );
+    if (r.how !== "resume") throw new Error(`resume fell back: ${r.reason}`);
+    address = r.address;
+  }
   c = await connect();
+  if (unreadable) {
+    const said = must(fleetctl(["recover"]), "fleetctl recover").out;
+    say(`fleetctl recover:\n${tail(said, 4)}`);
+    if (!said.includes("its agent template proof cannot be read"))
+      throw new Error("recover does not say why it was not started");
+    const live = (await listAgents(c)).filter((a) => a.state !== "exited");
+    if (live.length > 0)
+      throw new Error(`an agent was started: ${JSON.stringify(live)}`);
+    say("no agent was started");
+    throw DONE;
+  }
   const turn2 = await waitTurn(address, 0, 120_000);
-  say(`the resumed Commander finished the resume message (turn ${turn2})`);
+  say(`the Commander finished its first message (turn ${turn2})`);
+
+  const mode2 = shownMode((await createTerminalOps(c).read(address, 40)).text);
+  const limits2 = await startedWith(c, address);
+  say(`resumed in mode: ${mode2}; started with ${JSON.stringify(limits2)}`);
+  if (cls.name === "claude-code" && mode1 === null)
+    throw new Error("no permission mode was read from the first screen");
+  if (mode2 !== mode1)
+    throw new Error(`the mode was ${mode1} and is ${mode2} after the resume`);
+  if (JSON.stringify(limits2) !== JSON.stringify(limits1))
+    throw new Error(
+      "the resumed Commander was not started with the same limits",
+    );
+  // A fresh conversation was never told the code word.
+  if (fresh) throw DONE;
 
   await createTerminalOps(c).send(address, QUESTION);
   await waitTurn(address, turn2, 300_000);
@@ -280,8 +534,15 @@ try {
   );
   ok = true;
 } catch (e) {
-  say(`FAIL: ${e instanceof Error ? e.message : String(e)}`);
-  if (client !== undefined && address !== "") {
+  ok = e === DONE;
+  if (!ok) say(`FAIL: ${e instanceof Error ? e.message : String(e)}`);
+  if (!ok && byWatcher && core !== undefined) {
+    client = await connect().catch(() => undefined);
+    say(
+      `agents: ${JSON.stringify(client && (await listAgents(client).catch(String)))}`,
+    );
+  }
+  if (!ok && client !== undefined && address !== "") {
     const screen = await createTerminalOps(client)
       .read(address, 40)
       .catch(() => undefined);

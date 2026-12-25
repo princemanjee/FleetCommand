@@ -13,14 +13,14 @@
 // ledger lines between words (chatChunks), once: an answer already in that thread (the window's copy) is never
 // written again, and a line answered here is remembered in the fleet home.
 import {
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  openSync,
-  readSync,
   closeSync,
+  existsSync,
   fstatSync,
   mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { inbox, saidIn, say } from "./mailbox.ts";

@@ -11,8 +11,11 @@ import {
   showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
-  dropTaskCache, fleetctlFor, projectDir,
+  dropTaskCache, fleetctlFor, projectDir, sayArgv,
+  berthHome, fleetLabel, isLocalFleet,
 } from "./lib.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
 import { openTermShell } from "./termshell.js";
@@ -56,6 +59,7 @@ function composer(host) {
   if (!host.tpInput) {
     host.tpInput = InputState.new({ placeholder: "Message the agent about this task…" });
     host.tpInput.on("submit", (_e, cx) => sendChat(host, cx));
+    bindDraft(host.tpInput, "commander-chat"); // task P10.SS1.SH1.T234
   }
   return host.tpInput;
 }
@@ -68,15 +72,32 @@ function sendChat(host, cx) {
   if (!own && !live) { toast(x.agent ? `${x.agent} is not running` : "No worker on this task", "There is no terminal to type into. firstmate itself listens in its own space.", "info"); return; }
   host.tpSending = true;
   cx.spawn(async (cx) => {
+    // Task P10.SS1.SH1.T234: kept in the owner-input backup before anything is sent; a team line that fails is sent
+    // again until it lands, so it leaves the box marked; a line typed into a terminal that fails goes back to the box.
+    let input = null, failed = null;
+    if (!demo()) {
+      try {
+        input = await keepInput({ kind: "commander-chat", where: p.slug, to, task: x.id, text, ...(own ? { act: { type: "fleetctl", argv: sayArgv(p.slug, to, text, x.id) } } : {}) });
+        if (own) clearDraft("commander-chat", text);
+      } catch (e) {
+        host.tpSending = false;
+        toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+        cx.notify();
+        return;
+      }
+    }
     if (demo()) toast(`Sent to ${x.agent || "the team"}`, "Demo mode: nothing was sent.", "success");
     else if (!own) {
       const err = await sendToAgent(p, x.agent, live, `About task ${x.id} (${x.title}): ${text}`);
-      if (err) { host.tpSending = false; toast(`Not delivered to ${x.agent}`, err, "error"); cx.notify(); return; }
+      if (err) { sentSuperseded(input, `not delivered (${err}); the words stayed in the box`); host.tpSending = false; toast(`Not delivered to ${x.agent}`, err, "error"); cx.notify(); return; }
+      sentOk(input);
+      clearDraft("commander-chat", text);
     } else {
-      const r = await say(p.slug, to, text, x.id);
-      if (!r.ok) { host.tpSending = false; toast("Message not sent", r.err, "error"); cx.notify(); return; }
+      const r = await say(p.slug, to, text, x.id, undefined, undefined, undefined, input);
+      if (!r.ok) { failed = r.err || "fleetctl say failed"; sentFailed(input, failed); toast("Message not delivered yet", `${failed}. It is kept and sent again until it lands.`, "error"); }
+      else sentOk(input);
     }
-    (host.tpLocal ??= {})[`${p.slug}/${x.id}`] = [...(host.tpLocal[`${p.slug}/${x.id}`] ?? []), { ts: new Date().toISOString(), from: "ty", to, text, type: "message", task: x.id, local: true }];
+    (host.tpLocal ??= {})[`${p.slug}/${x.id}`] = [...(host.tpLocal[`${p.slug}/${x.id}`] ?? []), { ts: new Date().toISOString(), from: "ty", to, text, type: "message", task: x.id, local: true, ...(input ? { input } : {}), ...(failed ? { failed } : {}) }];
     host.tpSending = false;
     host.tpInput.set_value("");
     host.tpScroll?.scroll_to_item(1e6);
@@ -109,6 +130,7 @@ export function taskPanel(host, t, tp) {
   if (tp.tab && host.tpTabAt !== tp.at) { host.tpTabAt = tp.at; host.tpTabs[key] = tp.tab; }
   const tab = TABS.includes(host.tpTabs[key]) ? host.tpTabs[key] : "overview";
   const w = x.worktree?.branch ? x.worktree : null;
+  const away = w || demo() ? null : berthHome(p, x.id); // the berth is in another machine's copy of this project
   if (tab === "changes" && w && !wtState(p, x) && demo()) wtLoad(null, p, x); // demo data is synchronous
   const setTab = (k, cx) => {
     host.tpTabs[key] = k;
@@ -199,7 +221,7 @@ export function taskPanel(host, t, tp) {
 
   let body;
   if (tab === "chat") body = chatTab(host, t, p, x, events, (it, i) => messageMenu(host, t, p, x, key, it, i, dropdown));
-  else if (tab === "changes") body = scrollY("mp-tp-scroll-ch", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(changesTab(host, t, p, x, w)));
+  else if (tab === "changes") body = scrollY("mp-tp-scroll-ch", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(changesTab(host, t, away?.p ?? p, x, w ?? away?.berth ?? null)));
   else if (tab === "terminal") body = scrollY("mp-tp-scroll-term", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(12).child(terminalTab(host, t, p, x, w, live, events)));
   else body = scrollY("mp-tp-scroll", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(overviewTab(host, t, p, x, w, live, prioDd, act)));
 
@@ -408,7 +430,9 @@ function taskEvents(host, x, key) {
     if (String(e.task) !== String(x.id)) continue;
     if (e.local && (host.tpEvents ?? []).some((y) => y.from === "ty" && y.text === e.text)) continue; // the real one arrived
     if (e.type === "task" && hist.some((h) => h.by === e.from && near(h.ts, e.ts))) continue; // already in history
-    items.push({ ts: e.ts, from: e.from, to: e.to, text: e.text, type: e.type === "message" ? "message" : e.type === "tool" ? "tool" : "history" });
+    // A line of the owner's still on its way says so (task P10.SS1.SH1.T234).
+    const mark = e.local && e.input ? markOf(e.input) : null;
+    items.push({ ts: e.ts, from: e.from, to: e.to, text: mark ? `${e.text}  [${mark}]` : e.text, type: e.type === "message" ? "message" : e.type === "tool" ? "tool" : "history" });
   }
   items.sort((a, b) => String(a.ts ?? "").localeCompare(String(b.ts ?? "")));
   return items;
@@ -517,6 +541,7 @@ function changesTab(host, t, p, x, w) {
   return v_flex().gap(16)
     .child(v_flex().gap(6)
       .child(section("Worktree"))
+      .when(Boolean(w) && !isLocalFleet(p.fleet) && !demo(), (el) => el.child(div().id("mp-tp-wt-where").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(`On ${fleetLabel(p.fleet)}`)))
       .when(!w, (el) => el.child(div().text_size(T.text.xs).line_height(1.45).text_color(t.dim).whitespace_normal()
         .child(isEngineProject(p) ? `No berth yet. fleetctl dispatch ${x.id} gives a Commander its own berth and branch.` : `No worktree. An agent gets one with hp task start ${x.id} --source <name>: its own branch and folder.`)))
       .when(Boolean(w) && !wtState(p, x), (el) => el.child(h_flex().gap(8).items_center()
@@ -613,3 +638,8 @@ function worktreeRow(host, t, p, x, act) {
       act(cx, ["worktree", "prune", String(x.id)], { p: p.slug, as: "ty" }, "Worktree removed (branch kept)");
     }, sure ? "Click again: remove the worktree folder (the branch stays)" : "Prune worktree", { size: 24, color: sure ? BAD : undefined })));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./taskpanel.js";
+import { registerMod } from "./modreg.js";
+registerMod("taskpanel", SELF_MOD);

@@ -35,8 +35,10 @@
 // put back if herdr-core refuses). The address is kept too because a tailnet with MagicDNS turned
 // off gives its machines names that do not resolve.
 
+import { spawnSync } from "node:child_process";
 import {
   closeSync,
+  existsSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -46,8 +48,6 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import net from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";

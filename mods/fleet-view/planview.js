@@ -6,7 +6,10 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
 import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
+import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
+import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
@@ -63,7 +66,37 @@ export function reloadPlan(host, p, cx) {
     s.model = r.model;
     s.labels = r.labels;
     s.rows = p?.planItems ?? null;
-    if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
+    openPlanets(s);
+    cx.notify();
+  });
+}
+const openPlanets = (s) => { if (s.model && s.open.size === 0) for (const e of childrenOf(s.model, null)) s.open.add(e.id); };
+
+// Task P30.SS1.SH1.T13 (message 28): the plan of the local copy is drawn as soon as its model is built, with the default level
+// names until the plan's own are read; it used to wait for three programs. The model is built after the draw, never in it.
+function modelFromCopy(p, s, cx) {
+  const b = (s.build ??= {});
+  if (s.rows === p.planItems || busy(b)) return;
+  runRefresh(b, cx, async (cx) => {
+    const rows = p.planItems;
+    s.model = buildPlanModel(rows, s.labels);
+    s.rows = rows;
+    openPlanets(s);
+    cx.notify();
+  });
+}
+// The level names, the workflow runs and the terminals: programs, after the plan is on screen; once per project and window.
+function planExtras(host, p, s, cx) {
+  if (s.extras) return;
+  s.extras = true;
+  cx.spawn(async (cx) => {
+    if (!s.labels) {
+      const r = await fc(p, planLabelsCall(rootOf(p)));
+      if (r.ok) { s.labels = labelsFromExport(r.out); if (s.model) s.model = { ...s.model, names: levelNames(s.labels) }; cx.notify(); }
+    }
+    const w = await fc(p, workflowViewCall(rootOf(p)));
+    s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
+    await loadTerminals(p, s);
     cx.notify();
   });
 }
@@ -126,12 +159,17 @@ function workflowsCard(t, s) {
 }
 
 // ---------------------------------------------------------------- board
+/** How many cards a column shows, and how many more a click brings. */
+export const CARDS = 20;
 function board(host, t, p, s) {
-  const cols = boardColumns(s.model, s.scope);
+  // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
+  // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
+  if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
+  const cols = s.cols, most = (st) => s.cards?.[st] ?? CARDS;
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
-    .children(c.tasks.map((x) => {
+    .children(c.tasks.slice(0, most(c.status)).map((x) => {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
       return v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
@@ -142,7 +180,9 @@ function board(host, t, p, s) {
           .child(div().text_color(pcolor).child(plabel))
           .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))))
         .child(delegateRow(host, t, p, s, x));
-    }))));
+    }))
+    .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
+      (_e, cx) => { (s.cards ??= {})[c.status] = most(c.status) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
 }
 
 // ---------------------------------------------------------------- delegate (task P21.SS2.SH1.T1)
@@ -210,8 +250,15 @@ function sendChat(p, s, cx) {
   const text = s.input?.value().trim();
   if (!id || !text) return;
   cx.spawn(async (cx) => {
+    // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is sent.
+    let kept = null;
+    try { kept = await keepInput({ kind: "commander-inbox", where: rootOf(p) ?? p?.slug ?? null, to: String(id), task: String(id), text }); } catch (e) {
+      toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+      cx.notify();
+      return;
+    }
     const r = await fc(p, chatCall(id, text, rootOf(p)));
-    if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message accepted for ${id}`, "success"); } else toast("Not sent", r.err, "error");
+    if (r.ok) { sentOk(kept); clearDraft("plan-commander-inbox", text); s.input.set_value?.(""); toast("Sent", `Message accepted for ${id}`, "success"); } else { sentSuperseded(kept, `not sent (${r.err}); the words are still in the box`); toast("Not sent", r.err, "error"); }
     await loadMessages(p, s);
     cx.notify();
   });
@@ -231,6 +278,7 @@ function selectTask(p, s, id) {
   if (!s.input) {
     s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
     s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
+    bindDraft(s.input, "plan-commander-inbox"); // task P10.SS1.SH1.T234
   }
 }
 
@@ -315,11 +363,11 @@ function taskPanelView(host, t, p, s, x) {
 // ---------------------------------------------------------------- the tab
 export function planTab(host, t, p, cx) {
   const s = state(host, p);
-  // A newer snapshot of the spacedock: the plan is built again from it (no program).
-  if (s.model && s.labels && Array.isArray(p?.planItems) && s.rows !== p.planItems) { s.model = buildPlanModel(p.planItems, s.labels); s.rows = p.planItems; }
-  if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
+  // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
+  const held = !demo() && Array.isArray(p?.planItems);
+  if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
   if (!s.model) {
-    return emptyLine(t, "mp-plan-empty", s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
+    return emptyLine(t, "mp-plan-empty", held || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
   }
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
@@ -336,3 +384,8 @@ export function planTab(host, t, p, cx) {
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
     .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./planview.js";
+import { registerMod } from "./modreg.js";
+registerMod("planview", SELF_MOD);

@@ -116,7 +116,7 @@ Set `FLEET_HOME` to use another fleet home. Tests do this so they never touch th
 
 ### Is anything built or tested on GitHub?
 
-No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. FleetCommand never runs it on its own: when merged work changes the manuals, it keeps one open decision, "The manuals changed: publish the docs update?", and publishes once when you choose to. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. FleetCommand runs it on your machines after a merge that changes the manuals, and asks you only if that publish fails. With `[docs] auto_publish = false` it asks first. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
 
 ### What is the Dollars wasted tile?
 
@@ -195,7 +195,7 @@ No. Only you or the First Mate accepts a task. `fleetctl task accept` is refused
 
 ### What does "ready for you" mean?
 
-The agent reported `done`. The task waits for review: the standing order accepts it, or the First Mate reviews it. It is never a row on the Decisions page. `fleetctl task list` and `fleetctl agent ls` show it as `ready for you`. It becomes `accepted` after `fleetctl task accept`, and `done` after the merge.
+The agent reported `done`. The task waits for review: the First Mate reviews it (where the charter's `[land] auto` is off, the standing order may accept it). It is never a row on the Decisions page. `fleetctl task list` and `fleetctl agent ls` show it as `ready for you`. It becomes `accepted` after `fleetctl task accept`, and `done` after the merge.
 
 ### Does an agent ever touch my main checkout?
 

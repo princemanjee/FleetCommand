@@ -66,3 +66,8 @@ export function extDays(dayKeys) {
   if (Date.now() - G.at > EVERY) reload();
   return { gemini: dayKeys.map((d) => G.gemini[d] ?? 0), agy: dayKeys.map((d) => G.agy[d] ?? 0) };
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./extusage.js";
+import { registerMod } from "./modreg.js";
+registerMod("extusage", SELF_MOD);

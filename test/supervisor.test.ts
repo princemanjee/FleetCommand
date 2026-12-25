@@ -569,12 +569,10 @@ describe("watcher supervisor rules (unit)", () => {
       { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) },
     );
 
-    const launched: Array<{ message: string; agent: string }> = [];
-    const restartLaunch = async (
-      _client: unknown,
-      req: { message: string; agent: string },
-    ) => {
-      launched.push({ message: req.message, agent: req.agent });
+    const launched: string[] = [];
+    const resumeLaunch = async (_client: unknown, input: { task: string }) => {
+      launched.push(input.task);
+      return { how: "fresh" as const, reason: "its session is missing" };
     };
     const core = scriptedCore([]); // no live terminal!
     const rt = createSupervisorRuntime(0);
@@ -586,7 +584,7 @@ describe("watcher supervisor rules (unit)", () => {
       wakes,
       now: 1_000,
       getProviderLeftPct: () => 5,
-      restartLaunch,
+      resumeLaunch,
     });
     expect(held1.some((a) => a.kind === "limit_hold")).toBe(true);
     expect(launched).toHaveLength(0);
@@ -595,7 +593,7 @@ describe("watcher supervisor rules (unit)", () => {
       wakes,
       now: 1_000 + LIMIT_WARN_EVERY_MS - 1,
       getProviderLeftPct: () => 5,
-      restartLaunch,
+      resumeLaunch,
     });
     expect(held2.some((a) => a.kind === "limit_hold")).toBe(false);
 
@@ -606,7 +604,7 @@ describe("watcher supervisor rules (unit)", () => {
         wakes,
         now: 100_000 + i * 60_000,
         getProviderLeftPct: () => 80,
-        restartLaunch,
+        resumeLaunch,
       });
       expect(r.some((a) => a.kind === "restart")).toBe(true);
     }
@@ -618,7 +616,7 @@ describe("watcher supervisor rules (unit)", () => {
       wakes,
       now: 100_000 + 3 * 60_000,
       getProviderLeftPct: () => 80,
-      restartLaunch,
+      resumeLaunch,
     });
     expect(gave.some((a) => a.kind === "gave_up")).toBe(true);
     expect(launched).toHaveLength(3);
@@ -641,7 +639,7 @@ describe("watcher supervisor rules (unit)", () => {
       wakes,
       now: 400_001,
       getProviderLeftPct: () => 80,
-      restartLaunch,
+      resumeLaunch,
     });
     expect(afterReset.some((a) => a.kind === "restart")).toBe(true);
     expect(launched).toHaveLength(4);
@@ -653,16 +651,19 @@ describe("watcher supervisor rules (unit)", () => {
       wakes,
       now: 460_000,
       getProviderLeftPct: () => 80,
-      restartLaunch,
+      resumeLaunch,
     });
     expect(launched).toHaveLength(4);
   });
 
   // Task P16.SS1.SH1.T3: the restart resumes a Commander whose native session is ready, and
-  // records supervisor.retried with how; a session that is not ready keeps today's path and says why.
+  // records supervisor.retried with how; one that is not ready is started fresh and says why, by the
+  // same resumeTask (task P30.SS1.SH1.T31; its limits: test/resume-same-launch.test.ts).
   test("auto-restart resumes when the session is ready and records supervisor.retried with resume; otherwise fresh with the reason", async () => {
-    const SID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-    const setup = async (name: string, transcript: boolean) => {
+    const setup = async (
+      name: string,
+      started: { how: "resume" | "fresh"; reason: string | null },
+    ) => {
       const home = joinPath(PLAT, base, `u-resume-${name}`);
       const repo = await makeSpacedock(`resume-${name}`, home, [
         { id: "T1", title: "Come back", status: "doing" },
@@ -682,27 +683,6 @@ describe("watcher supervisor rules (unit)", () => {
         },
         { mirrorDir },
       );
-      await appendEvent(
-        repo,
-        {
-          kind: "ship.session",
-          data: {
-            task: "T1",
-            class: "claude-code",
-            session: SID,
-            berth: "/x/berth",
-            sector: "here",
-          },
-        },
-        { mirrorDir },
-      );
-      const projects = joinPath(PLAT, home, ".claude", "projects", "-x-berth");
-      mkdirSync(projects, { recursive: true });
-      if (transcript)
-        writeFileSync(
-          joinPath(PLAT, projects, `${SID}.jsonl`),
-          `${JSON.stringify({ type: "assistant" })}\n`,
-        );
       const resumed: string[] = [];
       const fresh: string[] = [];
       const actions = await runSupervisorPass(
@@ -713,10 +693,9 @@ describe("watcher supervisor rules (unit)", () => {
           wakes: wakeQueuePaths(home),
           now: 100_000,
           getProviderLeftPct: () => 80,
-          preflight: { home, machine: "here" },
           resumeLaunch: async (_c, input) => {
             resumed.push(`${input.task} ${input.by}`);
-            return { how: "resume", reason: null };
+            return started;
           },
           restartLaunch: async (_c, req) => {
             fresh.push(req.message);
@@ -729,7 +708,7 @@ describe("watcher supervisor rules (unit)", () => {
       return { actions, resumed, fresh, retried };
     };
 
-    const ready = await setup("ready", true);
+    const ready = await setup("ready", { how: "resume", reason: null });
     expect(ready.resumed).toEqual(["T1 supervisor"]);
     expect(ready.fresh).toEqual([]);
     expect(ready.actions.find((a) => a.kind === "restart")?.detail).toContain(
@@ -738,9 +717,12 @@ describe("watcher supervisor rules (unit)", () => {
     expect(ready.retried).toHaveLength(1);
     expect(ready.retried[0]?.data).toMatchObject({ task: "T1", how: "resume" });
 
-    const missing = await setup("missing", false);
-    expect(missing.resumed).toEqual([]);
-    expect(missing.fresh).toHaveLength(1);
+    const missing = await setup("missing", {
+      how: "fresh",
+      reason: "its native session is missing: no file",
+    });
+    expect(missing.resumed).toEqual(["T1 supervisor"]);
+    expect(missing.fresh).toEqual([]);
     expect(missing.retried[0]?.data).toMatchObject({
       task: "T1",
       how: "fresh",
@@ -777,9 +759,9 @@ describe("watcher supervisor rules (unit)", () => {
         wakes: wakeQueuePaths(home),
         now: 100_000,
         getProviderLeftPct: () => 80,
-        preflight: { home, machine: "here" },
-        restartLaunch: async (_c, req) => {
-          fresh.push(req.message);
+        resumeLaunch: async (_c, input) => {
+          fresh.push(input.task);
+          return { how: "fresh", reason: "its session is missing" };
         },
       });
     const asleep = await run();
@@ -827,8 +809,9 @@ describe("watcher supervisor rules (unit)", () => {
           wakes: wakeQueuePaths(home),
           now,
           getProviderLeftPct: () => 80,
-          restartLaunch: async (_c, req) => {
-            launched.push(req.agent);
+          resumeLaunch: async (_c, input) => {
+            launched.push(input.task);
+            return { how: "resume", reason: null };
           },
         });
 
@@ -854,6 +837,66 @@ describe("watcher supervisor rules (unit)", () => {
         true,
       );
       expect(launched).toEqual(["T1"]);
+    });
+  }
+
+  // Task P10.SS1.SH1.T235: P30.SS1.SH1.T2 was resumed four times after the First Mate closed it,
+  // though it was accepted and only its landing had failed. An accepted Task, or one whose own
+  // report is done (also before a later catch-up dispatch), is never auto-restarted.
+  for (const why of ["accepted", "done before a catch-up dispatch"]) {
+    test(`a doing task that is ${why} is never auto-restarted`, async () => {
+      const home = joinPath(PLAT, base, `u-${why.replace(/\W+/g, "-")}`);
+      const repo = await makeSpacedock(`closed-${why.length}`, home, [
+        { id: "T1", title: "Landing failed on load", status: "doing" },
+      ]);
+      const dockName = readSpacedockRegistry(home)[0]?.name as string;
+      const mirrorDir = spacedockMirrorDir(repo, { fleetHome: home });
+      const dispatch = () =>
+        appendEvent(
+          repo,
+          {
+            kind: DISPATCH_EVENT,
+            data: {
+              task: "T1",
+              spacedock: dockName,
+              class: "claude-code",
+              kind: "build",
+            },
+          },
+          { mirrorDir },
+        );
+      await dispatch();
+      if (why === "accepted")
+        await acceptItem(repo, "T1", "accepted for the test");
+      else {
+        await appendEvent(
+          repo,
+          {
+            kind: REPORT_KIND,
+            actor: "cmd-T1",
+            data: { state: "done", line: "built it" },
+          },
+          { mirrorDir },
+        );
+        await dispatch(); // a catch-up worker on the same Task, then closed
+      }
+      const launched: string[] = [];
+      const actions = await runSupervisorPass(
+        scriptedCore([]).client,
+        createSupervisorRuntime(0),
+        {
+          fleetHome: home,
+          wakes: wakeQueuePaths(home),
+          now: 100_000,
+          getProviderLeftPct: () => 80,
+          resumeLaunch: async (_c, input) => {
+            launched.push(input.task);
+            return { how: "resume", reason: null };
+          },
+        },
+      );
+      expect(actions.some((a) => a.kind === "restart")).toBe(false);
+      expect(launched).toEqual([]);
     });
   }
 
@@ -1053,6 +1096,13 @@ describe("watcher supervisor rules (unit)", () => {
     await say(repo, ADMIRAL, "alice", "old message", mirror);
     expect(
       await scanChatNudges(core.client, rt, { fleetHome: home, now: 1_000 }),
+    ).toHaveLength(0);
+
+    // A proof window's lines on a real project wake nobody (task P30.SS1.SH1.T21).
+    await say(repo, "proof", "alice", "a test line", mirror);
+    await say(repo, "proof", "all", "Hey @bob, a test line", mirror);
+    expect(
+      await scanChatNudges(core.client, rt, { fleetHome: home, now: 2_000 }),
     ).toHaveLength(0);
 
     // Team message with @bob wakes only bob (not lead alice).
@@ -1302,8 +1352,8 @@ describe("screens have no supervisor or nudge timers", () => {
     expect(text).toContain("resetRestarts");
   });
 
-  test("mods/fleet-view/main.js does not start a screen supervisor", () => {
-    const text = readFileSync(joinPath(PLAT, modDir, "main.js"), "utf8");
+  test("mods/fleet-view/views.js does not start a screen supervisor", () => {
+    const text = readFileSync(joinPath(PLAT, modDir, "views.js"), "utf8");
     expect(text).not.toContain("startSupervisor");
     expect(text).not.toContain("./supervisor.js");
   });

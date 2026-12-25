@@ -103,3 +103,8 @@ Notes writes the open note to its store 2 s after typing stops, and on every swi
 ## Evidence
 - NotesShared.framework: -[ICNoteEditorViewController textViewDidChange:] schedules -saveNoteAfterDelay:.
 `;
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./assimilationfixture.js";
+import { registerMod } from "./modreg.js";
+registerMod("assimilationfixture", SELF_MOD);

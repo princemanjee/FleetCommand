@@ -14,7 +14,7 @@ import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, 
 import * as fs from "./safefs.js";
 import { savedEditor } from "./editorpick.js";
 import {
-  MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
+  moving, MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
   loadMachines, openSettings, cachedSpacedock, isLocalFleet, readHere,
 } from "./lib.js";
 
@@ -620,7 +620,7 @@ export class EditorBar {
       .when(other, (el) => el.child(btn("mp-ed-which", "settings", st.plain, () => openSettings(), { tip: `${st.plain} is the editor here · change it in Settings` })))
       .when(Boolean(!other && this.setup && !this.ready), (el) => el.child(h_flex().flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
         .text_size(T.text.xs).text_color(t.muted).bg(t.raised).border_1().border_color(t.border).tooltip("First start: downloading the editor plugins (about 30 s). The editor continues by itself.")
-        .child(svg(icon("loader")).size(T.icon.sm).text_color(t.accent).loop("opacity", { from: 0.35, to: 1, period: 1000 }))
+        .child(svg(icon("loader")).size(T.icon.sm).text_color(t.accent).when(moving(), (e) => e.loop("opacity", { from: 0.35, to: 1, period: 1000 })))
         .child("Setting up editor plugins…")))
       .when(!other && this.rg === false, (el) => el.child(btn("mp-ed-rg", "plus", "ripgrep", () => installRipgrep(vm), { tip: "Install ripgrep for fast Ctrl+P and project search" })))
       .when(!other, (el) => el
@@ -633,3 +633,8 @@ export class EditorBar {
     return row;
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./editor.js";
+import { registerMod } from "./modreg.js";
+registerMod("editor", SELF_MOD);

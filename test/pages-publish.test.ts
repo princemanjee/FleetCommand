@@ -1,7 +1,13 @@
 // `bun run pages:publish` (P8.SS1.SH1.T78): the parts that need neither Docker nor GitHub. The
 // build and the staged gh-pages commit are tried for real with `bun run pages:publish -- --dry-run`.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import {
   addInstallers,
@@ -12,6 +18,7 @@ import {
   missingInstallers,
   pagesDirs,
   parseArgs,
+  runFromCommit,
   uncommitted,
 } from "../scripts/pages-publish.ts";
 import { scratchDir } from "../src/scratch.ts";
@@ -38,6 +45,58 @@ describe("pages:publish", () => {
       allowDirty: true,
     });
     expect(() => parseArgs(["--push"])).toThrow("unknown option --push");
+  });
+
+  // Task P10.SS1.SH1.T228: a publish from a machine with no Docker is handed to the Mac, which builds with --here.
+  test("--here builds on this machine only", () => {
+    expect(parseArgs(["--here"]).here).toBe(true);
+    expect(parseArgs([]).here).toBeUndefined();
+  });
+
+  test("--commit runs the commit's own scripts, so a checkout on another branch cannot judge it", () => {
+    const dir = scratchDir("pages-from-commit-");
+    try {
+      const g = (...a: string[]) => {
+        const r = Bun.spawnSync(["git", ...a], { cwd: dir });
+        if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+        return r.stdout.toString().trim();
+      };
+      g("init", "--quiet");
+      g("config", "user.email", "t@example.com");
+      g("config", "user.name", "t");
+      mkdirSync(join(dir, "scripts"), { recursive: true });
+      // A commit whose own script reports where it runs and which repository it was told to publish.
+      writeFileSync(
+        join(dir, "scripts", "pages-publish.ts"),
+        `// FC_PAGES_REPO\nconsole.log("tool=" + import.meta.dir + " repo=" + process.env.FC_PAGES_REPO + " args=" + process.argv.slice(2).join(","));\nprocess.exit(7);\n`,
+      );
+      g("add", "-A");
+      g("commit", "--quiet", "-m", "new");
+      const newer = g("rev-parse", "HEAD");
+      // An older commit whose script knows nothing of running from a copy.
+      writeFileSync(
+        join(dir, "scripts", "pages-publish.ts"),
+        "process.exit(0);\n",
+      );
+      g("commit", "--quiet", "-am", "old");
+      const older = g("rev-parse", "HEAD");
+
+      const dirs = pagesDirs(dir);
+      mkdirSync(dirs.work, { recursive: true });
+      // The commit's own script ran (it exits 7); this checkout's pages-publish.ts never would.
+      const code = runFromCommit(dir, dirs, newer, ["--commit", newer]);
+      expect(code).toBe(7);
+      // The unpacked copy is removed afterwards.
+      expect(
+        readdirSync(dirs.work).filter((n) => n.startsWith("tool")),
+      ).toEqual([]);
+      // A commit that predates this is not run from a copy: the caller goes on with this checkout's scripts.
+      expect(runFromCommit(dir, dirs, older, ["--commit", older])).toBe(
+        undefined,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // Task P2.SS1.SH1.T42: the owner's publish stopped on stray untracked files in the checkout.

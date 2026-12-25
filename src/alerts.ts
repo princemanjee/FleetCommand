@@ -11,8 +11,8 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { joinPath, type Platform, resolveProgram } from "./paths.ts";
 import type { LedgerRecord } from "./ledger.ts";
+import { joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
 

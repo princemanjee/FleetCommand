@@ -5,7 +5,9 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
+import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { countKnown } from "./localcopy.js";
+import { demo, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -132,8 +134,15 @@ export class Status {
     repeat(cx, LOCAL_EVERY, (cx) => this.probeLocal(cx), alive);
     watchData(cx, (cx) => cx.spawn(async (cx) => {
       const before = this.machines.map((m) => m.name).join(",");
+      // A list read before the copy is in names this machine alone, and the next round is 10 s away: wait for it.
+      // The projects are built from it a moment later: read before that, the bar said "No project" for 10 s (task P30.SS1.SH1.T19).
+      const early = !(await sharedReady(cx));
+      if (!early) await everyPageReady(cx);
       this.machines = await loadMachines();
+      this.machinesRead = !early;
+      const fromCopy = liveUsable() && liveProjectsReady(); // a read of the copy before its spacedocks were built is empty
       this.projects = await listAllProjects().catch(() => []);
+      this.projectsFromCopy = fromCopy && liveUsable();
       if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
       cx.notify();
@@ -176,6 +185,8 @@ export class Status {
         }
       } catch {}
       this.busy = false;
+      // This machine's page and row take the first figures at once, not at the next round over the machines.
+      if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
       cx.notify();
     });
   }
@@ -196,9 +207,9 @@ export class Status {
           // Network is not measured for this computer: null, not a zero that reads as an idle link (task 162).
           st = s ? { ok: true, cpu: s.cpu, rx: null, tx: null, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
             disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null }
-            : { ok: false, err: "Measuring…" };
-        } else
-        try {
+            : statsOfMachine(m) ?? { ok: false, err: "Measuring…" };
+        } else if (statsOfMachine(m)) st = statsOfMachine(m);
+        else try {
           if (m.herdr) st = await coreStats(exec, (name) => hp(["stats"], { fleet: name, json: true }, 14000), m.name);
           else {
             const r = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });
@@ -238,37 +249,43 @@ export class Status {
     const working = p ? p.agents.filter((a) => !isWatcher(a)).map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
     // The map counts with every Task loaded; while it has done so lately its number is the one shown here.
     const mapped = shared("mp.mapCounts");
-    const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(this.projects ?? [], { tasksKnown: false }).waiting;
+    const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(liveUsable() && liveProjectsReady() ? liveProjectsNow() : (this.projects ?? []), { tasksKnown: false }).waiting;
     const stats = demo() ? vmStats() : this.stats;
     const offline = this.machines.filter((m) => machineOnline(m, stats) === false).map((m) => m.name);
     const out = [];
-    out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
+    out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
     if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
-    const everyone = fleetAgents(this.projects ?? []);
-    const busy = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)?.status === "working").length;
-    const live = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)).length;
-    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: `${live} agent${live === 1 ? "" : "s"} · ${busy} working`, tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
-      go: () => import("./sidebar.js").then((m) => m.openMode("agents")) });
+    // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
+    // with the store stopped the bar showed "agents: reading…" until its timed read came round.
+    const copyNow = liveUsable() && liveProjectsReady();
+    const { running: live, working: busy } = runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []));
+    // Until the spacedocks are built from the local copy the count is not known: never a 0.
+    const known = liveBaseReady() && (copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
+    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
+      go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
     // plain sentence (livestore.js plainError), never the password.
     const lv = shared("mp.live");
     if (lv && lv.phase && lv.phase !== "off" && lv.phase !== "stopped") {
       const ok = lv.phase === "live";
-      const asOf = lv.asOf ? ` · last change ${fmtTime(new Date(lv.asOf).toISOString())}` : "";
-      const text = ok ? `Live · ${lv.keys} values` : lv.error && lv.phase === "down" ? lv.error : lv.phase === "loading" ? "Live store: reading every value…" : "Live store: connecting…";
+      // Task P10.SS1.SH1.T231: a poll every couple of minutes, and one at once on Enter or a click here.
+      const at = (ms) => fmtTime(new Date(ms).toISOString());
+      const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
+      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
+      const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
       out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
-        tip: ok ? `Connected to the live store; ${lv.keys} values held and followed as they change${asOf}.\nSaved to live/last.json at most every 5 s.` : `${lv.error ?? "Connecting to the live store."}${asOf}`, go: () => {} });
+        tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
     }
-    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting for orders` : "0 waiting for orders", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
-      go: () => import("./attention.js").then((m) => m.jumpNextWaiting()) });
+    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
+      go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
     out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
     out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : NaN, OK, storeTip));
-    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : this.machines.length ? OK : t.dim, text: `${this.machines.length - offline.length}/${this.machines.length} online`,
+    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : this.machines.length ? OK : t.dim, text: this.machinesRead || demo() ? `${this.machines.length - offline.length}/${this.machines.length} online` : "machines: reading…",
       tip: (offline.length ? `Offline: ${offline.join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
@@ -277,7 +294,7 @@ export class Status {
       out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: `${r.name} ${signedOut ? "log in" : main ? `${Math.round(main.pct)}%` : "–"}`, color: signedOut ? WARN : main ? limitColor(main.pct, t) : t.dim,
         tip: `${r.name} usage left\n${limitTip(r)}\nEnter: ${signedOut ? "log in" : "refresh"}`, go: () => (signedOut ? loginProvider(r.key) : refreshLimits()) });
     }
-    out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => import("./palette.js").then((m) => m.openPaletteWith({ mode: "keys" })) });
+    out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteWith({ mode: "keys" })) });
     return out;
   }
 
@@ -329,3 +346,8 @@ export class Status {
       .children(items.filter((x) => x.side === "r").map(cell));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./status.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("status", SELF_MOD);

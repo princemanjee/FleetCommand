@@ -17,14 +17,15 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, run, settings } from "herdr";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { kbd } from "./ide.js";
 import {
-  fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
+  moving, fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
   projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLive, liveAssimilationsNow } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -69,12 +70,15 @@ S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 }; S.zoom = 1; S.legend = false; // the l
 
 // ------------------------------------------------------------ data
 const ASSIM_EVERY = 60000;
-async function load() {
+async function load(beat) {
   const out = [], all = [];
   // Task P26.SS4.SH1.T2: with the live store the map reads memory: the projects, their plans and agents, and the
   // Assimilations come from the live values, so no fleetctl program starts and no other machine is asked.
   const fromLive = liveUsable();
-  for (const p0 of fromLive ? listAllProjectsLive() : await listAllProjects()) {
+  const nap = () => { beat?.(); return pause(1); };
+  let from = Date.now();
+  for (const p0 of fromLive ? await listAllProjectsLiveSliced(nap) : await listAllProjects()) {
+    if (fromLive && Date.now() - from >= 15) { await nap(); from = Date.now(); }
     const full = await loadProject(p0.slug).catch(() => null);
     const agents = arr(p0.agents).filter((a) => !isWatcher(a));
     const pastAgents = arr(p0.pastAgents).filter((a) => !isWatcher(a));
@@ -103,12 +107,11 @@ async function load() {
   return out;
 }
 function refresh(cx) {
-  S.loading = Date.now();
-  cx.spawn(async (cx) => {
-    try { S.projects = await load(); } catch {}
-    S.at = Date.now(); S.loading = 0;
+  runRefresh(S, cx, async (cx, beat) => {
+    try { S.projects = await load(beat); } catch {}
+    S.at = Date.now();
     cx.notify();
-  });
+  }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
 // One agent's place on the map. Its tasks come from the index lib.workerTasksOf keeps per data refresh (by name, queue id
@@ -185,7 +188,7 @@ function ensureTick(cx) {
   task = cx.timer.every(1000, (cx) => {
     if (!mine() || view().kind !== "map") { if (mine()) S.lastTick = 0; try { task?.cancel(); } catch {} return; }
     S.lastTick = Date.now();
-    if (!liveWaiting() && Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+    if (!liveWaiting() && Date.now() - S.at > (liveUsable() ? 1500 : 6000) && !busy(S)) refresh(cx);
   });
 }
 
@@ -409,7 +412,7 @@ function ghostEl(t, G, f, dropOn) {
   const tip = `${f.a.name} · ${f.p.loose ? "loose agent" : f.p.name} · on ${f.mach ?? "this computer"}${f.tool ? ` · ${f.tool}` : ""}\n${STATE_EN[f.state]}: ${f.why}${req ? ` · ${reqTxt}${req.reason ? `: ${req.reason}` : ""}` : ""}`;
   const ring = div().absolute().left(-Math.round(g * 0.12)).top(gh - Math.round(g * 0.2)).w(Math.round(g * 1.24)).h(Math.round(g * 0.34)).rounded_full();
   let shadow;
-  if (f.state === "working") shadow = ring.bg(alpha(OK, "88")).border_1().border_color(OK).loop("opacity", { from: 0.35, to: 1, period: 1400 });
+  if (f.state === "working") shadow = ring.bg(alpha(OK, "88")).border_1().border_color(OK).when(moving(), (e) => e.loop("opacity", { from: 0.35, to: 1, period: 1400 }));
   else if (f.state === "waiting") shadow = ring.bg(alpha(WARN, "33")).border_2().border_color(WARN);
   else if (f.state === "blocked") shadow = ring.bg(alpha(BAD, "55")).border_2().border_color(BAD);
   else if (f.state === "review") shadow = ring.bg(alpha(INFO, "44")).border_1().border_color(INFO);
@@ -436,7 +439,7 @@ function ghostEl(t, G, f, dropOn) {
     .when(f.state === "waiting", (e) => e.child(bubble("!", WARN)))
     .when(f.state === "blocked", (e) => e.child(bubble("!", BAD)))
     .when(sleepy, (e) => e.child(div().absolute().top(-Math.round(g * 0.3)).left(Math.round(g * 0.7)).text_size(T.text.sm).font_semibold().text_color("#e8efe9")
-      .loop("opacity", { from: 0.2, to: 1, period: 2400 }).child("z z")))
+      .when(moving(), (e) => e.loop("opacity", { from: 0.2, to: 1, period: 2400 })).child("z z")))
     .child(h_flex().absolute().top(gh + 2).left(Math.round((g - labelW) / 2)).w(labelW).justify_center()
       .child(h_flex().max_w(labelW).h(16).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(sel ? t.accent : "#0d1410cc")
         .child(div().flex_none().size(T.dot).rounded_full().bg(c))
@@ -492,7 +495,7 @@ function borgSector(t, G, list) {
 ${stageLabel(a.stage)} · ${a.project} · ${fleetLabel(a.fleet)}
 Click to open it`)
           .on_click(() => openAssimilations(key))
-          .when(lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+          .when(lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
           .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
         .child(h_flex().mt(4).gap(4).justify_center().flex_wrap().max_w(bw).children(sp.map((x, j) => {
           const on = sphereLit(x), paused = scanTone(x?.scan?.state) === "bad";
@@ -502,7 +505,7 @@ ${x.path}
 on ${x.sector} · Scan ${scanLabel(x?.scan?.state).toLowerCase()}
 Click to open it`)
             .on_click(() => openAssimilations(key, `species:${x.name}`))
-            .when(on, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_1().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+            .when(on, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_1().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
             .when(paused, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_2().border_color("#e5484d")))
             .child(image(`mods/${MOD}/icons/borg-sphere.png`).w(ss).h(ss));
         })))
@@ -530,7 +533,7 @@ ${a.state}${a.lit ? "" : " (dimmed)"}
 Click to open it`)
           .on_click((_e, cx) => { S.assimSel = sel ? null : cubeKey(a); if (S.assimSel) { S.pastOpen = false; S.moreOpen = null; } cx.notify(); })
           .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
-            .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+            .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 1600 }))))
             .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
           .child(div().max_w(Math.min(cw - 6, 150)).mt(2).truncate().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
       }));
@@ -733,7 +736,7 @@ export function blockedObjects(t, G, list) {
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
-          .bg(alpha(BAD, "99")).border_2().border_color("#ff8a80").loop("opacity", { from: 0.6, to: 1, period: 1100 }))
+          .bg(alpha(BAD, "99")).border_2().border_color("#ff8a80").when(moving(), (e) => e.loop("opacity", { from: 0.6, to: 1, period: 1100 })))
         .child(div().absolute().left(0).top(0).w(s).h(sh).opacity(0.78).child(image(targetImg(`${it.p.slug}:${it.x.id}`, it.x.hold != null)).w(s).h(sh)))
         .child(h_flex().absolute().top(Math.round(sh * 0.3)).left(Math.round(s * 0.82)).size(Math.round(clamp(s * 0.38, 13, 20))).rounded_full().items_center().justify_center()
           .bg(BAD).border_1().border_color("#2a1210").text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!")))
@@ -884,7 +887,7 @@ function resultBar(t) {
   const col = r.level === "error" ? BAD : r.level === "success" ? OK : r.level === "busy" ? INFO : WARN;
   return h_flex().id("mp-map-result").absolute().bottom(T.sp.xl).left(0).right(0).justify_center()
     .child(panel(t).p(T.sp.md).pl(T.pad.card).gap(T.sp.lg).items_center().max_w(640).border_color(col).on_mouse_down("left", stopDown)
-      .child(div().flex_none().size(10).rounded_full().bg(col).when(r.level === "busy", (e) => e.loop("opacity", { from: 0.3, to: 1, period: 900 })))
+      .child(div().flex_none().size(10).rounded_full().bg(col).when(r.level === "busy", (e) => e.when(moving(), (e) => e.loop("opacity", { from: 0.3, to: 1, period: 900 }))))
       .child(v_flex().flex_1().min_w(0)
         .child(div().text_size(T.text.sm).font_medium().child(r.title))
         .when(Boolean(r.body), (e) => e.child(div().text_size(T.text.xs).text_color(t.muted).child(r.body))))
@@ -904,7 +907,8 @@ function confirmBar(t) {
 // Ships drawn on the map and past ships, watchers left out (bug B11).
 export function mapShipFacts(projects) {
   const list = arr(projects);
-  const every = list.flatMap((p) => arr(p?.agents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)));
+  // Task P30.SS1.SH1.T10: each agent once: every spacedock of a fleet lists the same agents, so a ship was drawn and counted once per spacedock.
+  const every = fleetAgents(list).map(({ p, a }) => factsOf(p, a));
   const past = [...every.filter((f) => f.state === "gone"), ...list.flatMap((p) => arr(p?.pastAgents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)))];
   return { every, past, all: every.filter((f) => f.state !== "gone").sort(byRank) };
 }
@@ -913,7 +917,7 @@ export function mapShipFacts(projects) {
 export function mapView(ws, t, cx) {
   // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
   if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
-  else if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  else if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && !busy(S)) refresh(cx);
   ensureTick(cx);
   const dev = shared("mp.devMapSel");
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
@@ -1054,3 +1058,8 @@ export function mapView(ws, t, cx) {
     .when(Boolean(S.confirm), (e) => e.child(confirmBar(t)))
     .when(!S.confirm && Boolean(S.result) && (S.result.level === "busy" ? Date.now() - S.result.at < 60000 : Date.now() - S.result.at < 12000), (e) => e.child(resultBar(t)));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./mapview.js";
+import { registerMod } from "./modreg.js";
+registerMod("mapview", SELF_MOD);

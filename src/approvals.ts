@@ -8,20 +8,13 @@
 // completed until answered. Answering with `approve`/`reject` releases the hold, and
 // answering the hold directly with `fleetctl hold answer` resolves the approval too.
 // Standard library only.
+
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { checkTaskName } from "./berth.ts";
 import { SILO_DIR } from "./commission.ts";
-import { randomUUID } from "node:crypto";
 import { answerHold } from "./hold.ts";
-import {
-  ALLOW_ONCE,
-  ALLOW_SESSION,
-  DENY,
-  expirePermissions,
-  holdPermission,
-  verdictOf,
-} from "./permission.ts";
 import {
   appendEvent,
   LedgerError,
@@ -34,11 +27,20 @@ import { ADMIRAL } from "./mailbox.ts";
 import { fileDecision } from "./memory-filing.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import {
+  ALLOW_ONCE,
+  ALLOW_SESSION,
+  DENY,
+  expirePermissions,
+  holdPermission,
+  verdictOf,
+} from "./permission.ts";
+import {
   type Hold,
   PlanError,
   type PlanOptions,
   readPlan,
 } from "./plan-store.ts";
+import { ownerSpeaker, PROOF_SENDER } from "./proof-source.ts";
 import { MAX_LINE, ReportError, resolveSpacedock } from "./report.ts";
 
 export const ASK_KIND = "approval.ask";
@@ -98,6 +100,8 @@ export interface DecideInput {
   words?: string;
   /** An approval for the whole session (`fleetctl approve --session`) rather than this one request. */
   session?: boolean;
+  /** The environment a proof window is told by; this program's own by default. */
+  env?: Record<string, string | undefined>;
   now?: Date;
 }
 
@@ -397,7 +401,7 @@ export async function decideApproval(
   const req = getApproval(root, input.id, o);
   if (req.status !== "pending")
     throw new ApprovalError(`approval ${req.id} is already ${req.status}`);
-  const by = input.by ?? req.to;
+  const by = ownerSpeaker(input.by ?? req.to, root, input.env);
   checkAgent(by, "decider");
   const words = input.words ?? "";
 
@@ -424,7 +428,11 @@ export async function decideApproval(
             id: req.hold,
             option,
             words: words.trim() !== "" ? words : input.decision,
-            by: isAdmiral(by) ? "fleet-admiral" : "first-mate",
+            by: isAdmiral(by)
+              ? "fleet-admiral"
+              : by === PROOF_SENDER
+                ? "proof"
+                : "first-mate",
             now: input.now,
           },
           planOpts(o),
@@ -788,6 +796,7 @@ export async function runApprovalCommand(
           by,
           words,
           session: one(f, "session") === "true",
+          env,
         },
         opts,
       );

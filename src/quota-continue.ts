@@ -11,8 +11,9 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { agentMissing, agentState, CLASS_LABEL } from "./adapters.ts";
 import { routeOf } from "./agent-model.ts";
+import { codexUsageLimit } from "./codex-limit.ts";
 import {
   LABEL_ROLE,
   LABEL_SHIP,
@@ -23,10 +24,9 @@ import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { codexUsageLimit } from "./codex-limit.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
-import { recordedSession } from "./session-preflight.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { recordedSession } from "./session-preflight.ts";
 import { type ResumeResult, resumeExpiredShips } from "./shield.ts";
 import { hashScreen, taskIsDone } from "./stale.ts";
 
@@ -758,8 +758,10 @@ export async function resumeQuotaHolds(
   const terminals =
     o.terminals ?? (await client.call("terminal.list", {})).terminals;
   const liveByAddr = new Map<string, Terminal>();
+  // One left with only a shell counts as gone (task P30.SS1.SH1.T30).
   for (const t of terminals)
-    if (t.state !== "finished") liveByAddr.set(t.address, t);
+    if (t.state !== "finished" && !agentMissing(t))
+      liveByAddr.set(t.address, t);
 
   const ops = createTerminalOps(client);
   const roots = spacedockRootMap(fleetHome, o.home);
@@ -775,7 +777,7 @@ export async function resumeQuotaHolds(
   for (const hold of state.holds) {
     const live = liveByAddr.get(hold.terminal);
     if (live === undefined) {
-      // Terminal finished or gone: drop stale hold.
+      // Terminal finished, gone or left with only a shell: drop stale hold.
       changed = true;
       continue;
     }
@@ -924,7 +926,8 @@ export async function quotaContinuePass(
   const { terminals } = await client.call("terminal.list", {});
   const liveByAddr = new Map<string, Terminal>();
   for (const t of terminals)
-    if (t.state !== "finished") liveByAddr.set(t.address, t);
+    if (t.state !== "finished" && !agentMissing(t))
+      liveByAddr.set(t.address, t);
 
   const state = readQuotaHolds(fleetHome);
   const roots = spacedockRootMap(fleetHome, o.home);
