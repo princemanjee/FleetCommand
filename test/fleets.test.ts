@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
 import {
   carryValueFile,
@@ -413,7 +414,10 @@ describe("another fleet's output reaches a pipe whole (P1.SS2.SH1.T11)", () => {
     "writeStdout has written everything before the process exits",
     async () => {
       const dir = mkdtempSync(join(tmpdir(), "fleet-pipe-"));
-      const sector = new URL("../src/sector.ts", import.meta.url).pathname;
+      // Not .pathname: Bun 1.5 writes a "~" in the folder's name as %7E there.
+      const sector = fileURLToPath(
+        new URL("../src/sector.ts", import.meta.url),
+      );
       const script = join(dir, "w.ts");
       writeFileSync(
         script,
