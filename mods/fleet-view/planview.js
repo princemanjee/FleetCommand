@@ -12,7 +12,7 @@ import { shared, setShared } from "herdr";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
-  STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
+  STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
@@ -166,11 +166,14 @@ function workflowsCard(t, s) {
 // ---------------------------------------------------------------- board
 /** How many cards a column shows, and how many more a click brings. */
 export const CARDS = 20;
+function boardCols(s) {
+  if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
+  return s.cols;
+}
 function board(host, t, p, s) {
   // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
-  if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
-  const cols = s.cols, most = (st) => s.cards?.[st] ?? CARDS;
+  const cols = boardCols(s), most = (st) => s.cards?.[st] ?? CARDS;
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
@@ -420,6 +423,8 @@ export function planTab(host, t, p, cx) {
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "Board: while the plan is read" : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
+      // What the board holds and that it scrolls (review, message 2): it showed three columns and hid the rest.
+      .when(!reading && Boolean(boardSign(boardCols(s), TASK_EN)), (el) => el.child(div().id("mp-plan-board-sign").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(boardSign(boardCols(s), TASK_EN))))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
     .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));

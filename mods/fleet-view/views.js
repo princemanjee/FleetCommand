@@ -29,12 +29,13 @@ import { HvToast, isToastProps } from "./toast.js"; // the layout's notification
 import { TermPeek } from "./termpeek.js";
 import { TermShell } from "./termshell.js";
 import { WasteDialog } from "./waste.js";
+import { PaneHead } from "./panehead.js";
 import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
 
 const ROLES = {
   toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty,
   "editor-bar": EditorBar, splash: Splash, tour: Tour, sidebar: Sidebar, view: Workspace, chat: Chat, status: Status,
-  form: Form, palette: Palette, termpeek: TermPeek, termshell: TermShell, waste: WasteDialog,
+  "pane-head": PaneHead, form: Form, palette: Palette, termpeek: TermPeek, termshell: TermShell, waste: WasteDialog,
   "lcars-top": LcarsTop, "lcars-side": LcarsSide, "lcars-tabs": LcarsTabs, "lcars-bottom": LcarsBottom, "lcars-machines": LcarsMachines,
 };
 

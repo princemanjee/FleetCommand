@@ -127,6 +127,13 @@ export function summaryLine(model) {
 // One row's progress text: "3/5 done".
 export const progressText = (c) => `${c.done}/${c.total} done`;
 
+// The board's own line (review, message 2 of task P30.SS2.SH4.T5): it is wider than the page and showed three columns
+// with no sign of the rest, so it names every column with its count and says that it scrolls.
+export function boardSign(cols, names = {}) {
+  const list = (cols ?? []).map((c) => `${names[c.status] ?? c.status} ${c.tasks.length}`);
+  return list.length > 3 ? `${list.length} columns, scroll sideways for all: ${list.join(" · ")}` : "";
+}
+
 // The board: tasks in status columns, optionally only those under one item, ordered by priority then number.
 export function boardColumns(model, scopeId) {
   const inScope = (item) => {
