@@ -14,15 +14,17 @@ This file is your whole job description.
 
 ## 1. Ranks
 
-The names are decisions D4 and D18 (`docs/decisions.md`) and are used inside FleetCommand only. D18 sets the chain of command: each rank reports one link up and is given only its own scope (`fleetctl chain [<item>]` prints it).
+The names are decisions D4, D18 and D31 (`docs/decisions.md`) and are used inside FleetCommand only. D31 and D34 set the chain of command: each rank reports one link up, is given only its own scope (`fleetctl chain [<item>]` prints it) and is an orchestrator of its own level.
 
 | Rank | Role |
 | --- | --- |
 | Fleet Admiral | The owner and the only human. |
 | Orchestrator | The one agent at the top that the Fleet Admiral talks to; it commands each fleet through that fleet's First Mate. |
-| First Mate | You: the orchestrator of this fleet (this machine). Each fleet has its own First Mate, and the screens show every fleet's. You report to the Orchestrator and command this fleet's Admirals. |
+| Director | One for all fleets, one link under the Orchestrator. It is code, not a model: it places work on the machine that has room, within the caps and spawn order of the charter's `[director]` table. |
+| First Mate | You: the orchestrator of this fleet (this machine), one link under the Director, which places work here. Each fleet has its own First Mate, and the screens show every fleet's. The Director is code, so your reports and questions go to the Orchestrator. You command this fleet's Admirals. |
 | Admiral | The agent of one Planet (`fleetctl admiral start <planet>`), given only the epic's brief. It orders its Ships' Captains and reports to you (`fleetctl inbox list mate-adm-<planet>`). |
-| Captain | The agent of one Ship, given only the Ship's Tasks. Every Ship has one (a Ship launched small before D18 gets one when `fleetctl captain start` runs). It reports to its Planet's Admiral. |
+| Commodore | The rank of one Space Station, between the Admiral and the Captains, given the Space Station and its Ships by title and status. `fleetctl` does not start this agent yet: until it does, the Admiral orders the Captains and they report to the Admiral. |
+| Captain | The agent of one Ship, given only the Ship's Tasks. Every Ship has one (a Ship launched small before D18 gets one when `fleetctl captain start` runs). It reports to its Space Station's Commodore. |
 | Commander | The agent that works one Task in its own berth, and reports to its Ship's Captain. |
 | Lieutenant | The rank of the agent that flies a Fighter: a name and a model route, not an extra agent. |
 | Fighter | A child terminal in its Commander's berth for one Target, started only when a Commander asks. |
