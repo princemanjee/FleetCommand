@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
+import { unknownOptions } from "../src/decision-options.ts";
 import { parseLedgerLine } from "../src/ledger.ts";
 import { createPaneReporter } from "../src/pane-report.ts";
 import {
@@ -78,7 +79,14 @@ describe("report", () => {
       expect(recs[0]?.kind).toBe(REPORT_KIND);
       expect(recs[0]?.id).toBe(r.record.id);
       expect(recs[0]?.actor).toBe(`commander-${n - 1}`);
-      expect(recs[0]?.data).toEqual({ state, line: `a ${state} line` });
+      expect(recs[0]?.data).toEqual({
+        state,
+        line: `a ${state} line`,
+        // It always asks with its three fixed options (task P29.SS2.SH1.T1).
+        ...(state === "unknown"
+          ? { options: unknownOptions(), multi: false }
+          : {}),
+      });
       expect(r.mirrored).toBe(true);
       expect(ledger(s.berth)).toEqual([]); // nothing written in the berth itself
     });

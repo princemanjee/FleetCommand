@@ -34,7 +34,7 @@ import {
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { report } from "../src/report.ts";
 import { transcriptDirName } from "../src/item-detail.ts";
-import { commitBerthWork } from "./berth-work.ts";
+import { commitBerthWork, proveBerth } from "./berth-work.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-hd-harness-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -391,7 +391,10 @@ describe("a done report flags a heredoc-written file when the berth has no enfor
 
   test("Gemini (no hook): flagged in the result and in the ledger; the report still lands", async () => {
     const s = setup("gemini", [claudeLine("Bash", HEREDOC)]);
-    const r = await report({ state: "done", line: "finished" }, opts(s));
+    const r = await report(
+      { state: "done", line: "finished", proof: proveBerth(s.berth) },
+      opts(s),
+    );
     expect(r.record.kind).toBe("ship.report");
     expect(r.heredocWrites).toHaveLength(1);
     expect(r.heredocWrites?.[0]).toContain("src/a.ts");
@@ -404,14 +407,22 @@ describe("a done report flags a heredoc-written file when the berth has no enfor
 
   test("Claude Code (hook enforced): not scanned, nothing flagged", async () => {
     const s = setup("claude-code", [claudeLine("Bash", HEREDOC)]);
-    const r = await report({ state: "done", line: "finished" }, opts(s));
+    const r = await report(
+      { state: "done", line: "finished", proof: proveBerth(s.berth) },
+      opts(s),
+    );
     expect(r.heredocWrites).toBeUndefined();
   });
 
   test("no heredoc write, or a state other than done: nothing flagged", async () => {
     const clean = setup("gemini", [claudeLine("Bash", "git status")]);
     expect(
-      (await report({ state: "done", line: "ok" }, opts(clean))).heredocWrites,
+      (
+        await report(
+          { state: "done", line: "ok", proof: proveBerth(clean.berth) },
+          opts(clean),
+        )
+      ).heredocWrites,
     ).toBeUndefined();
     const working = setup("gemini", [claudeLine("Bash", HEREDOC)]);
     expect(
@@ -423,7 +434,7 @@ describe("a done report flags a heredoc-written file when the berth has no enfor
   test("heredocScan null skips the check", async () => {
     const s = setup("gemini", [claudeLine("Bash", HEREDOC)]);
     const r = await report(
-      { state: "done", line: "ok" },
+      { state: "done", line: "ok", proof: proveBerth(s.berth) },
       { ...opts(s), heredocScan: null },
     );
     expect(r.heredocWrites).toBeUndefined();

@@ -20,7 +20,7 @@ import { listInbox, runInboxCommand } from "../src/inbox.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
-import { commitBerthWork } from "./berth-work.ts";
+import { commitBerthWork, proveBerth } from "./berth-work.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-reject-")));
@@ -109,7 +109,7 @@ test("rejecting puts the owner's words in the agent's inbox, and the task goes b
 
   // Agent finishes and reports done; task becomes "review" ("ready for you")
   await report(
-    { state: "done", line: "ready for review" },
+    { state: "done", line: "ready for review", proof: proveBerth(berth) },
     { cwd: berth, mirrorDir: null },
   );
   expect(findItem(requirePlan(repo), "T1").status).toBe("review");
@@ -231,7 +231,7 @@ test("from an agent's terminal, rejecting is refused even from the repository it
 test("from the supervisor's terminal, rejecting puts words in inbox and returns task to working", async () => {
   const { repo, berth } = await repoWithTask();
   await report(
-    { state: "done", line: "ready for review" },
+    { state: "done", line: "ready for review", proof: proveBerth(berth) },
     { cwd: berth, mirrorDir: null },
   );
 

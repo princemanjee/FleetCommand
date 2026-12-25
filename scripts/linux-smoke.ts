@@ -592,8 +592,26 @@ export async function smokeOn(
           ),
           "commit stand-in work",
         );
+        // And while it has no proof (task P29.SS2.SH1.T1).
         must(
-          fleetctl(berth, "report", "done", "smoke run finished"),
+          fleetctl(
+            berth,
+            "proof",
+            "run",
+            "--command",
+            "git cat-file -e HEAD:smoke-work.txt",
+          ),
+          "fleetctl proof run",
+        );
+        must(
+          fleetctl(
+            berth,
+            "report",
+            "done",
+            "smoke run finished",
+            "--proof",
+            `.fleet/proof/${TASK}.json`,
+          ),
           "fleetctl report",
         );
       },

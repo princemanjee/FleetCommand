@@ -28,6 +28,7 @@ import { thisSector } from "../src/fleet-home.ts";
 import { report } from "../src/report.ts";
 import type { TaskRow } from "../src/teardown.ts";
 import { runTeardownCommand } from "../src/teardown-cli.ts";
+import { proveBerth } from "./berth-work.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-advice-")));
@@ -243,7 +244,10 @@ describe("recover advice for a task whose agent stopped responding", () => {
   test("an accepted task that reported done is advised to merge and clean up, with no accept and no force", async () => {
     const { repo, berth } = await dispatchedRepo();
     commitIn(berth, "work.txt");
-    await report({ state: "done", line: "finished" }, { cwd: berth });
+    await report(
+      { state: "done", line: "finished", proof: proveBerth(berth) },
+      { cwd: berth },
+    );
     await runPlanCommand("task", ["accept", TASK, "fine"], {
       out: () => {},
       err: () => {},

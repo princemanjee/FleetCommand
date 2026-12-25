@@ -108,7 +108,7 @@ import { teardownTask } from "../src/teardown.ts";
 import { otherSector, sectorOf } from "../src/verify-sectors.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
-import { commitGateWork } from "./gate-work.ts";
+import { commitGateWork, gateDone } from "./gate-work.ts";
 
 export const GATE4_USAGE = "Usage: fleetctl dev gate 4";
 
@@ -1210,10 +1210,8 @@ export async function runGate4(o: Gate4Options): Promise<number> {
         const berthPath = activeBerths.get(T1);
         if (berthPath === undefined) throw new Error("no active berth for T1");
         commitGateWork(berthPath, T1);
-        must(
-          fleetctl(["report", "done", REPORT_PHRASE], berthPath),
-          "fleetctl report done",
-        );
+        for (const args of gateDone(T1, REPORT_PHRASE))
+          must(fleetctl(args, berthPath), `fleetctl ${args[0]}`);
         const torn = await teardownTask(
           cli(),
           { task: T1, repo },
@@ -1426,13 +1424,8 @@ export async function runGate4(o: Gate4Options): Promise<number> {
 
         // Tear down T2 cleanly so no berth or terminal remains for the budget/clean checks.
         commitGateWork(dispatched.berth.path, T2);
-        must(
-          fleetctl(
-            ["report", "done", "own StarFleet Command turn done"],
-            dispatched.berth.path,
-          ),
-          "fleetctl report done for T2",
-        );
+        for (const args of gateDone(T2, "own StarFleet Command turn done"))
+          must(fleetctl(args, dispatched.berth.path), `${args[0]} for T2`);
         const torn = await teardownTask(
           cli(),
           { task: T2, repo },

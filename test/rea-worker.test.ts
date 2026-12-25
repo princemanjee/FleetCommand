@@ -22,7 +22,7 @@ import { DispatchError, dispatchTask } from "../src/dispatch.ts";
 import { importPlan, type Plan } from "../src/plan-store.ts";
 import { REA_VERSION, type Runner } from "../src/rea.ts";
 import { ReportError, report } from "../src/report.ts";
-import { commitBerthWork } from "./berth-work.ts";
+import { commitBerthWork, proveBerth } from "./berth-work.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-rea04-")));
@@ -348,7 +348,10 @@ describe("finishing a REA task", () => {
   test("an ordinary task can still be reported done with no report", async () => {
     const b = await berth(PLAIN_TASK);
     commitBerthWork(b);
-    const r = await report({ state: "done", line: "done" }, o(b));
+    const r = await report(
+      { state: "done", line: "done", proof: proveBerth(b) },
+      o(b),
+    );
     expect(r.record.kind).toBe("ship.report");
   });
 });
