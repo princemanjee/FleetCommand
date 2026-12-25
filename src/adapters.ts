@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { type StopOptions, stopTerminal } from "./agent-tree.ts";
 import { headlessPlaced } from "./agent-window.ts";
 import {
   AGY_PROBE_TIMEOUT_MS,
@@ -2088,10 +2089,15 @@ const SUBMIT_CHECKS = 5;
 /**
  * End the agent's program and remove its terminal, and the tunnel it was given
  * (see TUNNEL_LABEL), if any. Safe on one already gone.
+ *
+ * Everything the program started ends with it (ticket W5, src/agent-tree.ts): a test run or a
+ * server the agent left going does not outlive its terminal. Teardown, sleep, rewind and every
+ * other caller close an agent through here, so they all end the whole tree.
  */
 export async function closeAgent(
   client: Pick<HcClient, "call">,
   address: string,
+  o: StopOptions = {},
 ): Promise<void> {
   const ops = createTerminalOps(client);
   const tunnel = (
@@ -2099,12 +2105,24 @@ export async function closeAgent(
       .call("terminal.get", { terminal: address })
       .catch(() => undefined)
   )?.labels?.[TUNNEL_LABEL];
-  const t = await ops.kill(address);
+  const t = await stopTerminal(client, address, o);
   if (t.state === "finished") await ops.remove(address);
   if (tunnel !== undefined) {
-    const k = await ops.kill(tunnel).catch(() => undefined);
+    const k = await stopTerminal(client, tunnel, o).catch(() => undefined);
     if (k?.state === "finished") await ops.remove(tunnel);
   }
+}
+
+/**
+ * End the agent's program and everything it started, and leave its finished terminal where it
+ * is (the Stop button: the agent can be started again and its last screen read).
+ */
+export function stopAgent(
+  client: Pick<HcClient, "call">,
+  address: string,
+  o: StopOptions = {},
+): Promise<Terminal> {
+  return stopTerminal(client, address, o);
 }
 
 export interface AgentRow {

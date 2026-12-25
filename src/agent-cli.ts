@@ -12,6 +12,7 @@ import {
   launchAgent,
   listAgents,
   SHIP_CLASSES,
+  stopAgent,
 } from "./adapters.ts";
 import { showAgent } from "./agent-window.ts";
 import { loadCharter } from "./charter.ts";
@@ -40,7 +41,8 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent asleep [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
-       fleetctl agent close <terminal>
+       fleetctl agent close <terminal>           (end its program and all it started, remove the terminal)
+       fleetctl agent stop <terminal> [--json]   (the same, but the finished terminal stays)
        fleetctl agent show <terminal> [--json]   (give a headless agent its tab in the Herdr window)
        fleetctl agent template list|show|check [slug] [--root <repo>]
        fleetctl agent template from-stories <file> [--root <repo>] [--slug S] [--title T] [--save] [--force] [--json]
@@ -279,7 +281,10 @@ export async function runAgentCommand(
   const arity =
     verb === "ls"
       ? 0
-      : verb === "launch" || verb === "close" || verb === "show"
+      : verb === "launch" ||
+          verb === "close" ||
+          verb === "stop" ||
+          verb === "show"
         ? 1
         : -1;
   if (arity < 0 || positional.length !== arity) {
@@ -331,6 +336,11 @@ export async function runAgentCommand(
     } else if (verb === "close") {
       await closeAgent(client, positional[0] as string);
       o.out(`closed ${positional[0]}`);
+    } else if (verb === "stop") {
+      // The Stop button (ticket W5): the program and all it started end; the terminal stays, finished.
+      const t = await stopAgent(client, positional[0] as string);
+      if (json) o.out(JSON.stringify({ address: t.address, state: t.state }));
+      else o.out(`stopped ${positional[0]}`);
     } else if (verb === "show") {
       // Task P10.SS1.SH1.T171: a headless agent gets its tab in the Herdr window only on request.
       const r = await showAgent(client, positional[0] as string);
