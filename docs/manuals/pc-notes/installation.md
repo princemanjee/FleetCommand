@@ -15,10 +15,10 @@ Windows-only facts for the Installation manual. Checked on the owner's PC (Windo
 
 ## The fleet root and the fleet home
 
-- On the PC, the fleet root (the repos folder) is `W:\Code\Github`. FleetCommand checks it before `~/Documents/GitHub`, so nothing has to be set.
-- The fleet home is `W:\Code\Github\FleetCommand\.fleet\home`. Git ignores it. The First Mate's folder is `W:\Code\Github\FleetCommand\.fleet\home\first-mate`.
+- On the PC, the fleet root (the repos folder) is `C:\Code` in these examples: set `$env:FLEET_ROOT` to your own folder. With nothing set, `~/Documents/GitHub` is used.
+- The fleet home is `C:\Code\FleetCommand\.fleet\home`. Git ignores it. The First Mate's folder is `C:\Code\FleetCommand\.fleet\home\first-mate`.
 - `$env:FLEET_ROOT` picks another fleet root, and `$env:FLEET_HOME` picks another fleet home. Use a throwaway `FLEET_HOME` for any trial run.
-- An older fleet kept in `%LOCALAPPDATA%\FleetCommand` is moved with `fleetctl fleet move-home`. That command also copies `C:\fc-work` into `W:\Code\Github\FleetCommand\.fleet\fc-work`.
+- An older fleet kept in `%LOCALAPPDATA%\FleetCommand` is moved with `fleetctl fleet move-home`. That command also copies `C:\fc-work` into `C:\Code\FleetCommand\.fleet\fc-work`.
 
 ## Install from a release build
 
@@ -30,11 +30,13 @@ The Windows build is `fleetctl-windows-x64.exe`, or `fleetctl-windows-arm64.exe`
 .\fleetctl.exe install ui
 ```
 
+![fleetctl install ui on the PC](../installation/img/pc-install-ui.png)
+
 `install ui` copies the layouts, the `fleet-view` mod and the themes into the Herdr home, `%USERPROFILE%\.config\herdr-app`. `$env:HERDR_APP_HOME` or `--home <dir>` picks another. It then merges the mod's keys into `keys.json` and runs `herdr-app check` on the mod. On the PC the run also prints:
 
 - `fleetctl: the screens run <path>\fleetctl.exe`: the program the screens call.
 - REA lines. `REA program Ghidra: not installed (winget has no Ghidra package …)`: get Ghidra from https://ghidra-sre.org and put `ghidraRun` on `PATH`. On this PC, `REA program JADX: could not install, winget install --id Skylot.jadx … failed`. The rest of the install still completes.
-- `omlx provider: omlx answers on studio`: the free oMLX provider on the Mac was found through herdr-core and set up.
+- `omlx provider: omlx answers on my-mac`: the free oMLX provider on the Mac was found through herdr-core and set up.
 - Two `WARN` lines from `herdr-app check`. They are normal: the check really runs `fleetctl`, and it leaves a few timers unsettled.
 
 ## Upgrade
@@ -44,6 +46,8 @@ Run the new build's own `upgrade`:
 ```powershell
 .\new-build\fleetctl.exe upgrade
 ```
+
+![fleetctl upgrade on the PC](../installation/img/pc-upgrade.png)
 
 - The new program is placed over the `fleetctl` the installed screens run and over the `fleetctl` on `PATH`. `--to <path>` names one place instead. On the PC, the installed copy is `%USERPROFILE%\bin\fleetctl.exe`.
 - Windows cannot overwrite a running program, so the old copy is first renamed to `fleetctl.exe.old`.
@@ -58,5 +62,5 @@ Run the new build's own `upgrade`:
 ## PowerShell notes
 
 - Every `bun run …` and `fleetctl …` command in the manuals runs the same in PowerShell 7 and in Git Bash.
-- PowerShell's environment syntax differs from zsh: `$env:FLEET_HOME = 'D:\scratch\fleet'`, not `FLEET_HOME=… fleetctl …`.
+- PowerShell's environment syntax differs from zsh: `$env:FLEET_HOME = 'C:\fc-work\fleet'`, not `FLEET_HOME=… fleetctl …`.
 - The pre-commit hook for contributors is `git config core.hooksPath .githooks`, the same command as on the Mac.

@@ -1,4 +1,4 @@
-// Child program of test/t109-travel-laptop-draws-fast.test.ts (task P10.SS1.SH1.T109): draws this repo's FleetView pages
+// Child program of test/t109-rog-draws-fast.test.ts (task P10.SS1.SH1.T109): draws this repo's FleetView pages
 // with the screen check's host from the fixed two-fleet fleet (test/screen-check-fixture.ts), for three fleet
 // choices, and prints the pages and every fleetctl call the stand-in answered. argv[2] "keep" or "no-keep"
 // (HostOptions.keepReads). Run in its own process: the host gives the mod its "herdr" module.

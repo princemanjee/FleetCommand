@@ -314,6 +314,10 @@ fleetctl --fleet <machine> --fleet-cwd <repo folder there> dispatch <task>
 
 `fleetctl fleet ls` lists `local` and every connected machine whose `fleetctl` answers. The command runs on that machine's own `fleetctl`, and you get its exact output and exit code. `fleetctl exec --on <machine> -- <program>` runs any other program there.
 
+![The Machines page with both machines online](img/machines.png)
+
+*The Machines page. Both machines are online; the status bar reads `2/2 online`.*
+
 ### Why is the other machine listed as incompatible?
 
 Its `fleetctl` is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (`git pull` then `bun run upgrade` there), then run `fleetctl fleet ls` again. Two builds of the **same** release work together.
@@ -406,13 +410,17 @@ where.exe fleetctl
 fleetctl --version
 ```
 
+![fleetctl upgrade in PowerShell on the PC](img/pc-upgrade.png)
+
+*`fleetctl upgrade` on the PC. It says it added the folder to the Windows user path, updates the screens, then `fleetctl --version` answers.*
+
 ### Why does fleetctl not run in a PowerShell window that was open before the upgrade?
 
 `upgrade` adds the program's folder to your user `PATH`. Only new PowerShell windows read that change. Open a new window.
 
 ### Where is the fleet home on a PC?
 
-Run `fleetctl fleet home`. The new place is `W:\Code\Github\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
+Run `fleetctl fleet home`. The new place is `C:\Code\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
 
 ### What is fleetctl.exe.old?
 
@@ -427,7 +435,7 @@ Run `scripts/install.ps1` (or `scripts/new-machine.ps1`, which forwards to it) a
 The Mac's `.local` name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:
 
 ```powershell
-ssh studio "echo ok"
+ssh my-mac "echo ok"
 ```
 
 The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac's LAN address and `BatchMode yes`, so ssh never asks for a password. The PC's public key must be in the Mac's `~/.ssh/authorized_keys`.

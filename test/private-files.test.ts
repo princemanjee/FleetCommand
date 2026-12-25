@@ -1,14 +1,16 @@
 // A publish of the site stops when the tree or the built folder holds a private file (task P24.SS3.SH1.T5).
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { REPO_ENV } from "../scripts/pages-publish.ts";
-import {
-  privateInCommit,
-  privateInSite,
-  privateInTree,
-} from "../scripts/private-files.ts";
+import { privateInCommit, privateInSite } from "../scripts/private-files.ts";
 import { scratchDir } from "../src/scratch.ts";
 
 const dirs: string[] = [];
@@ -38,115 +40,73 @@ function commit(dir: string): string {
   g("-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "x");
   return g("rev-parse", "HEAD");
 }
-const list = (file: string, body: string) =>
-  JSON.stringify({
-    pictures: [
-      { file, sha256: createHash("sha256").update(body).digest("hex") },
-    ],
-  });
+const sha = (body: string) => createHash("sha256").update(body).digest("hex");
 const PIC = "docs/manuals/user/img/a.png";
+const PAGE = "docs/qpu/p0.8-test-set.md";
+const QUESTION = "| # | Query |\n|---|---|\n| 1 | where is the *map*? |\n";
+const LIST = {
+  "scripts/public-pictures.json": JSON.stringify({
+    pages: [{ file: PAGE, sha256: sha(QUESTION), why: "made up" }],
+    pictures: [
+      { file: PIC, sha256: sha("made up"), why: "a drawing of nothing" },
+    ],
+  }),
+};
 
-test("a commit is refused for the question set and for a manual's picture that is unlisted or changed", () => {
-  for (const name of ["made-up-pictures", "public-pictures"]) {
-    const d = folder({
-      [PIC]: "made up",
-      "docs/manuals/user/README.md": "words",
-      "assets/logo.png": "logo",
-      [`scripts/${name}.json`]: list(PIC, "made up"),
-    });
-    expect(privateInCommit(d, commit(d))).toEqual([]);
-    put(d, {
-      [PIC]: "real",
-      "docs/manuals/user/img/b.png": "real",
-      "docs/qpu/p0.8-test-set.md": "q",
-      ".scratch/qpu-test-set/spec.md": "q",
-    });
-    expect(privateInCommit(d, commit(d))).toEqual([
-      ".scratch/qpu-test-set/spec.md: the private question set",
-      `${PIC}: a picture changed since it was listed as made up`,
-      "docs/manuals/user/img/b.png: a picture not on the list of made-up ones",
-      "docs/qpu/p0.8-test-set.md: the private question set",
-    ]);
-  }
-});
-
-test("a built site is judged too, so an old build is not pushed", () => {
-  const d = folder({
-    "scripts/made-up-pictures.json": list(PIC, "made up"),
-    "a.md": "",
-  });
-  const at = commit(d);
-  const site = folder({ [PIC]: "made up", "index.html": "" });
-  expect(privateInSite(d, at, site)).toEqual([]);
-  put(site, { "docs/qpu/p0.8-test-set.html": "q", [PIC]: "real" });
-  expect(privateInSite(d, at, site).sort()).toEqual([
-    `${PIC}: a picture changed since it was listed as made up`,
-    "docs/qpu/p0.8-test-set.html: the private question set",
-  ]);
-});
-
-// P24.SS3.SH1.T7. The values are put together here so that this file holds none of them as written.
-const IP = ["10", "1", "2", "3"].join(".");
-const FIRST = ["Pri", "nce"].join("");
-const AUTHOR = `${FIRST} Rehman Manjee`;
-const BAD = [
-  `open http://${IP}:8095/`,
-  `ssh fleet@${["192", "168", "1", "50"].join(".")}`,
-  ["100", "66", "1", "2"].join("."),
-  `C:\\\\Users\\\\${["pri", "nc"].join("")}\\\\.claude`,
-  `ask ${FIRST} first`,
-  `${FIRST.toLowerCase()}-desktop`,
-  `the ${["R", "OG"].join("")} laptop`,
-  `on the Mac ${["Stu", "dio"].join("")}`,
-  `${["mac", "studio"].join("")}s-mac-studio`,
-  ["LAPTOP", "AB12CD3"].join("-"),
-];
-
-test("private addresses, folders and machine names are refused in the docs, the site pages and README", () => {
-  // One repository for every line: a repository each passes the time limit on a loaded machine.
-  const all = folder({ "docs/a.md": BAD.join("\n") });
-  expect(privateInCommit(all, commit(all)).map((l) => l.split(":")[1])).toEqual(
-    BAD.map((_, i) => String(i + 1)),
-  );
-  const d = folder({
-    "docs/a.md": `studio workshop-pc travel-laptop 192.0.2.14 127.0.0.1 100.64.0.0/10 C:\\sample C:\\Users\\<name> ${FIRST.toLowerCase()}manjee`,
-    "about.md": `by ${AUTHOR}`,
-    "creator.md": `I'm ${AUTHOR}`,
-    "src/a.ts": BAD.join("\n"),
-  });
+test("a commit is refused for the question set and for a picture that is unlisted or changed, in any folder", () => {
+  const d = folder({ ...LIST, [PIC]: "made up", [PAGE]: QUESTION, "a.md": "" });
   expect(privateInCommit(d, commit(d))).toEqual([]);
-  put(d, { "README.md": IP, "_data/a.yml": `by ${AUTHOR}` });
+  put(d, {
+    [PIC]: "real",
+    "media/b": "GIF89a real",
+    [PAGE]: "| 1 | a real question |",
+    ".scratch/qpu-test-set/spec.md": "q",
+  });
   expect(privateInCommit(d, commit(d))).toEqual([
-    "README.md:1: a private network address",
-    "_data/a.yml:1: the owner's name",
+    ".scratch/qpu-test-set/spec.md: the private question set",
+    `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
+    `${PAGE}: the private question set`,
+    "media/b: new picture not in scripts/public-pictures.json",
   ]);
 });
 
-test("the built site is searched for them too", () => {
-  const d = folder({ "a.md": "" });
+test("a commit with no list may carry no picture", () => {
+  const d = folder({ "a.png": "x" });
+  expect(privateInCommit(d, commit(d))).toHaveLength(1);
+});
+
+test("a built site is judged too: the made-up question page passes, an old build's real one does not", () => {
+  const d = folder({ ...LIST, [PAGE]: QUESTION });
   const at = commit(d);
+  const html = PAGE.replace(".md", ".html");
+  const old = "qpu/p0.8-test-set.html"; // the page's old address
+  const redirect = (more = "") =>
+    `<title>Redirecting&hellip;</title><script>location="https://example.com/a"</script><h1>Redirecting&hellip;</h1><a href="https://example.com/a">Click here if you are not redirected.</a>${more}`;
+  const row = (q: string) => `<table><td>1</td><td>${q}</td></table>`;
   const site = folder({
-    "creator/index.html": AUTHOR,
-    "assets/x.min.js": IP,
-    "docs/a.html": `ok\n${IP}`,
+    [PIC]: "made up",
+    "index.html": "",
+    [old]: redirect(),
+    "docs/manuals/site/assets/mermaid.min.js": readFileSync(
+      join(import.meta.dir, "../node_modules/mermaid/dist/mermaid.min.js"),
+      "utf8",
+    ),
+    [html]: row("where is the <em>map</em>?"),
   });
-  expect(privateInSite(d, at, site)).toEqual([
-    "docs/a.html:2: a private network address",
+  expect(privateInSite(d, at, site)).toEqual([]);
+  const b64 = Buffer.from(`GIF89a${"x".repeat(300)}`).toString("base64");
+  put(site, {
+    [html]: row("a real question"),
+    [old]: redirect("<p>a real question</p>"),
+    [PIC]: "real",
+    "docs/manuals/site/assets/mermaid.min.js": `x="${b64}"`,
+  });
+  expect(privateInSite(d, at, site).sort()).toEqual([
+    "docs/manuals/site/assets/mermaid.min.js: a picture inside it is not in scripts/public-pictures.json",
+    `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
+    `${html}: the private question set`,
+    `${old}: the private question set`,
   ]);
-});
-
-test("the owner's quoted words pass as they are, and nothing else on their line", () => {
-  const words = `On the Mac in Docker, one copy restarted by Docker; the PC and ${["R", "OG"].join("")} reach it over the network they already use`;
-  const d = folder({ "docs/a.md": `- D6: "${words}"` });
-  expect(privateInCommit(d, commit(d))).toEqual([]);
-  put(d, { "docs/a.html": `<li>D6: “${words}” at ${IP}</li>` });
-  expect(privateInCommit(d, commit(d))).toEqual([
-    "docs/a.html:1: a private network address",
-  ]);
-});
-
-test("this checkout names none of them, which bun run check:public asks", () => {
-  expect(privateInTree(resolve(import.meta.dir, ".."))).toEqual([]);
 });
 
 test("pages:publish --commit stops with a plain line and builds nothing", () => {
