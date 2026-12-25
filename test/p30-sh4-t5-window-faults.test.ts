@@ -298,7 +298,7 @@ describe("2. header, explorer and body name the same thing (P30.SS2.SH4.T5)", ()
 
   it("the header and the explorer both ask it", () => {
     expect(src("toolbar.js")).toContain("const term = terminalOnShow();");
-    expect(src("toolbar.js")).toContain("crumbs(terminalCrumbs(term))");
+    expect(src("toolbar.js")).toContain("crumbs(terminalCrumbs(term), ");
     expect(src("sidebar.js")).toContain(
       "if (term) for (const r of rows) r.sel = rowShowsTerminal(r, term);",
     );

@@ -8,7 +8,7 @@ import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverla
 import {
   moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
-  say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
+  say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes, seen, shownPath,
   terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
@@ -208,7 +208,7 @@ export class Lights {
     }
     let zoom = 1;
     try { zoom = Number(settings()?.zoom) || 1; } catch {}
-    const fit = brandFit({ w: tourSizes().lights?.w, dots: !isLcarsFrameOn(), zoom });
+    const fit = seen("brand", brandFit({ w: tourSizes().lights?.w, dots: !isLcarsFrameOn(), zoom }));
     return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center().overflow_hidden()
       .on_size_change((size, cx) => { const had = tourSizes().lights?.w; measure("lights")(size); if (had !== size.width) cx?.notify?.(); })
       .on_hover((h, cx) => { this.hover = h; cx.notify(); })
@@ -398,11 +398,12 @@ export class Header {
           .on_click(() => { if (child === "mp-terms") terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null, v); else showCenter(child); })
           .child(svg(icon(ic)).size(13));
       }));
-    const crumbs = (all, lead, status) => h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)
+    // `whole`: a terminal's trail, which keeps its "Terminals" at any width (it is what says a terminal is on show).
+    const crumbs = (all, lead, status, whole = false) => seen("header", (whole ? all : crumbsShown(all, tourSizes().header?.w)).map((x) => String(Array.isArray(x) ? x[0] : x))) && h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)
       .children(all.flatMap((x, at) => {
         // A narrow header leaves the section crumb out (crumbsShown); the ids and the lead keep their places.
         const items = all;
-        if (at === 0 && crumbsShown(all, tourSizes().header?.w).length < all.length) return [];
+        if (at === 0 && !whole && crumbsShown(all, tourSizes().header?.w).length < all.length) return [];
         const i = at;
         const last = i === items.length - 1;
         const [label, onClick] = Array.isArray(x) ? x : [x, null];
@@ -413,7 +414,7 @@ export class Header {
           .when(i === 1 && Boolean(lead), (e) => e.child(lead))
           .child(div().truncate().text_color(last ? t.foreground : t.muted).when(last, (d) => d.font_medium()).child(label))
           .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => onClick()));
-        const first = i === 0 || (i === 1 && crumbsShown(all, tourSizes().header?.w).length < all.length);
+        const first = i === 0 || (i === 1 && !whole && crumbsShown(all, tourSizes().header?.w).length < all.length);
         return first ? [el] : [svg(icon("chevron-right")).flex_none().size(12).text_color(t.dim), el];
       }))
       .when(Boolean(status), (el) => el.child(div().w(T.sp.xs)).child(status));
@@ -424,7 +425,7 @@ export class Header {
 
     // Task P30.SS2.SH4.T5: a terminal on show is what the header names, never the page under it.
     const term = terminalOnShow();
-    if (term) return this.frame(t, crumbs(terminalCrumbs(term)), null, seg, "Ctrl+`: back");
+    if (term) return this.frame(t, crumbs(terminalCrumbs(term), undefined, undefined, true), null, seg, "Ctrl+`: back");
     if (v.kind === "project") {
       const p = this.project;
       if (!p) return this.frame(t, crumbs([["Spacedocks", reveal("projects")]]), null, seg, null);
@@ -471,7 +472,9 @@ export class Header {
       // Design previews only (dev bridge): shared "mp.devMenu" = { at } opens the "…" menu once.
       const dm = shared("mp.devMenu");
       if (dm && dm.at !== this.devMenuAt && Date.now() - dm.at < 10000) { this.devMenuAt = dm.at; cx.timer.after(1, () => openProjectMenu(p)); }
-      const sub = [p.fleetLabel, p.desc || p.path || null].filter(Boolean).join(" · ") || null;
+      // The folder as every screen shows it (lib.js shownPath: the portable form, "~/…"), not this machine's own path
+      // (task P30.SS2.SH4.T5, review point 7: the header alone showed the home folder's name).
+      const sub = [p.fleetLabel, p.desc || shownPath(p) || null].filter(Boolean).join(" · ") || null;
       return this.frame(t, crumbs([["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], tabLabel(PROJECT_TABS)], tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), status),
         actions, seg, sub);
     }

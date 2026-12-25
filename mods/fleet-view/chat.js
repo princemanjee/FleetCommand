@@ -15,7 +15,7 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath, sayArgv, pause, listsKnown,
+  readChatFile, localSpacedockPath, sayArgv, pause, listsKnown, seen,
   chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
@@ -618,6 +618,7 @@ export class Chat {
       const now = liveFirstMate(this.fmTo);
       const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
       // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
+      seen("chatScreen", now ? screenContext() : "");
       return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
         .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : `No First Mate runs ${where} now`);
     }
@@ -1335,7 +1336,7 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children(seen("strip", p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
@@ -1357,7 +1358,7 @@ export class Chat {
   // (First Mate and Director), then one icon per other agent; the lit one is the box on show.
   agentStrip(t) {
     const p = this.project;
-    const names = sideAgents(p, this.events);
+    const names = seen("strip", sideAgents(p, this.events));
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)

@@ -11,7 +11,7 @@ import {
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
-import { fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
+import { seen, fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -369,7 +369,7 @@ class LcarsPart {
           .child(`${window()?.platform === "macos" ? "⌘" : "CTRL"} SHIFT P · ${clock}`))
         // In this look Herdr's "Updated to" note sits over this strip's right end, not the status bar: the strip
         // leaves it room (updatenote.js; task P30.SS2.SH4.T5, review point 1).
-        .when(noteRoom(noteState()) > 0, (el) => el.child(div().id("lcars-note-room").flex_none().w(noteRoom(noteState())).h_full().tooltip(NOTE_ROOM_TIP)
+        .when(seen("lcarsNoteRoom", noteRoom(noteState())) > 0, (el) => el.child(div().id("lcars-note-room").flex_none().w(noteRoom(noteState())).h_full().tooltip(NOTE_ROOM_TIP)
           .on_click((_e, cx) => { giveRoomBack(); cx.notify(); }))));
     const arm = h_flex().w_full().h(16).flex_none().gap(GAP)
       .child(div().w(120).h_full().bg(C.gray))

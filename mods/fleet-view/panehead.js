@@ -6,7 +6,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home } from "herdr";
-import { fleetTerminals, terminalAgent, shortAgentName, FIRST_MATE_ROLE } from "./lib.js";
+import { fleetTerminals, terminalAgent, shortAgentName, FIRST_MATE_ROLE, seen, seenParts } from "./lib.js";
 
 /** The last part of a path, without ".exe": what a program is called. */
 export const programName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.exe$/i, "");
@@ -52,6 +52,7 @@ export class PaneHead {
     if (!p) return div();    let terms = [];
     try { terms = fleetTerminals() ?? []; } catch {}
     const name = paneTitle(p, terms, (x) => { try { return terminalAgent(x)?.name ?? x.name; } catch { return x.name; } });
+    seen("panes", { ...(seenParts().panes ?? {}), [String(p.terminal ?? p.pane)]: name });
     const prog = p.program;
     const pic = prog?.icon ? (prog.tint ? svg(prog.icon).size(14).flex_none().text_color(t.dim) : image(prog.icon).w(14).h(14).flex_none()) : null;
     const st = p.status, pane = p.pane;

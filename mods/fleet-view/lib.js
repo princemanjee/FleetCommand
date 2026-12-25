@@ -24,6 +24,12 @@ export const demo = () => Boolean(shared("mp.demo"));
 // Live sizes of the parts the tutorial points at (filled by on_size_change in each part).
 export const tourSizes = () => (globalThis.__fvRects ??= {});
 export const measure = (key) => (size) => { tourSizes()[key] = { w: size.width, h: size.height }; };
+// What each part of the window last drew, in words: the header's crumbs, the explorer's rows, the status bar's cells,
+// the chat strip's agents, each pane's name. A part notes it as it draws (an assignment, no more); the palette
+// command "probe" copies the notes to shared "mp.devSeen", where a proof of the real window reads them. A check of
+// the window could read only the app's saved state, never what a part showed (task P30.SS2.SH4.T5, review point 5).
+export const seenParts = () => (globalThis.__fvSeen ??= {});
+export const seen = (part, value) => { seenParts()[part] = value; return value; };
 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;

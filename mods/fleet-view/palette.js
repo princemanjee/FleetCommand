@@ -104,6 +104,8 @@ export function runCommand(c) {
   const fm = /^failure:(.+)$/.exec(String(c));
   if (fm) { modOf("waste", () => import("./waste.js")).then((m) => m.openWasteDetail(fm[1].trim())); return; }
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
+  // What each part last drew, for a proof of the real window to read (lib.js seen; task P30.SS2.SH4.T5).
+  if (c === "probe") { modOf("lib", () => import("./lib.js")).then((m) => setShared("mp.devSeen", { ...m.seenParts(), at: Date.now() })); return; }
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
   // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
