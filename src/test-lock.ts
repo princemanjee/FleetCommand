@@ -37,6 +37,9 @@
 // `FLEET_TEST_LOCK=off` runs with no lock. The temporary folder is per user, and every agent on a
 // machine runs as its one user, so one set of files covers the machine. A copy of the repository
 // from before T71 knows the first place only and no queue; it still never runs beside its holder.
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   linkSync,
@@ -53,7 +56,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { processStarted } from "./check-procs.ts";
 import { processAlive } from "./proc.ts";
 import { isDescendant, sampleParents } from "./process-tree.ts";
@@ -427,9 +429,105 @@ export function waitingRuns(
       // Not a ticket: its waiter, if it lives, writes a good one at its next look.
       if (o.clear === true && olderThan(file, LEFTOVER_MS)) drop(file);
     } else if (stillRuns(ticket, alive, o.bornOf)) out.push(ticket);
-    else if (o.clear === true) drop(file);
+    else if (o.clear === true) {
+      // Its process is gone and it did not leave by itself: it was killed. Its place in the
+      // line is kept for the run that comes to try again.
+      keepPlace(path, ticket, o.now ?? Date.now());
+      drop(file);
+    }
   }
-  return queueOrder(out, o.now);
+  return queueOrder(out, o.now, lastStarted(path));
+}
+
+/** How long a killed run's place in the line is kept for its retry. */
+export const KEPT_PLACE_MS = 60 * 60_000;
+
+/** The folder of kept places of the lock at `path`. */
+function keptDir(path: string): string {
+  return `${path}.kept`;
+}
+
+/** What makes two tickets the same run: its folder, its Task and its kind. */
+function runKey(t: { cwd: string; task?: string; kind?: string }): string {
+  return createHash("sha256")
+    .update(
+      `${t.cwd.replaceAll("\\", "/").toLowerCase()}|${(t.task ?? "").toLowerCase()}|${t.kind ?? ""}`,
+    )
+    .digest("hex")
+    .slice(0, 32);
+}
+
+/** Keep since when a killed run had waited; the earliest stays when it is killed more than once. */
+function keepPlace(path: string, t: QueueTicket, now: number): void {
+  try {
+    const file = join(keptDir(path), `${runKey(t)}.json`);
+    mkdirSync(keptDir(path), { recursive: true });
+    if (!exists(file))
+      writeFileSync(file, `${JSON.stringify({ since: t.since, at: now })}\n`);
+  } catch {
+    // A place that could not be kept: the retry starts at the end of the line.
+  }
+}
+
+/**
+ * Since when the run `me` has waited, if a run of the same folder, Task and kind was killed while
+ * it waited, at most KEPT_PLACE_MS ago: a killed and retried run keeps its place in the line. The
+ * note is used up. Undefined when there is none.
+ */
+export function takeKeptPlace(
+  path: string,
+  me: { cwd: string; task?: string; kind?: string },
+  o: { alive?: (pid: number) => boolean; bornOf?: BornOf; now?: number } = {},
+): string | undefined {
+  const now = o.now ?? Date.now();
+  // The killed run's ticket may still lie in the queue, if nobody has looked since.
+  waitingRuns(path, { ...o, clear: true, now });
+  const file = join(keptDir(path), `${runKey(me)}.json`);
+  let v: { since?: unknown; at?: unknown };
+  try {
+    v = JSON.parse(readFileSync(file, "utf8")) as typeof v;
+  } catch {
+    return undefined;
+  }
+  drop(file);
+  if (
+    typeof v.since !== "string" ||
+    typeof v.at !== "number" ||
+    !Number.isFinite(Date.parse(v.since)) ||
+    now - v.at > KEPT_PLACE_MS ||
+    Date.parse(v.since) > now
+  )
+    return undefined;
+  return v.since;
+}
+
+/** How many starts are remembered. */
+const STARTS_KEPT = 8;
+
+/** The kinds of the runs that started last on this machine, the newest last. */
+export function lastStarted(path: string): RunKind[] {
+  try {
+    const v = JSON.parse(readFileSync(`${path}.started`, "utf8")) as unknown;
+    return Array.isArray(v)
+      ? v.filter((k): k is RunKind => k === "landing" || k === "agent")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Note that a run of this kind has just started. */
+function noteStarted(path: string, kind: RunKind): void {
+  try {
+    const part = `${path}.started.${process.pid}.part`;
+    writeFileSync(
+      part,
+      `${JSON.stringify([...lastStarted(path), kind].slice(-STARTS_KEPT))}\n`,
+    );
+    renameSync(part, `${path}.started`);
+  } catch {
+    // Only the order of the next runs reads it.
+  }
 }
 
 /** The machine's test queue as it stands: what runs and what waits, in order. Changes nothing. */
@@ -573,9 +671,10 @@ export async function takeTestLock(
     });
   const most = Math.max(1, o.most ?? mostRuns(env));
   const bornOf = o.bornOf ?? processBorn;
-  // A process number named by the caller (a test) is not this process: it has no start to read.
-  const born =
-    o.born ?? (o.pid === undefined ? bornOf(process.pid) : undefined);
+  // The start of the process the place is held for: this one, or the one the caller names (a
+  // `bun test --parallel` worker takes the place for the run that started it, by that run's
+  // number; without its start a later process with the same number would hold the place).
+  const born = o.born ?? bornOf(pid);
   const settleMs = o.settleMs ?? RUN_SETTLE_MS;
   const steadyMs = o.steadyMs ?? RUN_STEADY_MS;
   let roomSince: number | undefined;
@@ -583,11 +682,15 @@ export async function takeTestLock(
   const start = now();
   const dir = testQueueDir(path);
   const ticketFile = join(dir, `${pid}.json`);
+  const who = identity();
   const ticket: QueueTicket = {
     pid,
     cwd,
-    ...identity(),
-    since: new Date(start).toISOString(),
+    ...who,
+    // A run that was killed while it waited, and is tried again, has its place in the line back.
+    since:
+      takeKeptPlace(path, { cwd, ...who }, { alive, bornOf, now: start }) ??
+      new Date(start).toISOString(),
     ...(born === undefined ? {} : { born }),
   };
   const writeTicket = (): void => {
@@ -751,7 +854,10 @@ export async function takeTestLock(
             // the file over.
             const still =
               testLockHolder(runPlacePath(path, place))?.pid === pid;
-            if (still && first.pid === pid) return release(place);
+            if (still && first.pid === pid) {
+              noteStarted(path, ticket.kind);
+              return release(place);
+            }
             release(place)();
             break;
           }

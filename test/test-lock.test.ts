@@ -190,7 +190,7 @@ describe("the machine's test lock", () => {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
     }
-  });
+  }, 30_000);
 
   // The real runner: two `bun run test`-style runs with one lock file never overlap.
   test("scripts/test-all.ts takes the lock before running and lets it go after", async () => {

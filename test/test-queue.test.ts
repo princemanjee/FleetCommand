@@ -17,11 +17,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   clearGonePlace,
+  KEPT_PLACE_MS,
+  lastStarted,
   processBorn,
   runningSuites,
   runPlacePath,
   stillRuns,
   type TestLockOptions,
+  takeKeptPlace,
   takeTestLock,
   testLockHolder,
   testQueueDir,
@@ -29,9 +32,11 @@ import {
   waitingRuns,
 } from "../src/test-lock.ts";
 import {
-  machineTestRuns,
+  AGENT_TURN_AFTER_MS,
   DEFAULT_MOST_RUNS,
+  LANDINGS_IN_A_ROW,
   type MachineNow,
+  machineTestRuns,
   mostRuns,
   oneMoreFits,
   priorityFromItems,
@@ -946,6 +951,235 @@ describe("waiting for a test run", () => {
     });
     direct();
     expect(testLockHolder(path)?.pid).toBe(process.ppid);
+  });
+
+  // The review of 24fe9c97, point 2: landings always went ahead and waiting has no limit, so an
+  // agent's run could wait for hours behind a stream of landings.
+  test("after two landings in a row, an agent's run that has waited over 15 minutes goes next", () => {
+    expect(LANDINGS_IN_A_ROW).toBe(2);
+    expect(AGENT_TURN_AFTER_MS).toBe(15 * 60_000);
+    const at = Date.parse("2026-12-25T12:00:00.000Z");
+    const waited = (minutes: number) =>
+      new Date(at - minutes * 60_000).toISOString();
+    const line = [
+      ticket({ pid: 1, kind: "landing", priority: "urgent", since: waited(1) }),
+      ticket({ pid: 2, kind: "landing", priority: "low", since: waited(2) }),
+      ticket({ pid: 3, priority: "low", since: waited(20) }),
+      ticket({ pid: 4, priority: "urgent", since: waited(16) }),
+      ticket({ pid: 5, priority: "urgent", since: waited(14) }),
+    ];
+    const order = (last: ("landing" | "agent")[]) =>
+      queueOrder(line, at, last).map((t) => t.pid);
+    // By the turns alone: the landings, then the agents.
+    expect(order([])).toEqual([1, 2, 4, 5, 3]);
+    expect(order(["landing"])).toEqual([1, 2, 4, 5, 3]);
+    expect(order(["landing", "agent"])).toEqual([1, 2, 4, 5, 3]);
+    expect(order(["landing", "landing", "agent"])).toEqual([1, 2, 4, 5, 3]);
+    // Two landings started last: the first agent's run that has waited over 15 minutes goes
+    // next (the urgent one of 16 minutes; the one of 14 has not waited long enough).
+    expect(order(["landing", "landing"])).toEqual([4, 1, 2, 5, 3]);
+    expect(order(["agent", "landing", "landing"])).toEqual([4, 1, 2, 5, 3]);
+    // No agent has waited that long: the landings go on.
+    expect(
+      queueOrder([line[0] as QueueTicket, line[4] as QueueTicket], at, [
+        "landing",
+        "landing",
+      ]).map((t) => t.pid),
+    ).toEqual([1, 5]);
+  });
+
+  test("the queue itself keeps what started last: two landings, then the agent that waited, then landings again", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    const longAgo = Date.now() - 16 * 60_000;
+    // The agent's run has waited 16 minutes: its ticket's time says so (a killed run's kept place).
+    mkdirSync(testQueueDir(path), { recursive: true });
+    const running = await waiter(path, "running", went, {
+      pid: 300,
+      most: 1,
+      kind: "landing",
+    });
+    expect(lastStarted(path)).toEqual(["landing"]);
+    const landings = [1, 2, 3].map((i) =>
+      waiter(path, `landing ${i}`, went, {
+        pid: 300 + i,
+        most: 1,
+        kind: "landing",
+        priority: "urgent",
+      }),
+    );
+    let t = longAgo;
+    const agent = waiter(path, "agent", went, {
+      pid: 310,
+      most: 1,
+      priority: "low",
+      // Its clock began 16 minutes ago; from its first look on it tells the real time.
+      now: () => {
+        const v = t;
+        t = Date.now();
+        return v;
+      },
+    });
+    await wait(60);
+    running();
+    for (const l of landings) {
+      const release = await Promise.race([l, agent]);
+      await wait(20);
+      release();
+      if (went.length === 3) break;
+    }
+    await wait(60);
+    for (const p of [...landings, agent]) (await p)();
+    // The run in place was a landing; one more landing makes two in a row; then the agent.
+    expect(went.slice(0, 3)).toEqual(["running", "landing 1", "agent"]);
+    expect(went).toHaveLength(5);
+    expect(lastStarted(path)).toEqual([
+      "landing",
+      "landing",
+      "agent",
+      "landing",
+      "landing",
+    ]);
+  });
+
+  // The same review: a killed and retried run keeps its place in the line.
+  test("a run killed while it waited, and tried again, has its place in the line back; another run does not get it", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    const since = new Date(Date.now() - 40 * 60_000).toISOString();
+    const dead = new Set([400]);
+    const alive = (pid: number) => !dead.has(pid);
+    mkdirSync(testQueueDir(path), { recursive: true });
+    // It waited 40 minutes and was killed: its file is still there, its process is not.
+    writeFileSync(
+      join(testQueueDir(path), "400.json"),
+      JSON.stringify(
+        ticket({
+          pid: 400,
+          cwd: "/elsewhere/retried",
+          task: "T5",
+          priority: "low",
+          since,
+        }),
+      ),
+    );
+    const running = await waiter(path, "running", went, {
+      pid: 401,
+      most: 1,
+      alive,
+      cwd: "/elsewhere/running",
+    });
+    // Another waiter clears the dead ticket; the place is kept.
+    const other = waiter(path, "other", went, {
+      pid: 402,
+      most: 1,
+      alive,
+      priority: "normal",
+    });
+    await wait(40);
+    expect(readdirSync(testQueueDir(path))).toEqual(["402.json"]);
+    // The retry: the same folder, Task and kind, a new process.
+    const retried = waiter(path, "retried", went, {
+      pid: 403,
+      most: 1,
+      alive,
+      cwd: "/elsewhere/retried",
+      task: "T5",
+      priority: "low",
+    });
+    await wait(40);
+    const line = waitingRuns(path, { alive });
+    // Low, and it came last; with its 40 minutes it goes before the normal run that just came.
+    expect(line.map((x) => x.pid)).toEqual([403, 402]);
+    expect(line[0]?.since).toBe(since);
+    // The note is used up: a third run of that folder starts at the end of the line.
+    expect(
+      takeKeptPlace(
+        path,
+        { cwd: "/elsewhere/retried", task: "T5", kind: "agent" },
+        { alive },
+      ),
+    ).toBeUndefined();
+    running();
+    (await retried)();
+    (await other)();
+    expect(went).toEqual(["running", "retried", "other"]);
+  });
+
+  test("a kept place is for the same folder, Task and kind only, and for an hour", () => {
+    const path = lockFile();
+    const at = Date.parse("2026-12-25T12:00:00.000Z");
+    const since = new Date(at - 10 * 60_000).toISOString();
+    const dead = () => false;
+    const killed = (cwd: string) => {
+      mkdirSync(testQueueDir(path), { recursive: true });
+      writeFileSync(
+        join(testQueueDir(path), "500.json"),
+        JSON.stringify(ticket({ pid: 500, cwd, task: "T5", since })),
+      );
+      waitingRuns(path, { alive: dead, clear: true, now: at });
+    };
+    const me = (cwd: string, task = "T5", kind = "agent") => ({
+      cwd,
+      task,
+      kind,
+    });
+    killed("/a");
+    expect(takeKeptPlace(path, me("/b"), { now: at })).toBeUndefined();
+    expect(takeKeptPlace(path, me("/a", "T6"), { now: at })).toBeUndefined();
+    expect(
+      takeKeptPlace(path, me("/a", "T5", "landing"), { now: at }),
+    ).toBeUndefined();
+    expect(takeKeptPlace(path, me("/A"), { now: at + 60_000 })).toBe(since);
+    expect(takeKeptPlace(path, me("/a"), { now: at + 60_000 })).toBeUndefined();
+    killed("/a");
+    expect(KEPT_PLACE_MS).toBe(60 * 60_000);
+    expect(
+      takeKeptPlace(path, me("/a"), { now: at + KEPT_PLACE_MS + 1 }),
+    ).toBeUndefined();
+  });
+
+  // The same review, point 3: a `bun test --parallel` worker takes the place in the name of the
+  // run that started it, by that run's process number, and the record had no start time.
+  test("a place taken in another process's name carries that process's start time", async () => {
+    const path = lockFile();
+    const release = await takeTestLock({
+      path,
+      pid: process.ppid,
+      most: 1,
+      pollMs: 5,
+      env: {},
+      cwd: "/elsewhere/worker",
+    });
+    const holder = testLockHolder(path);
+    expect(holder?.pid).toBe(process.ppid);
+    expect(typeof processBorn(process.ppid)).toBe("string");
+    expect(holder?.born).toBe(processBorn(process.ppid) as string);
+    // A later process with that number, started at another time, does not hold the place.
+    expect(runningSuites(path).map((r) => r.pid)).toEqual([process.ppid]);
+    expect(
+      runningSuites(
+        path,
+        () => true,
+        false,
+        () => "another start",
+      ),
+    ).toEqual([]);
+    release();
+    // And with a stand-in reader, for a stand-in number.
+    const second = await takeTestLock({
+      path,
+      pid: 77,
+      most: 1,
+      pollMs: 5,
+      env: {},
+      alive: () => true,
+      parents: () => new Map(),
+      bornOf: (pid) => (pid === 77 ? "W" : undefined),
+      cwd: "/elsewhere/worker",
+    });
+    expect(testLockHolder(path)).toMatchObject({ pid: 77, born: "W" });
+    second();
   });
 
   test("a run that gave up waiting leaves the queue", async () => {
