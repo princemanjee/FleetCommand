@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv,
-  chatUnread,
+  chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
 import { plainError } from "./ownerinputs.js";
@@ -30,7 +30,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
-import { taskPanel, openTaskPanel } from "./taskpanel.js";
+import { taskPanel, taskNoteMoved, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, replyThread } from "./counts.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
@@ -107,8 +107,11 @@ function cmdNames(events) {
 // report it wrote (`cmd-<Task>`), else its terminal name without `cmd-`; null for an agent with no Task.
 export function boxTask(project, events, name) {
   const a = (project?.agents ?? []).find((x) => sameName(x?.name, name));
-  if (a?.task) return String(a.task);
-  const n = String(name ?? "");
+  // Another machine's agent carries its machine ("P1.SS1.SH1.T5@pc", src/livestore-agents.ts): its Task is what comes before.
+  const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "");
+  if (a?.task) return bare(a.task);
+  const n = bare(name);
+  if (/^P\d+(\.[A-Z]+\d+)+$/i.test(n)) return n;
   if (!/^cmd-./i.test(n)) return null;
   return (cmdNames(events).get(n.toLowerCase()) ?? n).slice(4);
 }
@@ -116,8 +119,8 @@ export function boxTask(project, events, name) {
 export function inboxLines(rows, task, to) {
   if (!Array.isArray(rows)) return [];
   return rows.filter((m) => m && typeof m.line === "string").map((m) => ({
-    type: "inbox", id: `inbox:${task}:${m.num}`, ts: m.acceptedAt ?? m.sent ?? "", from: String(m.from ?? "supervisor"), to,
-    text: m.line, task, num: m.num, state: m.state ?? null,
+    type: "inbox", id: `inbox:${task}:${m.id ?? m.num}`, ts: m.acceptedAt ?? m.sent ?? "", from: String(m.from ?? "supervisor"), to,
+    text: m.line, task, num: m.num, state: m.state ?? null, machine: m.machine ?? null,
   }));
 }
 // The short label under an agent's icon, two lines that fit the strip: a Commander's Task id as its project,
@@ -296,6 +299,11 @@ export class Chat {
       return Boolean((cs && cs.at !== this.csAt) || (cf && cf.at !== this.cfAt) || (fs && fs.at !== this.fsAt));
     };
     watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
+    // A link that is cut or back changes no line, so nothing else asks for a frame (task P30.SS1.SH1.T26).
+    repeat(cx, 3000, (cx) => {
+      if (chatHidden() || isCollapsed(RIGHT)) return;
+      if (shared("mp.taskPanel")?.slug ? taskNoteMoved(this) : this.drawn && this.note(this.drawn) !== this.noted) cx.notify();
+    }, isCurrentBuild);
     cx.spawn(async () => this.ensureRoom());
   }
 
@@ -402,26 +410,52 @@ export class Chat {
     this.filter = name ?? null;
     this.pair = null;
   }
-  // The steering inbox of the agent `name` (its Task's `fleetctl inbox list --all --json`, read where the plan
-  // lives), kept in `boxInbox[name]` and read again at most every 20 s (task P10.SS1.SH1.T136).
+  // What was sent to the inbox of the agent `name`, kept in `boxInbox[name]` (task P10.SS1.SH1.T136). Task P30.SS1.SH1.T26: with
+  // the local copy, what other machines' inboxes hold comes from its log and no program asks them; this machine's own inbox
+  // is read here (`fleetctl inbox list`, at most every 20 s). Without a copy it is read where the plan lives, as before.
+  // A read that fails keeps the lines there were and sets `failed`.
   loadBoxInbox(cx, name, { force = false } = {}) {
     const p = this.project;
     if (!p || p.loose || !name || mainVoices(p).has(name)) return;
     const task = boxTask(p, this.events, name);
     if (!task) return;
     this.boxInbox ??= {};
+    const live = liveInboxNow(p.name, task);
+    const mine = live ? (this.convCopies ?? [p.slug]).map((s) => cachedSpacedock(s)).find((x) => x?.path && isLocalFleet(x.fleet)) : null;
+    // `own`: the rows of the last inbox read that worked; until one did, this machine's come from the copy too.
+    const linesOf = (own) => inboxLines([...(live ?? []).filter((r) => !own || !r.here), ...(own ?? [])], task, name)
+      .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
     const kept = this.boxInbox[name];
+    if (live) this.boxInbox[name] = { at: 0, busy: false, own: null, failed: false, ...kept, lines: linesOf(kept?.own ?? null) };
+    if (live && !mine) { this.boxInbox[name].failed = false; return; }
     if (kept && (kept.busy || (!force && Date.now() - kept.at < 20000))) return;
-    this.boxInbox[name] = { ...(kept ?? { lines: [] }), busy: true, at: Date.now() };
-    const sd = cachedSpacedock(this.sendSlug ?? p.slug) ?? cachedSpacedock(p.slug);
+    this.boxInbox[name] = { own: null, failed: false, lines: [], ...this.boxInbox[name], busy: true, at: Date.now() };
+    const sd = mine ?? cachedSpacedock(this.sendSlug ?? p.slug) ?? cachedSpacedock(p.slug);
     const root = sd?.path;
     cx?.spawn?.(async (cx) => {
       const r = await fleetctlFor(sd?.fleet ?? p.fleet, ["inbox", "list", task], { all: true, json: true, ...(root ? { root } : {}) }, 20000).catch(() => null);
       let rows = null;
       try { rows = r?.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { rows = null; }
-      this.boxInbox[name] = { at: Date.now(), busy: false, lines: rows ? inboxLines(rows, task, name) : (kept?.lines ?? []) };
+      const read = Array.isArray(rows), was = this.boxInbox[name];
+      this.boxInbox[name] = { at: Date.now(), busy: false, own: read ? rows : was?.own ?? null, failed: !read, lines: read ? linesOf(rows) : was?.lines ?? [] };
       if (this.filter === name) { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }
     });
+  }
+  // What the chat says when the lines on screen are not the newest (task P30.SS1.SH1.T26), or null: of the machines whose lines
+  // are listed (a laptop asleep that wrote nothing here is no news), and in another machine's agent's box of that machine.
+  note(list) {
+    const p = this.project;
+    if (!p || this.fmTo || isHerdrSlug(p.slug)) return null;
+    const all = this.convCopies?.length ? this.convCopies : [p.slug];
+    const f = this.pair ? null : this.filter;
+    const at = f ? /@([^@]+)$/.exec(f)?.[1] : null;
+    const theirs = at ? all.filter((s) => parseSpacedockSlug(s)?.fleet === at) : [];
+    // A line of an inbox names the machine it was sent on, not the copy.
+    const copyOn = (m) => (m ? all.find((s) => parseSpacedockSlug(s)?.fleet === m) : null);
+    const from = new Set(list.map((e) => e.src ?? copyOn(e.machine)).filter(Boolean));
+    const said = chatNote(theirs.length ? theirs : list.length ? all.filter((s) => from.has(s)) : all, list.length > 0);
+    const inbox = f && this.boxInbox?.[f]?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : null;
+    return [said ?? (list.length ? null : chatUnread(p.slug)), inbox].filter(Boolean).join(" ") || null;
   }
 
   // Lines on screen for the open spacedock while its project is not loaded yet (the window just started).
@@ -464,6 +498,9 @@ export class Chat {
     return cx.spawn(async (cx) => {
       const slug = currentSlug();
       await this.opening(slug, cx);
+      // Read before the projects are built from the local copy, there was no project ("Open a project to chat with its team"
+      // stood over the opened one) until a later reload (task P30.SS1.SH1.T26).
+      if (slug && !this.project) await everyPageReady(cx);
       if (!slug) this.pickList = (await listProjects().catch(() => [])).filter((x) => !x.loose);
       const project = slug ? await loadProject(slug) : null;
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
@@ -477,6 +514,7 @@ export class Chat {
       if (!keep) { this.asOf = null; this.eventsSlug = slug; }
       this.sendSlug = conv.send;
       this.convMany = conv.many;
+      this.convCopies = conv.copies ?? [];
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
       if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; if (project) this.fmLeft = false; }
@@ -1403,6 +1441,7 @@ export class Chat {
   }
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
+    const note = this.noted = this.note(list);
     return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
       // One simple header: collapse, full width, "Chat", the project.
       .child(h_flex().flex_none().px(12).pt(12).pb(12).gap(8).items_center().border_b_1().border_color(t.border)
@@ -1422,12 +1461,15 @@ export class Chat {
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
+      // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
+      .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
+        .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
         .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(chatUnread(p.slug) ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
+          .child(note ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`))))
         .when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))

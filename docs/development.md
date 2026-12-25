@@ -2754,6 +2754,15 @@ On 24 Dec Tasks, opened as the first page of a new window, said "No agent is run
 
 Checks: `bun test test/first-page.test.ts`. In the real window: `bun dev/t19-first-page-window.ts <out folder>` opens each of the 21 pages as the first page of its own hidden window (LCARS, a terminal open), with a fleet home of its own whose store address answers nothing, and pictures it at 1 s and about 4 s. `--part 1/3`, `2/3` and `3/3` run side by side. The live store is only read, to fill the caches. The pictures hold real values: never commit them.
 
+### Every agent's chat from the local copy (task P30.SS1.SH1.T26)
+
+- **Which chats.** The chat reads the log lines of the project in view and of the open Task's project (`chats` in `pagecache.js`, `panelProject` and `chatFromCopy` in `lib.js`), each in its own `chat--<project>` cache. This machine's own copies are still read from their `chat.jsonl` and their inbox here.
+- **The inbox.** `inbox.accepted` carries the message's `text`, so the store's log holds it; `liveInbox` in `livepages.js` joins it with its later receipts by `request`. A receipt from an older `fleetctl` has no words and the line says so. `loadBoxInbox` in `chat.js` asks no other machine while the copy is there.
+- **Why nothing new comes.** `machineCut` in `lib.js` says `link` (this computer's herdr-core has no connection to it), `store` (the live store does not answer) or `quiet` (its last pass is three minutes older than the newest value here). `chatNote` words it with the failed reads (`EVENTS_UNREAD`), and the chat and an open Task's Chat tab draw it over the lines, or in place of the empty text. Only machines whose lines are listed are named. A cut changes no line, so the chat looks every 3 s and draws again when the note changed.
+- **Nothing kept is not nothing said.** A cache can be older than the agent. Until the store was read for that chat since the window started (`chatRead` in `pagecache.js`), an empty one says "Reading the messages of ...", never "No messages yet".
+- **The first load** waits for the projects to be built from the copy (`everyPageReady`), as the side column does.
+
+Checks: `bun test test/t26-chat-local-copy.test.ts`. In the real window, on the Mac: `bun dev/t26-chat-window.ts <out folder> --agent '<machine>:<project>|<name>'` (hidden; a throwaway store with a copy of the real store's data, a second private core as the other machine): pictures at 1 s from the cache, with the link up, with it cut, and with the store stopped. `--task <id>` opens that Task's Chat tab instead. `--as prince-desktop` with an agent of the Mac shows the PC's view. The pictures hold real values: never commit them.
 ### The live store's machine is away (task P30.SS1.SH1.T32)
 
 On 24 Dec the Mac was off the network from 09:17. The PC's window kept drawing the PC's own decisions, tasks and agents as of hours before, and counted the Mac as online, for each machine's value says `reachable: true` about itself.
