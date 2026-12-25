@@ -150,10 +150,10 @@ describe("fleetctl report pushes the berth's branch", () => {
     expect(r.pushWarning).toBeUndefined();
   });
 
-  test("a berth on another branch is not pushed", () => {
+  test("a berth on another branch is not pushed", async () => {
     const s = setup();
     git(s.berth, "checkout", "-q", "-b", "other");
-    expect(pushBerthOnReport(s.berth, "t1")).toEqual({});
+    expect(await pushBerthOnReport(s.berth, "t1")).toEqual({});
     expect(originHas(s.bare, "other")).toBe("");
   });
 });
@@ -163,7 +163,7 @@ describe("the watcher pass", () => {
     const s = setup();
     git(s.repo, "branch", "fleet/cmd/t2");
     git(s.repo, "branch", "unrelated");
-    expect(movedBerthBranches(s.repo).sort()).toEqual([
+    expect((await movedBerthBranches(s.repo)).sort()).toEqual([
       "fleet/cmd/t1",
       "fleet/cmd/t2",
     ]);

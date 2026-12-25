@@ -12,6 +12,7 @@ import { pushBerthOnReport } from "./berth-push.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
 import {
+  alreadyOnBase,
   branchChanges,
   countRefusal,
   EMPTY_DONE_KIND,
@@ -133,6 +134,8 @@ export interface ReportResult extends AppendResult {
   landing?: string;
   /** Why the landing could not be taken up; the report itself still landed. */
   landingWarning?: string;
+  /** The default branch, when a `done` report's branch is already on it (task P30.SS1.SH1.T47). */
+  onMain?: string;
   /** Heredoc-written files a `done` report found in the agent's transcript, one warning each (task P10.SS1.SH1.T148). */
   heredocWrites?: string[];
   /** The decisions held from this report, so the Decisions page shows them (task P10.SS1.SH1.T121). */
@@ -311,27 +314,34 @@ function workFolder(o: ReportOptions): string {
  * A build Task's done report is refused when its berth branch changes no file against its base, plan.json left out
  * (task P10.SS1.SH1.T189). The refusal is recorded in the ledger against the route and model of the Task's latest
  * dispatch, and counted in the fleet home, which turns that route off for build work until the owner turns it on.
+ * A branch whose work is already on its base is not empty: resolves with that base (task P30.SS1.SH1.T47).
  */
 async function refuseEmptyDone(
   root: string,
   berth: string | undefined,
   o: ReportOptions,
-): Promise<void> {
+): Promise<string | undefined> {
   if (
     berth === undefined ||
     !berth.startsWith(BERTH_PREFIX) ||
     berth.length <= BERTH_PREFIX.length
   )
-    return;
+    return undefined;
   const task = berth.slice(BERTH_PREFIX.length);
   const records = readLedger(ledgerPath(root, o)).records;
   const dispatch = lastDispatch(records, task);
   const popts = { platform: o.platform, home: o.home };
-  if (!isBuildTask(root, task, dispatch, popts)) return;
+  if (!isBuildTask(root, task, dispatch, popts)) return undefined;
   const changes = branchChanges(workFolder(o), root);
-  if (changes === undefined) return;
+  if (changes === undefined) return undefined;
   const reason = emptyDoneReason(task, changes);
-  if (reason === undefined) return;
+  if (reason === undefined) return undefined;
+  if (alreadyOnBase(workFolder(o), task, changes.base, records)) {
+    if (changes.uncommitted === 0) return changes.base;
+    throw new ReportError(
+      `${task}'s branch is already on ${changes.base}, but its isolated copy has ${changes.uncommitted} uncommitted change${changes.uncommitted === 1 ? "" : "s"}: commit or remove them, then report done again`,
+    );
+  }
   const d = dispatch?.data ?? {};
   const cls =
     typeof d.class === "string" && d.class !== "" ? d.class : undefined;
@@ -399,7 +409,8 @@ export async function report(
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";
   requireReaReport(input.state, root, berth, o);
-  if (input.state === "done") await refuseEmptyDone(root, berth, o);
+  const onMain =
+    input.state === "done" ? await refuseEmptyDone(root, berth, o) : undefined;
   const res = await appendEvent(
     root,
     { kind: REPORT_KIND, actor: berth, data },
@@ -443,11 +454,12 @@ export async function report(
     | "pushWarning"
     | "landing"
     | "landingWarning"
+    | "onMain"
     | "held"
     | "closed"
     | "holdWarning"
     | "heredocWrites"
-  > = { ...decision };
+  > = { ...decision, ...(onMain === undefined ? {} : { onMain }) };
   if (berthTask !== undefined && o.push !== false) {
     try {
       const top = git(
@@ -458,7 +470,7 @@ export async function report(
         ["rev-parse", "--show-toplevel"],
       );
       if (top !== undefined) {
-        const p = pushBerthOnReport(top, berthTask);
+        const p = await pushBerthOnReport(top, berthTask);
         if (p.pushed !== undefined) {
           pushed.pushed = p.pushed;
           await appendEvent(
@@ -534,8 +546,10 @@ export async function report(
       input.state === "blocked")
   ) {
     try {
-      const { catchupReported } = await import("./land.ts");
-      const state = await catchupReported(root, berthTask, {
+      const { catchupReported, landingOnMain } = await import("./land.ts");
+      const state = await (onMain === undefined
+        ? catchupReported
+        : landingOnMain)(root, berthTask, {
         platform: o.platform,
         home: o.home,
         ...o.land,

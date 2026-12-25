@@ -5,16 +5,20 @@
 //   watch.pid     a lock left behind: that watcher was ended from outside; the file's time is its last heartbeat
 //   beat.json     { at }: the running watcher's own time, every BEAT_EVERY_MS. For FleetView, which cannot see a file's
 //                 time outside the user's home folder; the lock's time stays the exact one
-//   ended.json    { at }: the last watcher ended by itself or was restarted
+//   ended.json    { at }: the last watcher ended by itself or was restarted (`failed`: on an error it could not go on from)
+//   ends.jsonl    every end, one line each, with why (task P30.SS1.SH1.T44): the watcher writes its own, and the next one
+//                 writes that of a watcher that ended without a word
 //   stopped.json  { at }: `fleetctl watch stop` was given; `watch --ensure` starts nothing while it is there
 //   outage.json   the last time down worth telling, with when the First Mate was told; FleetView reads it
 //                 (mods/fleet-view/watcherdown.js)
 // Standard library only.
 import {
+  appendFileSync,
   mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { uptime } from "node:os";
@@ -26,8 +30,11 @@ export interface Outage {
   from: string;
   to: string;
   ms: number;
-  /** `died`: ended from outside; `stopped`: `fleetctl watch stop`; `ended`: it ended by itself. */
-  how: "died" | "stopped" | "ended";
+  /**
+   * `died`: ended from outside or on an error; `silent`: its process was there but gave no sign; `stopped`:
+   * `fleetctl watch stop`; `ended`: it ended by itself.
+   */
+  how: "died" | "silent" | "stopped" | "ended";
   /** The machine itself was started again in between. */
   rebooted?: boolean;
 }
@@ -75,12 +82,105 @@ export function stoppedByHand(dir: string): number | undefined {
   return timeIn(join(dir, STOPPED));
 }
 
+/** The memory goes with it, so the record of a watcher that was killed can say how much it had taken. */
 export function markBeat(dir: string, now = Date.now()): void {
-  writeJson(dir, BEAT, { at: new Date(now).toISOString() });
+  writeJson(dir, BEAT, {
+    at: new Date(now).toISOString(),
+    pid: process.pid,
+    memoryMb: memoryMb(),
+  });
 }
 
-export function markEnded(dir: string, now = Date.now()): void {
-  writeJson(dir, ENDED, { at: new Date(now).toISOString() });
+export function markEnded(dir: string, now = Date.now(), failed = false): void {
+  writeJson(dir, ENDED, {
+    at: new Date(now).toISOString(),
+    ...(failed ? { failed } : {}),
+  });
+}
+
+/** This process's resident memory. */
+export const memoryMb = (): number =>
+  Math.round(process.memoryUsage.rss() / 1024 / 1024);
+
+/** One watcher's end (task P30.SS1.SH1.T44). */
+export interface WatcherEnd {
+  /** When it ended; for one that left no word, its last heartbeat. */
+  at: string;
+  pid: number;
+  started?: string;
+  build?: string;
+  by: "itself" | "the next watcher" | "fleetctl watch stop";
+  why: string;
+  /** Its resident memory when it ended, or at its last beat. */
+  memoryMb?: number;
+}
+
+export const ENDS_FILE = "ends.jsonl";
+const ENDS_BYTES = 64 * 1024;
+const ENDS_KEPT = 100;
+
+/** Add an end to the record; past ENDS_BYTES only the last ENDS_KEPT stay. Never throws: an end goes on without it. */
+export function recordEnd(dir: string, e: WatcherEnd): void {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, ENDS_FILE);
+    appendFileSync(file, `${JSON.stringify(e)}\n`);
+    if (statSync(file).size <= ENDS_BYTES) return;
+    const tmp = join(dir, `.${ENDS_FILE}.${process.pid}.tmp`);
+    const kept = readEnds(dir).slice(-ENDS_KEPT);
+    writeFileSync(tmp, kept.map((k) => `${JSON.stringify(k)}\n`).join(""));
+    renameSync(tmp, file);
+  } catch {
+    // no room or no right to write
+  }
+}
+
+/** The ends on record, oldest first. */
+export function readEnds(dir: string): WatcherEnd[] {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, ENDS_FILE), "utf8");
+  } catch {
+    return [];
+  }
+  const out: WatcherEnd[] = [];
+  for (const line of text.split("\n"))
+    try {
+      const e = JSON.parse(line) as WatcherEnd | null;
+      if (typeof e?.pid === "number" && typeof e.at === "string") out.push(e);
+    } catch {
+      // a damaged line, or the empty one at the end
+    }
+  return out;
+}
+
+/** What a watcher that left its lock behind is recorded with, by the one that found it. */
+export function silentEnd(
+  dir: string,
+  last: { pid: number; started?: string; build?: string },
+  beat: number,
+  /** Its process was still there: it was hung, or busy past any limit. */
+  there: boolean,
+  now = Date.now(),
+  bootedAt = now - uptime() * 1000,
+): WatcherEnd {
+  const seen = readJson(join(dir, BEAT));
+  const why = there
+    ? `it gave no sign of life for ${duration(now - beat)} though its process was still there; another watcher took over`
+    : bootedAt > beat
+      ? "it ended without a word: the machine was started again"
+      : "it ended without a word: ended from outside, or crashed";
+  return {
+    at: new Date(beat).toISOString(),
+    pid: last.pid,
+    ...(last.started === undefined ? {} : { started: last.started }),
+    ...(last.build === undefined ? {} : { build: last.build }),
+    by: "the next watcher",
+    why,
+    ...(seen?.pid === last.pid && typeof seen.memoryMb === "number"
+      ? { memoryMb: seen.memoryMb }
+      : {}),
+  };
 }
 
 /** The last time down worth telling. */
@@ -102,9 +202,12 @@ export function endOutage(
   lastBeat: number | undefined,
   now = Date.now(),
   bootedAt = now - uptime() * 1000,
+  /** The process of the lock left behind is still there. */
+  there = false,
 ): Outage | undefined {
   const stopped = stoppedByHand(dir);
   const from = stopped ?? lastBeat ?? timeIn(join(dir, ENDED));
+  const failed = readJson(join(dir, ENDED))?.failed === true;
   for (const n of [STOPPED, ENDED]) rmSync(join(dir, n), { force: true });
   if (from === undefined || from > now) return undefined;
   const outage: Outage = {
@@ -114,9 +217,11 @@ export function endOutage(
     how:
       stopped !== undefined
         ? "stopped"
-        : lastBeat !== undefined
-          ? "died"
-          : "ended",
+        : lastBeat !== undefined && there
+          ? "silent"
+          : lastBeat !== undefined || failed
+            ? "died"
+            : "ended",
     ...(bootedAt > from ? { rebooted: true } : {}),
   };
   const told = Date.parse(String(readOutage(dir)?.toldAt));
@@ -130,7 +235,7 @@ export function endOutage(
 export function tellOutage(o: Outage, toldAt: number | undefined): boolean {
   if (o.ms >= TELL_AFTER_MS) return true;
   return (
-    o.how === "died" &&
+    (o.how === "died" || o.how === "silent") &&
     (toldAt === undefined || Date.parse(o.to) - toldAt >= TELL_EVERY_MS)
   );
 }
@@ -159,9 +264,11 @@ export function outageLine(o: Outage, machine: string): string {
       ? "It had been stopped by hand"
       : o.rebooted
         ? "In between the machine was started again"
-        : o.how === "died"
-          ? "It was ended from outside or crashed"
-          : "It had ended by itself";
+        : o.how === "silent"
+          ? "Its process was still there but gave no sign of life"
+          : o.how === "died"
+            ? "It was ended from outside or crashed"
+            : "It had ended by itself";
   return `the fleet watcher on ${machine} is running again after ${duration(o.ms)} without one (${clock(o.from)} to ${clock(o.to)}). ${why}. Meanwhile no agent here was resumed and nothing from this machine reached the live store`;
 }
 

@@ -319,7 +319,9 @@ describe("the owner's answer", () => {
       },
       held_on: "macstudios-mac-studio",
     });
-    answerWakePass(fleetHome, [{ name: "PRMLLMLibrary", path: root }]);
+    answerWakePass(fleetHome, [{ name: "PRMLLMLibrary", path: root }], {
+      now: () => new Date("2026-12-18T13:17:00.000Z"),
+    });
     const got = pending(fleetHome);
     expect(got.map((w) => w.spacedock)).toEqual(["PRMLLMLibrary"]);
     expect(got[0]?.line).toContain("P1.SS1.SH1.T13.D9");
