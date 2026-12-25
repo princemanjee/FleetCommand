@@ -176,7 +176,12 @@ describe("the start on a slow PC", () => {
       timer: { after: (ms: number, f: () => void) => setTimeout(f, ms) },
       notify: () => {},
     };
+    mock.sharedStore.set("mp.live", { phase: "live", asOf: 1 });
     startLiveStore(cx);
+    expect(mock.sharedStore.get("mp.live")).toMatchObject({
+      phase: "loading",
+      asOf: 1,
+    });
     for (let i = 0; i < 60 && mock.wsUrls.length === 0; i++)
       await new Promise((r) => setTimeout(r, 50));
     expect(asked.some((a) => a.includes("fleet home"))).toBe(true);
