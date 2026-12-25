@@ -11,6 +11,7 @@
 //   count        a count that differs from fleetctl's, here or in the header, status bar and bottom line
 //   missing      a part of the window that is not there (header, side list, page, chat, status bar, bottom line)
 //   no value     a value shown as a dash at the limit
+//   private      words that held this computer's name or a person's name or folder: the picture is withheld
 // Standard library only.
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
@@ -206,8 +207,15 @@ export function judgePage(
 ): Finding[] {
   const out: Finding[] = [];
   const seen = new Set<string>();
-  const add = (rule: Rule, c: Capture, part: string, text: string) => {
-    const key = `${rule}|${part}|${rule === "count" ? text : ""}`;
+  // A rule is said once for each part; `more` keeps two findings of one rule apart (slow at 3 s, not whole at 10 s).
+  const add = (
+    rule: Rule,
+    c: Capture,
+    part: string,
+    text: string,
+    more = "",
+  ) => {
+    const key = `${rule}|${part}|${rule === "count" ? text : more}`;
     if (seen.has(key)) return;
     seen.add(key);
     out.push({ rule, second: c.second, part, text });
@@ -239,13 +247,21 @@ export function judgePage(
       if (p.words.some((w) => w.trim() === "Updating…"))
         add("updating", c, p.part, `the ${partName(p.part)} says "Updating…"`);
       if (atLimit) {
-        const l = p.words.find(isLoading);
-        if (l !== undefined)
+        // Every loading line of the part; a "…" standing alone is the value of the label drawn before it.
+        const lines = p.words.flatMap((w, i) =>
+          !isLoading(w)
+            ? []
+            : w.trim() === "…"
+              ? [`"${(p.words[i - 1] ?? "").trim()} …"`]
+              : [`"${w.trim()}"`],
+        );
+        if (lines.length > 0)
           add(
             "loading",
             c,
-            p.part,
-            `the ${partName(p.part)} still says "${l}" after ${c.second} seconds`,
+            `${p.part}`,
+            `the ${partName(p.part)} still says ${[...new Set(lines)].join(", ")} after ${c.second} seconds`,
+            "limit",
           );
       }
     }

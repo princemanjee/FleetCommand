@@ -4,6 +4,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { osSecretBackendFor } from "../src/secret-store.ts";
+import {
+  runWindowCheckEntry,
+  WINDOW_CHECK_SOURCE_ONLY,
+} from "../src/window-check-entry.ts";
 import { standInHost } from "../src/window-check-host.ts";
 import {
   type Capture,
@@ -97,6 +101,28 @@ describe("window check: what fails a page", () => {
     expect(
       rules([cap(3, ["Tasks and agents", "Reading fleetctl…"]), cap(10, good)]),
     ).toEqual(["loading"]);
+    // slow at 3 seconds and still not whole at 10: both are said, and a lone "…" is named by its label
+    const slow = judgePage(
+      spec,
+      [
+        cap(3, []),
+        cap(10, [
+          ...good,
+          "Dollars wasted",
+          "…",
+          "reading the failure log",
+          "Checking…",
+        ]),
+      ],
+      truth,
+    );
+    expect(slow.map((x) => [x.second, x.text])).toEqual([
+      [3, "the page shows no words after 3 seconds (grey bars)"],
+      [
+        10,
+        'the page (bugs) still says "Dollars wasted …", "Checking…" after 10 seconds',
+      ],
+    ]);
     // a loading line in the status bar at the limit counts too, and names the part
     const c = cap(10, good);
     (c.parts[4] as Part).words = ["agents: reading…"];
@@ -300,6 +326,31 @@ describe("window check: a secret store of its own", () => {
         expect(await b.get(key)).toBe("not-a-real-value");
       }
       expect(existsSync(file)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("window check: the command", () => {
+  test("the driver is loaded from the dev folder of a source checkout; without one the command says so", async () => {
+    const lines: string[] = [];
+    const io = {
+      out: (l: string) => lines.push(l),
+      err: (l: string) => lines.push(l),
+    };
+    const dir = mkdtempSync(join(tmpdir(), "fc-wc-entry-"));
+    try {
+      // a compiled fleetctl has no dev folder beside it
+      expect(
+        await runWindowCheckEntry([], io, join(dir, "window-check.ts")),
+      ).toBe(1);
+      expect(lines).toEqual([WINDOW_CHECK_SOURCE_ONLY]);
+      expect(WINDOW_CHECK_SOURCE_ONLY).toContain("bun src/cli.ts window check");
+      // the real driver is there in this checkout, and answers wrong usage without opening anything
+      lines.length = 0;
+      expect(await runWindowCheckEntry(["--no-such-option"], io)).toBe(2);
+      expect(lines.join("\n")).toContain("Usage: fleetctl window check");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

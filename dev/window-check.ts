@@ -130,6 +130,18 @@ export async function runWindowCheck(
     io.out(USAGE);
     return 0;
   }
+  // A word the command does not know is refused before anything is started.
+  const known = ["--out", "--page", "--keep"];
+  const unknown = argv.find(
+    (a, i) =>
+      !known.includes(a) &&
+      !["--out", "--page"].includes(argv[i - 1] as string),
+  );
+  if (unknown !== undefined) {
+    io.err(`window check: ${unknown} is not an option`);
+    io.err(USAGE);
+    return 2;
+  }
   if (process.env[STORE]) return storeProgram();
   if (process.env[INNER]) return inner(argv, io);
   const platform = process.platform as Platform;

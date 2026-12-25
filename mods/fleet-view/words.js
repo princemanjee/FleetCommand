@@ -8,9 +8,10 @@
 // A check's window is one whose kept value mp.windowCheck is set; the check writes it into the Herdr home it made before
 // the window starts. In any other window nothing here runs: no element is touched and nothing is kept.
 //
-// This module imports nothing of the mod.
+// Of the mod this module imports only safefs.js.
 import { shared, appHome } from "herdr";
-import * as fs from "fs/promises";
+// The app's fs, by way of safefs.js as every file of the mod takes it (a refusal reaches .catch).
+import * as fs from "./safefs.js";
 
 const W = (globalThis.__fvWords ??= { on: null, patched: false, cur: null, parts: new Map() });
 
