@@ -17,7 +17,7 @@ import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nam
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
-import { priorityOf } from "./planedit.js";
+import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
 // Design preview mode (set by the dev bridge): in-memory demo data, nothing on disk.
@@ -3271,12 +3271,13 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
     const l = leaves(x.id);
     return l.length ? Math.round((100 * l.filter((y) => y.status === "done").length) / l.length) : 0;
   };
+  const picks = pickPlaces(planView(null, items)); // each Task's place as the Director picks them (task P30.SS1.SH1.T62)
   const enrich = (x) => {
     const n = normalizePlanItem(x);
     const berth = berthRecs.get(n.id);
     // The priority shown is the one it counts with (task P30.SS1.SH1.T62); `own_priority` is the one set on the item itself.
     const counts = priorityOf(byId, x);
-    const out = { ...n, epic: n.level === "epic" ? null : ancestor(n, "epic"), progress: progress(n), priority: counts.value, own_priority: x.priority ?? "", priority_from: counts.from ? String(counts.from.id) : "" };
+    const out = { ...n, epic: n.level === "epic" ? null : ancestor(n, "epic"), progress: progress(n), priority: counts.value, own_priority: x.priority ?? "", priority_from: counts.from ? String(counts.from.id) : "", ...(picks.has(x.id) ? { pick: picks.get(x.id) } : {}) };
     const reason = blockedReason(n);
     if (reason) out.blocked_reason = reason;
     else delete out.blocked_reason;

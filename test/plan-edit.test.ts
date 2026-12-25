@@ -380,11 +380,13 @@ describe("the panel", () => {
     tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
     expect(badSizes(tree)).toEqual([]);
     const words = texts(byId(tree, `mp-pt-${ns}-detail`));
-    for (const w of ["Epic P1", "Core", "one", "two", "Edit", "Move down"])
+    for (const w of ["Planet P1", "Core", "one", "two", "Edit", "Move down"])
       expect(words).toContain(w);
     click(byId(tree, `mp-pt-${ns}-P1.SS1`));
     tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
-    expect(texts(byId(tree, `mp-pt-${ns}-detail`))).toContain("Feature P1.SS1");
+    expect(texts(byId(tree, `mp-pt-${ns}-detail`))).toContain(
+      "Space Station P1.SS1",
+    );
     click(byId(tree, `mp-pe-${ns}-edit`));
     tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
     expect(byId(tree, `mp-pe-${ns}-form`)).toBeDefined();
@@ -432,12 +434,12 @@ describe("the panel", () => {
     let tree = draw();
     expect(texts(byId(tree, `mp-pe-${ns}-panel-prio-T9`))).toContain("Urgent");
     expect(texts(byId(tree, `mp-pe-${ns}-prio-from`))).toContain(
-      "from its epic P9; its own is Normal",
+      "from its Planet P9; its own is Normal",
     );
     click(byId(tree, `mp-pe-${ns}-edit`));
     tree = draw();
     expect(texts(byId(tree, `mp-pe-${ns}-form-prio-over`))).toContain(
-      "It shows and counts as Urgent, from its epic P9.",
+      "It shows and counts as Urgent, from its Planet P9.",
     );
     expect(badSizes(tree)).toEqual([]);
   });

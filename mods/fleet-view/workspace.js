@@ -51,6 +51,7 @@ import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab, openInPlan } from "./planview.js";
 import { readDrafts, planSaved } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
+import { levelNames, plural } from "./planmodel.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
@@ -487,7 +488,9 @@ export class Workspace {
   epicsTree(t, p, cx) {
     const ctx = planCtx(p);
     readDrafts(cx);
-    return planTree(t, p.tree, `p:${p.slug}`, p.labels, { host: this, ctx, cx, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
+    // The page keeps its name; a plan that calls its epics something else says so once.
+    const epic = levelNames(p.labels).epic;
+    return planTree(t, p.tree, `p:${p.slug}`, p.labels, { host: this, ctx, cx, note: epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
       refresh: (cx) => { planSaved(ctx, cx); this.reload?.(cx); } });
   }
 
@@ -1230,7 +1233,8 @@ export class Workspace {
       .on_click((_e, cx) => { onClick(); cx.notify(); }).child(div().text_size(T.text.xs).text_color(t.accent).child(label));
     const note = filtered ? div().text_size(T.text.xs).text_color(t.muted).child(`${list.length} of ${planTasks.length} tasks match`) : null;
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const byPrio = (a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b);
+    // As the Director picks them (`pick`, planedit.js pickPlaces); a list that is no plan goes by priority and number.
+    const byPrio = (a, b) => (a.pick ?? 1e9) - (b.pick ?? 1e9) || (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b);
     const byDone = (a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? ""));
 
     // By agent: one collapsible card per agent (most open tasks first), its tasks as lines.
