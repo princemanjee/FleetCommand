@@ -581,6 +581,20 @@ const LINES: Record<string, string[][]> = {
     ["P1.SS1.SH1", usd("router:P1.SS1.SH1")],
   ],
   decisions: [["Prompts", "{prompts}"]],
+  map: [
+    [
+      "{working}",
+      "working",
+      "{idle}",
+      "waiting for orders",
+      "{ended}",
+      "finished",
+      "{stoodDown}",
+      "stood down",
+    ],
+    ["sample-docs · Mac", "{agentsDocs}"],
+    ["sample-site · sample", "{agentsSite}"],
+  ],
   mailbox: [
     ["Snoozed", "{mailSnoozed}"],
     ["Done", "{mailDone}"],
