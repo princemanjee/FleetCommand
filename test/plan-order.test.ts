@@ -216,6 +216,14 @@ describe("the commands", () => {
     expect(await line("P1.SS1.SH1.T1")).toBe("priority: urgent (from P1)");
   });
 
+  test("a description keeps its line breaks and may be empty", async () => {
+    const repo = project(oldPlan());
+    for (const desc of ["one\n\ntwo\r\nthree", ""]) {
+      await ok(repo, "set", "P1", "--desc", desc);
+      expect(get(readPlan(repo), "P1").desc).toBe(desc);
+    }
+  });
+
   test("plan add takes a priority on any level", async () => {
     const repo = project(oldPlan());
     await ok(
