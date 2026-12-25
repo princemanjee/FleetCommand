@@ -40,7 +40,6 @@ import {
   planFromText,
   pullFromHome,
 } from "./plan-home.ts";
-import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -53,6 +52,7 @@ import {
   finishUnmergedPlan,
   runMergeDriver,
   sharingOn,
+  swapShared,
 } from "./plan-share.ts";
 import {
   acceptItem,
@@ -93,6 +93,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
@@ -132,10 +133,20 @@ export interface PlanCommandOptions {
    * Default: every registered spacedock on this machine that exists. Tests pass a stand-in.
    */
   spacedocks?: () => string[];
+  /** What `plan swap` reads the new plan from; default: this process's standard input. */
+  readStdin?: () => Uint8Array;
 }
 
 /** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
-const NO_HOME_PULL = ["sync", "home", "merge-driver", "init", "import", "fold"];
+const NO_HOME_PULL = [
+  "sync",
+  "home",
+  "merge-driver",
+  "swap",
+  "init",
+  "import",
+  "fold",
+];
 
 /**
  * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
@@ -283,6 +294,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   sync: ["delay"],
   conflicts: ["clear", "acknowledge"],
   "merge-driver": [],
+  swap: ["expect"],
   home: [],
   fold: ["from"],
   detail: [],
@@ -344,6 +356,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan settle [--dry-run] [--json]   (one shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it; a plan write that changes a Task does the same for what is above it)",
   "       fleetctl plan backfill-agents [--dry-run] [--json]   (one shot: every open Task of every plan on this machine, or of --root's only, gets an agent template, the suggestion from its title, description and skills where it names none; prints each choice; after it, dispatch refuses a Task with no template)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
+  "       fleetctl plan swap --expect <sha256|none>   (another machine's sync runs it here: the plan on standard input is written over .fleet-plan/plan.json only when that file is still the copy named, under the plan's lock; prints written or changed)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -729,6 +742,7 @@ export async function runPlanCommand(
               "sync",
               "conflicts",
               "merge-driver",
+              "swap",
               "home",
               "fold",
               "mine",
@@ -978,6 +992,20 @@ export async function runPlanCommand(
               ? "no plan here yet"
               : `${sharingOn(root) ? "shared" : "not shared"}: ${r.plan.items.length} items, ${open} conflict${open === 1 ? "" : "s"} listed`,
           );
+        return 0;
+      }
+      case "swap": {
+        // Run by another machine's sync over the link (task P30.SS1.SH1.T76); its answer is the one line on stdout.
+        expectPositional(p, verb, 0);
+        const expect = str(p, "expect") ?? "";
+        if (!/^(none|[0-9a-f]{64})$/.test(expect))
+          throw new PlanError(
+            "--expect takes the sha256 of the plan to write over, or none",
+          );
+        const text = Buffer.from(
+          (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))(),
+        ).toString("utf8");
+        o.out(`plan-swap: ${await swapShared(root, expect, text)}`);
         return 0;
       }
       case "conflicts": {

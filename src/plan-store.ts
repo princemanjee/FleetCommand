@@ -35,7 +35,7 @@ import {
 } from "./paths.ts";
 import { type FoldResult, foldPlan } from "./plan-fold.ts";
 import { syncHomeSoon } from "./plan-home.ts";
-import type { PlanConflict } from "./plan-merge.ts";
+import { conflictKey, type PlanConflict, recordGone } from "./plan-merge.ts";
 import {
   type Incoming,
   incoming,
@@ -44,6 +44,7 @@ import {
   sharedConflicts,
   sharedPlanPath,
   sharingOn,
+  thisMachine,
   writeShared,
 } from "./plan-share.ts";
 import { fromPortable } from "./portable-path.ts";
@@ -877,11 +878,41 @@ function readLocal(file: string): Plan | undefined {
  * Store what the shared plan brought in (task P8.SS1.SH1.T90): the local file, the shared file and its base, the
  * plan from before the first merge, and decision files whose id the merge moved. Under the plan's lock.
  */
-function takeIncoming(root: string, file: string, inc: Incoming): void {
-  if (inc.first) keepBeforeShared(root, file);
-  writeAtomic(file, serializePlan(inc.plan));
-  writeShared(root, inc.plan, inc.conflicts);
-  if (inc.renamed.length > 0) moveDecisionFiles(root, inc.plan, inc.renamed);
+function takeIncoming(root: string, file: string, first: Incoming): Incoming {
+  let inc = first;
+  for (let i = 1; ; i++) {
+    if (inc.first) keepBeforeShared(root, file);
+    writeAtomic(file, serializePlan(inc.plan));
+    const wrote = writeShared(root, inc.plan, inc.conflicts, inc.from);
+    if (inc.renamed.length > 0) moveDecisionFiles(root, inc.plan, inc.renamed);
+    // Another machine's copy landed since this one was read (task P30.SS1.SH1.T76): it is taken in too, never
+    // written over. After a few, it waits in the shared file for the next read.
+    if (wrote !== "moved" || i >= SHARE_TRIES) return inc;
+    const next = incoming(root, inc.plan);
+    if (next === undefined) return inc;
+    inc = next;
+  }
+}
+
+/** How often a save takes in a shared plan that keeps changing under it before it leaves that to the next read. */
+const SHARE_TRIES = 5;
+
+/** Share the plan just stored in `file`; a copy that landed in the shared file meanwhile is merged in first. */
+function shareStored(
+  root: string,
+  file: string,
+  plan: Plan,
+  conflicts: PlanConflict[],
+): void {
+  if (writeShared(root, plan, conflicts) !== "moved") return;
+  const inc = incoming(root, plan);
+  if (inc === undefined) return;
+  // What this save listed itself (a fold's joins and moves) is kept beside the merge's list.
+  const have = new Set(inc.conflicts.map(conflictKey));
+  const own = conflicts.filter(
+    (c) => c.kind !== "gone" && !have.has(conflictKey(c)),
+  );
+  takeIncoming(root, file, { ...inc, conflicts: [...inc.conflicts, ...own] });
 }
 
 /**
@@ -895,17 +926,14 @@ export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   const inc = incoming(r, local);
   if (inc === undefined) return local;
-  tryWithLedgerLockSync(file, () => {
-    // Read again under the lock: a write may have landed since.
+  const taken = tryWithLedgerLockSync(file, () => {
+    // Read both files again under the lock: a write to either may have landed since. Only the local one used to be
+    // looked at, so a copy another machine had just sent was written over (task P30.SS1.SH1.T76).
     const now = readLocal(file);
-    const again = stableEq(now, local) ? inc : incoming(r, now);
-    if (again !== undefined) takeIncoming(r, file, again);
+    const again = incoming(r, now);
+    return again === undefined ? now : takeIncoming(r, file, again).plan;
   });
-  return inc.plan;
-}
-
-function stableEq(a: Plan | undefined, b: Plan | undefined): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return taken?.value ?? inc.plan;
 }
 
 /** The conflicts the shared plan lists for the First Mate (task P8.SS1.SH1.T90). */
@@ -933,13 +961,13 @@ export async function syncPlan(
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
     const local = readLocal(file);
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
+    let inc = incoming(r, local);
+    if (inc !== undefined) inc = takeIncoming(r, file, inc);
     const plan = inc?.plan ?? local;
     let conflicts = inc?.conflicts ?? sharedConflicts(r);
     if (plan !== undefined && sharingOn(r)) {
       if (fn !== undefined) conflicts = fn(conflicts);
-      writeShared(r, plan, conflicts);
+      shareStored(r, file, plan, conflicts);
     }
     return { plan, conflicts };
   });
@@ -962,8 +990,8 @@ export async function foldIntoPlan(
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
     const local = readLocal(file);
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
+    let inc = incoming(r, local);
+    if (inc !== undefined) inc = takeIncoming(r, file, inc);
     const current = inc?.plan ?? local;
     if (current === undefined) throw new PlanError(NO_PLAN);
     const res = foldPlan(
@@ -979,7 +1007,7 @@ export async function foldIntoPlan(
     if (res.added.length === 0 && plain.items.length === current.items.length)
       return res;
     writeAtomic(file, serializePlan(plain));
-    if (sharingOn(r)) writeShared(r, plain, conflicts ?? []);
+    if (sharingOn(r)) shareStored(r, file, plain, conflicts ?? []);
     return res;
   });
 }
@@ -1107,8 +1135,8 @@ export async function updatePlan<T>(
   return withLedgerLock(file, o, () => {
     const local = readLocal(file);
     // A plan pulled from another machine comes in before the change (task P8.SS1.SH1.T90).
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
+    let inc = incoming(r, local);
+    if (inc !== undefined) inc = takeIncoming(r, file, inc);
     const current = inc?.plan ?? local;
     const { plan: changed, result } = fn(current);
     // A Task that becomes done closes its open work items (task P10.SS1.SH1.T84, supervisor 16 Dec).
@@ -1142,7 +1170,16 @@ export async function updatePlan<T>(
         throw new PlanError(refused[0] as string, refused.slice(1));
       writeAtomic(file, serializePlan(plan));
       if (sharingOn(r)) {
-        writeShared(r, plan, inc?.conflicts ?? sharedConflicts(r));
+        // With a record of what this change took away on purpose, so no merge takes a lost Task for a removed one.
+        shareStored(
+          r,
+          file,
+          plan,
+          recordGone(current, plan, inc?.conflicts ?? sharedConflicts(r), {
+            machine: thisMachine(),
+            now: at,
+          }),
+        );
         // Not the plan home: the change goes to the one plan soon (task P10.SS1.SH1.T83).
         syncHomeSoon(r);
       }
