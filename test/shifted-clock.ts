@@ -15,11 +15,15 @@ import { syncBuiltinESMExports } from "node:module";
 // biome-ignore lint/suspicious/noExplicitAny: every overload of the fs calls goes through these
 type Any = any;
 
+// A file time before 1973 is a test's plain order number (5 s, 6 s), not a moment: it is left as it is.
+const NEAR_1970 = 100_000_000_000;
+
 function shiftFileTimes(RealDate: DateConstructor, shift: number): void {
   const moved = (s: Any): Any => {
     if (!s) return s;
     for (const name of ["atime", "mtime", "ctime", "birthtime"]) {
       const ms = s[`${name}Ms`];
+      if (Number(ms) < NEAR_1970) continue;
       const big = typeof ms === "bigint";
       const at = ms + (big ? BigInt(shift) : shift);
       const put = (key: string, value: unknown): void => {
@@ -38,10 +42,13 @@ function shiftFileTimes(RealDate: DateConstructor, shift: number): void {
     return s;
   };
   // A time given to utimes: a Date, or seconds as a number or a string.
-  const back = (t: Any): Any =>
-    t instanceof RealDate
-      ? new RealDate(t.getTime() - shift)
-      : Number(t) - shift / 1000;
+  const back = (t: Any): Any => {
+    const ms = t instanceof RealDate ? t.getTime() : Number(t) * 1000;
+    if (ms < NEAR_1970) return t;
+    return t instanceof RealDate
+      ? new RealDate(ms - shift)
+      : (ms - shift) / 1000;
+  };
   const wrap = (on: Any, name: string, make: (real: Any) => Any): void => {
     const real = on[name];
     if (real) on[name] = Object.assign(make(real), real);
