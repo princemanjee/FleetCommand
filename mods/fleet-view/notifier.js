@@ -3,16 +3,15 @@
 // A live agent waiting for input is not repeated here: Herdr notifies about that itself.
 // Every 10 s at most one notification ("3 new items need you"); clicking it opens the Mailbox
 // (action "fleet-view.mailbox", handled by nextCommand below). Ids seen are kept in memory and
-// seeded silently on the first run (and after demo mode), so old items never pop up.
+// seeded silently on the first run (and after demo mode), and an item older than the last look is no news, so old items never pop up.
 // Off with the bell in the Mailbox (mailbox.json "notify"); nothing in demo mode.
-import { notify, nextCommand } from "herdr";
-import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate, lendTimer } from "./lib.js";
+import { notify, nextCommand, setShared } from "herdr";
+import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate, lendTimer, storeHeardAt } from "./lib.js";
+import { waitsOnYou } from "./counts.js";
 import { loadMailbox, notifyOn } from "./mailbox.js";
 
 const EVERY = 10000;
 let started = false;
-let seen = null;   // Set of item ids already known (null = seed on the next run)
-let dozing = new Set(); // ids snoozed at the last check: when one comes back it is news again (Linear snooze)
 
 const needsYou = (it) => !it.auto && (it.kind === "msg" || it.kind === "ask" || it.kind === "approval" || (it.kind === "task" && it.status === "blocked"));
 
@@ -41,22 +40,64 @@ export function startNotifier(cx) {
   }, alive);
 }
 
+// Waits for an answer, as every "Needs you" counts it; a plain message, or one about a decision the Decisions page holds, does not.
+const waits = (it) => it.kind === "task" || waitsOnYou(it);
+/** What the notice says of several new items: only what waits for an answer is said to need you. */
+export function newsTitle(news) {
+  const n = news.filter(waits).length, m = news.length - n;
+  const needs = `${n} new item${n === 1 ? " needs" : "s need"} you`, said = `${m} new message${m === 1 ? "" : "s"}`;
+  return !m ? needs : !n ? said : `${needs} · ${said}`;
+}
+
+// What was written this long before the last look may reach the window only after it (a watcher's pass, a slow machine).
+const LATE_MS = 10 * 60 * 1000;
+/**
+ * What is new since the last look (task P30.SS1.SH1.T32). An id not seen before is not enough: when the store came back, 63 old
+ * items came into the list at once and were called new. So one is news only when it was written after the time up to which
+ * the last look could see; a plain message only when it is recent. One that was snoozed and is back is always news.
+ * look({ items, done, snooze }, now, heard): the news. `heard`: up to when the look sees everything (ms, or null: not known).
+ */
+export function createNews() {
+  let seen = null, upTo = null;
+  let dozing = new Set(); // ids snoozed at the last look: when one comes back it is news again (Linear snooze)
+  return {
+    reset() { seen = null; },
+    look({ items, done, snooze }, now = Date.now(), heard = now) {
+      const fresh = items.filter((it) => needsYou(it) && !done.has(it.id));
+      const woke = new Set(fresh.filter((it) => dozing.has(it.id)));
+      dozing = new Set(Object.keys(snooze ?? {}));
+      const first = !seen, from = (upTo ?? now) - LATE_MS;
+      seen ??= new Set();
+      const isNews = (it) => {
+        const at = Date.parse(it.ts ?? "");
+        return !seen.has(it.id) && at >= from && (waits(it) || at >= now - LATE_MS);
+      };
+      const news = first ? [] : fresh.filter((it) => woke.has(it) || isNews(it));
+      for (const it of items) seen.add(it.id);
+      upTo = heard ?? upTo ?? now;
+      return news;
+    },
+  };
+}
+const NEWS = createNews();
+// The lists are worked out a slice at a time, so the first looks after a break may still be of the old ones.
+const SETTLE_MS = 60 * 1000;
+let awayAt = 0, heardAt = null;
+
 async function check() {
-  if (demo()) { seen = null; return; }
-  const { items, done, snooze } = await loadMailbox(); // done also holds snoozed ids
-  const fresh = items.filter((it) => needsYou(it) && !done.has(it.id));
-  const woke = fresh.filter((it) => dozing.has(it.id));
-  dozing = new Set(Object.keys(snooze ?? {}));
-  if (!seen) { seen = new Set(items.map((it) => it.id)); return; }
-  const news = fresh.filter((it) => !seen.has(it.id) || woke.includes(it));
-  items.forEach((it) => seen.add(it.id));
+  if (demo()) { NEWS.reset(); return; }
+  const now = Date.now(), heard = storeHeardAt(now);
+  if (heard !== now) awayAt = now;
+  if (heard !== now || now - awayAt >= SETTLE_MS) heardAt = heard;
+  const news = NEWS.look(await loadMailbox(), now, heardAt); // its done also holds snoozed ids
   if (!news.length || !notifyOn()) return;
+  setShared("mp.notice", { at: now, n: news.length, title: newsTitle(news) }); // the last one raised, for a proof
   const one = news.length === 1 ? news[0] : null;
   const name = (it) => it.proj?.loose ? it.proj.agents?.[0]?.name ?? it.proj.name : it.proj?.name ?? it.slug;
   notify({
     title: one
       ? one.kind === "task" ? `${one.from} is blocked` : one.kind === "ask" ? `${one.from} asks you` : one.kind === "approval" ? `${one.from} needs your approval` : `Message from ${one.from}`
-      : `${news.length} new items need you`,
+      : newsTitle(news),
     body: one
       ? `${name(one)}: ${one.text}`.slice(0, 240)
       : [...new Set(news.map(name))].join(", "),

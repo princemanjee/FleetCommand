@@ -56,15 +56,38 @@ export async function terminalAgentPass(
   connect: ConnectOptions | null | undefined,
   spacedocks: readonly string[],
 ): Promise<{ spacedock: string; agents: AgentPass[] }[] | null> {
-  if (connect === null) return null;
+  return (await coreLook(connect, spacedocks)).agents;
+}
+
+/** What this machine's terminal core says now: its agent terminals, and the machines it knows. */
+export interface CoreLook {
+  /** Null when the terminals could not be read. */
+  agents: { spacedock: string; agents: AgentPass[] }[] | null;
+  /** Null when the machines could not be read. */
+  machines: { name: string; host: string; connected: boolean }[] | null;
+}
+
+export async function coreLook(
+  connect: ConnectOptions | null | undefined,
+  spacedocks: readonly string[],
+): Promise<CoreLook> {
+  const out: CoreLook = { agents: null, machines: null };
+  if (connect === null) return out;
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   try {
     session = await connectHc({ timeoutMs: 5000, ...connect });
     const client = createHcClient(session);
     await client.hello();
-    return agentPassOf(await listAgents(client), spacedocks);
+    out.agents = agentPassOf(await listAgents(client), spacedocks);
+    const { machines } = await client.call("machine.list", {});
+    out.machines = machines.map((m) => ({
+      name: m.name,
+      host: m.host,
+      connected: m.state === "connected",
+    }));
+    return out;
   } catch {
-    return null;
+    return out;
   } finally {
     try {
       session?.close();
