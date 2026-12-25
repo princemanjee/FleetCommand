@@ -1226,6 +1226,7 @@ A hidden window draws only when a picture is asked for. So each picture is taken
 | count | a count that differs from `fleetctl` run on the throwaway fleet, or from the same count elsewhere in the window |
 | missing | a part of the window that is not drawn |
 | no value | a value shown as a dash after 10 seconds |
+| failed | a part that still says after 10 seconds that something could not be read, or shows a command that exited with a failure |
 | private | words that hold this computer's name, or the name or home folder of the person using it |
 
 The frame (chat, status bar, bottom line) is the same on every page, so its faults are one row of their own with the pages they were seen on; a page's row holds the faults of the page, its header and its side list. The pages and what each must show are in `src/window-check-pages.ts`.

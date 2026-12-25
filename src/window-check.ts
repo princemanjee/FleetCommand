@@ -11,6 +11,7 @@
 //   count        a count that differs from fleetctl's, here or in the header, status bar and bottom line
 //   missing      a part of the window that is not there (header, side list, page, chat, status bar, bottom line)
 //   no value     a value shown as a dash at the limit
+//   failed       a part that says at the limit that something could not be read, or shows a command that failed
 //   private      words that held this computer's name or a person's name or folder: the picture is withheld
 // Standard library only.
 
@@ -88,7 +89,15 @@ export type Rule =
   | "count"
   | "missing"
   | "no value"
+  | "failed"
   | "private";
+
+/** A line in which the window itself says that a read or a command failed. */
+export function saysFailed(word: string): boolean {
+  return /\b(could not be (read|loaded|reached)|cannot be (read|loaded|reached)|exited [1-9]\d*)\b/i.test(
+    word,
+  );
+}
 
 export interface Finding {
   rule: Rule;
@@ -247,6 +256,16 @@ export function judgePage(
       if (p.words.some((w) => w.trim() === "Updating…"))
         add("updating", c, p.part, `the ${partName(p.part)} says "Updating…"`);
       if (atLimit) {
+        const failed = [
+          ...new Set(p.words.filter(saysFailed).map((w) => `"${w.trim()}"`)),
+        ];
+        if (failed.length > 0)
+          add(
+            "failed",
+            c,
+            p.part,
+            `the ${partName(p.part)} says ${failed.join(", ")}`,
+          );
         // Every loading line of the part; a "…" standing alone is the value of the label drawn before it.
         const lines = p.words.flatMap((w, i) =>
           !isLoading(w)

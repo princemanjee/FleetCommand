@@ -72,6 +72,28 @@ describe("window check: what fails a page", () => {
     expect(f.map((x) => [x.rule, x.part])).toEqual([["interrupted", "chat"]]);
   });
 
+  test("a part that says it could not read something, or shows a command that failed", () => {
+    const said = [
+      ...good,
+      "Spend could not be read",
+      "sample-pc: fleetctl spend panel --json exited 1",
+    ];
+    const f = judgePage(
+      spec,
+      [cap(1, good), cap(3, said), cap(10, said)],
+      truth,
+    );
+    expect(f.map((x) => [x.rule, x.second, x.text])).toEqual([
+      [
+        "failed",
+        10,
+        'the page (bugs) says "Spend could not be read", "sample-pc: fleetctl spend panel --json exited 1"',
+      ],
+    ]);
+    // said for a moment while the page loads, and gone at the limit: not a fault
+    expect(rules([cap(1, said), cap(3, good), cap(10, good)])).toEqual([]);
+  });
+
   test('"Updating…" anywhere in the window', () => {
     const c = cap(3, good);
     (c.parts[1] as Part).words = ["Updating…"];
