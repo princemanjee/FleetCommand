@@ -13,6 +13,7 @@
 // Only the owner, or the First Mate on his order, adds or removes loops (`assertNotAgent`).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { NO_BRANCH } from "./branch-head.ts";
 import { type LoopDef, loadCharter, parseCharter } from "./charter.ts";
 import {
   appendEvent,
@@ -453,7 +454,7 @@ export async function settleQuietRuns(
       if (!p.ok) continue;
       await acceptItem(root, task, QUIET_ACCEPTANCE, {
         ...deps.plan,
-        acceptedCommit: p.commit,
+        acceptedCommit: p.commit ?? NO_BRANCH,
       });
       await moveItem(root, task, "done", deps.plan ?? {});
       closed.push(task);

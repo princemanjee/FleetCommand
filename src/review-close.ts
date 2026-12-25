@@ -22,6 +22,7 @@
 
 import { autoApproveHere } from "./auto-approve-home.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
+import { NO_BRANCH } from "./branch-head.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
@@ -41,7 +42,12 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
-import { type AcceptProof, acceptProof, withoutProof } from "./proof-cli.ts";
+import {
+  type AcceptProof,
+  acceptProof,
+  doneKind,
+  withoutProof,
+} from "./proof-cli.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
 
@@ -154,10 +160,12 @@ async function proofAllows(
   task: string,
   o: DecisionFileOptions,
   out: SettleResult,
+  reportedOn?: string,
 ): Promise<AcceptProof> {
   const p = await acceptProof(root, task, {
     platform: o.platform,
     home: o.home,
+    reportedOn,
     out: () => {},
     err: () => {},
     run: false,
@@ -171,7 +179,10 @@ async function proofAllows(
 /** Settle every Task in review of the plan at `root` (see the head of this file). */
 export async function settleReviews(
   root: string,
-  o: DecisionFileOptions = {},
+  o: DecisionFileOptions & {
+    /** The other machine that holds a Task's done report, when one does (src/reported-elsewhere.ts); the watcher asks. */
+    reportedOn?: (task: string) => Promise<string | undefined>;
+  } = {},
 ): Promise<SettleResult> {
   const out: SettleResult = {
     closed: [],
@@ -201,11 +212,15 @@ export async function settleReviews(
         continue;
       }
       if (t.accepted === undefined) {
-        const proved = await proofAllows(root, t.id, o, out);
+        // Its done report may be on the machine its agent ran on (task P29.SS2.SH1.T1).
+        const reportedOn = bare.has(t.id)
+          ? await o.reportedOn?.(t.id)
+          : undefined;
+        const proved = await proofAllows(root, t.id, o, out, reportedOn);
         if (!proved.ok) continue;
         await acceptItem(root, t.id, MERGED_WORDS, {
           ...o,
-          acceptedCommit: proved.commit,
+          acceptedCommit: proved.commit ?? NO_BRANCH,
         });
       }
       await moveItem(root, t.id, "done", o);
@@ -251,7 +266,11 @@ export async function settleReviews(
     if (bare.has(t.id)) continue;
     // (2) Accepting it here would land it: only `fleetctl task accept` does that (P30.SS1.SH1.T16).
     if (autoLandOn(root, o)) {
-      out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
+      const kind = doneKind(root, t.id, o);
+      out.waiting.push({
+        task: t.id,
+        why: kind === undefined ? ACCEPT_WAIT : `${ACCEPT_WAIT}; ${kind}`,
+      });
       continue;
     }
     const proved = await proofAllows(root, t.id, o, out);
@@ -263,7 +282,7 @@ export async function settleReviews(
     }
     await acceptItem(root, t.id, REVIEW_WORDS, {
       ...o,
-      acceptedCommit: proved.commit,
+      acceptedCommit: proved.commit ?? NO_BRANCH,
     });
     out.accepted.push(t.id);
   }

@@ -40,7 +40,6 @@ import {
   planFromText,
   pullFromHome,
 } from "./plan-home.ts";
-import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -93,6 +92,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
@@ -124,6 +124,8 @@ export interface PlanCommandOptions {
   land?: LandDeps | false;
   /** `task accept`: the commit whose proof was looked at just now. */
   acceptedCommit?: string;
+  /** `task accept`: what its proof shows, when that is not of the usual kind; said in the accept's line. */
+  acceptedKind?: string;
   /**
    * Merges the project's plan with the plan home's before the command reads it (task P10.SS1.SH1.T97). Default:
    * pullFromHome (src/plan-home.ts), off in tests. Tests pass a stand-in.
@@ -1285,7 +1287,9 @@ export async function runPlanCommand(
           ...so,
           acceptedCommit: o.acceptedCommit,
         });
-        o.out(`accepted ${id}: "${item.accepted?.words}"`);
+        o.out(
+          `accepted ${id}: "${item.accepted?.words}"${o.acceptedKind === undefined ? "" : ` (${o.acceptedKind})`}`,
+        );
         if (
           o.land !== false &&
           (o.land !== undefined ||

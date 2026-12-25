@@ -2,8 +2,8 @@
 // proved or accepted it. The accept now keeps the branch's commit, and a landing takes only that commit, or it with
 // merges of the default branch on top. Anything newer needs a new proof and a new accept.
 import { defaultBase } from "./berth.ts";
+import { NO_BRANCH } from "./branch-head.ts";
 import { runGitHidden } from "./git-run.ts";
-import { ledgerPath, readLedger } from "./ledger.ts";
 import { readMergeTree } from "./merge-tree.ts";
 import { originBase } from "./origin-base.ts";
 
@@ -56,23 +56,17 @@ function changedByHand(
   return d.out.split(/\r?\n/).filter((f) => f !== "" && !conflicted.has(f));
 }
 
-/** The commit of a Task's branch this machine's ledger last saw pushed at or before `at`. */
-function pushedBefore(
-  root: string,
+/**
+ * The line a landing says when the accept is from a fleetctl that did not write the commit down: it lands as it did
+ * then, whatever the branch is on. Every accept made now names its commit, or {@link NO_BRANCH}.
+ */
+export function olderAccept(
   task: string,
-  at: string,
+  accept: { at: string; commit?: string },
+  head: string,
 ): string | undefined {
-  const until = Date.parse(at);
-  const sha = readLedger(ledgerPath(root))
-    .records.filter(
-      (r) =>
-        r.kind === "berth.push" &&
-        r.data?.task === task &&
-        Date.parse(r.ts) <= until,
-    )
-    .at(-1)?.data?.sha;
-  return typeof sha === "string" && /^[0-9a-f]{40,64}$/.test(sha)
-    ? sha
+  return accept.commit === undefined
+    ? `the accept of ${task} on ${accept.at} is from before accepts named their commit, so its branch lands as it is now, on ${short(head)}`
     : undefined;
 }
 
@@ -87,11 +81,11 @@ export function newerThanAccepted(
   head: string,
 ): string | undefined {
   const again = `it needs a new proof and a new accept: fleetctl proof run and fleetctl report done --proof in its isolated copy, then fleetctl task accept ${task} "<words>"`;
-  // An accept with no commit (from an older fleetctl, or given before the branch was here) is for what was pushed last
-  // before it. A commit's own date says nothing: whoever makes the commit writes it.
-  const accepted = accept.commit ?? pushedBefore(root, task, accept.at);
-  if (accepted === undefined)
-    return `the accept of ${task} on ${accept.at} names no commit, and no push before it is on record here, so nobody can say what was accepted; ${again}`;
+  const accepted = accept.commit;
+  // From an older fleetctl: it lands as it did then (`olderAccept` says so).
+  if (accepted === undefined) return undefined;
+  if (accepted === NO_BRANCH)
+    return `${task} was accepted on ${accept.at} with no branch of it on that machine, so its work was not accepted; ${again}`;
   if (head === accepted) return undefined;
   if (
     runGitHidden(root, ["merge-base", "--is-ancestor", accepted, head]).code !==

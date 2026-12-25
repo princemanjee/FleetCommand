@@ -162,6 +162,7 @@ import {
 import { listRepoSync, syncName } from "./repo-sync.ts";
 import { runRepoSync } from "./repo-sync-cli.ts";
 import { REPORT_KIND } from "./report.ts";
+import { reportedElsewhere } from "./reported-elsewhere.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
@@ -2073,6 +2074,13 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
                   ),
                 log,
               ),
+              reportedOn: (task) =>
+                reportedElsewhere(s.name, task, {
+                  fleetHome: o.fleetHome,
+                  secrets: o.liveFeed?.secrets,
+                  connect: o.liveFeed?.connect,
+                  password: o.liveFeed?.password,
+                }),
               unproved: (tasks) =>
                 tell(
                   `no-proof-${Bun.hash(tasks.join()).toString(36)}`,

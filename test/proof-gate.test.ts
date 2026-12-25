@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,7 +20,9 @@ import { autoUnblockPass, unprovedLine } from "../src/auto-unblock.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { writeJoin } from "../src/livestore-health.ts";
 import { recordChanges } from "../src/livestore-keys.ts";
+import type { NatsConn } from "../src/livestore-nats.ts";
 import { settleQuietRuns } from "../src/loops.ts";
 import {
   FETCH_MS,
@@ -33,11 +36,13 @@ import {
   addItem,
   findItem,
   markReady,
+  planPath,
   requirePlan,
 } from "../src/plan-store.ts";
 import { type Proof, proofFile, whyNotRun } from "../src/proof.ts";
 import { acceptProof, runProofCommand } from "../src/proof-cli.ts";
 import { report } from "../src/report.ts";
+import { reportedElsewhere } from "../src/reported-elsewhere.ts";
 import { settleReviews } from "../src/review-close.ts";
 import { proofsAt } from "../src/screen-snapshot.ts";
 import { mergeTask } from "../src/ship-merge.ts";
@@ -190,34 +195,52 @@ describe("a landing takes only what was accepted", () => {
     expect(newer()).toContain("slipped.txt");
   });
 
-  test("an accept that names no commit is for the last push before it; a backdated commit does not land", async () => {
+  test("a plan with an accept written by the build before this one still lands, and one line says so", async () => {
     const s = await sample();
-    const head = () => git(s.berth, "rev-parse", "HEAD");
-    const given = { at: new Date(Date.now() + 60_000).toISOString() };
-    // Nothing says what was accepted.
-    expect(newerThanAccepted(s.repo, "T1", given, head())).toContain(
-      "names no commit",
+    // Written by the code of main on 25 Dec 2026, before accepts named their commit.
+    copyFileSync(
+      join(import.meta.dir, "fixtures", "plan-accepted-by-main.json"),
+      planPath(s.repo),
     );
-    await appendEvent(s.repo, {
-      kind: "berth.push",
-      data: { task: "T1", sha: head() },
-    });
-    expect(newerThanAccepted(s.repo, "T1", given, head())).toBeUndefined();
-    // Its dates say it was made long before the accept.
-    writeFileSync(join(s.berth, "late.txt"), "unproven\n");
-    git(s.berth, "add", "late.txt");
-    const old = "2026-01-01T00:00:00Z";
-    const r = spawnSync("git", ["commit", "-q", "-m", "late", "--date", old], {
-      cwd: s.berth,
-      env: { ...process.env, GIT_COMMITTER_DATE: old },
-    });
-    expect(r.status).toBe(0);
-    expect(newerThanAccepted(s.repo, "T1", given, head())).toContain(
-      "came after it",
-    );
+    expect(accepted(s.repo)).toMatchObject({ words: "good" });
+    expect(accepted(s.repo)?.commit).toBeUndefined();
+    // Later work too, as it did then.
+    commit(s.berth, "later.txt", "x\n");
+    const r = await mergeTask(s.repo, "T1");
+    expect(r.outcome).toBe("merged");
+    expect(r.older).toContain("from before accepts named their commit");
+    expect(r.older).toContain("its branch lands as it is now");
   });
 
-  test("a backdated commit on an accepted Task is not merged either", async () => {
+  test("every new accept names its commit, or that there was no branch: then a branch made later does not land", async () => {
+    const s = await sample();
+    await acceptItem(s.repo, "T1", "good");
+    expect(accepted(s.repo)?.commit).toBe(git(s.berth, "rev-parse", "HEAD"));
+    await addItem(s.repo, {
+      level: "task",
+      id: "T2",
+      parent: "S1",
+      title: "U",
+    });
+    const words = ["T2", "good", "--proof-override", "nothing to build"];
+    const code = await runTaskAccept(words, {
+      out: () => {},
+      err: () => {},
+      cwd: s.repo,
+      env: { CLAUDECODE: "1" },
+      land: false,
+      callerRole: async () => undefined,
+    });
+    expect(code).toBe(0);
+    const given = findItem(requirePlan(s.repo), "T2").accepted;
+    expect(given?.commit).toBe("none");
+    git(s.repo, "branch", "fleet/cmd/T2", "fleet/cmd/T1");
+    expect(
+      String(await mergeTask(s.repo, "T2").catch((e: Error) => e)),
+    ).toContain("with no branch of it on that machine");
+  });
+
+  test("a backdated commit on an accepted Task is not merged", async () => {
     const s = await proved();
     expect((await accept(s.repo)).code).toBe(0);
     writeFileSync(join(s.berth, "late.txt"), "unproven\n");
@@ -462,7 +485,60 @@ describe("honest work that cannot fail on main has a proof of its own kind", () 
     expect(own.lines[0]).toContain("which the First Mate looks at");
     const a = await accept(s.repo);
     expect(a.out).toContain("this is a refactor's proof");
+    expect(a.out).toContain(
+      `accepted T1: "seen working" (on a refactor's proof: `,
+    );
     expect(a.code).toBe(0);
+  });
+
+  test("a change that adds a name, a command, an option or a page is no refactor; one that only moves them is", async () => {
+    const s = await sample("Try it: look.");
+    git(s.berth, "reset", "-q", "--hard", "main");
+    const run = `export function run(c: string) {\n  if (c === "list") return 2;\n  return 0;\n}\n`;
+    commit(s.repo, "src/a.ts", run);
+    commit(
+      s.repo,
+      "test/a.test.ts",
+      `import { expect, test } from "bun:test";\nimport { run } from "../src/a.ts";\ntest("a", () => expect(run("list")).toBe(2));\n`,
+    );
+    git(s.berth, "merge", "-q", "--ff-only", "main");
+    const start = git(s.berth, "rev-parse", "HEAD");
+    const args = ["run", "--refactor", "--command", "bun test test/a.test.ts"];
+    const at2 = "  return 0;\n";
+    const changes: [string, string, string][] = [
+      ["src/a.ts", `${run}export const more = () => 3;\n`, "`more`"],
+      [
+        "src/a.ts",
+        run.replace(at2, `  if (c === "wipe") return 3;\n${at2}`),
+        "`wipe`",
+      ],
+      [
+        "src/a.ts",
+        run.replace(at2, `  if (c.includes(" --force ")) return 3;\n${at2}`),
+        "`--force`",
+      ],
+      [
+        "src/a.ts",
+        `${run}const pages = { settings: () => 3 };\nvoid pages;\n`,
+        "`settings`",
+      ],
+      ["src/page.html", "<h1>New</h1>\n", "src/page.html"],
+    ];
+    for (const [file, text, said] of changes) {
+      git(s.berth, "reset", "-q", "--hard", start);
+      commit(s.berth, file, text);
+      const r = await proof(s.berth, ...args);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("this is no refactor");
+      expect(r.err).toContain(said);
+    }
+    // The command moves to a file of its own under the name it had.
+    git(s.berth, "reset", "-q", "--hard", start);
+    commit(s.berth, "src/b.ts", run);
+    commit(s.berth, "src/a.ts", 'export { run } from "./b.ts";\n');
+    const moved = await proof(s.berth, ...args);
+    expect(moved.err).toBe("");
+    expect(kind(s.berth)).toBe("refactor");
   });
 
   test("a refactor's test that would pass with the code gone does not count", async () => {
@@ -584,6 +660,84 @@ describe("Tasks from before proofs were asked for", () => {
     expect((await settleReviews(s.repo)).closed).toEqual(["T1"]);
   });
 
+  test("on origin's main with its done report on another machine it is closed; with none anywhere it stays with the First Mate", async () => {
+    const was = process.env.FLEETCTL_NO_AUTO_APPROVE;
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    try {
+      const s = await old(true, false);
+      const none = await settleReviews(s.repo, {
+        reportedOn: async () => undefined,
+      });
+      expect(none.closed).toEqual([]);
+      expect(none.unproved).toEqual(["T1"]);
+      expect(status(s.repo)).toBe("review");
+      const r = await settleReviews(s.repo, { reportedOn: async () => "mac" });
+      expect(r.closed).toEqual(["T1"]);
+      expect(r.unproved).toEqual([]);
+      const [kept] = events(s.repo, "task.proof_passed_over");
+      expect(String(kept?.data?.why)).toContain("was reported done on mac");
+      // Not on origin's main, a report elsewhere closes nothing.
+      const off = await old(false, false);
+      await settleReviews(off.repo, { reportedOn: async () => "mac" });
+      expect(status(off.repo)).toBe("review");
+    } finally {
+      if (was !== undefined) process.env.FLEETCTL_NO_AUTO_APPROVE = was;
+    }
+  });
+
+  test("the live store says which other machine holds the report; this one's own, another state or no store says nothing", async () => {
+    const fleetHome = join(base, "joined");
+    writeJoin(fleetHome, {
+      machine: "pc",
+      hub: "mac",
+      host: "127.0.0.1",
+      tcpPort: 1,
+      wsPort: 1,
+      joinedAt: "",
+    });
+    const values: Record<string, unknown> = {
+      "pc.Lamp.T1": { state: "done" },
+      "mac.Lamp.T1": { state: "working" },
+      "rog.Lamp.T1": { state: "done" },
+      "mac.Lamp.T2": { state: "working" },
+    };
+    const connect = async () =>
+      ({
+        request: async (subject: string, body: string) => {
+          const ask = JSON.parse(body);
+          const task = String(ask.subjects_filter ?? "")
+            .split(".")
+            .at(-1);
+          const key = String(ask.last_by_subj ?? "").slice(
+            "$KV.agents.".length,
+          );
+          const reply = subject.includes("STREAM.INFO")
+            ? {
+                total: 0,
+                state: {
+                  subjects: Object.fromEntries(
+                    Object.keys(values)
+                      .filter((k) => k.endsWith(`.${task}`))
+                      .map((k) => [`$KV.agents.${k}`, 1]),
+                  ),
+                },
+              }
+            : { message: { data: btoa(JSON.stringify(values[key])) } };
+          return { status: 0, data: JSON.stringify(reply) };
+        },
+        close: () => {},
+      }) as unknown as NatsConn;
+    const o = { fleetHome, connect, password: async () => "pw" };
+    expect(await reportedElsewhere("Lamp", "T1", o)).toBe("rog");
+    expect(await reportedElsewhere("Lamp", "T2", o)).toBeUndefined();
+    expect(
+      await reportedElsewhere("Lamp", "T1", {
+        ...o,
+        fleetHome: join(base, "never-joined"),
+      }),
+    ).toBeUndefined();
+  });
+
   test("only on this machine's main, or with no done report here, it waits", async () => {
     for (const s of [await old(false), await old(true, false)]) {
       expect((await settleReviews(s.repo)).closed).toEqual([]);
@@ -665,9 +819,13 @@ test("an origin that does not answer is asked once, for 5 seconds at most, and t
   expect(r.out).toContain("could not be fetched");
   await done(s.berth, "finished", FILE);
   const a = await accept(s.repo);
+  // Not known to be origin's: the page needs proof, and the refusal says why it is held against this branch.
+  expect(a.err).toContain("changes FleetView");
   expect(a.err).toContain("could not be fetched");
-  expect(a.err).not.toContain("changes FleetView");
-  expect(a.code).toBe(0);
+  expect(a.code).toBe(1);
+  // As soon as that commit is known to be origin's, the page is no longer this branch's.
+  git(s.repo, "update-ref", "refs/remotes/origin/main", "main");
+  expect((await accept(s.repo)).code).toBe(0);
 });
 
 describe("the automatic accepts follow the same rule", () => {
