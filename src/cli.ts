@@ -1042,12 +1042,11 @@ function installedWatchArgv(): string[] {
   return [...(installed === undefined ? selfCommand() : [installed]), "watch"];
 }
 
-if (import.meta.main) {
-  // In a window check's own processes this computer goes by a stand-in name (src/window-check-host.ts).
-  standInHost();
 // The watcher's feeds run in a thread that is this program again (task P10.SS1.SH1.T225): no command runs in it.
 if (inFeedThread()) runFeedThread();
 else if (import.meta.main) {
+  // In a window check's own processes this computer goes by a stand-in name (src/window-check-host.ts).
+  standInHost();
   const argv = process.argv.slice(2);
   // StarFleet Command's own CA, when the fleet names one, is trusted for every request (task P8.SS1.SH1.T80).
   installFleetCa();
