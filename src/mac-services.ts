@@ -25,6 +25,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { readFleetSettings } from "./fleet-home.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export interface ServiceProbe {
   /** An HTTP(S) address that must answer with one of `codes` (default: any status below 500). */
@@ -333,6 +334,7 @@ function readState(f: string): EnsureState {
 function writeState(f: string, s: EnsureState): void {
   mkdirSync(dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(s));
   renameSync(tmp, f);
 }
@@ -500,6 +502,7 @@ export function installAgents(file: ServicesFile, d: InstallDeps): number {
     mkdirSync(posix.join(h, "Library", "Logs", "FleetCommand"), {
       recursive: true,
     });
+    refuseRealWrite(f, "the real fleet home");
     writeFileSync(f, agentPlist(s.name, fleetctl, h));
     run(["launchctl", "bootout", `gui/${uid}/${label}`], 10_000);
     const r = run(["launchctl", "bootstrap", `gui/${uid}`, f], 10_000);

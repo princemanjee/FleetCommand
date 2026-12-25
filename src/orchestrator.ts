@@ -26,6 +26,7 @@ import type { Terminal } from "./herdr/types.ts";
 import { type Message, say } from "./mailbox.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { ROLE_LABEL } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const ORCHESTRATOR_ROLE = "orchestrator";
 export const ORCHESTRATOR_NAME = "orchestrator";
@@ -107,10 +108,12 @@ Answer in plain words: what changed, what is waiting for the Fleet Admiral's wor
 export function prepareOrchestratorFolder(dir: string): void {
   const p = { platform: process.platform as Platform };
   mkdirSync(dir, { recursive: true });
+  refuseRealWrite(joinPath(p, dir, "AGENTS.md"), "the real fleet home");
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
     `<!-- Written by \`fleetctl orchestrator start\` from FleetCommand's src/orchestrator.ts on every start; edit that, not this copy. -->\n\n${renderOrchestratorContract()}`,
   );
+  refuseRealWrite(joinPath(p, dir, "CLAUDE.md"), "the real fleet home");
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
 }
 
