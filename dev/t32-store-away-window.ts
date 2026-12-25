@@ -509,6 +509,14 @@ try {
     "one decision waits: the other machine's is not counted",
   );
   shot("1-decisions-away");
+  // Each redraw these reads ask for goes with a new mp.liveOwn: the same one for 12 s is four reads that drew nothing.
+  await sleep(4000);
+  const still = JSON.stringify(shared()["mp.liveOwn"]);
+  await sleep(12_000);
+  check(
+    still !== undefined && JSON.stringify(shared()["mp.liveOwn"]) === still,
+    "with nothing changed, 12 s of reads ask for no redraw",
+  );
 
   note("---- 1. a decision opened with fleetctl hold");
   note(hold(2));

@@ -13,12 +13,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sharedStore } from "./herdr-mod-mock.ts";
 import { writeDecisionFile } from "../src/decision-files.ts";
 import type { CoreLook } from "../src/livestore-agents.ts";
 import { writeJoin } from "../src/livestore-health.ts";
 import { type OwnHead, ownAnswer, runScreenOwn } from "../src/own-values.ts";
 import { clientOf, FakeStore } from "./fake-live-store.ts";
+import { sharedStore } from "./herdr-mod-mock.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const own: any = await import("../mods/fleet-view/ownread.js");
@@ -704,5 +704,71 @@ describe("what the pages say while the store is away", () => {
       "no core",
     );
     expect(say({}).text).toContain("as of 04:36");
+  });
+});
+
+describe("an idle window with the store away", () => {
+  // The rule of P30.SS1.SH1.T33: a window where nothing changed draws nothing. These reads run every 3 s.
+  const answer = (o: object, lines: unknown[] = []) => ({
+    ok: true,
+    out: [
+      "FVOWN1",
+      JSON.stringify({
+        rev: "r1",
+        full: false,
+        more: false,
+        machine: "pc",
+        at: "2026-12-24T16:00:00.000Z",
+        view: null,
+        terminals: true,
+        machines: [{ name: "mac", host: "mac", connected: false }],
+        ...o,
+      }),
+      ...lines.map((l) => JSON.stringify(l)),
+    ].join("\n"),
+    err: "",
+  });
+  const DECISION = ["decisions", "pc.FC.D1", { id: "D1", state: "open" }];
+
+  test("draws for a changed value, a failure or a page that became ready, and for nothing else", async () => {
+    let now = 1_000_000;
+    let next: object = answer({ full: true }, [DECISION]);
+    let ready = false;
+    let current = true;
+    let draws = 0;
+    const reader = own.createOwnRead({
+      values: new store.LiveValues(),
+      run: async () => next,
+      view: () => null,
+      sleep: async () => {},
+      now: () => now,
+      id: "w1",
+    });
+    const news = own.ownNews(() => draws++);
+    const reads = async (n: number) => {
+      const before = draws;
+      for (let i = 0; i < n; i++) {
+        now += 3000;
+        const r = await reader.read();
+        news(r, reader.state(), [ready, current]);
+      }
+      return draws - before;
+    };
+    expect(await reads(1)).toBe(1);
+    next = answer({});
+    expect(await reads(20)).toBe(0);
+    next = answer({}, [DECISION]); // given again, the same
+    expect(await reads(5)).toBe(0);
+    next = answer({}, [["decisions", "pc.FC.D2", { id: "D2", state: "open" }]]);
+    expect(await reads(5)).toBe(1);
+    ready = true;
+    expect(await reads(5)).toBe(1);
+    next = { ok: false, out: "", err: "no answer" };
+    expect(await reads(5)).toBe(1);
+    current = false; // a minute without one: the values are old now
+    expect(await reads(5)).toBe(1);
+    next = answer({ machines: [{ name: "mac", host: "m", connected: true }] });
+    current = true;
+    expect(await reads(5)).toBe(1);
   });
 });
