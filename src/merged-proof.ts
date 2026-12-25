@@ -33,9 +33,8 @@
 // that is only on this machine's own main, never pushed, is on no other machine and closes nothing. A commit
 // that is not in the default branch, while a commit made straight on the default branch since the start changes
 // every file it changes, may be a squash of it that the default branch changed afterwards: that is "cannot
-// prove" (`unknown`), not "not on main". And a sweep over many Tasks asks origin once (`fetchForSweep`: the
-// default branch and every Task branch in one fetch, 10 s at most) and passes `fresh`, after which no Task asks
-// again; a hung origin costs the sweep those 10 s and every Task is left. Standard library only.
+// prove" (`unknown`), not "not on main". And a sweep over many Tasks never asks origin: the watcher reads it
+// (src/origin-read.ts) and the sweep passes `fresh`, what that reading allows it to go by. Standard library only.
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
@@ -69,11 +68,14 @@ export interface MergedProofInput {
    */
   askOrigin?: boolean;
   /**
-   * The caller's one fetch for its sweep (`fetchForSweep`): true when origin's default branch and the Task
-   * branches were fetched just now, false when that failed. Either way origin is not asked again here. Left
-   * out, this call asks origin itself, and fetches the default branch before anything is said to be not on it.
+   * What a sweep knows of origin without asking it (`originFresh` in src/origin-read.ts): true when origin's
+   * default branch and the Task's branch were read a short while ago (the names here are as origin has them),
+   * false when they were not. Either way origin is not asked here. Left out, this call asks origin itself, and
+   * fetches the default branch before anything is said to be not on it.
    */
   fresh?: boolean;
+  /** With `fresh: false`, why origin is not known, in place of "origin could not be reached". */
+  unreached?: string;
   /** This machine's ledger records; read from the spacedock when left out. */
   records?: readonly LedgerRecord[];
   /** When the Task was last started, ms (the plan's `started`): an older commit naming the Task is not its work. */
@@ -111,34 +113,6 @@ export function defaultBranchName(root: string): string | undefined {
       commitOf(root, `refs/heads/${n}`) !== undefined ||
       commitOf(root, `refs/remotes/origin/${n}`) !== undefined,
   );
-}
-
-/**
- * The one fetch of a sweep over many Tasks (`MergedProofInput.fresh`): origin's default branch and every Task
- * branch as origin has them now, with the names of branches origin no longer has dropped. True when it was
- * fetched, false when origin did not answer within `timeoutMs` or could not be reached, undefined when there
- * is no origin or no default branch. After it no Task of the sweep asks origin again.
- */
-export function fetchForSweep(
-  root: string,
-  timeoutMs = NET_MS,
-): boolean | undefined {
-  if (!git(root, ["remote", "get-url", "origin"]).ok) return undefined;
-  const name = defaultBranchName(root);
-  if (name === undefined) return undefined;
-  return git(
-    root,
-    [
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      "--prune",
-      "origin",
-      `+refs/heads/${name}:refs/remotes/origin/${name}`,
-      `+refs/heads/${BERTH_BRANCH_PREFIX}*:refs/remotes/origin/${BERTH_BRANCH_PREFIX}*`,
-    ],
-    timeoutMs,
-  ).ok;
 }
 
 /**
@@ -274,7 +248,13 @@ function squashedThenChanged(
       .filter((l) => l !== "");
     if (commit === undefined) continue;
     const has = new Set(touched);
-    if (files.every((f) => has.has(f))) return commit;
+    // A squash leaves the branch's files as the branch had them: where they differ, it is another commit
+    // that touched the same files, and the branch is plainly not merged.
+    if (
+      files.every((f) => has.has(f)) &&
+      git(root, ["diff", "--quiet", commit, tip, "--", ...files], 60_000).ok
+    )
+      return commit;
   }
   return undefined;
 }
@@ -620,13 +600,14 @@ export function mergedProof(
     }
     return fresh;
   };
+  const unreached = input.unreached ?? "origin could not be reached";
   const stale = (p: MergedProof): MergedProof =>
     p.merged || p.unknown
       ? p
       : {
           ...p,
           unknown: true,
-          why: `${p.why} as this machine last saw ${name}, and origin could not be reached for its newest commits, so this machine cannot know`,
+          why: `${p.why} as this machine last saw ${name}, and ${unreached}, so this machine cannot know`,
         };
 
   // The landing's own merge record (`ship.merge`, written here by the landing or `fleetctl ship merge`): what
@@ -685,6 +666,13 @@ export function mergedProof(
         "gone",
       );
     }
+    // Origin was not read for it: whether it has the branch is not known here.
+    if (hasOrigin && input.fresh === false)
+      return no(
+        true,
+        `${unreached} and no commit is reported for it here, so where ${branch} stands is not known`,
+        "unreachable",
+      );
     return no(
       false,
       `${branch} is not on this machine and no commit is reported for it here`,
@@ -718,7 +706,7 @@ export function mergedProof(
   let origin = "none";
   let remote: string | undefined;
   if (hasOrigin && input.fresh === true) {
-    // The sweep's one fetch brought every Task branch as origin has it now, and dropped the ones it has not.
+    // The watcher read origin a short while ago: the name here is as origin has the branch, or is dropped.
     remote = tracking;
     origin = remote ?? "gone";
   } else if (hasOrigin && input.fresh === false) origin = "unreachable";
@@ -748,7 +736,7 @@ export function mergedProof(
   if (origin === "unreachable" && reported === undefined)
     return no(
       true,
-      `origin could not be reached and no commit is reported for it here, so where ${branch} stands is not known`,
+      `${unreached} and no commit is reported for it here, so where ${branch} stands is not known`,
       origin,
     );
 
