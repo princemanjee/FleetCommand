@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planPartText, planStopped } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planOld, planPartText, planStopped } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -458,7 +458,7 @@ export function planTab(host, t, p, cx) {
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host.takeSide);
   if (aside) { host.takeSide(); host.side = panel; }
-  const head = reading ? planPartText(count.read) : summaryLine(s.model);
+  const head = reading ? planPartText(count.read) : [summaryLine(s.model), planOld(p)].filter(Boolean).join(" · ");
   // Task P30.SS1.SH1.T60: no board while the plan is read. It would hold a part of the Tasks only, and its cards (120 of
   // wrapped text) are drawn again at every draw of the window.
   const cards = reading ? null : board(host, t, p, s);

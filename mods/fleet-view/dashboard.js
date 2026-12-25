@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions, plansPart,
+  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions, planOld, plansPart,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -676,7 +676,7 @@ function tiles(t, G, X, cw, cx) {
   const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
   // Task P30.SS1.SH1.T32: a Task only a machine not heard from lists is an old value, not one that waits now.
   const blockedNow = TSd.blocked.filter((b) => !S.freed?.has(blockedKey(b)) && !agedText(b.p?.fleet));
-  const old = oldText(), aged = (sub) => (old ? `${old} · ${sub}` : sub);
+  const old = oldText() || planOld(S.projects), aged = (sub) => (old ? `${old} · ${sub}` : sub);
   const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
   // A project whose plan is here in part gives only what is in: these are "at least" then (task P30.SS1.SH1.T60).
   const least = plansPart(S.projects) ? "+" : "";

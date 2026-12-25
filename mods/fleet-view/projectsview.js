@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, liveUsable, liveWaiting, liveProjectsNow, planHolds, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { demo, liveUsable, liveWaiting, liveProjectsNow, planHolds, planOld, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -122,6 +122,7 @@ async function dockOf(c, ix, rest) {
     ...base,
     plan: items ?? [],
     counts: plan?.counts ?? null,
+    planOld: planOld(full), // the last whole plan, while a store started again is filled: the card says how old it is
     part: plan?.missing ? planHolds(full) === null : Boolean(plan?.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
     live: full ? await liveOn(full, ix, rest) : [],
@@ -508,7 +509,7 @@ function projectCard(t, r) {
     .child(div().flex_1())
     .child(badge(STATE_WORDS[r.state], color))
     // A card drawn from what the page saved last says when that was, until its plan is read again.
-    .when(Boolean(r.asOf), (e) => e.child(div().id(`${id}-asof`).flex_none().text_size(T.text.xs).text_color(WARN).child(asOfText(r.asOf))))
+    .when(Boolean(r.asOf || r.planOld), (e) => e.child(div().id(`${id}-asof`).flex_none().text_size(T.text.xs).text_color(WARN).child(r.asOf ? asOfText(r.asOf) : r.planOld)))
     .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`changed ${ago(r.changedAt)}`));
 
   const prog = h_flex().gap(T.sp.xl).items_center()
@@ -521,9 +522,9 @@ function projectCard(t, r) {
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_start()
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child("Ship"))
-        .child(wrapText(t, r.ship ? r.ship.title : "No Ship with Tasks left", { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
-        .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(`${r.ship.done} of ${r.ship.total}`))))
-      .child(bar(t, r.ship?.pct ?? 0, INFO)));
+        .child(wrapText(t, r.ship ? r.ship.title : r.part ? "counting…" : "No Ship with Tasks left", { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
+        .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(r.part ? "counting…" : `${r.ship.done} of ${r.ship.total}`))))
+      .child(bar(t, r.part ? 0 : r.ship?.pct ?? 0, INFO)));
 
   // Until its plan is read nothing about it is known: the card says so instead of "Idle".
   const parts = [head, wrapText(t, r.pending ? "Reading its plan file…" : r.headline, { color: r.pending ? t.dim : t.muted }), prog];

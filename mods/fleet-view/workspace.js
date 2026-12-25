@@ -17,7 +17,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, liveNewest, planDone, planHolds, planNumber, planPartText, planStopped, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
+  liveUsable, liveNewest, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -512,7 +512,7 @@ export class Workspace {
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, agentsOf(p).length, "Agents", live.length ? `${live.length} live` : null),
-      this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", open === "…" ? (planStopped() ? "not all here" : "reading") : review ? `${review} in review` : null),
+      this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", open === "…" ? (planStopped() ? "not all here" : "reading") : planOld(p) ? planOld(p) : review ? `${review} in review` : null),
       this.kpi(t, "mp-k-doing", "loader", WARN, doing, "In progress"),
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked && blocked !== "…" ? "needs a look" : null),
       this.kpi(t, "mp-k-done", "check-circle", OK, done, "Completed"),

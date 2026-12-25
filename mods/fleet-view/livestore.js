@@ -233,6 +233,11 @@ export class LiveValues {
     this.complete = false;
     /** Task P10.SS1.SH1.T230: each scoped read's progress by its id: { plan, machine, bucket, filter, left, done }. */
     this.progress = new Map();
+    /**
+     * Task P30.SS1.SH1.T60: the plans and project lists of a store that was started again, by "<bucket>|<filter>", until it is
+     * proven whole: { kept }, the keys here that it does not have (yet), or null while it is read.
+     */
+    this.refill = new Map();
     this.listeners = new Set();
   }
   bucket(name) {
@@ -600,9 +605,43 @@ export function createLiveClient(o) {
     async function readUrgent(streams) {
       for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await readScoped(r, streams); }
     }
+    // Task P30.SS1.SH1.T60: a store started again is empty until the machines have written to it once more, so what it lacks was
+    // not deleted. Those rows stay until it is proven whole: a plan when every item is back, or when the project's new summary,
+    // which its watcher puts after the plan, counts what is here; a project's listing when its machine put lists and summaries
+    // again. How long nothing came proves nothing.
+    const refills = (values.refill ??= new Map());
+    const wholeOf = (r) => (r.bucket === "tasks" ? r.filter.split(".").slice(0, 2).join(".") + ".>" : r.bucket === "spacedocks" ? r.filter : null);
+    const isOld = (k) => [...refills].some(([id, e]) => id.startsWith("spacedocks|") && (e.kept ? e.kept.has(k) : keyMatches(id.slice(11), k)));
+    function settleRefills() {
+      for (const [id, e] of refills) {
+        if (!e.kept) continue;
+        const cut = id.indexOf("|"), bucket = id.slice(0, cut), filter = id.slice(cut + 1);
+        const news = values.keys("spacedocks").filter((k) => !isOld(k));
+        let gone;
+        if (bucket === "tasks") {
+          const sums = news.filter((k) => keyMatches(`${filter.slice(0, -1)}summary`, k)).map((k) => values.get("spacedocks", k)?.counts).filter(Boolean);
+          const told = sums.length ? sums.reduce((n, c) => n + Object.values(c).reduce((a, b) => a + Number(b || 0), 0), 0) : null;
+          const here = values.keys("tasks").filter((k) => keyMatches(filter, k) && !e.kept.has(k) && k.split(".").slice(2).join(".") !== "plan").length;
+          if (e.kept.size && told !== here) continue;
+          gone = [...e.kept];
+        } else {
+          const wrote = (m, what) => news.some((k) => k.startsWith(`${m}.`) && k.endsWith(`.${what}`));
+          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && wrote(m, "summary"); });
+        }
+        for (const k of gone) { e.kept.delete(k); put(bucket, k, null, true); }
+        if (!e.kept.size) refills.delete(id);
+      }
+    }
     async function readScoped(r, streams) {
+      await readScopedNow(r, streams);
+      settleRefills();
+    }
+    async function readScopedNow(r, streams) {
       const st = await streamOf(r.bucket, streams);
       const id = `${r.bucket}|${r.filter}`;
+      const whole = wholeOf(r), wholeId = `${r.bucket}|${whole}`, was = whole ? cursors.get(wholeId) : null;
+      if (was && !refills.has(wholeId) && (!st || was.created !== st.created || was.seq > st.last)) refills.set(wholeId, { kept: null });
+      const refill = whole ? refills.get(wholeId) : null;
       // Task P10.SS1.SH1.T230: how far this read has come, so a page can say "N of about T" while it reads (values.progress).
       const prog = { plan: r.plan ?? null, machine: r.machine ?? null, bucket: r.bucket, filter: r.filter, left: null, done: false };
       values.progress?.set(id, prog);
@@ -621,6 +660,7 @@ export function createLiveClient(o) {
           const op = headerOf(m.headers, "KV-Operation");
           const del = op === "DEL" || op === "PURGE";
           if (!del) seen?.add(key);
+          refill?.kept?.delete(key);
           put(r.bucket, key, m.data, del);
         }, r.filter);
         if (got.missing) { partial.delete(id); return ended(prog); }
@@ -633,11 +673,9 @@ export function createLiveClient(o) {
       }
       partial.delete(id);
       if (seen) {
-        // `had`: how many were here before a store that was started again was read (pagecache.js planAt).
-        const here = values.keys(r.bucket).filter((k) => keyMatches(r.filter, k));
-        prog.got = seen.size;
-        prog.had = cur && cur.created !== st.created ? here.length : 0;
-        for (const k of here) if (!seen.has(k)) put(r.bucket, k, null, true);
+        const lacks = values.keys(r.bucket).filter((k) => keyMatches(r.filter, k) && !seen.has(k));
+        if (!refill) for (const k of lacks) put(r.bucket, k, null, true);
+        else if (r.filter === whole) refill.kept = new Set(lacks);
       }
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
