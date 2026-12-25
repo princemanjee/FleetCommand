@@ -416,10 +416,8 @@ describe("every running agent in FleetView (plan task 159)", () => {
 describe("screens count what fleetctl holds (plan task 156)", () => {
   it("the Overview and the Tasks chips count Tasks only, never a blocked or finished Planet", () => {
     const ws = src("workspace.js");
-    expect(ws).toContain("const only = tasksOnly(p.tasks);");
-    expect(ws).toContain(
-      'const blocked = only.filter((x) => x.status === "blocked").length;',
-    );
+    // The Overview's numbers are taskCounts()'s (task P30.SS1.SH1.T64), checked as numbers in test/t64-slow-store.test.ts.
+    expect(ws).toContain("blocked, review } = taskCounts(p.tasks);");
     expect(ws).toContain("const n = planTasks.filter(fn).length;");
   });
 
