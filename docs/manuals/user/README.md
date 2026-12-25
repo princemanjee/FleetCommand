@@ -659,7 +659,7 @@ Click an agent to open its page:
 
 The page is the same on Windows.
 
-![The Agents explorer on the PC, with one agent open](img/pc-explorer-agents.png)
+![The Agents explorer on the PC, with the First Mate open](img/pc-explorer-agents.png)
 
 Agents on the PC carry a **PC** badge; agents on the Mac carry a **Mac** badge.
 

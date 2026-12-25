@@ -20,7 +20,7 @@ Each screen opens from the palette (Ctrl+K) or the sidebar. A script can also op
 | Tokens & Access | `img/pc-tokens.png` | `fleet-view.tokens` |
 | Clipboard | `img/pc-clipboard.png` | `fleet-view.clipboard` |
 | Settings (the Herdr dialog) | `img/pc-settings.png` | `fleet-view.settings` (Ctrl+,) |
-| Agents explorer, one agent open | `img/pc-explorer-agents.png` | `fleet-view.explorer-agents` |
+| Agents explorer, First Mate open | `img/pc-explorer-agents.png` | `fleet-view.explorer-agents` |
 | Machines explorer | `img/pc-explorer-machines.png` | `fleet-view.explorer-machines` |
 | Spacedock: Overview | `img/pc-project-overview.png` | `fleet-view.go:project:RecipeBox@overview` |
 | Spacedock: Agents | `img/pc-project-agents.png` | `…@agents` |
