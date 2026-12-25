@@ -718,4 +718,77 @@ describe("9. the status bar's words for who waits are true (P30.SS2.SH4.T5)", ()
     );
     expect(src("status.js").includes("} waiting for orders")).toBe(false);
   });
+
+  // Review, message 5: "agents: reading…" and "idle: reading…" stood for 3 minutes in the proof window. Its home is not
+  // joined to a live store, so no fill and no own read ever marked what every page shares as read.
+  it("a machine not joined to a store waits for no page cache: its counts are known once its own lists are read", () => {
+    lib.setLivePages({ baseReady: () => false, ready: () => false });
+    try {
+      lib.setLiveState({ phase: "connecting", error: null });
+      expect(lib.liveBaseReady()).toBe(false);
+      lib.setLiveState({ phase: "off", error: null });
+      expect(lib.liveBaseReady()).toBe(true);
+    } finally {
+      lib.setLivePages(null);
+      lib.setLiveState({ phase: "off", error: null });
+    }
+  });
+});
+
+describe("9b. a list read before fleetctl answered is not a count of 0 (message 5)", () => {
+  it("the status bar waits for fleetctl's first answer where no copy feeds it", () => {
+    expect(typeof lib.fleetAnswered()).toBe("boolean");
+    expect(src("status.js")).toContain(
+      "read: this.projects != null && (liveUsable() || demo() || fleetAnswered())",
+    );
+  });
+});
+
+describe("7b. the First Mate's chat says it is reading, never the empty words first (message 5)", () => {
+  it("the words under an empty list: reading until the conversation was read", () => {
+    const reading = chatMod.fmEmptyText({
+      label: "First Mate",
+      elsewhere: true,
+      read: false,
+    });
+    expect(reading).toBe("Reading your conversation with First Mate…");
+    const empty = chatMod.fmEmptyText({
+      label: "First Mate",
+      elsewhere: true,
+      read: true,
+    });
+    expect(empty.startsWith("Write to First Mate:")).toBe(true);
+    // A page that keeps the conversation itself has its own read and reading words.
+    expect(
+      chatMod
+        .fmEmptyText({ label: "First Mate", elsewhere: false, read: false })
+        .startsWith("Write to First Mate:"),
+    ).toBe(true);
+  });
+
+  it("a read before the projects are listed leaves the conversation unread, and a later one fills it", async () => {
+    const chat: Any = Object.create(chatMod.Chat.prototype);
+    let found = false;
+    chat.firstMateSlug = async () => {
+      if (found) chat.fmHome = "fc";
+      return found ? "fc" : null;
+    };
+    expect(await chat.readFirstMateEvents()).toBe(false);
+    expect(chat.fmEvents ?? null).toBe(null);
+    found = true;
+    chat.loadFm = async () => ({ events: [{ id: "a" }] });
+    expect(await chat.readFirstMateEvents()).toBe(true);
+    expect(chat.fmEvents.length).toBe(1);
+  });
+
+  it("the draw asks again while it is unread, and gives up after half a minute", () => {
+    expect(chatMod.fmAskAgain({ asked: 0, first: 0, now: 500 })).toBe("wait");
+    expect(chatMod.fmAskAgain({ asked: 0, first: 0, now: 2500 })).toBe("ask");
+    expect(chatMod.fmAskAgain({ asked: 29000, first: 0, now: 31000 })).toBe(
+      "none",
+    );
+    const s = src("chat.js");
+    expect(s).toContain("fmEmptyText({");
+    expect(s).not.toContain("this.fmEvents ??= [];");
+  });
 });

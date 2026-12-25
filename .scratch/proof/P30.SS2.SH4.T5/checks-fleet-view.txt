@@ -1,20 +1,20 @@
 commission: mirrored the charter to the fleet home
-say: said b934703a in thread b934703a
-say: said fa7ea1b3 in thread fa7ea1b3
-say: said 7f2735cd in thread 7f2735cd
+say: said 203906fb in thread 203906fb
+say: said 58a7153f in thread 58a7153f
+say: said 7affb012 in thread 7affb012
 ---- 1. a line sent to the First Mate (fleet-view)
 PASS the First Mate's conversation is open (1 ms)
 frame: 1-first-mate-chat-history-fleet-view.png 
-PASS the typed line is saved as the box's draft (1011 ms)
+PASS the typed line is saved as the box's draft (752 ms)
 frame: 2-typed-with-a-file-fleet-view.png 
-PASS the sent line is in the window's backup (1052 ms)
+PASS the sent line is in the window's backup (566 ms)
 PASS the line went with its file
-PASS the sent line's saved draft is cleared (756 ms)
+PASS the sent line's saved draft is cleared (755 ms)
 frame: 3-sent-fleet-view.png 
 window closed
 PASS after the restart no draft is saved for the box
 frame: 4-after-restart-box-empty-line-in-chat-fleet-view.png 
-PASS an unsent line is saved as the box's draft (1032 ms)
+PASS an unsent line is saved as the box's draft (1255 ms)
 window closed
 PASS after the restart the unsent line is still saved
 frame: 5-after-restart-unsent-line-back-fleet-view.png 
@@ -22,7 +22,7 @@ frame: 5-after-restart-unsent-line-back-fleet-view.png
 ---- 2. Templates, then a terminal
 PASS the Templates page is open
 frame: 6-templates-page-fleet-view.png 
-spaces: { "spaces": [ { "id": "sp5100cf95e225ed98506dfed025fb97e6", "name": "fleet-hq", "folder": "W:\\Code\\Github\\FleetCommand\\.fleet\\spacedock\\cmd-P30.SS2.SH4.T5", "machine": null, "active": true, "tabs": [ { "id": "tbeea0114e59405e8b38b773938e9d68ba", "name": "first-mate", "active": true, "settled": false, "terminals": [ { "terminal": "t4", "pane": "p6b81bb55316aa31f4ddcc2c78024d322", "status": nu
+spaces: { "spaces": [ { "id": "sp1108ff866e458ef369d7384dda967a9e", "name": "fleet-hq", "folder": "W:\\Code\\Github\\FleetCommand\\.fleet\\spacedock\\cmd-P30.SS2.SH4.T5", "machine": null, "active": true, "tabs": [ { "id": "tbd57486ef050a3a89eeafd45e1bfb2a9b", "name": "first-mate", "active": true, "settled": false, "terminals": [ { "terminal": "t4", "pane": "p4cb3700def8a33796fb6ec994533c44d", "status": nu
 PASS a terminal is on show
 PASS the page under it is still Templates
 frame: 7-terminal-over-templates-fleet-view.png 
@@ -31,9 +31,9 @@ window status: {
   "zoom": 1.2,
   "font_size": 15.6,
   "ui_font_size": 15.6,
-  "space": "sp5100cf95e225ed98506dfed025fb97e6",
-  "tab": "tbeea0114e59405e8b38b773938e9d68ba",
-  "focused_pane": "p6b81bb55316aa31f4ddcc2c78024d322",
+  "space": "sp1108ff866e458ef369d7384dda967a9e",
+  "tab": "tbd57486ef050a3a89eeafd45e1bfb2a9b",
+  "focused_pane": "p4cb3700def8a33796fb6ec994533c44d",
   "layout": "fleet-view",
   "agent": null,
   "floats": {},

@@ -48,6 +48,15 @@ export const adminTeamLine = (e) => e?.type === "message" && e.from === "ty" && 
 // Whether the First Mate's conversation is kept somewhere other than the project on show (task P30.SS2.SH4.T5): no
 // project, a loose agent, or a project the engine does not run (a plain Herdr space such as the First Mate's own, a
 // firstmate project) has no ledger of its own; the lines are in FleetCommand's.
+// The words under the First Mate's empty list (review, message 5): while its conversation is read from where it is kept
+// they say so; the empty words stand only once it was read and holds nothing.
+export const fmEmptyText = ({ label, elsewhere, read }) => elsewhere && !read
+  ? `Reading your conversation with ${label}…`
+  : `Write to ${label}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`;
+export const FM_ASK_EVERY_MS = 2000, FM_ASK_FOR_MS = 30000;
+// Whether a draw asks for the unread conversation now: "ask", "wait" (asked under 2 seconds ago), or "none" (half a
+// minute of asking found nowhere to read: this machine has no FleetCommand project).
+export const fmAskAgain = ({ asked, first, now }) => now - first > FM_ASK_FOR_MS ? "none" : asked == null || now - asked >= FM_ASK_EVERY_MS ? "ask" : "wait";
 export const fmKeptElsewhere = (project) => !project || Boolean(project.loose) || !isEngineProject(project);
 // Which names the chat's header row shows (task P30.SS2.SH4.T5): the First Mate's pill alone while its conversation is
 // on show, else the project's name and the pill of the agent whose box is open. Never two for one conversation.
@@ -883,11 +892,13 @@ export class Chat {
   }
   // The First Mate's conversation as FleetCommand's project keeps it, every machine's copy merged (`fmEvents`), for a
   // page that keeps none itself (task P30.SS2.SH4.T5). A read that came back empty leaves the lines on screen.
+  // False: where it is kept is not known yet (the projects are not listed), so nothing was read and `fmEvents` stays unread.
   async readFirstMateEvents() {
     await this.firstMateSlug();
-    if (!this.fmHome) return;
-    const conv = await loadConversation(this.fmHome, { fresh: !isCollapsed(RIGHT) });
+    if (!this.fmHome) return false;
+    const conv = await (this.loadFm ?? loadConversation)(this.fmHome, { fresh: !isCollapsed(RIGHT) });
     if (conv.events.length || !this.fmEvents?.length) this.fmEvents = conv.events;
+    return true;
   }
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
   // stays on screen from the window's copy until the ledger read holds its ids; a line that could not be written
@@ -1444,13 +1455,20 @@ export class Chat {
       });
     }
     // Its history at once, not at the next reload (task P30.SS2.SH4.T5).
-    if (this.fmTo && fmKeptElsewhere(this.project) && !this.fmEvents && !this.fmAsked) {
+    // Until it is read the list says "Reading…", never the empty words (review, message 5): a read before the projects
+    // are listed finds nowhere to read, so it is asked again every 2 seconds, for half a minute.
+    const fmAsk = this.fmTo && fmKeptElsewhere(this.project) && !this.fmEvents && !this.fmAsked
+      ? fmAskAgain({ asked: this.fmAskedAt ?? null, first: (this.fmFirstAt ??= Date.now()), now: Date.now() }) : "wait";
+    if (fmAsk === "none") this.fmEvents = [];
+    if (fmAsk === "ask") {
       this.fmAsked = true;
+      this.fmAskedAt = Date.now();
       // From a timer: work begun inside a draw does not finish until a later frame.
       cx.timer.after(1, (cx) => cx.spawn(async (cx) => {
-        await this.readFirstMateEvents().catch(() => {});
+        const read = await this.readFirstMateEvents().catch(() => false);
         this.fmAsked = false;
-        this.fmEvents ??= [];
+        // Not read: a draw 2 seconds on asks again.
+        if (!read) cx.timer.after(FM_ASK_EVERY_MS + 50, (cx) => cx.notify());
         try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
         cx.notify();
       }));
@@ -1564,7 +1582,7 @@ export class Chat {
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
+          .child(fmEmptyText({ label: this.fmTo?.label ?? "the First Mate", elsewhere: fmKeptElsewhere(this.project), read: Boolean(this.fmEvents) }))))
         .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(note ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`))))
