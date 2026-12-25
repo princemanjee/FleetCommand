@@ -52,22 +52,25 @@ Rules
   route: none
   commit: commit on your branch at each working step (WIP commits are fine), not only at the end
     every fleetctl report pushes your branch to origin; never leave work uncommitted
+  If you cannot establish something, say so with \`fleetctl report unknown\`; a guess reported as fact is a failure.
 
 Reporting  (run from the berth)
   fleetctl report working "what you are doing"
   fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]
     A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.
+  fleetctl report unknown "what you could not establish" --key <slug> [--step "<what would settle it>"]
   fleetctl report blocked "what is stuck" --key <slug>
   fleetctl report paused "what you are waiting for"
   fleetctl report resolved "what closed it" --key <slug>
-  fleetctl report done "what you delivered"
+  fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" names your own)
+  fleetctl report done "what you delivered" --proof .fleet/proof/P1.SS1.SH2.T1.json
   fleetctl report failed "what went wrong"
   fleetctl inbox list P1.SS1.SH2.T1
 
 Definition of done
   The task's description says what done means for this task; meet it.
   The work is committed on the berth's branch and the project's check passes.
-  Report done with a line that says what you delivered.
+  Report done with its proof and a line that says what you delivered.
 `;
 
 const SCOUT_SNAPSHOT = `Commander's brief: P1.SS1.SH2.T1 (scout)
@@ -90,11 +93,13 @@ Rules
   route: none
   commit: commit on your branch at each working step (WIP commits are fine), not only at the end
     every fleetctl report pushes your branch to origin; never leave work uncommitted
+  If you cannot establish something, say so with \`fleetctl report unknown\`; a guess reported as fact is a failure.
 
 Reporting  (run from the berth)
   fleetctl report working "what you are doing"
   fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]
     A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.
+  fleetctl report unknown "what you could not establish" --key <slug> [--step "<what would settle it>"]
   fleetctl report blocked "what is stuck" --key <slug>
   fleetctl report paused "what you are waiting for"
   fleetctl report resolved "what closed it" --key <slug>

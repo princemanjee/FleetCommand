@@ -16,7 +16,7 @@ import type { Terminal } from "../src/herdr/types.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
 import { REPORT_STATES, report } from "../src/report.ts";
-import { commitBerthWork } from "./berth-work.ts";
+import { commitBerthWork, proveBerth } from "./berth-work.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-finished-")));
@@ -73,7 +73,11 @@ test("the agent's finished report shows the task as ready for the owner in the p
   await cmd("task", ["start", "T1"], repo);
   expect(statusOf(repo)).toBe("doing");
   const r = await report(
-    { state: "done", line: "ready for you: did it" },
+    {
+      state: "done",
+      line: "ready for you: did it",
+      proof: proveBerth(berth),
+    },
     { cwd: berth, ...noMirror },
   );
   expect(r.ready).toBe("T1");
@@ -92,7 +96,9 @@ test("no agent report sets a task to done, and a done task stays done", async ()
       {
         state,
         line: `a ${state} line`,
-        ...(state === "resolved" ? { key: "k" } : {}),
+        // An unknown is held as a question, so the resolved report closes it before the owner sets done.
+        ...(state === "resolved" || state === "unknown" ? { key: "k" } : {}),
+        ...(state === "done" ? { proof: proveBerth(berth) } : {}),
       },
       { cwd: berth, ...noMirror },
     );
@@ -168,7 +174,7 @@ test("agent ls shows a finished agent's task as ready for the owner, not idle", 
   expect(before.out[1]).toMatch(/^t1\s+cmd-t1\s+claude-code\s+idle\s/);
 
   await report(
-    { state: "done", line: "ready for you" },
+    { state: "done", line: "ready for you", proof: proveBerth(berth) },
     { cwd: berth, ...noMirror },
   );
   const after = await agentLs([], [t]);

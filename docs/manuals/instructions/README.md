@@ -187,7 +187,7 @@ Key rules from decision D18:
 | Captain / First Mate ↔ Commander | `fleetctl inbox send <task> "<line>"` | `fleetctl report <state> "<line>" [--key <slug>]` |
 | Ship commanding officer → Supervisor | — | `fleetctl ship report <state> "<line>" [--ship <id>]` |
 
-Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `done`, and `failed`. Reports are sparse and supervisor-actionable. Keyed `needs-decision`, `blocked`, or `paused` reports stay open until closed with `fleetctl report resolved "<line>" --key <slug>`.
+Commander report states are `working`, `needs-decision`, `unknown`, `blocked`, `paused`, `done`, and `failed`. Reports are sparse and supervisor-actionable. Keyed `needs-decision`, `unknown`, `blocked`, or `paused` reports stay open until closed with `fleetctl report resolved "<line>" --key <slug>`. `unknown` says something could not be established and is held as a question; a guess reported as fact is a failure. `done` on a build Task needs `--proof` with the file `fleetctl proof run` wrote.
 
 ### Communication and Address Rules
 
@@ -355,7 +355,7 @@ Safety rules protect repositories, git history, secrets, and budgets. No agent m
 - **Work only in your Berth and task branch.** Commanders work exclusively in `.fleet/spacedock/cmd-<task>/` on `fleet/cmd/<task>`.
 - **Never change, merge into, or push to `main` from a Berth.** Keep the main checkout clean (`git status --porcelain` empty).
 - **Never touch another agent's Berth.** Every Commander is isolated to its own copy.
-- **Run the repo check before reporting done.** For FleetCommand, run `bun run check` (lint, format check, typecheck, tests, and `fleetctl --version`) and run the Task's try-it steps before running `fleetctl report done`.
+- **Run the repo check before reporting done.** For FleetCommand, run `bun run check` (lint, format check, typecheck, tests, and `fleetctl --version`), run the Task's try-it steps, and run `fleetctl proof run` before running `fleetctl report done` with its `--proof` file.
 - **Discoveries stay out of scope.** An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.
 - **Never change the checking rules.** Do not add, delete or change a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) or the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg` unless the Task names that file. The charter's `[verify] guarded` list adds to these. The merge guard refuses such a branch.
 

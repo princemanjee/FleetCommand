@@ -27,6 +27,7 @@ import {
 } from "../src/empty-done.ts";
 import { appendEvent, parseLedgerLine } from "../src/ledger.ts";
 import { REPORT_KIND, ReportError, report } from "../src/report.ts";
+import { proveBerth } from "./berth-work.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-empty-done-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -142,7 +143,10 @@ describe("a done report from a build Task with no file changes", () => {
     writeFileSync(join(s.berth, "b.txt"), "b\n");
     git(s.berth, "add", "b.txt");
     git(s.berth, "commit", "-q", "-m", "work");
-    const r = await report({ state: "done", line: "built it" }, s.o);
+    const r = await report(
+      { state: "done", line: "built it", proof: proveBerth(s.berth) },
+      s.o,
+    );
     expect(r.record.kind).toBe(REPORT_KIND);
     expect(ledger(s.root).some((x) => x.kind === EMPTY_DONE_KIND)).toBe(false);
   });

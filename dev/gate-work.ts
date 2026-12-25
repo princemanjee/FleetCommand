@@ -5,6 +5,14 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+/** The commands a gate's Commander ends with: its proof, then the done report that needs it (task P29.SS2.SH1.T1). */
+export function gateDone(task: string, line: string): [string[], string[]] {
+  return [
+    ["proof", "run", "--command", `git cat-file -e HEAD:gate-work/${task}.txt`],
+    ["report", "done", line, "--proof", `.fleet/proof/${task}.json`],
+  ];
+}
+
 /**
  * Write and commit one file in the berth, as a Commander's build would, and keep that commit on a branch of its
  * own (`gate-kept/<task>`), so the gate's teardown, which refuses to drop unmerged work, finds it kept.

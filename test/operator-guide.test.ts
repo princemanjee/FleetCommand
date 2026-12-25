@@ -494,10 +494,21 @@ describe.skipIf(findHc() === undefined)(
 
         // 12. Report done from berth (its work committed and kept) and tear down cleanly
         commitGateWork(berthPath, taskId);
-        const rep = runFleetctl(["report", "done", "onboarding verified"], {
-          cwd: berthPath,
-          env,
-        });
+        const proof = runFleetctl(
+          ["proof", "run", "--command", "git --version"],
+          { cwd: berthPath, env },
+        );
+        expect(proof.code).toBe(0);
+        const rep = runFleetctl(
+          [
+            "report",
+            "done",
+            "onboarding verified",
+            "--proof",
+            `.fleet/proof/${taskId}.json`,
+          ],
+          { cwd: berthPath, env },
+        );
         expect(rep.code).toBe(0);
 
         const td = runFleetctl(["teardown", taskId], { cwd: freshRepo, env });

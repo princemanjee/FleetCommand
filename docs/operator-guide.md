@@ -363,7 +363,9 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
   fleetctl report working "Running unit tests"
   fleetctl report blocked "Need API schema choice" --key schema-choice
   fleetctl report resolved "Using v2 schema" --key schema-choice
-  fleetctl report done "Implemented and verified"
+  fleetctl report unknown "Why the import is slow" --key slow-import
+  fleetctl proof run
+  fleetctl report done "Implemented and verified" --proof .fleet/proof/<task-id>.json
   ```
   Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` and `fleetctl agent ls` (the plan status `review`); it never sets the task done, which needs `fleetctl task accept`.
 - **Hold and answer decisions for the Fleet Admiral:**
@@ -842,7 +844,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 | 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
 | 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
 | 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`idle`/`working`), berth `in-use`, `git status --porcelain` empty |
-| 12 | Report & clean up (optional) | `fleetctl report done "..."` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
+| 12 | Report & clean up (optional) | `fleetctl proof run --command "git --version"`, then `fleetctl report done "..." --proof .fleet/proof/P1.SS1.SH1.T1.json` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
 
 ### Recorded Checklist Runs
 

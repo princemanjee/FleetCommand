@@ -22,9 +22,11 @@ Your instructions name the task, what stays out of scope and how your work will 
 
 ## Reporting
 
-- Report with `fleetctl report <state> <line> [--key <slug>]`. States: `working`, `needs-decision`, `blocked`, `paused`, `done`, `failed`.
+- Report with `fleetctl report <state> <line> [--key <slug>]`. States: `working`, `needs-decision`, `unknown`, `blocked`, `paused`, `done`, `failed`.
+- If you cannot establish something, say so with `fleetctl report unknown`; a guess reported as fact is a failure.
+- Before `done` on a build task, run `fleetctl proof run`, then report with the `--proof` file it names.
 - Reports are sparse: report when the supervisor must act or when you finish, not routine progress.
-- A `needs-decision`, `blocked` or `paused` report with a key stays open until `fleetctl report resolved <line> --key <slug>` closes it.
+- A `needs-decision`, `unknown`, `blocked` or `paused` report with a key stays open until `fleetctl report resolved <line> --key <slug>` closes it.
 - Read the supervisor's messages with `fleetctl inbox list <task>` and acknowledge each with `fleetctl inbox ack <task> <number>`.
 
 ## Secrets

@@ -38,7 +38,7 @@ import { runGate2Command } from "./dev-gate2.ts";
 import { runGate3Command, runGate3ScreenCommand } from "./dev-gate3.ts";
 import { runGate4Command, runRoutedStandInHarness } from "./dev-gate4.ts";
 import { runGate5Command } from "./dev-gate5.ts";
-import { commitGateWork } from "./gate-work.ts";
+import { commitGateWork, gateDone } from "./gate-work.ts";
 import { runZeroTokenCommand } from "./zero-token.ts";
 
 export const GATE_USAGE =
@@ -692,10 +692,8 @@ export async function runGate(o: GateOptions): Promise<number> {
       "the Commander reports done from its berth and the ledger takes it",
       () => {
         commitGateWork(berthPath, TASK);
-        must(
-          fleetctl(["report", "done", "gate run finished"], berthPath),
-          "fleetctl report",
-        );
+        for (const args of gateDone(TASK, "gate run finished"))
+          must(fleetctl(args, berthPath), `fleetctl ${args[0]}`);
       },
     );
 

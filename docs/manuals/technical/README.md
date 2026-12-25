@@ -349,8 +349,9 @@ sequenceDiagram
 ```
 
 `fleetctl report <state> <line>` is how an agent writes to it from its berth.
-The states are `working`, `needs-decision`, `blocked`, `paused`, `done` and `failed`.
-A keyed `needs-decision`, `blocked` or `paused` stays open until `fleetctl report resolved ... --key <slug>`.
+The states are `working`, `needs-decision`, `unknown`, `blocked`, `paused`, `done` and `failed`.
+A keyed `needs-decision`, `unknown`, `blocked` or `paused` stays open until `fleetctl report resolved ... --key <slug>`.
+`done` on a build Task needs `--proof` with the file `fleetctl proof run` wrote; `fleetctl task accept` runs its commands again.
 
 `fleetctl status` reads the ledger, the plan and the inbox, and answers "where are things?" in one call.
 It starts no core and calls no agent.

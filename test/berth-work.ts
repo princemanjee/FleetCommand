@@ -2,7 +2,20 @@
 // while its berth branch changes no file, so a fixture that reports done commits one file first.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { proofFile, writeProof } from "../src/proof.ts";
+
+/** Write the proof a build Task's done report needs (task P29.SS2.SH1.T1); returns what `--proof` takes. */
+export function proveBerth(berth: string): string {
+  const task = basename(berth).replace(/^cmd-/, "");
+  writeProof(
+    berth,
+    task,
+    [{ command: "git --version", exit: 0, output: "" }],
+    [],
+  );
+  return proofFile(task);
+}
 
 /** Write and commit one file in the berth. Throws when git refuses. */
 export function commitBerthWork(berth: string, name = "work.txt"): void {
