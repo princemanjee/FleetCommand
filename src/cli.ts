@@ -168,6 +168,7 @@ import {
   restartStaleWatcher,
   runWatchCommand,
 } from "./watch-cli.ts";
+import { standInHost } from "./window-check-host.ts";
 import { switchWindow } from "./window-layout.ts";
 import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
@@ -1042,6 +1043,8 @@ function installedWatchArgv(): string[] {
 }
 
 if (import.meta.main) {
+  // In a window check's own processes this computer goes by a stand-in name (src/window-check-host.ts).
+  standInHost();
   const argv = process.argv.slice(2);
   // StarFleet Command's own CA, when the fleet names one, is trusted for every request (task P8.SS1.SH1.T80).
   installFleetCa();

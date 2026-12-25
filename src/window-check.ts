@@ -31,6 +31,11 @@ export interface Capture {
   parts: Part[];
   /** Parts whose count of cut-off draws rose since the page was opened. */
   cut: string[];
+  /**
+   * Why this capture has no picture: its words held something of this computer (its name, the person's name or home
+   * folder). The picture is deleted and the words are blanked, for the report may be shown to anyone.
+   */
+  withheld?: string;
   /** Parts the page's layout hides (the chat column, on the Dashboard and other full-width pages). */
   hidden?: string[];
 }
@@ -81,7 +86,8 @@ export type Rule =
   | "none"
   | "count"
   | "missing"
-  | "no value";
+  | "no value"
+  | "private";
 
 export interface Finding {
   rule: Rule;
@@ -208,6 +214,13 @@ export function judgePage(
   };
   for (const c of captures) {
     const atLimit = c.second >= LIMITS.complete;
+    if (c.withheld !== undefined)
+      out.push({
+        rule: "private",
+        second: c.second,
+        part: "view",
+        text: `the picture after ${c.second} seconds is withheld: ${c.withheld}`,
+      });
     for (const part of c.cut)
       add(
         "interrupted",
@@ -505,9 +518,10 @@ export function renderReport(r: Report): string {
         ? `<p class="also">The frame showed ${p.frame} fault${p.frame === 1 ? "" : "s"} while this page was open: see <a href="#page-${FRAME_ROW.id}">the frame's row</a>.</p>`
         : "";
       const pictures = p.captures
-        .map(
-          (c) =>
-            `<figure><a href="${attr(c.picture)}"><img loading="lazy" src="${attr(c.picture)}" alt="${attr(p.spec.title)} after ${c.second} seconds"></a><figcaption>${c.second} s${c.at !== undefined && c.at - c.second >= 0.5 ? ` (taken at ${c.at} s)` : ""}</figcaption></figure>`,
+        .map((c) =>
+          c.withheld !== undefined
+            ? `<figure><p class="withheld">Picture withheld: ${esc(c.withheld)}.</p><figcaption>${c.second} s</figcaption></figure>`
+            : `<figure><a href="${attr(c.picture)}"><img loading="lazy" src="${attr(c.picture)}" alt="${attr(p.spec.title)} after ${c.second} seconds"></a><figcaption>${c.second} s${c.at !== undefined && c.at - c.second >= 0.5 ? ` (taken at ${c.at} s)` : ""}</figcaption></figure>`,
         )
         .join("");
       const words = p.captures
@@ -548,7 +562,7 @@ h1{margin:0 0 4px}h2{margin:0 0 8px;font-size:17px}code{font-size:12px;color:#66
 .mark{color:#fff;padding:2px 8px;border-radius:3px;font-size:12px;vertical-align:middle}
 .findings{margin:0 0 10px;padding-left:20px}.also{margin:0 0 10px;color:#555}.ok{margin:0 0 10px;color:#1e7d32}
 .pictures{display:flex;gap:10px;flex-wrap:wrap}figure{margin:0}
-figure img{width:560px;max-width:100%;border:1px solid #ccc;display:block}figcaption{font-size:12px;color:#555}
+.withheld{width:560px;max-width:100%;padding:40px 12px;border:1px dashed #b00;color:#b00;box-sizing:border-box}figure img{width:560px;max-width:100%;border:1px solid #ccc;display:block}figcaption{font-size:12px;color:#555}
 details{margin-top:8px}table.words{border-collapse:collapse;margin-top:6px}
 table.words th{text-align:left;vertical-align:top;padding:3px 12px 3px 0;white-space:nowrap}
 table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;padding:0 4px;margin:1px;display:inline-block}
