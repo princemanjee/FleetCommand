@@ -9,6 +9,7 @@ import { renderBrief } from "../src/brief.ts";
 import { parseCharter } from "../src/charter.ts";
 import { renderLieutenantBrief } from "../src/fighter.ts";
 import {
+  CLAUDE_LEFT_OUT,
   claudeKeptSettings,
   globalInstructionsOff,
   type LimitsContext,
@@ -39,7 +40,15 @@ const USER_SETTINGS = {
   extraKnownMarketplaces: { y: { source: { source: "github", repo: "y/y" } } },
   autoMode: { allow: ["run the tests"] },
   deniedMcpServers: [{ serverName: "never-this-one" }],
-  permissions: { allow: ["Bash(*)"], defaultMode: "acceptEdits" },
+  permissions: {
+    allow: ["Bash(*)"],
+    deny: ["Read(~/.ssh/**)"],
+    defaultMode: "acceptEdits",
+  },
+  sandbox: { enabled: true },
+  cleanupPeriodDays: 3650,
+  claudeMdExcludes: ["/elsewhere/CLAUDE.md"],
+  aKeyAddedNextYear: { kept: true },
   hooks: { Stop: [{ hooks: [{ type: "command", command: "echo log" }] }] },
 };
 const ctx: LimitsContext = {
@@ -68,7 +77,7 @@ describe("the brief and its level's card", () => {
       "Rule card (Commander: the owner's standing rules for your level)",
     );
     expect(text).toContain("  - Never credit an agent as co-author.");
-    expect(text).not.toContain("job application");
+    expect(text).not.toContain("one line of status");
   });
 
   test("with no card the brief says nothing about cards", () => {
@@ -110,7 +119,7 @@ describe("the brief and its level's card", () => {
 });
 
 describe("a launch with global instructions off", () => {
-  test("claude-code with no template: the user scope is left out, his global files are skipped, and the rest of his settings comes back", () => {
+  test("claude-code with no template: the user scope is left out, his global files are skipped, and every other setting of his comes back, one never heard of included", () => {
     const r = globalInstructionsOff("claude-code", ctx);
     expect(r.extraArgs.slice(0, 3)).toEqual([
       "--setting-sources",
@@ -119,30 +128,67 @@ describe("a launch with global instructions off", () => {
     ]);
     expect(r.extraArgs).toHaveLength(4);
     const kept = settingsOf(r.extraArgs);
-    expect(Object.keys(kept).sort()).toEqual([
+    // Left out on purpose, and nothing else: env (it goes in the environment) and his two
+    // co-author keys (replaced).
+    expect(Object.keys(CLAUDE_LEFT_OUT).sort()).toEqual([
       "attribution",
+      "env",
+      "includeCoAuthoredBy",
+    ]);
+    expect(Object.keys(kept).sort()).toEqual(
+      [
+        ...Object.keys(USER_SETTINGS).filter((k) => k !== "env"),
+        "attribution",
+      ].sort(),
+    );
+    for (const key of [
+      "hooks",
+      "permissions",
       "autoMode",
-      "claudeMdExcludes",
       "deniedMcpServers",
       "enabledPlugins",
       "extraKnownMarketplaces",
-      "hooks",
-      "includeCoAuthoredBy",
-      "permissions",
-    ]);
-    expect(kept.hooks).toEqual(USER_SETTINGS.hooks);
-    expect(kept.permissions).toEqual(USER_SETTINGS.permissions);
-    expect(kept.autoMode).toEqual(USER_SETTINGS.autoMode);
-    // What he refused stays refused.
-    expect(kept.deniedMcpServers).toEqual(USER_SETTINGS.deniedMcpServers);
-    expect(kept.enabledPlugins).toEqual(USER_SETTINGS.enabledPlugins);
+      "sandbox",
+      "cleanupPeriodDays",
+      "model",
+      "aKeyAddedNextYear",
+    ] as const)
+      expect([key, kept[key]]).toEqual([key, USER_SETTINGS[key]]);
     expect(kept.includeCoAuthoredBy).toBe(false);
-    // A Berth under the home folder would still read these as files of a folder above it.
+    expect(kept.attribution).toEqual({ commit: "", pr: "" });
+    // His own list of skipped files is kept, with his global files added.
     expect(kept.claudeMdExcludes).toEqual([
+      "/elsewhere/CLAUDE.md",
       "/stand-in/home/.claude/CLAUDE.md",
       "/stand-in/home/.claude/rules/**",
     ]);
     expect(r.applied.join(" ")).toContain("global instructions off");
+  });
+
+  test("when his settings file is missing or cannot be read, the user scope stays on, so his hooks, deny rules and denied servers are not lost", () => {
+    for (const text of [null, "{ not json", "[]"]) {
+      const broken: LimitsContext = { ...ctx, readText: () => text };
+      const r = globalInstructionsOff("claude-code", broken);
+      expect(r.extraArgs).not.toContain("--setting-sources");
+      expect(r.extraArgs[0]).toBe("--settings");
+      expect(settingsOf(r.extraArgs)).toEqual({
+        attribution: { commit: "", pr: "" },
+        includeCoAuthoredBy: false,
+        claudeMdExcludes: [
+          "/stand-in/home/.claude/CLAUDE.md",
+          "/stand-in/home/.claude/rules/**",
+        ],
+      });
+      expect(r.applied.join(" ")).toContain("the user scope stays on");
+      // The same for a templated launch.
+      const templated = harnessLimits(
+        findShipClass("claude-code"),
+        { effort: "low" },
+        broken,
+      );
+      expect(templated.extraArgs).not.toContain("--setting-sources");
+      expect(templated.applied.join(" ")).toContain("the user scope stays on");
+    }
   });
 
   test("his env goes into the launch's environment, never onto the command line, and never over a route's own", () => {
@@ -165,23 +211,27 @@ describe("a launch with global instructions off", () => {
     );
   });
 
-  test("a templated claude-code launch skips his global files only when its brief carries a card", () => {
+  test("a templated claude-code launch keeps what he refused, and skips his global files only when its brief carries a card", () => {
     const cls = findShipClass("claude-code");
     const withCard = harnessLimits(
       cls,
       { effort: "low" },
       { ...ctx, ruleCard: true },
     );
+    expect(withCard.extraArgs).toContain("--setting-sources");
     expect(settingsOf(withCard.extraArgs).claudeMdExcludes).toEqual([
       "/stand-in/home/.claude/CLAUDE.md",
       "/stand-in/home/.claude/rules/**",
     ]);
     const without = harnessLimits(cls, { effort: "low" }, ctx);
     expect(settingsOf(without.extraArgs).claudeMdExcludes).toBeUndefined();
+    // Strict: his hooks, his deny rules and the servers he denied; no allow rule, plugin or model.
     expect(claudeKeptSettings(ctx)).toEqual({
       attribution: { commit: "", pr: "" },
       includeCoAuthoredBy: false,
       hooks: USER_SETTINGS.hooks,
+      permissions: { deny: USER_SETTINGS.permissions.deny },
+      deniedMcpServers: USER_SETTINGS.deniedMcpServers,
     });
   });
 
