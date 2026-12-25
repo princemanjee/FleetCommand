@@ -365,6 +365,13 @@ try {
   await openWindow(1);
   run(["do", "layout.switch", "--name", "fleet-view"]);
   await until(() => phase() === "live", 90_000, "the window is live");
+  // The Dashboard's first draw in a new window takes seconds; before it there are no last values to keep.
+  go("go:dashboard");
+  await until(
+    () => Boolean(shared()["mp.dashRefresh"]),
+    60_000,
+    "the Dashboard is drawn for the first time",
+  );
   await pictures("0-live");
   await sleep(3000); // the pages' caches are saved
 

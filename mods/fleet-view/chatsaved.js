@@ -110,7 +110,7 @@ export async function readSavedChat(slug) {
 
 /** "as of 15:54" (today) or "as of 18 Dec 15:54": the header's mark over a saved list. */
 export function asOfText(at, now = new Date()) {
-  const d = new Date(at);
+  const d = new Date(at ?? NaN); // no time is no date: null read as 1 January 1970
   if (Number.isNaN(d.getTime())) return "as of earlier";
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   if (d.toDateString() === now.toDateString()) return `as of ${hm}`;

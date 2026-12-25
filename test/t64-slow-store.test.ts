@@ -11,6 +11,7 @@ const mock: Any = await import("./herdr-mod-mock.ts");
 const store: Any = await import(mod("livestore.js"));
 const copy: Any = await import(mod("localcopy.js"));
 const read: Any = await import(mod("livestore-read.js"));
+const saved: Any = await import(mod("chatsaved.js"));
 const lib: Any = await import(mod("lib.js"));
 const artifacts: Any = await import(mod("artifacts.js"));
 
@@ -139,6 +140,8 @@ describe("the last values say how old they are", () => {
       expect(say(phase, false)).toBeNull();
     }
     expect(say("live")).toBeNull();
+    // A copy whose time is not known yet is no copy of 31 December 1969.
+    expect(saved.asOfText(null)).toBe("as of earlier");
   });
 });
 
