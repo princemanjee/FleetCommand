@@ -78,11 +78,15 @@ test("a commit with no list may carry no picture", () => {
 test("a built site is judged too: the made-up question page passes, an old build's real one does not", () => {
   const d = folder({ ...LIST, [PAGE]: QUESTION });
   const at = commit(d);
-  const html = "qpu/p0.8-test-set.html"; // docs/ is the root of the site
+  const html = PAGE.replace(".md", ".html");
+  const old = "qpu/p0.8-test-set.html"; // the page's old address
+  const redirect = (more = "") =>
+    `<title>Redirecting&hellip;</title><script>location="https://example.com/a"</script><h1>Redirecting&hellip;</h1><a href="https://example.com/a">Click here if you are not redirected.</a>${more}`;
   const row = (q: string) => `<table><td>1</td><td>${q}</td></table>`;
   const site = folder({
     [PIC]: "made up",
     "index.html": "",
+    [old]: redirect(),
     "docs/manuals/site/assets/mermaid.min.js": readFileSync(
       join(import.meta.dir, "../node_modules/mermaid/dist/mermaid.min.js"),
       "utf8",
@@ -93,13 +97,15 @@ test("a built site is judged too: the made-up question page passes, an old build
   const b64 = Buffer.from(`GIF89a${"x".repeat(300)}`).toString("base64");
   put(site, {
     [html]: row("a real question"),
+    [old]: redirect("<p>a real question</p>"),
     [PIC]: "real",
     "docs/manuals/site/assets/mermaid.min.js": `x="${b64}"`,
   });
   expect(privateInSite(d, at, site).sort()).toEqual([
-    `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
     "docs/manuals/site/assets/mermaid.min.js: a picture inside it is not in scripts/public-pictures.json",
+    `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
     `${html}: the private question set`,
+    `${old}: the private question set`,
   ]);
 });
 
