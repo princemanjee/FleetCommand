@@ -92,6 +92,8 @@ if (!host || !system) {
   console.error("this fleetctl belongs to the made-up fleet of the manuals");
   process.exit(2);
 }
+// It asks the other made-up machine by its own full path: by name alone, Windows finds the fleetctl installed there.
+process.env.FLEETCTL_REMOTE_PROGRAM = process.execPath;
 if (argv[0] === "manual-check") {
   console.log(`made-up ${host} ${os.homedir()}`);
   process.exit(0);

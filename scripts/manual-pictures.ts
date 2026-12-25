@@ -524,11 +524,7 @@ try {
   );
   // Both machines must answer with the made-up fleetctl: a real one would put real spend and projects in the pictures.
   for (const on of [[], ["--on", THERE]]) {
-    const said = run(
-      hc,
-      ["exec", ...on, "--", "fleetctl", "manual-check"],
-      near.env,
-    );
+    const said = run(hc, ["exec", ...on, "--", bin, "manual-check"], near.env);
     const want = on.length ? THERE : HERE;
     if (
       said.stdout.trim() !==
