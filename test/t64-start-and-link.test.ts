@@ -407,6 +407,23 @@ describe("a short draw", () => {
     side.activityBar({ chrome: "#000000" }, { kind: "dashboard" });
     expect(mock.keyReads.n - before).toBe(1);
   });
+  test("of the chat that ends leaves its newest line in view, and a page of earlier lines where it is", () => {
+    const went: number[] = [];
+    const c = Object.create(chat.Chat.prototype);
+    c.scroll = { scroll_to_item: (i: number) => went.push(i) };
+    const list = Array.from({ length: 40 }, (_, i) => i);
+    for (const light of [true, true, false, false]) {
+      c.light = light;
+      c.stayNewest(list);
+    }
+    expect(went).toEqual([39]);
+    c.back = 40;
+    for (const light of [true, false]) {
+      c.light = light;
+      c.stayNewest(list);
+    }
+    expect(went).toEqual([39]);
+  });
   test("of the chat has its newest lines, and Earlier goes on from them", () => {
     const list = Array.from({ length: 200 }, (_, i) => i);
     const page = chat.chatPage(list, 0, chat.PAGE_LIGHT);
