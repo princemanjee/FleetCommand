@@ -1,10 +1,10 @@
 # The home page's value section (_includes/home-value.html, task P24.SS2.SH1.T9). Every figure here was measured by
-# the First Mate on the fleet's three machines (PC, Mac and ROG) with `fleetctl usage`, priced at API list-price
+# the First Mate on the fleet's three machines (PC, Mac and the travel laptop) with `fleetctl usage`, priced at API list-price
 # equivalents (what the same tokens would cost bought from the API, not the subscription bill). Each keeps its date
 # and basis, and the page shows the label beside it. A figure nobody measured is never added: a layer without one
 # says "Not measured yet". The page computes cost per task and the drop from these totals; nothing is typed twice.
 
-measured_by: the supervisor (the First Mate), with fleetctl usage on the PC, the Mac and the ROG
+measured_by: the supervisor (the First Mate), with fleetctl usage on the PC, the Mac and the travel laptop
 price_basis: API list-price equivalents, not the subscription bill
 
 # Merged tasks and what they cost, per period. Per-task cost = usd / tasks, computed on the page.
@@ -32,7 +32,7 @@ cost_per_task:
 
 # Merged tasks per day, 13 to 20 Dec 2026, from the same fleetctl usage counts (supervisor, 20 Dec 2026). The velocity
 # chart is drawn from these in code; there is no picture of it. 13 to 15 Dec add up to the 9 tasks above.
-merged_basis: Merged tasks counted by the supervisor with fleetctl usage on the PC, the Mac and the ROG, reported 20 Dec 2026.
+merged_basis: Merged tasks counted by the supervisor with fleetctl usage on the PC, the Mac and the travel laptop, reported 20 Dec 2026.
 merged_per_day:
   - date: 2026-12-13
     short: 13 Dec

@@ -333,7 +333,7 @@ The Spacedocks page is the same on Windows.
 
 Its Agents, Machines, Board, Pull requests and Settings tabs are the same too.
 
-On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `macstudios-mac-studio:FleetCommand`.
+On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `studio:FleetCommand`.
 
 ## 7. Tasks
 
@@ -557,7 +557,7 @@ Delete removes the machine from the fleet. The server itself is untouched.
 The page is the same on Windows.
 A Windows machine's figures come from its own `fleetctl stats --json`.
 
-On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `macstudios-mac-studio`.
+On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `studio`.
 
 ## 17. Agents
 
@@ -858,7 +858,7 @@ The Bugs view is the same on Windows.
 - A Windows machine has no `sh`. FleetView reads its figures through its `fleetctl stats --json`.
 - The Editor's Neovim uses a named pipe.
 - The Agent command card on the Settings page shows the Windows paths.
-- This machine is called `windows`; the Mac shows as `macstudios-mac-studio`. Agents carry a **PC** or **Mac** badge.
+- This machine is called `windows`; the Mac shows as `studio`. Agents carry a **PC** or **Mac** badge.
 - The PC's spacedock is `local:FleetCommand`, in `W:\Code\Github\FleetCommand`. Commanders' isolated copies sit under its `.fleet\spacedock\cmd-<task>`; each is a Herdr tab in the FleetCommand space.
 - The First Mate's folder is `.fleet\home\first-mate` in that spacedock, so its terminal header shows that path.
 - Herdr gives Windows no default key for select all; Ctrl+A stays with the shell.

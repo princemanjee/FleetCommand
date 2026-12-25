@@ -207,21 +207,21 @@ Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `d
 - **SSH from the PC to the Mac:** Windows reaches the Mac using its built-in OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`) with a host block in `%USERPROFILE%\.ssh\config`:
 
   ```sshconfig
-  Host macstudios-mac-studio
+  Host studio
     HostName <mac-lan-ip>
     User <mac-user>
-    HostKeyAlias MacStudios-Mac-Studio.local
+    HostKeyAlias studio.local
     BatchMode yes
   ```
 
   - `Host` matches the Sector name `hc machine ls` reports.
   - `HostName` uses the Mac's LAN address because `.local` often fails to resolve on Windows; `HostKeyAlias` shares one `known_hosts` entry between the IP and `.local` name.
   - `BatchMode yes` requires key-based login (default keys such as `%USERPROFILE%\.ssh\id_ed25519` authorized in the Mac's `~/.ssh/authorized_keys`) with no password prompts.
-  - Verify from PowerShell with `ssh macstudios-mac-studio "echo ok"` and `hc machine ls`.
+  - Verify from PowerShell with `ssh studio "echo ok"` and `hc machine ls`.
   - When running a Mac command from PowerShell over `ssh`, wrap the remote command in single quotes (`'...'`) so `$HOME` and `$PATH` reach the Mac shell unexpanded:
 
     ```powershell
-    ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
+    ssh studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
     ```
 
 ---

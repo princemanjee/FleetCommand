@@ -61,14 +61,14 @@ Found while proving it: Claude Code 2.1.353 asks "Trust this folder?" (or "Trust
 
 ## Codex on a local model (plan task 123)
 
-Codex 0.170 launched through its adapter on the local route (`docs/development.md`, Local models) against the oMLX server on the Mac Studio, serving `Qwen3.8-27B-Uncensored-oQ4e-mtp` through its OpenAI-compatible API. The task is a one-line bug (`add` subtracts) with a check script that fails; the agent was given one message to fix it.
+Codex 0.170 launched through its adapter on the local route (`docs/development.md`, Local models) against the oMLX server on the studio Mac, serving `Qwen3.8-27B-Uncensored-oQ4e-mtp` through its OpenAI-compatible API. The task is a one-line bug (`add` subtracts) with a check script that fails; the agent was given one message to fix it.
 
 ```
 proof local darwin: states=working -> idle check=check ok
-proof local win32 via macstudios-mac-studio: states=working -> idle check=check ok
+proof local win32 via studio: states=working -> idle check=check ok
 ```
 
-On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the Mac Studio's destination (a private copy of Codex, installed in a temporary folder only). Those runs (plan task 123) passed a throwaway key from the operating system's secret store, deleted afterwards. The owner's rule since (2026-11-28): oMLX workers use its OpenAI-style API (`http://127.0.0.1:8000/v1`) with no real key (none, or any dummy one); the Codex on oMLX run below used none. The ledger held one `agent.local_model` record per run.
+On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the studio Mac's destination (a private copy of Codex, installed in a temporary folder only). Those runs (plan task 123) passed a throwaway key from the operating system's secret store, deleted afterwards. The owner's rule since (2026-11-28): oMLX workers use its OpenAI-style API (`http://127.0.0.1:8000/v1`) with no real key (none, or any dummy one); the Codex on oMLX run below used none. The ledger held one `agent.local_model` record per run.
 
 Found while proving it: Codex 0.170 writes a snapshot of its shell environment into `shell_snapshots/` in its home folder on macOS while it runs, and that file held the key; `features.shell_snapshot=false` stops it. On Windows Codex stops at a sandbox menu unless `windows.sandbox` is set. The folder-trust prompt text changed (the adapter answers both). `herdr-core` recognises Codex and reports its status (`app: codex`, `idle`/`working`) with no configuration, so the launch wait works as for Claude Code. In one earlier Windows run the check passed but the agent had still not gone back to idle ten minutes later (the run was cut off there); the repeat went working -> idle as above. The cause was not found, so the proof waits for both.
 
@@ -128,12 +128,12 @@ What FleetCommand did after this task, until task P10.SS1.SH1.T229 replaced it (
 
 ### The owner's own sign-in (task P10.SS1.SH1.T229)
 
-On 21 Dec the owner, signed in to `agy` on the Mac and the ROG, saw Antigravity dispatches fail as "antigravity is not signed in", "signed out" lines in the team chat, and browser windows opening to sign in. What was found, read from agy 1.6.1's logs and the machines:
+On 21 Dec the owner, signed in to `agy` on the Mac and the travel laptop, saw Antigravity dispatches fail as "antigravity is not signed in", "signed out" lines in the team chat, and browser windows opening to sign in. What was found, read from agy 1.6.1's logs and the machines:
 
-- The worker file (`antigravity-oauth-token-unified`) did not exist on the PC, the Mac or the ROG. The owner's sign-in was in the system store: the Mac's login Keychain and Windows Credential Manager (`LegacyGeneric:target=gemini:antigravity` on the PC and the ROG), both as `gemini` / `antigravity`.
+- The worker file (`antigravity-oauth-token-unified`) did not exist on the PC, the Mac or the travel laptop. The owner's sign-in was in the system store: the Mac's login Keychain and Windows Credential Manager (`LegacyGeneric:target=gemini:antigravity` on the PC and the travel laptop), both as `gemini` / `antigravity`.
 - agy reads the system store first whatever ssh variables it sees: the owner's own agy on the Mac runs through the hand-made wrapper that sets `SSH_TTY` and still logs "ChainedAuth: authenticated via keyring". With `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` it reads only the file, so every worker saw no sign-in and showed "Select login method".
-- **The browser windows.** agy in print mode (`agy -p`, the old `fleetctl signin antigravity --check`) with no sign-in it can read starts Google's sign-in at once: "Print mode: triggering interactive OAuth", "consumerOAuth: starting OAuth flow". The ROG's log has one of these every 15 minutes from 12:48 to 17:01 on 20 Dec, the Director's login check, each with the file switch set. Interactive agy (a worker) shows the menu and starts nothing until a choice is made.
-- On the Mac, herdr-core's session cannot use the Keychain: `security show-keychain-info ~/Library/Keychains/login.keychain-db` answers "User interaction is not allowed" (exit 36), the error 36 of task P10.SS1.SH1.T96. Only the item's name can be read there. A one-off launchd job in the owner's GUI domain reads it (exit 0). On the PC and the ROG herdr-core runs in the owner's console session, which reads Credential Manager; an ssh logon with a key sees an empty list.
+- **The browser windows.** agy in print mode (`agy -p`, the old `fleetctl signin antigravity --check`) with no sign-in it can read starts Google's sign-in at once: "Print mode: triggering interactive OAuth", "consumerOAuth: starting OAuth flow". The travel laptop's log has one of these every 15 minutes from 12:48 to 17:01 on 20 Dec, the Director's login check, each with the file switch set. Interactive agy (a worker) shows the menu and starts nothing until a choice is made.
+- On the Mac, herdr-core's session cannot use the Keychain: `security show-keychain-info ~/Library/Keychains/login.keychain-db` answers "User interaction is not allowed" (exit 36), the error 36 of task P10.SS1.SH1.T96. Only the item's name can be read there. A one-off launchd job in the owner's GUI domain reads it (exit 0). On the PC and the travel laptop herdr-core runs in the owner's console session, which reads Credential Manager; an ssh logon with a key sees an empty list.
 
 What FleetCommand does now:
 
@@ -146,10 +146,10 @@ What FleetCommand does now:
 
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
 
-Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
+Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the studio Mac's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
 
 ```
-FLEET_PROOF_CLASS=codex FLEET_PROOF_LOCAL_MODEL=Qwen3.8-27B-Uncensored-oQ4e-mtp FLEET_PROOF_LOCAL_ON=macstudios-mac-studio bun test --timeout 600000 test/class-dispatch-proof.test.ts
+FLEET_PROOF_CLASS=codex FLEET_PROOF_LOCAL_MODEL=Qwen3.8-27B-Uncensored-oQ4e-mtp FLEET_PROOF_LOCAL_ON=studio bun test --timeout 600000 test/class-dispatch-proof.test.ts
 proof class dispatch codex win32: launched in 14.0s; working; report done "proof ready" after 34.0s
 ```
 

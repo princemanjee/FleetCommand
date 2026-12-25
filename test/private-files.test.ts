@@ -4,7 +4,11 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { REPO_ENV } from "../scripts/pages-publish.ts";
-import { privateInCommit, privateInSite } from "../scripts/private-files.ts";
+import {
+  privateInCommit,
+  privateInSite,
+  privateInTree,
+} from "../scripts/private-files.ts";
 import { scratchDir } from "../src/scratch.ts";
 
 const dirs: string[] = [];
@@ -79,6 +83,59 @@ test("a built site is judged too, so an old build is not pushed", () => {
     `${PIC}: a picture changed since it was listed as made up`,
     "docs/qpu/p0.8-test-set.html: the private question set",
   ]);
+});
+
+// P24.SS3.SH1.T7. The values are put together here so that this file holds none of them as written.
+const IP = ["10", "1", "2", "3"].join(".");
+const FIRST = ["Pri", "nce"].join("");
+const AUTHOR = `${FIRST} Rehman Manjee`;
+const BAD = [
+  `open http://${IP}:8095/`,
+  `ssh fleet@${["192", "168", "1", "50"].join(".")}`,
+  ["100", "66", "1", "2"].join("."),
+  `C:\\\\Users\\\\${["pri", "nc"].join("")}\\\\.claude`,
+  `ask ${FIRST} first`,
+  `${FIRST.toLowerCase()}-desktop`,
+  `the ${["R", "OG"].join("")} laptop`,
+  `on the Mac ${["Stu", "dio"].join("")}`,
+  `${["mac", "studio"].join("")}s-mac-studio`,
+  ["LAPTOP", "AB12CD3"].join("-"),
+];
+
+test("private addresses, folders and machine names are refused in the docs, the site pages and README", () => {
+  for (const line of BAD) {
+    const d = folder({ "docs/a.md": line });
+    expect([line, privateInCommit(d, commit(d)).length]).toEqual([line, 1]);
+  }
+  const d = folder({
+    "docs/a.md": `studio workshop-pc travel-laptop 192.0.2.14 127.0.0.1 100.64.0.0/10 C:\\sample C:\\Users\\<name> ${FIRST.toLowerCase()}manjee`,
+    "about.md": `by ${AUTHOR}`,
+    "creator.md": `I'm ${AUTHOR}`,
+    "src/a.ts": BAD.join("\n"),
+  });
+  expect(privateInCommit(d, commit(d))).toEqual([]);
+  put(d, { "README.md": IP, "_data/a.yml": `by ${AUTHOR}` });
+  expect(privateInCommit(d, commit(d))).toEqual([
+    "README.md:1: a private network address",
+    "_data/a.yml:1: the owner's name",
+  ]);
+});
+
+test("the built site is searched for them too", () => {
+  const d = folder({ "a.md": "" });
+  const at = commit(d);
+  const site = folder({
+    "creator/index.html": AUTHOR,
+    "assets/x.min.js": IP,
+    "docs/a.html": `ok\n${IP}`,
+  });
+  expect(privateInSite(d, at, site)).toEqual([
+    "docs/a.html:2: a private network address",
+  ]);
+});
+
+test("this checkout names none of them, which bun run check:public asks", () => {
+  expect(privateInTree(resolve(import.meta.dir, ".."))).toEqual([]);
 });
 
 test("pages:publish --commit stops with a plain line and builds nothing", () => {

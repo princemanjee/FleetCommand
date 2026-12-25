@@ -427,7 +427,7 @@ Run `scripts/install.ps1` (or `scripts/new-machine.ps1`, which forwards to it) a
 The Mac's `.local` name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:
 
 ```powershell
-ssh macstudios-mac-studio "echo ok"
+ssh studio "echo ok"
 ```
 
 The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac's LAN address and `BatchMode yes`, so ssh never asks for a password. The PC's public key must be in the Mac's `~/.ssh/authorized_keys`.

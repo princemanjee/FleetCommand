@@ -31,4 +31,4 @@ Either way the owner pays again for the context, and the Commander loses what it
 ## Consequences
 
 - `ShipClass` gains a `resume` entry. Its options are checked against each program's current version before each Ship Class is added.
-- Teleport between macOS and Windows needs path rewriting. The proofs run Mac → PC first, then the ROG.
+- Teleport between macOS and Windows needs path rewriting. The proofs run Mac → PC first, then the travel laptop.

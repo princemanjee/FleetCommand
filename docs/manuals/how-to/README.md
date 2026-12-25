@@ -275,7 +275,7 @@ On a local model (OmniRoute's `omniroute/<model>`, or `--local`) the worker runs
 ```sh
 fleetctl secret set OMNIROUTE_API_KEY -
 fleetctl dispatch P1.SS1.SH1.T1 --class opencode --model omniroute/local-coder
-fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://10.0.0.214:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
+fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://192.0.2.214:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
 ```
 
 #### Hosted or default OpenCode worker
@@ -309,7 +309,7 @@ oMLX serves an OpenAI-compatible API on loopback (`http://127.0.0.1:8000/v1`) an
    {
      "server": "http://127.0.0.1:8000/v1",
      "model": "Qwen3.8-27B-Uncensored-oQ4e-mtp",
-     "on": "macstudios-mac-studio"
+     "on": "studio"
    }
    ```
 
@@ -362,13 +362,13 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 
 ### On Windows (PC)
 
-- To reach oMLX running on the Mac Studio from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
+- To reach oMLX running on the studio Mac from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
 
   ```powershell
   fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode `
     --local-server http://127.0.0.1:8000/v1 `
     --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp `
-    --local-on macstudios-mac-studio
+    --local-on studio
   ```
 
   FleetCommand opens a private `ssh -N -L` tunnel terminal to the Mac's loopback port and closes the tunnel automatically when the agent exits.
@@ -575,8 +575,8 @@ flowchart TD
   ```
 
   On Windows, Bun 1.4.2 occasionally hits a segmentation fault mid-suite; `bun run test` splits tests into four groups and automatically reruns a crashed group. If one group still exits, run `bun run check` again.
-- **Check both machines from the PC:** run `bun run verify:sectors` to run checks on Windows and on the paired Mac through `hc exec --on`, printing `windows: pass|fail` and `macos: pass|fail`. Pass `--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
-- **Rebuild the Linux containers on the Mac:** run `bun run linux:containers` on the Mac (never the PC). It rebuilds the six containers, prints one `pass` or `FAIL` line each and joins each to the Mac's fleet as a Sector (`fc-ubuntu` to `fc-ubuntu-x64`, shown by `fleetctl sector ls`); reach one with `ssh -p <port> fleet@10.0.0.214` (ports 2221 to 2226, listed in `containers/linux/README.md`).
+- **Check both machines from the PC:** run `bun run verify:sectors` to run checks on Windows and on the paired Mac through `hc exec --on`, printing `windows: pass|fail` and `macos: pass|fail`. Pass `--machine studio --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+- **Rebuild the Linux containers on the Mac:** run `bun run linux:containers` on the Mac (never the PC). It rebuilds the six containers, prints one `pass` or `FAIL` line each and joins each to the Mac's fleet as a Sector (`fc-ubuntu` to `fc-ubuntu-x64`, shown by `fleetctl sector ls`); reach one with `ssh -p <port> fleet@192.0.2.214` (ports 2221 to 2226, listed in `containers/linux/README.md`).
 - **Run the Linux smoke test and test suite in the containers:** on the Mac, run `bun run smoke:linux` (add `-- --only <name>` for one container, `-- --no-suite` for the smoke steps only). It prints one `pass` or `FAIL` line per distribution and names the failing tests; logs are in `.fleet/linux/smoke/`. Commit first: the suite runs the last commit.
 - **Run the Linux smoke test from Windows:** run `bun run smoke:linux` (requires WSL with `git`, `sh`, and `node`; prints `linux smoke: SKIPPED (<reason>)` when WSL is absent).
 - **Build the Windows release and restore icons:** run `bun run release` then `bun run release:verify` to build `dist\fleetctl-windows-x64.exe` (with the insignia icon) alongside the macOS, Linux, and UI packages. To put the original Herdr icon back on Windows, run `fleetctl icon restore`.
@@ -728,7 +728,7 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
 
 ### On a Mac
 
-- `~/.ssh/config` holds your SSH host entries. Use short, lowercase host aliases (for example `Host prince-desktop`) that match your Sector name.
+- `~/.ssh/config` holds your SSH host entries. Use short, lowercase host aliases (for example `Host workshop-pc`) that match your Sector name.
 - View all connected machines and fleets in FleetView via `Ctrl+K` → `Fleet topology` (`herdr-app do fleet-view.topology`).
 
 ### On Windows (PC)
@@ -737,18 +737,18 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
 - Because mDNS `.local` hostnames often fail to resolve on Windows (`ssh` exit code 255), configure a `Host` block with the Mac's LAN IP address, `HostKeyAlias` (so the IP and `.local` name share one `known_hosts` entry), and `BatchMode yes` (key-based login with no password prompt):
 
   ```sshconfig
-  Host macstudios-mac-studio
+  Host studio
     HostName <mac-lan-ip>
     User <mac-user>
-    HostKeyAlias MacStudios-Mac-Studio.local
+    HostKeyAlias studio.local
     BatchMode yes
   ```
 
-  Verify from PowerShell with `ssh macstudios-mac-studio "echo ok"` and `hc machine ls`.
+  Verify from PowerShell with `ssh studio "echo ok"` and `hc machine ls`.
 - When running commands on the Mac from PowerShell over `ssh`, wrap the remote command in single quotes (`'...'`) so `$HOME` and `$PATH` expand on the Mac instead of in PowerShell:
 
   ```powershell
-  ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
+  ssh studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
   ```
 
 - Run `fleetctl sector import --dry-run` and `fleetctl sector import` from PowerShell or Git Bash, then open **Fleet topology** (`Ctrl+K` → `Fleet topology`) in FleetView.
@@ -960,7 +960,7 @@ flowchart LR
 
    ```sh
    fleetctl assimilation new \
-     --species "/Applications/Notes.app@macstudios-mac-studio" \
+     --species "/Applications/Notes.app@studio" \
      --species "C:\Program Files\Obsidian\Obsidian.exe@windows" \
      --understand "How each program saves a draft and recovers it after a crash" \
      --outcome "Our editor saves every draft as you type" \
@@ -990,7 +990,7 @@ flowchart LR
 
 ### On a Mac
 
-- Paths are written as they are on that machine, for example `/Applications/Notes.app@macstudios-mac-studio`. Quote a path with spaces.
+- Paths are written as they are on that machine, for example `/Applications/Notes.app@studio`. Quote a path with spaces.
 
 ### On Windows (PC)
 

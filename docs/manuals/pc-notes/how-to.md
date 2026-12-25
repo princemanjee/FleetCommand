@@ -16,7 +16,7 @@ The same commands work in Git Bash. On this PC Bun 1.4.2 sometimes crashes with 
 bun run verify:sectors
 ```
 
-This runs the check here and on the Mac through herdr-core (`hc exec --on`), then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the Mac with `--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+This runs the check here and on the Mac through herdr-core (`hc exec --on`), then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the Mac with `--machine studio --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
 
 ## Run the Linux smoke test from Windows
 

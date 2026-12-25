@@ -34,7 +34,7 @@ The Windows build is `fleetctl-windows-x64.exe`, or `fleetctl-windows-arm64.exe`
 
 - `fleetctl: the screens run <path>\fleetctl.exe`: the program the screens call.
 - REA lines. `REA program Ghidra: not installed (winget has no Ghidra package …)`: get Ghidra from https://ghidra-sre.org and put `ghidraRun` on `PATH`. On this PC, `REA program JADX: could not install, winget install --id Skylot.jadx … failed`. The rest of the install still completes.
-- `omlx provider: omlx answers on macstudios-mac-studio`: the free oMLX provider on the Mac was found through herdr-core and set up.
+- `omlx provider: omlx answers on studio`: the free oMLX provider on the Mac was found through herdr-core and set up.
 - Two `WARN` lines from `herdr-app check`. They are normal: the check really runs `fleetctl`, and it leaves a few timers unsettled.
 
 ## Upgrade
