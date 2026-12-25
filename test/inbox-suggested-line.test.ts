@@ -294,6 +294,16 @@ describe("--now and inbox now", () => {
       expect(inboxView(repo, "42")[0]?.state).toBe("accepted");
     }
   });
+
+  test("typed text is named as the reason also while an earlier message is not completed", async () => {
+    const repo = sampleRepo();
+    const first = standInCore(repo, SUGGESTED, "idle");
+    await cli(repo, first.core, "send", "42", "one");
+    const c = standInCore(repo, TYPED, "idle");
+    const r = await cli(repo, c.core, "send", "42", "two", "--now");
+    expect(r.out[0]).toContain("typed at its prompt");
+    expect(c.texts).toEqual([]);
+  });
 });
 
 const hc = findHc();
