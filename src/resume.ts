@@ -54,8 +54,8 @@ import {
 } from "./dispatch.ts";
 import { FLEET_HOME_ENV, getFleetHome, thisSector } from "./fleet-home.ts";
 import {
-  type HarnessLimits,
   globalInstructionsOff,
+  type HarnessLimits,
   type LimitsLaunch,
   withLimitsEnv,
   writeLimitsFiles,
@@ -459,6 +459,7 @@ export async function resumeTask(
   // (task P30.SS1.SH1.T30). A template that cannot be read any more is a refusal, never more access.
   const skills = strings(d.skills) ?? [];
   const rea = d.rea === true;
+  const hadCard = d.rule_card === true;
   let limits: LimitsLaunch | undefined;
   try {
     const was = limitsOfRecord(d, {
@@ -475,6 +476,7 @@ export async function resumeTask(
         platform,
         skills,
         probe: deps.launchDeps?.probe ?? probeProgram,
+        ruleCard: hadCard,
         given: givenServers(cls, rea),
       });
       writeLimitsFiles(limits);
@@ -485,8 +487,11 @@ export async function resumeTask(
       `${task}'s limits could not be set up again: ${problem(e)}`,
     );
   }
-  // With no limits the owner's global instructions are still off, as at dispatch (task P29.SS5.SH1.T1).
-  const launchLimits = limits ?? globalInstructionsOff(cls.name, { platform });
+  // The global instructions are off again only when the dispatch's brief carried a rule card (its
+  // record says so; task P29.SS5.SH1.T1).
+  const launchLimits =
+    limits ??
+    (hadCard ? globalInstructionsOff(cls.name, { platform }) : undefined);
   const askModel = limits?.model ?? model;
 
   // The same permission mode as the dispatch, from its record or, for an older one, the session file.
@@ -517,7 +522,7 @@ export async function resumeTask(
   const sameArgs = [
     ...modeArgs,
     ...(rea ? (cls.mcpServer?.(REA_MCP_SERVER) ?? []) : []),
-    ...launchLimits.extraArgs,
+    ...(launchLimits?.extraArgs ?? []),
   ];
 
   // The same route and key as the dispatch: the route's key is the Ship's and rank's, or the Task's own.

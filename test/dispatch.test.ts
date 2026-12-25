@@ -4,7 +4,6 @@
 // (test/fixtures/fake-harness.mjs) in it; they skip where there is no `hc` program. The one
 // proof with a real harness is opt-in (test/ship-proof.test.ts style): see below.
 // The same command on macOS and Windows: bun test --timeout 120000 test/dispatch.test.ts
-
 import {
   afterAll,
   beforeAll,
@@ -50,7 +49,6 @@ import {
   type WindowNamer,
 } from "../src/dispatch.ts";
 import { runDispatchCommand } from "../src/dispatch-cli.ts";
-import { globalInstructionsOff } from "../src/harness-limits.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
@@ -340,6 +338,57 @@ describe("dispatch against a fake core", () => {
     expect(r.tab).toBe(`${spacedock}:${TASK}`);
   });
 
+  test("with a rule card the brief carries it, the global instructions are off and the record says so, never its text; with none the launch is as it was (task P29.SS5.SH1.T1)", async () => {
+    const CARD = [
+      "Rule card (Commander: the owner's standing rules for your level)",
+      "  - A made-up rule for a Task agent.",
+    ];
+    const launch = async (ruleCard: () => string[] | null) => {
+      const repo = await sampleRepo();
+      const core = fakeCore();
+      const r = await dispatchTask(
+        core.client,
+        { task: TASK, repo, kind: "build", shipClass: CLASS, model: "haiku" },
+        { home: base, ledger: LEDGER, ruleCard, ...noSleep },
+      );
+      const run = core.method("terminal.run")[0]?.params as Record<
+        string,
+        unknown
+      >;
+      const ledger = readFileSync(
+        join(repo, ".fleet", "ledger", "events.jsonl"),
+        "utf8",
+      );
+      const record = readLedger(
+        join(repo, ".fleet", "ledger", "events.jsonl"),
+      ).records.find((x) => x.id === r.event);
+      return {
+        argv: run.argv as string[],
+        sent: core.method("terminal.send")[0]?.params.text as string,
+        ledger,
+        data: record?.data as Record<string, unknown>,
+      };
+    };
+    const asked: string[] = [];
+    const withCard = await launch(((rank: string) => {
+      asked.push(rank);
+      return CARD;
+    }) as () => string[]);
+    expect(asked).toEqual(["commander"]);
+    expect(withCard.sent).toContain(`\n\n${CARD.join("\n")}\n\nRules\n`);
+    const at = withCard.argv.indexOf("--setting-sources");
+    expect(at).toBeGreaterThan(-1);
+    expect(withCard.argv[at + 1]).toBe("project,local");
+    expect(withCard.data.rule_card).toBe(true);
+    expect(withCard.ledger).not.toContain("A made-up rule");
+
+    const without = await launch(() => null);
+    expect(without.sent).not.toContain("Rule card");
+    expect(without.argv).not.toContain("--setting-sources");
+    expect(without.argv).not.toContain("--settings");
+    expect(without.data.rule_card).toBeUndefined();
+  });
+
   test("takes a berth, starts the harness there with the brief, labels it, records it", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
@@ -389,22 +438,16 @@ describe("dispatch against a fake core", () => {
       unknown
     >;
     // ...then the ask tool's MCP server (task P21.SS1.SH1.T1), nothing else.
-    expect((run.argv as string[]).slice(0, 5)).toEqual([
+    expect((run.argv as string[]).slice(0, 6)).toEqual([
       "claude",
       "--model",
       "haiku",
       "--session-id",
       "11111111-2222-4333-8444-555555555555",
+      "--mcp-config",
     ]);
-    // No template: the owner's global instructions are off all the same (task P29.SS5.SH1.T1).
-    expect((run.argv as string[]).slice(5, 9)).toEqual(
-      globalInstructionsOff("claude-code").extraArgs,
-    );
-    expect((run.argv as string[])[5]).toBe("--setting-sources");
-    expect((run.argv as string[])[6]).toBe("project,local");
-    expect((run.argv as string[])[9]).toBe("--mcp-config");
-    expect(run.argv as string[]).toHaveLength(11);
-    expect((run.argv as string[])[10]).toContain("fleet-ask");
+    expect(run.argv as string[]).toHaveLength(7);
+    expect((run.argv as string[])[6]).toContain("fleet-ask");
     expect(run.cwd).toBe(r.berth.path);
     expect(run.name).toBe("cmd-p1.ss1.sh2.t1");
     expect(run.line).toBeUndefined();

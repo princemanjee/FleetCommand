@@ -4,7 +4,6 @@
 // handoff text that says why. An inbox message delivered but not completed is never typed again.
 // The program is a fake that records the argument list launchAgent would start.
 // The same command on macOS and Windows: bun test test/resume.test.ts
-
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -26,7 +25,6 @@ import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { DISPATCH_EVENT } from "../src/dispatch.ts";
 import { thisSector } from "../src/fleet-home.ts";
-import { globalInstructionsOff } from "../src/harness-limits.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import {
@@ -60,8 +58,6 @@ afterAll(() => {
 
 const TASK = "T1";
 const ID = "11111111-2222-3333-4444-555555555555";
-// A launch with no template ends with the owner's global instructions off (task P29.SS5.SH1.T1).
-const GLOBAL_OFF = globalInstructionsOff("claude-code").extraArgs;
 const LEDGER = { home: base, mirrorDir: null };
 const SPACEDOCK = "dock";
 
@@ -294,7 +290,6 @@ describe("fleetctl resume", () => {
       "route.json",
       "--permission-mode",
       "auto",
-      ...GLOBAL_OFF,
     ]);
     expect(run.opts.cwd).toBe(berth);
     expect(run.opts.name).toBe("cmd-t1");
@@ -359,7 +354,6 @@ describe("fleetctl resume", () => {
       "new-session",
       "--permission-mode",
       "auto",
-      ...GLOBAL_OFF,
     ]);
     expect(run.opts.message).toContain(
       "You were restarted because you still have open task T1",
