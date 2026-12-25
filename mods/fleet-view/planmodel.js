@@ -239,8 +239,9 @@ export function agentChip(task, terminal) {
 // ---------------------------------------------------------------- a card's comments (task P21.SS2.SH1.T2)
 /** `fleetctl task comments <id> --json`: notes, the agent's reports, dispatches, acceptances and rejections, oldest first. */
 export const commentsCall = (task, root) => [["task", "comments", String(task)], { json: true, ...rootOpt(root) }];
-/** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. */
-export const commentCall = (task, text, root, at) => [["task", "note", String(task)], { text: String(text), at, by: "admiral", ...rootOpt(root) }];
+/** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. Its words and
+ * their option are one argument, so words such as "--fleet=pc" are never read as an option. */
+export const commentCall = (task, text, root, at) => [["task", "note", String(task), `--text=${text}`], { at, by: "admiral", ...rootOpt(root) }];
 /** How many comments every card has, in one read: `{ <task>: n }`. */
 export const commentCountsCall = (root) => [["task", "comments"], { counts: true, json: true, ...rootOpt(root) }];
 const OWNER_BY = new Set(["admiral", "ty", "fleet-admiral", "owner"]);

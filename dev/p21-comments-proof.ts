@@ -2,8 +2,10 @@
 //
 // The real Herdr window with this checkout's FleetView, hidden (dev/proof-window.ts), on a throwaway Herdr home, fleet
 // home, herdr-core and repository. A second private core, linked to the first as the machine `far`, stands for another
-// machine. A real Claude Code Commander on its cheapest model works on a Task on each. Every comment is put in the card's
-// box and sent as the button sends it (`plan-comment:<task>|<words>`). Pictures, in the out folder:
+// machine. A real Claude Code Commander on its cheapest model works on a Task on each. FleetView has no command that
+// writes or sends a comment, and nothing can press a hidden window's keys, so the proof adds one to its own throwaway
+// copy of the mod (`addTyping`): the words go in the card's box, and the button's own function sends them. Pictures, in
+// the out folder:
 //   1-sent                  before the watcher runs: the comment is in the inbox
 //   2-delivered             the watcher typed it to the agent
 //   3-answered              the agent's answer on the card
@@ -196,6 +198,32 @@ const shared = (): Record<string, unknown> =>
   JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
 const app = findHerdrApp({ includeDefault: true }) ?? "";
 
+/** Put `proof-type:<task>|<words>` in the throwaway copy of FleetView at `mod`; the shipped files are not touched. */
+function addTyping(mod: string) {
+  const put = (file: string, before: string, add: string) => {
+    const f = join(mod, file);
+    const text = readFileSync(f, "utf8");
+    if (text.split(before).length !== 2)
+      throw new Error(`${file} has no one place for the proof's typing`);
+    writeFileSync(
+      f,
+      text.replace(before, () => add + before),
+    );
+  };
+  put(
+    "palette.js",
+    "  const ps = /^plan-(select",
+    `  const typed = /^proof-type:([^|]+)\\|(.+)$/.exec(String(c));
+  if (typed) { setShared("mp.planCmd", { id: typed[1], at: Date.now(), tab: "comments", typed: typed[2] }); const v = shared("mp.view"); setShared("mp.view", { ...v, at: Date.now() }); showCenter("mp-view"); return; }
+`,
+  );
+  put(
+    "planview.js",
+    "        if (pc.details)",
+    "        if (pc.typed) { s.commentBoxes[pc.id].set_value(pc.typed); sendComment(p, s, pc.id, cx); }\n",
+  );
+}
+
 /** Open the window on `m`'s project and wait until it has drawn the plan and measured this computer. */
 async function openWindow(m: Machine) {
   mkdirSync(appHome);
@@ -222,6 +250,7 @@ async function openWindow(m: Machine) {
   if (code !== 0) throw new Error(`install ui: ${lines.join("\n")}`);
   const json = (f: string, v: unknown) =>
     writeFileSync(join(appHome, f), JSON.stringify(v));
+  addTyping(join(appHome, "mods", "fleet-view"));
   json("update-notes.json", { last_run: version, presented: [version] });
   json("shared.json", { "frame.welcomed": "finished" });
   json("window.json", { state: "windowed", bounds: [0, 0, 1900, 1300] });
@@ -351,6 +380,22 @@ async function until(
 const stop = new AbortController();
 let watching: Promise<unknown> | undefined;
 const sessions: Awaited<ReturnType<typeof connectHc>>[] = [];
+/** Close every program the proof started and remove its folder. */
+function cleanUp() {
+  draw = () => {};
+  clearInterval(feeding);
+  win?.close();
+  for (const x of sessions) x.close();
+  void server?.stop(true);
+  for (const m of machines) m.core.stop();
+  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+}
+// Stopped by hand it leaves nothing running either.
+for (const s of ["SIGINT", "SIGTERM"] as const)
+  process.on(s, () => {
+    cleanUp();
+    process.exit(1);
+  });
 let ok = false;
 /** Start a real agent on `task` on `m`. */
 async function agentOn(m: Machine, task: string) {
@@ -432,7 +477,7 @@ try {
     comments(near, task).find((c) => c.text === text);
   /** Type `text` in the card's box and send it, as the button does; resolves once it is on the card. */
   const type = async (task: string, text: string) => {
-    w.do(`plan-comment:${task}|${text}`);
+    w.do(`proof-type:${task}|${text}`);
     await until(`"${text}" on the card`, 20, () => {
       const c = find(task, text);
       return c?.receipt !== undefined || c?.notSent !== undefined;
@@ -521,7 +566,7 @@ try {
   const lost = "Words that must not be lost";
   const good = readFileSync(planOf(near));
   writeFileSync(planOf(near), "{ half");
-  w.do(`plan-comment:${FAR_TASK}|${lost}`);
+  w.do(`proof-type:${FAR_TASK}|${lost}`);
   await wait(3000);
   w.shot("8-error");
   w.do(`plan-comment-details:${FAR_TASK}`);
@@ -560,13 +605,7 @@ try {
 } finally {
   stop.abort();
   await Promise.race([watching, sleep(5000)]).catch(() => {});
-  draw = () => {};
-  clearInterval(feeding);
-  win?.close();
-  for (const x of sessions) x.close();
-  void server?.stop(true);
-  for (const m of machines) m.core.stop();
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  cleanUp();
 }
 console.log(ok ? "RESULT PASS" : "RESULT FAIL");
 process.exit(ok ? 0 : 1);

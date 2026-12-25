@@ -4,7 +4,7 @@
 // a small header (`from`, `sent`) and the body. Acknowledge moves the file to the task's
 // `handled/` folder; a second acknowledge of the same message succeeds and does nothing.
 // Messages are files, so they survive restarts. Standard library only.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -116,6 +116,28 @@ export function checkInboxTask(task: string): void {
   } catch (e) {
     throw new InboxError(e instanceof Error ? e.message : String(e));
   }
+}
+
+/** Terminal codes (a whole Escape sequence) and every other control character: typed into a terminal they are keys. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to take out
+const TERMINAL_CODES = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to take out
+const CONTROLS = /[\x00-\x1f\x7f-\x9f]+/g;
+
+/** `line` as it may be typed into an agent's terminal. */
+export function typedText(line: string): string {
+  return line
+    .replace(TERMINAL_CODES, "")
+    .replace(CONTROLS, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+/** The request id of the message that carries a card's comment: the same for every try, so it is written once. */
+const COMMENT_REQUEST = "comment-";
+export function commentRequest(task: string, ts: string, text: string): string {
+  const key = [task.toLowerCase(), ts, text].join("\0");
+  return `${COMMENT_REQUEST}${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
 }
 
 /** The body is one line, like a report's status line. */
@@ -274,28 +296,42 @@ export interface InboxMessage {
 /**
  * Send one message to the inbox of `task` in the repository at `root`. The number is
  * chosen under the inbox's ledger lock and the file is written by an atomic rename, so
- * concurrent sends get distinct numbers.
+ * concurrent sends get distinct numbers. `request` names the message: one already in the inbox under it, pending or
+ * handled, is that message, and no second one is written. Such a send stands once its file does: a receipt that cannot
+ * be written does not make it fail, since the watcher types the file all the same.
  */
 export async function sendInbox(
   root: string,
   task: string,
   line: string,
-  o: InboxOptions & { from?: string; note?: string } = {},
+  o: InboxOptions & { from?: string; note?: string; request?: string } = {},
 ): Promise<{ num: number; file: string; request: string }> {
   checkInboxTask(task);
   checkInboxLine(line);
+  const body = typedText(line);
+  checkInboxLine(body);
   requireSilo(root, o);
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
-  const request = randomUUID();
+  const request = o.request ?? randomUUID();
   const r = await withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, () => {
+    const same =
+      o.request === undefined
+        ? undefined
+        : inboxHistory(root, task, o).find((m) => m.request === request);
+    if (same !== undefined) return { num: same.num, file: same.file };
     const num = nextNumber(dir, o);
     const file = joinPath(p, dir, `${formatNumber(num)}${MESSAGE_SUFFIX}`);
-    writeAtomic(file, messageText(line, new Date(), o.from, request));
+    writeAtomic(file, messageText(body, new Date(), o.from, request));
     return { num, file };
   });
   // The message is saved first; the receipt follows. The watcher delivers it when the Commander is idle.
-  await appendEvent(
+  if (
+    o.request !== undefined &&
+    readReceipts(root, o).get(request)?.accepted !== undefined
+  )
+    return { ...r, request };
+  const receipt = appendEvent(
     root,
     {
       kind: INBOX_ACCEPTED,
@@ -306,12 +342,14 @@ export async function sendInbox(
         task,
         num: r.num,
         request,
-        text: line,
+        text: body,
         ...(o.note === undefined ? {} : { note: o.note }),
       },
     },
     o,
   );
+  if (o.request === undefined) await receipt;
+  else await receipt.catch(() => {});
   return { ...r, request };
 }
 
@@ -787,7 +825,11 @@ export async function inboxPass(
       next.num,
       next.line,
       head.from,
-      !terminal.address.includes("/"),
+      // A comment is answered on its card; every other message is acknowledged, wherever its agent runs.
+      !(
+        terminal.address.includes("/") &&
+        next.request.startsWith(COMMENT_REQUEST)
+      ),
     ),
     terminal.status?.state === "idle",
   );
@@ -1135,10 +1177,10 @@ export function messageForAgent(
   num: number,
   line: string,
   from = "supervisor",
-  /** False for an agent on another machine: its own inbox does not hold this number, or holds another message by it. */
+  /** False for a card's comment to an agent on another machine, whose own inbox does not hold this number. */
   ack = true,
 ): string {
-  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${line}${ack ? ` (when it is handled, run: fleetctl inbox ack ${task} ${num})` : ""}`;
+  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${typedText(line)}${ack ? ` (when it is handled, run: fleetctl inbox ack ${task} ${num})` : ""}`;
 }
 
 /**

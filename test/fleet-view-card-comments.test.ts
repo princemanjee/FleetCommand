@@ -21,13 +21,12 @@ describe("the model", () => {
       ["task", "comments", "T1"],
       { json: true, root: "/r" },
     ]);
-    // The words go as an option's value, so they may start with dashes.
+    // The words are one argument with their option, so no word of them is ever read as one.
     expect(
       m.commentCall("T1", "--hello", "/r", "2026-12-25T10:00:00.000Z"),
     ).toEqual([
-      ["task", "note", "T1"],
+      ["task", "note", "T1", "--text=--hello"],
       {
-        text: "--hello",
         at: "2026-12-25T10:00:00.000Z",
         by: "admiral",
         root: "/r",
@@ -152,14 +151,23 @@ describe("the tab", () => {
   const made = base.InputState.new;
   let answer: Any[] = [];
   let failNote = false;
+  let failKeep = false;
   const RAW = "/r/plan.json is not valid JSON: JSON Parse error";
   let counts: Any = {};
   beforeEach(() => {
     calls.length = 0;
     answer = [];
     failNote = false;
+    failKeep = false;
     counts = {};
-    keep.setBackupForTest({ append: async () => {}, read: async () => [] });
+    const down = () => {
+      throw new Error("EROFS: /k/inputs.jsonl");
+    };
+    keep.setBackupForTest({
+      append: async (rec: Any) =>
+        failKeep ? down() : calls.push(["KEPT", rec.text]),
+      read: async () => [],
+    });
     base.InputState.new = () => {
       let v = "";
       return {
@@ -175,7 +183,9 @@ describe("the tab", () => {
       const a = [...args];
       calls.push(a);
       if (a.includes("first"))
-        return { code: 0, stdout: '{"first":true}', stderr: "" };
+        return failKeep
+          ? { code: 1, stdout: "", stderr: "EROFS: /k/inputs.jsonl" }
+          : { code: 0, stdout: '{"first":true}', stderr: "" };
       if (a.includes("note"))
         return failNote
           ? { code: 1, stdout: "", stderr: `fleetctl task note: ${RAW}` }
@@ -230,6 +240,98 @@ describe("the tab", () => {
     }
   };
 
+  // The element with this id, as drawn.
+  const byId = (el: Any, id: string): Any => {
+    if (Array.isArray(el)) {
+      for (const x of el) {
+        const got = byId(x, id);
+        if (got) return got;
+      }
+      return null;
+    }
+    const ops = el?.__ops ?? [];
+    if (ops.some(([n, a]: Any) => n === "id" && a[0] === id)) return el;
+    for (const [n, a] of ops)
+      if (n === "child" || n === "children") {
+        const got = byId(a[0], id);
+        if (got) return got;
+      }
+    return null;
+  };
+  const press = (el: Any) =>
+    el.__ops.find(([n]: Any) => n === "on_click")[1][0](null, cx);
+  /** The words are in the box and the owner presses Comment. */
+  const send = async (host: Any, text: string) => {
+    host.planStates["local:D"].commentBoxes.T1.set_value(text);
+    mock.setRecordElements(true);
+    let drawn: Any;
+    try {
+      drawn = plan.planTab(host, t, p, cx);
+    } finally {
+      mock.setRecordElements(false);
+    }
+    press(byId(drawn, "mp-plan-comment-send"));
+    await settle();
+  };
+
+  test("a line comment of the Changes tab is said once: its note asks for no second send", async () => {
+    const review: Any = await import(mod("review.js"));
+    const was = base.TextareaState.new;
+    let submit: Any;
+    base.TextareaState.new = () => ({
+      value: () => "why?",
+      set_value: () => {},
+      set_auto_grow: () => {},
+      focus: () => {},
+      on: (_e: string, f: Any) => {
+        submit = f;
+      },
+    });
+    const diff = {
+      branch: "b",
+      files: [
+        {
+          path: "a.txt",
+          status: "modified",
+          additions: 1,
+          deletions: 0,
+          diff: "@@ -0,0 +1 @@\n+x",
+        },
+      ],
+    };
+    mock.setExecHandler(async (_c: string, args: string[] = []) => {
+      calls.push([...args]);
+      return args.includes("diff")
+        ? { code: 0, stdout: JSON.stringify(diff), stderr: "" }
+        : { code: 0, stdout: "ok", stderr: "" };
+    });
+    try {
+      const x = {
+        id: "T1",
+        agent: "cmd-T1",
+        worktree: { branch: "b" },
+        notes: [],
+      };
+      (globalThis as Any).__fvSpacedocks.set(p.slug, { ...p, local: true });
+      review.devChanges(p.slug, "T1", "open");
+      await settle();
+      mock.setRecordElements(true);
+      const drawn = review.worktreeDiff({}, t, p, x);
+      mock.setRecordElements(false);
+      press(byId(drawn, "mp-wt-l-1"));
+      submit({}, cx);
+      await settle();
+    } finally {
+      mock.setRecordElements(false);
+      base.TextareaState.new = was;
+      (globalThis as Any).__fvSpacedocks.delete(p.slug);
+    }
+    const notes = calls.filter((a) => a.includes("note"));
+    expect(notes.length).toBe(1);
+    expect(notes[0]).toContain("Comment on a.txt:1: why?");
+    expect(notes[0]).toContain("--no-send");
+  });
+
   test("shows what fleetctl answers: the owner's words, the agent's report and the system's line", async () => {
     answer = [
       { kind: "system", by: "system", text: "Dispatched", source: "dispatch" },
@@ -264,19 +366,51 @@ describe("the tab", () => {
   });
 
   test("a comment is kept, sent as the owner's note, and leaves the box empty", async () => {
-    const host = await opened({ tab: "comments", text: "use blue" });
+    const host = await opened({ tab: "comments" });
+    await send(host, "use blue");
     const note = calls.find((a) => a.includes("note")) ?? [];
-    expect(note.join(" ")).toContain("task note T1 --text use blue");
+    expect(note.join(" ")).toContain("task note T1 --text=use blue");
     expect(note.join(" ")).toContain("--by admiral");
-    expect(calls.findIndex((a) => a.includes("first"))).toBeLessThan(
-      calls.indexOf(note),
-    );
+    const kept = calls.findIndex((a) => a[0] === "KEPT" && a[1] === "use blue");
+    expect(kept).toBeGreaterThanOrEqual(0);
+    expect(kept).toBeLessThan(calls.indexOf(note));
     expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("");
+  });
+
+  test("a comment that cannot be kept is not sent, and stays in the box", async () => {
+    failKeep = true;
+    const host = await opened({ tab: "comments" });
+    await send(host, "use blue");
+    expect(calls.some((a) => a.includes("note"))).toBe(false);
+    expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("use blue");
+    const text = shown(host);
+    expect(text).toContain("could not be kept on this computer");
+    expect(text).not.toContain("inputs.jsonl");
+  });
+
+  test("no window command sends words as the owner: only his typing and his press do", async () => {
+    const palette: Any = await import(mod("palette.js"));
+    const host = await opened({ tab: "comments" });
+    for (const c of ["plan-comment:T1|not his", "plan-comments:T1|not his"]) {
+      palette.runCommand(c);
+      plan.planTab(host, t, p, cx);
+      await settle();
+    }
+    // Nor words put straight into what the command leaves for the page.
+    command({ tab: "comments", text: "not his" });
+    plan.planTab(host, t, p, cx);
+    await settle();
+    expect(calls.some((a) => a.includes("note"))).toBe(false);
+    expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("");
+    // The button, as he presses it.
+    await send(host, "his own");
+    expect(calls.filter((a) => a.includes("note")).length).toBe(1);
   });
 
   test("a comment that was refused stays in the box", async () => {
     failNote = true;
-    const host = await opened({ tab: "comments", text: "use blue" });
+    const host = await opened({ tab: "comments" });
+    await send(host, "use blue");
     expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("use blue");
     // Sent again, it carries the same time, so fleetctl writes it once; other words are another comment.
     const at = () => {
@@ -285,20 +419,16 @@ describe("the tab", () => {
     };
     const first = at();
     expect(new Date(first as string).toISOString()).toBe(first as string);
-    const send = async (text: string) => {
-      command({ tab: "comments", text, at: Date.now() + Math.random() });
-      plan.planTab(host, t, p, cx);
-      await settle();
-    };
-    await send("use blue");
+    await send(host, "use blue");
     expect(at()).toBe(first);
-    await send("use red");
+    await send(host, "use red");
     expect(at()).not.toBe(first);
   });
 
   test("a refused comment is told in plain words on the card, and Details shows the raw text", async () => {
     failNote = true;
-    const host = await opened({ tab: "comments", text: "use blue" });
+    const host = await opened({ tab: "comments" });
+    await send(host, "use blue");
     const before = shown(host);
     expect(before).toContain("plan file is damaged");
     expect(before).toContain("still in the box");
@@ -310,9 +440,7 @@ describe("the tab", () => {
     expect(shown(host)).toContain(RAW);
     // Sent at last: the error goes.
     failNote = false;
-    command({ tab: "comments", text: "use blue" });
-    plan.planTab(host, t, p, cx);
-    await settle();
+    await send(host, "use blue");
     const after = shown(host);
     expect(after).not.toContain("damaged");
     expect(after).not.toContain("Details");

@@ -544,10 +544,8 @@ export function planTab(host, t, p, cx) {
       cx.spawn(async (cx) => {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
         selectTask(p, s, pc.id, pc.tab);
-        // "plan-comment" types the words in the card's box and sends them, as the owner would (task P21.SS2.SH1.T2).
         // "plan-comment-details" opens the error's raw text, as a click on Details does.
         if (pc.details) (s.commentRaw ??= new Set()).add(pc.id);
-        if (pc.text && s.commentBoxes?.[pc.id]) { s.commentBoxes[pc.id].set_value(pc.text); sendComment(p, s, pc.id, cx); }
         cx.notify();
       });
     }

@@ -20,14 +20,17 @@ import { connectHc } from "./herdr/transport.ts";
 import { asleepOf } from "./idle-sleep.ts";
 import {
   commanderAmong,
+  commentRequest,
   formatNumber,
   INBOX_ACCEPTED,
   type InboxCore,
   type InboxOptions,
+  listInbox,
   type MessageState,
   readReceipts,
   sendInbox,
   stateOf,
+  typedText,
 } from "./inbox.ts";
 import {
   appendEvent,
@@ -120,7 +123,7 @@ export function taskComments(
   item: PlanItem,
   o: InboxOptions = {},
 ): TaskComment[] {
-  return commentsFrom(root, item, records(root, o), o);
+  return commentsFrom(root, item, records(root, o), o, true);
 }
 
 /** The Task a ledger record is about, in lower case, by the ways the kinds shown on a card name it. */
@@ -166,6 +169,8 @@ function commentsFrom(
   item: PlanItem,
   all: readonly LedgerRecord[],
   o: InboxOptions,
+  /** Read the inbox too, for a comment whose receipt was never written; a count needs none. */
+  inbox = false,
 ): TaskComment[] {
   const same = (v: unknown, want: string) =>
     typeof v === "string" && v.toLowerCase() === want.toLowerCase();
@@ -182,16 +187,37 @@ function commentsFrom(
         num: Number(r.data.num),
         request: String(r.data.request),
       });
+  // A comment's message is known by its request too, when the ledger did not take its first receipt.
+  const byRequest = new Map<string, number>();
+  if (inbox && notes.some((n) => commentKind(n.by) === "owner")) {
+    try {
+      for (const m of listInbox(root, item.id, o))
+        byRequest.set(m.request, m.num);
+    } catch {
+      // An inbox that cannot be read says nothing about a comment; the ledger below still does.
+    }
+    for (const r of all)
+      if (r.kind.startsWith("inbox.") && same(r.data?.task, item.id))
+        byRequest.set(String(r.data?.request), Number(r.data?.num));
+  }
+  const sentBy = (n: TaskNote) => {
+    const known = sentAs.get(n.ts);
+    if (known !== undefined) return known;
+    const request = commentRequest(item.id, n.ts, n.text);
+    const num = byRequest.get(request);
+    return num === undefined ? undefined : { num, request };
+  };
   const notSent = new Map<string, string>();
   for (const r of all)
     if (r.kind === COMMENT_NOT_SENT && same(r.data?.task, item.id))
       notSent.set(String(r.data?.note), String(r.data?.why));
-  const receipts = sentAs.size > 0 ? readReceipts(root, o) : new Map();
+  const receipts =
+    sentAs.size > 0 || byRequest.size > 0 ? readReceipts(root, o) : new Map();
 
   const out: TaskComment[] = notes.map((n) => {
     const kind = commentKind(n.by);
     const c: TaskComment = { ...n, kind, source: "note" };
-    const m = kind === "owner" ? sentAs.get(n.ts) : undefined;
+    const m = kind === "owner" ? sentBy(n) : undefined;
     if (m !== undefined) {
       const got = receipts.get(m.request);
       c.receipt = {
@@ -277,7 +303,7 @@ export function commentLine(c: TaskComment): string {
 export function commentMessage(task: string, text: string): string {
   const head = `Comment on card ${task}: `;
   const answer = ` [answer on the card: fleetctl task note ${task} "<answer>" --by ${BERTH_PREFIX}${task}]`;
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = typedText(text.replace(/\s+/g, " "));
   if (head.length + flat.length + answer.length <= MAX_LINE)
     return head + flat + answer;
   const more = `… (cut; the whole comment: fleetctl task comments ${task})`;
@@ -389,7 +415,8 @@ export async function deliverComment(
   let num: number;
   try {
     const line = commentMessage(item.id, note.text);
-    const about = { ...o, from: note.by, note: note.ts };
+    const request = commentRequest(item.id, note.ts, note.text);
+    const about = { ...o, from: note.by, note: note.ts, request };
     ({ num } = await sendInbox(root, item.id, line, about));
   } catch (e) {
     const why = (e instanceof Error ? e.message : String(e)).split(/\r?\n/)[0];
