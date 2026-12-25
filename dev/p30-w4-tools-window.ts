@@ -1,12 +1,20 @@
 // Task P30.SS2.SH5.T4 proof, in the real window: a build Task with a read-only template is started from its task panel
 // (Start as build) and refused with the template that fits; with that one it starts; a researcher Task starts from the
 // panel (Start agent). A throwaway fleet: a temporary repository, a fleet home, a private herdr-core and a Herdr home of
-// its own; the coding program is the stand-in harness, so no model is used. The window opens hidden.
+// its own. No model can be reached (below). The window opens hidden.
 //   bun dev/p30-w4-tools-window.ts <out folder> [--wait <s>]
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   openProofWindow,
@@ -62,8 +70,9 @@ const must = (...a: string[]) => {
     throw new Error(`fleetctl ${a.join(" ")}: ${r.stdout}${r.stderr}`);
   return r.stdout.trim();
 };
-// `claude` and `agy` on this PATH are the stand-in harness, compiled so that every system finds it as a program. Both,
-// because a template may name either: a researcher start once ran the real `agy`.
+// `claude` and `agy` on this PATH are the stand-in harness, compiled so that every system finds it as a program. A
+// core's terminal on Windows does not keep this PATH, so the real program starts there: every model address and proxy
+// is therefore a dead one, and the run fails if a model reply was recorded for the throwaway fleet.
 const bin = join(tree, "bin");
 mkdirSync(bin);
 for (const name of ["claude", "agy"]) {
@@ -81,6 +90,25 @@ for (const name of ["claude", "agy"]) {
   if (built.status !== 0) throw new Error(`stand-in: ${built.stderr}`);
 }
 process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+for (const name of ["ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"])
+  process.env[name] = "http://127.0.0.1:9";
+process.env.NO_PROXY = "localhost,127.0.0.1";
+// Model replies the coding program recorded for the throwaway repository and its berths.
+const replies = () => {
+  const projects = join(homedir(), ".claude", "projects");
+  if (!existsSync(projects)) return 0;
+  let n = 0;
+  for (const d of readdirSync(projects).filter((d) =>
+    d.includes(basename(tree)),
+  ))
+    for (const f of readdirSync(join(projects, d), { recursive: true }))
+      if (String(f).endsWith(".jsonl"))
+        for (const line of readFileSync(join(projects, d, String(f)), "utf8")
+          .split("\n")
+          .filter((l) => l.includes('"type":"assistant"')))
+          if (JSON.parse(line).message?.usage?.output_tokens > 0) n++;
+  return n;
+};
 
 must("commission", repo);
 const TRY = "Try it: 1. Open it.";
@@ -184,8 +212,10 @@ try {
   await sleep(wait * 2);
   shot("5-research-running");
   log.push(`terminals after the researcher start:\n${terminals()}`);
+  log.push(`model replies recorded: ${replies()}`);
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));
+  if (replies() > 0) throw new Error("a model answered: this run was not free");
 } finally {
   run(["do", "app.quit"]);
   await sleep(1500);
