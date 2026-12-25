@@ -10,7 +10,11 @@ import { join } from "node:path";
 import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
-import { type DecisionOption, optionsProblem } from "./decision-options.ts";
+import {
+  type DecisionOption,
+  optionsProblem,
+  unknownOptions,
+} from "./decision-options.ts";
 import {
   alreadyOnBase,
   branchChanges,
@@ -52,6 +56,14 @@ import {
   markReady,
   readPlan,
 } from "./plan-store.ts";
+import {
+  PROOF_ENV,
+  ProofError,
+  proofFile,
+  proofHelp,
+  proofSummary,
+  readProof,
+} from "./proof.ts";
 
 export const REPORT_KIND = "ship.report";
 
@@ -59,6 +71,7 @@ export const REPORT_KIND = "ship.report";
 export const REPORT_STATES = [
   "working",
   "needs-decision",
+  "unknown",
   "blocked",
   "paused",
   "done",
@@ -69,9 +82,13 @@ export type ReportState = (typeof REPORT_STATES)[number];
 /** Closes the open record that carries the same key. */
 export const RESOLVED = "resolved";
 
+/** The states that ask something: each is held as a decision when it carries options (`unknown` always does). */
+export const ASKING_STATES: readonly string[] = ["needs-decision", "unknown"];
+
 /** A decision, blocker or wait stays open until a `resolved` record with its key lands. */
 export const KEYED_OPEN: readonly string[] = [
   "needs-decision",
+  "unknown",
   "blocked",
   "paused",
 ];
@@ -88,6 +105,10 @@ export interface ReportInput {
   /** A needs-decision report's options (ticket 37a), and whether the answer may take several. */
   options?: DecisionOption[];
   multi?: boolean;
+  /** An `unknown` report's named next step, for its "look further with" option (task P29.SS2.SH1.T1). */
+  step?: string;
+  /** A done report's proof file, from the isolated copy's top folder (task P29.SS2.SH1.T1). */
+  proof?: string;
 }
 
 export interface ReportOptions extends LedgerOptions {
@@ -175,6 +196,10 @@ export function validateReport(input: ReportInput): void {
     const problem = optionsProblem(input.options);
     if (problem !== undefined) throw new ReportError(problem);
   }
+  if (input.step !== undefined && state !== "unknown")
+    throw new ReportError("--step goes only with an unknown report");
+  if (input.proof !== undefined && state !== "done")
+    throw new ReportError("--proof goes only with a done report");
 }
 
 function git(cwd: string, args: string[]): string | undefined {
@@ -389,6 +414,81 @@ async function refuseEmptyDone(
   throw new ReportError(`${reason}${routeNote}`);
 }
 
+/** Whether a done report comes from a catch-up worker: its Task is accepted already, or its landing waits for it. */
+async function landsAlready(
+  root: string,
+  task: string,
+  popts: { platform?: Platform; home?: string },
+): Promise<boolean> {
+  try {
+    const plan = readPlan(root, popts);
+    if (plan?.items.find((i) => i.id === task)?.accepted !== undefined)
+      return true;
+    const { readLandQueue } = await import("./land.ts");
+    return readLandQueue(root).some(
+      (e) => e.task === task && e.state === "catching-up",
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A build Task's done report carries the proof `fleetctl proof run` wrote (task P29.SS2.SH1.T1). Resolves with what
+ * the ledger keeps of it. A scout, REA or grilling Task needs none, nor does a catch-up worker, whose Task was
+ * accepted on its proof before and whose landing runs the merged tree's own check.
+ */
+async function requireProof(
+  input: ReportInput,
+  root: string,
+  berth: string | undefined,
+  o: ReportOptions,
+): Promise<Record<string, unknown> | undefined> {
+  if (input.state !== "done") return undefined;
+  const task = berth?.startsWith(BERTH_PREFIX)
+    ? berth.slice(BERTH_PREFIX.length)
+    : "";
+  if (task === "") {
+    if (input.proof !== undefined)
+      throw new ReportError(
+        "--proof goes with a report from a Task's isolated copy",
+      );
+    return undefined;
+  }
+  const popts = {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  };
+  if (input.proof === undefined) {
+    const dispatch = lastDispatch(
+      readLedger(ledgerPath(root, o)).records,
+      task,
+    );
+    if (!isBuildTask(root, task, dispatch, popts)) return undefined;
+    if (await landsAlready(root, task, popts)) return undefined;
+    throw new ReportError(
+      `${task} is a build Task and this done report has no proof: ${proofHelp(task)}. If you cannot establish that it works, run fleetctl report unknown "<what>" --key <slug>`,
+    );
+  }
+  const top = workFolder(o);
+  const file = joinPath(popts, top, proofFile(task));
+  const same = (p: string) => normalizePath(p, popts) === file;
+  if (
+    isAbsolutePath(input.proof, popts)
+      ? !same(input.proof)
+      : !same(joinPath(popts, top, input.proof))
+  )
+    throw new ReportError(
+      `the proof of ${task} is ${proofFile(task)}, not ${input.proof}: ${proofHelp(task)}`,
+    );
+  try {
+    return proofSummary(readProof(file, task));
+  } catch (e) {
+    if (e instanceof ProofError) throw new ReportError(e.message);
+    throw e;
+  }
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -396,13 +496,20 @@ export async function report(
 ): Promise<ReportResult> {
   validateReport(input);
   const { root, berth } = resolveSpacedock(o.cwd ?? ".", o.platform, o.home);
+  if (
+    berth !== undefined &&
+    process.env[PROOF_ENV]?.replaceAll("\\", "/").split("/").pop() === berth
+  )
+    throw new ReportError("a proof's own command cannot report");
   const data: Record<string, unknown> = {
     state: input.state,
     line: input.line,
   };
   if (input.key !== undefined) data.key = input.key;
-  if (input.options !== undefined) {
-    data.options = input.options;
+  const options =
+    input.state === "unknown" ? unknownOptions(input.step) : input.options;
+  if (options !== undefined) {
+    data.options = options;
     data.multi = input.multi === true;
   }
   if (input.state === RESOLVED) data.status = "resolved";
@@ -411,6 +518,8 @@ export async function report(
   requireReaReport(input.state, root, berth, o);
   const onMain =
     input.state === "done" ? await refuseEmptyDone(root, berth, o) : undefined;
+  const proof = await requireProof(input, root, berth, o);
+  if (proof !== undefined) data.proof = proof;
   const res = await appendEvent(
     root,
     { kind: REPORT_KIND, actor: berth, data },
@@ -424,7 +533,7 @@ export async function report(
   // `fleetctl hold` holds one; a `resolved` report closes the decision it raised (task P10.SS1.SH1.T121).
   const decision: Pick<ReportResult, "held" | "closed" | "holdWarning"> = {};
   if (
-    (input.state === "needs-decision" && input.options !== undefined) ||
+    (ASKING_STATES.includes(input.state) && options !== undefined) ||
     input.state === RESOLVED
   ) {
     try {

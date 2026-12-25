@@ -527,7 +527,7 @@ function sendReply(cx, input) {
 }
 
 const RANK_COLOR = { "fleet-admiral": WARN, spacedock: INFO, "first-mate": INFO, captain: INFO, commander: OK, fighter: OK, agent: null };
-const STATE_COLOR = { working: OK, done: OK, blocked: BAD, failed: BAD, "needs-decision": WARN, paused: WARN };
+const STATE_COLOR = { working: OK, done: OK, blocked: BAD, failed: BAD, "needs-decision": WARN, unknown: WARN, paused: WARN };
 const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", order: "orders", beacon: "tells the" };
 export const SUPERVISOR_ACTION_WORD = {
   checked: "checked",

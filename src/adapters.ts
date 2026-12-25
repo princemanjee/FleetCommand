@@ -620,6 +620,7 @@ export default function (pi) {
         return { content: [{ type: "text", text: "report_status refused: state must be one of " + states.join(", ") }], details: {} };
       const argv = ["report", params.state, String(params.line ?? "")];
       if (params.key) argv.push("--key", String(params.key));
+      if (params.proof) argv.push("--proof", String(params.proof));
       const text = await new Promise((resolve) => {
         const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";

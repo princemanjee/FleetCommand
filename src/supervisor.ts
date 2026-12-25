@@ -1029,7 +1029,8 @@ export async function runSupervisorPass(
         (lastRep.state === "done" ||
           lastRep.state === "blocked" ||
           lastRep.state === "paused" ||
-          lastRep.state === "needs-decision");
+          lastRep.state === "needs-decision" ||
+          lastRep.state === "unknown");
 
       const mine: PlanItem[] =
         assignedTask !== undefined &&

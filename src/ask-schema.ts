@@ -86,6 +86,7 @@ export const ASK_INPUT_SCHEMA = {
 export const REPORT_TOOL = "report_status";
 export const REPORT_TOOL_STATES = [
   "working",
+  "unknown",
   "blocked",
   "paused",
   "done",
@@ -100,7 +101,7 @@ export const REPORT_INPUT_SCHEMA = {
       type: "string",
       enum: REPORT_TOOL_STATES,
       description:
-        "working, blocked, paused, done, failed, or resolved (closes the blocked or paused record with the same key). To ask a question use ask_owner.",
+        "working, unknown (something you could not establish), blocked, paused, done, failed, or resolved (closes the unknown, blocked or paused record with the same key). To ask a question use ask_owner.",
     },
     line: {
       type: "string",
@@ -110,7 +111,12 @@ export const REPORT_INPUT_SCHEMA = {
     key: {
       type: "string",
       description:
-        "A short slug (lower-case letters, digits, . _ -). Needed for blocked, paused and resolved; resolved names the record it closes.",
+        "A short slug (lower-case letters, digits, . _ -). Needed for unknown, blocked, paused and resolved; resolved names the record it closes.",
+    },
+    proof: {
+      type: "string",
+      description:
+        "With done on a build Task: the proof file fleetctl proof run wrote, .fleet/proof/<task>.json.",
     },
   },
   required: ["state", "line"],
@@ -118,7 +124,8 @@ export const REPORT_INPUT_SCHEMA = {
 
 export const REPORT_DESCRIPTION =
   "Report to the supervisor, the same as `fleetctl report <state> <line> [--key <slug>]`, when you have no shell to run it. " +
-  "Say done when your work is ready for review, failed when it cannot be done, blocked or paused (with a key) when you must wait, " +
+  "Say done when your work is ready for review, failed when it cannot be done, unknown (with a key) when you cannot establish something, " +
+  "since a guess reported as fact is a failure, blocked or paused (with a key) when you must wait, " +
   "and resolved (with the same key) when the wait is over. Reports are sparse: report when the supervisor must act or when you finish.";
 
 export const ASK_DESCRIPTION =

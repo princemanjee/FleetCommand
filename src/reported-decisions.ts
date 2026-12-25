@@ -33,7 +33,7 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { type Hold, type Plan, type PlanItem, readPlan } from "./plan-store.ts";
-import { MAX_LINE, REPORT_KIND, RESOLVED } from "./report.ts";
+import { ASKING_STATES, MAX_LINE, REPORT_KIND, RESOLVED } from "./report.ts";
 
 /** The start of the `source` of a hold made from a worker's report. */
 export const REPORT_SOURCE = "report:";
@@ -91,7 +91,7 @@ export function reportedDecisions(
         open.resolved = { line: text(r.data?.line), at: r.ts };
       continue;
     }
-    if (state !== "needs-decision") continue;
+    if (!ASKING_STATES.includes(state)) continue;
     const raw = r.data?.options;
     if (!Array.isArray(raw) || raw.length === 0) continue;
     const line = text(r.data?.line);

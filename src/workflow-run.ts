@@ -269,6 +269,7 @@ export function callTaskText(
     );
   lines.push(
     '2. Run `fleetctl report done "<one line saying what you found or made>"`.',
+    '   If you changed files, first run `fleetctl proof run --command "<a command that checks them>"` and add the `--proof` it names.',
     'If you cannot do it, run `fleetctl report failed "<why>"` instead.',
   );
   if (call.repair)

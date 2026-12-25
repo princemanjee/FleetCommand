@@ -178,7 +178,12 @@ export function runOutcome(
       continue;
     const state = String(r.data?.state ?? "");
     const line = String(r.data?.line ?? "").trim();
-    if (state === "needs-decision" || state === "blocked" || state === "failed")
+    if (
+      state === "needs-decision" ||
+      state === "unknown" ||
+      state === "blocked" ||
+      state === "failed"
+    )
       return "finding";
     if (state === "done")
       outcome = line.toLowerCase().startsWith(QUIET_PREFIX)

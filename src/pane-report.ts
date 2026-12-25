@@ -18,8 +18,8 @@ export type PaneState = "working" | "blocked" | "idle";
 
 /**
  * Map a `fleetctl report` state to herdr's pane state: working stays working; needs-decision,
- * blocked and paused are blocked; done and failed are idle. `resolved` (and anything unknown)
- * has no pane state.
+ * unknown, blocked and paused are blocked; done and failed are idle. `resolved` (and any other
+ * word) has no pane state.
  */
 export function paneState(state: string): PaneState | undefined {
   switch (state) {
@@ -28,6 +28,7 @@ export function paneState(state: string): PaneState | undefined {
     case "idle":
       return "idle";
     case "needs-decision":
+    case "unknown":
     case "blocked":
     case "paused":
       return "blocked";
