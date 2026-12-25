@@ -31,7 +31,7 @@
     var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
     if(!names.length)return;
     t.classList.add("stack");
-    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"")})});
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
   });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
