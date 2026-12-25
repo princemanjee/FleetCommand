@@ -678,16 +678,16 @@ export async function takeTestLock(
       // started with no environment of its own the one this process began with, so a run two
       // steps down (through `cmd /c`) waited for its own suite, up to 180 minutes. The holder is
       // known by the process tree, read once for each holder.
-      if (running.some((r) => r.pid === process.ppid)) return () => {};
       const unknown = running.filter((r) => !notMine.has(r.pid));
       if (unknown.length > 0) {
         const parents = (o.parents ?? sampleParents)();
         for (const r of unknown) {
-          if (
-            parents !== undefined &&
-            isDescendant(parents, process.pid, r.pid)
-          )
-            return () => {};
+          // Where the system cannot give the process tree, the direct parent is still known.
+          const inside =
+            parents === undefined
+              ? r.pid === process.ppid
+              : isDescendant(parents, process.pid, r.pid);
+          if (inside) return () => {};
           notMine.add(r.pid);
         }
       }
