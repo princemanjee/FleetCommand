@@ -1,9 +1,12 @@
 // Task P30.SS2.SH1.T1: the words each part of the window draws, kept for `fleetctl window check`. Only a check's own
 // window keeps them (its kept value mp.windowCheck); the owner's window is never touched.
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { sharedStore } from "./herdr-mod-mock.ts";
+import { setHomes, sharedStore } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
@@ -27,25 +30,39 @@ class El {
 }
 const div = () => new El();
 
+// The window answers into a file of its own Herdr home, never into a kept value: setting one draws every part again,
+// and the check must not change what it looks at.
+const appHome = mkdtempSync(join(tmpdir(), "fv-words-"));
+const file = join(appHome, "mods", "fleet-view", ".gen", "window-words.json");
+const said = (): Mod =>
+  existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+afterAll(() => {
+  setHomes({ appHome: null });
+  rmSync(appHome, { recursive: true, force: true });
+});
+
 beforeEach(() => {
   words.resetWords();
+  setHomes({ appHome });
+  rmSync(file, { force: true });
   sharedStore.delete("mp.windowCheck");
   sharedStore.delete("mp.words");
 });
 
 describe("the words a window draws (window check)", () => {
-  it("keeps nothing and changes nothing in a window that is not a check's", () => {
+  it("keeps nothing and changes nothing in a window that is not a check's", async () => {
     const before = El.prototype.child;
     const v = { roleName: "header" };
     words.wordsBegin(v, div);
     div().child("Dashboard");
     words.wordsEnd(v, "header");
     expect(El.prototype.child).toBe(before);
-    words.sayWords("t1");
-    expect(sharedStore.get("mp.words")).toBeUndefined();
+    await words.sayWords("t1");
+    expect(said()).toBeUndefined();
+    expect(sharedStore.has("mp.words")).toBe(false);
   });
 
-  it("keeps each part's words from its last finished draw, in the order drawn", () => {
+  it("keeps each part's words from its last finished draw, in the order drawn", async () => {
     sharedStore.set("mp.windowCheck", true);
     const head = { roleName: "header" };
     const body = { roleName: "view" };
@@ -60,10 +77,11 @@ describe("the words a window draws (window check)", () => {
     words.wordsBegin(head, div);
     div().child("Bugs");
     words.wordsEnd(head, "header");
-    words.sayWords("t2");
-    const said = sharedStore.get("mp.words") as Mod;
-    expect(said.tag).toBe("t2");
-    expect(said.parts).toEqual([
+    await words.sayWords("t2");
+    const got = said();
+    expect(got.tag).toBe("t2");
+    expect(sharedStore.has("mp.words")).toBe(false); // no kept value is set: that would draw every part again
+    expect(got.parts).toEqual([
       { part: "header", words: ["Bugs"], drawing: false },
       {
         part: "view bugs",
@@ -73,7 +91,7 @@ describe("the words a window draws (window check)", () => {
     ]);
   });
 
-  it("says which part began a draw and never finished it", () => {
+  it("says which part began a draw and never finished it", async () => {
     sharedStore.set("mp.windowCheck", true);
     const chat = { roleName: "chat" };
     words.wordsBegin(chat, div);
@@ -86,15 +104,15 @@ describe("the words a window draws (window check)", () => {
     words.wordsBegin(head, div);
     div().child("Dashboard");
     words.wordsEnd(head, "header");
-    words.sayWords("t3");
-    const said = sharedStore.get("mp.words") as Mod;
-    expect(said.parts).toEqual([
+    await words.sayWords("t3");
+    const got = said();
+    expect(got.parts).toEqual([
       { part: "chat", words: ["Team chat"], drawing: true },
       { part: "header", words: ["Dashboard"], drawing: false },
     ]);
   });
 
-  it("keeps a part's words when another part draws in the middle of its draw", () => {
+  it("keeps a part's words when another part draws in the middle of its draw", async () => {
     sharedStore.set("mp.windowCheck", true);
     const body = { roleName: "view" };
     const head = { roleName: "header" };
@@ -107,8 +125,8 @@ describe("the words a window draws (window check)", () => {
     div().child("Agents working");
     words.wordsEnd(body, "view dashboard");
     div().child("after every draw: kept nowhere");
-    words.sayWords("t5");
-    expect((sharedStore.get("mp.words") as Mod).parts).toEqual([
+    await words.sayWords("t5");
+    expect(said().parts).toEqual([
       {
         part: "view dashboard",
         words: ["Spent today", "Agents working"],
@@ -118,14 +136,14 @@ describe("the words a window draws (window check)", () => {
     ]);
   });
 
-  it("forgets a part that has gone, such as a closed dialog", () => {
+  it("forgets a part that has gone, such as a closed dialog", async () => {
     sharedStore.set("mp.windowCheck", true);
     const form = { roleName: "form" };
     words.wordsBegin(form, div);
     div().child("Record decision");
     words.wordsEnd(form, "form");
     words.wordsGone(form);
-    words.sayWords("t4");
-    expect((sharedStore.get("mp.words") as Mod).parts).toEqual([]);
+    await words.sayWords("t4");
+    expect(said().parts).toEqual([]);
   });
 });

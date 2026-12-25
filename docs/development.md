@@ -1197,6 +1197,40 @@ Run on the real fleet, 4 Dec 2026 23:00 CST (`bun src/cli.ts screen check`), it 
 
 Checks: `bun test test/screen-check.test.ts` (the comparisons and the command, with a stand-in fleetctl and a throwaway fleet home) and `bun test test/screen-check-render.test.ts` (this repo's FleetView drawn in a child program from a fixed two-fleet fleet: every page for every choice, the badge equal to the rows, no write made). Both fail on main, where there is no `screen check`.
 
+## Window check: the real window on a throwaway fleet (task P30.SS2.SH1.T1)
+
+`fleetctl window check [--out <folder>] [--page <id>,<id>] [--keep]` opens the real FleetView window, hidden, on a fleet it makes for the run, visits every page and writes one report page. Nothing appears on the screen and the keyboard is not taken. It is ticket G1 of `.scratch/fleetview-audit/fix-plan.md`: the other tickets of that plan are proved with it.
+
+**What it makes.** One folder (on a Mac in the folder all accounts share, elsewhere in the temp folder) that holds everything: its own home, fleet home, Herdr home, two private herdr-cores and a stand-in live store. The real fleet home, the owner's windows and the system's secret store are not read or written.
+
+- Two machines, `sample-mac` and `sample-pc`. The second is a second private core that the first reaches as a machine (`hc machine add --via`), so every command that goes to another machine really goes there.
+- Three projects: `sample-shop` (the sample plan of `assets/demo/sample-fleet.json`: done, doing and to-do Tasks, two open decisions), `sample-docs` and, on the second machine, `sample-site`.
+- Agents that work, one that waits on the owner, one that waits for orders and one asleep. They are stand-in programs that report their state the way a harness does; no model is called.
+- Chat lines, mail that waits on the owner, two bugs, four secrets (made-up values, in a file of the run's folder), two clipboard entries, session logs for the Spend figures, two services, agent limits.
+- A live store in its own process, filled by the watcher's own feed code (`src/livestore-feed.ts`), one feed for each machine.
+
+**What it records.** For each page, 1, 3 and 10 seconds after it was opened: a picture, and the words of every part of the window (top frame, header, side list, page, chat, status bar, bottom line, dialogs). The app has no command that gives a window's text, so in a check's window, and only there, the mod keeps every text a part hands to an element while it draws (`mods/fleet-view/words.js`; the window is a check's when its kept value `mp.windowCheck` is set). The check asks with the window command `fleet-view.words:<tag>` and the mod answers into a file of its own Herdr home.
+
+A hidden window draws only when a picture is asked for. So each picture is taken first and the words read after it, and one picture is thrown away right after a page is opened, so that the page starts to read at once as it does on a screen. A page that never asks to be drawn again when its data arrives would not be seen by this check.
+
+**What fails a row** (`src/window-check.ts`, tests in `test/window-check.test.ts`):
+
+| Rule | Fails on |
+|---|---|
+| interrupted | a draw of a part began and never ended, or the count of cut-off draws rose |
+| updating | "Updating…" anywhere in the window |
+| loading | after 3 seconds: no words (grey bars), or little but a loading line; after 10 seconds: any loading line |
+| none | words that say there is nothing when the throwaway fleet has some |
+| count | a count that differs from `fleetctl` run on the throwaway fleet, or from the same count elsewhere in the window |
+| missing | a part of the window that is not drawn |
+| no value | a value shown as a dash after 10 seconds |
+
+The frame (chat, status bar, bottom line) is the same on every page, so its faults are one row of their own with the pages they were seen on; a page's row holds the faults of the page, its header and its side list. The pages and what each must show are in `src/window-check-pages.ts`.
+
+**The report.** `report.html` in `--out` (default `.fleet/window-check/<time>/`, which git ignores), with the pictures beside it and `report.json` for programs. Exit 0: every row green. Exit 1: at least one red row. The run's folder is removed at the end and both cores, the store and the window are closed; `--keep` leaves the folder for a look.
+
+**Limits.** On Windows the second machine is left out (it is reached with an `sh` line; ticket G6). The status bar's "Claude –" and "Codex –" are not judged: the throwaway fleet has no login. The machine's own CPU, RAM and disk figures are the real computer's.
+
 ## Every page the same on every machine (task P10.SS1.SH1.T93)
 
 The owner, 16 Dec 2026: "on the fleet commands plans page, and every other page, they should be consistant on every machine no matter what ... so no matter where i am sitting downt o do the work, i can work in the same consistant manner without interuptions". Every machine calls itself `local`, and the pages named and ordered fleets by that: "This fleet" first on each machine, the other machines after it. So the same fleet read differently on the PC, the Mac and the ROG. The audit drew every page on all three (`fleetctl screen check`, then the same pages drawn on the PC with each machine's data through `--here --via <fleet> --mod <task copy>/mods/fleet-view`) and compared what they said. What differed, and what each now does:
