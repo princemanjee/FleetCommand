@@ -30,7 +30,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cpus, homedir, hostname, loadavg, tmpdir, userInfo } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import sampleFleet from "../assets/demo/sample-fleet.json" with {
   type: "json",
@@ -313,6 +313,38 @@ export async function runWindowCheck(
   if (existsSync(join(out, "report.html")))
     io.out(`Report: ${join(out, "report.html")}`);
   return code;
+}
+
+/**
+ * The plan's Tasks and the status of each, to look up the Task a known-faults line names. The plan is a file of the
+ * repo's main copy (`.fleet-plan/plan.json`); an isolated copy has none of its own. It is only read. Undefined when no
+ * plan can be read: then no line of the known-faults file can be used.
+ */
+function readPlanTasks(): Record<string, string> | undefined {
+  const root = join(import.meta.dir, "..");
+  const common = spawnSync(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd: root, encoding: "utf8" },
+  );
+  const places = [
+    root,
+    ...(common.status === 0 ? [dirname(common.stdout.trim())] : []),
+  ];
+  for (const place of places) {
+    try {
+      const plan = JSON.parse(
+        readFileSync(join(place, ".fleet-plan", "plan.json"), "utf8"),
+      ) as { items?: { id?: string; status?: string }[] };
+      if (!Array.isArray(plan.items)) continue;
+      return Object.fromEntries(
+        plan.items
+          .filter((i) => typeof i.id === "string")
+          .map((i) => [i.id as string, String(i.status ?? "")]),
+      );
+    } catch {}
+  }
+  return undefined;
 }
 
 function commitOf(): string {
@@ -1808,11 +1840,14 @@ local_allowed = false
         text: `the known-faults file could not be read (${e instanceof Error ? e.message : String(e)})`,
       });
     }
-    const held = holdKnown(report.rows, listed);
+    const held = holdKnown(report.rows, listed, readPlanTasks());
     if (only) held.gone = [];
     failed = heldPasses(held)
       ? 0
-      : held.fresh.length + held.gone.length + held.bad.length;
+      : held.fresh.length +
+        held.unproven.length +
+        held.gone.length +
+        held.bad.length;
     // Nothing of this computer goes into the report: the run's folder is named as such.
     const clean = (s: string) => {
       let t = s.split(tree).join("<run folder>");
@@ -1866,16 +1901,18 @@ local_allowed = false
     }
     io.out(rowsOf.line);
     for (const f of held.fresh)
-      io.out(`NEW, not in the known-faults file: ${f.page}: ${f.text}`);
+      io.out(
+        `NEW, not in the known-faults file: ${f.page}, ${f.part}: ${f.text}`,
+      );
     for (const g of held.gone)
       io.out(
-        `GONE, take the line out of the known-faults file: ${g.page}, ${g.task}: ${g.fault}`,
+        `GONE, take the line out of the known-faults file: ${g.page}, ${g.task}, ${g.part}: ${g.text}`,
       );
     for (const b of held.bad) io.out(`BAD LINE in the known-faults file: ${b}`);
     io.out(
       heldPasses(held)
-        ? `the run passes: every fault and unproven thing is in the known-faults file (${held.used.length} lines used)`
-        : `the run fails: ${held.fresh.length} new, ${held.gone.length} gone, ${held.bad.length} bad lines`,
+        ? `the run passes: every fault is named in the known-faults file with an open Task, and nothing is unproven (${held.used.length} lines used)`
+        : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven, ${held.gone.length} gone, ${held.bad.length} bad lines`,
     );
   } catch (e) {
     failed = failed || 1;

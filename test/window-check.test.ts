@@ -315,8 +315,9 @@ describe("window check: what fails a page", () => {
       ["topology", []],
     ]);
     expect(rows[0]?.findings[0]?.text).toBe(
-      'the status bar shows "CPU –" after 10 seconds (on 2 of 3 pages: Bugs, Map)',
+      'the status bar shows "CPU –" after 10 seconds',
     );
+    expect(rows[0]?.findings[0]?.on).toBe("on 2 of 3 pages: Bugs, Map");
     expect(rows.map((r) => r.frame)).toEqual([undefined, 1, 1, 0]);
   });
 
@@ -519,11 +520,11 @@ describe("window check: green only when everything was proven", () => {
     ]);
   });
 
-  test("a fault of the frame keeps every page under it from being green", () => {
+  test("a fault of the frame turns the frame's row red, not the page: a page that is right can be green", () => {
     const c = proven();
     (c.parts[5] as Part).words = ["03 WORKING", "02 NEED YOU", "02 MACHINES"];
     const rows = row(c);
-    expect(rows.map(rowVerdict)).toEqual(["red", "red"]);
+    expect(rows.map(rowVerdict)).toEqual(["red", "green"]);
     expect(rows[1]?.findings).toEqual([]);
     expect(rows[1]?.frame).toBe(1);
   });
