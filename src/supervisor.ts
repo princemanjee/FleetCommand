@@ -13,7 +13,9 @@
 //       * Expired task lease check: release claim if owner will not be restarted, else nudge
 //         an idle live owner to renew or release.
 //       * Quiet working agent check: after 20 min with no normalized screen/task change, ask
-//         the agent if it is stuck; after 15 min more without change, escalate.
+//         the agent if it is stuck; after 15 min more without change, escalate; after 5 min more save
+//         its work, end what is stuck and restart it once, and the next time ask the owner
+//         (task P10.SS1.SH1.T239, src/stuck.ts). The three times are fleet settings.
 //       * New task assignment nudge: an idle agent with a newly active assigned task is nudged.
 //       * Idle ready/assigned work nudge: an agent idle for >= 2 min with ready or assigned
 //         active work is nudged (at most once per 10 min when the work set changes).
@@ -29,11 +31,13 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import {
   type AgentState,
   agentMissing,
   agentMissingHere,
   agentState,
+  closeAgent,
   closeIfAgentMissing,
   findShipClass,
   launchAgent,
@@ -46,6 +50,7 @@ import {
   tabLabel,
 } from "./agent-window.ts";
 import { getBerth, listBerths } from "./berth.ts";
+import { autocommitBerth } from "./berth-push.ts";
 import {
   type BerthBoundary,
   berthBoundary,
@@ -71,6 +76,7 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { holdTask } from "./hold.ts";
 import { asleepOf } from "./idle-sleep.ts";
 import { readLandQueue } from "./land.ts";
 import { makeRouting } from "./launch-route.ts";
@@ -88,9 +94,34 @@ import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { withoutPromptText } from "./prompt-idle.ts";
 import { PROOF_SENDER } from "./proof-source.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
-import { type Resumed, type ResumeInput, resumeTask } from "./resume.ts";
+import {
+  lastDispatch,
+  type Resumed,
+  type ResumeInput,
+  ranOnLocalRoute,
+  resumeMessage,
+  resumeTask,
+  sameTaskOn,
+} from "./resume.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
-import type { PreflightDeps } from "./session-preflight.ts";
+import { dispatchSession, type PreflightDeps } from "./session-preflight.ts";
+import {
+  ASK_WORDS,
+  endStuck,
+  lookAtStuck,
+  restartNote,
+  type StuckLook,
+  SUPERVISOR_STUCK_KIND,
+  screenProgress,
+  screenTokens,
+  showsQuestion,
+  stuckDecision,
+  stuckHistory,
+  stuckHold,
+  stuckLimits,
+  stuckSource,
+  whatIsStuck,
+} from "./stuck.ts";
 import {
   SUPERVISOR_RETRIED_KIND,
   SUPERVISOR_SKIPPED_KIND,
@@ -131,6 +162,8 @@ export const READY_EVERY_MS = 10 * 60 * 1000;
 export const STUCK_MS = 20 * 60 * 1000;
 /** Wait after asking a stuck agent before escalating (was STUCK_TELL = 15 min). */
 export const STUCK_TELL_MS = 15 * 60 * 1000;
+/** Wait after the First Mate was woken before the stuck agent's work is saved and it is ended (P10.SS1.SH1.T239). */
+export const STUCK_END_MS = 5 * 60 * 1000;
 /** Minimum provider window percentage left to allow auto-restart (was LIMIT_MIN = 10). */
 export const LIMIT_MIN_PCT = 10;
 /** Cooldown between low-limit warnings per provider (was LIMIT_EVERY = 30 min). */
@@ -147,7 +180,7 @@ export const CHAT_NUDGE_EVERY_MS = 20_000;
 export const SUPERVISOR_NUDGE_KIND = "supervisor.nudge";
 export const SUPERVISOR_RESTART_KIND = "supervisor.restart";
 export const SUPERVISOR_GAVE_UP_KIND = "supervisor.gave_up";
-export const SUPERVISOR_STUCK_KIND = "supervisor.stuck";
+export { SUPERVISOR_STUCK_KIND };
 export const SUPERVISOR_LIMIT_HOLD_KIND = "supervisor.limit_hold";
 export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
 
@@ -183,6 +216,8 @@ export interface SupervisorThresholds {
   readyEveryMs: number;
   stuckMs: number;
   stuckTellMs: number;
+  /** 0: a stuck agent is asked and escalated, and nothing is ended. */
+  stuckEndMs: number;
   limitMinPct: number;
   limitWarnEveryMs: number;
   nudgeWaitMs: number;
@@ -197,6 +232,7 @@ export const DEFAULT_THRESHOLDS: SupervisorThresholds = {
   readyEveryMs: READY_EVERY_MS,
   stuckMs: STUCK_MS,
   stuckTellMs: STUCK_TELL_MS,
+  stuckEndMs: STUCK_END_MS,
   limitMinPct: LIMIT_MIN_PCT,
   limitWarnEveryMs: LIMIT_WARN_EVERY_MS,
   nudgeWaitMs: NUDGE_WAIT_MS,
@@ -211,6 +247,9 @@ export type SupervisorActionKind =
   | "chat_nudge"
   | "stuck_nudge"
   | "stuck_escalate"
+  | "stuck_saved"
+  | "stuck_ended"
+  | "stuck_decision"
   | "lease_nudge"
   | "lease_released"
   | "restart"
@@ -267,6 +306,18 @@ export interface SupervisorPaths {
   handoffDir: string;
 }
 
+/** One quiet spell of a working agent, forgotten as soon as it shows progress. */
+interface StuckState {
+  asked?: number;
+  told?: number;
+  /** The question itself was seen on the agent's screen. */
+  shown?: boolean;
+  /** The token counts on its screen, and when they last changed. */
+  tokens?: { text: string; ts: number };
+  /** It was noted that its command is inside its own longer limit. */
+  leftRunning?: boolean;
+}
+
 export interface SupervisorRuntime {
   bootAt: number;
   restarts: Map<string, number[]>;
@@ -279,7 +330,7 @@ export interface SupervisorRuntime {
   wokeMessage: Map<string, string>;
   readyNudged: Map<string, { sig: string; ts: number }>;
   activity: Map<string, { sig: string; ts: number }>;
-  stuck: Map<string, { asked?: number; told?: number }>;
+  stuck: Map<string, StuckState>;
   leaseSeen: Map<string, string>;
   ownerNudgedAt: Map<string, number>;
   chatNudgedAt: Map<string, number>;
@@ -321,6 +372,8 @@ export interface SupervisorPassOptions {
     client: Pick<HcClient, "call">,
     input: ResumeInput,
   ) => Promise<Pick<Resumed, "how" | "reason">>;
+  /** How a stuck agent's processes are looked at and ended; tests pass fakes. */
+  stuckDeps?: { look?: typeof lookAtStuck; end?: typeof endStuck };
   log?: (line: string) => void;
 }
 
@@ -778,6 +831,34 @@ async function recordSupervisorLedger(
   }
 }
 
+/** The Decisions item of a stuck Task while it waits for its answer. */
+function openStuckHold(plan: Plan | undefined, task: string) {
+  const item = stuckHold(plan, task);
+  return item?.hold?.state === "answered" ? undefined : item;
+}
+
+/** The session file of a Task's agent, where its program keeps one. */
+function transcriptOf(
+  records: readonly LedgerRecord[],
+  task: string,
+  berth: string,
+): { transcript?: string } {
+  const last = lastDispatch(records, task, PLAT.platform);
+  const rec =
+    last === null
+      ? null
+      : dispatchSession(records, last.index, task, sameTaskOn(PLAT.platform));
+  if (rec === null || rec.class !== "claude-code") return {};
+  const at = findShipClass(rec.class).transcripts?.({
+    home: homedir(),
+    cwd: berth,
+    platform: PLAT.platform,
+  });
+  return at === undefined
+    ? {}
+    : { transcript: joinPath(PLAT, at.dir, `${rec.session}.jsonl`) };
+}
+
 /** Unanswered human message in the ledger that should wake a stopped agent. */
 function findHumanAsk(
   records: readonly LedgerRecord[],
@@ -831,7 +912,11 @@ export async function runSupervisorPass(
   const fleetHome = o.fleetHome ?? getFleetHome();
   const paths = supervisorPaths(fleetHome);
   const wakes = o.wakes ?? wakeQueuePaths(fleetHome);
-  const t: SupervisorThresholds = { ...DEFAULT_THRESHOLDS, ...o.thresholds };
+  const t: SupervisorThresholds = {
+    ...DEFAULT_THRESHOLDS,
+    ...stuckLimits(fleetHome),
+    ...o.thresholds,
+  };
   const ops = createTerminalOps(client);
   const actionsThisPass: SupervisorAction[] = [];
 
@@ -997,11 +1082,189 @@ export async function runSupervisorPass(
       }
     }
 
+    // Tasks whose work is with the landing queue, not with an agent.
+    const landing = (() => {
+      try {
+        return new Set(
+          readLandQueue(dock.path)
+            .filter((e) => e.state !== "landed")
+            .map((e) => e.task),
+        );
+      } catch {
+        return new Set<string>();
+      }
+    })();
+
     // Collect live terminals belonging to this spacedock.
     const dockLive = liveTerminals.filter(
       (term) =>
         isSupervisedTerminal(term) && terminalSpacedock(term) === dock.name,
     );
+
+    /**
+     * The last steps on an agent still stuck after the First Mate was woken: save its work, then end it
+     * for its one restart, or ask the owner. True when it was ended.
+     */
+    const endOrAsk = async (a: {
+      task: PlanItem;
+      agent: string;
+      mins: number;
+      sk: StuckState;
+      look: StuckLook | undefined;
+      lookNow: () => StuckLook | undefined;
+      address: string;
+      className: string;
+      berth: string;
+      sig: string;
+      off: boolean;
+    }): Promise<boolean> => {
+      const task = a.task.id;
+      const step = async (
+        stage: string,
+        line: string,
+        kind?: SupervisorActionKind,
+        more: Record<string, unknown> = {},
+      ): Promise<void> => {
+        if (kind !== undefined) {
+          const act: SupervisorAction = {
+            ts: isoNow,
+            spacedock: dock.name,
+            agent: a.agent,
+            task,
+            kind,
+            detail: line,
+          };
+          emit(act);
+          const shown = dockStatus[a.agent];
+          if (shown !== undefined) shown.lastAction = act;
+        }
+        await recordSupervisorLedger(
+          dock.path,
+          SUPERVISOR_STUCK_KIND,
+          a.agent,
+          { stage, task, quietMinutes: a.mins, line, ...more },
+          fleetHome,
+        );
+      };
+      const what = whatIsStuck(a.look);
+      const until = a.look?.limitUntil ?? 0;
+      if (until > now) {
+        if (a.sk.leftRunning !== true) {
+          a.sk.leftRunning = true;
+          await step(
+            "left_running",
+            `left ${task} alone: ${what} may run until ${new Date(until).toISOString()} by its own limit`,
+          );
+        }
+        return false;
+      }
+      const { ended: again, endFailed } = stuckHistory(records, task);
+      const last = lastDispatch(records, task, PLAT.platform);
+      const notEnded = again
+        ? undefined
+        : endFailed !== null
+          ? endFailed
+          : a.look === undefined
+            ? "its processes could not be read"
+            : a.off
+              ? "its automatic restart is turned off"
+              : last === null || !existsSync(a.berth)
+                ? "its isolated copy is gone"
+                : ranOnLocalRoute(last)
+                  ? "it ran on a local model, which only a new dispatch starts again"
+                  : undefined;
+      if (!again && notEnded === undefined) {
+        // It could not be restarted now, so it is not ended now.
+        const left = o.getProviderLeftPct?.(
+          a.className === "codex" ? "codex" : "claude",
+        );
+        if (left != null && left < t.limitMinPct) return false;
+      }
+
+      // The owner's order: its work goes on its branch first, in a public repository too.
+      const saved = await autocommitBerth(a.berth, task, () => "private").catch(
+        (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }),
+      );
+      const sha = "sha" in saved ? saved.sha : null;
+      const notSaved =
+        "error" in saved && saved.error !== "nothing to commit"
+          ? saved.error
+          : undefined;
+      if (notSaved !== undefined)
+        await step(
+          "save_failed",
+          `could not save ${task}'s work on its branch: ${notSaved}`,
+        );
+      else
+        await step(
+          "saved",
+          "sha" in saved
+            ? `saved ${task}'s uncommitted work (${saved.files.length} file${saved.files.length === 1 ? "" : "s"}) on ${saved.branch}`
+            : `${task} had no uncommitted work to save`,
+          "stuck_saved",
+          sha === null ? {} : { sha },
+        );
+
+      if (!again && notEnded === undefined && notSaved === undefined) {
+        // Saving took a moment: look once more before anything is ended.
+        const look = a.lookNow();
+        const text = await ops
+          .read(a.address, HANDOFF_READ_LINES)
+          .then((r) => r.text ?? "")
+          .catch(() => "");
+        if (
+          look === undefined ||
+          (look.outputAt ?? 0) > now ||
+          !a.sig.startsWith(`${screenProgress(text)}|`)
+        )
+          return false;
+        const note = restartNote({ what, minutes: a.mins, sha });
+        try {
+          (o.stuckDeps?.end ?? endStuck)(look);
+          await closeAgent(client, a.address);
+        } catch (e) {
+          const why = e instanceof Error ? e.message : String(e);
+          await step(
+            "end_failed",
+            `could not end ${task}'s agent: ${why.slice(0, 300)}`,
+          );
+          return false;
+        }
+        const line = `ended ${what} of ${task}, stuck for ${a.mins} min, to restart its agent once`;
+        await step("ended", line, "stuck_ended", { note });
+        return true;
+      }
+
+      try {
+        const source = stuckSource(task);
+        const item = await holdTask(dock.path, {
+          origin: task,
+          ...stuckDecision({
+            task: a.task,
+            what,
+            minutes: a.mins,
+            again,
+            ...(notEnded === undefined ? {} : { notEnded }),
+            ...(notSaved === undefined ? {} : { notSaved }),
+          }),
+          noAuto: true,
+          source,
+          reuse: (p) => stuckHold(p, task),
+        });
+        await step(
+          "decision",
+          `${task} is stuck${again ? " again after its one restart" : ""} (${what}, ${a.mins} min): put ${item.id} on the Decisions page`,
+          "stuck_decision",
+          { decision: item.id },
+        );
+      } catch (e) {
+        a.sk.told = now; // tried again after the same wait
+        o.log?.(
+          `stuck ${task}: no Decisions item: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      return false;
+    };
 
     // Track which task/agent ids already have a live terminal.
     const liveTaskIds = new Set<string>();
@@ -1073,21 +1336,77 @@ export async function runSupervisorPass(
         runtime.restarts.delete(key);
       }
 
-      // --- Rule D: Quiet/stuck working agent nudge (20 min) and escalation (+15 min)
+      // --- Rule D: Quiet/stuck working agent nudge (20 min), escalation (+15 min), then its work is
+      // saved, what is stuck ended and the agent restarted once (+5 min); the next time the owner is asked.
       const doing = mine.filter((x) => x.status === "doing");
-      const actSig = `${normTail(runtime.tails.get(key))}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
-      const prevAct = runtime.activity.get(key);
+      const screen = runtime.tails.get(key) ?? "";
+      const actSig = `${screenProgress(screen)}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
+      let prevAct = runtime.activity.get(key);
+      const spell = runtime.stuck.get(key);
+      if (
+        prevAct !== undefined &&
+        prevAct.sig !== actSig &&
+        spell?.asked !== undefined &&
+        spell.shown !== true &&
+        showsQuestion(screen)
+      ) {
+        // What changed is the question itself, now on the agent's screen.
+        spell.shown = true;
+        prevAct = { ...prevAct, sig: actSig };
+        runtime.activity.set(key, prevAct);
+      }
+      // A command of a Commander here: its processes can be looked at, and it may be ended.
+      const own =
+        st === "working" &&
+        taskId !== undefined &&
+        history?.dispatch != null &&
+        live.labels?.[LABEL_ROLE] === "commander" &&
+        !live.address.includes("/");
+      const berthOf = (): string =>
+        typeof history?.dispatch?.data?.berth === "string"
+          ? history.dispatch.data.berth
+          : live.cwd;
+      const lookNow = (): StuckLook | undefined =>
+        live.pid == null
+          ? undefined
+          : (o.stuckDeps?.look ?? lookAtStuck)({
+              pid: live.pid,
+              screen,
+              berth: berthOf(),
+              now,
+              ...transcriptOf(records, taskId as string, berthOf()),
+            });
+      let look: StuckLook | undefined;
+      if (
+        own &&
+        prevAct !== undefined &&
+        prevAct.sig === actSig &&
+        now - prevAct.ts >= t.stuckMs
+      ) {
+        look = lookNow();
+        if (look?.outputAt != null && look.outputAt > prevAct.ts) {
+          // Its command writes to a file: that is progress too.
+          prevAct = { sig: actSig, ts: Math.min(now, look.outputAt) };
+          runtime.activity.set(key, prevAct);
+          runtime.stuck.delete(key);
+        }
+      }
       if (prevAct === undefined || prevAct.sig !== actSig || st !== "working") {
         runtime.activity.set(key, { sig: actSig, ts: now });
         runtime.stuck.delete(key);
-      } else {
+      } else if (
+        taskId === undefined ||
+        openStuckHold(plan, taskId) === undefined
+      ) {
         const quiet = now - prevAct.ts;
         const sk = runtime.stuck.get(key) ?? {};
         runtime.stuck.set(key, sk);
+        const tokens = screenTokens(screen);
+        if (sk.tokens?.text !== tokens) sk.tokens = { text: tokens, ts: now };
         if (quiet >= t.stuckMs && sk.asked === undefined) {
           sk.asked = now;
           const mins = Math.max(1, Math.round(quiet / 60_000));
-          const msg = `Supervisor: no visible progress for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
+          const msg = `${ASK_WORDS} for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
           try {
             await ops.send(live.address, msg);
             const act: SupervisorAction = {
@@ -1155,6 +1474,45 @@ export async function runSupervisorPass(
             },
             fleetHome,
           );
+        } else if (
+          sk.told !== undefined &&
+          t.stuckEndMs > 0 &&
+          now - sk.told >= t.stuckEndMs &&
+          // The model still writes: its token count grew since the First Mate was woken.
+          now - sk.tokens.ts >= t.stuckEndMs &&
+          own &&
+          taskId !== undefined &&
+          assignedTask !== undefined &&
+          mine.length > 0 &&
+          assignedTask.accepted === undefined &&
+          !landing.has(taskId) &&
+          stuckHold(plan, taskId) === undefined
+        ) {
+          const ended = await endOrAsk({
+            task: assignedTask,
+            agent,
+            mins: Math.max(1, Math.round(quiet / 60_000)),
+            sk,
+            look,
+            lookNow,
+            address: live.address,
+            className:
+              typeof history?.dispatch?.data?.class === "string"
+                ? history.dispatch.data.class
+                : "claude-code",
+            berth: berthOf(),
+            sig: actSig,
+            off:
+              rosterByName.get(taskId)?.autorestart === false ||
+              Boolean(control.manualStops[key]),
+          });
+          if (ended) {
+            // Rule B starts it again below, with the note.
+            liveTaskIds.delete(taskId);
+            runtime.activity.delete(key);
+            runtime.stuck.delete(key);
+            continue;
+          }
         }
       }
 
@@ -1288,17 +1646,6 @@ export async function runSupervisorPass(
       autorestart: boolean;
     }> = [];
 
-    const landing = (() => {
-      try {
-        return new Set(
-          readLandQueue(dock.path)
-            .filter((e) => e.state !== "landed")
-            .map((e) => e.task),
-        );
-      } catch {
-        return new Set<string>();
-      }
-    })();
     const dispatchedTasks = new Set<string>();
     for (const r of records) {
       if (r.kind === "ship.dispatch" && typeof r.data?.task === "string")
@@ -1328,6 +1675,8 @@ export async function runSupervisorPass(
       if (asleepOf(records, taskId) !== null) continue;
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
+      // Stuck twice: nothing starts it again until the owner answered (task P10.SS1.SH1.T239).
+      if (openStuckHold(plan, taskId) !== undefined) continue;
       // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).
       if (waitsOnOpenReport(history.reports)) continue;
       const item = byId.get(taskId);
@@ -1538,7 +1887,13 @@ export async function runSupervisorPass(
         }
       }
       const doingTask = c.openTasks.find((x) => x.status === "doing");
-      const handoff = buildHandoffText(runtime.tails.get(key) ?? "", doingTask);
+      // Ended because it was stuck: it is told so, resumed or fresh (task P10.SS1.SH1.T239).
+      const note =
+        c.task === undefined
+          ? null
+          : stuckHistory(readLedger(ledgerPath(dock.path)).records, c.task)
+              .note;
+      const handoff = `${note === null ? "" : ` ${note}`}${buildHandoffText(runtime.tails.get(key) ?? "", doingTask)}`;
 
       // A roster agent's program; a Commander's is its dispatch's (`resumeTask`).
       let shipClass: ShipClass | undefined;
@@ -1606,9 +1961,28 @@ export async function runSupervisorPass(
             handoff,
             by: "supervisor",
             knownMode: true,
+            ...(note === null
+              ? {}
+              : {
+                  message: (task: string, uncertain: readonly number[]) =>
+                    `${resumeMessage(task, uncertain)} ${note}`,
+                }),
           });
           how = r.how;
           notResumed = r.reason;
+          if (note !== null)
+            await recordSupervisorLedger(
+              dock.path,
+              SUPERVISOR_STUCK_KIND,
+              c.agent,
+              {
+                stage: "restarted",
+                task: c.task,
+                how,
+                line: `restarted ${c.task} once after it was stuck${how === "resume" ? ", into its own conversation" : ""}`,
+              },
+              fleetHome,
+            );
         } catch (e) {
           const why = (e instanceof Error ? e.message : String(e))
             .replace(/\s+/g, " ")
