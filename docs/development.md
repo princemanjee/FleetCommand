@@ -3149,6 +3149,18 @@ Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A
 
 Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
 
+## A rule card per level (task P29.SS5.SH1.T1)
+
+Spec `.scratch/orchestration-layers/spec.md` section 9 (decision D9). A Task agent or a work item agent gets the rules written for its own level, not the owner's whole rule pack. Code: `src/rule-cards.ts`, `scripts/rule-cards.ts`.
+
+- **Tags.** A rule is one bullet of the pack. A tag on the bullet names the levels it is for: `- Commit at each working step. <!-- ranks: commander, fighter -->`. The names are the ranks of `CHAIN_RANKS` in `src/chain.ts`. A bullet with no tag reaches no card. A tag naming an unknown rank, a tag with no rank, and a tag on a heading or outside a bullet each fail the script with the pack's line number. A tag inside a code fence is an example and is not read.
+- **The script.** `bun scripts/rule-cards.ts [<rule pack>] [--out <folder>] [--check]` (`bun run generate:rule-cards`) writes `agents/rule-cards/<rank>.md` for every rank and the same cards into `src/rule-cards-embedded.ts`, so they are inside every compiled fleetctl. With no file named, the pack is the fleet setting `rule_pack` in the fleet home's `settings.json`. `--out` writes the cards into another folder and leaves the embedded copy alone. `--check` writes nothing and fails when a card is stale. The same pack gives byte-identical cards. The cards are never edited by hand.
+- **Line budgets.** `RULE_CARD_LINE_BUDGET` holds the most lines each rank's card may have (`commander` 60, `fighter` 40). A longer card fails the script and names the rank.
+- **In the brief.** `renderBrief` puts the Task agent's card before its rules, and `renderLieutenantBrief` the work item agent's. A card with no rule says so in one line. Until the rule pack carries tags (a PRMLLMLibrary Task), every card says that.
+- **Global instructions off.** Every Task agent and work item agent starts with the owner's global instructions left out, with a template or without (`globalInstructionsOff` in `src/harness-limits.ts`): `--setting-sources project,local` for claude-code and perplexity, `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1` for opencode. ADR 0002's table has the word for each harness. `fleetctl hq` and the Orchestrator's start are unchanged.
+
+Check: `bun test test/rule-cards.test.ts test/rule-cards-launch.test.ts`.
+
 ### Effort, tools and MCP servers on each harness (task P23.SS1.SH1.T3)
 
 `fleetctl dispatch <task> --agent <template>` starts the agent with the template's class and model, unless `--class` or `--model` names others (the template's model is used only with its own class). It also passes the template's effort, tool allow list and MCP servers to that one launch. Each harness's `limits` (`src/harness-limits.ts`, called through `harnessLimits` in `src/adapters.ts`) turns them into the program's own arguments, files and settings. The dispatch result prints one line for each thing it set and one `not supported:` line for each thing the program cannot take. Such a line never stops the launch. The `--json` result carries the same lines as `limits.applied` and `limits.notSupported`.

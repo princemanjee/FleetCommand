@@ -16,6 +16,7 @@ import { parseCharter } from "../src/charter.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import type { Plan, PlanItem } from "../src/plan-store.ts";
+import { ruleCardLines } from "../src/rule-cards.ts";
 
 // Each command asks git for the repository root, which is slow on a loaded machine.
 setDefaultTimeout(60_000);
@@ -28,6 +29,9 @@ const FIXTURE = JSON.parse(readFileSync(fixtureFile, "utf8")) as Plan;
 const TASK = "P1.SS1.SH2.T1";
 const task = FIXTURE.items.find((i) => i.id === TASK) as PlanItem;
 const DEFAULT_CHARTER = parseCharter("schema_version = 1\n");
+// The Commander's rule card, as the program carries it (task P29.SS5.SH1.T1): generated from the
+// rule pack, so the pin follows it.
+const CARD = ruleCardLines("commander").join("\n");
 
 // The acceptance of plan task 43: the same input gives byte-identical text on Windows and
 // on macOS. The snapshots below are that pin: they hold no path of the running machine,
@@ -42,6 +46,8 @@ Task
   status: backlog
   depends on: Record the decisions (P1.SS1.SH1.T1)
   Build it. Done when: it runs.
+
+${CARD}
 
 Rules
   berth: .fleet/spacedock/cmd-P1.SS1.SH2.T1 on branch fleet/cmd/P1.SS1.SH2.T1
@@ -80,6 +86,8 @@ Task
   status: backlog
   depends on: Record the decisions (P1.SS1.SH1.T1)
   Build it. Done when: it runs.
+
+${CARD}
 
 Rules
   berth: .fleet/spacedock/cmd-P1.SS1.SH2.T1 on branch fleet/cmd/P1.SS1.SH2.T1
@@ -254,7 +262,7 @@ describe("the charter fills the rules", () => {
       item: { ...t1, after: [], desc: "" },
       charter: DEFAULT_CHARTER,
     });
-    expect(text).toContain("  depends on: none\n\nRules");
+    expect(text).toContain(`  depends on: none\n\n${CARD}\n\nRules`);
     const done = renderBrief({
       kind: "scout",
       plan,
