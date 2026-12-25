@@ -30,8 +30,6 @@ The Windows build is `fleetctl-windows-x64.exe`, or `fleetctl-windows-arm64.exe`
 .\fleetctl.exe install ui
 ```
 
-![fleetctl install ui on the PC](../installation/img/pc-install-ui.png)
-
 `install ui` copies the layouts, the `fleet-view` mod and the themes into the Herdr home, `%USERPROFILE%\.config\herdr-app`. `$env:HERDR_APP_HOME` or `--home <dir>` picks another. It then merges the mod's keys into `keys.json` and runs `herdr-app check` on the mod. On the PC the run also prints:
 
 - `fleetctl: the screens run <path>\fleetctl.exe`: the program the screens call.
@@ -46,8 +44,6 @@ Run the new build's own `upgrade`:
 ```powershell
 .\new-build\fleetctl.exe upgrade
 ```
-
-![fleetctl upgrade on the PC](../installation/img/pc-upgrade.png)
 
 - The new program is placed over the `fleetctl` the installed screens run and over the `fleetctl` on `PATH`. `--to <path>` names one place instead. On the PC, the installed copy is `%USERPROFILE%\bin\fleetctl.exe`.
 - Windows cannot overwrite a running program, so the old copy is first renamed to `fleetctl.exe.old`.

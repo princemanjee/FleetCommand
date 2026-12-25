@@ -35,6 +35,7 @@
     "generate:agents": "bun scripts/generate-agents-manual.ts",
     "check:secrets": "bun src/secrets-check.ts",
     "check:secrets:all": "bun src/secrets-check.ts --all",
+    "check:public": "bun scripts/made-up-pictures.ts",
     "check:plain-words": "bun test test/agent-contract.test.ts",
     "test:targeted": "bun scripts/test-targeted.ts",
     "docs:site": "bun scripts/docs-site.ts",
@@ -44,7 +45,7 @@
     "parts:gallery": "bun scripts/parts-gallery.ts",
     "parts:fixtures": "bun scripts/parts-fixtures.ts",
     "pages:publish": "bun scripts/pages-publish.ts",
-    "check": "bun run check:plain-words && bun run check:secrets:all && bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
+    "check": "bun run check:plain-words && bun run check:secrets:all && bun run check:public && bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },
   "devDependencies": {
     "@astrojs/compiler": "4.0.0",
