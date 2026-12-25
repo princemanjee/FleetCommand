@@ -10,7 +10,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyRoster, type RosterMember } from "../src/fleet-roster.ts";
+import {
+  applyRoster,
+  parseTailscalePeers,
+  type RosterMember,
+  tailscaleHost,
+} from "../src/fleet-roster.ts";
 import { type HcClient, HcRpcError } from "../src/herdr/client.ts";
 import type { MachineView } from "../src/herdr/types.ts";
 import { acceptHostKey, hostKeyArgs, hostKeyRefused } from "../src/host-key.ts";
@@ -26,6 +31,8 @@ const ROG_TS = {
 };
 const MAC_IP = "100.66.11.52";
 const MAC_TS = "macstudios-mac-studio.tail3f217.ts.net";
+/** What this machine's own `tailscale status` lists: the Mac. */
+const PEERS = [{ name: MAC_TS, ips: [MAC_IP, "fd7a:115c:a1e0::1234"] }];
 
 function mac(): RosterMember {
   return {
@@ -102,6 +109,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       incoming: { schema_version: 1, members: [mac()] },
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
+      tailscalePeers: () => PEERS,
       learnHostKey: async (t) => {
         learned.push(t);
         known.add(t);
@@ -128,6 +136,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       incoming: { schema_version: 1, members: [m] },
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
+      tailscalePeers: () => PEERS,
       learnHostKey: async (t) => {
         learned.push(t);
         return true;
@@ -136,6 +145,133 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
     expect(learned).toEqual([]);
     expect(r.failed).toHaveLength(1);
     expect(r.failed[0]).toContain(REFUSED);
+  });
+
+  // Independent review of P30.SS1.SH1.T69 (25 Dec): the member list is shared, so what it calls a member's
+  // Tailscale name and address is another machine's word. It is believed only when it has the form of one and this
+  // machine's own `tailscale status` lists it for one peer.
+  const never = async (
+    where: string,
+    tailscale: { name: string; ip?: string },
+    peers: { name: string; ips: string[] }[],
+  ) => {
+    const f = fakeCore(new Set());
+    const learned: string[] = [];
+    const m = mac();
+    m.tailscale = { ...tailscale, at_ms: 7 };
+    const r = await applyRoster(f.client, rog, {
+      fleetHome: join(tmp, where),
+      incoming: { schema_version: 1, members: [m] },
+      addresses: () => [ROG_TS.ip],
+      tailscale: () => ROG_TS,
+      tailscalePeers: () => peers,
+      learnHostKey: async (t) => {
+        learned.push(t);
+        return true;
+      },
+    });
+    expect(r.done).toEqual([]);
+    return { learned, tried: f.added };
+  };
+
+  test("a list that calls a home address or any other name a member's Tailscale one is not believed", async () => {
+    const r = await never(
+      "not-tailscale",
+      { name: "192.168.1.50", ip: "evil.example.com" },
+      // Even were they listed: neither is a Tailscale name or address.
+      [{ name: "192.168.1.50", ips: ["evil.example.com"] }],
+    );
+    expect(r.tried).toContain("macstudio@192.168.1.50");
+    expect(r.tried).toContain("macstudio@evil.example.com");
+    expect(r.learned).toEqual([]);
+  });
+
+  test("a name and address of Tailscale's form that this machine's own Tailscale does not list are not believed", async () => {
+    const r = await never(
+      "not-listed",
+      { name: "someone.tail9999.ts.net", ip: "100.99.9.9" },
+      PEERS,
+    );
+    expect(r.tried).toContain("macstudio@100.99.9.9");
+    expect(r.learned).toEqual([]);
+  });
+
+  test("an address that belongs to another machine of the tailnet is not believed for this member", async () => {
+    const f = fakeCore(new Set());
+    const learned: string[] = [];
+    const m = mac();
+    m.tailscale = { name: MAC_TS, ip: ROG_TS.ip, at_ms: 7 };
+    await applyRoster(f.client, rog, {
+      fleetHome: join(tmp, "other-peer"),
+      incoming: { schema_version: 1, members: [m] },
+      addresses: () => [ROG_TS.ip],
+      tailscale: () => ROG_TS,
+      tailscalePeers: () => [
+        ...PEERS,
+        { name: "other.tail3f217.ts.net", ips: [ROG_TS.ip] },
+      ],
+      learnHostKey: async (t) => {
+        learned.push(t);
+        return false;
+      },
+    });
+    expect(f.added).toContain(`macstudio@${ROG_TS.ip}`);
+    expect(learned).toEqual([`macstudio@${MAC_TS}`]);
+  });
+
+  test("what has the form of a Tailscale name or address", () => {
+    for (const h of [
+      MAC_TS,
+      "MacStudio.Tail3f217.TS.net",
+      "100.64.0.1",
+      "100.127.255.254",
+      MAC_IP,
+      "fd7a:115c:a1e0::1234",
+      "FD7A:115C:A1E0:ab12:4843:cd96:6258:b240",
+    ])
+      expect(tailscaleHost(h)).toBe(true);
+    for (const h of [
+      "192.168.1.50",
+      "10.0.0.214",
+      "100.63.255.255",
+      "100.128.0.1",
+      "100.66.11",
+      "100.66.11.52.evil.example.com",
+      "evil.example.com",
+      "ts.net",
+      ".ts.net",
+      "evil.ts.net.example.com",
+      "a b.ts.net",
+      "-oProxyCommand=x.ts.net",
+      "fd7a:115c:a1e1::1",
+      "fe80::1",
+      "MacStudios-Mac-Studio.local",
+      "",
+    ])
+      expect(tailscaleHost(h)).toBe(false);
+  });
+
+  test("the peers this machine's own Tailscale lists", () => {
+    const status = JSON.stringify({
+      BackendState: "Running",
+      Self: { DNSName: `${ROG_TS.name}.`, TailscaleIPs: [ROG_TS.ip] },
+      Peer: {
+        "nodekey:1": {
+          DNSName: "MacStudios-Mac-Studio.tail3f217.ts.net.",
+          TailscaleIPs: [MAC_IP, "FD7A:115C:A1E0::1234"],
+        },
+        "nodekey:2": { DNSName: "", TailscaleIPs: ["100.70.1.1", 7] },
+        "nodekey:3": "not a peer",
+      },
+    });
+    expect(parseTailscalePeers(status)).toEqual([
+      { name: MAC_TS, ips: [MAC_IP, "fd7a:115c:a1e0::1234"] },
+      { name: "", ips: ["100.70.1.1"] },
+    ]);
+    expect(
+      parseTailscalePeers(JSON.stringify({ BackendState: "Stopped" })),
+    ).toEqual([]);
+    expect(parseTailscalePeers("not json")).toEqual([]);
   });
 
   test("not while this machine is off the tailnet: an address in Tailscale's range could then be anyone's", async () => {
@@ -163,6 +299,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       incoming: { schema_version: 1, members: [mac()] },
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
+      tailscalePeers: () => PEERS,
       learnHostKey: async () => false,
     });
     expect(r.done).toEqual([]);
@@ -187,6 +324,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       incoming: { schema_version: 1, members: [mac()] },
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
+      tailscalePeers: () => PEERS,
       dial: async (h) => h === MAC_IP,
       learnHostKey: async (t) => {
         learned.push(t);

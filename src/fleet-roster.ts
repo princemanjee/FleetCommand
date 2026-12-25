@@ -669,8 +669,8 @@ export function parseTailscaleSelf(stdout: string): TailscaleSelf | undefined {
   }
 }
 
-/** This machine's Tailscale name and address, or undefined when Tailscale is not installed or not running. */
-export function localTailscale(): TailscaleSelf | undefined {
+/** `tailscale status --json` of this machine, or undefined when Tailscale is not installed or does not answer. */
+function tailscaleStatus(): string | undefined {
   const program = tailscaleProgram();
   if (program === undefined) return undefined;
   try {
@@ -679,10 +679,73 @@ export function localTailscale(): TailscaleSelf | undefined {
       timeout: 5000,
       windowsHide: true,
     });
-    return r.status === 0 ? parseTailscaleSelf(r.stdout) : undefined;
+    return r.status === 0 ? r.stdout : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** This machine's Tailscale name and address, or undefined when Tailscale is not installed or not running. */
+export function localTailscale(): TailscaleSelf | undefined {
+  const status = tailscaleStatus();
+  return status === undefined ? undefined : parseTailscaleSelf(status);
+}
+
+/** Another machine of the tailnet as this machine's own Tailscale lists it: its name and its addresses, lower case. */
+export interface TailscalePeer {
+  name: string;
+  ips: string[];
+}
+
+/** The peers in `tailscale status --json` output (Peer.*.DNSName without its dot, Peer.*.TailscaleIPs); none when Tailscale is not running. */
+export function parseTailscalePeers(stdout: string): TailscalePeer[] {
+  try {
+    const s = JSON.parse(stdout) as { BackendState?: string; Peer?: unknown };
+    if (s.BackendState !== "Running") return [];
+    if (typeof s.Peer !== "object" || s.Peer === null) return [];
+    const out: TailscalePeer[] = [];
+    for (const p of Object.values(s.Peer)) {
+      if (typeof p !== "object" || p === null) continue;
+      const peer = p as { DNSName?: unknown; TailscaleIPs?: unknown };
+      const name =
+        typeof peer.DNSName === "string"
+          ? peer.DNSName.trim().replace(/\.$/, "").toLowerCase()
+          : "";
+      const ips = (Array.isArray(peer.TailscaleIPs) ? peer.TailscaleIPs : [])
+        .filter((x): x is string => typeof x === "string")
+        .map((x) => x.toLowerCase());
+      out.push({ name, ips });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** The peers this machine's own Tailscale lists; none when it is not installed or not running. */
+export function localTailscalePeers(): TailscalePeer[] {
+  const status = tailscaleStatus();
+  return status === undefined ? [] : parseTailscalePeers(status);
+}
+
+/**
+ * Whether `host` has the form of a Tailscale name or address: a name under `.ts.net`, an IPv4 address in
+ * 100.64.0.0/10, or an IPv6 address in fd7a:115c:a1e0::/48. Nothing else is one, whatever a member list calls it.
+ */
+export function tailscaleHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$/.test(h)) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4 !== null) {
+    const [a, b, c, d] = v4.slice(1).map(Number) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    return a === 100 && b >= 64 && b <= 127 && c <= 255 && d <= 255;
+  }
+  return /^fd7a:115c:a1e0:[0-9a-f:]*$/.test(h) && net.isIPv6(h);
 }
 
 /** Whether `host` takes a connection on `port` within `ms`. */
@@ -1073,6 +1136,11 @@ export interface ApplyOptions {
    * P10.SS1.SH1.T186); true when it was recorded (default: ssh with accept-new).
    */
   learnHostKey?: (target: string) => Promise<boolean>;
+  /**
+   * The peers this machine's own Tailscale lists (default: asked of `tailscale status`, only when an add is
+   * refused for its host key): a key is recorded only at a name or address listed here for that member.
+   */
+  tailscalePeers?: () => TailscalePeer[];
 }
 
 /** How long one machine.add may take: herdr-core dials the machine over ssh before it answers. */
@@ -1084,17 +1152,43 @@ interface HostKeys {
   learn: (target: string) => Promise<boolean>;
 }
 
-/** The hosts of a member whose key may be recorded: its own Tailscale ones, while this machine is on the tailnet. */
+/**
+ * The hosts of a member whose key may be recorded, while this machine is on the tailnet. The member list is
+ * shared, so what it calls the member's Tailscale name and address is another machine's word (review of task
+ * P30.SS1.SH1.T69): a host counts only when it has the form of a Tailscale name or address and this machine's own
+ * Tailscale lists it for the one peer the record names (by its name, else by its address).
+ */
+export function trustedTailscaleHosts(
+  m: RosterMember | undefined,
+  peers: TailscalePeer[],
+): string[] {
+  if (m === undefined) return [];
+  const said = tailscaleHosts(m).map((h) => h.toLowerCase());
+  const [name, ip] = said;
+  const peer =
+    peers.find((p) => p.name !== "" && p.name === name) ??
+    (ip === undefined ? undefined : peers.find((p) => p.ips.includes(ip)));
+  if (peer === undefined) return [];
+  const listed = [peer.name, ...peer.ips];
+  return said.filter((h) => tailscaleHost(h) && listed.includes(h));
+}
+
 function hostKeysFor(
   m: RosterMember | undefined,
   onTailnet: boolean,
+  peers: () => TailscalePeer[],
   learn: (target: string) => Promise<boolean>,
 ): HostKeys {
-  const hosts =
-    onTailnet && m !== undefined
-      ? tailscaleHosts(m).map((h) => h.toLowerCase())
-      : [];
-  return { trusted: (t) => hosts.includes(targetHost(t)), learn };
+  // Asked only when an add is refused for its host key, and then once.
+  let hosts: string[] | undefined;
+  return {
+    trusted: (t) => {
+      if (!onTailnet) return false;
+      hosts ??= trustedTailscaleHosts(m, peers());
+      return hosts.includes(targetHost(t));
+    },
+    learn,
+  };
 }
 
 /**
@@ -1186,8 +1280,13 @@ export async function applyRoster(
     now(),
   );
   const learn = o.learnHostKey ?? ((t: string) => acceptHostKey(t));
+  let listed: TailscalePeer[] | undefined;
+  const peers = () => {
+    listed ??= (o.tailscalePeers ?? localTailscalePeers)();
+    return listed;
+  };
   const keysOf = (id: string) =>
-    hostKeysFor(member(roster, id), tailnet !== undefined, learn);
+    hostKeysFor(member(roster, id), tailnet !== undefined, peers, learn);
   const done: string[] = [];
   const failed: string[] = [];
   const actions = planActions(roster, self, machines, own);
