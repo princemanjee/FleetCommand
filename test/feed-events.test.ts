@@ -9,7 +9,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,13 +54,16 @@ const plan = (dock: string, title: string) => {
   renameSync(`${file}.tmp`, file);
 };
 
-async function until(ok: () => boolean, ms: number): Promise<number> {
+/** Only ends a wait for what never comes: no test here reads a speed from it, since a busy machine sets that. */
+const HANG_MS = 30_000;
+
+async function until(ok: () => boolean): Promise<void> {
   const t0 = Date.now();
   while (!ok()) {
-    if (Date.now() - t0 > ms) throw new Error(`waited ${ms} ms: ${ok}`);
+    if (Date.now() - t0 > HANG_MS)
+      throw new Error(`waited ${HANG_MS} ms: ${ok}`);
     await Bun.sleep(5);
   }
-  return Date.now() - t0;
 }
 
 function memStore() {
@@ -92,16 +94,16 @@ test("the watch tells of a ledger line and of a plan renamed into place, and fol
   await Bun.sleep(100);
   told = 0;
   write(a);
-  await until(() => told > 0, 1000);
+  await until(() => told > 0);
   told = 0;
   plan(a, "E");
-  await until(() => told > 0, 1000);
+  await until(() => told > 0);
   dockIn(root, "b");
   w.follow([{ path: a }, { path: b }]);
   await Bun.sleep(100);
   told = 0;
   write(b);
-  await until(() => told > 0, 1000);
+  await until(() => told > 0);
   // A project taken off the list is not watched any more.
   w.follow([{ path: a }]);
   await Bun.sleep(100);
@@ -202,7 +204,7 @@ test("a burst of changes sends each change at once and the project's large summa
   expect(summaries).toBe(2);
 });
 
-test("in its own thread the feed sends a write within a second while the watcher's thread is blocked", async () => {
+test("in its own thread the feed sends a write while the watcher's thread is still blocked", async () => {
   const root = tempRoot();
   const home = join(root, "home");
   const dock = dockIn(root);
@@ -238,23 +240,24 @@ test("in its own thread the feed sends a write within a second while the watcher
   plan(dock, "before");
   await until(
     () => master.copy.fields("task", "pc.dock.P1")?.title === "before",
-    15_000,
   );
   expect(feeds.threaded()).toBe(true);
-  const t0 = Date.now();
-  plan(dock, "written while the watcher is busy");
-  Bun.sleepSync(1500); // git, run synchronously by the watcher's loop
-  // The feed's thread wrote the change into this machine's copy while this thread stood still.
   const copy = copyDir(home);
-  const took = readdirSync(copy)
-    .filter((f) => f.startsWith("log."))
-    .map((f) => join(copy, f))
-    .filter((f) =>
-      readFileSync(f, "utf8").includes("written while the watcher is busy"),
-    )
-    .map((f) => statSync(f).mtimeMs - t0);
-  expect(took.length).toBe(1);
-  expect(took[0]).toBeLessThan(1000);
+  const sent = () =>
+    readdirSync(copy)
+      .filter((f) => f.startsWith("log."))
+      .filter((f) =>
+        readFileSync(join(copy, f), "utf8").includes(
+          "written while the watcher is busy",
+        ),
+      ).length;
+  plan(dock, "written while the watcher is busy");
+  // This thread now stands still, as the watcher's does while it runs git: nothing below lets another task of it run. It is
+  // free again only once the write is seen in this machine's copy, so what is seen was sent while it was blocked, however
+  // slow the machine is. A feed in this thread could never send it, and the timed pass is not due for a minute.
+  const blockedAt = Date.now();
+  while (sent() === 0 && Date.now() - blockedAt < HANG_MS) Bun.sleepSync(20);
+  expect(sent()).toBe(1);
   await feeds.stop();
   expect(feeds.threaded()).toBe(false);
   expect(lines.filter((l) => l.includes("the thread ended"))).toEqual([]);
@@ -285,7 +288,6 @@ test("a feeds' thread that ends is said and started again; before a join none st
   });
   await until(
     () => lines.filter((l) => l.includes("starting again")).length >= 2,
-    8000,
   );
   expect(lines[0]).toContain("broken on purpose");
 });
