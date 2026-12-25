@@ -178,7 +178,7 @@ test("a burst of changes sends each change at once and the project's large summa
       dir: join(root, "pos"),
       open: async () => ({
         ...m.store,
-        put: async (b, k, v) => {
+        put: async (_b, k, v) => {
           if (k === "pc.dock.summary") summaries += 1;
           if (k === "pc.dock.P1") titles.push((v as { title: string }).title);
         },
