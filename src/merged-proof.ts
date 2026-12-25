@@ -312,7 +312,57 @@ function ownWork(
     )
       return `its agent reported ${r.data.changed} changed file${r.data.changed === 1 ? "" : "s"} at ${short(r.data.sha)}`;
   }
+  const here = committedHere(root, branch, tip, from);
+  if (here !== undefined)
+    return `${short(here)} was committed on ${branch} here and changes files`;
   return undefined;
+}
+
+/**
+ * A commit made on `branch` on this machine since `from` (ms) that `tip` holds and that changes files: the
+ * branch's own reflog says which commits were made on it (a plain update from the default branch is none).
+ * Commits that follow one another and together change nothing (a commit and its revert) are not one.
+ */
+function committedHere(
+  root: string,
+  branch: string,
+  tip: string,
+  from: number,
+): string | undefined {
+  const log = git(root, [
+    "reflog",
+    "show",
+    "--date=unix",
+    "--format=%H %gd %gs",
+    `refs/heads/${branch}`,
+    "--",
+  ]);
+  if (!log.ok) return undefined;
+  // Newest first, as the reflog gives them.
+  const own: string[] = [];
+  for (const l of log.out.split("\n")) {
+    const m =
+      /^([0-9a-f]{40,64}) \S*@\{(\d+)\} (commit|cherry-pick|revert)\b/.exec(l);
+    if (m === null) continue;
+    // git keeps whole seconds
+    if (Number(m[2]) < Math.floor(from / 1000)) continue;
+    const c = m[1] as string;
+    if (
+      commitOf(root, c) !== undefined &&
+      ancestor(root, c, tip) &&
+      differ(root, `${c}^`, c)
+    )
+      own.push(c);
+  }
+  if (own.length === 0) return undefined;
+  const newest = own[0] as string;
+  const oldest = own[own.length - 1] as string;
+  // One line of commits, each on the one before: what they change together is what counts.
+  let chained = true;
+  for (let i = 0; i + 1 < own.length; i++)
+    if (commitOf(root, `${own[i]}^`) !== own[i + 1]) chained = false;
+  if (chained && !differ(root, `${oldest}^`, newest)) return undefined;
+  return newest;
 }
 
 /** Whether `task`'s work is on the default branch of the repository at `root` (see the head of this file). Never throws. */

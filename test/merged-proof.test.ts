@@ -334,6 +334,35 @@ describe("after the real merge", () => {
     expect(status(fresh)).toBe("review");
   });
 
+  test("a fast-forward or a merge by hand closes on the machine that made the commits; a commit and its revert there do not", async () => {
+    const { rog } = dispatched();
+    // The ROG builds it itself this time: the branch's own record there holds the commit.
+    git(rog, "checkout", "-q", "-b", BRANCH, `origin/${BRANCH}`);
+    writeFileSync(join(rog, "store.txt"), "the store\n");
+    git(rog, "add", "store.txt");
+    git(rog, "commit", "-q", "-m", "the store");
+    git(rog, "revert", "--no-edit", "HEAD");
+    git(rog, "push", "-q", "origin", BRANCH);
+    git(rog, "checkout", "-q", "main");
+    git(rog, "merge", "-q", "--ff-only", BRANCH);
+    git(rog, "push", "-q", "origin", "main");
+    // So far the branch changed nothing: a commit and its revert.
+    expect(mergedProof(rog, T, { since }).merged).toBe(false);
+    git(rog, "checkout", "-q", BRANCH);
+    writeFileSync(join(rog, "screen.txt"), "the screen\n");
+    git(rog, "add", "screen.txt");
+    git(rog, "commit", "-q", "-m", "the screen");
+    git(rog, "push", "-q", "origin", BRANCH);
+    git(rog, "checkout", "-q", "main");
+    expect(mergedProof(rog, T, { since }).merged).toBe(false); // not on main yet
+    git(rog, "merge", "-q", "--no-ff", "-m", "hand merge", BRANCH);
+    git(rog, "push", "-q", "origin", "main");
+    const p = mergedProof(rog, T, { since });
+    expect(p.merged).toBe(true);
+    expect(p.why).toContain("was committed on");
+    expect((await settleReviews(rog)).closed).toEqual([T]);
+  });
+
   test("a fast-forward merge closes where fleetctl merged it", () => {
     const { builder, rog } = dispatched();
     const from = git(builder, "rev-parse", "main");
