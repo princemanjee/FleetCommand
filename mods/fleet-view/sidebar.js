@@ -19,7 +19,7 @@ import {
   everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
@@ -227,8 +227,10 @@ export function buildSpacedockGroups(projects, q = "") {
 export const ROWS_LIGHT = 45;
 export class Sidebar {
   init(cx) {
-    this.projects = [];
-    this.machines = [];
+    const kept = keptLists(); // what the window last listed, until this copy's own read is in
+    this.projects = kept.projects ?? [];
+    this.machines = kept.machines ?? [];
+    this.listsRead = Boolean(kept.projects);
     this.detail = {}; // slug -> open task count (expanded projects only)
     this.expanded = new Set(shared("mp.expanded") ?? []);
     this.q = "";
@@ -270,12 +272,14 @@ export class Sidebar {
       const read = await everyPageReady(cx);
       this.projects = await listAllProjects();
       this.listsRead = read || this.listsRead;
+      keepLists({ projects: this.projects }, read);
       cx.notify(); // the lists now; the machines, locks and counts below take longer
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
       // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
       // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
       Promise.resolve().then(() => loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
+      keepLists({ machines: this.machines }, read);
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
       const dupes = projectCopies(this.projects);
       const flight = {};

@@ -4032,6 +4032,19 @@ export function copyChanged() {
   RC.changed++;
   for (const w of [...COPY_WATCH]) { try { w(); } catch {} }
 }
+/**
+ * Task P30.SS1.SH1.T64: the projects and machines a screen last read, kept for the window's life. A switch of the look makes every
+ * screen anew: the side panel then listed no project and the bar said "No project" until its own first read came through.
+ */
+const LISTS = (globalThis.__fvLists ??= {});
+/** `sure`: read with every value in. A read made meanwhile counts only when it lists no less than the one kept. */
+export function keepLists(lists, sure = true) {
+  if (demo()) return;
+  for (const [k, list] of Object.entries(lists)) if (sure || (list.length && list.length >= (LISTS[k]?.length ?? 0))) LISTS[k] = list;
+}
+export const keptLists = () => (demo() ? {} : LISTS);
+/** A screen's first read that has not ended after this long is made again: what it asked while the views changed may be lost. */
+export const FIRST_AGAIN_MS = 6000;
 export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
   // A loop ends when a newer build of the mod loads (it would race the new one), not when another copy of
@@ -4050,7 +4063,17 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
     lastAt = Date.now();
     last = reload(cx);
   };
-  if (!shown || shown()) { gate(); go(cx); } else gate.due();
+  if (!shown || shown()) {
+    gate(); go(cx);
+    const first = last;
+    try {
+      cx.timer.after(FIRST_AGAIN_MS, (cx) => {
+        if (!alive() || last !== first || typeof first?.is_done !== "function" || first.is_done()) return;
+        last = null;
+        go(cx);
+      });
+    } catch {}
+  } else gate.due();
   repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
   // Task P30.SS1.SH1.T13: the local copy changed (a fill, or the spacedocks built from it): read it again now. A screen
   // that read before the first build otherwise kept an empty list until its timer, backed off to minutes, came round.
