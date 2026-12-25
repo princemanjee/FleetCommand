@@ -976,6 +976,20 @@ On Linux (task P2.SS1.SH1.T49, decision D28) the boundary is Landlock, and Linux
 
 The check (`test/berth-sandbox.test.ts`) goes through `fleetctl sandbox` and `fleetctl dispatch` with a stand-in core and a stand-in boundary, and names macOS, Windows or Linux as the sandbox's system, so it runs the same on every machine and never starts a harness or a real sandbox. The Windows account is never created and no permission is changed: the administrator check, the setup script's run and the account's readiness are stand-ins: `bun test test/berth-sandbox.test.ts`. The script's program folders are found by splitting Windows paths with `win32.dirname`, never the host's `dirname`, so the script is the same when printed on a Mac (bug B26). The Linux launcher's check (`bun test test/berth-sandbox-linux.test.ts`) uses a stand-in kernel: it checks the rules, the rights per Landlock ABI, the order (restrict, then start) and that every failure starts nothing. The real kernel is checked by the `sandbox` step of `bun run smoke:linux`.
 
+### A new project needs its plan first (task P30.SS1.SH1.T40)
+
+Code: `src/plan-gate.ts`. `dispatchTask` asks `startRefusal` before anything is made, so every way to start a Task meets it; the refusal's kind is `needs_plan`. The Director asks it too, before it plans a start, and notes the reason once as a skip.
+
+- **Held.** A project with no accepted build work, or one marked with `fleetctl plan needs-plan --why "<why>"`. Accepted work does not count when it was a scout or on a read-only agent template (`detail.dispatch_kind`, recorded at dispatch), a REA or grilling Task, or started on the owner's word (`detail.start_override`). A Task finished before acceptances were recorded counts by its status, so older projects go on.
+- **The spec.** An answered decision whose question names a spec file and a commit (`approvedSpec`). The answer must be the owner's own yes, and `git cat-file -e <commit>:<file>` must find the file.
+- **The breakdown.** No level above the Task is titled as in `DEFAULT_TITLES` or `ADHOC_TITLE`, and the Task has a work item or `detail.no_work_items` (`fleetctl task set <task> --no-items "<why>"`). One run of a loop or a workflow needs no work item.
+- **Never held.** `--kind scout`, a read-only agent template, a REA or grilling Task, and a Task already accepted (its landing's catch-up worker).
+- **The owner's word.** `fleetctl dispatch <task> --owner-override "<words>"`, refused from an agent's terminal or copy as at `task accept`. The words go on the Task, in its notes and in the ledger (`plan.gate-override`).
+- **The marks travel.** They are `detail` keys in the plan (`GATE_KEYS`), so every machine that shares the plan holds the same project. The needs-plan mark sits on the first epic.
+- **Where it shows.** `fleetctl doctor` prints a `plan:` line, which never changes its exit code. FleetView draws `planGate` (the live store's `listing` value, `screen snapshot`, `status --json`) on the project's card and on its Overview.
+
+The check is `bun test test/plan-gate.test.ts test/projects-model.test.ts`.
+
 ## The Director starts ready Tasks (task P10.SS1.SH1.T165)
 
 The Director is the supervisor pass that keeps every machine busy. Every minute the watcher on the supervisor's machine (`firstMateIsRemote` is false there) runs `runDirectorPass` (`src/director.ts`): it starts ready Tasks itself through `fleetctl [--fleet <machine>] dispatch <task> --class <c> [--model <m>]`, highest priority first, and records each start as a `supervisor.started` note (actor `director`) whose `why` says the machine, the route, the count against the cap and what was passed over. FleetView's supervisor log shows it as "started". A Task it cannot place is noted `supervisor.skipped` once, until the reason changes; a failed start is noted skipped and left alone for 10 minutes.
