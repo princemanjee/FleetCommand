@@ -54,6 +54,7 @@ import { runDirectorCommand } from "./director-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
+import { inFeedThread, runFeedThread } from "./feeds.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { runSyncCommand } from "./fleet-sync.ts";
@@ -95,7 +96,9 @@ import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
+import { runScreenOwn } from "./own-values.ts";
 import { runOwnerEditCommand } from "./owner-edit.ts";
+import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -112,7 +115,6 @@ import { runReportQuery } from "./report-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
-import { runScreenOwn } from "./own-values.ts";
 import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
@@ -140,7 +142,6 @@ import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
-import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsWhere } from "./skills.ts";
 import { runSkillsLint } from "./skills-lint.ts";
@@ -1036,7 +1037,9 @@ function installedWatchArgv(): string[] {
   return [...(installed === undefined ? selfCommand() : [installed]), "watch"];
 }
 
-if (import.meta.main) {
+// The watcher's feeds run in a thread that is this program again (task P10.SS1.SH1.T225): no command runs in it.
+if (inFeedThread()) runFeedThread();
+else if (import.meta.main) {
   const argv = process.argv.slice(2);
   // StarFleet Command's own CA, when the fleet names one, is trusted for every request (task P8.SS1.SH1.T80).
   installFleetCa();
