@@ -1457,6 +1457,13 @@ The parts around the pages (`mods/fleet-view/main.js` roles) and the overlays.
 | --- | --- | --- |
 | Space name and tabs with status | `Terminal.space`, `Terminal.tab`, `Terminal.status` | |
 
+### Page: Terminal pane header (`role:pane-head`)
+
+| Value shown | Entity.field | Note |
+| --- | --- | --- |
+| The agent in the pane, else the program | `Agent.name`, `Terminal.name`, `Terminal.app` | Never the program's path |
+| Its folder and live status | `Terminal.folder`, `Terminal.status` | |
+
 ### Page: Empty terminal (`role:vmterm-empty`)
 
 | Value shown | Entity.field | Note |
