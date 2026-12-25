@@ -33,6 +33,7 @@ import {
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findShipClass, listAgents } from "../src/adapters.ts";
+import { listBerths } from "../src/berth.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { selfCore } from "../src/fleet-roster.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -276,12 +277,21 @@ process.exit(await main(a));
     apply(planChanges(w, before, now));
     before = now;
   };
+  // The agents' copies too, as the watcher lists them: the Changes tab reads its files from there.
+  const berths = listBerths(m.repo).map((b) => ({
+    task: b.task,
+    branch: b.branch,
+    path: b.path,
+  }));
+  if (!berths.some((b) => b.task === TASK))
+    throw new Error("the agent's copy is not listed");
   apply(
     dockPassChanges(w, {
       name: "dock",
       path: m.repo,
       portable: m.repo,
       remote: "",
+      berths,
     }),
   );
   pass();
@@ -532,7 +542,9 @@ try {
   );
   if (kept !== "ok") throw new Error(`the line comment was sent too: ${kept}`);
   w.do(`changes:dock|${TASK}|open`);
-  await wait(9000);
+  await wait(6000);
+  w.do(`changes:dock|${TASK}|pick|lantern.txt`);
+  await wait(4000);
   w.shot("10-changes");
   const errors = w.errors();
   say(`the window reports ${errors}`);
