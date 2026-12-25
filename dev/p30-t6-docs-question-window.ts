@@ -282,7 +282,8 @@ try {
   run(["do", `fleet-view.go:project:local:${SD}`]);
   await sleep(3000);
   run(["do", "fleet-view.go:decisions"]);
-  await sleep(8000);
+  // A loaded machine re-reads the answered decision late; the shot wants its publish line.
+  await sleep(45_000);
   shot("3-after-two-landings");
   note(`window's waiting count: ${JSON.stringify(shared("mp.decisions")?.n)}`);
 } catch (e) {
