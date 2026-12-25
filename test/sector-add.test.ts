@@ -3,12 +3,25 @@
 // runs it (the POSIX one on a Mac and on Linux), then joins the machine with herdr-core's machine.add. Every test drives the command entry
 // with a stand-in SSH runner and a fake core: no real machine, network, installer or core is touched.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HcRpcError, type HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { runSectorCommand } from "../src/sector.ts";
-import type { SshCall, SshResult } from "../src/sector-add.ts";
+import {
+  fleetctlProbe,
+  type SshCall,
+  type SshResult,
+} from "../src/sector-add.ts";
 
 const root = join(import.meta.dir, "..");
 const installSh = readFileSync(join(root, "scripts", "install.sh"), "utf8");
@@ -60,17 +73,33 @@ function core(
   return { calls, connect: async () => session };
 }
 
-/** A stand-in SSH: answers each remote command from `replies`, by the command's first word. */
-function ssh(replies: Record<string, SshResult>) {
+/** Whether an ssh call is the look for a working fleetctl, not the installer (which streams). */
+const isProbe = (c: SshCall) =>
+  c.stream !== true &&
+  ["sh", "powershell"].includes(c.argv[c.argv.indexOf(c.target) + 1] ?? "");
+
+/**
+ * A stand-in SSH: answers each remote command from `replies`, by the command's first word. The look
+ * for a working fleetctl is kept in `probes` and answered with `fleetctl` (default: none there).
+ */
+function ssh(
+  replies: Record<string, SshResult>,
+  fleetctl: SshResult = { code: 1, stdout: "", stderr: "" },
+) {
   const calls: SshCall[] = [];
+  const probes: SshCall[] = [];
   const run = async (c: SshCall): Promise<SshResult> => {
+    if (isProbe(c)) {
+      probes.push(c);
+      return fleetctl;
+    }
     calls.push(c);
     const remote = c.argv.slice(c.argv.indexOf(c.target) + 1);
     const reply = replies[remote[0] ?? ""];
     if (reply === undefined) throw new Error(`unexpected ${remote.join(" ")}`);
     return reply;
   };
-  return { calls, run };
+  return { calls, probes, run };
 }
 
 const ok = (stdout = ""): SshResult => ({ code: 0, stdout, stderr: "" });
@@ -382,6 +411,116 @@ describe("fleetctl sector add", () => {
     const r = await add(["me@mac"], s, core([], "already_added"));
     expect(r.code).toBe(0);
     expect(r.out).toContain("already");
+  });
+
+  // P30.SS1.SH1.T56: on 25 Dec the installer ran on a PC that already had FleetCommand and cloned a
+  // second copy there.
+  const version = "0.10.3 (d9da8d15 2026-12-25)";
+
+  test("a PC with a working fleetctl is joined with no installer, and its version is said", async () => {
+    const s = ssh({ uname: noUname, ver: winVer }, ok(`${version}\r\n`));
+    const c = core();
+    const r = await add(["princ@pc", "--name", "prince-desktop"], s, c);
+    expect(r.code).toBe(0);
+    expect(s.calls.map(remoteOf)).toEqual([["uname", "-s"], ["ver"]]);
+    expect(s.probes).toHaveLength(1);
+    expect(r.out).toContain(
+      `princ@pc already runs FleetCommand ${version}: nothing is installed there.`,
+    );
+    expect(r.out).not.toContain("== Installing");
+    expect(c.calls.find((x) => x.method === "machine.add")?.params).toEqual({
+      name: "prince-desktop",
+      target: "princ@pc",
+    });
+  });
+
+  test("a Linux machine with a working fleetctl needs no sudo check and no installer", async () => {
+    const s = ssh({ uname: ok("Linux\n") }, ok(`${version}\n`));
+    const r = await add(["fleet@ubuntu"], s, core());
+    expect(r.code).toBe(0);
+    expect(s.calls.map(remoteOf)).toEqual([["uname", "-s"]]);
+    expect(r.out).toContain(`already runs FleetCommand ${version}`);
+  });
+
+  test("a joined machine with a working fleetctl is only reconnected, and not called repaired", async () => {
+    const s = ssh({ uname: ok("Darwin\n") }, ok(`${version}\n`));
+    const c = core([{ name: "studio", target: "me@mac" }]);
+    const r = await add(["me@mac"], s, c);
+    expect(r.code).toBe(0);
+    expect(c.calls.some((x) => x.method === "machine.connect")).toBe(true);
+    expect(c.calls.some((x) => x.method === "machine.add")).toBe(false);
+    expect(r.out).toContain("reconnected");
+    expect(r.out).not.toContain("repaired");
+  });
+
+  test("a fleetctl that does not give its version does not work, so the installer runs", async () => {
+    for (const bad of [
+      ok("not a version\n"),
+      ok(""),
+      { code: 1, stdout: version, stderr: "" },
+    ]) {
+      const s = ssh({ uname: ok("Darwin\n"), sh: ok() }, bad);
+      const r = await add(["me@mac"], s, core());
+      expect(r.code).toBe(0);
+      expect(s.calls.map(remoteOf)).toEqual([
+        ["uname", "-s"],
+        ["sh", "-s"],
+      ]);
+    }
+  });
+
+  test("when the look for fleetctl gets no answer, nothing is installed or joined", async () => {
+    for (const [bad, kind] of [
+      [{ code: 124, stdout: "", stderr: "", timedOut: true }, "timed_out"],
+      [{ code: 255, stdout: "", stderr: "closed" }, "unreachable"],
+    ] as const) {
+      const s = ssh({ uname: ok("Darwin\n") }, bad);
+      const c = core();
+      const r = await add(["me@mac"], s, c);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(kind);
+      expect(s.calls).toHaveLength(1);
+      expect(c.calls).toEqual([]);
+    }
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "the look, run by a real sh, passes over a broken fleetctl and finds the working one",
+    () => {
+      const home = mkdtempSync(join(tmpdir(), "fc-t56-"));
+      try {
+        const place = (dir: string, body: string) => {
+          mkdirSync(join(home, dir), { recursive: true });
+          const file = join(home, dir, "fleetctl");
+          writeFileSync(file, `#!/bin/sh\n${body}\n`);
+          chmodSync(file, 0o755);
+        };
+        place("broken", "exit 1");
+        // It reads its input, which must not eat the rest of the script.
+        place(".local/bin", `cat >/dev/null; echo "${version}"`);
+        const { remote, script } = fleetctlProbe("mac");
+        const r = spawnSync(remote[0] as string, remote.slice(1), {
+          input: script,
+          encoding: "utf8",
+          env: { HOME: home, PATH: `${join(home, "broken")}:/usr/bin:/bin` },
+        });
+        expect(r.stderr).toBe("");
+        expect(r.status).toBe(0);
+        expect(r.stdout.trim()).toBe(version);
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("the look on a PC loads the user PATH first and knows the installer's folder", () => {
+    const { remote } = fleetctlProbe("pc");
+    expect(remote.at(-2)).toBe("-EncodedCommand");
+    const script = Buffer.from(remote.at(-1) ?? "", "base64").toString(
+      "utf16le",
+    );
+    expect(script).toContain("GetEnvironmentVariable('Path','User')");
+    expect(script).toContain("Programs\\fleetctl\\fleetctl.exe");
   });
 
   test("a missing target or an unknown option prints the usage", async () => {

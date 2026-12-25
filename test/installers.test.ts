@@ -352,6 +352,8 @@ interface Machine {
   assets?: string[];
   /** More of the system's tools to lend the made-up machine, for a run that is not a dry run. */
   tools2?: string[];
+  /** What a stand-in program does, by its name (default: nothing, and exit 0). */
+  bodies?: Record<string, string>;
   /** More environment for the installer (FLEET_INSTALL_RELEASE_URL, for one). */
   env?: Record<string, string>;
 }
@@ -435,6 +437,9 @@ function install(args: string[], m: Machine = {}) {
     );
   }
 
+  for (const [name, body] of Object.entries(m.bodies ?? {}))
+    standIn(name, body);
+
   // Only the stand-ins and a few plain tools are on PATH, so a machine running the suite never
   // lends its own git, hc, apt-get or sudo to the made-up one (a Linux machine has them in
   // /usr/bin). Git for Windows' usr/bin holds none of them, so Windows keeps it whole.
@@ -501,6 +506,7 @@ function install(args: string[], m: Machine = {}) {
     err: r.stderr,
     lines: r.stdout.split("\n"),
     started,
+    home: tree(home),
     homeUnchanged:
       JSON.stringify(tree(home)) === JSON.stringify(before) &&
       tree(sysroot).length === 0,
@@ -1103,6 +1109,79 @@ describe.skipIf(shell === undefined)("the Linux installer", () => {
     },
   );
 
+  // P30.SS1.SH1.T56: a failed install left its clone behind, and that copy was then kept and built.
+  const cloneDir = "Documents/GitHub/FleetCommand";
+  const cloneTools = [...realTools, "mkdir", "rm", "ls", "touch"];
+  const gitClones =
+    'if [ "$1" = clone ]; then mkdir -p "$3/.git"; touch "$3/package.json"; fi';
+  const placesThenFails =
+    'if [ "$1 $2" = "run upgrade" ]; then mkdir -p "$HOME/.local/bin"; touch "$HOME/.local/bin/fleetctl"; echo "no" >&2; exit 1; fi';
+
+  test.skipIf(process.platform === "win32")(
+    "a build that fails takes away the clone and the fleetctl this run made (T56)",
+    () => {
+      const r = linux(["--clone"], {
+        have: [...ready, "bun"],
+        libraries: true,
+        tools2: cloneTools,
+        bodies: { git: gitClones, bun: placesThenFails },
+      });
+      expect(r.code).toBe(1);
+      expect(r.started.some((l) => l.startsWith("git clone"))).toBe(true);
+      expect(r.err).toContain("Building FleetCommand from the clone failed.");
+      expect(r.err).toContain("Removed the half-made copy: ");
+      expect(r.home.filter((p) => p.startsWith(cloneDir))).toEqual([]);
+      expect(r.home).not.toContain(".local/bin/fleetctl");
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "an install stopped by a signal takes away its clone too (T56)",
+    () => {
+      const r = linux(["--clone"], {
+        have: [...ready, "bun"],
+        libraries: true,
+        tools2: cloneTools,
+        // What the end of an ssh session sends, while git is still at work.
+        bodies: { git: `${gitClones}\nkill -HUP $PPID` },
+      });
+      expect(r.code).toBe(129);
+      expect(r.started.some((l) => l.startsWith("bun"))).toBe(false);
+      expect(r.home.filter((p) => p.startsWith(cloneDir))).toEqual([]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a build that fails leaves a clone and a fleetctl that were there before (T56)",
+    () => {
+      const r = linux(["--clone"], {
+        have: [...ready, "bun", "fleetctl"],
+        libraries: true,
+        clone: true,
+        tools2: cloneTools,
+        bodies: { git: gitClones, bun: "exit 1" },
+      });
+      expect(r.code).toBe(1);
+      expect(r.err).not.toContain("Removed the half-made copy");
+      expect(r.home).toContain(`${cloneDir}/.git`);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "an agent program that fails after FleetCommand is in leaves FleetCommand there (T56)",
+    () => {
+      const r = linux(["--clone"], {
+        have: [...ready.filter((t) => t !== "claude"), "bun", "fleetctl"],
+        libraries: true,
+        tools2: cloneTools,
+        bodies: { git: gitClones, curl: "exit 22" },
+      });
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("Claude Code did not install.");
+      expect(r.home).toContain(`${cloneDir}/package.json`);
+    },
+  );
+
   test("with no package manager, or no root and no sudo, it stops and says what to do", () => {
     const none = linux(["--dry-run"], { pm: "none" });
     expect(none.code).toBe(1);
@@ -1525,6 +1604,56 @@ describe("PC installer on Windows on ARM and the winget source", () => {
       expect(out).not.toContain("Windows on ARM");
       expect(out).not.toContain("Visual C++");
       expect(out).not.toContain("PROCESSOR_ARCHITECTURE");
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
+
+  // P30.SS1.SH1.T56. Only the installer's own clean-up functions are run, on a folder made here.
+  test.skipIf(process.platform !== "win32")(
+    "a Windows install that stops takes away what it made, and nothing it did not make",
+    () => {
+      const from = winInstall.indexOf("  $halfMade = New-Object");
+      const to = winInstall.indexOf("  if ($Rest) {");
+      expect(from).toBeGreaterThan(0);
+      expect(to).toBeGreaterThan(from);
+      for (const stop of ["Fail 'build failed'", "throw 'not caught'"]) {
+        const base = mkdtempSync(join(tmpdir(), "fc-t56-"));
+        try {
+          mkdirSync(join(base, "kept"));
+          writeFileSync(join(base, "kept", "mine.txt"), "x");
+          const script = join(base, "run.ps1");
+          writeFileSync(
+            script,
+            [
+              "& {",
+              "$ErrorActionPreference = 'Stop'",
+              winInstall.slice(from, to),
+              "$kept = Join-Path $PSScriptRoot 'kept'",
+              "$dir = Join-Path $PSScriptRoot 'made copy'",
+              "foreach ($d in $kept, $dir) { if (Test-Absent $d) { $halfMade.Add($d) } }",
+              "New-Item -ItemType Directory -Force $dir | Out-Null",
+              "Set-Content (Join-Path $dir 'ro.txt') 'x'",
+              "(Get-Item (Join-Path $dir 'ro.txt')).IsReadOnly = $true",
+              // bun's node_modules holds links: what they point to must stay.
+              "New-Item -ItemType Junction -Path (Join-Path $dir 'link') -Target $kept | Out-Null",
+              "Push-Location $dir",
+              `try { ${stop} } finally { Pop-Location }`,
+              "}",
+            ].join("\n"),
+          );
+          const r = spawnSync(
+            "powershell.exe",
+            ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+            { encoding: "utf8", windowsHide: true },
+          );
+          expect(r.status).toBe(1);
+          expect(r.stdout).toContain("Removed the half-made copy: ");
+          expect(existsSync(join(base, "made copy"))).toBe(false);
+          expect(existsSync(join(base, "kept", "mine.txt"))).toBe(true);
+        } finally {
+          rmSync(base, { recursive: true, force: true });
+        }
+      }
     },
     POWERSHELL_TEST_TIMEOUT_MS,
   );

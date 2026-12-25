@@ -2,8 +2,10 @@
 // the fleet. It reaches the new machine over SSH, tells its OS, streams the matching one-line installer
 // there and runs it, then joins it with herdr-core's machine.add so it shows in `fleetctl sector ls`.
 // A Linux machine gets the same POSIX installer as a Mac (Install Issue 13). A target may carry an SSH
-// port (`user@host:2221`), as herdr-core's own targets do. Run again on a joined machine it repairs: the installer runs again (it skips what is there) and the machine is reconnected, never added
-// twice. Every program starts from an argument list; the installers ride in on standard input.
+// port (`user@host:2221`), as herdr-core's own targets do. A machine whose fleetctl already works
+// is only joined: nothing is installed there and its version is said (task P30.SS1.SH1.T56). Run again on a
+// joined machine it reconnects it, never adding it twice, and runs the installer again only when
+// fleetctl does not work there. Every program starts from an argument list; the installers ride in on standard input.
 //
 // Bug B42: run on a Windows machine inside a non-interactive ssh session (no console), Win32-OpenSSH's
 // ssh.exe never exits when its stderr is a pipe of this process: it printed its answer, then sat
@@ -24,6 +26,7 @@ import pcInstaller from "../scripts/install.ps1" with { type: "text" };
 // The installers travel inside fleetctl, so the copy sent is the one this fleetctl was built with.
 import macInstaller from "../scripts/install.sh" with { type: "text" };
 import { selfCore } from "./fleet-roster.ts";
+import { FLEETCTL_INSTALL_PATHS } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import { type Platform, realThrowawayReason } from "./install-scope.ts";
@@ -207,6 +210,72 @@ const PS_BOOTSTRAP = [
   "exit $code",
 ].join("\n");
 
+/** A PowerShell script as a remote command: encoded, so neither cmd.exe nor PowerShell as the ssh
+ *  shell can split or reinterpret it. */
+function encodedPowerShell(script: string): string[] {
+  return [
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-EncodedCommand",
+    Buffer.from(script, "utf16le").toString("base64"),
+  ];
+}
+
+/**
+ * The remote command that prints the version of a fleetctl that works there, else exits 1 (task
+ * P30.SS1.SH1.T56). An ssh session's PATH often lacks fleetctl's folder, so the places an install puts it
+ * are tried too; one that does not answer `--version` is passed over.
+ */
+export function fleetctlProbe(os: TargetOs): {
+  remote: string[];
+  script?: string;
+} {
+  if (os !== "pc")
+    return {
+      remote: ["sh", "-s"],
+      // `</dev/null`: fleetctl must not read the rest of this script as its input.
+      script: [
+        `for p in "$(command -v fleetctl 2>/dev/null)" ${FLEETCTL_INSTALL_PATHS.join(" ")}; do`,
+        '  if [ -x "$p" ] && v=$("$p" --version 2>/dev/null </dev/null) && [ -n "$v" ]; then',
+        '    echo "$v"',
+        "    exit 0",
+        "  fi",
+        "done",
+        "exit 1",
+        "",
+      ].join("\n"),
+    };
+  return {
+    remote: encodedPowerShell(
+      [
+        "$ProgressPreference = 'SilentlyContinue'",
+        PATH_REFRESH,
+        "$found = @(Get-Command fleetctl -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })",
+        "if ($env:LOCALAPPDATA) { $found += Join-Path $env:LOCALAPPDATA 'Programs\\fleetctl\\fleetctl.exe' }",
+        "foreach ($p in $found) {",
+        "  if (-not (Test-Path -LiteralPath $p)) { continue }",
+        "  $global:LASTEXITCODE = 1",
+        "  try { $v = (& $p --version 2>$null | Out-String).Trim() } catch { continue }",
+        "  if ($LASTEXITCODE -eq 0 -and $v) { [Console]::Out.WriteLine($v); exit 0 }",
+        "}",
+        "exit 1",
+      ].join("\n"),
+    ),
+  };
+}
+
+/** The version the look printed; undefined when it found no fleetctl that works. */
+function versionFound(r: SshResult): string | undefined {
+  if (r.code !== 0) return undefined;
+  return r.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => /^\d+\.\d+\.\d+/.test(l));
+}
+
 /** The remote command that runs each installer, read from standard input. */
 export function installerCommand(os: TargetOs): {
   remote: string[];
@@ -214,20 +283,7 @@ export function installerCommand(os: TargetOs): {
 } {
   // One POSIX installer serves a Mac and Linux; it tells them apart itself.
   if (os !== "pc") return { remote: ["sh", "-s"], script: macInstaller };
-  // Encoded, so neither cmd.exe nor PowerShell as the ssh shell can split or reinterpret it.
-  const encoded = Buffer.from(PS_BOOTSTRAP, "utf16le").toString("base64");
-  return {
-    remote: [
-      "powershell",
-      "-NoProfile",
-      "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-EncodedCommand",
-      encoded,
-    ],
-    script: pcInstaller,
-  };
+  return { remote: encodedPowerShell(PS_BOOTSTRAP), script: pcInstaller };
 }
 
 /** The name to give a target: its host, without user@ or :port. */
@@ -256,6 +312,8 @@ async function join(
   target: string,
   o: SectorCommandOptions,
   label: string,
+  /** The installer ran there just now. */
+  installed: boolean,
 ): Promise<number> {
   const have = (await listSectors(client)).machines.find(
     (m) => m.name === name || m.target === target,
@@ -267,7 +325,7 @@ async function join(
       `herdr-core reconnecting ${have.name} (${target})`,
     );
     o.out(
-      `${have.name} (${label}) is already in the fleet: repaired and reconnected. See fleetctl sector ls.`,
+      `${have.name} (${label}) is already in the fleet: ${installed ? "repaired and " : ""}reconnected. See fleetctl sector ls.`,
     );
     return 0;
   }
@@ -280,7 +338,7 @@ async function join(
   } catch (e) {
     if (e instanceof HcRpcError && e.kind === "already_added") {
       o.out(
-        `${name} (${label}) is already in the fleet: repaired. See fleetctl sector ls.`,
+        `${name} (${label}) is already in the fleet${installed ? ": repaired" : ""}. See fleetctl sector ls.`,
       );
       return 0;
     }
@@ -383,10 +441,26 @@ export async function runSectorAdd(
   const label = OS_LABEL[os];
   o.out(`${target} runs ${label}.`);
 
+  // 2. A machine whose fleetctl works is only joined: the installer would clone and build a second
+  // copy there (task P30.SS1.SH1.T56).
+  const probe = fleetctlProbe(os);
+  const look = await ssh({
+    argv: sshArgv(probe.remote),
+    target: dest,
+    ...(probe.script === undefined ? {} : { input: probe.script }),
+  });
+  if (look.timedOut) return timedOut(look, "fleetctl --version");
+  if (look.code === 255) return unreachable(look);
+  const version = versionFound(look);
+  if (version !== undefined)
+    o.out(
+      `${target} already runs FleetCommand ${version}: nothing is installed there.`,
+    );
+
   // On Linux the installer installs missing packages with sudo, which cannot ask for a password over
   // this connection. Say so before it starts; it stops at the first package it cannot install.
   let sudoNote = "";
-  if (os === "linux") {
+  if (version === undefined && os === "linux") {
     const id = await ssh({ argv: sshArgv(["id", "-u"]), target: dest });
     if (id.timedOut) return timedOut(id, "id -u");
     if (id.code === 255) return unreachable(id);
@@ -406,36 +480,45 @@ export async function runSectorAdd(
     }
   }
 
-  // 2. Run the matching installer there. It is safe to run again: it skips what is installed.
-  o.out(`== Installing FleetCommand on ${target} (${label} installer)`);
-  const inst = installerCommand(os);
-  const run = await ssh({
-    argv: sshArgv(inst.remote),
-    target: dest,
-    input: inst.script,
-    stream: true,
-  });
-  if (run.timedOut)
-    return fail(
-      "timed_out",
-      `the installer on ${target} ran past ${seconds(INSTALL_TIMEOUT_MS)} and was stopped; its output above shows where it was. Run fleetctl sector add ${target} again (it skips what is installed).${sudoNote}`,
-    );
-  if (run.code === 255 && run.stdout === "" && run.stderr !== "")
-    return unreachable(run);
-  if (run.code !== 0)
-    return fail(
-      "install_failed",
-      `the installer on ${target} stopped (exit ${run.code}); its output above says what to do. Fix that and run fleetctl sector add ${target} again.${sudoNote}`,
-    );
+  // 3. Else run the matching installer there. It is safe to run again: it skips what is installed.
+  if (version === undefined) {
+    o.out(`== Installing FleetCommand on ${target} (${label} installer)`);
+    const inst = installerCommand(os);
+    const run = await ssh({
+      argv: sshArgv(inst.remote),
+      target: dest,
+      input: inst.script,
+      stream: true,
+    });
+    if (run.timedOut)
+      return fail(
+        "timed_out",
+        `the installer on ${target} ran past ${seconds(INSTALL_TIMEOUT_MS)} and was stopped; its output above shows where it was. Run fleetctl sector add ${target} again (it skips what is installed).${sudoNote}`,
+      );
+    if (run.code === 255 && run.stdout === "" && run.stderr !== "")
+      return unreachable(run);
+    if (run.code !== 0)
+      return fail(
+        "install_failed",
+        `the installer on ${target} stopped (exit ${run.code}); its output above says what to do. Fix that and run fleetctl sector add ${target} again.${sudoNote}`,
+      );
+  }
 
-  // 3. Join it with herdr-core's machine.add (or reconnect it when it is already joined).
+  // 4. Join it with herdr-core's machine.add (or reconnect it when it is already joined).
   o.out(`== Joining ${target} to the fleet`);
   const sector = name ?? sectorNameFor(target);
   return withClient(
     o,
     false,
     async (client) => {
-      const code = await join(client, sector, target, o, label);
+      const code = await join(
+        client,
+        sector,
+        target,
+        o,
+        label,
+        version === undefined,
+      );
       if (code !== 0) return code;
       // Shared membership (task P2.SS1.SH1.T65): every other reachable machine adds it too.
       const self = await selfCore(client);
