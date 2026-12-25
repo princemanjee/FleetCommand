@@ -32,6 +32,7 @@ import {
   treeOfCommit,
 } from "./test-passed.ts";
 import { parseToml } from "./toml.ts";
+import { lowerPriority } from "./work-priority.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
 export const GUARDED_CONFIGS = ["biome.json", "biome.jsonc", "tsconfig.json"];
@@ -1001,6 +1002,8 @@ function runStep(
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    // Behind the owner's own programs: the step and all it starts (src/work-priority.ts).
+    lowerPriority(child.pid);
     if (child.pid !== undefined) watch.step(child.pid);
 
     const outChunks: Buffer[] = [];
