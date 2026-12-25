@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
@@ -123,7 +123,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   const pages = FILL.pages = createPages({
     values: liveValues(),
     cursors: (FILL.cursors ??= new Map()),
-    view, project: projectCopy, wasteList: wasteListWanted, meta, sleep,
+    view, project: projectCopy, panel: panelProject, wasteList: wasteListWanted, meta, sleep,
     readFile: async (page, name) => {
       const home = HOME ?? rememberedHome();
       return home ? readTextFile(`${copyDir(home)}/pages/${page}/${name}`).catch(() => null) : null;
@@ -228,12 +228,12 @@ export function startLiveStore(cx, { why = "open" } = {}) {
             // Again when another page was opened meanwhile: its click found the fill reading, so nothing else would read it.
             for (let changed = false; ;) {
               const plan = pages.plan();
-              const first = !pages.ready();
+              const first = !pages.ready() || !pages.chatsReady();
               const r = await client.pollOne(plan.reads);
               if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
               await plan.done();
               changed ||= r.changed || first; // a page that turned out to hold nothing must stop saying "reading"
-              if (pages.current() === plan.name) return changed;
+              if (pages.current() === plan.name && pages.chatsReady()) return changed;
               if (changed) copyChanged();
             }
           },
@@ -259,7 +259,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       await sleep(VIEW_EVERY_MS);
       if (!alive()) return;
       let v = null;
-      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}|${wasteListWanted()}`; } catch {}
+      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}|${panelProject() ?? ""}|${wasteListWanted()}`; } catch {}
       if (seen !== null && v !== seen) {
         const before = liveValues().rev;
         await pages.open().catch(() => null);

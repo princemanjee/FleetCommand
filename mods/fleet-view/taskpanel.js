@@ -12,7 +12,7 @@ import {
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
-  berthHome, fleetLabel, isLocalFleet,
+  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
@@ -515,7 +515,7 @@ function chatTab(host, t, p, x, items, menuOf = () => null) {
     .when(Boolean(host.tpScroll), (el) => el.track_scroll(host.tpScroll))
     .when(items.length > shown.length, (el) => el.child(h_flex().id("mp-tp-older").h(24).items_center().cursor_pointer().text_size(T.text.xs).text_color(t.accent)
       .on_click((_e, cx) => { host.tpAll = `${x.id}`; cx.notify(); }).child(`Show ${items.length - shown.length} older`)))
-    .when(items.length === 0, (el) => el.child(div().py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child("No conversation about this task yet.")))
+    .when(items.length === 0, (el) => el.child(div().py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(chatNote([p.slug], false) ?? chatUnread(p.slug) ?? "No conversation about this task yet.")))
     .children(shown.map((it, i) => (it.type === "message" ? msgRow(it, i) : sysRow(it, i))));
   const to = x.agent || "the team";
   const inputEl = host.tpInput
