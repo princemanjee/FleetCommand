@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
+import { decisionsDir, fileOnlyDecisions } from "./decision-files.ts";
 import { directorView } from "./director-set-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import type { ConnectOptions } from "./herdr/transport.ts";
@@ -26,12 +27,15 @@ import {
   agentPassChanges,
   applyChange,
   type Bucket,
+  holdValue,
+  idToken,
   type LogLine,
   nameToken,
+  type PlanItem,
 } from "./livestore-keys.ts";
 import { desiredState } from "./livestore-rebuild.ts";
 import { Summaries } from "./livestore-summary.ts";
-import { planPath } from "./plan-store.ts";
+import { type Plan, planPath } from "./plan-store.ts";
 import { getVersion } from "./version.ts";
 
 /** The first line of an answer; the second is its head, then one line per value: `[bucket, key, value]` or `[bucket, key]`. */
@@ -174,6 +178,7 @@ export async function ownAnswer(
         d.path,
         stamp(ledgerPath(d.path)),
         stamp(planPath(d.path)),
+        stamp(decisionsDir(d.path)), // each file is renamed into it, which moves its time
         landingRows(d.path),
       ]),
     ]),
@@ -183,6 +188,22 @@ export async function ownAnswer(
 
   const want = desiredState(machine, docks);
   const values = want.values;
+  // A decision with its file here and no place in the plan (it came with git from a machine whose plan has it): `hold list`
+  // shows it, so the page does.
+  for (const d of docks) {
+    const where = `${machine}.${nameToken(d.name)}.`;
+    const items = [...values.keys()]
+      .filter((k) => k.startsWith(`tasks/${where}`))
+      .map((k) => ({ id: k.slice(`tasks/${where}`.length) }));
+    for (const r of fileOnlyDecisions(d.path, { items } as unknown as Plan)) {
+      const { id, title, origin_title: _t, held_on: _h, ...hold } = r;
+      const status = r.state === "answered" ? "done" : "blocked";
+      values.set(
+        `decisions/${where}${idToken(id)}`,
+        holdValue({ id, title, status, hold } as unknown as PlanItem),
+      );
+    }
+  }
   const live: Given["live"] = {};
   const current = (b: Bucket, k: string) => values.get(`${b}/${k}`);
   for (const p of look.agents ?? [])
