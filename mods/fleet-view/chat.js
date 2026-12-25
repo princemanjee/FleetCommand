@@ -170,7 +170,7 @@ export function sideAgents(project, events) {
 
 // How many of them one draw of the strip shows (task P30.SS1.SH1.T64: a project's ledger holds hundreds of agents, and
 // their icons took half of what a draw may); the rest are a click away, and the one in view is always there.
-export const STRIP_PAGE = 60;
+export const STRIP_PAGE = 30;
 export function stripPage(names, all, on = null, size = STRIP_PAGE) {
   if (all || names.length <= size) return { names, more: 0 };
   const few = names.slice(0, size);
@@ -182,7 +182,7 @@ const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
 // How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
 // the chat stood empty). The rest are a click away.
-export const PAGE = 80;
+export const PAGE = 40; // 80 took 34 ms, too near the 50 the runtime gives (task P30.SS1.SH1.T64)
 // While draws must be short (drawpace.js, task P30.SS1.SH1.T64): what fills a tall panel.
 export const PAGE_LIGHT = 20;
 export const STRIP_LIGHT = 15;

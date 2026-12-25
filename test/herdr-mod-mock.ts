@@ -71,6 +71,8 @@ let currentWindowState: {
 
 export const sharedStore = new Map<string, unknown>();
 /** How many times the mod read each of Herdr's lists (reset by the test that counts them). */
+/** How often the app's key list was asked for. */
+export const keyReads = { n: 0 };
 export const herdrReads = { agents: 0, terminals: 0, spaces: 0, panes: 0 };
 export const notifyCalls: Array<Record<string, unknown>> = [];
 export const runCalls: Array<{ name: string; args: unknown }> = [];
@@ -693,6 +695,9 @@ mock.module("herdr", () => ({
   },
   closeOverlay: () => {},
   settings: () => ({ zoom: currentZoom }),
-  keys: () => [],
+  keys: () => {
+    keyReads.n++;
+    return [];
+  },
   window: () => currentWindowState,
 }));

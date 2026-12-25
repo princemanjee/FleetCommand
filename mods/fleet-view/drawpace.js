@@ -23,17 +23,16 @@ export const drawPace = () => Math.min(PACE_MAX_MS, Math.max(PACE_MS, 25 * DRAWS
 export const drawsOpen = () => [...DRAWS.open.keys()].some((v) => v.drawing);
 
 // A short draw: only what fills a screen (the parts read `this.light`). Every view draws so while the window opens, when the
-// first data comes in and the PC is at its busiest (28 to 65 draws were cut off per restart), and after two cuts in a row,
-// each time for longer; then it draws all again.
+// first data comes in and the PC is at its busiest (28 to 65 draws were cut off per restart), and a view after a cut-off draw
+// of all of it, each time for longer; then it draws all again. So a PC too slow for the full draw seldom tries it.
 globalThis.__fvOpenedAt ??= Date.now();
 export const LIGHT_OPEN_MS = 15000;
 export const LIGHT_MS = 10000;
-const LIGHT_MAX_MS = 160000;
+const LIGHT_MAX_MS = 30 * 60000;
 export function wasCut(v, now = Date.now()) {
-  if (now - (v.cutAt ?? -Infinity) < LIGHT_MS) {
-    v.lightFor = Math.min(LIGHT_MAX_MS, (v.lightFor ?? LIGHT_MS / 2) * 2);
-    v.lightUntil = now + v.lightFor;
-  } else if (now - (v.cutAt ?? 0) > 2 * LIGHT_MAX_MS) v.lightFor = undefined;
+  if (now - (v.cutAt ?? now) > 2 * LIGHT_MAX_MS) v.lightFor = undefined;
+  if (now >= (v.lightUntil ?? 0)) v.lightFor = Math.min(LIGHT_MAX_MS, (v.lightFor ?? LIGHT_MS / 2) * 2);
+  v.lightUntil = Math.max(v.lightUntil ?? 0, now + (now >= (v.lightUntil ?? 0) ? v.lightFor : LIGHT_MS));
   v.cutAt = now;
 }
 /** How long `v` still draws short (ms), 0 when it draws all. */
