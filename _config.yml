@@ -78,6 +78,7 @@ exclude:
   - examples
   - samples
   - layouts
+  - parts
   - skills
   - spikes
   - themes
