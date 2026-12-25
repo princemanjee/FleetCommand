@@ -108,7 +108,9 @@ export const childrenOf = (model, id) => model.children.get(id ?? null) ?? [];
 
 // Flat rows of the tree for the screen: an item is shown when every ancestor is open. `open` is a set of ids.
 // The tree stops at Ships unless a Ship is opened (its tasks) and a task is opened (its targets).
-export function treeRows(model, open) {
+// `reading`: a part of the plan is here; what stands under an item not in yet waits for it. Hundreds of such rows at the top
+// level took a draw past the runtime's limit ("could not be re-rendered", task P30.SS1.SH1.T60).
+export function treeRows(model, open, reading = false) {
   const rows = [];
   const walk = (item, depth) => {
     const kids = childrenOf(model, item.id);
@@ -116,7 +118,7 @@ export function treeRows(model, open) {
     rows.push({ item, depth, counts: countsOf(model, item.id), hasKids: kids.length > 0, open: isOpen });
     if (isOpen) for (const k of kids) walk(k, depth + 1);
   };
-  for (const r of childrenOf(model, null)) walk(r, 0);
+  for (const r of childrenOf(model, null)) if (!reading || r.parent == null) walk(r, 0);
   return rows;
 }
 
