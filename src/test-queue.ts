@@ -41,6 +41,8 @@ export interface QueueTicket extends RunIdentity {
    * number never stands in for it.
    */
   born?: string;
+  /** The repository the run is for, when the caller named it (a landing does). */
+  repo?: string;
   /** When the waiter last looked (its file's time, ms); set by the reader, never written. */
   looked?: number;
 }

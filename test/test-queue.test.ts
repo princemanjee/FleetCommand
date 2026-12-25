@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   clearGonePlace,
+  KEPT_NOTE_MAX_MS,
   KEPT_PLACE_MS,
   lastStarted,
   processBorn,
@@ -1106,7 +1107,7 @@ describe("waiting for a test run", () => {
     expect(went).toEqual(["running", "retried", "other"]);
   });
 
-  test("a kept place is for the same folder, Task and kind only, and for an hour", () => {
+  test("a kept place is for the same Task and kind, whatever the folder, and for an hour", () => {
     const path = lockFile();
     const at = Date.parse("2026-12-25T12:00:00.000Z");
     const since = new Date(at - 10 * 60_000).toISOString();
@@ -1124,13 +1125,14 @@ describe("waiting for a test run", () => {
       task,
       kind,
     });
+    // Another Task, or another kind, is another run.
     killed("/a");
-    expect(takeKeptPlace(path, me("/b"), { now: at })).toBeUndefined();
     expect(takeKeptPlace(path, me("/a", "T6"), { now: at })).toBeUndefined();
     expect(
       takeKeptPlace(path, me("/a", "T5", "landing"), { now: at }),
     ).toBeUndefined();
-    expect(takeKeptPlace(path, me("/A"), { now: at + 60_000 })).toBe(since);
+    // The Task says whose place it is, not the folder: a landing check has a new folder each time.
+    expect(takeKeptPlace(path, me("/b"), { now: at + 60_000 })).toBe(since);
     expect(takeKeptPlace(path, me("/a"), { now: at + 60_000 })).toBeUndefined();
     killed("/a");
     expect(KEPT_PLACE_MS).toBe(60 * 60_000);
@@ -1138,6 +1140,143 @@ describe("waiting for a test run", () => {
       takeKeptPlace(path, me("/a"), { now: at + KEPT_PLACE_MS + 1 }),
     ).toBeUndefined();
   });
+
+  // The second review of 36e436f8: a landing's check gets a new folder each time, so its retry
+  // never found the place kept under the old folder's name.
+  test("a killed landing's retry keeps its place, though its check has another folder; a run with no Task goes by its folder", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    const since = new Date(Date.now() - 20 * 60_000).toISOString();
+    const dead = new Set([600, 601]);
+    const alive = (pid: number) => !dead.has(pid);
+    mkdirSync(testQueueDir(path), { recursive: true });
+    writeFileSync(
+      join(testQueueDir(path), "600.json"),
+      JSON.stringify(
+        ticket({
+          pid: 600,
+          cwd: "/repo/.fleet/merge-check/T5+first",
+          task: "T5",
+          kind: "landing",
+          since,
+        }),
+      ),
+    );
+    const noTask = ticket({ pid: 601, cwd: "/some/folder", since });
+    writeFileSync(join(testQueueDir(path), "601.json"), JSON.stringify(noTask));
+    const running = await waiter(path, "running", went, {
+      pid: 602,
+      most: 1,
+      alive,
+    });
+    const retry = waiter(path, "retry", went, {
+      pid: 603,
+      most: 1,
+      alive,
+      cwd: "/repo/.fleet/merge-check/T5+second",
+      task: "T5",
+      kind: "landing",
+    });
+    await wait(40);
+    expect(waitingRuns(path, { alive })[0]).toMatchObject({ pid: 603, since });
+    // No Task: the folder says whose it is.
+    expect(
+      takeKeptPlace(path, { cwd: "/another/folder", kind: "agent" }, { alive }),
+    ).toBeUndefined();
+    expect(
+      takeKeptPlace(path, { cwd: "/Some/Folder", kind: "agent" }, { alive }),
+    ).toBe(since);
+    running();
+    (await retry)();
+  });
+
+  test("kept notes older than a day are removed, used or not", () => {
+    const path = lockFile();
+    const at = Date.parse("2026-12-25T12:00:00.000Z");
+    const since = new Date(at - 10 * 60_000).toISOString();
+    expect(KEPT_NOTE_MAX_MS).toBe(24 * 3600_000);
+    const killed = (task: string, now: number) => {
+      mkdirSync(testQueueDir(path), { recursive: true });
+      writeFileSync(
+        join(testQueueDir(path), "700.json"),
+        JSON.stringify(ticket({ pid: 700, cwd: "/a", task, since })),
+      );
+      waitingRuns(path, { alive: () => false, clear: true, now });
+    };
+    killed("T1", at);
+    killed("T2", at + 23 * 3600_000);
+    const kept = () => readdirSync(`${path}.kept`).length;
+    expect(kept()).toBe(2);
+    const nobody = { cwd: "/elsewhere", task: "T9", kind: "agent" };
+    // Within a day of the first: both stay.
+    takeKeptPlace(path, nobody, { now: at + KEPT_NOTE_MAX_MS });
+    expect(kept()).toBe(2);
+    // Past a day: the first is removed, though nobody came for it; the second stays.
+    takeKeptPlace(path, nobody, { now: at + KEPT_NOTE_MAX_MS + 1 });
+    expect(kept()).toBe(1);
+    // One that cannot be read goes by its file's time.
+    writeFileSync(join(`${path}.kept`, "broken.json"), "not json");
+    const old = new Date(Date.now() - KEPT_NOTE_MAX_MS - 60_000);
+    utimesSync(join(`${path}.kept`, "broken.json"), old, old);
+    takeKeptPlace(path, nobody, { now: at + KEPT_NOTE_MAX_MS + 1 });
+    expect(kept()).toBe(1);
+  });
+
+  // The same review: a landing's waiting line goes to its run log at the start and every 5
+  // minutes, not at each change of place.
+  test("a run that asks for it says its waiting line at the start and each time given only; and is told when it has its place", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    const running = await waiter(path, "running", went, { pid: 800, most: 1 });
+    let t = Date.now();
+    let looks = 0;
+    const lines: string[] = [];
+    const places: [number, number][] = [];
+    const began = t;
+    const release = await takeTestLock({
+      path,
+      pid: 801,
+      cwd: "/elsewhere/landing",
+      kind: "landing",
+      task: "T5",
+      most: 1,
+      alive: () => true,
+      parents: () => new Map(),
+      env: {},
+      sayMs: 5 * 60_000,
+      sayOnChange: false,
+      log: (l) => lines.push(l),
+      onPlace: (place, waited) => places.push([place, waited]),
+      now: () => t,
+      sleep: async () => {
+        looks++;
+        t += 60_000;
+        // Its place changes on the way: a more urgent landing comes, and goes again.
+        const other = join(testQueueDir(path), "802.json");
+        if (looks === 2)
+          writeFileSync(
+            other,
+            JSON.stringify(
+              ticket({
+                pid: 802,
+                kind: "landing",
+                priority: "urgent",
+                since: new Date(t).toISOString(),
+              }),
+            ),
+          );
+        if (looks === 4) rmSync(other);
+        if (looks === 16) running();
+        await wait(0);
+      },
+    });
+    // 16 minutes of waiting: a line at the start and at 5, 10 and 15 minutes.
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toContain("waiting for a test run: place 1 of 1");
+    expect(places).toEqual([[1, t - began]]);
+    expect(t - began).toBe(16 * 60_000);
+    release();
+  }, 30_000);
 
   // The same review, point 3: a `bun test --parallel` worker takes the place in the name of the
   // run that started it, by that run's process number, and the record had no start time.
