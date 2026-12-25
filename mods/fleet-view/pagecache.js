@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, planReadsOf, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -273,16 +273,31 @@ export function createPages({ values, cursors, view, project, panel = () => null
      */
     plan() {
       const v = view(), p = inView(), name = cacheName(v, p), talk = chats();
-      let own = [];
+      // Task P10.SS1.SH1.T230: the spacedocks' listing, then the plan in view (its Planets first), then the rest: the
+      // plan is drawn before the base's other buckets and the decisions are read. `own` is what this page's cache keeps.
+      const ownNow = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) });
+      const planned = ownNow.some((r) => r.bucket === "tasks") && p.project;
+      // The listings and summaries first: a summary's counts are how many items the plan holds ("about" while it reads).
+      const listing = BASE.filter((r) => r.bucket === "spacedocks" && (r.filter === "*.*.listing" || r.filter === "*.*.summary"));
+      const rest = BASE.filter((r) => !listing.includes(r));
+      const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks") : ownNow;
+      // The plan's reads as they run: the Planets' own reads are named while the poll runs, so `own` (what the cache saves
+      // cursors for) is set when the read ends, from the reads that ran (a restored page asks for the same cursors).
+      const planRs = planned ? planReadsOf(p, values) : [];
+      const planetsOf = planRs.find((r) => typeof r === "function");
+      let planets = [];
+      const planetsRead = planetsOf ? () => (planets = planetsOf()) : null;
+      let own = ownNow;
       reading = name;
       return {
         name,
-        reads: [...BASE, () => openReads(decisionsNamed(values)),
-          () => (own = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) })),
+        reads: [...listing, ...planRs.slice(0, 1), ...(planetsRead ? [planetsRead] : []), ...rest, () => openReads(decisionsNamed(values)),
+          () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
           ...talk.flatMap(chatReads)],
         async done() {
           const first = !ready.has(name);
+          own = planned ? [...ownRest, ...planRs.slice(0, 1), ...planets] : ownRest;
           ready.add(BASE_NAME); ready.add(name); planRead.add(name);
           savedAt.delete(name);
           reading = null;

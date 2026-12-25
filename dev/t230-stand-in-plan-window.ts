@@ -262,15 +262,52 @@ try {
   );
 
   for (const p of plans) {
+    // Task P10.SS1.SH1.T230 (timing): the window's Plan tab writes what it drew (shared "mp.planDraw"); the seconds from
+    // the open to the first Planets drawn and to the whole plan are kept beside the pictures (plan-timing.json).
+    const t0 = Date.now();
+    let first: number | null = null;
+    let full: number | null = null;
+    // Each distinct error the window's live connection reports, with when (why a read breaks off, if it does).
+    const errors: { sec: number; error: string }[] = [];
+    const poll = () => {
+      const live = shared()["mp.live"];
+      if (live?.error) {
+        const text = String(live.error).slice(0, 300);
+        if (errors.at(-1)?.error !== text)
+          errors.push({ sec: (Date.now() - t0) / 1000, error: text });
+      }
+      const d = shared()["mp.planDraw"];
+      if (!d || d.plan !== p.name) return;
+      if (first === null && d.planets > 0) first = (Date.now() - t0) / 1000;
+      if (full === null && !d.reading && d.planets > 0)
+        full = (Date.now() - t0) / 1000;
+    };
+    const until = async (ms: number) => {
+      while (Date.now() - t0 < ms) {
+        poll();
+        await sleep(100);
+      }
+    };
     go(`go:project:${p.name}@plan`);
-    await sleep(3500);
+    await until(3500);
     shot(`${p.name}-1-plan-3s`);
     // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds.
-    await sleep(26_500);
+    await until(30_000);
     shot(`${p.name}-2-plan-30s`);
-    // A large plan is still being read at 30 s: its whole plan shows once the read has ended (about 75 s).
-    await sleep(45_000);
-    shot(`${p.name}-3-plan-75s`);
+    while (full === null && Date.now() - t0 < 240_000) {
+      poll();
+      await sleep(100);
+    }
+    await sleep(1000);
+    shot(`${p.name}-3-plan-end`);
+    writeFileSync(
+      join(out, `${p.name}-plan-timing.json`),
+      JSON.stringify(
+        { firstPlanetsSec: first, fullPlanSec: full, errors },
+        null,
+        2,
+      ),
+    );
     // A click on a task's row (the palette's plan-select, the same selection): its detail opens beside the plan.
     const planItems = JSON.parse(
       readFileSync(resolve(out, "..", p.file), "utf8"),

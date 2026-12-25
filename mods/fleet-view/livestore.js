@@ -229,6 +229,8 @@ export class LiveValues {
     this.asOf = null;
     /** Task P10.SS1.SH1.T231: every key of every bucket was read once (a first load that finished, or a whole saved copy). */
     this.complete = false;
+    /** Task P10.SS1.SH1.T230: each scoped read's progress by its id: { plan, machine, bucket, filter, left, done }. */
+    this.progress = new Map();
     this.listeners = new Set();
   }
   bucket(name) {
@@ -449,6 +451,8 @@ export function createLiveClient(o) {
   // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
   const cursors = o.cursors ?? new Map();
+  // Task P10.SS1.SH1.T230: the scoped reads a poll cut off, where each goes on (readScoped).
+  const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
   const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
@@ -589,24 +593,35 @@ export function createLiveClient(o) {
     }
     async function readScoped(r, streams) {
       const st = await streamOf(r.bucket, streams);
-      if (!st) return;
       const id = `${r.bucket}|${r.filter}`;
+      // Task P10.SS1.SH1.T230: how far this read has come, so a page can say "N of about T" while it reads (values.progress).
+      const prog = { plan: r.plan ?? null, machine: r.machine ?? null, bucket: r.bucket, filter: r.filter, left: null, done: false };
+      values.progress?.set(id, prog);
+      if (!st) { prog.done = true; prog.left = 0; return; }
       const cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
-      if (delta && cur.seq === st.last) return;
+      if (delta && cur.seq === st.last) { prog.done = true; prog.left = 0; return; }
       const prefix = `$KV.${r.bucket}.`;
-      const seen = delta ? null : new Set();
-      for (let from = delta ? cur.seq + 1 : 1; ;) {
+      // Task P10.SS1.SH1.T230: a read that a poll cut off (the connection closed, a poll ran out) goes on from its last page
+      // next time, with the keys it has seen so far, rather than from the first page again (a plan is many pages).
+      const resume = !delta && partial.get(id)?.created === st.created ? partial.get(id) : null;
+      const seen = delta ? null : resume?.seen ?? new Set();
+      for (let from = delta ? cur.seq + 1 : resume?.from ?? 1; ;) {
         const got = await page(`KV_${r.bucket}`, prefix, from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
           const op = headerOf(m.headers, "KV-Operation");
           const del = op === "DEL" || op === "PURGE";
           if (!del) seen?.add(key);
           put(r.bucket, key, m.data, del);
         }, r.filter);
-        if (got.missing) return;
+        if (got.missing) { partial.delete(id); prog.done = true; prog.left = 0; return; }
+        prog.left = got.left;
         if (got.left <= 0 || got.last === 0) break;
         from = got.last + 1;
+        if (seen) partial.set(id, { created: st.created, from, seen });
       }
+      partial.delete(id);
+      prog.done = true;
+      prog.left = 0;
       if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
@@ -699,7 +714,9 @@ export function createLiveClient(o) {
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
       if (reads) {
         const streams = new Map();
-        // A read may be a function: the reads it gives are worked out only now, from the values the ones before it brought.
+        // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
+        // after the reads before it are in: it is the one that names the Planets' own reads. One read at a time: the window's
+        // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
         for (const x of reads)
           for (const r of typeof x === "function" ? x() : [x]) {
             if (r.tail) await readLog();
