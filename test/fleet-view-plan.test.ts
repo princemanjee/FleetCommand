@@ -47,6 +47,8 @@ describe("fleet-view plan fields (plan task 131)", () => {
 
   const run = (args: string[]): ExecResult => {
     const r = spawnSync(process.execPath, [cliPath, ...args], {
+      // The owner's window runs it, never an agent's isolated copy (task P30.SS1.SH1.T47).
+      cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, FLEET_HOME: home },
       stdio: ["ignore", "pipe", "pipe"],

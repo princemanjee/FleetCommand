@@ -1,5 +1,6 @@
 // Command line for `fleetctl ship launch|ls|show` (plan task 104).
 import { homedir } from "node:os";
+import { refuseAgent } from "./agent-guard.ts";
 import { BerthError } from "./berth.ts";
 import { BridgeLogError } from "./bridge-log.ts";
 import { LedgerError } from "./ledger.ts";
@@ -46,6 +47,8 @@ interface Io {
   out: (line: string) => void;
   err: (line: string) => void;
   home?: string;
+  /** The folder the command runs in; default the process's own. */
+  cwd?: string;
   /** The caller's terminal role for the window-proof gate; default asks herdr-core. Tests pass a stand-in. */
   callerRole?: () => Promise<string | undefined>;
   /** The caller's environment for the window-proof gate; default the process's own. */
@@ -102,6 +105,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
     if (sub === "merge") {
       const p = parse(rest, ["repo", "skip-check", "owner-override"], []);
       if (p.positional.length !== 1) throw new ShipError(USAGE);
+      await refuseAgent("merges a branch", io);
       const skip = p.flags.get("skip-check") as string | undefined;
       if (skip !== undefined && skip.trim() === "")
         throw new ShipError("--skip-check needs the owner's words");
@@ -113,7 +117,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
         "merge",
         p.flags.get("owner-override") as string | undefined,
         {
-          cwd: process.cwd(),
+          cwd: io.cwd ?? process.cwd(),
           home: io.home,
           env: io.env,
           callerRole: io.callerRole,
@@ -158,6 +162,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
     if (sub === "land") {
       const p = parse(rest, ["repo"], []);
       if (p.positional.length !== 1) throw new ShipError(USAGE);
+      await refuseAgent("lands a Ship", io);
       const r = await landShip(p.repo, p.positional[0] as string, { home });
       io.out(
         r.how === "already-landed"
