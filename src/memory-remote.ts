@@ -43,6 +43,7 @@ import {
 } from "./memory-alpha.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
+import { sshDestinationArgs } from "./ssh-target.ts";
 
 /** The hub did not answer (nothing listening, timed out, tunnel down): what is filed is kept. */
 export class HubUnreachable extends MemoryError {}
@@ -304,7 +305,7 @@ export function sshTunnelArgv(
     "ServerAliveInterval=15",
     "-L",
     `127.0.0.1:${localPort}:${remote.host}:${remote.port}`,
-    sector,
+    ...sshDestinationArgs(sector),
   ];
 }
 

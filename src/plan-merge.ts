@@ -578,6 +578,23 @@ export function mergePlans(
     labels: pick(base?.labels, o.labels, t.labels),
     items,
   };
+  // Keys this fleetctl does not know (a newer one's) are kept (task P30.SS1.SH1.T73): a value one side changed
+  // is taken, one a side removed goes, and where both changed it this side's stays.
+  const known = new Set(["title", "project", "labels", "items", "conflicts"]);
+  const O = ours as unknown as Record<string, unknown>;
+  const T = theirs as unknown as Record<string, unknown>;
+  const B = (base ?? {}) as unknown as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(O), ...Object.keys(T)])) {
+    if (known.has(k)) continue;
+    const v = same(O[k], T[k])
+      ? O[k]
+      : same(O[k], B[k])
+        ? T[k]
+        : same(T[k], B[k])
+          ? O[k]
+          : (O[k] ?? T[k]);
+    if (v !== undefined) (plan as unknown as Record<string, unknown>)[k] = v;
+  }
   const conflicts = [
     ...mergeConflicts(base?.conflicts, ours.conflicts, theirs.conflicts),
     ...ctx.added,

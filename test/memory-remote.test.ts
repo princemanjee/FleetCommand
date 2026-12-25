@@ -202,6 +202,7 @@ describe.skipIf(here === null)("Memory Alpha from another Sector", () => {
       "ServerAliveInterval=15",
       "-L",
       "127.0.0.1:5555:127.0.0.1:8765",
+      "--",
       "macos",
     ]);
   });

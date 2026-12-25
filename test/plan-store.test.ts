@@ -118,7 +118,8 @@ describe("plan shape", () => {
       `${T1}.after: P1.SS1.SH2 is not a task`,
     ]);
     expect(edit("P1", "ref", 9)).toEqual(["P1.ref: only a task has this key"]);
-    expect(edit("P1", "extra", 9)).toEqual(["P1.extra: unknown key"]);
+    // A key this fleetctl does not know is a newer fleetctl's, never a problem (task P30.SS1.SH1.T73).
+    expect(edit("P1", "extra", 9)).toEqual([]);
     expect(edit("P1", "title", "multi\nline")[0]).toContain("single line");
     expect(edit("P1", "id", "P9 x/../y")[0]).toContain(
       'invalid id "P9 x/../y"',
