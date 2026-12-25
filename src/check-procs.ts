@@ -81,9 +81,44 @@ function openKernel() {
       args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr],
       returns: FFIType.i32,
     },
+    TerminateProcess: {
+      args: [FFIType.ptr, FFIType.u32],
+      returns: FFIType.i32,
+    },
     CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
   });
   return { symbols: k.symbols, ptr };
+}
+
+/**
+ * Windows: end the process `pid` outright, but only while it is the one that started at
+ * `started`. The start is read and the process ended through the same opened handle, so a
+ * number the system gave to another program meanwhile is never ended. No program is started
+ * for it (`taskkill` took a second for each process on a busy machine, task P30.SS2.SH5.T5).
+ * True: ended, or already gone, or the number now belongs to another program (left alone).
+ * False: it runs and could not be ended from here (another user's, or a protected one).
+ */
+export function processEndExact(pid: number, started: string): boolean {
+  if (process.platform !== "win32") return false;
+  kernel ??= openKernel();
+  const { symbols: k, ptr } = kernel;
+  // PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+  const h = k.OpenProcess(0x1001, 0, pid);
+  if (h === null || Number(h) === 0)
+    // No such process any more; or one that may not be opened for ending.
+    return startedWindows(pid) === undefined;
+  try {
+    const code = new Uint32Array(1);
+    if (!k.GetExitCodeProcess(h, ptr(code))) return false;
+    if (code[0] !== 259) return true; // already ended
+    const times = new BigUint64Array(4);
+    const at = (i: number) => ptr(times, i * 8);
+    if (!k.GetProcessTimes(h, at(0), at(1), at(2), at(3))) return false;
+    if (String(times[0]) !== started) return true; // another program now: not ours to end
+    return k.TerminateProcess(h, 1) !== 0;
+  } finally {
+    k.CloseHandle(h);
+  }
 }
 
 /**

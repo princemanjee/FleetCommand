@@ -242,6 +242,117 @@ describe("ending what is left of a noted tree", () => {
     expect([...m.table.keys()].sort()).toEqual([900, 901]);
   });
 
+  test("Windows: what a program started in the instant before it was ended is found by its parent's number", async () => {
+    const m = machine({ 100: { ppid: 4, started: "2000" } }, { stale: true });
+    m.host.now = () => "3000";
+    const end = m.host.end;
+    let once = true;
+    m.host.end = async (pids, force, seen) => {
+      if (force && once) {
+        once = false;
+        // Started after the look and before the ending: the program's own.
+        m.table.set(105, { ppid: 100, started: "2900" });
+        // Started after the moment the program was last known to run: it may be the child of
+        // a later program that got the number, so it is left alone.
+        m.table.set(106, { ppid: 100, started: "3500" });
+      }
+      return end(pids, force, seen);
+    };
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, fast);
+    expect(r.ended.sort()).toEqual([100, 105]);
+    expect(r.left).toEqual([]);
+    expect([...m.table.keys()]).toEqual([106]);
+  });
+
+  test("Windows: the children of a later program that got an ended one's number are left alone", async () => {
+    const m = machine({ 100: { ppid: 4, started: "2000" } }, { stale: true });
+    m.host.now = () => "3000";
+    const end = m.host.end;
+    m.host.end = async (pids, force, seen) => {
+      await end(pids, force, seen);
+      if (!force) return;
+      // The number goes to another program at once, and that one has a child.
+      m.table.set(100, { ppid: 4, started: "2950" });
+      m.table.set(107, { ppid: 100, started: "2960" });
+    };
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, fast);
+    expect(r).toEqual({ ended: [100], left: [], looked: true });
+    expect(m.forced).toEqual([100]);
+    expect([...m.table.keys()].sort()).toEqual([100, 107]);
+  });
+
+  test("a machine that gives no present moment finds no child by an ended parent's number", async () => {
+    const m = machine({ 100: { ppid: 4, started: "2000" } }, { stale: true });
+    const end = m.host.end;
+    m.host.end = async (pids, force, seen) => {
+      if (force) m.table.set(105, { ppid: 100, started: "2900" });
+      return end(pids, force, seen);
+    };
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    await endTree(m.host, seen, fast);
+    expect(m.forced).toEqual([100]);
+  });
+
+  test("the grace: one that does not end when asked is forced only after it, one that ends is not waited for", async () => {
+    const at: { ask?: number; force?: number } = {};
+    const m = machine({
+      100: { ppid: 1, started: "b" },
+      101: { ppid: 100, started: "c" },
+    });
+    const end = m.host.end;
+    m.host.end = async (pids, force, seen) => {
+      at[force ? "force" : "ask"] ??= Date.now();
+      return end(pids, force, seen);
+    };
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, { waitMs: 20, graceMs: 400 });
+    expect(m.asked.sort()).toEqual([100, 101]);
+    // Forced, but not before the 400 ms were over (a timer may fire a millisecond early).
+    expect((at.force as number) - (at.ask as number)).toBeGreaterThanOrEqual(
+      395,
+    );
+    expect(r.ended.sort()).toEqual([100, 101]);
+
+    const polite = machine(
+      { 100: { ppid: 1, started: "b" } },
+      { polite: true },
+    );
+    const from = Date.now();
+    await endTree(polite.host, (await seeTree(polite.host, 100)) ?? [], {
+      waitMs: 20,
+      graceMs: 30_000,
+    });
+    expect(Date.now() - from).toBeLessThan(5000);
+    expect(polite.forced).toEqual([]);
+  });
+
+  test("the whole ending has a limit: past it nothing more is forced, and what still runs is named", async () => {
+    const m = machine(
+      { 100: { ppid: 1, started: "b", name: "node" } },
+      { deaf: [100] },
+    );
+    const parents = m.host.parents;
+    // A machine that takes its time for every look.
+    m.host.parents = async () => {
+      await new Promise((r) => setTimeout(r, 60));
+      return parents();
+    };
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, {
+      waitMs: 0,
+      graceMs: 0,
+      passes: 50,
+      budgetMs: 100,
+    });
+    // Forced once at least, and not fifty times.
+    expect(m.forced.length).toBeGreaterThanOrEqual(1);
+    expect(m.forced.length).toBeLessThan(5);
+    expect(r.looked).toBe(true);
+    expect(r.left).toEqual([{ pid: 100, started: "b", name: "node" }]);
+  });
+
   test("when the machine cannot be looked at, nothing is ended and nothing is called ended", async () => {
     const m = machine({ 100: { ppid: 1, started: "b" } });
     const seen = (await seeTree(m.host, 100)) ?? [];
@@ -501,6 +612,46 @@ describe("stopping a terminal", () => {
     expect(stoppedClean(s)).toBe(true);
   });
 
+  test("the terminal is not ended before the grace is over while what it started still runs", async () => {
+    const log: string[] = [];
+    const at: { ask?: number; kill?: number } = {};
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b" },
+        101: { ppid: 100, started: "c", name: "git" },
+      },
+      { log },
+    );
+    const end = m.host.end;
+    m.host.end = async (pids, force, seen) => {
+      if (!force) at.ask ??= Date.now();
+      return end(pids, force, seen);
+    };
+    const c = core(
+      term(),
+      () => {
+        at.kill = Date.now();
+        m.table.delete(100);
+      },
+      log,
+    );
+    const s = await stopTerminal(c.client, "t1", {
+      host: () => m.host,
+      end: { waitMs: 20, graceMs: 400 },
+    });
+    expect((at.kill as number) - (at.ask as number)).toBeGreaterThanOrEqual(
+      395,
+    );
+    // It did not end by itself, so it is forced once the terminal is ended.
+    expect(log).toEqual([
+      "terminal.get",
+      "ask 101",
+      "terminal.kill",
+      "force 101",
+    ]);
+    expect(stoppedClean(s)).toBe(true);
+  });
+
   test("a program that still runs is named, and the stop is not called stopped", async () => {
     const m = machine(
       {
@@ -632,6 +783,7 @@ describe("who may stop which terminal (fleetctl agent stop)", () => {
     }),
     t2: term({ address: "t2", labels: { "fleet.role": "watcher" } }),
     t3: term({ address: "t3", labels: { "fleet.role": "first-mate" } }),
+    t4: term({ address: "t4", labels: { "fleet.role": "orchestrator" } }),
     t9: term({ address: "t9", labels: {} }), // the owner's own
   };
   const callerOf = async (id: string) => {
@@ -725,6 +877,44 @@ describe("who may stop which terminal (fleetctl agent stop)", () => {
     const own = await run(["stop", "t6"], { HC_TERMINAL_ID: "t5" });
     expect(own.code).toBe(1);
     expect(own.did).not.toContain("terminal.kill");
+  });
+
+  test("the Orchestrator's terminal is never stopped this way either", async () => {
+    expect(await ask("t4", {})).toContain("the Orchestrator's terminal");
+    expect(await ask("t4", { HC_TERMINAL_ID: "t9" })).toContain(
+      "fleetctl orchestrator stop",
+    );
+  });
+
+  test("fleetctl agent close refuses the same terminals, before it ends or removes anything", async () => {
+    for (const [target, why] of [
+      ["t2", "the watcher's terminal"],
+      ["t3", "the supervisor's terminal"],
+      ["t4", "the Orchestrator's terminal"],
+    ] as const) {
+      const r = await run(["close", target], {});
+      expect(r.code).toBe(1);
+      expect(r.err.join("\n")).toContain(`refused: ${target} is ${why}`);
+      expect(r.did).not.toContain("terminal.kill");
+      expect(r.did).not.toContain("terminal.rm");
+    }
+    // From inside an agent: another agent's terminal, another agent's helper, its own.
+    for (const target of ["t6", "t8", "t9"]) {
+      const r = await run(["close", target], { HC_TERMINAL_ID: "t5" });
+      expect(r.code).toBe(1);
+      expect(r.err.join("\n")).toContain(
+        "an agent closes only the helpers it started itself",
+      );
+      expect(r.did).not.toContain("terminal.kill");
+    }
+    const own = await run(["close", "t5"], { HC_TERMINAL_ID: "t5" });
+    expect(own.err.join("\n")).toContain("does not close itself");
+    expect(own.did).not.toContain("terminal.kill");
+    // Its own helper, and anything from the owner's terminal, is closed.
+    const helper = await run(["close", "t7"], { HC_TERMINAL_ID: "t5" });
+    expect(helper.did).toContain("terminal.kill");
+    const owner = await run(["close", "t6"], { HC_TERMINAL_ID: "t9" });
+    expect(owner.did).toContain("terminal.kill");
   });
 
   test("the command says stopped only for a stop that was checked", async () => {
@@ -868,6 +1058,81 @@ describe("on this machine, with real programs", () => {
     expect(pidsIn(other).filter(processAlive).length).toBe(4);
     expect(neighbour.exitCode).toBeNull();
   });
+
+  const onWindows = process.platform === "win32";
+
+  test.skipIf(!onWindows)(
+    "Windows: a process is ended alone, without a program started for it, and only while it is the one noted",
+    async () => {
+      const file = join(dir, "alone.txt");
+      const top = spawn(process.execPath, [fixture, "2", file], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      expect(await until(() => pidsIn(file).length === 4)).toBe(true);
+      started.push(...pidsIn(file));
+      const pid = top.pid as number;
+      const host = localTreeHost();
+      const seen = (await seeTree(host, pid)) ?? [];
+      const noted = seen.find((p) => p.pid === pid) as {
+        pid: number;
+        started: string;
+      };
+
+      // Asked: Windows has no way to ask a program without a window, so nothing is sent.
+      await host.end([pid], false, [noted]);
+      // The number with another start is another program: left alone.
+      await host.end([pid], true, [
+        { pid, started: String(BigInt(noted.started) + 1n) },
+      ]);
+      await new Promise((r) => setTimeout(r, 400));
+      expect(processAlive(pid)).toBe(true);
+
+      // The one noted: ended at once, and alone. With `/T` every program naming it as its
+      // parent would go with it; the one it started apart goes on.
+      const from = Date.now();
+      await host.end([pid], true, [noted]);
+      expect(Date.now() - from).toBeLessThan(500);
+      expect(await until(() => !processAlive(pid))).toBe(true);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(pidsIn(file).filter(processAlive).length).toBeGreaterThanOrEqual(
+        1,
+      );
+
+      // And the rest of the tree is still found and ended from what was noted.
+      const r = await endTree(host, seen, { graceMs: 0 });
+      expect(r.left).toEqual([]);
+      expect(pidsIn(file).filter(processAlive)).toEqual([]);
+    },
+  );
+
+  // Elsewhere a child started in the instant between the look and the ending goes to the
+  // system's first program and is not found again; on Windows it keeps its parent's number.
+  test.skipIf(!onWindows)(
+    "Windows: a program that starts a new one every 100 ms is ended with every one of them, in a few seconds",
+    async () => {
+      const file = join(dir, "every.txt");
+      const top = spawn(process.execPath, [fixture, "every", file], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      started.push(top.pid as number);
+      expect(await until(() => pidsIn(file).length >= 5)).toBe(true);
+      const host = localTreeHost();
+      const seen = (await seeTree(host, top.pid as number)) ?? [];
+      const from = Date.now();
+      const r = await endTree(host, seen, { graceMs: 500 });
+      const took = Date.now() - from;
+      // Whatever was started in the last instant has had its time to show.
+      await new Promise((r2) => setTimeout(r2, 1000));
+      // Only what still runs is ended at the end: a number of one that is gone may be another program's by then.
+      started.push(...pidsIn(file).filter(processAlive));
+      expect(r.looked).toBe(true);
+      expect(r.left).toEqual([]);
+      expect(pidsIn(file).filter(processAlive)).toEqual([]);
+      expect(took).toBeLessThan(10_000);
+    },
+  );
 
   test("a stuck agent's commands are ended by the same function: the agent stays, a neighbour's tree goes on", async () => {
     // Task P10.SS1.SH1.T239's `endStuck`, on Windows too (its own tests need a POSIX shell).
