@@ -29,6 +29,9 @@
 // live holder of the run lock had its runner die, and a catch-up worker whose merge is committed and
 // quiet for CATCHUP_QUIET_MS finished without a report. `land status` says so and starts a run; the
 // watcher's pass and any other run take the entry up too. After MAX_RUNNER_DEATHS it is left stuck.
+// A worker seen idle at its prompt without a report is not waited on that long (task P30.SS1.SH1.T46):
+// with the default branch merged in and the branch pushed the landing goes on at the next look, and a
+// branch that lacks something gets its worker one inbox message naming it (`seeIdleWorkers`).
 //
 // One machine lands for a spacedock (bug B36, task P2.SS1.SH1.T62): `[land] machine` names it (the
 // Sector that can push, which `fleetctl land setup` records). On any other machine accept does not
@@ -78,6 +81,12 @@ import { deleteLandedBranch } from "./land-branch-delete.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
 import { failureText } from "./land-update-guard.ts";
+import {
+  branchLacks,
+  lookAtWorker,
+  type WorkerLook,
+  worktreeOf,
+} from "./land-worker.ts";
 import {
   appendEvent,
   type LedgerOptions,
@@ -131,6 +140,8 @@ export const LAND_LANDED_EVENT = "land.landed";
 export const LAND_HANDED_EVENT = "land.handed";
 /** A notes-only branch's failed landing check was run again, with no catch-up worker. */
 export const LAND_RETRY_EVENT = "land.retry";
+/** An idle catch-up worker was told, once, what its branch still lacks. */
+export const LAND_TOLD_EVENT = "land.told";
 
 /**
  * When the task landed, its merge commit and the landing's checks, recorded on the task's detail (task
@@ -165,11 +176,15 @@ export const LAND_OVERDUE_MS = 10 * 60_000;
 export const MAX_CATCHUPS = 3;
 /** A catch-up worker with its merge committed, no report and no sign of life this long has finished. */
 export const CATCHUP_QUIET_MS = 10 * 60_000;
+/** A catch-up worker sent less than this ago may not have started on its brief yet. */
+export const CATCHUP_START_MS = 30_000;
 /** Dead runners a landing is taken up after before it is left stuck. */
 export const MAX_RUNNER_DEATHS = 3;
-/** The catch-up worker's whole brief (the owner's fixed words for it). */
-export const CATCHUP_BRIEF =
-  "merge main into this branch, keep both sides, run the check, report done";
+/** The one command a catch-up worker must run at its end; it pushes the branch and starts the landing. */
+export const CATCHUP_REPORT =
+  'fleetctl report done "main merged in, the check passes"';
+/** The catch-up worker's whole brief: the owner's fixed words for it, then the command that ends it. */
+export const CATCHUP_BRIEF = `merge main into this branch, keep both sides, run the check, report done. The landing waits for that report, so end by running this one command: ${CATCHUP_REPORT}`;
 /** An `[land] after` entry with this prefix runs here and on every other paired Sector. */
 export const SECTORS_PREFIX = "sectors:";
 /** Landed entries are kept this long for `land status --all`, then dropped. */
@@ -204,6 +219,12 @@ export interface LandEntry {
   catchup_main?: string;
   /** The last catch-up worker finished without a report (task P30.SS1.SH1.T28). */
   unseen?: boolean;
+  /** When the last catch-up worker was seen idle at its prompt without a report; unset once it is not. */
+  worker_idle_since?: string;
+  /** What its branch still lacked at that look; unset when nothing. */
+  worker_lacks?: string;
+  /** When it was told so: once for each worker. */
+  worker_told_at?: string;
   /** Runners that died while landing it, since it was last queued. */
   runner_deaths?: number;
   /** Things that went less than perfectly and did not stop the landing. */
@@ -250,6 +271,8 @@ export interface LandDeps {
   ) => Promise<SectorRun[]>;
   /** Dispatches the catch-up worker on the Task's branch; resolves with one line saying where. */
   dispatchCatchup?: (root: string, task: string) => Promise<string>;
+  /** What the catch-up worker of a Task is doing; default `lookAtWorker` in src/land-worker.ts. */
+  workerAt?: (root: string, task: string) => Promise<WorkerLook>;
   now?: () => Date;
   log?: (line: string) => void;
   /** This machine's Sector name; default from the fleet settings (`localSectorName`). */
@@ -1565,6 +1588,9 @@ async function catchUp(
         catchup_at: at,
         catchup_main: main,
         unseen: undefined,
+        worker_idle_since: undefined,
+        worker_lacks: undefined,
+        worker_told_at: undefined,
       },
       now,
     );
@@ -1662,34 +1688,128 @@ function finishedUnseen(
       )
     )
       return false;
-    let folder = "";
-    for (const l of runGitHidden(root, [
-      "worktree",
-      "list",
-      "--porcelain",
-    ]).out.split(/\r?\n/))
-      if (l.startsWith("worktree ")) folder = l.slice("worktree ".length);
-      else if (l === `branch refs/heads/${branch}` && existsSync(folder))
-        return isClean(folder);
-    return true;
+    const folder = worktreeOf(root, branch);
+    return folder === undefined || isClean(folder);
   } catch {
     return false;
   }
 }
 
 /**
+ * Look at every catch-up worker that has not reported (task P30.SS1.SH1.T46) and note on its entry
+ * whether it is idle at its prompt and what its branch still lacks. Resolves with the Tasks whose idle
+ * worker's branch lacks nothing: their landings can go on, and the landing's own check decides. With
+ * `tell` an idle worker whose branch lacks something gets one inbox message saying what; the watcher
+ * types it at its prompt. A worker that says it waits, was only just sent, works or cannot be seen is
+ * left alone. Only a run that holds the landing lock tells, so no worker is told twice.
+ */
+export async function seeIdleWorkers(
+  root: string,
+  o: LandOptions = {},
+  tell = false,
+): Promise<Set<string>> {
+  const ready = new Set<string>();
+  const waiting = readLandQueue(root).filter((e) => e.state === "catching-up");
+  if (waiting.length === 0) return ready;
+  const records = readLedger(ledgerPath(root, popts(o))).records;
+  for (const e of waiting) {
+    const now = (o.now ?? (() => new Date()))();
+    const change = (c: Partial<LandEntry>) =>
+      updateQueue(root, (entries) => {
+        const x = entries.find(
+          (y) =>
+            y.task === e.task &&
+            y.state === "catching-up" &&
+            y.catchups === e.catchups,
+        );
+        if (x !== undefined) Object.assign(x, c);
+      });
+    const last = workerReport(records, e, popts(o).platform);
+    const sent = Math.max(
+      Date.parse(e.catchup_at ?? e.updated_at),
+      Date.parse(
+        taskHistory(records, e.task, popts(o).platform).dispatch?.ts ?? "",
+      ) || 0,
+    );
+    let lacks: string[] | undefined;
+    if (
+      (last === null || last.state === "working") &&
+      now.getTime() - sent >= CATCHUP_START_MS
+    )
+      try {
+        if ((await (o.workerAt ?? lookAtWorker)(root, e.task)) === "prompt") {
+          const main = defaultBase(root);
+          lacks = branchLacks(
+            root,
+            `${TASK_BRANCH_PREFIX}${e.task}`,
+            e.catchup_main ?? `refs/heads/${main}`,
+            main,
+            loadCharter(root, popts(o)).charter.land.push,
+          );
+        }
+      } catch (err) {
+        o.log?.(
+          `${e.task}: its catch-up worker not looked at: ${problem(err)}`,
+        );
+      }
+    if (lacks === undefined) {
+      if (e.worker_idle_since !== undefined)
+        await change({ worker_idle_since: undefined, worker_lacks: undefined });
+      continue;
+    }
+    const text = lacks.length === 0 ? undefined : lacks.join("; ");
+    if (e.worker_idle_since === undefined || e.worker_lacks !== text)
+      await change({
+        worker_idle_since: e.worker_idle_since ?? now.toISOString(),
+        worker_lacks: text,
+      });
+    if (text === undefined) {
+      ready.add(e.task);
+      continue;
+    }
+    if (!tell || e.worker_told_at !== undefined) continue;
+    try {
+      const { sendInbox } = await import("./inbox.ts");
+      await sendInbox(
+        root,
+        e.task,
+        `the landing waits for you, and this is missing: ${text}. Put it right, run the check, commit, then end by running this one command: ${CATCHUP_REPORT}`,
+        { ...popts(o), from: "landing" },
+      );
+      await change({ worker_told_at: now.toISOString() });
+      await record(root, LAND_TOLD_EVENT, { task: e.task, lacks: text }, o);
+      o.log?.(
+        `${e.task}: told its idle catch-up worker what is missing: ${text}`,
+      );
+    } catch (err) {
+      o.log?.(`${e.task}: its idle catch-up worker not told: ${problem(err)}`);
+    }
+  }
+  return ready;
+}
+
+/**
  * Catch-up workers that have reported: `done` puts the Task back on the queue (first in line);
- * `failed` or `blocked` leaves it stuck with the worker's words. Safe to run from several
+ * `failed` or `blocked` leaves it stuck with the worker's words. `ready` names Tasks whose worker is
+ * idle with nothing missing (`seeIdleWorkers`): they go back on the queue too. Safe to run from several
  * processes at once: an entry changes only while it is still `catching-up`.
  */
-async function collectCatchups(root: string, o: LandOptions): Promise<void> {
+async function collectCatchups(
+  root: string,
+  o: LandOptions,
+  ready: ReadonlySet<string> = new Set(),
+): Promise<void> {
   const waiting = readLandQueue(root).filter((e) => e.state === "catching-up");
   if (waiting.length === 0) return;
   const records = readLedger(ledgerPath(root, popts(o))).records;
   const now = (o.now ?? (() => new Date()))();
   for (const e of waiting) {
     const last = workerReport(records, e, popts(o).platform);
-    const unseen = finishedUnseen(root, e, records, last, now);
+    const unseen =
+      last?.state !== "done" &&
+      last?.state !== "failed" &&
+      last?.state !== "blocked" &&
+      (ready.has(e.task) || finishedUnseen(root, e, records, last, now));
     if (unseen)
       o.log?.(`${e.task}: its catch-up worker finished without a report`);
     if (last?.state === "done" || unseen)
@@ -1835,7 +1955,7 @@ export async function runLandQueue(
         throw new Error(`the charter does not load: ${problem(e)}`);
       }
       for (;;) {
-        await collectCatchups(root, o);
+        await collectCatchups(root, o, await seeIdleWorkers(root, o, true));
         const next = readLandQueue(root).find(
           (e) => e.state === "queued" || e.state === "landing",
         );
@@ -2005,7 +2125,9 @@ export function landStatus(repo: string, o: LandOptions = {}): Waiting[] {
         e.state === "landing" ||
         e.state === "queued" ||
         (e.state === "catching-up" &&
-          (w.unseen === true || w.worker === "done"))
+          (w.unseen === true ||
+            w.worker === "done" ||
+            (workerIdle(w) && w.worker_lacks === undefined)))
       )
         w.idle = true;
     }
@@ -2030,6 +2152,15 @@ export function waitedText(ms: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
+/** Whether a waiting Task's catch-up worker stood idle at its prompt at the last look, with no report since. */
+function workerIdle(w: Waiting): boolean {
+  return (
+    w.state === "catching-up" &&
+    w.worker_idle_since !== undefined &&
+    (w.worker === undefined || w.worker === "working")
+  );
+}
+
 /** One line for a waiting Task, as `land status` and the First Mate's wake say it. */
 export function waitingLine(w: Waiting): string {
   const why = (w.reason ?? "").split(/\r?\n/)[0];
@@ -2048,7 +2179,11 @@ export function waitingLine(w: Waiting): string {
           ? finished
           : w.worker === "failed" || w.worker === "blocked"
             ? `${worker} reported ${w.worker} (${why})`
-            : `${worker} working (${why})`
+            : !workerIdle(w)
+              ? `${worker} working (${why})`
+              : w.worker_lacks === undefined
+                ? `${worker} idle without a report, its branch is ready: landing`
+                : `${worker} idle, ${w.worker_told_at === undefined ? "not told yet" : "told once"} what is missing: ${w.worker_lacks}`
         : `${w.caught_up_at !== undefined ? finished : w.state}${died}`;
   return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
 }
