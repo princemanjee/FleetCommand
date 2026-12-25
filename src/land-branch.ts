@@ -132,15 +132,16 @@ export function branchHome(
       // Task P30.SS1.SH1.T67: "nothing left" is a landing only when the work is proven to be there. A branch
       // that never had a commit of its own has nothing left either, and it is not done.
       const p = mergedProof(root, task, proofInput);
-      if (p.merged)
+      // Origin did not answer: a commit pushed after the merge would not be seen (task P30.SS1.SH1.T89).
+      if (p.merged && p.origin !== "unreachable")
         return {
           kind: "in-origin",
           reason: `${branch} has no changes left that origin's ${input.base} lacks: already landed (${p.why})`,
         };
-      if (p.origin === "unreachable" || !p.unknown)
+      if (p.merged || p.origin === "unreachable" || !p.unknown)
         return {
           kind: "elsewhere",
-          reason: `${branch} has no changes left that origin's ${input.base} lacks, but it is not known to be landed: ${p.why}`,
+          reason: `${branch} has no changes left that origin's ${input.base} lacks, but it is not known to be landed: ${p.merged ? `origin did not answer when its branch was read (${p.why})` : p.why}`,
         };
       return {
         kind: "none",
@@ -166,6 +167,11 @@ export function branchHome(
   if (proof !== undefined) {
     // The proof covers a branch that has left origin too (a landed branch is deleted there): a merge of it
     // since the Task was last started, with its changes. A merge from an earlier round is not a landing.
+    if (proof.merged && proof.origin === "unreachable")
+      return {
+        kind: "elsewhere",
+        reason: `${branch} looks landed in origin's ${input.base}, but origin did not answer when its branch was read (${proof.why})`,
+      };
     if (proof.merged)
       return {
         kind: "in-origin",
