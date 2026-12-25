@@ -23,7 +23,7 @@
 ## Try it
 
 1. On the Mac run: bun run pages:publish -- --dry-run, then open .fleet/pages/site/index.html in Chrome
-2. Compare it with .scratch/site-redo/mockups/img/combine-a-stage.png and mode-hybrid.png
+2. Compare it with .scratch/site-redo/mockups/combine-a-stage.html and mode-hybrid.png
 3. Open the Prism panel, move the hue, and see every part recolour
 
 ## Work items
