@@ -24,6 +24,8 @@ export interface Part {
 /** What was recorded `second` seconds after the page was opened. */
 export interface Capture {
   second: number;
+  /** When the picture was really taken, in seconds after the page was opened: later than `second` on a busy machine. */
+  at?: number;
   /** The picture's file name, beside the report. */
   picture: string;
   parts: Part[];
@@ -40,6 +42,8 @@ export interface Expect {
   what: string;
   /** The part to look in, by the start of its name. Default: the page ("view"). */
   in?: string;
+  /** A tile's label: the number is then looked for in the word drawn right after it. */
+  under?: string;
   /** Group 1 is the number shown. */
   find: RegExp;
   /** Which true value it must equal. */
@@ -49,6 +53,8 @@ export interface Expect {
 export interface NoneRule {
   /** Words that say "nothing here". */
   text: RegExp;
+  /** The part to look in, by the start of its name. Default: the page ("view"). */
+  in?: string;
   /** The true value that must be 0 for those words to be right. */
   truth: string;
 }
@@ -164,8 +170,18 @@ export function isLoading(word: string): boolean {
   const w = word.trim();
   if (!w.includes("…")) return false;
   if (w === "…" || w.startsWith("… ")) return true;
-  return /\b(reading|loading|checking)\b/i.test(w) && w.endsWith("…");
+  return /\b(reading|loading|checking|hailing)\b/i.test(w) && w.endsWith("…");
 }
+
+/**
+ * What the throwaway fleet cannot have, so the window is right to show no value for it. Each is said in the report.
+ */
+export const NOT_JUDGED: { find: RegExp; why: string }[] = [
+  {
+    find: /^(Claude|Codex) [–—-]$/,
+    why: 'The status bar\'s "Claude –" and "Codex –": the throwaway fleet has no Claude or Codex login, so there is no limit to read. In the real window a dash here is a fault.',
+  },
+];
 
 /** A value shown as a dash: "CPU –", "– WORKING". */
 export function isDash(word: string): boolean {
@@ -221,19 +237,27 @@ export function judgePage(
       }
     }
     const page = partOf(c, "view");
-    if (
-      c.second >= LIMITS.content &&
-      !atLimit &&
-      page !== undefined &&
-      page.words.length > 0 &&
-      page.words.every(isLoading)
-    )
-      add(
-        "loading",
-        c,
-        page.part,
-        `the page shows only "${page.words[0]}" after ${c.second} seconds`,
-      );
+    if (c.second >= LIMITS.content && !atLimit && page !== undefined) {
+      const l = page.words.find(isLoading);
+      const rest = page.words.filter((w) => !isLoading(w)).length;
+      if (page.words.length === 0)
+        add(
+          "loading",
+          c,
+          page.part,
+          `the page shows no words after ${c.second} seconds (grey bars)`,
+        );
+      // A title beside the loading line is not the page's content yet.
+      else if (l !== undefined && rest < 5)
+        add(
+          "loading",
+          c,
+          page.part,
+          rest === 0
+            ? `the page shows only "${l}" after ${c.second} seconds`
+            : `the page shows little but "${l}" after ${c.second} seconds`,
+        );
+    }
     if (!atLimit) continue;
     for (const role of REQUIRED) {
       const p = partOf(c, role);
@@ -246,24 +270,46 @@ export function judgePage(
         add("missing", c, role, `the ${partName(role)} is not drawn`);
     }
     for (const p of c.parts) {
-      const d = p.words.find(isDash);
-      if (d !== undefined)
+      const dashes: string[] = [];
+      p.words.forEach((w, i) => {
+        if (NOT_JUDGED.some((n) => n.find.test(w.trim()))) return;
+        // A dash standing alone is the value of the label drawn before it.
+        if (/^[–—-]$/.test(w.trim()))
+          dashes.push(`"${(p.words[i - 1] ?? "").trim()}"`);
+        else if (isDash(w)) dashes.push(`"${w.trim()}"`);
+      });
+      if (dashes.length === 1 && !/^"[^"]* [–—-]"$/.test(dashes[0] as string))
         add(
           "no value",
           c,
           p.part,
-          `the ${partName(p.part)} shows "${d}" after ${c.second} seconds`,
+          `the ${partName(p.part)} shows a dash for a value after ${c.second} seconds: ${dashes[0]}`,
+        );
+      else if (dashes.length === 1)
+        add(
+          "no value",
+          c,
+          p.part,
+          `the ${partName(p.part)} shows ${dashes[0]} after ${c.second} seconds`,
+        );
+      else if (dashes.length > 1)
+        add(
+          "no value",
+          c,
+          p.part,
+          `the ${partName(p.part)} shows a dash for a value after ${c.second} seconds: ${[...new Set(dashes)].join(", ")}`,
         );
     }
     for (const n of spec.none ?? []) {
-      const said = page?.words.find((w) => n.text.test(w));
+      const where = n.in === undefined ? page : partOf(c, n.in);
+      const said = where?.words.find((w) => n.text.test(w));
       const have = truth[n.truth];
       if (said !== undefined && have !== undefined && have > 0)
         add(
           "none",
           c,
-          page?.part ?? "view",
-          `the page says "${said}", and fleetctl has ${have}`,
+          where?.part ?? "view",
+          `the ${partName(where?.part ?? "view")} says "${said}", and the throwaway fleet has ${have}`,
         );
     }
     const shownIn = (p: Part, find: RegExp): number | undefined => {
@@ -308,12 +354,38 @@ export function judgePage(
         );
     }
     for (const e of spec.expect ?? []) {
-      const want = truth[e.truth];
+      // With no value from fleetctl, the page must say what the frame says for the same thing.
+      let want = truth[e.truth];
+      let from = "fleetctl";
+      if (want === undefined) {
+        const place = FACTS.find((f) => f.truth === e.truth)?.places[0];
+        const fp = place && partOf(c, place.in);
+        if (place && fp) {
+          want = shownIn(fp, place.find);
+          from = `the ${partName(fp.part)}`;
+        }
+      }
       if (want === undefined) continue;
       const role = e.in ?? "view";
       const p = partOf(c, role);
       if (p === undefined) continue; // a missing part is reported above
-      const shown = shownIn(p, e.find);
+      // A tile draws its label, then its number: the number is looked for in the word after the label.
+      const at = e.under === undefined ? 0 : p.words.indexOf(e.under) + 1;
+      const shown =
+        e.under === undefined
+          ? shownIn(p, e.find)
+          : at > 0
+            ? shownIn({ ...p, words: p.words.slice(at, at + 1) }, e.find)
+            : undefined;
+      if (shown !== undefined && shown !== want && from !== "fleetctl") {
+        add(
+          "count",
+          c,
+          p.part,
+          `${e.what}: the ${partName(role)} says ${shown}, and ${from} says ${want}`,
+        );
+        continue;
+      }
       if (shown === undefined)
         add(
           "count",
@@ -417,7 +489,7 @@ export function renderReport(r: Report): string {
         ? `<ul class="findings">${p.findings
             .map(
               (f) =>
-                `<li><b>${esc(f.rule)}</b> at ${f.second} s: ${esc(f.text)}</li>`,
+                `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}</li>`,
             )
             .join("")}</ul>`
         : `<p class="ok">${p.spec.id === FRAME_ROW.id ? "Nothing wrong was found in the frame on any page." : "Nothing wrong was found on this page, in its header or in its side list."}</p>`;
@@ -427,7 +499,7 @@ export function renderReport(r: Report): string {
       const pictures = p.captures
         .map(
           (c) =>
-            `<figure><a href="${attr(c.picture)}"><img loading="lazy" src="${attr(c.picture)}" alt="${attr(p.spec.title)} after ${c.second} seconds"></a><figcaption>${c.second} s</figcaption></figure>`,
+            `<figure><a href="${attr(c.picture)}"><img loading="lazy" src="${attr(c.picture)}" alt="${attr(p.spec.title)} after ${c.second} seconds"></a><figcaption>${c.second} s${c.at !== undefined && c.at - c.second >= 0.5 ? ` (taken at ${c.at} s)` : ""}</figcaption></figure>`,
         )
         .join("");
       const words = p.captures
@@ -476,6 +548,7 @@ table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;
 <h1>FleetView window check</h1>
 <p class="sum"><b>${red} of ${r.pages.length} rows red.</b> Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
+<p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
 ${r.notes?.length ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
 <nav class="index">${index}</nav>
 ${rows}

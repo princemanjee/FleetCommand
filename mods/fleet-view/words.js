@@ -3,13 +3,14 @@
 // The app can save a picture of the window (`herdr-app shot`) but cannot say what text is in it. So in a check's own
 // window, and only there, every text a part hands to an element while it draws is kept: the header, the side list, the
 // page, the chat, the status bar, the bottom line and each dialog, each under its own name. The check asks for them with
-// the command `fleet-view.words:<tag>` and reads them from the window's kept value mp.words.
+// the command `fleet-view.words:<tag>` and reads them from a file in the window's own Herdr home (wordsFile).
 //
 // A check's window is one whose kept value mp.windowCheck is set; the check writes it into the Herdr home it made before
 // the window starts. In any other window nothing here runs: no element is touched and nothing is kept.
 //
 // This module imports nothing of the mod.
-import { shared, setShared } from "herdr";
+import { shared, appHome } from "herdr";
+import * as fs from "fs/promises";
 
 const W = (globalThis.__fvWords ??= { on: null, patched: false, cur: null, parts: new Map() });
 
@@ -80,14 +81,25 @@ export function wordText(text) { keep(text); }
 /** The part left the window (a dialog closed). */
 export function wordsGone(v) { W.parts.delete(v); }
 
-/** Answer `fleet-view.words:<tag>`: every part's words, into the kept value mp.words. */
-export function sayWords(tag) {
+/** Where the answer goes: a file of this window's own Herdr home. */
+export const wordsFile = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/window-words.json`;
+
+/**
+ * Answer `fleet-view.words:<tag>`: every part's words, into a file. Not into a kept value: setting one makes every part
+ * draw again, so the check would change what it looks at (a Dashboard still grey looked drawn in the next picture).
+ */
+export async function sayWords(tag) {
   if (!on()) return;
-  setShared("mp.words", {
+  const said = JSON.stringify({
     tag: String(tag),
     at: Date.now(),
     parts: [...W.parts.values()].map((e) => ({ part: e.part, words: [...e.words], drawing: e.drawing })),
   });
+  try {
+    const file = wordsFile();
+    await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true }).catch(() => {});
+    await fs.writeFile(file, said);
+  } catch {}
 }
 
 /** Tests: as a window just started. */

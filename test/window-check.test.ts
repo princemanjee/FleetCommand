@@ -8,6 +8,7 @@ import {
   type Capture,
   judgePage,
   judgeRun,
+  NOT_JUDGED,
   type PageSpec,
   type Part,
   renderReport,
@@ -83,6 +84,18 @@ describe("window check: what fails a page", () => {
     expect(
       rules([cap(1, good), cap(3, good), cap(10, [...good, "Loading bugs…"])]),
     ).toEqual(["loading"]);
+    // grey bars and no words after 3 seconds, or little but a title beside the loading line
+    const grey = judgePage(
+      spec,
+      [cap(1, []), cap(3, []), cap(10, good)],
+      truth,
+    );
+    expect(grey.map((x) => [x.rule, x.second, x.text])).toEqual([
+      ["loading", 3, "the page shows no words after 3 seconds (grey bars)"],
+    ]);
+    expect(
+      rules([cap(3, ["Tasks and agents", "Reading fleetctl…"]), cap(10, good)]),
+    ).toEqual(["loading"]);
     // a loading line in the status bar at the limit counts too, and names the part
     const c = cap(10, good);
     (c.parts[4] as Part).words = ["agents: reading…"];
@@ -133,6 +146,38 @@ describe("window check: what fails a page", () => {
     ]);
   });
 
+  test("a tile's number is the word under its label; with no value from fleetctl the page must agree with the frame", () => {
+    const dash: PageSpec = {
+      id: "dashboard",
+      title: "Dashboard",
+      go: "fleet-view.dashboard",
+      expect: [
+        {
+          what: "the Agents working tile",
+          under: "Agents working",
+          find: /^(\d+)$/,
+          truth: "working",
+        },
+        {
+          what: "the Needs you tile",
+          under: "Needs you",
+          find: /^(\d+)$/,
+          truth: "needYou",
+        },
+      ],
+    };
+    const page = ["Needs you", "4", "Agents working", "2", "of 4 running"];
+    const f = judgePage(dash, [cap(10, page)], {
+      working: 3,
+      agents: 4,
+      machines: 2,
+    });
+    expect(f.map((x) => x.text)).toEqual([
+      "the Agents working tile: the window says 2, and fleetctl says 3",
+      "the Needs you tile: the page says 4, and the bottom line says 1",
+    ]);
+  });
+
   test("the same count in two places of the window must agree with fleetctl", () => {
     const c = cap(10, good);
     (c.parts[5] as Part).words = ["07 WORKING", "01 NEED YOU", "02 MACHINES"];
@@ -160,7 +205,7 @@ describe("window check: what fails a page", () => {
       const c = cap(10, page);
       (c.parts[4] as Part).words = [
         "4 agents · 3 working",
-        "Claude –",
+        "CPU –",
         "2/2 online",
       ];
       return c;
@@ -187,7 +232,7 @@ describe("window check: what fails a page", () => {
       ],
     );
     expect(rows[0]?.findings[0]?.text).toBe(
-      'the status bar shows "Claude –" after 10 seconds (on 2 of 3 pages: Bugs, Map)',
+      'the status bar shows "CPU –" after 10 seconds (on 2 of 3 pages: Bugs, Map)',
     );
     expect(rows.map((r) => r.frame)).toEqual([undefined, 1, 1, 0]);
   });
@@ -206,6 +251,26 @@ describe("window check: what fails a page", () => {
       ["missing", "chat"],
       ["no value", "status"],
     ]);
+  });
+
+  test("every value shown as a dash is named, also a dash standing alone under its label; what the throwaway fleet cannot have is not judged", () => {
+    const c = cap(10, [...good, "Since 19 Dec 2026", "—", "Network", "–"]);
+    (c.parts[4] as Part).words = [
+      "sample-shop",
+      "4 agents · 3 working",
+      "2/2 online",
+      "Claude –",
+      "Codex –",
+    ];
+    const f = judgePage(spec, [c], truth);
+    expect(f.map((x) => [x.rule, x.part, x.text])).toEqual([
+      [
+        "no value",
+        "view bugs",
+        'the page (bugs) shows a dash for a value after 10 seconds: "Since 19 Dec 2026", "Network"',
+      ],
+    ]);
+    expect(NOT_JUDGED.map((n) => n.why).join(" ")).toContain("login");
   });
 
   test("a chat the page's layout hides is not missing, unless the page is one that shows it", () => {

@@ -55,6 +55,7 @@ import {
   type Truth,
 } from "../src/window-check.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
+import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
@@ -727,6 +728,15 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
 
 [director]
 
+[director.caps]
+claude-code = 10
+codex = 3
+opencode = 2
+
+[director.model_caps]
+"claude-code.opus" = 5
+"claude-code.sonnet" = 7
+
 [[director.machines]]
 name = "${HERE}"
 max_cloud = 5
@@ -777,6 +787,21 @@ local_allowed = false
       must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
     // Chat and mail: a line to the team, and two that wait on the owner.
     const said = [
+      // The team chat lists the owner's lines and the First Mate's; an agent's lines are in its own box.
+      fc([
+        "say",
+        "team",
+        "When will the delivery date show on the order page?",
+        "--from",
+        "ty",
+      ]),
+      fc([
+        "say",
+        "team",
+        "The courier's date is read; the order page shows it by Friday.",
+        "--from",
+        "first-mate",
+      ]),
       fc([
         "say",
         "team",
@@ -1086,16 +1111,35 @@ local_allowed = false
       ...((shared()["mp.drawCuts"] as { cut?: Record<string, number> })?.cut ??
         {}),
     });
+    // Where the window writes its words (mods/fleet-view/words.js wordsFile).
+    const wordsFile = join(
+      appHome,
+      "mods",
+      "fleet-view",
+      ".gen",
+      "window-words.json",
+    );
     let tagN = 0;
     const words = async (): Promise<Part[]> => {
-      const tag = `w${++tagN}`;
-      sh(app, ["do", `fleet-view.words:${tag}`]);
-      for (let i = 0; i < 60; i++) {
-        const w = shared()["mp.words"] as
-          | { tag?: string; parts?: Part[] }
-          | undefined;
-        if (w?.tag === tag) return w.parts ?? [];
-        await sleep(50);
+      // Asked up to four times: on a busy machine an answer was now and then not written within three seconds. The
+      // last two times a picture is asked for first, which makes the hidden window run its waiting work.
+      for (let ask = 1; ask <= 4; ask++) {
+        const tag = `w${++tagN}`;
+        if (ask > 2) sh(app, ["shot", join(tree, "first-draw.png")]);
+        sh(app, ["do", `fleet-view.words:${tag}`]);
+        for (let i = 0; i < 60; i++) {
+          try {
+            const w = JSON.parse(readFileSync(wordsFile, "utf8")) as {
+              tag?: string;
+              parts?: Part[];
+            };
+            if (w.tag === tag) return w.parts ?? [];
+          } catch {
+            // not written yet, or half written
+          }
+          await sleep(50);
+        }
+        note(`the window did not say its words within 3 s (asked ${ask}x)`);
       }
       return [];
     };
@@ -1112,22 +1156,29 @@ local_allowed = false
         await sleep(2000);
       }
       const before = cuts();
-      const from = Date.now();
       sh(app, ["do", spec.go]);
+      // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
+      const from = Date.now();
+      // A hidden window draws nothing by itself: it draws when a picture is asked for. A window on a screen draws a
+      // page the moment it is opened, and the page starts to read then, so one picture is asked for here and thrown
+      // away. Each picture below is taken first and the words read after it: they are the words of that picture.
+      sh(app, ["shot", join(tree, "first-draw.png")]);
       const captures: Capture[] = [];
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
         if (wait > 0) await sleep(wait);
         const picture = `${spec.id}-${second}s.png`;
+        const r = sh(app, ["shot", join(out, picture)]);
+        const tookAt = Math.round((Date.now() - from) / 100) / 10;
+        if (r.status !== 0) note(`${picture}: no picture: ${r.stderr.trim()}`);
         const all = await words();
         // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
         const noChat = Boolean(shared()["mp.chatHidden"]);
         const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
-        const r = sh(app, ["shot", join(out, picture)]);
-        if (r.status !== 0) note(`${picture}: no picture: ${r.stderr.trim()}`);
         const now = cuts();
         captures.push({
           second,
+          at: tookAt,
           picture,
           parts,
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
@@ -1140,7 +1191,12 @@ local_allowed = false
     }
 
     // ---- the truth, from fleetctl on each machine of the throwaway fleet
-    type AgentRow = { address?: string; status?: string };
+    type AgentRow = {
+      address?: string;
+      status?: string;
+      name?: string;
+      cwd?: string;
+    };
     const count = (v: unknown, key: string) =>
       Array.isArray(v)
         ? v.length
@@ -1151,11 +1207,19 @@ local_allowed = false
       ...read(shop, env1),
       ...(twoCores ? read(site, env2) : []),
     ];
+    // The first machine's list holds the second machine's agents too (as "<machine>/<terminal>"), so one agent read
+    // on both machines is counted once: an agent is its name and the folder it works in.
+    const seenAgent = new Set<string>();
     const agents = both((cwd, env) =>
       json<AgentRow[]>(["agent", "ls", "--json"], [], cwd, env).filter(
         (a) => a.address && a.address !== "-",
       ),
-    );
+    ).filter((a) => {
+      const k = `${a.name}|${a.cwd}`;
+      if (seenAgent.has(k)) return false;
+      seenAgent.add(k);
+      return true;
+    });
     const holds = both((cwd, env) =>
       json<unknown[]>(["hold", "list", "--json"], [], cwd, env),
     );
@@ -1184,6 +1248,7 @@ local_allowed = false
         "services",
       ),
       clips: 2,
+      chatLines: 2, // the owner's line to the team and the First Mate's answer, written above
     };
     note(
       `fleetctl says: ${Object.entries(truth)
@@ -1200,6 +1265,15 @@ local_allowed = false
     await end();
     note("closed: the window, the store and both cores");
     const report = judgeRun(results, truth);
+    // The runtime writes "interrupted" into the window's own log when it ends a step of FleetView: the red bar's cause.
+    const cutLines = interruptedIn(out);
+    if (cutLines.length > 0)
+      report.rows[0]?.findings.push({
+        rule: "interrupted",
+        second: 0,
+        part: "log",
+        text: `the window's log says "interrupted" ${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
+      });
     failed = report.rows.filter((p) => p.findings.length > 0).length;
     // Nothing of this computer goes into the report: the run's folder is named as such.
     const clean = (s: string) => s.split(tree).join("<run folder>");
@@ -1218,7 +1292,7 @@ local_allowed = false
     );
     writeFileSync(
       join(out, "report.json"),
-      clean(JSON.stringify({ truth, pages: report.rows }, null, 1)),
+      clean(JSON.stringify({ truth, agents, pages: report.rows }, null, 1)),
     );
     for (const p of report.rows)
       io.out(
