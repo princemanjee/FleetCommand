@@ -8,8 +8,9 @@
 //   3. The processor is loaded and the window opened again, with late answers, with no store, and with a password that
 //      takes longer than the window waits for it: the chat and Plans show at once, and no page is cut off.
 //   4. Five restarts with every processor busy, pictured at 1, 3, 8, 15 and 30 s.
+//   5. Only when asked for: the look switched 20 times, once and twice within a second, and at the start of two windows.
 // Any picture in which a part of the window says it could not be drawn fails the run.
-//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3,4] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
+//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3,4,5] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
 // `--src` runs the same steps on another build's window, for example main's, to see what they find there.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
@@ -767,6 +768,71 @@ if (a.includes("secret") && a.includes("get")) {
       `it never said there is no password: ${[...said].join(" | ") || "no error at all"}`,
     );
     load(0);
+  }
+  if (STEPS.includes("5")) {
+    note("---- 5. the look switched, once and twice within a second");
+    late = 0;
+    const LOOKS = ["fleet-view-lcars", "fleet-view"];
+    const WHERE = [
+      "go:tasks-page",
+      `go:project:local:${DOCK}@plan`,
+      "go:decisions",
+      "go:artifacts",
+      `go:project:local:${DOCK}@overview`,
+    ];
+    let look = 0;
+    let read = 0;
+    let tried = 0;
+    let slowest = 0;
+    const flip = () =>
+      run(["do", "layout.switch", "--name", LOOKS[look++ % 2] as string]);
+    // The page that was made by the last switch says whether it still waits (workspace.js, "mp.pageWait").
+    const reads = async (name: string, from: number) => {
+      tried++;
+      const w = () =>
+        shared()["mp.pageWait"] as
+          | { wait: string | null; at: number }
+          | undefined;
+      while (
+        Date.now() - from < 15_000 &&
+        !(w() && (w()?.at ?? 0) >= from && !w()?.wait)
+      )
+        await frames(300);
+      const l = w();
+      const ok = l !== undefined && l.at >= from && !l.wait;
+      if (ok) {
+        read++;
+        slowest = Math.max(slowest, l.at - from);
+      }
+      note(
+        `${ok ? "reads" : "STUCK"} ${name}: ${JSON.stringify(l)} ${l ? l.at - from : "-"} ms after the switch`,
+      );
+      shot(name);
+    };
+    for (let i = 0; i < 20; i++) {
+      go(WHERE[i % WHERE.length] as string);
+      await sleep(800);
+      flip();
+      if (i % 2) {
+        await sleep(700);
+        flip();
+      }
+      await reads(`5-look-${i + 1}-${i % 2 ? "double" : "single"}`, Date.now());
+    }
+    for (const n of [8, 9]) {
+      win?.close();
+      await sleep(1500);
+      await openWindow(n);
+      await sleep(500);
+      flip();
+      await sleep(700);
+      flip();
+      await reads(`5-look-at-start-${n - 7}`, Date.now());
+    }
+    check(
+      read === tried,
+      `the page reads after ${read} of ${tried} switches of the look, the slowest ${slowest} ms after it`,
+    );
   }
   try {
     note(

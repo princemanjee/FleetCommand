@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo, liveDownNote } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, forgetAsked, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo, liveDownNote } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
@@ -87,12 +87,16 @@ export function checkLiveFill(cx, now = Date.now()) {
   return true;
 }
 
-export function startLiveStore(cx, { why = "open" } = {}) {
+/** A start that has not come through after this long is made again (fleetctl's own limit is 20 s), START_AGAIN times at most. */
+export const START_LATE_MS = 25000;
+const START_AGAIN = 2;
+export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LATE_MS } = {}) {
   if (demo()) return;
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
   FILL.fill = null;
   FILL.startedAt = Date.now();
+  asking = null; forgetAsked(); // what a view that is gone asked may never be answered (beacon.js): asked again, not waited for
   // cx.timer.after as a promise; once a newer start took over, this one stops at its next wait (a wait that never ends:
   // one that ended at once would spin a clock loop such as livestore.js's `after`).
   let mine = null;
@@ -137,9 +141,11 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   // The page caches. A cache is written part by part (a file call takes 1 MiB at most) as new files in the fleet home, then
   // `fleetctl screen live-save <file> <page>` renames them over live/pages/<page>/ (the same on every platform; it also
   // makes the folder and clears leftovers). A save that fails is what a restarted window would draw blank from: keep why.
+  const before = liveUsable() ? FILL.pages?.known?.() ?? null : null;
   try { FILL.pages?.stop(); } catch {}
   const pages = FILL.pages = createPages({
     values: liveValues(),
+    was: before,
     cursors: (FILL.cursors ??= new Map()),
     view, project: projectCopy, panel: panelProject, wasteList: wasteListWanted, meta, sleep,
     readFile: async (page, name) => {
@@ -192,6 +198,15 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   };
 
   setLivePending(!liveUsable());
+  setLiveRetry(() => startLiveStore(cx, { why: "try again" }));
+  // Task P30.SS1.SH1.T64: a start whose step the runtime cut off, or whose question got no answer, runs no `finally`.
+  let through = false;
+  cx.timer.after(lateMs, () => {
+    if (!alive() || through) return;
+    trace(`the start has not come through in ${lateMs} ms`);
+    if (again < START_AGAIN) startLiveStore(cx, { why: "the last one hung", again: again + 1, lateMs });
+    else if (liveWaiting()) { setLivePending(false); redraw.request(); }
+  }, FREE);
   // Task P30.SS1.SH1.T64: the last window left "Live" in the shared values, and the status bar said it before the store was asked.
   const was = shared("mp.live");
   if (why === "open" && was?.phase && was.phase !== "off") setShared("mp.live", { ...was, phase: "loading", quiet: false, note: null, error: null, asOf: null, nextPollAt: null });
@@ -360,7 +375,9 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw.request();
     } finally {
-      setLivePending(false);
+      // Every way out ends the wait; one that a newer start took over from leaves it to that one, which waits for its own answer.
+      through = true;
+      if (alive()) { setLivePending(false); redraw.request(); }
     }
   });
   spawn(async () => {

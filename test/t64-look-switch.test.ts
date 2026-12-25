@@ -1,0 +1,233 @@
+// Task P30.SS1.SH1.T64, messages 15 and 16: after a switch of the look (each one starts the window's read again) a page stayed
+// on "Reading this page". Every way out of the start ends the wait, a start that takes over keeps what was read, one whose
+// question is never answered is made again, and a page that waits longer than 10 s says why and offers "Try again".
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { forgetLive } from "./fake-live-store.ts";
+import * as mock from "./herdr-mod-mock.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+const mod = (f: string) =>
+  pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", f)).href;
+const lib: Any = await import(mod("lib.js"));
+const start: Any = await import(mod("livestart.js"));
+const cache: Any = await import(mod("pagecache.js"));
+const { Workspace }: Any = await import(mod("workspace.js"));
+
+const HOME = "/t64look/fleet";
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const until = async (ok: () => boolean, ms = 3000) => {
+  for (const end = Date.now() + ms; !ok() && Date.now() < end; ) await wait(10);
+  return ok();
+};
+const never = () => new Promise<Any>(() => {});
+const cx: Any = {
+  spawn: (f: Any) => void Promise.resolve(f(cx)).catch(() => {}),
+  timer: { after: (ms: number, f: () => void) => setTimeout(f, ms) },
+  notify: () => {},
+};
+const fill = () => (globalThis as Any).__fvFill;
+let restore = () => {};
+let joined: Any = null;
+let homes = 0; // how often fleetctl was asked for the fleet home
+let home: () => Promise<Any> = never;
+beforeEach(() => {
+  restore = mock.keepModState();
+  joined = { machine: "pc", host: "127.0.0.1", wsPort: 65001 };
+  homes = 0;
+  home = never;
+  mock.setReadTextFileHandler(async (p: string) =>
+    p.endsWith("/live-store/join.json") && joined
+      ? JSON.stringify(joined)
+      : null,
+  );
+  mock.setExecHandler((_c: string, args: string[] = []) => {
+    if (!args.join(" ").includes("fleet home")) return never();
+    homes++;
+    return home();
+  });
+  lib.setLiveState({});
+  mock.sharedStore.set("mp.view", { kind: "tasks-page" });
+});
+afterEach(async () => {
+  fill()?.fill?.stop();
+  fill().pages = null;
+  lib.claimJob("livestore"); // ends the start's loops
+  lib.setLivePending(false);
+  lib.setLiveStepper(null);
+  mock.resetReadTextFileHandler();
+  mock.resetWebSocketConnect();
+  forgetLive(lib, mock.sharedStore);
+  await wait(0);
+  restore();
+});
+const remembered = () => mock.sharedStore.set("fv.copyHome", HOME);
+
+describe("every way out of the start ends the wait", () => {
+  // The first test here: the module keeps the home once fleetctl has said it.
+  test("its question for the fleet home is never answered: the next start asks again", async () => {
+    mock.sharedStore.delete("fv.copyHome");
+    start.startLiveStore(cx); // no home remembered: it waits for fleetctl
+    expect(await until(() => homes === 1)).toBe(true);
+    home = async () => ({
+      code: 0,
+      stdout: JSON.stringify({ home: HOME }),
+      stderr: "",
+    });
+    start.startLiveStore(cx); // the look was switched
+    expect(await until(() => !lib.liveWaiting())).toBe(true);
+    expect(homes).toBe(2);
+  });
+  test("this machine joined a store", async () => {
+    remembered();
+    start.startLiveStore(cx);
+    expect(lib.liveWaiting()).toBe(true);
+    expect(await until(() => !lib.liveWaiting())).toBe(true);
+  });
+  test("it joined none", async () => {
+    remembered();
+    joined = null;
+    home = async () => ({
+      code: 0,
+      stdout: JSON.stringify({ home: HOME }),
+      stderr: "",
+    });
+    start.startLiveStore(cx);
+    expect(await until(() => !lib.liveWaiting())).toBe(true);
+    expect(lib.liveState().phase).toBe("off");
+  });
+  test("a newer start took over, once and twice within a second", async () => {
+    remembered();
+    for (const starts of [2, 3]) {
+      for (let i = 0; i < starts; i++) {
+        if (i) await wait(200);
+        start.startLiveStore(cx, { why: "open" });
+      }
+      expect(await until(() => !lib.liveWaiting())).toBe(true);
+      expect(await until(() => Boolean(fill().fill))).toBe(true);
+    }
+  });
+  test("an older start that ends does not end the wait of the newer one", async () => {
+    remembered();
+    let answer = (_: Any) => {};
+    mock.setReadTextFileHandler(
+      () =>
+        new Promise((r) => {
+          answer = r;
+        }),
+    );
+    start.startLiveStore(cx);
+    const first = answer;
+    start.startLiveStore(cx);
+    first(null); // the older one goes on, and out
+    await wait(50);
+    expect(lib.liveWaiting()).toBe(true);
+  });
+  test("it hangs: it is made again by itself, and the wait ends even when none comes through", async () => {
+    remembered();
+    let reads = 0;
+    mock.setReadTextFileHandler(() => {
+      reads++;
+      return never();
+    });
+    start.startLiveStore(cx, { lateMs: 60 });
+    expect(await until(() => !lib.liveWaiting())).toBe(true);
+    expect(reads).toBe(3);
+  });
+});
+
+describe("a start that takes over", () => {
+  test("keeps the pages that were read", async () => {
+    remembered();
+    const v = lib.liveValues();
+    v.set("fleet", "pc._.machine", { reachable: true });
+    v.complete = true;
+    lib.setLiveWho({ here: "pc" });
+    lib.setLiveState({ phase: "live" });
+    start.startLiveStore(cx);
+    await fill().pages.plan().done({ save: false });
+    expect(fill().pages.ready()).toBe(true);
+    const before = fill().pages;
+    start.startLiveStore(cx);
+    expect(fill().pages).not.toBe(before);
+    expect(fill().pages.ready()).toBe(true);
+  });
+  test("a load that had not ended is made again", async () => {
+    let reads = 0;
+    const o = {
+      values: lib.liveValues(),
+      cursors: new Map(),
+      view: () => ({ kind: "tasks-page" }),
+      project: () => null,
+      meta: () => ({}),
+      readFile: () => {
+        reads++;
+        return never();
+      },
+      writeFile: never,
+      commit: never,
+      sleep: never,
+    };
+    const a = cache.createPages(o);
+    a.open();
+    await wait(1);
+    expect(reads).toBe(1);
+    a.stop();
+    const b = cache.createPages({ ...o, was: a.known() });
+    expect(b.opening()).toBe(false);
+    b.open();
+    await wait(1);
+    expect(reads).toBe(2);
+    b.stop();
+  });
+  test("builds the projects again when it cut a build off", async () => {
+    const v = lib.liveValues();
+    v.set("fleet", "pc._.machine", { reachable: true });
+    for (let i = 0; i < 4; i++)
+      v.set("spacedocks", `pc.P${i}.listing`, {
+        name: `P${i}`,
+        path: `/p${i}`,
+      });
+    v.complete = true;
+    lib.setLiveWho({ here: "pc" });
+    lib.setLiveState({ phase: "live" });
+    const now = Date.now;
+    let t = now();
+    lib.setLiveStepper({ sleep: never });
+    Date.now = () => {
+      t += 30; // every step fills its slice
+      return t;
+    };
+    try {
+      lib.runProjectsBuild(never); // cut off at its first pause
+      lib.setLiveStepper({ sleep: async () => {} });
+      expect(lib.projectsBuildWanted()).toBe(true);
+      expect(await lib.runProjectsBuild(async () => {})).toBe(true);
+      expect(lib.liveProjectsNow()).toHaveLength(4);
+    } finally {
+      Date.now = now;
+    }
+  });
+});
+
+describe("a page that waits longer than 10 s", () => {
+  test("says why, and Try again starts the read again", () => {
+    const ws = Object.create(Workspace.prototype);
+    ws.waitFrom = Date.now() - lib.WAIT_SAID_MS + 1000;
+    expect(ws.waitedLong()).toBe(false);
+    ws.waitFrom = Date.now() - lib.WAIT_SAID_MS;
+    expect(ws.waitedLong()).toBe(true);
+    lib.setLivePending(true);
+    expect(lib.pageWaitWhy()).toContain("still finding out");
+    lib.setLivePending(false);
+    lib.setLiveState({ phase: "down", error: "The live store is away." });
+    expect(lib.pageWaitWhy()).toBe("The live store is away.");
+    let again = 0;
+    lib.setLiveRetry(() => again++);
+    lib.liveRetry();
+    expect(again).toBe(1);
+    lib.setLiveRetry(null);
+  });
+});
