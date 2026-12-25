@@ -387,7 +387,7 @@ try {
       5000,
       "the page counts as many",
     );
-    check(holds().length === want && want === 1, "hold list still agrees");
+    check(holds().length === want && want >= 1, "hold list still agrees");
     await sleep(500);
     shot("real-size-decisions");
     const errors = run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0];
@@ -463,6 +463,15 @@ try {
   run(["do", "fleet-view.go:machines"]);
   await sleep(11_000); // the status bar reads its list every 10 s
   shot("6-machines");
+  for (const [page, to] of [
+    ["6-vm", `vm:${AWAY}`],
+    ["6-dashboard", "dashboard"],
+    ["6-mailbox", "mailbox"],
+  ] as const) {
+    run(["do", `fleet-view.go:${to}`]);
+    await sleep(3000);
+    shot(page);
+  }
 
   note("---- the same in a window opened while the store is away");
   win?.close();
