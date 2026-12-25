@@ -88,6 +88,9 @@ function option(argv: string[], name: string): string | undefined {
 type Env = Record<string, string | undefined>;
 
 /** The second machine's environment: the first one's, with its own home, fleet home and core. */
+/** The router's address in the throwaway fleet before its stand-in store answers: a port nothing listens on. */
+const NO_ROUTER = "http://127.0.0.1:1";
+
 function awayEnv(env: Env, tree: string): Env {
   const pc = join(tree, "pc");
   return {
@@ -269,7 +272,8 @@ export async function runWindowCheck(
         timeout: 30_000,
       });
   }
-  if (!argv.includes("--keep"))
+  if (argv.includes("--keep")) io.out(`Kept: the run's folder ${tree}`);
+  else
     try {
       rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
     } catch {
@@ -595,7 +599,15 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       writeFileSync(
         file,
         JSON.stringify(
-          { ...settings, fleet_name: name, name, ...more },
+          // Never the default router address: on this computer that is the real fleet's router. Until the stand-in
+          // store is up, a port nothing listens on.
+          {
+            starfleet_command: NO_ROUTER,
+            ...settings,
+            fleet_name: name,
+            name,
+            ...more,
+          },
           null,
           2,
         ),
@@ -1029,6 +1041,7 @@ local_allowed = false
         joinedAt: new Date().toISOString(),
       });
     nameMachine(env1, HERE, { starfleet_command: storeUrl });
+    if (twoCores) nameMachine(env2, AWAY, { starfleet_command: storeUrl });
     // Two sample services: one that answers (the store's own /health), one that is the link to the second machine.
     writeFileSync(
       join(fleetHome, "services.json"),
