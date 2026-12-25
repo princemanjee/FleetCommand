@@ -61,14 +61,19 @@ function realPart(path: string): string {
   }
 }
 
-/** Why `test` may not write `path`, or null when it may: outside a test, or inside the temporary folder. */
+/** A checkout's own place for tests that cannot use the temporary folder (src/scratch.ts refuses some there). */
+const SCRATCH = /[\\/]\.fleet[\\/]test-scratch[\\/]/;
+
+/** Why `test` may not write `path`, or null when it may: outside a test, or inside the temporary or scratch folder. */
 export function realWriteRefusal(
   path: string,
   what: string,
   test: string | null = runningTest(),
   tempRoots?: string[],
 ): string | null {
-  if (test === null || isInTempFolder(realPart(path), tempRoots)) return null;
+  if (test === null) return null;
+  const real = realPart(path);
+  if (SCRATCH.test(real) || isInTempFolder(real, tempRoots)) return null;
   return `the test ${test} tried to write ${what}: ${path}. A test writes only in the temporary folder. Run bun test from the checkout's top folder, so test/preload.ts gives the run its own fleet home, and give the test a project of its own in a temporary folder.`;
 }
 
