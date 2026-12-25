@@ -175,7 +175,16 @@ export function proveNumbers(
     if (want === undefined)
       out.open.push(`${what}: "${shown}" (no true value "${key}" was read)`);
     else if (figure(shown) === figure(want)) out.right++;
-    else
+    else if (/^range:/.test(String(want))) {
+      // A true value that is a bound ("range:1..76"): what the window shows of it has no one right number.
+      const m = /^range:(-?[\d.]+)\.\.(-?[\d.]+)$/.exec(String(want));
+      const v = Number(figure(shown));
+      if (m && v >= Number(m[1]) && v <= Number(m[2])) out.right++;
+      else
+        out.wrong.push(
+          `${what}: the window says ${shown}, which is not between ${m?.[1]} and ${m?.[2]}`,
+        );
+    } else
       out.wrong.push(
         `${what}: the window says ${shown}, and the made-up fleet has ${want}`,
       );
