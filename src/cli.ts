@@ -1078,7 +1078,9 @@ if (import.meta.main) {
             ? r.started
               ? `watcher started in its own terminal, pid ${r.pid}`
               : `watcher running, pid ${r.pid}`
-            : `watcher: not started (${r.problem}); it starts at the next login, or run \`fleetctl watch --terminal\``,
+            : r.stopped !== undefined
+              ? `watcher: ${r.problem}`
+              : `watcher: not started (${r.problem}); it is tried again every minute, or run \`fleetctl watch --terminal\``,
         );
       } catch {}
     }
