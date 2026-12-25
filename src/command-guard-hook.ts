@@ -45,6 +45,7 @@ import {
   type WriteScope,
   writeRefusalMessage,
 } from "./write-guard.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const GUARD_REFUSED_EVENT = "guard.refused";
 /** Set in every Commander's environment: a Commander may not change the guard setting. */
@@ -174,6 +175,7 @@ function exclude(berth: string, patterns: string[]): void {
     const add = patterns.filter((p) => !have.split(/\r?\n/).includes(p));
     if (add.length === 0) return;
     mkdirSync(dirname(file), { recursive: true });
+    refuseRealWrite(file, "the real fleet home");
     appendFileSync(
       file,
       `${have === "" || have.endsWith("\n") ? "" : "\n"}${add.join("\n")}\n`,
@@ -271,6 +273,7 @@ export function installGuard(o: {
     const file = join(o.berth, ".agents", "hooks.json");
     const command = hookCommandLine(o.repo, o.task, "antigravity", o.program);
     mkdirSync(dirname(file), { recursive: true });
+    refuseRealWrite(file, "the real fleet home");
     writeFileSync(
       file,
       `${JSON.stringify(withAgyHook(readJson(file), command), null, 2)}\n`,
@@ -285,6 +288,7 @@ export function installGuard(o: {
     for (const d of OPENCODE_PLUGIN_DIRS) {
       const file = join(o.berth, d, OPENCODE_PLUGIN_FILE);
       mkdirSync(dirname(file), { recursive: true });
+      refuseRealWrite(file, "the real fleet home");
       writeFileSync(file, source);
       if (first === "") first = file;
     }
@@ -310,6 +314,7 @@ export function installGuard(o: {
     command,
   );
   mkdirSync(dirname(file), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
   exclude(o.berth, [
     o.harness === "claude-code"

@@ -25,6 +25,7 @@ import {
 import { uptime } from "node:os";
 import { join } from "node:path";
 import type { WakeEntry } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export interface Outage {
   /** The last sign of a running watcher, and when the next one started. */
@@ -66,6 +67,7 @@ export function readJson(file: string): Record<string, unknown> | undefined {
 export function writeJson(dir: string, name: string, value: unknown): void {
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.${name}.${process.pid}.tmp`);
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(value));
   renameSync(tmp, join(dir, name));
 }
@@ -163,10 +165,12 @@ export function recordEnd(dir: string, e: WatcherEnd): void {
   try {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, ENDS_FILE);
+    refuseRealWrite(file, "the real fleet home");
     appendFileSync(file, `${JSON.stringify(e)}\n`);
     if (statSync(file).size <= ENDS_BYTES) return;
     const tmp = join(dir, `.${ENDS_FILE}.${process.pid}.tmp`);
     const kept = readEnds(dir).slice(-ENDS_KEPT);
+    refuseRealWrite(tmp, "the real fleet home");
     writeFileSync(tmp, kept.map((k) => `${JSON.stringify(k)}\n`).join(""));
     renameSync(tmp, file);
   } catch {
