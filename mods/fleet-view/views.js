@@ -30,6 +30,8 @@ import { TermPeek } from "./termpeek.js";
 import { TermShell } from "./termshell.js";
 import { WasteDialog } from "./waste.js";
 import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
+// Task P30.SS2.SH1.T1: in a check's own window the words each part draws are kept (words.js); nowhere else.
+import { wordsBegin, wordsEnd, wordsGone } from "./words.js";
 
 const ROLES = {
   toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty,
@@ -62,15 +64,18 @@ export default class MacProjects extends View {
     // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
     // socket and reconnect loop running, and the one before it its hc read timer).
     try { this.part?.gone?.(cx); } catch {}
+    wordsGone(this);
   }
 
   render(cx) {
     if (this.overlayId) overlaySeen(this.overlayId);
     // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
-    if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
+    wordsBegin(this, div);
+    if (!this.overlayId && staleRenew(cx)) { const el = div().child("Updating…"); wordsEnd(this, this.roleName); return el; }
     if (!this.part) return div().child("fleet-view: unknown role");
     const d = drawBegins(this);
     const el = this.part.render(cx);
+    wordsEnd(this, this.drawing || this.roleName);
     drawEnds(this, d);
     return el;
   }

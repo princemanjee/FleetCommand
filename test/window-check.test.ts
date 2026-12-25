@@ -1,0 +1,179 @@
+// Task P30.SS2.SH1.T1 (ticket G1): what `fleetctl window check` holds against each page, and its report.
+import { describe, expect, test } from "bun:test";
+import {
+  type Capture,
+  judgePage,
+  type PageSpec,
+  type Part,
+  renderReport,
+} from "../src/window-check.ts";
+
+const chrome = (): Part[] => [
+  { part: "lcars-top", words: ["FLEETCOMMAND"], drawing: false },
+  { part: "header", words: ["Bugs", "First Mate"], drawing: false },
+  { part: "sidebar", words: ["SPACEDOCKS", "sample-shop"], drawing: false },
+  { part: "chat", words: ["Chat", "Team chat"], drawing: false },
+  {
+    part: "status",
+    words: ["sample-shop", "3 agents", "CPU 12%"],
+    drawing: false,
+  },
+  {
+    part: "lcars-bottom",
+    words: ["03 WORKING", "01 NEED YOU", "02 MACHINES"],
+    drawing: false,
+  },
+];
+const cap = (second: number, page: string[], more: Partial<Capture> = {}) =>
+  ({
+    second,
+    picture: `bugs-${second}s.png`,
+    parts: [...chrome(), { part: "view bugs", words: page, drawing: false }],
+    cut: [],
+    ...more,
+  }) as Capture;
+const spec: PageSpec = {
+  id: "bugs",
+  title: "Bugs",
+  go: "fleet-view.bugs",
+  none: [{ text: /No bugs reported yet/, truth: "bugs" }],
+  expect: [{ what: "bugs reported", find: /^(\d+) reported$/, truth: "bugs" }],
+};
+const truth = { bugs: 2, working: 3, needYou: 1, machines: 2 };
+const good = ["Bugs", "2 reported", "The cart total is wrong"];
+const rules = (page: Capture[], s = spec, t: Record<string, number> = truth) =>
+  judgePage(s, page, t).map((f) => f.rule);
+
+describe("window check: what fails a page", () => {
+  test("a page that drew what the fleet has passes", () => {
+    expect(
+      judgePage(spec, [cap(1, good), cap(3, good), cap(10, good)], truth),
+    ).toEqual([]);
+  });
+
+  test("a part whose draw was cut off, by the count or by a draw that never ended", () => {
+    expect(
+      rules([cap(1, good), cap(3, good, { cut: ["chat"] }), cap(10, good)]),
+    ).toEqual(["interrupted"]);
+    const c = cap(10, good);
+    (c.parts[3] as Part).drawing = true;
+    const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
+    expect(f.map((x) => [x.rule, x.part])).toEqual([["interrupted", "chat"]]);
+  });
+
+  test('"Updating…" anywhere in the window', () => {
+    const c = cap(3, good);
+    (c.parts[1] as Part).words = ["Updating…"];
+    expect(rules([cap(1, good), c, cap(10, good)])).toEqual(["updating"]);
+  });
+
+  test("a page with nothing but a loading line after 3 seconds, or any loading line after 10", () => {
+    expect(
+      rules([
+        cap(1, ["Reading this page…"]),
+        cap(3, ["Reading this page…"]),
+        cap(10, good),
+      ]),
+    ).toEqual(["loading"]);
+    expect(
+      rules([cap(1, good), cap(3, good), cap(10, [...good, "Loading bugs…"])]),
+    ).toEqual(["loading"]);
+    // a loading line in the status bar at the limit counts too, and names the part
+    const c = cap(10, good);
+    (c.parts[4] as Part).words = ["agents: reading…"];
+    expect(
+      judgePage(spec, [cap(1, good), cap(3, good), c], truth).map((x) => [
+        x.rule,
+        x.part,
+      ]),
+    ).toEqual([["loading", "status"]]);
+    // a loading line at 1 second is no fault, and a text cut short with "…" is no loading line
+    expect(
+      rules([
+        cap(1, ["Reading this page…"]),
+        cap(3, good),
+        cap(10, [...good, "Add a cart summary to the pay…"]),
+      ]),
+    ).toEqual([]);
+  });
+
+  test('"none" when the throwaway fleet has some', () => {
+    const none = ["Bugs", "0 reported", "No bugs reported yet"];
+    expect(rules([cap(1, none), cap(3, none), cap(10, none)])).toEqual([
+      "none",
+      "count",
+    ]);
+    // with no bugs in the fleet the same words are right
+    expect(
+      rules([cap(1, none), cap(3, none), cap(10, none)], spec, {
+        ...truth,
+        bugs: 0,
+      }),
+    ).toEqual([]);
+  });
+
+  test("a count that differs from fleetctl, or is not shown at all", () => {
+    const five = ["Bugs", "5 reported"];
+    const f = judgePage(
+      spec,
+      [cap(1, five), cap(3, five), cap(10, five)],
+      truth,
+    );
+    expect(f.map((x) => x.rule)).toEqual(["count"]);
+    expect(f[0]?.text).toContain("5");
+    expect(f[0]?.text).toContain("2");
+    const gone = ["Bugs", "The cart total is wrong"];
+    expect(rules([cap(1, gone), cap(3, gone), cap(10, gone)])).toEqual([
+      "count",
+    ]);
+  });
+
+  test("the same count in two places of the window must agree with fleetctl", () => {
+    const c = cap(10, good);
+    (c.parts[5] as Part).words = ["07 WORKING", "01 NEED YOU", "02 MACHINES"];
+    const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
+    expect(f.map((x) => [x.rule, x.part])).toEqual([["count", "lcars-bottom"]]);
+  });
+
+  test("a part of the window that is missing or shows a value as a dash", () => {
+    const c = cap(10, good);
+    c.parts = c.parts.filter((p) => p.part !== "chat");
+    (c.parts[3] as Part).words = ["sample-shop", "3 agents", "CPU –"];
+    const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
+    expect(f.map((x) => [x.rule, x.part])).toEqual([
+      ["missing", "chat"],
+      ["no value", "status"],
+    ]);
+  });
+});
+
+describe("window check: the report", () => {
+  test("one row for each page, green or red, with its pictures and every part's words", () => {
+    const bad = ["Bugs", "0 reported", "No bugs reported yet"];
+    const caps = [cap(1, bad), cap(3, bad), cap(10, bad)];
+    const html = renderReport({
+      at: "2026-12-25T10:00:00.000Z",
+      machine: "sample-mac",
+      commit: "abc1234",
+      truth,
+      pages: [
+        { spec, captures: caps, findings: judgePage(spec, caps, truth) },
+        {
+          spec: { id: "map", title: "Map", go: "fleet-view.go:map" },
+          captures: [cap(10, ["3 agents <here>"])],
+          findings: [],
+        },
+      ],
+    });
+    expect(html).toContain('id="page-bugs"');
+    expect(html).toContain('class="row red"');
+    expect(html).toContain('class="row green"');
+    expect(html).toContain('src="bugs-10s.png"');
+    expect(html).toContain("No bugs reported yet");
+    expect(html).toContain("status bar");
+    expect(html).toContain("1 of 2 pages red");
+    // words from the window are text, never markup
+    expect(html).toContain("3 agents &lt;here&gt;");
+    expect(html).not.toContain("<here>");
+  });
+});
