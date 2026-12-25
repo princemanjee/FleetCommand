@@ -18,6 +18,8 @@ export const BASE_NAME = "base";
  * P30.SS1.SH1.T19). Where those reads had come to is kept here: a window without this cache reads them whole.
  */
 export const OLDER_NAME = "base-older";
+/** A plan smaller than before a restart of the store is taken as whole after this long with nothing new of it (ms). */
+export const REFILL_QUIET_MS = 60000;
 
 /**
  * A page that loads a project's Tasks keeps their long texts, and decisions answered over two days ago, in a second cache
@@ -92,12 +94,37 @@ export function createPages({ values, cursors, view, project, panel = () => null
   // read whole again (`fresh`: the store was started again) counts from the end of that read.
   const planRead = new Map();
   const planProg = (filter) => values.progress?.get(`tasks|${filter}`);
+  // A store started again may be empty while the machines write their plans to it once more, so its first read ends with less
+  // than was here (`g.had`). That plan is whole when as many items are back, or when nothing more came for a while: it is
+  // smaller now. filter -> { need, n, rev, at }
+  const refill = new Map();
+  const taskRevNow = () => values.revOf?.("tasks") ?? 0;
   const markPlanRead = (filter) => {
     const g = planProg(filter);
-    if (g?.fresh && g.done) planRead.set(filter, g.at ?? 0);
-    else if (!planRead.has(filter)) planRead.set(filter, values.revOf?.("tasks") ?? 0);
+    if (g?.fresh && g.done) {
+      planRead.set(filter, g.at ?? 0);
+      if (g.had > g.got) refill.set(filter, { need: g.had, n: g.got, rev: g.at ?? 0, at: now() });
+      else refill.delete(filter);
+      g.fresh = false; // taken: the next poll reads only what is new
+    } else if (!planRead.has(filter)) planRead.set(filter, taskRevNow());
   };
-  const planAt = (filter) => { const g = planProg(filter); return g?.fresh && !g.done ? null : planRead.get(filter) ?? null; };
+  const refilling = (filter) => {
+    const r = refill.get(filter);
+    if (!r) return false;
+    const rev = taskRevNow();
+    if (rev !== r.rev) {
+      let n = 0;
+      for (const k of values.keys("tasks")) if (keyMatches(filter, k)) n++;
+      if (n !== r.n) r.at = now(); // other projects' changes do not hold it up
+      Object.assign(r, { rev, n });
+    }
+    if (r.n < r.need && now() - r.at < REFILL_QUIET_MS) return true;
+    refill.delete(filter);
+    planRead.set(filter, rev);
+    planNews++;
+    return false;
+  };
+  const planAt = (filter) => { const g = planProg(filter); return (g?.fresh && !g.done) || refilling(filter) ? null : planRead.get(filter) ?? null; };
   const planFilter = (p) => planReadsOf(p).at(-1)?.filter ?? null;
   const planInView = () => { const f = planFilter(inView()); return f ? planAt(f) : null; };
   let planNews = 0;
@@ -377,7 +404,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
     /** The same for any copy of a project, "<machine>.<project>": every screen that counts a plan asks this (lib.js planHolds). */
     planAt: (copy) => planAt(`${copy}.>`) ?? planAt(`*.${String(copy).split(".")[1]}.>`),
     /** Rows of a copy's plan went away with no word from the store: it is whole again after its next whole read. */
-    planDropped: (copy) => { planRead.delete(`${copy}.>`); },
+    planDropped: (copy) => { planRead.delete(`${copy}.>`); refill.delete(`${copy}.>`); },
     /** Whether the page on screen shows a plan that is not in yet. */
     planReading: () => planInView() == null && Boolean(inView().project) && readsOf(view(), inView()).some((r) => r.bucket === "tasks"),
     /** Moves when a plan being read has something new to draw: its Planets are in, an opened one is whole, all of it is in. */

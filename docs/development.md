@@ -2802,7 +2802,10 @@ On 25 Dec DeskCam's Plan said "24 Tasks" and "0/0 done" with no reading line. Th
 - **A draw writes shared state only when it changed.** Every `setShared` draws the window again, and `planDrawn` once did so on each draw, for ever.
 - **Answers come from an index** (`indexOf` in `counts.js`), made once per conversation list. `questionAnswer` used to read the rest of the conversation for each message, which held the window's one thread for 0.4 s, about 15 times during the opening. The index is kept with the list: add lines at its end or make a new list, never change a line in place.
 
-Checks: `bun test test/plan-reading-drawn.test.ts test/answer-index.test.ts test/plan-queue-jump.test.ts test/plan-reading-first-load.test.ts`. In the real window, with a throwaway NATS that `dev/t230-nats-fill.ts` fills, `dev/t230-stand-in-plan-window.ts --pictures` takes a picture every 0.2 s for 5 s and writes the times.
+- **One guard for every count.** A screen that counts a plan asks `planHolds(p, rows)` in `lib.js`: "all"; "open" (drawn from the project's summary: the open Tasks are right, the finished ones come from its `counts`); or null, a part. `planNumber` and `planDone` give the number or "…", `plansPart` says that a total over projects is "at least" ("12+"), and `planPartText` words it.
+- **When a plan is whole** (`planAt` in `pagecache.js`, by copy, not by page): its read ended, a saved copy complete with it was loaded, or this machine's own records gave it (`ownRead`). A store that was started again is read whole again (`fresh` in `livestore.js`), and the plan is a part until that ends and as many items are back as before, or nothing more came for 60 s (`REFILL_QUIET_MS`). A read that breaks off leaves what was whole before it. With the store away and only a part here, the page says the store stopped answering and how much came in.
+
+Checks: `bun test test/plan-reading-drawn.test.ts test/plan-part-counts.test.ts test/answer-index.test.ts test/plan-queue-jump.test.ts test/plan-reading-first-load.test.ts`. In the real window, with a throwaway NATS that `dev/t230-nats-fill.ts` fills, `dev/t230-stand-in-plan-window.ts --pictures` takes a picture every 0.2 s for 5 s and writes the times.
 
 ### The first page of a window (task P30.SS1.SH1.T19)
 
