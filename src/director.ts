@@ -101,6 +101,7 @@ import {
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
 import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -741,6 +742,7 @@ export function readLoginBook(fleetHome: string): LoginBook {
 export function writeLoginBook(fleetHome: string, book: LoginBook): void {
   const file = loginBookPath(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(book, null, 2)}\n`);
 }
 
