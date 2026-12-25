@@ -63,7 +63,12 @@ import {
 import { charterBaseBranch } from "./git-refs.ts";
 import { herdrHomeDir } from "./install.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
-import { doctorLine, type SelfHealth, selfHealth } from "./livestore-health.ts";
+import {
+  doctorLine,
+  notJoinedLine,
+  type SelfHealth,
+} from "./livestore-health.ts";
+import { fleetHealth } from "./livestore-members.ts";
 import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import {
   checkPagesSource,
@@ -740,7 +745,7 @@ export function runDoctorCommand(
     o.liveStore ??
     (process.env.FLEETCTL_NO_LIVESTORE_CHECK === "1"
       ? undefined
-      : () => selfHealth({ fleetHome: getFleetHome({ home: o.home }) }));
+      : () => fleetHealth(getFleetHome({ home: o.home })));
   if (lsProbe !== undefined)
     return lsProbe().then((ls) => {
       const probe =
@@ -860,7 +865,11 @@ function finishDoctor(
   if (res !== undefined) o.out(baseLine(res.base));
   if (res?.plan !== undefined) o.out(`plan: ${res.plan.line}`);
   if (pages !== undefined) o.out(pages.line);
-  if (liveStore !== undefined) o.out(doctorLine(liveStore));
+  if (liveStore !== undefined) {
+    o.out(doctorLine(liveStore));
+    const others = notJoinedLine(liveStore);
+    if (others !== undefined) o.out(others);
+  }
   if (rea !== undefined) for (const line of reaLines(rea)) o.out(line);
   return code;
 }

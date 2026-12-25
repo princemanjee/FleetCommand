@@ -2,6 +2,7 @@
 import { cardHead as cardHeader, section, emptyLine } from "./ide.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
+import { NOT_JOINED } from "./fleetroster.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
@@ -262,7 +263,7 @@ const STATUS = [
   ["online", "Online", (r) => r.on && !r.degraded],
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished stays in the fleet, Degraded, not Offline.
   ["degraded", "Degraded", (r) => Boolean(r.degraded)],
-  ["offline", "Offline", (r) => r.on === false],
+  ["offline", "Not connected", (r) => r.on === false],
   ["hot", "High CPU", (r) => r.st?.ok && r.st.cpu >= HOT],
   ["locked", "Locked", (r) => Boolean(r.lock)],
 ];
@@ -318,6 +319,7 @@ export function machinesOverview(ws, t, cx) {
   const cw = ws.contentW();
   const showProj = cw >= 980, showDisk = cw >= 760, showRam = cw >= 640;
   const online = counts.online, offline = counts.offline;
+  const unjoined = rows.filter((r) => r.m.unjoined).map((r) => r.m.label ?? r.m.name); // members with no place in the live store (task P30.SS1.SH1.T37)
   const okSt = rows.filter((r) => r.st?.ok);
   const avg = (k) => (okSt.length ? Math.round(okSt.reduce((s, r) => s + (r.st[k] ?? 0), 0) / okSt.length) : null);
   const fullDisks = okSt.filter((r) => r.st.disk >= 85).length;
@@ -326,7 +328,7 @@ export function machinesOverview(ws, t, cx) {
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} offline` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
+      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
@@ -335,7 +337,7 @@ export function machinesOverview(ws, t, cx) {
     key: r.m.name,
     color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised,
     outline: r.degraded ? WARN : r.on === false ? BAD : r.lock ? WARN : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on === false ? "Offline" : r.on ? "Online, no figures yet" : "Checking"}${r.lock ? " · locked" : ""}`,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : r.on ? "Online, no figures yet" : "Checking"}${r.lock ? " · locked" : ""}`,
     onClick: () => openVm(r.m.name),
   }));
   const big = (label, value, color) => v_flex().flex_none().w(96).gap(T.sp.xxs)
@@ -345,14 +347,14 @@ export function machinesOverview(ws, t, cx) {
     .child(h_flex().gap(T.sp.lg).items_center()
       .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child("Load"))
       .child(div().flex_1())
-      .child(legend(t, [["< 20%", loadColor(10, t)], ["45%", loadColor(50, t)], ["70%", loadColor(75, t)], ["85%+", loadColor(90, t)], ["Offline", `${BAD}33`]])))
+      .child(legend(t, [["< 20%", loadColor(10, t)], ["45%", loadColor(50, t)], ["70%", loadColor(75, t)], ["85%+", loadColor(90, t)], ["Not connected", `${BAD}33`]])))
     .child(h_flex().w_full().gap(T.sp.xxl).items_start()
       .child(div().flex_1().min_w(0).child(heatGrid(t, "mp-mo-heat", cells, { size: rows.length > 120 ? 10 : 14, gap: 3 })))
       .when(cw >= 760, (e) => e.child(h_flex().flex_none().gap(T.sp.lg)
         .child(big("Avg CPU", avg("cpu") == null ? "–" : `${avg("cpu")}%`))
         .child(big("Avg RAM", avg("ram") == null ? "–" : `${avg("ram")}%`))
         .child(big("Disks ≥ 85%", String(fullDisks), fullDisks ? WARN : null))
-        .child(big("Offline", String(offline), offline ? BAD : null)))));
+        .child(big("Not connected", String(offline), offline ? BAD : null)))));
 
   // Toolbar: search, status filter (counts), grouping.
   const seg = (id, items, cur, pick) => h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
@@ -390,7 +392,7 @@ export function machinesOverview(ws, t, cx) {
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
       .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))
