@@ -45,6 +45,13 @@ import {
 } from "./decision-options.ts";
 import { runGitHidden } from "./git-run.ts";
 import { stripBom } from "./paths.ts";
+import { planTextProblem } from "./plan-share.ts";
+import {
+  clearUnreadable,
+  noteUnreadable,
+  UNMERGED_WHY,
+  unreadableLine,
+} from "./plan-unreadable.ts";
 import {
   answeringDecision,
   type Hold,
@@ -502,6 +509,58 @@ export async function recordDecision(
 export interface CommitResult {
   committed: boolean;
   line: string;
+  /** Not committed because a plan or decision file is in conflict or cannot be read (task P30.SS1.SH1.T73). */
+  blocked?: true;
+}
+
+/**
+ * The plan or decision file that must not be added or committed now, and why (task P30.SS1.SH1.T73): one git
+ * stopped a merge on, a plan file that cannot be read as a plan, or a changed decision file that is not JSON.
+ * `git add` on a file in conflict marks the conflict solved with this side's text; the next commit then drops the
+ * other side's Tasks, with nothing said. Undefined when every such file may be committed.
+ */
+export function sharedFileBlocked(
+  root: string,
+  dirs: readonly string[] = SHARED_DIRS,
+): { file: string; why: string } | undefined {
+  const unmerged = runGitHidden(root, ["ls-files", "-u", "--", ...dirs]);
+  if (unmerged.code === 0 && unmerged.out !== "") {
+    const first = unmerged.out.split(/\r?\n/)[0] as string;
+    return { file: first.split("\t").pop() as string, why: UNMERGED_WHY };
+  }
+  const read = (rel: string): string | undefined => {
+    try {
+      return stripBom(readFileSync(join(root, rel), "utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+  const planRel = `${SHARED_PLAN_DIR}/plan.json`;
+  if (dirs.includes(SHARED_PLAN_DIR)) {
+    const why = planTextProblem(read(planRel));
+    if (why !== undefined) return { file: planRel, why };
+  }
+  if (dirs.includes(DECISIONS_DIR)) {
+    const st = runGitHidden(root, [
+      "status",
+      "--porcelain",
+      "--untracked-files=all",
+      "--",
+      DECISIONS_DIR,
+    ]);
+    for (const l of st.code === 0 ? st.out.split(/\r?\n/) : []) {
+      const rel = l.slice(3).trim().replace(/^"|"$/g, "");
+      if (!rel.endsWith(".json")) continue;
+      const text = read(rel);
+      if (text === undefined || text.trim() === "") continue; // removed, or nothing in it
+      try {
+        JSON.parse(text);
+      } catch (e) {
+        return { file: rel, why: `not valid JSON: ${(e as Error).message}` };
+      }
+    }
+  }
+  return undefined;
 }
 
 /** The shared folders that exist in a checkout. */
@@ -573,6 +632,20 @@ export function commitDecisions(root: string): CommitResult {
       committed: false,
       line: "not committed: the checkout is on no branch (detached HEAD)",
     };
+  // Never add or commit a plan or decision file in conflict or unreadable (task P30.SS1.SH1.T73): `git add` would
+  // mark the conflict solved with this side's text. Both sides stay, and it is recorded for doctor and the First
+  // Mate (src/plan-unreadable.ts).
+  const stuck = sharedFileBlocked(root, dirs);
+  if (stuck !== undefined) {
+    const record = { where: "git", file: stuck.file, why: stuck.why };
+    noteUnreadable(root, record);
+    return {
+      committed: false,
+      blocked: true,
+      line: `not committed: ${unreadableLine({ ...record, at: "" })}`,
+    };
+  }
+  clearUnreadable(root, "git");
   const plan = dirs.includes(SHARED_PLAN_DIR) ? planChanges(root) : [];
   const add = runGitHidden(root, ["add", "-A", "--", ...dirs]);
   if (add.code !== 0)
