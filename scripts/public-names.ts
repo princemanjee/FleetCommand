@@ -127,7 +127,18 @@ export interface Finding {
 }
 
 const PRIVATE_ADDRESS =
-  /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)(?!\/\d)/g;
+  /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)(?:\/\d{1,2}(?!\d))?/g;
+/** A whole range (a network's own address with its mask) names no machine; one machine's address with a mask does. */
+const isRange = (hit: string): boolean => {
+  const [ip = "", mask] = hit.split("/");
+  if (mask === undefined || Number(mask) > 31) return false;
+  const n = ip.split(".").reduce((sum, part) => sum * 256 + Number(part), 0);
+  return n % 2 ** (32 - Number(mask)) === 0;
+};
+
+/** The name Windows gives a computer by itself. In small letters a digit tells it from words ("desktop-publish"). */
+const WINDOWS_NAME =
+  /\b(?:(?:LAPTOP|DESKTOP)-[A-Z0-9]{7}|(?:laptop|desktop)-(?=[a-z]*\d)[a-z0-9]{7})\b/g;
 
 /** An e-mail address; the example domains, the made-up machines and a code host's own "git@" may stand. */
 const EMAIL =
@@ -185,6 +196,9 @@ const FOLDER =
 /** The home folder of a named account; the placeholders and the shared folder may stand. */
 const HOME_FOLDER =
   /(?<![\p{L}\p{N}_.~}/-])\/(?:Users|home)\/(?!(?:me|you|user|name|username|owner|fleet|Shared)(?![\p{L}\p{N}_-]))[\p{L}\p{N}_][\p{L}\p{N}._-]*/gu;
+/** The same on Windows, written without its drive (\Users\x) or as a Unix shell writes it (/c/Users/x). */
+const WINDOWS_HOME =
+  /(?:(?<![\p{L}\p{N}_.~}-])(?:\/mnt)?\/[a-z]\/Users\/|(?<![:\\\p{L}\p{N}])\\{1,2}Users\\{1,2})(?!(?:me|you|user|name|username|owner|fleet|Shared|Public)(?![\p{L}\p{N}_-]))[\p{L}\p{N}_][\p{L}\p{N}._-]*/giu;
 const placeOf = (s: string) =>
   s
     .replace(/\\+/g, "/")
@@ -222,11 +236,18 @@ interface TextRule {
 
 /** The kinds of private text. A new kind is one more line here. */
 export const TEXT_RULES: TextRule[] = [
-  { what: "private network address", find: PRIVATE_ADDRESS, drawn: true },
+  {
+    what: "private network address",
+    find: PRIVATE_ADDRESS,
+    allow: isRange,
+    drawn: true,
+  },
+  { what: "machine name made by Windows", find: WINDOWS_NAME, drawn: true },
   { what: "session file or id", find: SESSION, drawn: true },
   { what: "memory drawer id", find: DRAWER, drawn: true },
   { what: "folder of a real computer", find: FOLDER, allow: knownFolder },
   { what: "folder of a real computer", find: HOME_FOLDER },
+  { what: "folder of a real computer", find: WINDOWS_HOME },
   {
     what: "e-mail address",
     find: EMAIL,
