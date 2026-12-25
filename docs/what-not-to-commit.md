@@ -44,7 +44,7 @@ It refuses private text too:
 - a session's file name, an id the line says is a session's, and a drawer id that ends in a long hash. In examples use `11111111-1111-1111-1111-111111111111` and `drawer_example_notes_0001`.
 - a folder that is not in `KNOWN_FOLDERS` in the same script, and `/Users/<name>` or `/home/<name>` with a real name in it. In examples use `~/Documents/GitHub/<repo>`, `C:\Code\<repo>` or plain words such as `~/projects/demo`. Put a button's name or a program's message in backticks, not in quotation marks.
 - an e-mail address. In examples use `me@example.com`.
-- one machine's private address, also with a mask behind it (a whole range such as a network's own address with `/8` may stand), and a machine name that Windows made: `LAPTOP-` or `DESKTOP-` with seven letters and digits.
+- one machine's private address, also with a mask behind it (a whole range such as a network's own address with `/8` may stand), and a machine name that Windows made: `LAPTOP-` or `DESKTOP-` with seven or eight letters and digits.
 
 A new kind of private text is one more line in `TEXT_RULES` in `scripts/public-names.ts`, with a case in `test/public-names.test.ts`.
 

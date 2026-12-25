@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { constants, gunzipSync } from "node:zlib";
 
 export const PICTURE_LIST = "scripts/public-pictures.json";
 
@@ -34,9 +35,24 @@ export interface ListedPage {
 const NAMED =
   /\.(a?png|jpe?g|jfif|jxl|jp2|webp|gif|avif|hei[cf]|ico|cur|icns|bmp|tiff?|psd|svgz?|pdf|mp4|m4v|mov|webm|mkv|avi)$/i;
 
+/** The start of what a gzip file holds: enough to know a picture by. Nothing when it cannot be read. */
+function unzipped(b: Buffer): Buffer {
+  try {
+    return gunzipSync(b.subarray(0, 65_536), {
+      finishFlush: constants.Z_SYNC_FLUSH,
+    }).subarray(0, 65_536);
+  } catch {
+    return Buffer.alloc(0);
+  }
+}
+
 /** What a file is by its first bytes, or null when it is no picture, film or PDF. */
 export function pictureKind(b: Buffer): string | null {
   const at = (from: number, to: number) => b.toString("latin1", from, to);
+  if (at(0, 2) === "\x1f\x8b") {
+    const inner = pictureKind(unzipped(b));
+    return inner && `gzipped ${inner}`;
+  }
   if (at(0, 4) === "\x89PNG") return "png";
   if (at(0, 3) === "\xff\xd8\xff") return "jpeg";
   if (at(0, 4) === "GIF8") return "gif";
