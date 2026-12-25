@@ -324,6 +324,8 @@ try {
     ]);
     if (r.status !== 0) throw new Error(`agent ${name}: ${r.stderr}`);
   }
+  // A terminal whose program has said nothing reads "Starting" for its first minute; the pictures are taken after it.
+  const launched = Date.now();
   for (let i = 0; running(one).length < N || running(two).length < N; i++) {
     if (i > 100) throw new Error("the two agents' programs did not start");
     await sleep(200);
@@ -379,7 +381,7 @@ try {
     await sleep(500);
   }
   run(["do", "layout.switch", "--name", "fleet-view"]);
-  await sleep(15_000);
+  await sleep(Math.max(15_000, 66_000 - (Date.now() - launched)));
   go("click-agents");
   await sleep(8000);
   shot("1-agents-page-both-running");
@@ -395,18 +397,38 @@ try {
     hcRun(["kill", addr as string]);
   } else go(`agent-stop:local:${DOCK}/builder-one`);
   let gone: number | undefined;
-  await sleep(1200);
-  shot("3a-one-second-after-stop");
-  while (Date.now() - pressed < 10_000) {
-    if (running(one).length === 0) {
-      gone = Date.now() - pressed;
-      break;
+  // When the window itself had the stop confirmed: it then leaves the agent's page for the list.
+  let confirmed: number | undefined;
+  const onList = () => {
+    try {
+      const v = JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
+        "mp.view"
+      ];
+      return v?.tab === "agents";
+    } catch {
+      return false;
     }
+  };
+  await sleep(1200);
+  // The stop is still running here: the page must say so.
+  shot("3a-one-second-after-stop-it-reads-stopping");
+  while (Date.now() - pressed < 10_000) {
+    if (gone === undefined && running(one).length === 0)
+      gone = Date.now() - pressed;
+    if (!old && confirmed === undefined && onList())
+      confirmed = Date.now() - pressed;
+    if (gone !== undefined && (old || confirmed !== undefined)) break;
     await sleep(100);
   }
   // Nothing is pressed here: where the window is now, it went by itself once the stop was confirmed.
-  await sleep(2500);
+  await sleep(1500);
   shot("3-after-stop-the-window-left-the-agents-page");
+  if (!old)
+    say(
+      confirmed === undefined
+        ? "the window had NOT confirmed the stop 10 s after the press"
+        : `the window had the stop confirmed and left the agent's page ${(confirmed / 1000).toFixed(1)} s after the press`,
+    );
   await sleep(Math.max(0, 10_000 - (Date.now() - pressed)));
   go("click-agents");
   await sleep(3000);
@@ -454,7 +476,10 @@ try {
   ok =
     leftTwo === N &&
     still.includes("builder-two") &&
-    (old || (leftOne === 0 && !still.includes("builder-one")));
+    (old ||
+      (leftOne === 0 &&
+        confirmed !== undefined &&
+        !still.includes("builder-one")));
   say(
     old ? "comparison only: the old way, nothing judged" : ok ? "PASS" : "FAIL",
   );

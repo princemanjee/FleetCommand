@@ -14,7 +14,7 @@ import {
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
-  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, showAgentTerminal, hcAddress, fmRefresh,
+  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, liveWord, agentStopping, saidStopped, stoppingButton, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
   liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
@@ -718,10 +718,10 @@ export class Workspace {
     if (!isEngineProject(p)) {
       const fm = projectKind(p).startsWith("fm-");
       const otherActs = h_flex().flex_none().gap(T.sp.sm).items_center()
-        .child(live
+        .child(live && agentStopping(p, name) ? stoppingButton(t) : live
           ? this.confirmButton(t, "mp-ag-stop", "Stop", (_e, cx) => cx.spawn(async (cx) => {
             const err = await stopAgentTerminal(p, name, live);
-            if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+            if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name, fm ? "firstmate sees it as finished." : ""); fmRefresh(); }
             this.reload(cx);
           }), { small: true, iconName: "square" }).tooltip(`Ends its terminal${live.remote ? ` ${hcAddress(p, name, live)}` : ""}`)
           : fm ? button(t, "mp-ag-start", a.startReq?.state === "pending" ? `Start requested ${reqTime(a.startReq)}` : "Ask firstmate to start",
@@ -735,7 +735,7 @@ export class Workspace {
       this._otherActs = otherActs;
     } else this._otherActs = null;
     const actions = this._otherActs ?? h_flex().flex_none().gap(T.sp.sm).items_center()
-      .child(live
+      .child(live && agentStopping(p, name) ? stoppingButton(t) : live
         ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); stopTreeSaid(live.address, name, p); }, { small: true, iconName: "square" })
         : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
       .when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" })))
@@ -748,7 +748,7 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
-            .child(live ? pill(t, STATUS_EN[live.status] ?? live.status, statusColor(t, live.status)) : pill(t, isAsleep(p, name) ? "Asleep" : "Stopped", t.dim))
+            .child(live ? pill(t, liveWord(live, p, name), agentStopping(p, name) ? t.dim : statusColor(t, live.status)) : pill(t, isAsleep(p, name) ? "Asleep" : "Stopped", t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
@@ -835,7 +835,7 @@ export class Workspace {
     const action = h_flex().w_full().h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
       .child(k ? iconEl(k[0], k[1], 13) : iconEl(live ? "clock" : "square", t.dim, 13))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
-        .child(f.now ? f.now.text : live ? (live.status === "blocked" ? "Waiting for your answer" : STATUS_EN[live.status] ?? live.status) : "Not running"))
+        .child(f.now ? f.now.text : live ? (live.status === "blocked" && !agentStopping(p, name) ? "Waiting for your answer" : liveWord(live, p, name)) : "Not running"))
       .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
     const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
@@ -1229,7 +1229,7 @@ export class Workspace {
               .child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.dim, 14))
               .child(agentAvatar(t, n, live, 28))
               .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n))
-                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(live ? STATUS_EN[live.status] ?? live.status : "Stopped")))
+                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(live ? liveWord(live, p, n) : "Stopped")))
               .when(blocked > 0, (el) => el.child(pill(t, `${blocked} blocked`, BAD)))
               .when(busy > 0, (el) => el.child(pill(t, `${busy} in progress`, WARN)))
               .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${doneN} done`)))

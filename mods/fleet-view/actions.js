@@ -8,7 +8,7 @@ import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf, agentRemoved,
   say, openPath,
-  isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, stopTree, stopTreeSaid, showAgentTerminal, fmRefresh,
+  isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, stopTree, stopTreeSaid, saidStopped, showAgentTerminal, fmRefresh,
   askFirstmateStart, reqTime, spaceTermChoices, startFirstMate,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
@@ -143,7 +143,7 @@ function otherAgentActions(p, a) {
         { id: "chat", title: "Message it", icon: "send", sub: `@${name}, typed into its terminal`, go: () => chatWith(slug, name) },
         { id: "stop", title: "Stop", icon: "square", danger: true, sub: `ends its terminal${where ? ` ${where}` : ""}`, go: async () => {
           const err = await stopAgentTerminal(p, name, live);
-          if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+          if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name, fm ? "firstmate sees it as finished." : ""); fmRefresh(); }
         } },
       ] : fm ? [{ id: "start", title: "Ask firstmate to start it", icon: "play",
         sub: a.startReq?.state === "pending" ? `requested ${reqTime(a.startReq)}, waiting` : "sends a start request", go: () => askFirstmateStart(p, a, "chose Start in the agent menu") }]

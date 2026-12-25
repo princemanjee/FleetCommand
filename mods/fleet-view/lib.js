@@ -1132,9 +1132,64 @@ export function keepAgents(list, fleet, at) {
 // Start button) stays listed as before; only one that exists through its terminal or its Task leaves.
 const STOPPED = (globalThis.__fvStoppedAgents ??= new Map());
 const STOP_SEEN = (globalThis.__fvStoppedSeen ??= { ver: 0, src: null, at: -1, out: null });
+// A terminal whose program has reported no state reads "Starting" for its first minute only. After that it
+// runs and has said nothing, and reads by its state (an agent with six programs read "Starting" all day, 25 Dec).
+export const STARTING_MS = 60000;
+export function stillStarting(terminal, now = Date.now()) {
+  const made = Number(terminal?.created_ms);
+  return !Number.isFinite(made) || made <= 0 || now - made < STARTING_MS;
+}
+// While a stop runs (it asks first and forces after a few seconds), the agent reads "Stopping…" where its state
+// is written, and its Stop button is not offered again. "<slug>:<name>" -> when Stop was pressed.
+const STOPPING = (globalThis.__fvStoppingAgents ??= new Map());
+const STOPPING_MAX_MS = 60000;
+export function agentStopping(p, name, now = Date.now()) {
+  try { shared("mp.stopping"); } catch {}
+  const at = p?.slug && name ? STOPPING.get(`${p.slug}:${name}`) : undefined;
+  return at !== undefined && now - at < STOPPING_MAX_MS;
+}
+function markStopping(p, name, on) {
+  if (!p?.slug || !name) return;
+  if (on) STOPPING.set(`${p.slug}:${name}`, Date.now()); else STOPPING.delete(`${p.slug}:${name}`);
+  // The pages draw again at once (they read this value where they ask agentStopping), not at their next reload.
+  try { setShared("mp.stopping", { n: STOPPING.size, at: Date.now() }); } catch {}
+  storeChanged();
+}
+// The one word for a running agent's state, for the Agents table and the agent's own page alike (they read
+// "Starting" and "Idle" for the same agent on 25 Dec).
+export function liveWord(live, p = null, name = null) {
+  if (p && agentStopping(p, name)) return "Stopping…";
+  if (!live) return "Stopped";
+  return live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status;
+}
+// A confirmed stop is said on the Agents page itself for a few seconds, in the line under its title: the notice
+// at the window's corner lay over the chat box. { slug, names, at }.
+const STOP_NOTE = (globalThis.__fvStopNote ??= { slug: null, names: [], at: 0 });
+export const STOP_NOTE_MS = 12000;
+export function stopNote(p, now = Date.now()) {
+  if (!p?.slug || STOP_NOTE.slug !== p.slug || now - STOP_NOTE.at >= STOP_NOTE_MS || !STOP_NOTE.names.length) return "";
+  const n = STOP_NOTE.names;
+  return `Stopped ${n.length <= 3 ? n.join(", ") : `${n.length} agents`}: ${n.length === 1 ? "its program and all it started have" : "their programs and all they started have"} ended`;
+}
+// Whether the page in front shows that line: the project's Agents list (a stopped agent's own page goes there).
+export function stopNoteShown(p) {
+  const v = view();
+  return v.kind === "project" && v.slug === p?.slug && (v.tab === "agents" || v.tab === "agent");
+}
+// Say that a stop worked: on the Agents page in its own line, anywhere else as a notice.
+export function saidStopped(p, name, body = "") {
+  if (!stopNoteShown(p)) toast(`Stopped ${name}`, body, "success");
+}
 export function agentStopped(p, name, address) {
   if (!p?.slug || !name) return;
-  STOPPED.set(`${p.slug}:${name}`, { at: Date.now(), address: String(address ?? "") });
+  const now = Date.now();
+  if (STOP_NOTE.slug !== p.slug || now - STOP_NOTE.at >= STOP_NOTE_MS) { STOP_NOTE.slug = p.slug; STOP_NOTE.names = []; }
+  if (!STOP_NOTE.names.includes(name)) STOP_NOTE.names.push(name);
+  STOP_NOTE.at = now;
+  STOPPING.delete(`${p.slug}:${name}`);
+  STOPPED.set(`${p.slug}:${name}`, { at: now, address: String(address ?? "") });
+  // The line that says it leaves the page again when its time is over.
+  later(STOP_NOTE_MS + 200, () => storeChanged());
   STOP_SEEN.ver++;
   const v = view();
   if (v.kind === "project" && v.slug === p.slug && v.tab === "agent" && v.agent === name) setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" });
@@ -4144,7 +4199,7 @@ export function liveAgent(project, name, ix = turnIndex()) {
     if (x && String(x.state ?? "live") === "live") {
       const addr = String(x.address);
       return { address: addr, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : known.commander ? "working" : "idle",
-        name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status };
+        name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status && stillStarting(x) };
     }
   }
   const own = ix.agentInNamedTab(project.name, name, projectMachine(project));
@@ -4366,16 +4421,34 @@ export function stopTree(address) {
 // A Stop button that shows no message of its own when it works: a stop that failed, or that could not be
 // checked, is still said, with what still runs.
 // `p`: the agent's project; with it a confirmed stop takes the agent off the Agents list at once (agentStopped).
+// What stands in the place of the Stop button while the stop runs.
+export function stoppingButton(t) {
+  return button(t, "mp-ag-stopping", "Stopping…", () => {}, { small: true, ghost: true, iconName: "square" }).tooltip("Its program and everything it started are being ended; this takes a few seconds");
+}
 export function stopTreeSaid(address, name, p = null) {
+  markStopping(p, name, true);
   return stopTree(address).then((err) => {
+    markStopping(p, name, false);
     if (err) toast(`${name} is not confirmed stopped`, err, "error"); else if (p) agentStopped(p, name, address);
+    return err;
+  });
+}
+// The same without a message of its own: the caller says how it went. `p`, `name`: whose stop it is, for the
+// "Stopping…" it reads meanwhile and for leaving the Agents list when it is confirmed.
+export function stopTreeFor(p, name, address) {
+  markStopping(p, name, true);
+  return stopTree(address).then((err) => {
+    markStopping(p, name, false);
+    if (!err) agentStopped(p, name, address);
     return err;
   });
 }
 export async function stopAgentTerminal(project, name, live) {
   if (!live?.address) return `${name} is not running.`;
   const address = !live.remote && !String(live.address).includes("/") ? live.address : hcAddress(project, name, live);
-  const err = await stopTree(address);
+  markStopping(project, name, true);
+  let err;
+  try { err = await stopTree(address); } finally { markStopping(project, name, false); }
   if (!err) agentStopped(project, name, live.address);
   return err;
 }

@@ -11,7 +11,7 @@ import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
   liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
   ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
-  isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, fmRefresh,
+  isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, liveWord, stopNote, stopNoteShown, fmRefresh,
   sendStartRequest, offWord,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf } from "./lib.js";
@@ -56,7 +56,7 @@ export function agentFacts(ws, p, a) {
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
     engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
-    status: live ? (live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status) : offWord(a),
+    status: live ? liveWord(live, p, a.name) : offWord(a),
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines,
     // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
@@ -196,7 +196,7 @@ async function bulk(ws, cx, p, names, what, val) {
     }
     fmRefresh();
     if (errs.length) toast(`Stopped ${n}, ${errs.length} failed`, errs.join("\n"), "error");
-    else toast(n ? `Stopped ${n} agent${n === 1 ? "" : "s"}` : "Nothing to stop", n ? "" : "None of them is running.", n ? "success" : "info");
+    else if (!n || !stopNoteShown(p)) toast(n ? `Stopped ${n} agent${n === 1 ? "" : "s"}` : "Nothing to stop", n ? "" : "None of them is running.", n ? "success" : "info");
     ws.reload(cx);
     return;
   }
@@ -286,6 +286,7 @@ export function agentsTab(ws, t, p) {
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${agents.length} · ${live} live`))
+      .when(Boolean(stopNote(p)), (el) => el.child(div().id("mp-agt-stopped").min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(stopNote(p))))
       .child(div().flex_1())
       .child(button(t, "mp-agt-add", "Add Agent", () => openForm("agent-new", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
