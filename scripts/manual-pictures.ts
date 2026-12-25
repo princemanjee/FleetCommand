@@ -8,6 +8,7 @@
 // hidden (dev/proof-window.ts). Run it on a Mac for the mac- pictures and on a Windows PC for the pc- ones: each run
 // takes the pictures of the system it is on, under the names and in the sizes the pages use. Look at every one, then
 // list them: bun scripts/public-names.ts --list scripts/manual-pictures.ts <picture>...
+import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -197,8 +198,10 @@ function machine(home: string, s: Side, name: string, gateway: string) {
         );
     for (const r of b.running) {
       const berth = join(repo, ".fleet", "spacedock", `cmd-${r.task}`);
-      if (r.agent.plainFolder) mkdirSync(berth, { recursive: true });
-      else git("worktree", "add", "-q", "-b", `fleet/cmd/${r.task}`, berth);
+      // A copy of its own, not a worktree: FleetView gives a Task whose worktree is in use to "Commander", not to its
+      // agent (mods/fleet-view/lib.js), so the pages would say the agent holds no Task.
+      git("clone", "-q", ".", berth);
+      git("-C", berth, "checkout", "-q", "-b", `fleet/cmd/${r.task}`);
     }
   }
   const file = join(fleetHome, "settings.json");
@@ -216,7 +219,8 @@ function machine(home: string, s: Side, name: string, gateway: string) {
   });
   put(join(fleetHome, "fleet.name"), `${name}\n`);
   put(join(fleetHome, "clipboard.json"), CLIPS());
-  put(join(fleetHome, "secrets.json"), SECRETS());
+  put(join(fleetHome, "secrets.json"), SECRETS(built.map((b) => b.spec.name)));
+  emptyPalace(join(home, ".mempalace", "palace"));
   for (const l of sessionLogs(repoOf))
     if (built.some((b) => b.spec.name === l.project))
       put(
@@ -398,6 +402,21 @@ function agents(m: Machine, built: BuiltProject[]) {
           },
         );
     }
+}
+
+/** A MemPalace with nothing in it: without one, Spend says "no MemPalace on this machine" once for each machine. */
+function emptyPalace(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  const db = new Database(join(dir, "chroma.sqlite3"));
+  db.run("CREATE TABLE collections (id TEXT, name TEXT)");
+  db.run("CREATE TABLE segments (id TEXT, collection TEXT, scope TEXT)");
+  db.run("CREATE TABLE embeddings (id INTEGER, segment_id TEXT)");
+  db.run(
+    "CREATE TABLE embedding_metadata (id INTEGER, key TEXT, string_value TEXT, int_value INTEGER)",
+  );
+  db.run("INSERT INTO collections VALUES ('c', 'mempalace_drawers')");
+  db.run("INSERT INTO segments VALUES ('s', 'c', 'METADATA')");
+  db.close();
 }
 
 /** A frame at the size its page uses: cut to its part when it has one, then scaled to the exact pixels. */
