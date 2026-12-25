@@ -11,7 +11,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -20,10 +20,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { connect, createServer as createNet, type Server } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { checkHealth, resolveRoute, runRouteCommand } from "../src/route.ts";
-import { ENV, hardenDataFolder, parseEnv } from "../src/route-access.ts";
+import {
+  ENV,
+  hardenDataFolder,
+  parseEnv,
+  windowsWhoami,
+} from "../src/route-access.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
 import { storeSecret } from "../src/secret-store.ts";
 
@@ -445,4 +450,44 @@ describe("owner-only file (B16)", () => {
     expect(calls[0]?.[1]).toContain("/grant:r");
     rmSync(dir, { recursive: true, force: true });
   });
+
+  // Task P30.SS1.SH1.T79: over OpenSSH on the ROG, USERDOMAIN is WORKGROUP, and WORKGROUP\prince names no
+  // account, so icacls refused and `route harden` (and every move) failed. The grant names the user's SID.
+  test.skipIf(process.platform !== "win32")(
+    "on Windows the grant holds when USERDOMAIN names a workgroup, as over ssh",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "fc-acl-ssh-"));
+      const was = {
+        USERDOMAIN: process.env.USERDOMAIN,
+        USERNAME: process.env.USERNAME,
+      };
+      process.env.USERDOMAIN = "WORKGROUP";
+      process.env.USERNAME = userInfo().username.toLowerCase();
+      try {
+        const r = hardenDataFolder(dir);
+        const sid = spawnSync(windowsWhoami(), ["/user", "/fo", "csv", "/nh"], {
+          encoding: "utf8",
+        }).stdout.match(/S-1-[\d-]+/)?.[0];
+        const acl = spawnSync(
+          "powershell",
+          [
+            "-NoProfile",
+            "-Command",
+            "(Get-Acl -LiteralPath $env:F).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value + '|' + $_.IsInherited + '|' + $_.FileSystemRights }",
+          ],
+          { encoding: "utf8", env: { ...process.env, F: r.file } },
+        );
+        expect(sid).toBeDefined();
+        const entries = acl.stdout.trim().split(/\r?\n/);
+        // No inherited entry is left, and the user who ran it holds full control.
+        expect(entries.filter((e) => e.split("|")[1] !== "False")).toEqual([]);
+        expect(entries).toContain(`${sid}|False|FullControl`);
+      } finally {
+        for (const [k, v] of Object.entries(was))
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
