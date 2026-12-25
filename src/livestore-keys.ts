@@ -155,6 +155,29 @@ export interface ProofValue {
   at: string;
 }
 
+/** What a `task.proof_*` record says of its Task's proof; undefined for any other record. */
+export function proofValue(r: LedgerRecord): ProofValue | undefined {
+  if (!r.kind.startsWith("task.proof_")) return undefined;
+  const d = (r.data ?? {}) as Record<string, unknown>;
+  const text = (x: unknown) => (typeof x === "string" ? x : undefined);
+  const good = r.kind === "task.proof_run" ? d.passes : d.held;
+  const commit = text(d.commit);
+  const why = text(d.why);
+  return {
+    state:
+      r.kind === "task.proof_passed_over"
+        ? "passed over"
+        : good !== true
+          ? "refused"
+          : r.kind === "task.proof_run"
+            ? "made"
+            : "held",
+    ...(commit === undefined ? {} : { commit }),
+    ...(why === undefined ? {} : { why }),
+    at: r.ts,
+  };
+}
+
 export interface AgentValue {
   task: string;
   name?: string;
@@ -475,25 +498,9 @@ function agentChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
       break;
     case "task.proof_run":
     case "task.proof_checked":
-    case "task.proof_passed_over": {
-      const good = r.kind === "task.proof_run" ? d.passes : d.held;
-      const commit = str(d.commit);
-      const why = str(d.why);
-      v.proof = {
-        state:
-          r.kind === "task.proof_passed_over"
-            ? "passed over"
-            : good !== true
-              ? "refused"
-              : r.kind === "task.proof_run"
-                ? "made"
-                : "held",
-        ...(commit === undefined ? {} : { commit }),
-        ...(why === undefined ? {} : { why }),
-        at: r.ts,
-      };
+    case "task.proof_passed_over":
+      v.proof = proofValue(r);
       break;
-    }
     case "ship.merge":
       v.merged = { to: str(d.to), at: r.ts };
       break;
