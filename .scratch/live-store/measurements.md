@@ -313,3 +313,36 @@ Measured 21 Dec 2026 on the Mac with `bun scripts/measure-screens.ts --live --mo
 - The fleet-wide refresh (`screen fleet`) runs only where no store is joined: `test/live-remaining-pages.test.ts` asks 120 times for the fleet-wide data with a store joined and counts 0 programs started (`fanoutRuns()` also counts what the join spared); with no store joined it starts as before.
 
 **Not measured:** the PC and the ROG (see above), and a Linux container with no store joined (the no-store path is the code each page had before; the tests above cover it, a container run was not made). An hour of FleetView open was not run for an hour: the test's 120 asks stand in for it.
+
+## A change reaches the store within a second (P10.SS1.SH1.T225)
+
+Measured 25 Dec 2026 on the Mac. What changed: the feeds run in their own thread and are woken by the write (`src/feeds.ts`, `src/feed-watch.ts`).
+
+### Before, on the real store (read only)
+
+The time from a ledger record's own `ts` to the store's time on its Ship's Log line, for the newest 1,500 lines. The Mac, fleetctl 0.10.3 (30f655e5), 557 lines: **median 2.2 s, 90th percentile 9.4 s, 99th 48 s**. The PC, 519 lines: median 2.6 s; its clock is not the Mac's, so read it as rough. The slowest lines include times the watcher or the store was away. A feed pass itself takes about 40 ms. The rest was waiting for the watcher's loop, whose thread was once blocked for 7 s (its 2 s heartbeat came after 8.9 s).
+
+### After, against a throwaway store
+
+`bun .scratch/live-store/proof/P10.SS1.SH1.T225/measure.ts --pc <the PC> --ledger <FleetCommand's .fleet/ledger>`: this branch's watcher on a fleet home of its own, with a copy of FleetCommand's ledger (6.49 MB) and plan (4.54 MB), and its loop made to block its thread for 1.5 s in about every 2 s. A follower on each machine held a WebSocket to the store, as a window's client does. The time is from just before the write to the follower's answer being back on the Mac, so it is all on the Mac's clock, and the PC's includes the way back.
+
+| Write | Mac | PC |
+| --- | ---: | ---: |
+| Ledger record 1 | 25 ms | 46 ms |
+| Ledger record 2 | 15 ms | 19 ms |
+| Ledger record 3 | 16 ms | 19 ms |
+| Ledger record 4 | 16 ms | 24 ms |
+| Ledger record 5 | 4 ms | 7 ms |
+| Plan change 1 | 16 ms | 20 ms |
+| Plan change 2 | 21 ms | 25 ms |
+| Plan change 3 | 26 ms | 31 ms |
+| Plan change 4 | 24 ms | 28 ms |
+| Plan change 5 | 26 ms | 30 ms |
+
+All ten were under 1 s on both machines, with the watcher's thread blocked 6 times during the run.
+
+### What this does not say
+
+- **An open window does not show a change within a second.** Since 21 Dec the window reads the store every 5 minutes and at once on a click (the owner's decision D35; every 5 minutes since P30.SS1.SH1.T13). The times above are to a connection that follows the store. In the real window, hidden, on the Mac (`dev/t225-feed-window.ts`), a title changed a second before a click was on the page after that click.
+- **The real store with this build was not measured**: the installed watchers do not have it yet. Once it is installed, the "before" reading can be taken again.
+- **The PC's own writes into the store were not measured.** What was checked there, and in a Linux container (Ubuntu): in a worker thread, with the main thread blocked, an appended `events.jsonl` and a `plan.json` renamed into place are both told of within 2 ms. The timed pass, every second, is behind the file events on every system.
