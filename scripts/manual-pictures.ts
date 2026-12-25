@@ -613,12 +613,14 @@ try {
       return;
     }
     for (const s of spaces) {
-      const space = s.id === "fleet-hq" ? "First Mate" : s.id;
+      // Another machine's space is "<machine>/<space>".
+      const id = s.id.split("/").at(-1) as string;
+      const space = id === "fleet-hq" ? "First Mate" : id;
       if (s.name !== space)
         run(app, ["do", "space.rename", "--id", s.id, "--name", space], env);
       for (const t of s.tabs ?? []) {
         // A tab is "<project>:<task>", or the name of what runs in it.
-        const name = t.id.split(":").at(-1) as string;
+        const name = t.id.split(/[:/]/).at(-1) as string;
         if (t.name !== name)
           run(app, ["do", "tab.rename", "--id", t.id, "--name", name], env);
       }

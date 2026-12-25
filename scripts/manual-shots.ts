@@ -127,7 +127,7 @@ export const SHOTS: Shot[] = [
   pc("support/img/pc-topology.png", ["topology"]),
   pc("technical/img/pc-topology.png", ["topology"]),
   pc("user/img/pc-agent-map.png", ["map"]),
-  pc("user/img/pc-map-borg.png", ["map"]),
+  pc("user/img/pc-map-borg.png", ["map"], { crop: [1033, 782, 1764, 1180] }),
   pc("user/img/pc-artifacts.png", ["artifacts"]),
   pc("user/img/pc-assimilations.png", ["assimilations"]),
   pc("user/img/pc-assimilation-species.png", [
@@ -141,7 +141,9 @@ export const SHOTS: Shot[] = [
   ]),
   pc("user/img/pc-clipboard.png", ["clipboard"]),
   pc("user/img/pc-dashboard.png", ["dashboard"]),
-  pc("user/img/pc-dollars-wasted.png", ["dashboard"]),
+  pc("user/img/pc-dollars-wasted.png", ["dashboard"], {
+    crop: [2840, 979, 1210, 702],
+  }),
   pc("user/img/pc-decisions.png", ["decisions"]),
   pc("user/img/pc-explorer-agents.png", ["explorer-agents", "first-mate"]),
   pc("user/img/pc-explorer-machines.png", ["explorer-machines", "go:machines"]),
