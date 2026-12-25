@@ -298,6 +298,38 @@ export function restartWatcherTerminal(
   return oneAtATime(fleetHome, () => restartNow(client, fleetHome, o));
 }
 
+/** How long after a stop a start line left in the watcher's terminal has to show itself. */
+const LEFT_LINE_MS = 2_500;
+
+/**
+ * Stop the watcher, and with it what its terminal still holds (task P30.SS1.SH1.T58). A start line typed into a
+ * terminal whose watcher runs waits there, and the shell runs it the moment that watcher ends. On the PC, where
+ * herdr-core names the shell as the foreground program even while the watcher runs, each restart then typed one more
+ * behind the new watcher. So a watcher that starts by itself after the stop is kept and returned when it runs `build`,
+ * and is stopped too when it does not.
+ */
+async function stopWithLeftLines(
+  fleetHome: string,
+  stopMs?: number,
+  build?: string,
+): Promise<PidBody | undefined> {
+  const paths = watcherPaths(fleetHome);
+  // Each round uses one line up; more than a few are never left.
+  for (let i = 0; i < 5; i++) {
+    if (!(await stopWatcher(fleetHome, stopMs))) return undefined;
+    const until = Date.now() + LEFT_LINE_MS;
+    let next = runningWatcher(paths);
+    while (next === undefined && Date.now() < until) {
+      await sleep(100);
+      next = runningWatcher(paths);
+    }
+    if (next === undefined) return undefined;
+    if (build !== undefined && next.build === build) return next;
+  }
+  await stopWatcher(fleetHome, stopMs);
+  return undefined;
+}
+
 async function restartNow(
   client: Pick<HcClient, "call">,
   fleetHome: string,
@@ -306,7 +338,11 @@ async function restartNow(
   const paths = watcherPaths(fleetHome);
   const argv = o.argv ?? [...selfCommand(), "watch"];
   const held = runningWatcher(paths);
-  if (held !== undefined) await stopWatcher(fleetHome, o.stopMs);
+  if (held !== undefined) {
+    const own = await stopWithLeftLines(fleetHome, o.stopMs, getVersion());
+    if (own !== undefined)
+      return { ok: true, pid: own.pid, how: "in-place", previous: held.pid };
+  }
   const list = async () =>
     onThisMachine(
       (
@@ -517,9 +553,13 @@ export async function runWatchCommand(
   }
   if (sub === "stop" && args.length === 1) {
     // The mark first: a watcher that has just been ended must not be started again by the timer (P30.SS1.SH1.T38).
-    const was = await oneAtATime(fleetHome, () => {
+    const was = await oneAtATime(fleetHome, async () => {
       markStoppedByHand(paths.dir);
-      return stopWatcher(fleetHome);
+      const ran = runningWatcher(paths) !== undefined;
+      await stopWithLeftLines(fleetHome);
+      // One started by a line left in the terminal took the mark away before it was stopped too.
+      if (handStop(fleetHome) === undefined) markStoppedByHand(paths.dir);
+      return ran;
     });
     o.out(
       `${was ? "stopped" : "not running"}; it stays stopped until \`fleetctl watch --terminal\` or \`fleetctl hq\` starts it`,
