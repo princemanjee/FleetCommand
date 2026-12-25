@@ -18,11 +18,14 @@ import {
   findShipClass,
   type LaunchOptions,
 } from "../src/adapters.ts";
+import { COMMANDER_ENV } from "../src/command-guard-hook.ts";
 import { commission } from "../src/commission.ts";
 import { DISPATCH_EVENT, dispatchTask } from "../src/dispatch.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
 import type { HarnessLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { sendInbox } from "../src/inbox.ts";
+import { inboxHookInstalled, runInboxHook } from "../src/inbox-hook.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import {
   claudeModeArgs,
@@ -357,6 +360,36 @@ describe("a resumed agent", () => {
     const without = await resumed(t2.repo, t2.core, () => null);
     expect(without.opts.message).not.toContain("Rule card");
     expect(excludes(without.argv)).toBeUndefined();
+  });
+
+  test("gets its rule card in the first message and its unread orders at its first step, resumed or started afresh (tasks P29.SS5.SH1.T1 and P30.SS1.SH1.T83)", async () => {
+    const CARD = ["Rule card (Commander)", "  - A made-up rule."];
+    for (const ready of [true, false]) {
+      const d = await dispatched({ ruleCard: () => CARD, ready });
+      await sendInbox(d.repo, TASK, "a made-up order");
+      // An isolated copy from before the inbox hook: the resume writes it.
+      rmSync(join(d.berth, ".claude", "settings.local.json"));
+      const { r, argv, opts } = await resumed(d.repo, d.core, () => CARD);
+      expect(r.how).toBe(ready ? "resume" : "fresh");
+      // The hook is in the `local` settings, which a launch with a card must still read.
+      expect(inboxHookInstalled(d.berth)).toBe(true);
+      expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("project,local");
+      expect(opts.env?.[COMMANDER_ENV]).toBe(TASK);
+      // A resumed conversation has the card from its brief; a fresh one is sent it again.
+      expect(opts.message?.includes(CARD.join("\n"))).toBe(!ready);
+      expect(opts.message).not.toContain("a made-up order");
+      const step = () =>
+        runInboxHook(
+          JSON.stringify({
+            hook_event_name: "PostToolUse",
+            session_id: r.session,
+          }),
+          { repo: d.repo, task: TASK, harness: "claude-code" },
+          { env: opts.env ?? {} },
+        );
+      expect(await step()).toContain("a made-up order");
+      expect(await step()).toBe("");
+    }
   });
 
   test("a REA task's server and copied skills are given again", async () => {

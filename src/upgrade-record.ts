@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const UPGRADE_RECORD_FILE = "upgrade-spread.json";
 
@@ -98,6 +99,7 @@ export function writeUpgradeRecord(
   mkdirSync(fleetHome, { recursive: true });
   const file = upgradeRecordPath(fleetHome);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
   renameSync(tmp, file);
   return next;

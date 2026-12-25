@@ -102,6 +102,7 @@ import {
 } from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import { installInboxHook } from "./inbox-hook.ts";
 import {
   asRecorded,
   fromDispatch,
@@ -938,6 +939,19 @@ export async function dispatchTask(
     } catch (e) {
       warnings.push(`command guard not installed: ${problem(e)}`);
     }
+  }
+
+  // The inbox hook (task P30.SS1.SH1.T83): a message reaches the agent at its next step. Without it the message waits
+  // for the next prompt, so a failure to write it is a warning.
+  try {
+    installInboxHook({
+      berth: berth.path,
+      repo,
+      task: item.id,
+      harness: input.shipClass.name,
+    });
+  } catch (e) {
+    warnings.push(`inbox hook not installed: ${problem(e)}`);
   }
 
   // Claude Code's permission hook (task P21.SS1.SH1.T2): its permission dialogs become prompts on the Decisions

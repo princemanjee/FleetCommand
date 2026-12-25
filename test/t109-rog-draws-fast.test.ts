@@ -76,7 +76,6 @@ describe("T109: whole-fleet reads ask every machine at once", () => {
     const lines: string[] = [];
     let open = 0;
     let most = 0;
-    const t0 = Date.now();
     const code = await runScreenFleet(
       ["--snapshots", "--json"],
       {
@@ -125,9 +124,8 @@ describe("T109: whole-fleet reads ask every machine at once", () => {
       },
     );
     expect(code).toBe(0);
-    // Three machines' snapshots at once: about one snapshot's time, not three.
+    // Three machines' snapshots open at once, not one after another: the count says so on any machine, a clock does not.
     expect(most).toBe(3);
-    expect(Date.now() - t0).toBeLessThan(1100);
     const j = JSON.parse(lines.join("\n"));
     expect(Object.keys(j.snapshots)).toEqual(["local", "mac", "rog", "pc"]);
     expect(j.snapshots.rog["/rog/dock"].plan[0].id).toBe("rog-T1");
@@ -140,7 +138,6 @@ describe("T109: whole-fleet reads ask every machine at once", () => {
     let most = 0;
     const lines: string[] = [];
     const names = ["mac", "rog", "pc"];
-    const t0 = Date.now();
     const code = await runScreenAssimilations(["--json"], {
       out: (l) => lines.push(l),
       err: () => {},
@@ -177,7 +174,6 @@ describe("T109: whole-fleet reads ask every machine at once", () => {
     });
     expect(code).toBe(0);
     expect(most).toBe(3);
-    expect(Date.now() - t0).toBeLessThan(1100);
     expect(ran).toEqual(["rea --version"]);
     const j = JSON.parse(lines.join("\n"));
     expect(j.rea).toEqual({
