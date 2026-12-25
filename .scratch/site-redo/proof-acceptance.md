@@ -48,6 +48,15 @@ bun test <38 affected files> 397 pass, 3 skip, 0 fail
 
 The dry run was repeated on `90b6dd5c`: link check 0 problems, 354 files staged, nothing pushed. The screenshots are of `ca96576d`, before that merge.
 
+## After the independent review (supervisor's message 0003)
+
+1. Creator: the "Draft for owner review" line is removed. The page's hidden `status` stays, because the site check requires it until the owner approves the page.
+2. Home: a picture slot with no picture now draws nothing. 14 slots are drawn, all with pictures; no box with a code name is left. The slots stay in `_data/home_art.yml`, so a picture added later shows.
+3. Manual pictures and private addresses belong to P24.SS3.SH1.T5.
+4. `NOTICE` now lists React, the two design systems and whose marks the insignia are.
+
+The dry run was repeated (0 link problems, nothing pushed), and Home, About and Creator were captured again on both machines; their links below show the new pages.
+
 ## Found and fixed here
 
 1. Home, Light setting: the "FleetView" title on the picture frames was 2.04:1 (AA needs 4.5:1).
@@ -60,7 +69,7 @@ The dry run was repeated on `90b6dd5c`: link check 0 problems, 354 files staged,
 ## Found and left (for the supervisor)
 
 1. **Home page shows money**, although D13 and D15 say none: the cost chart ($52 to $4), its basis line ($472, $331) and the link preview. It came in with P24.SS2.SH1.T9. The savings section also says "none is in money".
-2. **Creator page still reads "Draft for owner review: this page has not been approved for publication yet."**
+2. The Creator page's draft line was removed after review (below); the owner's approval of that page is still not recorded.
 3. At 390 px `docs/readme.html` (an old stand-alone page) and `docs/qpu/spec.html` (8 px at most) still scroll sideways.
 4. `docs/readme.html` has no main landmark; the QPU handoff's task-list boxes have no labels; axe also flags scrollable code blocks as not focusable.
 5. `assets/demo/SOURCE.md`, `assets/ds/SOURCE.md`, `player.html` and `sample-fleet.html` are published as pages of their own.
