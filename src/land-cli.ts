@@ -33,6 +33,7 @@ import {
   overdueLandings,
   realRun,
   runLandQueue,
+  seeIdleWorkers,
   startLandRun,
   type Waiting,
   waitingLine,
@@ -342,6 +343,9 @@ export async function runLandCommand(
       for (const d of docks(p.root, o)) {
         let waiting: Waiting[];
         try {
+          // Look at the catch-up workers now, so an idle one is not called working (task P30.SS1.SH1.T46).
+          if (landElsewhereAt(d.path, lo) === undefined)
+            await seeIdleWorkers(d.path, lo);
           waiting = landStatus(d.path, lo);
         } catch {
           continue; // a folder that is no longer a repository has nothing waiting
