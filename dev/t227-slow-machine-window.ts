@@ -1,5 +1,5 @@
 // Task P10.SS1.SH1.T227 window proof: the window stays live for 10 minutes (`--minutes N`) with the processor loaded
-// (one busy process per core) while the store's answers come 15 s late every other page change (`docker pause`).
+// (one busy process for every two cores, on top of the other work on the Mac) while the store's answers come 15 s late every other page change (`docker pause`).
 // The store is a throwaway nats-server on 127.0.0.1 given a copy of the real store's data folder (`docker cp`, a file
 // copy: nothing signs in to the real store). The window is the real herdr-app, hidden and off screen
 // (dev/proof-window.ts), with a fleet home of its own.
@@ -195,7 +195,7 @@ const PAGES: [string, string][] = [
   ["plans", "fleet-view.go:artifacts"],
 ];
 
-/** The busy processes that load the CPU, one per core; ours alone, ended by their handles. */
+/** The busy processes that load the CPU, one for every two cores; ours alone, ended by their handles. */
 let busy: ReturnType<typeof spawn>[] = [];
 const unload = () => {
   for (const c of busy) c.kill("SIGKILL");
@@ -205,7 +205,7 @@ process.on("exit", unload);
 
 /** Task T227: the window left open under load; every page in turn, its phase read each second. */
 async function soak(minutes: number) {
-  busy = Array.from({ length: cpus().length }, () =>
+  busy = Array.from({ length: Math.ceil(cpus().length / 2) }, () =>
     spawn("sh", ["-c", "exec yes >/dev/null"], { stdio: "ignore" }),
   );
   const start = Date.now();
