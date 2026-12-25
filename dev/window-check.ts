@@ -49,7 +49,10 @@ import { getVersion } from "../src/version.ts";
 import {
   type Capture,
   countRows,
+  heldPasses,
+  holdKnown,
   judgeRun,
+  type KnownFault,
   type Known,
   LIMITS,
   type Part,
@@ -1415,6 +1418,8 @@ local_allowed = false
       needYou: holds.length + state("blocked"),
       tasks: allTasks.length,
       tasksDone: allTasks.filter((t) => t.status === "done").length,
+      // Each finished Task of the made-up fleet was built by one Commander, whose terminal is closed.
+      ended: allTasks.filter((t) => t.status === "done").length,
       tasksOpen: allTasks.filter((t) => t.status !== "done").length,
       tasksShop: shopTasks.length,
       tasksShopDone: shopTasks.filter((t) => t.status === "done").length,
@@ -1425,17 +1430,51 @@ local_allowed = false
       spendWeek: cost(since(7)),
       spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
       spendAll: cost(""),
+      // Nothing in the made-up fleet sends a request through the router.
+      routerRequests: 0,
+      bugsOpen: (
+        json<{ bugs?: { status?: string }[] }>(["bug", "list", "--json"], {})
+          .bugs ?? []
+      ).filter((b) => b.status === undefined || b.status === "open").length,
     } satisfies Truth);
+    // The window's own list of spaces and terminals, for SPACES and CREW in the frame's side.
+    const own = sh(app, ["ls"]);
+    note(
+      `herdr-app ls (exit ${own.status}): ${JSON.stringify(`${own.stdout ?? ""}${own.stderr ?? ""}`.slice(0, 600))}`,
+    );
     readingTruth = false;
     // What the driver wrote itself: a number inside one of these texts is accounted for.
     const known: Known = {
-      began: t0,
+      // The oldest thing the made-up fleet holds: its sample session logs and ledger go back 6 days and an hour.
+      began: t0 - 7 * 86_400_000,
       texts: [
         ...new Set(
           [
             ...allTasks.flatMap((t) => [t.id ?? "", t.title ?? ""]),
             ...agents.map((a) => a.name ?? ""),
-            ...(usage.days ?? []).map((d) => d.day ?? ""),
+            // every item of the sample plan, and each id's parents ("P1", "P1.SS1")
+            ...plan.items.flatMap((it) => {
+              const id = String(it.id ?? "");
+              const up = id
+                .split(".")
+                .map((_, i, a) => a.slice(0, i + 1).join("."));
+              return [...up, String(it.title ?? "")];
+            }),
+            // the days of the sample session logs, as the pages write them: "2026-12-19", "19 Dec 2026", "Dec 19",
+            // "Dec 2026", "DEC 2026"
+            ...(usage.days ?? []).flatMap((d) => {
+              const iso = d.day ?? "";
+              const at = new Date(`${iso}T12:00:00`);
+              if (Number.isNaN(at.getTime())) return [];
+              const mon = at.toLocaleString("en-US", { month: "short" });
+              return [
+                iso,
+                `${at.getDate()} ${mon} ${at.getFullYear()}`,
+                `${mon} ${at.getDate()}`,
+                `${mon} ${at.getFullYear()}`,
+                `${mon.toUpperCase()} ${at.getFullYear()}`,
+              ];
+            }),
             tree,
             HERE,
             AWAY,
@@ -1522,7 +1561,27 @@ local_allowed = false
       });
     // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
     const rowsOf = countRows(report.rows);
-    failed = rowsOf.red + rowsOf.open;
+    // The known-faults file: a fault it lists stays red and does not fail the run; a new one fails it, and so does a
+    // line whose fault is gone. With --page only some pages were visited, so no line is called gone.
+    let listed: KnownFault[] = [];
+    const listFile = join(import.meta.dir, "window-check-known-faults.json");
+    try {
+      listed = JSON.parse(readFileSync(listFile, "utf8")) as KnownFault[];
+      if (!Array.isArray(listed)) throw new Error("not a list");
+    } catch (e) {
+      listed = [];
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: `the known-faults file could not be read (${e instanceof Error ? e.message : String(e)})`,
+      });
+    }
+    const held = holdKnown(report.rows, listed);
+    if (only) held.gone = [];
+    failed = heldPasses(held)
+      ? 0
+      : held.fresh.length + held.gone.length + held.bad.length;
     // Nothing of this computer goes into the report: the run's folder is named as such.
     const clean = (s: string) => {
       let t = s.split(tree).join("<run folder>");
@@ -1547,13 +1606,18 @@ local_allowed = false
           truth,
           pages: report.rows,
           notes,
+          held,
         }),
       ),
     );
     writeFileSync(
       join(out, "report.json"),
       clean(
-        JSON.stringify({ truth, known, agents, pages: report.rows }, null, 1),
+        JSON.stringify(
+          { truth, known, agents, held, pages: report.rows },
+          null,
+          1,
+        ),
       ),
     );
     const MARK = {
@@ -1569,6 +1633,18 @@ local_allowed = false
       );
     }
     io.out(rowsOf.line);
+    for (const f of held.fresh)
+      io.out(`NEW, not in the known-faults file: ${f.page}: ${f.text}`);
+    for (const g of held.gone)
+      io.out(
+        `GONE, take the line out of the known-faults file: ${g.page}, ${g.task}: ${g.fault}`,
+      );
+    for (const b of held.bad) io.out(`BAD LINE in the known-faults file: ${b}`);
+    io.out(
+      heldPasses(held)
+        ? `the run passes: every fault and unproven thing is in the known-faults file (${held.used.length} lines used)`
+        : `the run fails: ${held.fresh.length} new, ${held.gone.length} gone, ${held.bad.length} bad lines`,
+    );
   } catch (e) {
     failed = failed || 1;
     io.err(

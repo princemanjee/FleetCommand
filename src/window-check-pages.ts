@@ -237,11 +237,6 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
       go: `fleet-view.go:vm:${o.here}@settings`,
     },
     {
-      id: "failures",
-      title: "Failures and dollars wasted",
-      go: "fleet-view.failures",
-    },
-    {
       id: "services",
       title: "Services",
       go: "fleet-view.services:all",
@@ -323,7 +318,6 @@ const IDENT: Record<string, [string, string, string?]> = {
   clipboard: ["clipboard", "Clipboard", "view:clipboard"],
   bugs: ["bugs", "Bugs", "view:bugs"],
   assimilations: ["assimilations", "Assimilations", "view:assimilations"],
-  failures: ["failures", "Failures", "view:failures"],
   machines: ["machines", "All machines"],
   machine: ["vm/overview", "Overview", "vm:overview"],
   "machine-services": ["vm/services", "Services", "vm:services"],
@@ -345,6 +339,8 @@ export interface AppPages {
 
 /** Entries of the app's list that are no page of FleetView, each with the reason. They are said in the report. */
 export const NOT_PAGES: Record<string, string> = {
+  "view:failures":
+    "opens the list of failures as a dialog over the page that is open, not a page; ticket G2 reads dialogs",
   "view:report-bug":
     "opens the dialog to report a bug, on the page that is open; ticket G2 presses it",
   "view:assim-fixture-on":
