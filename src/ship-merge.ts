@@ -20,6 +20,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { newerThanAccepted } from "./accepted-commit.ts";
 import {
   BerthError,
   checkTaskName,
@@ -183,6 +184,19 @@ async function markDone(
  * step, or the machine could not run the check. No worker on the branch can fix it.
  */
 export class NotTheBranchError extends ShipError {}
+
+/** Why `head` is not what was accepted, or undefined; a Task with no accept is not judged here. */
+function notWhatWasAccepted(
+  root: string,
+  task: string,
+  head: string,
+  popts: { platform: Platform; home?: string },
+): string | undefined {
+  const { accepted } = findItem(requirePlan(root, popts), task);
+  return accepted === undefined
+    ? undefined
+    : newerThanAccepted(root, task, accepted, head);
+}
 
 /** Refuse a merge: record why in the ledger, then throw. Nothing has moved. */
 async function refuse(
@@ -527,6 +541,9 @@ async function mergeIntoDefault(
     result.outcome = "up-to-date";
     return result;
   }
+  const unproven = notWhatWasAccepted(root, task, theirs.out, popts);
+  if (unproven !== undefined)
+    return await refuse(root, { ship: sprint, task, branch }, unproven, popts);
   // A rebase of the branch shows it as detached in the worktree list; moving the branch
   // underneath it would break the rebase, so it is refused.
   const rebasing = rebasingAt(root, branch);
@@ -840,6 +857,8 @@ export async function mergeTask(
   }
 
   const guard = { ship: sprint, task, branch };
+  const unproven = notWhatWasAccepted(root, task, theirs.out, popts);
+  if (unproven !== undefined) return await refuse(root, guard, unproven, popts);
   await guardConfig(
     root,
     guard,

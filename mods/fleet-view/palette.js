@@ -188,6 +188,15 @@ export function runCommand(c) {
     });
     return;
   }
+  // "task:<spacedock>|<task id>" opens a Task's panel on its overview (task P29.SS2.SH1.T1).
+  const tk = /^task[:=]([^|]+)\|([^|]+)$/.exec(String(c));
+  if (tk) {
+    const slug = cachedSpacedock(tk[1].trim())?.slug ?? tk[1].trim();
+    selectProject(slug, "tasks");
+    modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(slug, tk[2].trim(), "overview")).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
   // "changes:<spacedock>|<task id>|<op>|<arg>" drives a Task's Changes tab (open, files, diff, pick, load, dir, file), so a
   // check can show the real window (task P22.SS1.SH1.T2).
   const ch = /^changes[:=]([^|]+)\|([^|]+)\|([a-z]+)(?:\|(.*))?$/.exec(String(c));

@@ -210,6 +210,9 @@ Every kind found in the Mac's ledgers. Every record also counts in its spacedock
 | `supervisor.restart` | `spacedocks`, `log` |
 | `supervisor.retried` | `spacedocks`, `log` |
 | `supervisor.stuck` | `spacedocks`, `log` |
+| `task.proof_checked` | `agents` |
+| `task.proof_passed_over` | `agents` |
+| `task.proof_run` | `agents` |
 | `usage.tokens` | `spend` |
 | `vice.finding` | `log` |
 | `vice.ready` | `spacedocks` |

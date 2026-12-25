@@ -25,7 +25,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { appendEvent } from "./ledger.ts";
-import { freshenOrigin, originBase } from "./origin-base.ts";
+import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
 
@@ -539,18 +539,43 @@ function covers(proof: WindowProof, pages: readonly string[]): string[] {
 /**
  * Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. The
  * change is what the branch adds to origin's default branch. An old copy of that only adds other Tasks' files, so a
- * fetch is made only before a refusal, and a page that asks for many Tasks waits on no network.
+ * fetch is made only before a refusal, and a page that asks for many Tasks waits on no network. When that fetch fails,
+ * files that only came in with a merge are not held against the branch: they are other Tasks' for all anyone here knows.
  */
 export function windowGate(root: string, task: string): GateResult {
   const g = gateAsKnown(root, task);
-  return g.state === "refused" && freshenOrigin(root)
-    ? gateAsKnown(root, task)
-    : g;
+  if (g.state !== "refused") return g;
+  if (freshenOrigin(root)) return gateAsKnown(root, task);
+  const unreached = originUnreached(root);
+  if (unreached === undefined) return g;
+  const own = gateAsKnown(root, task, true);
+  return own.state === "refused"
+    ? { ...own, message: `${own.message} (${unreached})` }
+    : own;
 }
 
-function gateAsKnown(root: string, task: string): GateResult {
+/** The files the branch's own commits change, and those a merge on it settles by hand; not what a merge brought in. */
+function ownFiles(root: string, change: BranchChange): Set<string> | undefined {
+  const r = git(root, [
+    "-c",
+    "core.quotePath=false",
+    "log",
+    "--first-parent",
+    "--diff-merges=dense-combined",
+    "--name-only",
+    "--no-renames",
+    "--format=",
+    `${originBase(root)}..${change.head}`,
+  ]);
+  return r.ok ? new Set(r.out.split(/\r?\n/).filter(Boolean)) : undefined;
+}
+
+function gateAsKnown(root: string, task: string, ownOnly = false): GateResult {
   const change = branchChange(root, task);
-  const gated = gatedFiles(change.files);
+  const own = ownOnly ? ownFiles(root, change) : undefined;
+  const gated = gatedFiles(
+    own === undefined ? change.files : change.files.filter((f) => own.has(f)),
+  );
   if (gated.length === 0) return { state: "not-gated", head: change.head };
   const pages = requiredPages(gated);
   const rec = readProofs(root, task);

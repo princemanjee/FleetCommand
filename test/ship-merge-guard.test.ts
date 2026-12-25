@@ -129,7 +129,10 @@ async function repoWith(
     title: "Add a file",
     desc,
   });
-  await acceptItem(repo, "t1", "accepted for the test");
+  // The work is committed after this, so the accept is dated later than it (task P29.SS2.SH1.T1).
+  await acceptItem(repo, "t1", "accepted for the test", {
+    planNow: () => new Date(Date.now() + 3_600_000),
+  });
   if (launch) await launchShip(repo, "s1");
   return repo;
 }

@@ -1,14 +1,19 @@
 // `fleetctl proof run [--task <id>] [--command "<command>"]...` and `fleetctl proof check <task>`, and the check every
 // accept makes first (`acceptProof`, task P29.SS2.SH1.T1). The proof itself is src/proof.ts.
-import { join } from "node:path";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
+import { branchHead } from "./branch-head.ts";
+import { isBuildTask, lastDispatch, quietLoopRun } from "./empty-done.ts";
 import { worktreeOf } from "./land-worker.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
+import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { findItem, PlanError, readPlan } from "./plan-store.ts";
 import {
   copyState,
   isTestCommand,
+  NOTHING_SHOWN,
   type NotRun,
   PROOF_ENV,
   PROOF_RUN_EVENT,
@@ -18,6 +23,7 @@ import {
   proofFault,
   proofFile,
   proofHelp,
+  prove,
   readProof,
   recordedProof,
   runCommands,
@@ -78,42 +84,73 @@ type Records = ReturnType<typeof readLedger>["records"];
 const recordsOf = (root: string, o: ProofIo): Records =>
   readLedger(ledgerPath(root, { platform: o.platform, home: o.home })).records;
 
-/** Run a proof's commands again, each in the state the isolated copy is in now, and record how it went. */
+/** Where a Task's proof is run again: its isolated copy, or the repository itself on the branch's commit. */
+interface Place {
+  dir: string;
+  head: string;
+  dirty: boolean;
+  /** The isolated copy is gone, so the branch's commit alone is run. */
+  gone?: boolean;
+}
+
+/** Keep how a look at a proof went: whether it held, on which commit, and why not. */
+async function recordChecked(
+  root: string,
+  data: {
+    task: string;
+    sha256?: string;
+    commit: string;
+    held: boolean;
+    why?: string;
+    failed?: { command: string; was: number; now: number }[];
+  },
+  o: ProofIo,
+): Promise<void> {
+  await appendEvent(
+    root,
+    { kind: PROOF_CHECKED_EVENT, actor: "fleetctl", data },
+    { platform: o.platform, home: o.home },
+  );
+}
+
+/** Run a proof's commands again on the work as it is now, and record how it went. `fault` is what is wrong already. */
 async function rerun(
   root: string,
   p: { proof: Proof; sha256: string },
-  berth: string,
+  at: Place,
+  fault: string | undefined,
   each: (c: ProofCommand) => void,
   o: ProofIo,
 ): Promise<Mismatch[]> {
   const { proof, sha256 } = p;
-  const at = copyState(berth);
-  const now = await runCommands(proof.task, berth, proof.commands, {
+  const now = await runCommands(proof.task, at.dir, proof.commands, {
     each,
-    uncommitted: true,
+    ...(at.gone === true ? { commit: at.head } : { uncommitted: true }),
   });
   const mismatches = proof.commands.flatMap((was, i) => {
     const c = now[i] as ProofCommand;
     return c.exit === was.exit ? [] : [{ was, now: c }];
   });
-  await appendEvent(
+  const first = mismatches[0];
+  const why =
+    first === undefined
+      ? fault
+      : `\`${first.was.command}\` ended with exit ${first.now.exit}; the proof has exit ${first.was.exit}`;
+  await recordChecked(
     root,
     {
-      kind: PROOF_CHECKED_EVENT,
-      actor: "fleetctl",
-      data: {
-        task: proof.task,
-        sha256,
-        commit: at.head,
-        held: mismatches.length === 0 && !at.dirty,
-        failed: mismatches.map((m) => ({
-          command: m.was.command,
-          was: m.was.exit,
-          now: m.now.exit,
-        })),
-      },
+      task: proof.task,
+      sha256,
+      commit: at.head,
+      held: why === undefined && !at.dirty,
+      ...(why === undefined ? {} : { why }),
+      failed: mismatches.map((m) => ({
+        command: m.was.command,
+        was: m.was.exit,
+        now: m.now.exit,
+      })),
     },
-    { platform: o.platform, home: o.home },
+    o,
   );
   return mismatches;
 }
@@ -132,6 +169,16 @@ function mismatchLines(proof: Proof, mismatches: Mismatch[]): string[] {
 }
 
 const ranLine = (c: ProofCommand) => `ran \`${c.command}\`: exit ${c.exit}`;
+const onMainLine = (c: ProofCommand, main: string) =>
+  `on ${main} without this work, \`${c.command}\`: exit ${c.main}, ${
+    c.counts === true
+      ? "so it shows the work"
+      : c.main === 0
+        ? "so it proves nothing of the work"
+        : c.main === TIMED_OUT
+          ? "as it ran out of time, which shows nothing"
+          : "but it is no try-it step and no test file that covers the change, so it does not count"
+  }`;
 
 async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const named: string[] = [];
@@ -187,8 +234,14 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
       `the try-it steps of ${task} name no command that can run here; name what proves it: fleetctl proof run --command "<command>"`,
     );
   }
-  const ran = await runCommands(task, berth, list, {
+  freshenOrigin(root);
+  const unreached = originUnreached(root);
+  if (unreached !== undefined) o.out(`note: ${unreached}`);
+  const head = copyState(berth).head;
+  const main = originBase(root);
+  const ran = await prove(task, berth, head, main, list, {
     each: (c) => o.out(ranLine(c)),
+    onMain: (c) => o.out(onMainLine(c, main)),
   });
   // One too long for a proof says nothing about the work; it stays on the proof as not run.
   for (const { step, command } of ran.filter((c) => c.exit === TIMED_OUT))
@@ -204,16 +257,31 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
       'no command ended in time; name a shorter one: fleetctl proof run --command "<command>"',
     );
   const { proof, sha256 } = writeProof(berth, task, commands, notRun);
+  // Kept beside the ledger too, so an accept can run it again once the isolated copy is closed.
+  mkdirSync(dirname(join(root, proofFile(task))), { recursive: true });
+  copyFileSync(join(berth, proofFile(task)), join(root, proofFile(task)));
+  const bad = commands.filter((c) => c.exit !== 0);
+  const shown = commands.some((c) => c.counts === true);
   await appendEvent(
     root,
     {
       kind: PROOF_RUN_EVENT,
       actor: `${BERTH_PREFIX}${task}`,
-      data: { task, sha256, commit: proof.commit, commands: commands.length },
+      data: {
+        task,
+        sha256,
+        commit: proof.commit,
+        commands: commands.length,
+        passes: bad.length === 0 && shown,
+        ...(bad[0] !== undefined
+          ? { why: `\`${bad[0].command}\` ended with exit ${bad[0].exit}` }
+          : shown
+            ? {}
+            : { why: NOTHING_SHOWN }),
+      },
     },
     { platform: o.platform, home: o.home },
   );
-  const bad = commands.filter((c) => c.exit !== 0);
   if (bad.length > 0) {
     for (const c of bad)
       for (const l of [`\`${c.command}\` ended with exit ${c.exit}:`, c.output])
@@ -222,8 +290,12 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
       "this proof does not pass, so report done will not take it. Put it right, or write a step that shows a refusal as `! <command>`",
     );
   }
+  if (!shown)
+    throw new ProofError(
+      `${NOTHING_SHOWN}. Write a test of the work and name its file: fleetctl proof run --command "bun test <file>". If nothing can show it, run fleetctl report unknown "<what>" --key <slug>`,
+    );
   o.out(
-    `wrote ${proofFile(task)}: ${commands.length} command${commands.length === 1 ? "" : "s"} on ${proof.commit.slice(0, 7)}, all with exit 0`,
+    `wrote ${proofFile(task)}:${commands.length} command${commands.length === 1 ? "" : "s"} on ${proof.commit.slice(0, 7)}, all with exit 0`,
   );
   o.out(
     `next: fleetctl report done "<what you delivered>" --proof ${proofFile(task)}`,
@@ -246,8 +318,15 @@ async function proofCheck(args: string[], o: ProofIo): Promise<number> {
       p,
       descOf(root, task, o),
       recordedProof(recordsOf(root, o), task),
-    ) ?? staleProof(proof, berth);
-  const mismatches = await rerun(root, p, berth, (c) => o.out(ranLine(c)), o);
+    ) ?? staleProof(proof, copyState(berth));
+  const mismatches = await rerun(
+    root,
+    p,
+    { dir: berth, ...copyState(berth) },
+    fault,
+    (c) => o.out(ranLine(c)),
+    o,
+  );
   if (mismatches.length === 0 && fault === undefined) {
     o.out(`the proof of ${task} holds`);
     return 0;
@@ -290,63 +369,108 @@ export async function runProofCommand(
   }
 }
 
-/** What the Task's latest done report says of its proof: the hash, or undefined with none. */
-function reportedProof(records: Records, task: string): string | undefined {
-  const done = records
-    .filter(
-      (r) =>
-        r.kind === REPORT_KIND &&
-        r.actor === `${BERTH_PREFIX}${task}` &&
-        r.data?.state === "done",
-    )
-    .at(-1);
-  const p = done?.data?.proof as { sha256?: unknown } | undefined;
-  return typeof p?.sha256 === "string" ? p.sha256 : undefined;
+/** A Task's done report: the latest one that carries a proof, else the latest; undefined when it never reported done. */
+function doneReport(
+  records: Records,
+  task: string,
+): { line: string; sha256?: string; commit?: string } | undefined {
+  const all = records.filter(
+    (r) =>
+      r.kind === REPORT_KIND &&
+      r.actor === `${BERTH_PREFIX}${task}` &&
+      r.data?.state === "done",
+  );
+  const proofOf = (r: Records[number]) =>
+    r.data?.proof as { sha256?: unknown; commit?: unknown } | undefined;
+  const last =
+    all.filter((r) => typeof proofOf(r)?.sha256 === "string").at(-1) ??
+    all.at(-1);
+  if (last === undefined) return undefined;
+  const { sha256, commit } = proofOf(last) ?? {};
+  return {
+    line: String(last.data?.line ?? ""),
+    ...(typeof sha256 === "string" ? { sha256 } : {}),
+    ...(typeof commit === "string" ? { commit } : {}),
+  };
 }
 
 /** What {@link acceptProof} found: whether the accept may go on, and what to say either way. */
 export interface AcceptProof {
   ok: boolean;
   lines: string[];
+  /** The commit that was looked at: what the accept is given for. */
+  commit?: string;
 }
 
 /**
- * The one rule every accept follows, the owner's, the First Mate's and the automatic ones: the proof a Task was
- * reported done with is run again and must hold. Nothing here rejects a Task: a proof that does not hold is for the
- * First Mate to judge, who sends it back or passes it with a reason (`override`).
+ * The one rule every accept follows, the First Mate's and the automatic ones: a build Task was reported done with a
+ * proof, and that proof is run again on the work as it is now and holds. Nothing here rejects a Task: a proof that does
+ * not hold is for the First Mate to judge, who sends it back or passes it with a reason (`override`). The owner's own
+ * accept by hand (`owner`) goes on whatever the proof says, with a plain warning.
  *
  *   * `run: true` (`fleetctl task accept`) runs it now. The automatic accepts run while a page is read, so they pass
  *     `run: false`: they go on only when the same proof held on the same commit already, else the Task waits.
- *   * With no proof on record (a scout, a Task reported done before there were proofs), or no isolated copy on this
- *     machine, nothing can be run again. The accept goes on, and that is said and kept in the ledger.
+ *   * With the isolated copy closed, the branch's own commit is run in a fresh copy: the kept proof's commands, or the
+ *     try-it steps when no proof was kept here. When that cannot be done either, the accept is refused.
+ *   * A Task that is no build work (a scout, a grilling, a loop's run that found nothing) has no proof: that is said.
  */
 export async function acceptProof(
   root: string,
   task: string,
-  o: ProofIo & { run: boolean; override?: string },
+  o: ProofIo & { run: boolean; override?: string; owner?: boolean },
 ): Promise<AcceptProof> {
+  const popts = { platform: o.platform, home: o.home };
+  const records = recordsOf(root, o);
+  const done = doneReport(records, task);
+  const berth = berthOfTask(root, task);
+  const branch = branchHead(root, task);
+  const at: Place | undefined =
+    berth !== undefined
+      ? { dir: berth, ...copyState(berth) }
+      : branch !== undefined
+        ? { dir: root, head: branch, dirty: false, gone: true }
+        : undefined;
+  const given = at === undefined ? {} : { commit: at.head };
   const passOver = async (why: string): Promise<AcceptProof> => {
     await appendEvent(
       root,
-      { kind: PROOF_PASSED_EVENT, actor: "fleetctl", data: { task, why } },
-      { platform: o.platform, home: o.home },
+      {
+        kind: PROOF_PASSED_EVENT,
+        actor: "fleetctl",
+        data: { task, why, ...given },
+      },
+      popts,
     );
-    return { ok: true, lines: [`warning: ${why}`] };
+    return { ok: true, lines: [`warning: ${why}`], ...given };
   };
-  const records = recordsOf(root, o);
-  const reported = reportedProof(records, task);
-  if (reported === undefined)
-    return await passOver(
-      `${task} has no proof on record, so nothing was run again`,
-    );
-  const refuse = async (lines: string[]): Promise<AcceptProof> => {
+  /** `kept`: the ledger has it already. */
+  const refuse = async (
+    lines: string[],
+    kept = false,
+  ): Promise<AcceptProof> => {
     const why = lines.at(-1) as string;
-    if (o.override !== undefined && o.override.trim() !== "") {
-      const p = await passOver(
-        `${why}; accepted all the same: "${o.override.trim()}"`,
-      );
-      return { ok: true, lines: [...lines.slice(0, -1), ...p.lines] };
+    const word =
+      o.override !== undefined && o.override.trim() !== ""
+        ? `accepted all the same: "${o.override.trim()}"`
+        : o.owner === true
+          ? "accepted all the same, by the owner's own hand"
+          : undefined;
+    if (word !== undefined) {
+      const p = await passOver(`${why}; ${word}`);
+      return { ...p, lines: [...lines.slice(0, -1), ...p.lines] };
     }
+    if (o.run && !kept && at !== undefined)
+      await recordChecked(
+        root,
+        {
+          task,
+          ...(done?.sha256 === undefined ? {} : { sha256: done.sha256 }),
+          commit: at.head,
+          held: false,
+          why,
+        },
+        o,
+      );
     return {
       ok: false,
       lines: [
@@ -355,42 +479,61 @@ export async function acceptProof(
       ],
     };
   };
-  const berth = berthOfTask(root, task);
-  const checked = records
-    .filter(
-      (r) =>
-        r.kind === PROOF_CHECKED_EVENT &&
-        r.data?.task === task &&
-        r.data?.sha256 === reported,
+
+  if (done?.sha256 === undefined) {
+    if (
+      !isBuildTask(root, task, lastDispatch(records, task), popts) ||
+      (done !== undefined && quietLoopRun(root, task, records, done.line))
     )
-    .at(-1);
-  if (berth === undefined)
-    return checked?.data?.held === true
-      ? { ok: true, lines: [] }
-      : await passOver(
-          `the proof of ${task} was not run again: its isolated copy is not on this machine`,
-        );
-  let p: ReturnType<typeof readProof>;
+      return await passOver(
+        `${task} is no build work, so it has no proof and nothing was run again`,
+      );
+    return await refuse([
+      done === undefined
+        ? `${task} is a build Task with no done report on this machine, so nothing shows that it works`
+        : `${task} is a build Task that was reported done without a proof, so nothing shows that it works`,
+    ]);
+  }
+  if (at === undefined)
+    return await refuse([
+      `the branch of ${task} is not on this machine, so its proof cannot be run again here`,
+    ]);
+
+  let p: ReturnType<typeof readProof> | undefined;
   let fault: string | undefined;
   try {
-    p = readProof(join(berth, proofFile(task)), task);
+    p = readProof(join(at.dir, proofFile(task)), task);
     fault =
-      p.sha256 === reported
+      p.sha256 === done.sha256
         ? proofFault(p, descOf(root, task, o), recordedProof(records, task))
         : "the proof is not the one it was reported done with";
     // A file nobody can vouch for is not run.
-    if (fault !== undefined)
+    if (fault !== undefined && at.gone !== true)
       return await refuse([`${fault}: ${proofHelp(task)}`]);
-    fault = staleProof(p.proof, berth);
+    if (fault !== undefined) p = undefined;
   } catch (e) {
     if (!(e instanceof ProofError)) throw e;
-    return await refuse([e.message]);
+    if (at.gone !== true) return await refuse([e.message]);
   }
+  fault =
+    done.commit !== undefined && done.commit !== at.head
+      ? `the proof is of commit ${done.commit.slice(0, 7)}, and the branch is on ${at.head.slice(0, 7)}`
+      : p === undefined
+        ? undefined
+        : staleProof(p.proof, at);
+
   if (!o.run) {
     if (fault !== undefined) return await refuse([fault]);
-    return checked?.data?.held === true &&
-      checked.data.commit === p.proof.commit
-      ? { ok: true, lines: [] }
+    const checked = records
+      .filter(
+        (r) =>
+          r.kind === PROOF_CHECKED_EVENT &&
+          r.data?.task === task &&
+          r.data?.sha256 === done.sha256,
+      )
+      .at(-1);
+    return checked?.data?.held === true && checked.data.commit === at.head
+      ? { ok: true, lines: [], ...given }
       : {
           ok: false,
           lines: [
@@ -398,22 +541,62 @@ export async function acceptProof(
           ],
         };
   }
-  const mismatches = await rerun(
-    root,
-    p,
-    berth,
-    (c) => o.out(`proof: ${ranLine(c)}`),
-    o,
-  );
-  for (const n of p.proof.not_run) o.out(`proof: ${notRunLine(n)}`);
-  if (!p.proof.commands.some((c) => c.step !== undefined))
-    o.out(
-      "proof: none of the try-it steps could be run; the agent named these commands itself",
+
+  const each = (c: ProofCommand) => o.out(`proof: ${ranLine(c)}`);
+  try {
+    if (p === undefined) return await fromSteps();
+    const mismatches = await rerun(root, p, at, fault, each, o);
+    for (const n of p.proof.not_run) o.out(`proof: ${notRunLine(n)}`);
+    if (!p.proof.commands.some((c) => c.step !== undefined))
+      o.out(
+        "proof: none of the try-it steps could be run; the agent named these commands itself",
+      );
+    if (mismatches.length === 0 && fault === undefined)
+      return { ok: true, lines: [], ...given };
+    return await refuse(
+      [
+        ...mismatchLines(p.proof, mismatches),
+        fault ?? "the proof does not hold",
+      ],
+      true,
     );
-  if (mismatches.length === 0 && fault === undefined)
-    return { ok: true, lines: [] };
-  return await refuse([
-    ...mismatchLines(p.proof, mismatches),
-    fault ?? "the proof does not hold",
-  ]);
+  } catch (e) {
+    if (!(e instanceof ProofError)) throw e;
+    return await refuse([
+      `the proof of ${task} could not be run again: ${e.message}`,
+    ]);
+  }
+
+  /** The isolated copy is closed and no proof was kept here: the try-it steps say whether the branch works. */
+  async function fromSteps(): Promise<AcceptProof> {
+    const head = (at as Place).head;
+    const { commands } = tryItCommands(descOf(root, task, o), task);
+    if (commands.length === 0)
+      return await refuse([
+        `the isolated copy of ${task} is closed, its proof is not on this machine, and its try-it steps name no command that can run here, so nothing can show that it works`,
+      ]);
+    const ran = await prove(task, root, head, originBase(root), commands, {
+      each,
+    });
+    const bad = ran.filter((c) => c.exit !== 0);
+    const why =
+      bad[0] !== undefined
+        ? `\`${bad[0].command}\` ended with exit ${bad[0].exit} on ${head.slice(0, 7)}`
+        : (fault ??
+          (ran.some((c) => c.counts === true) ? undefined : NOTHING_SHOWN));
+    if (why !== undefined)
+      return await refuse([
+        ...bad.flatMap((c) => [
+          `\`${c.command}\` ended with exit ${c.exit}:`,
+          ...c.output.split("\n").map((l) => `    ${l}`),
+        ]),
+        why,
+      ]);
+    await recordChecked(
+      root,
+      { task, sha256: done?.sha256, commit: head, held: true },
+      o,
+    );
+    return { ok: true, lines: [], ...given };
+  }
 }

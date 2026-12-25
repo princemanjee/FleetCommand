@@ -111,7 +111,8 @@ async function accept(cwd: string, ...flags: string[]) {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd,
-    env: {},
+    // As the First Mate runs it, from an agent's terminal; the owner's own hand is test/proof-gate.test.ts.
+    env: flags.includes("--owner-override") ? {} : { CLAUDECODE: "1" },
     land: false,
     callerRole: async () => undefined,
   });
@@ -285,7 +286,14 @@ describe("report done on a build Task", () => {
     const p = JSON.parse(readFileSync(join(s.berth, FILE), "utf8")) as Proof;
     expect(p.task).toBe("T1");
     expect(p.commands).toEqual([
-      { step: 1, command: CHECK, exit: 0, output: "all ok" },
+      {
+        step: 1,
+        command: CHECK,
+        exit: 0,
+        output: "all ok",
+        main: 1,
+        counts: true,
+      },
     ]);
     expect(git(s.berth, "status", "--porcelain")).not.toContain("copy-");
     expect(git(s.repo, "worktree", "list")).not.toContain("copy-");
@@ -340,7 +348,14 @@ describe("report done on a build Task", () => {
     for (const c of ["true", "git status", "fleetctl task accept T1 ok"])
       expect((await proof(["run", "--command", c], s.berth)).code).toBe(1);
     expect(existsSync(join(s.berth, FILE))).toBe(false);
-    expect((await proof(["run", "--command", CHECK], s.berth)).code).toBe(0);
+    writeFileSync(
+      join(s.berth, "check.test.ts"),
+      `import { expect, test } from "bun:test";\nimport { existsSync } from "node:fs";\ntest("t", () => expect(existsSync(import.meta.dir + "/check.txt")).toBe(true));\n`,
+    );
+    git(s.berth, "add", "check.test.ts");
+    git(s.berth, "commit", "-qm", "a test of it");
+    const named = ["run", "--command", "bun test ./check.test.ts"];
+    expect((await proof(named, s.berth)).code).toBe(0);
     expect((await done(s.berth, FILE)).ready).toBe("T1");
   });
 
@@ -498,18 +513,6 @@ describe("the proof is run again", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("fleetctl proof run");
     expect(status(s.repo)).toBe("review");
-  });
-
-  test("a Task with no proof on record, or no isolated copy here, is accepted, and that is said", async () => {
-    const old = await sample();
-    const o = await accept(old.repo);
-    expect(o.code).toBe(0);
-    expect(o.err).toContain("no proof on record");
-    const s = await proved();
-    git(s.repo, "worktree", "remove", "--force", s.berth);
-    const r = await accept(s.repo);
-    expect(r.code).toBe(0);
-    expect(r.err).toContain("not run again");
   });
 });
 

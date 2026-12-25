@@ -451,7 +451,10 @@ export async function settleQuietRuns(
       });
       for (const l of p.lines) deps.log?.(`loops: ${task}: ${l}`);
       if (!p.ok) continue;
-      await acceptItem(root, task, QUIET_ACCEPTANCE, deps.plan ?? {});
+      await acceptItem(root, task, QUIET_ACCEPTANCE, {
+        ...deps.plan,
+        acceptedCommit: p.commit,
+      });
       await moveItem(root, task, "done", deps.plan ?? {});
       closed.push(task);
     } catch (e) {

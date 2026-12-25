@@ -14,6 +14,7 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -32,6 +33,7 @@ import {
 } from "../src/decision-files.ts";
 import { pushDecisions } from "../src/decision-push.ts";
 import { readLandQueue } from "../src/land.ts";
+import { ledgerPath } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
@@ -125,7 +127,35 @@ function machine(dir: string): string {
   setLandAuto(dir, false);
   mkdirSync(join(dir, ".fleet", "ledger"), { recursive: true });
   writeFileSync(planPath(dir), `${JSON.stringify(plan(), null, 1)}\n`);
+  proofHeld(dir, T1, `origin/fleet/cmd/${T1}`);
+  proofHeld(dir, T2, `origin/fleet/cmd/${T2}`);
   return dir;
+}
+
+/** `task` was reported done with a proof that held in a second run, as every accept needs (task P29.SS2.SH1.T1). */
+function proofHeld(dir: string, task: string, ref: string): void {
+  const commit = git(dir, "rev-parse", ref);
+  const sha256 = task.slice(-1).repeat(64);
+  const lines = [
+    {
+      kind: "ship.report",
+      actor: `cmd-${task}`,
+      data: { state: "done", line: "built", proof: { sha256, commit } },
+    },
+    {
+      kind: "task.proof_checked",
+      actor: "fleetctl",
+      data: { task, sha256, commit, held: true },
+    },
+  ].map((r, i) =>
+    JSON.stringify({
+      v: 1,
+      id: `${task}-${i}`,
+      ts: "2026-12-01T00:00:00.000Z",
+      ...r,
+    }),
+  );
+  appendFileSync(ledgerPath(dir), `${lines.join("\n")}\n`);
 }
 
 let n = 0;
@@ -542,6 +572,9 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
     const T6 = "P1.SS1.SH1.T6";
     branch(pc, T6, `fleet/cmd/${T4}`, "Build the import");
     addReview(pc, T6, "Build the import");
+    // With no proof it waits, whatever else is settled.
+    expect((await settleReviews(pc)).accepted).not.toContain(T6);
+    proofHeld(pc, T6, `fleet/cmd/${T6}`);
     expect((await settleReviews(pc)).accepted).toContain(T6);
   });
 

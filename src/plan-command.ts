@@ -121,6 +121,8 @@ export interface PlanCommandOptions {
    * the real steps, unless FLEETCTL_NO_AUTOLAND=1 (the test preload sets it). Tests pass stand-ins.
    */
   land?: LandDeps | false;
+  /** `task accept`: the commit whose proof was looked at just now. */
+  acceptedCommit?: string;
   /**
    * Merges the project's plan with the plan home's before the command reads it (task P10.SS1.SH1.T97). Default:
    * pullFromHome (src/plan-home.ts), off in tests. Tests pass a stand-in.
@@ -1276,7 +1278,10 @@ export async function runPlanCommand(
         await assertNotAgent("accept", cwd, platform, o);
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
-        const item = await acceptItem(root, id, words, so);
+        const item = await acceptItem(root, id, words, {
+          ...so,
+          acceptedCommit: o.acceptedCommit,
+        });
         o.out(`accepted ${id}: "${item.accepted?.words}"`);
         if (
           o.land !== false &&

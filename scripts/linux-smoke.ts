@@ -19,8 +19,8 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import pkg from "../package.json" with { type: "json" };
 import { SAMPLE_PLAN, SHIP, TASK } from "../dev/dev-gate.ts";
+import pkg from "../package.json" with { type: "json" };
 import {
   buildArgs,
   buildLabel,
@@ -592,17 +592,19 @@ export async function smokeOn(
           ),
           "commit stand-in work",
         );
-        // And while it has no proof (task P29.SS2.SH1.T1).
+        // And while it has no proof (task P29.SS2.SH1.T1): its try-it step fails without the work.
         must(
           fleetctl(
-            berth,
-            "proof",
-            "run",
-            "--command",
-            "git cat-file -e HEAD:smoke-work.txt",
+            repo,
+            "task",
+            "set",
+            TASK,
+            "--desc",
+            "Try it: (1) `grep -q work smoke-work.txt`.",
           ),
-          "fleetctl proof run",
+          "fleetctl task set",
         );
+        must(fleetctl(berth, "proof", "run"), "fleetctl proof run");
         must(
           fleetctl(
             berth,

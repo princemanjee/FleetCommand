@@ -6,6 +6,7 @@
 // is the owner, and runs the gate before `task accept` (src/plan-command.ts) and `ship merge`.
 import { hostname } from "node:os";
 import { terminalRole } from "./agent-guard.ts";
+import { originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import {
   assertNotAgent,
@@ -159,6 +160,7 @@ export async function runTaskAccept(
       throw new WindowProofError("--proof-override needs a reason");
     const { value: rootArg } = takeFlag(rest, "root");
     const task = rest.find((a) => !a.startsWith("--"));
+    let commit: string | undefined;
     if (task !== undefined) {
       const root = findRepoRoot(rootArg ?? o.cwd ?? ".", {
         platform: o.platform,
@@ -182,15 +184,23 @@ export async function runTaskAccept(
           ...o,
           run: true,
           override: why ?? override,
+          owner: notOwner(await callerContext(o)) === null,
         });
+        const unreached = originUnreached(root);
+        if (unreached !== undefined)
+          o.err(`fleetctl task: warning: ${unreached}`);
         for (const l of p.lines) o.err(`fleetctl task: ${l}`);
         if (!p.ok) {
           o.err(`fleetctl task: not accepted: ${task} is as it was`);
           return 1;
         }
+        commit = p.commit;
       }
     }
-    return await runPlanCommand("task", ["accept", ...rest], o);
+    return await runPlanCommand("task", ["accept", ...rest], {
+      ...o,
+      acceptedCommit: commit,
+    });
   } catch (e) {
     if (e instanceof WindowProofError || e instanceof PlanError) {
       for (const l of e.message.split("\n")) o.err(`fleetctl task: ${l}`);

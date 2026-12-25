@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -852,6 +853,11 @@ test("complete flow: grilling to spec to tickets, First Mate merge, awaiting bui
         return { outcome: "merged", task, branch: "main", head: "123" };
       },
     },
+  );
+
+  // The accept went through the rule of every accept: a grilling has no proof, and that is kept (task P29.SS2.SH1.T1).
+  expect(readFileSync(ledgerPath(repo), "utf8")).toContain(
+    `"task":"${a.grillTask}","why":"${a.grillTask} is no build work`,
   );
 
   let shown = (await run(["show", id, "--json"])).json();

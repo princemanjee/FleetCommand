@@ -17,6 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { formatBlockReason, impliedReason } from "./blocked-review.ts";
+import { branchHead } from "./branch-head.ts";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -206,6 +207,8 @@ export interface Acceptance {
   words: string;
   /** When it was given (ISO 8601). */
   at: string;
+  /** The commit of the branch it was given for; a landing takes no newer work (task P29.SS2.SH1.T1). */
+  commit?: string;
 }
 
 /** One comment on a task. */
@@ -768,6 +771,8 @@ export interface PlanOptions
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
   strictId?: boolean;
+  /** `acceptItem`: the commit whose proof was looked at; default the head of the Task's branch. */
+  acceptedCommit?: string;
   /** The clock for the dates an item records (tests). */
   planNow?: () => Date;
 }
@@ -1076,7 +1081,8 @@ function acceptanceProblems(
       !writes.acceptance &&
       item.accepted !== undefined &&
       (item.accepted.words !== old?.accepted?.words ||
-        item.accepted.at !== old?.accepted?.at)
+        item.accepted.at !== old?.accepted?.at ||
+        item.accepted.commit !== old?.accepted?.commit)
     )
       out.push(
         `${item.id}: only fleetctl task accept records the owner's acceptance`,
@@ -2076,6 +2082,7 @@ export async function acceptItem(
 ): Promise<PlanItem> {
   if (words.trim() === "")
     throw new PlanError("say in your own words what you accept");
+  const commit = o.acceptedCommit ?? branchHead(root, id);
   return updatePlan(root, { ...o, [WRITES_ACCEPTANCE]: true }, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
     const before = requireTaskItem(current, id);
@@ -2084,6 +2091,7 @@ export async function acceptItem(
       accepted: {
         words: words.trim(),
         at: (o.planNow?.() ?? new Date()).toISOString(),
+        ...(commit === undefined ? {} : { commit }),
       },
     };
     return {

@@ -41,7 +41,7 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
-import { acceptProof } from "./proof-cli.ts";
+import { type AcceptProof, acceptProof } from "./proof-cli.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
 
@@ -152,7 +152,7 @@ async function proofAllows(
   task: string,
   o: DecisionFileOptions,
   out: SettleResult,
-): Promise<boolean> {
+): Promise<AcceptProof> {
   const p = await acceptProof(root, task, {
     platform: o.platform,
     home: o.home,
@@ -162,7 +162,7 @@ async function proofAllows(
   });
   if (p.ok) out.said.push(...p.lines);
   else out.waiting.push({ task, why: p.lines[0] ?? "its proof does not hold" });
-  return p.ok;
+  return p;
 }
 
 /** Settle every Task in review of the plan at `root` (see the head of this file). */
@@ -189,8 +189,12 @@ export async function settleReviews(
         continue;
       }
       if (t.accepted === undefined) {
-        if (!(await proofAllows(root, t.id, o, out))) continue;
-        await acceptItem(root, t.id, MERGED_WORDS, o);
+        const proved = await proofAllows(root, t.id, o, out);
+        if (!proved.ok) continue;
+        await acceptItem(root, t.id, MERGED_WORDS, {
+          ...o,
+          acceptedCommit: proved.commit,
+        });
       }
       await moveItem(root, t.id, "done", o);
       out.closed.push(t.id);
@@ -235,13 +239,17 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
       continue;
     }
-    if (!(await proofAllows(root, t.id, o, out))) continue;
+    const proved = await proofAllows(root, t.id, o, out);
+    if (!proved.ok) continue;
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
     if (last === undefined) {
       const held = await holdTask(root, { origin: t.id, ...d }, o);
       if (held.hold?.state !== "answered") continue;
     }
-    await acceptItem(root, t.id, REVIEW_WORDS, o);
+    await acceptItem(root, t.id, REVIEW_WORDS, {
+      ...o,
+      acceptedCommit: proved.commit,
+    });
     out.accepted.push(t.id);
   }
   return out;

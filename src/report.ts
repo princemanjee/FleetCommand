@@ -7,8 +7,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { newerThanAccepted } from "./accepted-commit.ts";
 import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
+import { branchHead } from "./branch-head.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
 import {
   type DecisionOption,
@@ -23,6 +25,7 @@ import {
   emptyDoneReason,
   isBuildTask,
   lastDispatch,
+  quietLoopRun,
   routeKey,
 } from "./empty-done.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -57,6 +60,7 @@ import {
   readPlan,
 } from "./plan-store.ts";
 import {
+  copyState,
   PROOF_ENV,
   ProofError,
   proofFault,
@@ -423,7 +427,10 @@ async function refuseEmptyDone(
   throw new ReportError(`${reason}${routeNote}`);
 }
 
-/** Whether a done report comes from a catch-up worker: its Task is accepted already, or its landing waits for it. */
+/**
+ * Whether a done report comes from a catch-up worker that only merged: its Task is accepted already and the branch is
+ * the accepted commit with merges of the default branch, or its landing waits for it. Newer work needs its own proof.
+ */
 async function landsAlready(
   root: string,
   task: string,
@@ -431,8 +438,14 @@ async function landsAlready(
 ): Promise<boolean> {
   try {
     const plan = readPlan(root, popts);
-    if (plan?.items.find((i) => i.id === task)?.accepted !== undefined)
-      return true;
+    const accepted = plan?.items.find((i) => i.id === task)?.accepted;
+    if (accepted !== undefined) {
+      const head = branchHead(root, task);
+      return (
+        head === undefined ||
+        newerThanAccepted(root, task, accepted, head) === undefined
+      );
+    }
     const { readLandQueue } = await import("./land.ts");
     return readLandQueue(root).some(
       (e) => e.task === task && e.state === "catching-up",
@@ -469,11 +482,10 @@ async function requireProof(
     home: o.home,
   };
   if (input.proof === undefined) {
-    const dispatch = lastDispatch(
-      readLedger(ledgerPath(root, o)).records,
-      task,
-    );
-    if (!isBuildTask(root, task, dispatch, popts)) return undefined;
+    const records = readLedger(ledgerPath(root, o)).records;
+    if (!isBuildTask(root, task, lastDispatch(records, task), popts))
+      return undefined;
+    if (quietLoopRun(root, task, records, input.line)) return undefined;
     if (await landsAlready(root, task, popts)) return undefined;
     throw new ReportError(
       `${task} is a build Task and this done report has no proof: ${proofHelp(task)}. If you cannot establish that it works, run fleetctl report unknown "<what>" --key <slug>`,
@@ -498,7 +510,7 @@ async function requireProof(
         p,
         plan?.items.find((i) => i.id === task)?.desc ?? "",
         recordedProof(readLedger(ledgerPath(root, o)).records, task),
-      ) ?? staleProof(p.proof, top);
+      ) ?? staleProof(p.proof, copyState(top));
     if (fault !== undefined)
       throw new ProofError(`${fault}: ${proofHelp(task)}`);
     return proofSummary(p);
