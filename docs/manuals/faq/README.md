@@ -185,7 +185,7 @@ In FleetView, the **Tasks** page shows the same as `fleetctl task list` and `fle
 fleetctl inbox send <task> "Keep to src/auth.ts only."
 ```
 
-The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. It is also typed into the agent's terminal. The agent reads it with `fleetctl inbox list <task>` and acknowledges it with `fleetctl inbox ack <task> <number>`.
+The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. A working agent gets it at its next step, an idle one has it typed into its terminal, and no agent can report `done` before it has read it. `fleetctl inbox list <task>` says whether it was read. The agent acknowledges it with `fleetctl inbox ack <task> <number>`.
 
 Use the inbox. Do not type into an agent's terminal yourself.
 
