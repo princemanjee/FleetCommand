@@ -525,6 +525,11 @@ describe("the other screens", () => {
     await build();
     sb.projects = [];
     expect(sb.countOf("projects", 0)).toBe("0"); // the store has no project
+    // Its names are in and the projects are not built from them yet: "SPACEDOCKS 0" in the pictures.
+    LIVE.values.set("spacedocks", "mac.Beta.listing", { name: "Beta" }, 1);
+    LIVE.proj = { ...LIVE.proj, list: [] };
+    expect(sb.countOf("projects", 0)).toBe("…");
+    expect(dash.dashUnread([])).toBe(true);
   });
 
   test("the Dashboard's tiles of a part are 'at least'", async () => {

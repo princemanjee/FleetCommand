@@ -1808,6 +1808,8 @@ export async function runProjectsBuild(sleep) {
 }
 /** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
+/** Whether the store names any project, built into the list or not yet: an empty list is then not "none" (task P30.SS1.SH1.T60). */
+export const liveHasProjects = () => LIVE.values.keys("spacedocks").some((k) => k.endsWith(".listing"));
 /** How the last stepwise build went: { ms, slices, longest, at }. */
 export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
 /**
