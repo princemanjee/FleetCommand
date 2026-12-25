@@ -5,8 +5,10 @@
 import { describe, expect, test } from "bun:test";
 import { hindsightTunnelArgv } from "../src/hindsight.ts";
 import { acceptHostKey, hostKeyArgs } from "../src/host-key.ts";
+import { type LocalRoute, openTunnel } from "../src/local-route.ts";
 import { sshTunnelArgv } from "../src/memory-remote.ts";
 import { previewSshArgv } from "../src/preview.ts";
+import { spawnSshTunnel } from "../src/providers.ts";
 import type { SshResult } from "../src/run-captured.ts";
 import { runSectorCommand } from "../src/sector.ts";
 import type { SshCall } from "../src/sector-add.ts";
@@ -128,5 +130,52 @@ describe("T69: an ssh destination never reaches ssh as an option", () => {
       expect(bad.calls).toEqual([]);
       expect(bad.err).toContain("cannot be used as an ssh destination");
     }
+  });
+
+  test("the forward to a model server on another machine: -- before the destination, none for one that could be an option", async () => {
+    const forward = async (target: string) => {
+      const ran: string[][] = [];
+      const client = {
+        call: (async (method: string, params: { argv?: string[] }) => {
+          if (method === "machine.list")
+            return { machines: [{ name: "studio", target }] };
+          if (method === "terminal.run") {
+            ran.push(params.argv ?? []);
+            return { address: "t1" };
+          }
+          return {};
+        }) as never,
+      };
+      const route = {
+        on: "studio",
+        server: "http://127.0.0.1:8000/v1",
+      } as LocalRoute;
+      const opened = await openTunnel(client, route, {
+        sleep: async () => {},
+        now: () => 0,
+        freePort: async () => 54321,
+        accepts: async () => true,
+        sshAlias: () => false,
+      }).then(
+        () => true,
+        () => false,
+      );
+      return { opened, ran };
+    };
+    const good = await forward("tester@studio.example");
+    expect(good.opened).toBe(true);
+    expect(good.ran[0]?.slice(-2)).toEqual(["--", "tester@studio.example"]);
+    for (const d of ["-oProxyCommand=calc", "tester@studio.example -oX=y"]) {
+      const bad = await forward(d);
+      expect(bad.opened).toBe(false);
+      expect(bad.ran).toEqual([]);
+    }
+  });
+
+  test("the forward to a provider's server takes no destination that could be an option", async () => {
+    for (const d of ["-oProxyCommand=calc", "studio.example -oX=y", ""])
+      await expect(spawnSshTunnel(d, "8000")).rejects.toThrow(
+        "cannot be used as an ssh destination",
+      );
   });
 });
