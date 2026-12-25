@@ -6,35 +6,35 @@
 // The rule in doubt: wake. A repeat costs a little; a lost wake leaves work stuck.
 //
 // Before a delivery, each queued report or finding is judged twice:
-//   1. Is it over? The ledger that holds its record says so by what stands after it there: its key or finding resolved,
-//      or, for a `done` only, its Task landed. A `done` that is its Task's only one is over too once the plan has the
-//      Task done. Such a wake leaves the queue untold.
+//   1. Is it over? Only the ledger that holds its record can say so, by what stands after it there: its key or finding
+//      resolved, or, for a `done` only, its Task landed or accepted into the landing queue. The plan is not asked: it
+//      cannot say whether a Task was done before or after a report, and a done Task dispatched again stays done in it.
+//      Such a wake leaves the queue untold.
 //   2. Was it told? The First Mate's own machine keeps what the First Mate was told, `watcher/wake/told.json`. The sending
 //      machine asks it (`fleetctl wake ask`, run there through herdr-core), sends, then confirms (`fleetctl wake told`).
 //
-// A report is named by project, Task, state, key and words, so new words are always news; a finding by its key.
+// A report is named by its record's id: the same record in two ledgers is one thing, and every new report is news, the
+// same words again too. What was said to its Task in between may stand in another machine's ledger, so this one cannot
+// tell whether it is only a repeat.
 //
-// The clocks of two machines are never compared. Each ledger counts how often a thing ended before a record of it:
-// by `resolved` or, for a report, by a message to its Task, a new dispatch, and with no key another state. The list
-// keeps, for the last telling, each machine's count. A machine whose count changed has it open again: told. A machine
-// not in the list yet has the same thing from its own ledger: it is dropped only when the machine that told it answers
-// (`fleetctl wake stands`) that its own is open still, at the count that was told. No answer, or another count: told.
+// A finding is named by its key, since each machine finds it for itself. The clocks of two machines are never compared:
+// each ledger counts how often a finding was resolved before a record of it. The list keeps, for the last telling, each
+// machine's count. A machine whose count changed has it open again, and it is told. For a machine not in the list yet
+// it is dropped only when the machine that told it answers (`fleetctl wake stands`) that its own is open still, at the
+// count that was told. No answer, or another count: told.
 //
 // Nothing is lost on the way: `ask` only reserves a thing for LEASE_MS, and until the send is confirmed another machine
 // keeps its own copy queued. When the First Mate's machine cannot be asked (an older fleetctl, a cut link), the wake is
 // sent on what this machine knows. A wake of any other kind is not judged.
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { BERTH_PREFIX } from "./berth.ts";
 import { forgetQueued } from "./change-check.ts";
-import { DISPATCH_EVENT } from "./dispatch.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { INBOX_ACCEPTED } from "./inbox.ts";
-import { LAND_LANDED_EVENT } from "./land.ts";
+import { LAND_LANDED_EVENT, LAND_QUEUED_EVENT } from "./land.ts";
 import {
   type LedgerRecord,
   ledgerPath,
@@ -42,7 +42,6 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { type PlanItem, readPlan } from "./plan-store.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
@@ -65,12 +64,8 @@ export interface Offer {
   task?: string;
   state: string;
   key?: string;
-  /** A hash of a report's words. */
-  words?: string;
-  /** How often this thing ended before this record, by the asker's own ledger. */
+  /** How often a finding was resolved before this record, by the asker's own ledger; 0 for a report. */
   count: number;
-  /** A `done` with no other `done` of its Task since the dispatch: the Task's acceptance can only mean this one. */
-  only?: boolean;
 }
 
 /** `tell` it; it is `over`; it was `told`; or another machine is telling it now, so `wait`. */
@@ -106,10 +101,7 @@ export function thingOf(o: Offer): string {
   return JSON.stringify([
     lower(o.spacedock),
     o.kind,
-    lower(o.task ?? ""),
-    o.state,
-    o.key ?? "",
-    o.words ?? "",
+    o.kind === REPORT_KIND ? o.id : `${o.state} ${o.key}`,
   ]);
 }
 
@@ -128,11 +120,7 @@ function offerOf(e: WakeEntry): Offer | undefined {
     return { ...base, ...key, kind: e.kind };
   const task = taskOf(e.actor);
   if (e.kind !== REPORT_KIND || task === undefined) return undefined;
-  const words = createHash("sha256")
-    .update(e.line.trim())
-    .digest("hex")
-    .slice(0, 16);
-  return { ...base, ...key, kind: e.kind, task, words };
+  return { ...base, ...key, kind: e.kind, task };
 }
 
 const reportOf = (r: LedgerRecord, o: Offer): boolean =>
@@ -145,14 +133,8 @@ function resolves(r: LedgerRecord, o: Offer): boolean {
   return o.kind === VICE_FINDING_KIND || reportOf(r, o);
 }
 
-/** Whether what comes after this record is a new occasion: the same report after it is told again. */
-function ends(r: LedgerRecord, o: Offer): boolean {
-  if (resolves(r, o)) return true;
-  if (o.kind !== REPORT_KIND) return false;
-  if (r.kind === INBOX_ACCEPTED || r.kind === DISPATCH_EVENT)
-    return same(r.data?.task, o.task);
-  return o.key === undefined && reportOf(r, o) && r.data?.state !== o.state;
-}
+const queuedToLand = (r: LedgerRecord, o: Offer): boolean =>
+  r.kind === LAND_QUEUED_EVENT && same(r.data?.task, o.task);
 
 const landed = (r: LedgerRecord, o: Offer): boolean =>
   (r.kind === "ship.merge" || r.kind === LAND_LANDED_EVENT) &&
@@ -162,66 +144,59 @@ const landed = (r: LedgerRecord, o: Offer): boolean =>
 export function judge(
   o: Offer,
   records: readonly LedgerRecord[],
-): { over: boolean; count: number; only: boolean } {
+): { over: boolean; count: number } {
   const at = records.findIndex((r) => r.id === o.id);
-  const none = { over: false, count: 0, only: false };
-  if (at < 0) return none;
+  if (at < 0) return { over: false, count: 0 };
   const before = records.slice(0, at);
   const after = records.slice(at + 1);
   const isDone = o.kind === REPORT_KIND && o.state === "done";
-  const dispatched = before.map(
-    (r) => r.kind === DISPATCH_EVENT && same(r.data?.task, o.task),
-  );
+  // A Task goes into the landing queue when it is accepted, and again by itself for a retry or a later report. Only
+  // its first time, after its first `done`, is surely an acceptance of this one.
+  const first =
+    isDone &&
+    !before.some(
+      (r) =>
+        queuedToLand(r, o) ||
+        landed(r, o) ||
+        (reportOf(r, o) && r.data?.state === "done"),
+    );
   return {
-    over: after.some((r) => resolves(r, o) || (isDone && landed(r, o))),
-    count: before.filter((r) => ends(r, o)).length,
-    only:
-      isDone &&
-      !before
-        .slice(dispatched.lastIndexOf(true) + 1)
-        .some((r) => reportOf(r, o) && r.data?.state === "done"),
+    over: after.some(
+      (r) =>
+        resolves(r, o) ||
+        (isDone && landed(r, o)) ||
+        (first && queuedToLand(r, o)),
+    ),
+    count:
+      o.kind === VICE_FINDING_KIND
+        ? before.filter((r) => resolves(r, o)).length
+        : 0,
   };
 }
 
-/** The records and plan items of a project on this machine; empty when they cannot be read, which proves nothing. */
-function projectHere(
-  spacedock: string,
-  o: HomeOptions,
-): { records: LedgerRecord[]; items: PlanItem[] } {
-  let records: LedgerRecord[] = [];
-  let items: PlanItem[] = [];
+/** A project's records on this machine; empty when they cannot be read, which proves nothing. */
+function recordsHere(spacedock: string, o: HomeOptions): LedgerRecord[] {
   const dock = listSpacedocks({ fleetHome: o.fleetHome }).find(
     (d) => d.exists && same(d.name, spacedock),
   );
-  if (dock === undefined) return { records, items };
+  if (dock === undefined) return [];
   try {
-    records = readLedger(ledgerPath(dock.path)).records;
+    return readLedger(ledgerPath(dock.path)).records;
   } catch {
-    // left empty
+    return [];
   }
-  try {
-    items = readPlan(dock.path)?.items ?? [];
-  } catch {
-    // left empty
-  }
-  return { records, items };
 }
 
 /** Each project of the offers is read once. */
-function projects(
-  o: HomeOptions,
-): (x: Offer) => ReturnType<typeof projectHere> {
-  const read = new Map<string, ReturnType<typeof projectHere>>();
+function ledgers(o: HomeOptions): (x: Offer) => LedgerRecord[] {
+  const read = new Map<string, LedgerRecord[]>();
   return (x) => {
     const name = lower(x.spacedock);
-    const got = read.get(name) ?? projectHere(name, o);
+    const got = read.get(name) ?? recordsHere(name, o);
     read.set(name, got);
     return got;
   };
 }
-
-const planHasDone = (x: Offer, items: readonly PlanItem[]): boolean =>
-  x.only === true && items.find((i) => same(i.id, x.task))?.status === "done";
 
 // ---------------------------------------------------------------------------
 // What the First Mate was told, kept on its own machine
@@ -283,13 +258,13 @@ export function answerWakeStands(
   offers: readonly Offer[],
   o: HomeOptions = {},
 ): string[] {
-  const read = projects(o);
+  const read = ledgers(o);
   return offers
     .filter((x) => {
-      const { records } = read(x);
+      const records = read(x);
       return (
         records.length > 0 &&
-        records.filter((r) => ends(r, x)).length === x.count
+        records.filter((r) => resolves(r, x)).length === x.count
       );
     })
     .map((x) => x.id);
@@ -306,13 +281,13 @@ export async function answerWakeAsk(
 ): Promise<Record<string, Verdict>> {
   const file = toldFile(homeOf(o));
   const machine = canonHost(m.machine);
-  const read = projects(o);
-  // Told by another machine than the asker, which never had it at that telling: is it still open where it was told?
+  // A finding told by another machine than the asker, which never had it at that telling: is it still open where it was told?
   // Asked before the lock is taken, since it may take a while.
   const ask = new Map<string, Offer[]>();
   const known = readTold(file);
   for (const x of m.offers) {
     const was = known.get(thingOf(x));
+    if (x.kind === REPORT_KIND) continue; // the same record: nothing to ask
     if (was?.by === undefined || machine in was.counts) continue;
     const list = ask.get(was.by) ?? [];
     list.push({ ...x, count: was.counts[was.by] ?? -1 });
@@ -338,10 +313,6 @@ export async function answerWakeAsk(
     const now = (o.now ?? Date.now)();
     const out: Record<string, Verdict> = {};
     for (const x of m.offers) {
-      if (planHasDone(x, read(x).items)) {
-        out[x.id] = "over";
-        continue;
-      }
       const thing = thingOf(x);
       const was = told.get(thing) ?? { counts: {} };
       if (
@@ -356,7 +327,8 @@ export async function answerWakeAsk(
         machine in was.counts
           ? was.counts[machine] === x.count
           : was.by !== undefined &&
-            standing.has(`${x.id}|${was.by}|${was.counts[was.by]}`);
+            (x.kind === REPORT_KIND ||
+              standing.has(`${x.id}|${was.by}|${was.counts[was.by]}`));
       if (covered) {
         out[x.id] = "told";
         told.set(thing, {
@@ -474,15 +446,13 @@ export function createWakeGate(
       const verdicts = new Map<string, Verdict>();
       // One thing twice in one batch: the newest speaks for it.
       const newest = new Map<string, Offer>();
-      const read = projects(o);
+      const read = ledgers(o);
       for (const e of entries) {
         const x = offerOf(e);
         if (x === undefined) continue;
-        const { records, items } = read(x);
-        const j = judge(x, records);
+        const j = judge(x, read(x));
         x.count = j.count;
-        x.only = j.only;
-        if (j.over || planHasDone(x, items)) {
+        if (j.over) {
           verdicts.set(x.id, "over");
           continue;
         }

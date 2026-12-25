@@ -16,16 +16,25 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { readSweep, setBaseline, watchedState } from "../src/change-check.ts";
 import { commission } from "../src/commission.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { type LedgerInput, ledgerPath, makeRecord } from "../src/ledger.ts";
+import {
+  type LedgerInput,
+  type LedgerRecord,
+  ledgerPath,
+  makeRecord,
+} from "../src/ledger.ts";
 import { type Plan, planPath } from "../src/plan-store.ts";
 import {
+  CLAIM_MS,
+  claimPending,
   type DeliveryResult,
   deliverWakes,
   enqueueWake,
   FIRST_MATE_ROLE,
+  giveBackClaims,
   listPending,
   pendingCount,
   ROLE_LABEL,
@@ -80,6 +89,11 @@ function fleet() {
   const record = async (m: Machine, input: LedgerInput) => {
     await sleep(3); // no two records in one millisecond
     const r = makeRecord(input, new Date(Date.now() + m.clockOff));
+    copy(m, r);
+    return r;
+  };
+  /** A record as it stands in a machine's ledger, made there or copied. */
+  const copy = (m: Machine, r: LedgerRecord) => {
     appendFileSync(ledgerPath(m.root), `${JSON.stringify(r)}\n`);
     const w = wakeFromRecord("dock", r);
     if (w !== undefined) enqueueWake(wakeQueuePaths(m.home), w);
@@ -154,7 +168,7 @@ function fleet() {
           },
     });
   const queued = (m: Machine) => pendingCount(wakeQueuePaths(m.home));
-  return { pc, mac, got, o, record, deliver, report, finding, queued };
+  return { pc, mac, got, o, record, copy, deliver, report, finding, queued };
 }
 
 function planWith(status: string): Plan {
@@ -270,14 +284,32 @@ describe("a done Task", () => {
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
   });
 
-  test("accepted in the First Mate's plan: its only done is over; a second done is told, since which was accepted is in doubt", async () => {
+  test("accepted, so queued to land, after its first report: no wake; queued again after a later one: a wake", async () => {
     const f = fleet();
     await f.report(f.mac, "done", "built it");
-    setPlan(f.pc, planWith("done"));
+    await f.record(f.mac, { kind: "land.queued", data: { task: T } });
     expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
     await f.report(f.mac, "done", "and one thing more");
+    await f.record(f.mac, { kind: "land.queued", data: { task: T } });
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
   });
+
+  for (const kind of ["ship.dispatch", "ship.resume"])
+    test(`second review 1: a done Task after a new ${kind} keeps plan status done, and its new done wakes`, async () => {
+      for (const first of [true, false]) {
+        const f = fleet();
+        for (const m of [f.pc, f.mac]) setPlan(m, planWith("done"));
+        if (first) {
+          await f.report(f.mac, "done", "built it");
+          await f.record(f.mac, { kind: "land.queued", data: { task: T } });
+          await f.record(f.mac, { kind: "land.landed", data: { task: T } });
+          await f.deliver(f.mac);
+        }
+        await f.record(f.mac, { kind, data: { task: T } });
+        await f.report(f.mac, "done", "built it");
+        expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+      }
+    });
 
   for (const state of ["blocked", "failed", "needs-decision"])
     test(`review 1: ${state} after a done that was told still wakes when the Task is merged and accepted`, async () => {
@@ -302,12 +334,93 @@ describe("a done Task", () => {
 });
 
 describe("nothing is lost", () => {
-  test("review 2: the same key with new words wakes; with the same words it does not", async () => {
+  test("the same record in both machines' ledgers is one wake, whichever tells it", async () => {
+    for (const [one, two] of [
+      ["pc", "mac"],
+      ["mac", "pc"],
+    ] as const) {
+      const f = fleet();
+      const r = await f.report(f[one], "blocked", "no shell", "no-shell");
+      f.copy(f[two], r);
+      expect(await f.deliver(f[one])).toEqual({ delivered: 1 });
+      expect(await f.deliver(f[two])).toEqual({ held: "nothing-queued" });
+    }
+  });
+
+  test("second review 2: the same words again wake, when the answer in between is in another machine's ledger", async () => {
     const f = fleet();
     await f.report(f.mac, "blocked", "no shell", "no-shell");
     await f.deliver(f.mac);
+    await f.record(f.pc, { kind: "inbox.accepted", data: { task: T } });
     await f.report(f.mac, "blocked", "no shell", "no-shell");
+    expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+  });
+
+  test("second review 4: a keyed blocked sent again after an hour, still open: one wake more", async () => {
+    const f = fleet();
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
+    await f.deliver(f.mac);
+    f.mac.clockOff = 3_600_000;
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
+    expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
     expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
+  });
+
+  test("second review 3: a wake claimed by a process that ended before the send is given back and sent once", async () => {
+    const f = fleet();
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
+    const claim = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `const q = await import(${JSON.stringify(pathToFileURL(join(import.meta.dir, "..", "src", "wake-queue.ts")).href)});
+         console.log(q.claimPending(q.wakeQueuePaths(${JSON.stringify(f.mac.home)})).length);`,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(claim.stdout.trim()).toBe("1");
+    expect(f.queued(f.mac)).toBe(0);
+    expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+    expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
+  });
+
+  test("a claim of a live process stands, until it is far too old for a send", async () => {
+    const f = fleet();
+    const wakes = wakeQueuePaths(f.mac.home);
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
+    expect(claimPending(wakes)).toHaveLength(1);
+    expect(giveBackClaims(wakes)).toBe(0);
+    expect(giveBackClaims(wakes, Date.now() + CLAIM_MS + 1000)).toBe(1);
+    expect(f.queued(f.mac)).toBe(1);
+  });
+
+  test("the lessons cannot be read: the wake is back in the queue", async () => {
+    const f = fleet();
+    await f.report(f.pc, "blocked", "no shell", "no-shell");
+    const mate = {
+      address: "t1",
+      labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+      state: "live",
+      status: { state: "idle" },
+    };
+    await expect(
+      deliverWakes(
+        { call: (async () => ({ terminals: [mate] })) as never },
+        wakeQueuePaths(f.pc.home),
+        {
+          lessons: async () => {
+            throw new Error("no lessons");
+          },
+        },
+      ),
+    ).rejects.toThrow("no lessons");
+    expect(f.queued(f.pc)).toBe(1);
+  });
+
+  test("review 2: the same key with new words wakes", async () => {
+    const f = fleet();
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
+    await f.deliver(f.mac);
     await f.report(f.mac, "blocked", "no shell, and no network", "no-shell");
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
     expect(f.got.at(-1)).toContain("no network");

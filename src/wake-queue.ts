@@ -4,11 +4,13 @@
 // `<fleet home>/watcher/wake/`:
 //   pending/<id>.json  a wake not yet delivered (written to a temp file and renamed, so a
 //                      reader never sees half a wake)
-//   sent/<id>.json     a wake that has been claimed for delivery
-// Claiming is a rename from pending to sent, which only one caller can win, so the stop hook
+//   sending/<pid>-<ms>/<id>.json  a wake that process claimed for delivery then, and has not sent yet
+//   sent/<id>.json     a wake that was sent, or left the queue untold because it was over
+// Claiming is a rename out of pending, which only one caller can win, so the stop hook
 // and the delivery step can never send the same wake twice. A wake is named after its ledger
 // record id, so a record the watcher handles twice (a kill between handling and saving its
-// position) is queued once. If a send fails the claimed wakes go back to pending.
+// position) is queued once. If a send fails the claimed wakes go back to pending, and so do those of a
+// process that ended before it sent them (task P30.SS1.SH1.T66).
 // Standard library only.
 import {
   existsSync,
@@ -16,6 +18,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   writeFileSync,
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
@@ -73,14 +76,19 @@ export interface WakeGate {
 export interface WakeQueuePaths {
   dir: string;
   pending: string;
+  sending: string;
   sent: string;
 }
+
+/** A claim older than this is given back even when its process id is in use: the send itself takes seconds. */
+export const CLAIM_MS = 10 * 60_000;
 
 export function wakeQueuePaths(fleetHome: string): WakeQueuePaths {
   const dir = joinPath(PLAT, fleetHome, "watcher", "wake");
   return {
     dir,
     pending: joinPath(PLAT, dir, "pending"),
+    sending: joinPath(PLAT, dir, "sending"),
     sent: joinPath(PLAT, dir, "sent"),
   };
 }
@@ -138,6 +146,7 @@ export function enqueueWake(paths: WakeQueuePaths, entry: WakeEntry): boolean {
   const name = `${safeName(entry.id)}.json`;
   if (
     existsSync(joinPath(PLAT, paths.pending, name)) ||
+    claimFile(paths, name) !== undefined ||
     existsSync(joinPath(PLAT, paths.sent, name))
   )
     return false;
@@ -187,11 +196,14 @@ export function claimPending(
   paths: WakeQueuePaths,
   take: (entry: WakeEntry) => boolean = () => true,
 ): WakeEntry[] {
-  mkdirSync(paths.sent, { recursive: true });
+  const waiting = names(paths.pending);
+  if (waiting.length === 0) return [];
+  const dir = joinPath(PLAT, paths.sending, `${process.pid}-${Date.now()}`);
+  mkdirSync(dir, { recursive: true });
   const got: WakeEntry[] = [];
-  for (const n of names(paths.pending)) {
+  for (const n of waiting) {
     const from = joinPath(PLAT, paths.pending, n);
-    const to = joinPath(PLAT, paths.sent, n);
+    const to = joinPath(PLAT, dir, n);
     const e = readEntry(from);
     if (e !== undefined && !take(e)) continue;
     try {
@@ -201,9 +213,92 @@ export function claimPending(
     }
     if (e !== undefined) got.push(e);
   }
+  dropEmpty(dir);
   return got.sort(
     (a, b) => a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id),
   );
+}
+
+function claimDirs(paths: WakeQueuePaths): string[] {
+  try {
+    return readdirSync(paths.sending).filter((d) => /^\d+-\d+$/.test(d));
+  } catch {
+    return [];
+  }
+}
+
+/** Removes a claim's folder once nothing is in it. */
+function dropEmpty(dir: string): void {
+  try {
+    rmdirSync(dir);
+  } catch {
+    // not empty, or gone
+  }
+}
+
+/** Where a claimed wake's file is, when it is claimed. */
+function claimFile(paths: WakeQueuePaths, name: string): string | undefined {
+  return claimDirs(paths)
+    .map((d) => joinPath(PLAT, paths.sending, d, name))
+    .find((f) => existsSync(f));
+}
+
+function moveClaimed(
+  paths: WakeQueuePaths,
+  entries: readonly WakeEntry[],
+  to: string,
+): void {
+  mkdirSync(to, { recursive: true });
+  for (const e of entries) {
+    const n = `${safeName(e.id)}.json`;
+    const from = claimFile(paths, n);
+    if (from === undefined) continue; // given back already
+    try {
+      renameSync(from, joinPath(PLAT, to, n));
+    } catch {
+      continue;
+    }
+    dropEmpty(joinPath(PLAT, from, ".."));
+  }
+}
+
+/** Claimed wakes that were sent, or that nobody has to be told of. */
+export function finishClaimed(
+  paths: WakeQueuePaths,
+  entries: readonly WakeEntry[],
+): void {
+  moveClaimed(paths, entries, paths.sent);
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as { code?: string }).code === "EPERM";
+  }
+}
+
+/** Put wakes back in the queue whose process ended between claiming and sending them. Returns how many. */
+export function giveBackClaims(
+  paths: WakeQueuePaths,
+  now: number = Date.now(),
+): number {
+  let n = 0;
+  for (const d of claimDirs(paths)) {
+    const [pid, at] = d.split("-").map(Number) as [number, number];
+    if (alive(pid) && now - at < CLAIM_MS) continue;
+    const dir = joinPath(PLAT, paths.sending, d);
+    for (const f of names(dir))
+      try {
+        renameSync(joinPath(PLAT, dir, f), joinPath(PLAT, paths.pending, f));
+        n++;
+      } catch {
+        // another process gave it back
+      }
+    dropEmpty(dir);
+  }
+  return n;
 }
 
 /** Take queued wakes that no longer hold out of the queue, without telling anyone. */
@@ -239,19 +334,9 @@ export function staleTerminalGone(
 /** Put claimed wakes back in the queue after a failed send. */
 export function releaseClaimed(
   paths: WakeQueuePaths,
-  entries: WakeEntry[],
+  entries: readonly WakeEntry[],
 ): void {
-  for (const e of entries) {
-    const n = `${safeName(e.id)}.json`;
-    try {
-      renameSync(
-        joinPath(PLAT, paths.sent, n),
-        joinPath(PLAT, paths.pending, n),
-      );
-    } catch {
-      // already gone
-    }
-  }
+  moveClaimed(paths, entries, paths.pending);
 }
 
 /** More wakes than this are told as a count, not item by item. */
@@ -399,6 +484,7 @@ export async function deliverWakes(
   paths: WakeQueuePaths,
   o: DeliveryOptions = {},
 ): Promise<DeliveryResult> {
+  giveBackClaims(paths);
   if (pendingCount(paths) === 0) {
     if (o.idle !== undefined) o.idle.since = undefined;
     return { held: "nothing-queued" };
@@ -432,8 +518,7 @@ export async function deliverWakes(
     if (now - o.idle.since < (o.idleMs ?? WAKE_IDLE_MS))
       return { held: "settling" };
   }
-  // Asked before anything is claimed: another machine may take a while to answer, and a wake that is claimed when
-  // this process ends is never sent.
+  // Asked before anything is claimed: another machine may take a while to answer.
   const asked = await o.gate?.ask(
     listPending(paths).filter(sendable),
     elsewhere ? mate.address.slice(0, mate.address.indexOf("/")) : undefined,
@@ -452,17 +537,16 @@ export async function deliverWakes(
     o.closed,
   );
   if (got.length === 0) {
+    finishClaimed(paths, claimed);
     await asked?.settle([]);
     // What is left is being told by another machine: kept until that is certain.
     const waits =
       asked !== undefined && listPending(paths).some((e) => sendable(e));
     return { held: waits ? "told-elsewhere" : "nothing-queued" };
   }
-  const block =
-    o.lessons === undefined
-      ? { text: "", commit: () => {} }
-      : await o.lessons();
+  let block = { text: "", commit: () => {} };
   try {
+    if (o.lessons !== undefined) block = await o.lessons();
     // `if: idle` makes the core refuse the text when the status changed since the check. It matches only the
     // core's raw word "idle": a First Mate in "done" (idle to agentState) was refused with status_mismatch on
     // every pass, so the wakes never left (task P1.SS2.SH1.T10, the Mac watcher's log); "done" is sent unguarded,
@@ -473,10 +557,11 @@ export async function deliverWakes(
       mate.status?.state === "idle" ? { if: "idle" } : {},
     );
   } catch (e) {
-    releaseClaimed(paths, got);
+    releaseClaimed(paths, claimed);
     await asked?.settle([]);
     throw e;
   }
+  finishClaimed(paths, claimed);
   block.commit();
   await asked?.settle(claimed);
   return { delivered: got.length };
