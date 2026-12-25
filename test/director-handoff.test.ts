@@ -10,11 +10,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   makeStandinFleet,
   ownerCharter,
   type StandinFleet,
 } from "../scripts/director-standin.ts";
+import { launchAgent, type ShipClass } from "../src/adapters.ts";
 import { machineInbox } from "../src/chain.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
 import {
@@ -28,6 +30,7 @@ import {
   type WaitingInput,
 } from "../src/director-handoff.ts";
 import { LABEL_ROLE } from "../src/dispatch.ts";
+import { createHcClient } from "../src/herdr/client.ts";
 import type { MachineView, Terminal } from "../src/herdr/types.ts";
 import { inboxHistory, listInbox, runInboxCommand } from "../src/inbox.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
@@ -41,7 +44,8 @@ import {
   wakeFromRecord,
   wakeQueuePaths,
 } from "../src/wake-queue.ts";
-import { pollLedgers, watcherPaths } from "../src/watcher.ts";
+import { pollLedgers, runWatcher, watcherPaths } from "../src/watcher.ts";
+import { findHc, startPrivateCore } from "./private-core.ts";
 
 const MIN = 60_000;
 const T0 = Date.parse("2026-12-25T10:00:00Z");
@@ -487,5 +491,106 @@ describe("a new question wakes the First Mate", () => {
     expect(woken("first-mate", "mate-mac")).toBe(false);
     expect(woken("director", "T1")).toBe(false);
     expect(woken("director", "mate-mac")).toBe(true);
+  });
+
+  const hc = findHc();
+  test.skipIf(hc === undefined)(
+    "a real watcher types it into an idle First Mate's terminal within a minute, once (skipped without hc)",
+    async () => {
+      const f = await stuck();
+      f.terminals.push(firstMate("mac"));
+      await at(f, 0);
+      const core = startPrivateCore(hc as string);
+      const homeBefore = process.env.FLEET_HOME;
+      process.env.FLEET_HOME = f.fleetHome;
+      const stop = new AbortController();
+      let watching: Promise<unknown> | undefined;
+      try {
+        const session = await core.connect(60_000);
+        const client = createHcClient(session);
+        await client.hello();
+        const fake: ShipClass = {
+          name: "fake",
+          description: "test harness",
+          program: process.execPath,
+          args: [join(import.meta.dir, "fixtures", "fake-harness.mjs")],
+          modelFlag: "--model",
+          cheapModel: "none",
+          trustPrompts: [],
+        };
+        const mate = await launchAgent(client, fake, {
+          name: "mate",
+          labels: { [LABEL_ROLE]: FIRST_MATE_ROLE },
+          readyTimeoutMs: 40_000,
+        });
+        const turn = async () =>
+          (await client.call("terminal.get", { terminal: mate.address }))
+            .turn ?? 0;
+        // The watcher as it ships, its own idle wait included; only its Director is off, which starts real agents.
+        watching = runWatcher({
+          fleetHome: f.fleetHome,
+          directorMs: null,
+          connect: { env: core.env },
+          signal: stop.signal,
+        });
+        await sleep(2000);
+        expect(await turn()).toBe(0);
+        const asked = Date.now();
+        expect((await at(f, 31)).asked).toHaveLength(1);
+        while ((await turn()) < 1 && Date.now() - asked < MIN) await sleep(200);
+        expect(await turn()).toBe(1);
+        expect(Date.now() - asked).toBeLessThan(MIN);
+        expect(listPending(wakeQueuePaths(f.fleetHome))).toEqual([]);
+        await at(f, 32);
+        await sleep(2000);
+        expect(await turn()).toBe(1);
+        session.close();
+      } finally {
+        stop.abort();
+        await watching;
+        core.stop();
+        if (homeBefore === undefined) delete process.env.FLEET_HOME;
+        else process.env.FLEET_HOME = homeBefore;
+      }
+    },
+    240_000,
+  );
+});
+
+describe("a question over two projects", () => {
+  test("sent again, it goes to the project it was first sent to, though that project's Task has started", async () => {
+    const f = await stuck();
+    const sent: string[] = [];
+    const pass = (minutes: number, docks: string[]) =>
+      askAboutWaiting({
+        fleetHome: f.fleetHome,
+        machine: "mac",
+        now: T0 + minutes * MIN,
+        waitMinutes: 0,
+        skips: docks.map((d) => ({
+          task: {
+            spacedock: d,
+            root: `/${d}`,
+            id: "T1",
+            title: d,
+            priority: "normal",
+          },
+          why: "out",
+          cause: "login:claude-code",
+        })),
+        roots: [],
+        unread: [],
+        dryRun: false,
+        note: async () => {},
+        firstMate: { machine: "pc", core: "pc" },
+        tell: async (to) => {
+          sent.push(`${to.spacedock} ${to.root}`);
+          throw new Error("no answer in time");
+        },
+        clear: async () => {},
+      });
+    await pass(0, ["one", "two"]);
+    await pass(1, ["two"]);
+    expect(sent).toEqual(["one /one", "one /one"]);
   });
 });
