@@ -297,7 +297,15 @@ async function runReport(
       err(`fleetctl report: warning: ${r.pushWarning}`);
     for (const w of r.heredocWrites ?? [])
       err(`fleetctl report: warning: ${w}`);
-    if (r.landing === "queued" || r.landing === "landing")
+    if (r.onMain !== undefined)
+      out(
+        `the branch is already on ${r.onMain}: nothing is left to merge${
+          r.landing === "queued" || r.landing === "landing"
+            ? "; the landing queue closes its landing now"
+            : ""
+        }`,
+      );
+    else if (r.landing === "queued" || r.landing === "landing")
       out("the catch-up worker reported done: the landing queue runs now");
     else if (r.landing === "landed") out("landed");
     else if (r.landing === "stuck")

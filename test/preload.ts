@@ -101,6 +101,11 @@ process.env.FLEETCTL_NO_SECRET_SYNC ??= "1";
 delete process.env.HC_SOCKET;
 delete process.env.HC_TERMINAL_SOCKET;
 process.env.HC_SESSION = `fc-test-none-${process.pid}`;
+// 7. The suite acts as the owner, also when an agent runs it in its own isolated copy (task P30.SS1.SH1.T47):
+//    a command only the owner or the supervisor runs would refuse there. A test of that rule names its own caller.
+delete process.env.FLEET_COMMANDER_TASK;
+delete process.env.HC_TERMINAL_ID;
+callerDefaults.cwd = tmpdir();
 
 import { spawnSync } from "node:child_process";
 import {
@@ -115,6 +120,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { callerDefaults } from "../src/agent-guard.ts";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { processEnd } from "../src/proc.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
