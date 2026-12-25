@@ -3,6 +3,9 @@
 // `fleetctl secret` here and sends the Mac only its hash. The rest read this machine's copy or hand it a change.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import COMPOSE from "../containers/delta-store/docker-compose.yml" with {
+  type: "text",
+};
 import { isFleetContainer } from "./container-self.ts";
 import { hashText, renameOver } from "./delta-copy.ts";
 import { bucketOf, createDeltaSource, PATH } from "./delta-fill.js";
@@ -16,9 +19,6 @@ import {
   writeDeltaJoin,
 } from "./delta-machine.ts";
 import { DELTA_PORT, sha256 } from "./delta-master.ts";
-import COMPOSE from "../containers/delta-store/docker-compose.yml" with {
-  type: "text",
-};
 import { DELTA_MASTER_PROGRAM as PROGRAM } from "./delta-master-embedded.ts";
 import { getFleetHome, thisSector } from "./fleet-home.ts";
 import {

@@ -69,6 +69,12 @@ import {
 } from "./host-key.ts";
 import { readJoin } from "./livestore-health.ts";
 import { sshTargetProblem } from "./ssh-target.ts";
+import {
+  forgetKeyCommand,
+  readTailnet,
+  type TailnetPeer,
+  whyNotTrusted,
+} from "./tailnet-trust.ts";
 import { withTimeLimit } from "./time-limit.ts";
 
 export const ROSTER_FILE = "fleet-members.json";
@@ -704,61 +710,19 @@ export interface TailscalePeer {
   ips: string[];
 }
 
-/** The peers in `tailscale status --json` output (Peer.*.DNSName without its dot, Peer.*.TailscaleIPs); none when Tailscale is not running. */
+/**
+ * This account's own plain machines in `tailscale status --json` output; none when Tailscale is not running. A machine
+ * of another account, one shared in, a tagged one or an exit node is on the tailnet but is not a fleet member's (third
+ * review of task P30.SS1.SH1.T69): the rules, and their words, are in src/tailnet-trust.ts.
+ */
 export function parseTailscalePeers(stdout: string): TailscalePeer[] {
-  try {
-    const s = JSON.parse(stdout) as {
-      BackendState?: string;
-      Self?: { UserID?: unknown };
-      Peer?: unknown;
-    };
-    if (s.BackendState !== "Running") return [];
-    if (typeof s.Peer !== "object" || s.Peer === null) return [];
-    // Only this account's own plain machines (third review of task P30.SS1.SH1.T69): a machine of another
-    // account, one shared in, a tagged one or an exit node is on the tailnet but is not a fleet member's.
-    const owner = s.Self?.UserID;
-    if (typeof owner !== "number" || owner === 0) return [];
-    const out: TailscalePeer[] = [];
-    for (const p of Object.values(s.Peer)) {
-      if (typeof p !== "object" || p === null) continue;
-      const peer = p as {
-        DNSName?: unknown;
-        TailscaleIPs?: unknown;
-        UserID?: unknown;
-        ShareeNode?: unknown;
-        ExitNode?: unknown;
-        ExitNodeOption?: unknown;
-        Tags?: unknown;
-      };
-      const unset = (v: unknown) =>
-        v === undefined || v === null || v === false;
-      if (peer.UserID !== owner) continue;
-      if (!unset(peer.ShareeNode)) continue;
-      if (!unset(peer.ExitNode) || !unset(peer.ExitNodeOption)) continue;
-      if (
-        !unset(peer.Tags) &&
-        !(Array.isArray(peer.Tags) && peer.Tags.length === 0)
-      )
-        continue;
-      const name =
-        typeof peer.DNSName === "string"
-          ? peer.DNSName.trim().replace(/\.$/, "").toLowerCase()
-          : "";
-      const ips = (Array.isArray(peer.TailscaleIPs) ? peer.TailscaleIPs : [])
-        .filter((x): x is string => typeof x === "string")
-        .map((x) => x.toLowerCase());
-      out.push({ name, ips });
-    }
-    return out;
-  } catch {
-    return [];
-  }
+  return ownPeers(readTailnet(stdout));
 }
 
-/** The peers this machine's own Tailscale lists; none when it is not installed or not running. */
-export function localTailscalePeers(): TailscalePeer[] {
-  const status = tailscaleStatus();
-  return status === undefined ? [] : parseTailscalePeers(status);
+function ownPeers(peers: TailnetPeer[] | undefined): TailscalePeer[] {
+  return (peers ?? [])
+    .filter((p) => p.stops.length === 0)
+    .map(({ name, ips }) => ({ name, ips }));
 }
 
 /**
@@ -951,7 +915,7 @@ export interface MemberRow {
   target?: string;
   /** The machine it is reached through. */
   through?: string;
-  /** Why a waiting member is not added here. */
+  /** Why a waiting member is not added here, or a direct one that is not connected was not reached another way. */
   why?: string;
 }
 
@@ -970,6 +934,7 @@ export function memberRows(
       continue;
     }
     const local = machines.find((x) => x.id === m.id);
+    const said = failures[m.id];
     if (local !== undefined) {
       rows.push({
         name: m.name,
@@ -977,6 +942,9 @@ export function memberRows(
         how: "direct",
         state: local.state,
         target: local.target,
+        ...(local.state === "connected" || said?.say === undefined
+          ? {}
+          : { why: said.say }),
       });
       continue;
     }
@@ -1006,8 +974,8 @@ export function memberRows(
         ? `another machine here is already called ${m.name}`
         : target === undefined
           ? "no machine has recorded a way to reach it"
-          : failures[m.id] !== undefined
-            ? `could not add it here: ${failures[m.id]?.why} (${new Date(failures[m.id]?.at_ms ?? 0).toISOString()}); the next sync tries again`
+          : said !== undefined
+            ? `${said.say === undefined ? "" : `${said.say} What was tried: `}could not add it here: ${said.why} (${new Date(said.at_ms).toISOString()}); the next sync tries again`
             : "not added here yet: the next sync tries again",
     });
   }
@@ -1078,7 +1046,11 @@ export function writeRoster(roster: Roster, fleetHome?: string): Roster {
 
 /** Why this core could not add a member, kept so `fleet ls` says it instead of a guess. */
 export const ADD_FAILURES_FILE = "fleet-member-failures.json";
-export type AddFailures = Record<string, { why: string; at_ms: number }>;
+/** `why`: what each address said. `say`: in plain words, which rule or changed key stopped it and what to do. */
+export type AddFailures = Record<
+  string,
+  { why: string; at_ms: number; say?: string }
+>;
 
 export function addFailuresPath(fleetHome?: string): string {
   return join(getFleetHome({ fleetHome }), ADD_FAILURES_FILE);
@@ -1097,6 +1069,7 @@ export function readAddFailures(fleetHome?: string): AddFailures {
           out[id] = {
             why: v.why,
             at_ms: typeof v.at_ms === "number" ? v.at_ms : 0,
+            ...(typeof v.say === "string" ? { say: v.say } : {}),
           };
     return out;
   } catch {
@@ -1179,6 +1152,8 @@ export interface ApplyOptions {
    * refused for its host key): a key is recorded only at a name or address listed here for that member.
    */
   tailscalePeers?: () => TailscalePeer[];
+  /** What `tailscale status --json` prints here (default: asked of it, at the same moment and once a sync). */
+  tailscaleStatus?: () => string | undefined;
 }
 
 /** How long one machine.add may take: herdr-core dials the machine over ssh before it answers. */
@@ -1191,8 +1166,14 @@ interface HostKeys {
   /** The member's trusted Tailscale hosts, and a look at the key held for one that records nothing. */
   hosts: () => string[];
   check: (target: string) => Promise<HostKeyState>;
-  /** The host whose recorded key has changed, once one was found: no address of the member is tried after it. */
+  /** The trusted target whose recorded key has changed, once one was found: no other address is tried after it. */
   changed?: string;
+  /** The other targets (a home address) whose recorded key has changed: said, and the next address is tried. */
+  changedAt: string[];
+  /** Why the member is not trusted at a Tailscale target that was refused for its key; undefined for any other. */
+  untrusted: (target: string) => string | undefined;
+  /** The plain words for the member's page and fleetctl. */
+  say: string[];
 }
 
 /**
@@ -1220,6 +1201,7 @@ function hostKeysFor(
   m: RosterMember | undefined,
   onTailnet: boolean,
   peers: () => TailscalePeer[],
+  tailnet: () => TailnetPeer[] | undefined,
   learn: (target: string) => Promise<HostKeyAnswer>,
   check: (target: string) => Promise<HostKeyState>,
 ): HostKeys {
@@ -1235,12 +1217,31 @@ function hostKeysFor(
     hosts,
     learn,
     check,
+    changedAt: [],
+    untrusted: (t) => {
+      if (m === undefined || !onTailnet || hosts().length > 0) return undefined;
+      const said = tailscaleHosts(m).map((h) => h.toLowerCase());
+      const host = targetHost(t);
+      if (!said.includes(host) || !tailscaleHost(host)) return undefined;
+      const all = tailnet();
+      return all === undefined
+        ? undefined
+        : whyNotTrusted(m.name, said, all, t);
+    },
+    say: [],
   };
+}
+
+/** What to do about a key that changed at `target`. */
+function changedKeyWords(name: string, target: string): string {
+  const forget = forgetKeyCommand(target);
+  return `if ${name} was set up again, take the old key off with ${forget ?? "ssh-keygen -R and its address"} and run fleetctl sector sync`;
 }
 
 /**
  * One machine.add. Refused only for its host key at a trusted (Tailscale) target, the key is
- * recorded and the add tried once more.
+ * recorded and the add tried once more. Refused for it anywhere else, nothing is recorded, and why goes into `keys`:
+ * the rule that stopped a Tailscale address, or that the key held for the address has changed.
  */
 async function addAt(
   client: HcClient,
@@ -1263,25 +1264,38 @@ async function addAt(
     await add();
   } catch (e) {
     if (
-      !(e instanceof HcRpcError && e.kind === "already_added") &&
-      hostKeyRefused(message(e)) &&
-      keys.trusted(target)
-    ) {
+      (e instanceof HcRpcError && e.kind === "already_added") ||
+      !hostKeyRefused(message(e))
+    )
+      throw e;
+    if (!keys.trusted(target)) {
+      const rule = keys.untrusted(target);
+      if (rule !== undefined && keys.say.length === 0) keys.say.push(rule);
+      if ((await keys.check(target)) !== "changed") throw e;
+      keys.changedAt.push(target);
+      throw new Error(
+        `${message(e)} (the host key recorded for ${targetHost(target)} has changed)`,
+      );
+    } else {
       // A key held for this machine at any of its Tailscale addresses that differs from the one that answers
       // stops them all: recording a fresh one here would pass over that in silence. Looked at before anything is
       // recorded, at every such address; the member is then given up for this sync, with the reason.
       const stop = (host: string): never => {
-        keys.changed = host;
+        keys.changed = withHost(target, host) ?? host;
         throw new Error(
           `${message(e)} (the host key recorded for ${host} has changed)`,
         );
       };
+      let held = false;
       for (const host of keys.hosts()) {
         const at = withHost(target, host);
-        if (at !== undefined && (await keys.check(at)) === "changed")
-          stop(host);
+        const key = at === undefined ? "unreached" : await keys.check(at);
+        if (key === "changed") stop(host);
+        if (key === "held" && host === targetHost(target)) held = true;
       }
-      const answer = await keys.learn(target);
+      // The key that answers is held already (another sync recorded it a moment ago): there is nothing to record, so
+      // ssh is not run to log in there.
+      const answer = held || (await keys.learn(target));
       if (answer === true) {
         await add();
         return;
@@ -1312,16 +1326,29 @@ async function addByFirstThatWorks(
       if (e instanceof HcRpcError && e.kind === "already_added") return null;
       tried.push(`${target}: ${message(e)}`);
       if (keys.changed !== undefined) {
-        tried.push(
-          `no other address of ${name} was tried: if the machine was set up again, take the old key off with ssh-keygen -R ${keys.changed} and sync again`,
-        );
+        keys.say = [
+          `The ssh key recorded here for ${name} at ${targetHost(keys.changed)} is not the one that answers there now, so no other address of ${name} was tried: ${changedKeyWords(name, keys.changed)}.`,
+        ];
         break;
       }
     }
   }
+  keys.say.unshift(
+    ...keys.changedAt.map(
+      (t) =>
+        `The ssh key recorded here for ${targetHost(t)} is not the one that answers there now: ${changedKeyWords(name, t)}. If it was not, another machine has that address here, and the key is right as it is.`,
+    ),
+  );
   throw new Error(
     tried.length === 1 ? (tried[0] as string) : `tried ${tried.join("; ")}`,
   );
+}
+
+/** Said after an add that worked elsewhere: a home address of the member answers with another key than the one held. */
+function changedNote(keys: HostKeys): string {
+  if (keys.changedAt.length === 0) return "";
+  const hosts = keys.changedAt.map((t) => targetHost(t)).join(" and ");
+  return `; the host key recorded for ${hosts} has changed: another machine may have that address here`;
 }
 
 export async function applyRoster(
@@ -1355,8 +1382,18 @@ export async function applyRoster(
   );
   const learn = o.learnHostKey ?? ((t: string) => acceptHostKey(t));
   let listed: TailscalePeer[] | undefined;
+  let read: { peers: TailnetPeer[] | undefined } | undefined;
+  const tailnetPeers = () => {
+    // Stand-in peers without a stand-in status: this machine's real Tailscale is not asked.
+    if (o.tailscaleStatus === undefined && o.tailscalePeers !== undefined)
+      return undefined;
+    read ??= {
+      peers: readTailnet((o.tailscaleStatus ?? tailscaleStatus)() ?? ""),
+    };
+    return read.peers;
+  };
   const peers = () => {
-    listed ??= (o.tailscalePeers ?? localTailscalePeers)();
+    listed ??= o.tailscalePeers?.() ?? ownPeers(tailnetPeers());
     return listed;
   };
   const keysOf = (id: string) =>
@@ -1364,6 +1401,7 @@ export async function applyRoster(
       member(roster, id),
       tailnet !== undefined,
       peers,
+      tailnetPeers,
       learn,
       o.checkHostKey ?? ((t: string) => hostKeyState(t)),
     );
@@ -1373,6 +1411,7 @@ export async function applyRoster(
   const noted = readAddFailures(o.fleetHome);
   const failures: AddFailures = { ...noted };
   for (const a of actions) {
+    const keys = keysOf(a.id);
     try {
       if (a.kind === "add") {
         const used = await addByFirstThatWorks(
@@ -1380,11 +1419,13 @@ export async function applyRoster(
           a.name,
           a.targets,
           o.addTimeoutMs ?? ADD_TIMEOUT_MS,
-          keysOf(a.id),
+          keys,
         );
         delete failures[a.id];
-        if (used !== null) done.push(`added ${a.name} (${used})`);
+        if (used !== null)
+          done.push(`added ${a.name} (${used})${changedNote(keys)}`);
       } else if (a.kind === "move") {
+        delete failures[a.id];
         const dial = o.dial ?? ((h, p) => canDial(h, p, 3000));
         // Only to a Tailscale name or address that answers: a machine that is off stays as it is.
         let to: string | undefined;
@@ -1397,7 +1438,7 @@ export async function applyRoster(
         const ms = o.addTimeoutMs ?? ADD_TIMEOUT_MS;
         await client.call("machine.rm", { machine: a.name });
         try {
-          await addAt(client, a.name, to, ms, keysOf(a.id));
+          await addAt(client, a.name, to, ms, keys);
           done.push(
             `${a.name} did not answer at ${a.from}: reached through Tailscale (${to})`,
           );
@@ -1407,6 +1448,11 @@ export async function applyRoster(
             ms,
             `herdr-core adding ${a.name} back at ${a.from}`,
           ).catch(() => {});
+          const changed = keys.changed ?? keys.changedAt[0];
+          if (changed !== undefined)
+            keys.say.unshift(
+              `The ssh key recorded here for ${a.name} at ${targetHost(changed)} is not the one that answers there now: ${changedKeyWords(a.name, changed)}.`,
+            );
           throw new Error(`${to}: ${message(e)} (kept ${a.from})`);
         }
       } else if (a.kind === "rename") {
@@ -1428,13 +1474,24 @@ export async function applyRoster(
             : a.kind === "move"
               ? `reach ${a.name} through Tailscale`
               : `remove ${a.name}`;
-      failed.push(`could not ${what}: ${message(e)}`);
-      if (a.kind === "add") failures[a.id] = { why: message(e), at_ms: now() };
+      const say = keys.say.join(" ");
+      failed.push(
+        `could not ${what}: ${say === "" ? message(e) : `${message(e).replace(/\.+$/, "")}. ${say}`}`,
+      );
+      if (a.kind === "add" || (a.kind === "move" && say !== ""))
+        failures[a.id] = {
+          why: message(e),
+          at_ms: now(),
+          ...(say === "" ? {} : { say }),
+        };
     }
   }
-  // A member the roster no longer lists has nothing left to explain.
+  // A member the roster no longer lists, or one this core is connected to, has nothing left to explain.
   for (const id of Object.keys(failures))
-    if (!roster.members.some((m) => m.id === id && !m.removed))
+    if (
+      !roster.members.some((m) => m.id === id && !m.removed) ||
+      machines.some((m) => m.id === id && m.state === "connected")
+    )
       delete failures[id];
   if (JSON.stringify(failures) !== JSON.stringify(noted))
     writeAddFailures(failures, o.fleetHome);

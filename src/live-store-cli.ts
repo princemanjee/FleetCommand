@@ -14,6 +14,12 @@ import natsConfFile from "../containers/live-store/nats.conf" with {
 };
 import { getFleetHome, thisSector } from "./fleet-home.ts";
 import {
+  CONTAINER_NAME,
+  clearStoreStopped,
+  markStoreStopped,
+  reloadArgs,
+} from "./livestore-guard.ts";
+import {
   type Connect,
   FLEET_BUCKET,
   feedUser,
@@ -29,12 +35,6 @@ import {
   writeJoin,
   wsUrl,
 } from "./livestore-health.ts";
-import {
-  CONTAINER_NAME,
-  clearStoreStopped,
-  markStoreStopped,
-  reloadArgs,
-} from "./livestore-guard.ts";
 import { nameToken } from "./livestore-keys.ts";
 import {
   connectNats,

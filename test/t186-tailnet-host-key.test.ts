@@ -168,6 +168,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
       tailscalePeers: () => peers,
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return true;
@@ -213,6 +214,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
         ...PEERS,
         { name: "other.tail0000.ts.net", ips: [ROG_TS.ip] },
       ],
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return false;
@@ -428,6 +430,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       incoming: { schema_version: 1, members: [mac()] },
       addresses: () => ["192.168.1.20"],
       tailscale: () => undefined,
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return true;
