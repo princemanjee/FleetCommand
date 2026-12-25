@@ -318,8 +318,11 @@ function choices(o, item) {
 const pageW = (o) => o.host?.layoutW?.() ?? 1000;
 /** Whether the rows leave words out so the titles keep their room: beside an open panel, or in a narrow window. */
 export const tight = (o) => Boolean(o.sel) || pageW(o) < 900;
-/** Whether the page is so narrow that a row's level is its colour alone. */
-export const cramped = (o) => pageW(o) < 700;
+/**
+ * Whether the page is so narrow that a row's level is its colour alone. The LCARS layout's page is just under 700 in a window of
+ * 1900, and a limit there moved the columns under the mouse.
+ */
+export const cramped = (o) => pageW(o) < 600;
 const CHIP_W = 98;
 export function priorityChip(o, t, item, where = "row") {
   const id = `mp-pe-${o.ns}-${where}-prio-${item.id}`, open = U.menu === id;
@@ -411,7 +414,8 @@ export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
     p: (cx) => { if (o.ctx) openMenu(U.menu === menuId ? null : menuId, cx); },
     ...(toggle && !open ? { right: toggle } : {}), ...(toggle && open ? { left: toggle } : {}),
   };
-  el = el.cursor_pointer().on_click(click).when(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id, (x) => x.opacity(0.45));
+  // The open one has an outline, as an open Task's card has: the row under the mouse is shaded too.
+  el = el.border_1().border_color(o.sel === item.id ? t.accent : clear).cursor_pointer().on_click(click).when(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id, (x) => x.opacity(0.45));
   const nav = { key: `${o.ns}:${item.id}`, open: () => show({ notify() {} }), keys, move: (way, cx) => moveStep(o, item, way, cx), down };
   return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", down);
 }

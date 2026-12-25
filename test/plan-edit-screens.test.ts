@@ -421,10 +421,21 @@ describe("the form", () => {
     expect(p.part("form")).toBeUndefined();
   });
 
+  test("only the open item's row has the outline", () => {
+    const p = page();
+    click(p.row("P2"));
+    const lined = ["P1", "P2", "P3"].filter(
+      (id) => arg(p.row(id), "border_color") === (t as Any).accent,
+    );
+    expect(lined).toEqual(["P2"]);
+  });
+
   test("a narrow window leaves the row's room to the title", () => {
     const p = page();
     expect(texts(p.row("P1"))).toContain("Planet");
     expect(texts(p.row("P1"))).toContain("Backlog");
+    p.ws.width = 690; // the LCARS layout's page
+    expect(texts(p.row("P1"))).toContain("Planet");
     p.ws.width = 500;
     const row = texts(p.row("P1"));
     expect(row).toContain((ITEMS[0] as Any).title);
