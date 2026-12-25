@@ -596,6 +596,7 @@ Check: `bun test test/plan-order.test.ts`.
 - **What is typed** goes into the window's saved state as it is typed, under the plan and the item, and leaves it on Save or Cancel.
 - **A plan that cannot be read** stays on screen as it last was, with a line that says so (`heldPlan`); Refresh on the Plan tab asks again.
 - **Short rows.** The live store's rows for Artifacts have no details and no work items, so the page also reads the whole plan, at most once a minute. A change made elsewhere can take that long to show there.
+- **Priority.** A row, the board and the Priority sort use `priorityOf`, the same rule as `countedPriority` in `src/plan-order.ts`: the most urgent of the item's own and those above it. The menu and the form set its own; when that is not the one shown, the panel says where the shown one comes from.
 - **Order without `order`.** Items with no number are sorted by id, because the live store does not say where an item stands in the plan's file.
 
 Checks: `bun test test/plan-edit.test.ts`. In the real window, never shown, on a throwaway project (Windows): `bun dev/p30-t62-plan-edit-window.ts <out folder> <steps folder> [--live]`; the head of that file lists the steps it takes, and `--live` adds a stand-in live store that runs behind the plan.

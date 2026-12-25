@@ -35,13 +35,17 @@ export function planCtx(sd) {
 const at = (key, id) => `${key}\u0000${id}`;
 
 // ------------------------------------------------------------ priority and order
-/** An item's priority: { value, from }, `from` the item above that gives it when it has none of its own (null: its own, or nobody's). */
+/**
+ * The priority an item shows and counts with (countedPriority of src/plan-order.ts): the most urgent of its own and those of
+ * everything above it; of two alike, its own or the nearest. { value, from }: `from` the item above it comes from, or null.
+ */
 export function priorityOf(byId, item) {
+  let best = null;
   for (let cur = item, hops = 0; cur && hops < 64; hops++) {
-    if (RANK[cur.priority] != null) return { value: cur.priority, from: cur === item ? null : cur };
+    if (RANK[cur.priority] != null && (!best || RANK[cur.priority] < RANK[best.value])) best = { value: cur.priority, from: cur === item ? null : cur };
     cur = cur.parent != null ? byId.get(cur.parent) : null;
   }
-  return { value: "normal", from: null };
+  return best ?? { value: "normal", from: null };
 }
 /**
  * A project's items, kept as they last were when its copy goes empty in this window: a plan's file that cannot be read gives

@@ -10,6 +10,8 @@ import {
 } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { countedPriority } from "../src/plan-order.ts";
+import type { Plan, PlanItem } from "../src/plan-store.ts";
 import {
   type RecordedElement,
   type RecordedOp,
@@ -70,6 +72,43 @@ describe("order and priority", () => {
       value: "normal",
       from: null,
     });
+  });
+
+  test("an item shows the most urgent of its own priority and those above it, as fleetctl counts it", () => {
+    const plan = [
+      { id: "P1", level: "epic", parent: null, priority: "urgent" },
+      { id: "P1.SS1", level: "feature", parent: "P1", priority: "low" },
+      { id: "T1", level: "task", parent: "P1.SS1", priority: "normal" },
+      { id: "P2", level: "epic", parent: null, priority: "low" },
+      { id: "T2", level: "task", parent: "P2", priority: "high" },
+      { id: "T3", level: "task", parent: "P2", priority: "low" },
+      { id: "T4", level: "task", parent: "P2" },
+      { id: "P3", level: "epic", parent: null },
+    ].map((x) => ({ title: x.id, status: "backlog", ...x }));
+    const byId = new Map(plan.map((x) => [x.id, x]));
+    const shown = plan.map((x) => {
+      const p = pe.priorityOf(byId, x);
+      return [x.id, p.value, p.from?.id ?? null];
+    });
+    expect(shown).toEqual([
+      ["P1", "urgent", null],
+      ["P1.SS1", "urgent", "P1"],
+      ["T1", "urgent", "P1"],
+      ["P2", "low", null],
+      ["T2", "high", null],
+      ["T3", "low", null],
+      ["T4", "low", "P2"],
+      ["P3", "normal", null],
+    ]);
+    // The command's own rule gives the same.
+    const as = plan as unknown as PlanItem[];
+    for (const [i, x] of as.entries()) {
+      const c = countedPriority({ items: as } as unknown as Plan, x);
+      expect([
+        c.priority as string,
+        c.from === x.id ? null : (c.from ?? null),
+      ]).toEqual(shown[i]?.slice(1) as [string, string | null]);
+    }
   });
 
   test("Move up, Move down and To top name the sibling fleetctl puts it by", () => {
@@ -367,6 +406,40 @@ describe("the panel", () => {
     const words = texts(byId(tree, `mp-pt-${ns}-detail`));
     expect(words).toContain("Blue.");
     expect(words).not.toContain("What it requires");
+  });
+
+  test("an item whose own priority is less urgent says where the one it shows comes from; Edit is on its own", () => {
+    const ns = "t62p";
+    const items = [
+      {
+        id: "P9",
+        level: "epic",
+        parent: null,
+        title: "Up",
+        priority: "urgent",
+      },
+      {
+        id: "T9",
+        level: "task",
+        parent: "P9",
+        title: "Paint",
+        desc: "Blue.",
+        priority: "normal",
+      },
+    ];
+    const draw = () => art.planTree(t, items, ns, null, { ctx: CTX });
+    click(byId(draw(), `mp-pt-${ns}-T9`));
+    let tree = draw();
+    expect(texts(byId(tree, `mp-pe-${ns}-panel-prio-T9`))).toContain("Urgent");
+    expect(texts(byId(tree, `mp-pe-${ns}-prio-from`))).toContain(
+      "from P9; its own is Normal",
+    );
+    click(byId(tree, `mp-pe-${ns}-edit`));
+    tree = draw();
+    expect(texts(byId(tree, `mp-pe-${ns}-form-prio-over`))).toContain(
+      "It shows and counts as Urgent, from P9 above it.",
+    );
+    expect(badSizes(tree)).toEqual([]);
   });
 
   test("a report's breakdown opens, says why it cannot be changed, and has no Edit", () => {
