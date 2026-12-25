@@ -31,7 +31,13 @@ const refuse = (rule: string, reason: string): GuardRefusal => ({
 // ---- Splitting a command into words --------------------------------------------------------
 
 /** Split into segments of words at unquoted `; & | ( )` and new lines; quotes are removed. */
-export function segments(text: string, escapes = false): string[][] {
+export function segments(
+  text: string,
+  escapes = false,
+  /** Filled with the segments that read the one before them through a pipe. */
+  piped?: Set<string[]>,
+): string[][] {
+  let pipe = false;
   const out: string[][] = [];
   let words: string[] = [];
   let word = "";
@@ -44,7 +50,11 @@ export function segments(text: string, escapes = false): string[][] {
   };
   const endSegment = () => {
     endWord();
-    if (words.length > 0) out.push(words);
+    if (words.length > 0) {
+      out.push(words);
+      if (pipe) piped?.add(words);
+      pipe = false;
+    }
     words = [];
   };
   for (let i = 0; i < text.length; i++) {
@@ -68,7 +78,13 @@ export function segments(text: string, escapes = false): string[][] {
       quote = c;
       has = true;
     } else if (/\s/.test(c) && c !== "\n") endWord();
-    else if (c === "\n" || c === ";" || c === "&" || c === "|") endSegment();
+    else if (c === "|" && text.charAt(i + 1) !== "|") {
+      endSegment();
+      pipe = true;
+    } else if (c === "|") {
+      endSegment();
+      i++;
+    } else if (c === "\n" || c === ";" || c === "&") endSegment();
     else if (c === "(" || c === ")") endSegment();
     else {
       word += c;
@@ -267,8 +283,24 @@ function isFileName(name: string): boolean {
   return name !== "" && !name.startsWith("-") && !/(^|\/)dev(\/|$)/i.test(name);
 }
 
+/** Files that something runs later: their text is a command, so it stays judged. */
+const RUNS_LATER: RegExp[] = [
+  /\.(sh|bash|zsh|fish|command|ps1|psm1|cmd|bat|plist)$/i,
+  /(^|\/)\.(bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc)$/i,
+  /(^|\/)etc\/profile(\.d\/|$)/i,
+  /(^|\/)(\.husky|\.githooks|\.git\/(.*\/)?hooks)\//i,
+  /(^|\/)(cron|cron\.(d|daily|hourly|weekly|monthly)|crontabs?)(\/|$)/i,
+  /(^|\/)Launch(Agents|Daemons)\//i,
+];
+
+/** Whether the file, seen from the folders `cd` went to, is one that runs later. */
+function runsLater(cwd: string[], file: string): boolean {
+  const path = [...cwd, file].join("/").replace(/\/(\.?\/)+/g, "/");
+  return RUNS_LATER.some((re) => re.test(path));
+}
+
 /** The heredocs of one command that only writes files, or null when it may do anything else. */
-function writerDocs(command: Token[]): Heredoc[] | null {
+function writerDocs(command: Token[], cwd: string[]): Heredoc[] | null {
   const words: string[] = [];
   const targets: string[] = [];
   const docs: Heredoc[] = [];
@@ -295,11 +327,15 @@ function writerDocs(command: Token[]): Heredoc[] | null {
   const none = targets.length === 0 && docs.length === 0;
   if (prog === undefined) return none ? [] : null;
   if (prog === "mkdir") return none ? [] : null;
-  if (prog === "cd")
-    return none && args.length === 1 && isFileName(args[0] as string)
-      ? []
-      : null;
+  if (prog === "cd") {
+    if (!none || args.length !== 1 || !isFileName(args[0] as string))
+      return null;
+    cwd.push(args[0] as string);
+    return [];
+  }
   if (docs.length !== 1) return null;
+  const written = prog === "tee" ? args.filter((a) => a !== "-a") : targets;
+  if (written.some((f) => runsLater(cwd, f))) return null;
   if (prog === "cat")
     return args.length === 0 &&
       targets.length === 1 &&
@@ -318,7 +354,7 @@ function writerDocs(command: Token[]): Heredoc[] | null {
 }
 
 /** The heredocs one line starts, in order, or null when the line is not surely harmless. */
-function lineDocs(line: string): Heredoc[] | null {
+function lineDocs(line: string, cwd: string[]): Heredoc[] | null {
   const tokens = plainTokens(line);
   if (tokens === null) return null;
   const out: Heredoc[] = [];
@@ -328,7 +364,7 @@ function lineDocs(line: string): Heredoc[] | null {
       command.push(t);
       continue;
     }
-    const docs = writerDocs(command);
+    const docs = writerDocs(command, cwd);
     if (docs === null) return null;
     out.push(...docs);
     command = [];
@@ -342,9 +378,10 @@ function withoutFileText(text: string): string {
   if (text.includes("\r")) return text;
   const lines = text.split("\n");
   const kept: string[] = [];
+  const cwd: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
-    const docs = lineDocs(line);
+    const docs = lineDocs(line, cwd);
     if (docs === null) return text;
     kept.push(line);
     for (const doc of docs) {
@@ -405,6 +442,45 @@ function writtenAndRun(all: string[][]): string[] {
       ? w.slice(1).map((a) => a.replace(/\\n/g, "\n"))
       : [];
   });
+}
+
+/**
+ * The words of each `echo` or `printf` piped, directly or through other commands, into a shell
+ * that reads its standard input.
+ */
+function pipedToShell(text: string): string[] {
+  const piped = new Set<string[]>();
+  const all = segments(text.replace(/\d*>&\d+/g, " "), false, piped);
+  return all.flatMap((words, i) => {
+    const w = stripToProgram(words);
+    if (!/^(echo|printf)$/.test(programName(w[0] ?? ""))) return [];
+    for (const next of all.slice(i + 1)) {
+      if (next.join("") === "}") continue;
+      if (!piped.has(next)) return [];
+      if (!readsStdinAsShell(next)) continue;
+      const args = w.slice(1).map((a) => a.replace(/\\n/g, "\n"));
+      const said = args.slice(args.findIndex((a) => !a.startsWith("-")));
+      return [...said, said.join(" ")];
+    }
+    return [];
+  });
+}
+
+/** Whether this stage of a pipeline is a shell that runs what it is fed. */
+function readsStdinAsShell(words: string[]): boolean {
+  let w = stripToProgram(words);
+  const lead = programName(w[0] ?? "");
+  if (lead === "xargs") return w.some((x) => SHELL_NAMES.test(programName(x)));
+  if (/^(timeout|busybox|stdbuf|setsid)$/.test(lead)) {
+    const at = w.findIndex((x, i) => i > 0 && SHELL_NAMES.test(programName(x)));
+    w = at < 0 ? [] : w.slice(at);
+  }
+  const shell = programName(w[0] ?? "");
+  if (!SHELL_NAMES.test(shell) || shell === "source") return false;
+  return (
+    w.includes("-s") ||
+    w.slice(1).every((a) => isFlag(a) || a === "-" || a === "/dev/stdin")
+  );
 }
 
 // ---- The rules -----------------------------------------------------------------------------
@@ -759,7 +835,7 @@ function checkText(
     if (v.blocked) return v;
   }
   const all = segments(text);
-  for (const written of writtenAndRun(all)) {
+  for (const written of [...writtenAndRun(all), ...pipedToShell(text)]) {
     const v = checkText(written, shell, depth + 1);
     if (v.blocked) return v;
   }

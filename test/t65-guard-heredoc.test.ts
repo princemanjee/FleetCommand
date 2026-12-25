@@ -21,7 +21,13 @@ const TS = [
 // Every shape that is left unjudged, with text that would be refused if it were judged.
 const DATA = "format D:\nmkfs /dev/sdb";
 const PASS = [
-  file(DATA, "cat <<'EOF' > a.sh"),
+  file(DATA, "cat <<'EOF' > a.md"),
+  file(DATA, "cat > src/cron.ts <<'EOF'"),
+  file(DATA, "cat > test/profile.ts <<'EOF'"),
+  "echo 'format D:' | grep format",
+  "echo 'mkfs /dev/sdb' | tee notes.txt",
+  "echo 'mkfs /dev/sdb' || sh",
+  "echo 'mkfs /dev/sdb' | sh check.sh",
   file(DATA, "tee -a a.txt <<'EOF' >/dev/null"),
   file(DATA, "mkdir -p t; cd t && cat >> 'a b.txt' <<-EOF # note"),
   `${file(DATA)}\n${file(DATA, "cat > b.txt <<EOF")}`,
@@ -132,6 +138,42 @@ const REFUSED = [
     `printf '${f}\\n' > x.sh; sh x.sh`,
     `echo '${f}' >x.sh && bash<x.sh`,
     `printf '%s\\n' '${f}' > x.sh; cat x.sh | sh`,
+  ]),
+  // Review 0007: a file that runs later.
+  ...FORMATS.flatMap((f) => [
+    ...[
+      "~/.bashrc",
+      "~/.zshrc",
+      "$HOME/.zshenv",
+      "~/.profile",
+      ".git/hooks/pre-commit",
+      "/etc/cron.d/job",
+      "/var/spool/cron/crontabs/me",
+      "~/Library/LaunchAgents/a.plist",
+      "Documents/PowerShell/Microsoft.PowerShell_profile.ps1",
+      "a.sh",
+      "a.ps1",
+      "a.cmd",
+    ].flatMap((to) => [
+      file(f, `cat > ${to} <<'EOF'`),
+      file(f, `tee -a ${to} <<'EOF'`),
+    ]),
+    file(f, "cd .git/hooks && cat > pre-push <<'EOF'"),
+    file(f, "cd ~/Library/LaunchAgents\ncat > a <<'EOF'"),
+  ]),
+  // Review 0007: what echo or printf says, piped into a shell.
+  ...FORMATS.flatMap((f) => [
+    `echo '${f}' | sh`,
+    `echo "${f}" | bash`,
+    `echo ${f} | sh`,
+    `printf '${f}\\n' | sudo bash -s`,
+    `printf '%s\\n' '${f}' | zsh`,
+    `echo -e 'true\\n${f}' | tee log.txt | sh`,
+    `echo '${f}' 2>&1 |\nsh`,
+    `{ echo '${f}'; } | sh /dev/stdin`,
+    `( echo '${f}' ) |& timeout 5 bash`,
+    `echo '${f}' | xargs -0 sh -c`,
+    `bash -c "echo '${f}' | sh"`,
   ]),
 ];
 
