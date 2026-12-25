@@ -547,6 +547,9 @@ describe("what the pages say while the store is away", () => {
   beforeEach(() => {
     g.__fvLive.own = null;
     g.__fvLive.silent = null;
+    g.__fvLive.downAt = null;
+    g.__fvLive.askedAt = null;
+    g.__fvLive.state = { phase: null, error: null }; // what another file's tests left
     const v = lib.liveValues();
     v.buckets.clear();
     v.asOf = OLD;
@@ -589,6 +592,21 @@ describe("what the pages say while the store is away", () => {
     });
     lib.setLiveState({ phase: "live", error: null, liveAt: NOW });
     expect(lib.liveHomeInfo()).toEqual({ home: "mac", here: false });
+  });
+
+  test("a window just opened does not wait for its first poll to fail: three seconds without an answer are enough", () => {
+    g.__fvLive.downAt = null;
+    g.__fvLive.askedAt = null;
+    g.__fvLive.state = { phase: null, error: null };
+    lib.liveValues().set("fleet", "mac._.machine", {
+      reachable: true,
+      watcher: { lastPassAt: new Date(OLD).toISOString() },
+    });
+    lib.setLiveState({ phase: "loading", error: null });
+    expect(lib.silentSince("mac")).toBeUndefined();
+    g.__fvLive.askedAt -= 3000;
+    g.__fvLive.silent = null;
+    expect(lib.silentSince("mac")).toBe(OLD);
   });
 
   test("numbers are current only once this machine's records were read, and again not when that stops", () => {

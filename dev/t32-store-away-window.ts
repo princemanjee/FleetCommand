@@ -414,7 +414,7 @@ try {
   );
   live = [T1];
   await sleep(6000);
-  run(["do", "fleet-view.go:tasks-page"]);
+  run(["do", "fleet-view.tasks-page"]);
   await sleep(4000);
   shot("5-tasks");
   note(`agent ls: ${agentsListed().join(", ")}`);

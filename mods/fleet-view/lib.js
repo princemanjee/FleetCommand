@@ -1202,6 +1202,8 @@ export function setLiveState(s) {
   // A window it never answered has nothing newer to wait for: its values of other machines are old from the first failure.
   if (s?.phase === "down") LIVE.downAt ??= LIVE.state?.liveAt || LIVE.state?.phase === "live" ? Date.now() : Date.now() - DOWN_SILENT_MS;
   else if (s?.phase === "live" || s?.phase === "off") LIVE.downAt = null;
+  // Since when a store that never answered this window is asked.
+  if (s?.phase === "live" || s?.phase === "off" || !s?.phase) LIVE.askedAt = null; else LIVE.askedAt ??= Date.now();
   LIVE.state = { ...s };
   // Values read from the store once are held for good: a break keeps them (decisions D4).
   if (s?.phase === "live") LIVE.held = true;
@@ -1233,10 +1235,13 @@ export function silentNow(now = Date.now()) {
   const machines = LIVE.own?.at && now - LIVE.own.at < OWN_FRESH_MS ? LIVE.own.machines : null;
   // While the store answers this window's own core list stands in for it: a connected machine is there whatever its watcher does.
   const known = machines ?? Object.values(FM.sync ?? {}).filter((r) => r?.machine && r.ok && now - (r.at ?? 0) < OWN_FRESH_MS).map((r) => ({ name: r.machine, connected: true }));
-  const out = silentMachines(v, { here: LIVE.here, now, live: LIVE.state.phase === "live", downAt: LIVE.downAt ?? null, machines: known });
+  // A window just opened: a poll of a machine off the network takes 10 s to fail, and its kept values may be hours old.
+  const unanswered = !LIVE.state.liveAt && LIVE.askedAt != null && now - LIVE.askedAt >= FIRST_ANSWER_MS;
+  const out = silentMachines(v, { here: LIVE.here, now, live: LIVE.state.phase === "live", downAt: LIVE.downAt ?? (unanswered ? now - DOWN_SILENT_MS : null), machines: known });
   LIVE.silent = { values: v, rev: v.rev, own: LIVE.own, downAt: LIVE.downAt, phase: LIVE.state.phase, here: LIVE.here, at: now, out };
   return out;
 }
+const FIRST_ANSWER_MS = 3000;
 const NO_MACHINE = new Map();
 // The same as a text: what is worked out from the values is worked out again when a machine falls silent or is back.
 const silentKey = () => [...silentNow().keys()].sort().join(",");
