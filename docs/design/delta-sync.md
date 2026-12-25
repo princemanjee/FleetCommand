@@ -14,7 +14,7 @@ How FleetView's data moves between machines. Built in task P30.SS1.SH1.T15 on th
 | Each machine, the Mac too | `fleetctl delta join` makes the machine's password, keeps it in `fleetctl secret` as `delta-sync`, and sends the Mac only its SHA-256 |
 | Any machine | `fleetctl delta status`, `check`, `get`, `put`, `conflicts` |
 
-The watcher starts the sync within a second of the join, with no restart. A Linux container on the Mac joins the same way and reads from its host: its address is `host.docker.internal`, over Docker's own network.
+The watcher starts the sync within a second of the join, with no restart. It runs in the feeds' own thread and is woken by each ledger and plan write (`src/feeds.ts`). A Linux container on the Mac joins the same way and reads from its host: its address is `host.docker.internal`, over Docker's own network.
 
 ## An event
 
