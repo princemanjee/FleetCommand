@@ -8,7 +8,7 @@ This page lists the built-in agent templates. It is written by a script from the
 
 - [What a template is](#what-a-template-is)
 - [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
-- [The 15 built-in templates](#the-15-built-in-templates)
+- [The 19 built-in templates](#the-19-built-in-templates)
 - [The 8 starter kits](#the-8-starter-kits)
 - [Index](#index)
 
@@ -23,11 +23,15 @@ A template is one small file that describes one kind of agent: its rank, its rol
 - The agent's work is checked by the person named in the template's done section, never by the agent itself.
 - To see the templates in force for a repo, run `fleetctl agent template check`.
 
-## The 15 built-in templates
+## The 19 built-in templates
 
 | Template | Rank | Role | Harness and model | Effort | Skills | Tools | MCP servers | Machines | Done steps |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `captain` | captain | Captain agent: plans and directs the Commanders working on {task}; edits no code. | claude-code, opus | high | `mattpocock-skills:grilling`<br>`mattpocock-skills:domain-modeling`<br>`mattpocock-skills:to-spec` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(fleetctl plan:*)`<br>`Bash(fleetctl dispatch:*)` | none | any | The plan written, its Tasks dispatched and their reports read, with each Task's Try it steps stated. Checked by the First Mate. |
+| `orchestrator` | orchestrator | Orchestrator agent: takes the Fleet Admiral's goals and deliverables for {task}, plans them and delegates down the chain; edits no code. | claude-code, opus | high | `mattpocock-skills:grilling`<br>`mattpocock-skills:domain-modeling`<br>`mattpocock-skills:to-spec` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(fleetctl:*)` | none | any | Each goal planned and delegated to the machine it belongs on, and one line of status reported for each. Checked by the Fleet Admiral. |
+| `machine` | machine | First Mate agent: the machine agent of {task}; plans and delegates the work placed on this machine to its Admirals and checks what comes back; edits no code. | claude-code, opus | high | `mattpocock-skills:grilling`<br>`mattpocock-skills:domain-modeling`<br>`mattpocock-skills:to-spec` | `Read`<br>`Grep`<br>`Glob`<br>`Bash`<br>`WebFetch`<br>`WebSearch`<br>`TodoWrite` | `claude-in-chrome`<br>`chrome-devtools` | any | The work placed on this machine delegated, each finished item checked with its Try it steps, and one line of status reported up. Checked by the Orchestrator. |
+| `admiral` | admiral | Admiral agent: the epic agent of {task}; plans its Space Stations and delegates each to its Commodore; edits no code. | claude-code, opus | high | `mattpocock-skills:grilling`<br>`mattpocock-skills:domain-modeling`<br>`mattpocock-skills:to-spec` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(fleetctl:*)` | none | any | The Planet's Space Stations planned and delegated, their reports read, and one line of status reported up. Checked by the First Mate. |
+| `commodore` | commodore | Commodore agent: the feature agent of {task}; plans its Ships and delegates each to its Captain; edits no code. | claude-code, sonnet | medium | `mattpocock-skills:domain-modeling`<br>`mattpocock-skills:to-spec` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(fleetctl:*)` | none | any | The Space Station's Ships planned and delegated, their reports read, and one line of status reported up. Checked by its Admiral. |
+| `captain` | captain | Captain agent: the sprint agent of {task}; plans its Tasks and directs the Commanders working on them; edits no code. | claude-code, sonnet | medium | `mattpocock-skills:grilling`<br>`mattpocock-skills:domain-modeling`<br>`mattpocock-skills:to-spec` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(fleetctl:*)` | none | any | The plan written, its Tasks dispatched and their reports read, with each Task's Try it steps stated. Checked by its Commodore. |
 | `back-end` | commander | Back-end agent: builds the services, APIs and logic for {task} test-first. | claude-code, sonnet | medium | `mattpocock-skills:tdd`<br>`mattpocock-skills:codebase-design` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | `context7` | any | The Task's Try it steps, run in the berth; bun run check passes. Checked by the First Mate. |
 | `builder` | commander | Builder agent: builds {task} test-first in its own copy of the repo and proves it works. | claude-code, sonnet | medium | `mattpocock-skills:tdd` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | none | any | The Task's Try it steps, run in the berth; bun run check passes. Checked by the First Mate. |
 | `database` | commander | Database agent: designs schemas and writes migrations and queries for {task}, and proves them on a local database. | claude-code, sonnet | medium | `pl-terminals:sql-terminal`<br>`mattpocock-skills:tdd` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | none | any | The Task's Try it steps, run in the berth against the local database; bun run check passes. Checked by the First Mate. |
@@ -66,10 +70,10 @@ To build a new template from a starting template and kits, run `fleetctl agent t
 
 - **agent template** — [What a template is](#what-a-template-is)
 - **Commander** — [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
-- **done steps** — [The 15 built-in templates](#the-15-built-in-templates)
-- **effort** — [The 15 built-in templates](#the-15-built-in-templates)
+- **done steps** — [The 19 built-in templates](#the-19-built-in-templates)
+- **effort** — [The 19 built-in templates](#the-19-built-in-templates)
 - **First Mate** — [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
 - **kit** — [The 8 starter kits](#the-8-starter-kits)
-- **MCP servers** — [The 15 built-in templates](#the-15-built-in-templates)
+- **MCP servers** — [The 19 built-in templates](#the-19-built-in-templates)
 - **repo templates** — [What a template is](#what-a-template-is)
-- **skills** — [The 15 built-in templates](#the-15-built-in-templates)
+- **skills** — [The 19 built-in templates](#the-19-built-in-templates)

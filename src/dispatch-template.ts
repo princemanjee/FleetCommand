@@ -28,7 +28,7 @@ import {
 export const FALLBACK_TEMPLATE = "builder";
 
 /** Where the template in force was named. */
-export type TemplateSource = "flag" | "task" | "card" | "fallback";
+export type TemplateSource = "flag" | "task" | "card" | "fallback" | "level";
 
 export interface TemplateChoice {
   slug: string;
@@ -65,6 +65,8 @@ export function sourceWords(source: TemplateSource, task?: string): string {
       return "the assignee's card";
     case "fallback":
       return "no template named";
+    case "level":
+      return "its level in the chain of command";
   }
 }
 
@@ -92,7 +94,7 @@ export interface ChosenTemplate {
 export function loadChosenTemplate(
   choice: TemplateChoice,
   o: {
-    repoRoot: string;
+    repoRoot?: string;
     home?: string;
     install?: PluginInstaller | false;
   } & SkillsLibraryOptions,

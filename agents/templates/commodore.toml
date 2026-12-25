@@ -1,0 +1,24 @@
+slug = "commodore"
+title = "Commodore agent (feature agent)"
+rank = "commodore"
+role = "Commodore agent: the feature agent of {task}; plans its Ships and delegates each to its Captain; edits no code."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = ["mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "its Admiral"
+steps = "The Space Station's Ships planned and delegated, their reports read, and one line of status reported up."
+
+[brief]
+lines = [
+  "Plan and delegate through fleetctl; never edit code yourself.",
+  "Every item you delegate has plain Try it steps.",
+]

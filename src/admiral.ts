@@ -43,6 +43,12 @@ import {
 } from "./inbox.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import {
+  type LevelBuild,
+  type LevelReport,
+  levelBuiltLines,
+  levelLaunch,
+} from "./level-template.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   childrenOf,
@@ -148,6 +154,8 @@ export function shipsOfPlanet(plan: Plan, planet: string): PlanItem[] {
 export function renderAdmiralBrief(a: {
   plan: Plan;
   planet: PlanItem;
+  /** The "How you are built" block of the Admiral's template (task P28.SS2.SH1.T1). */
+  built?: readonly string[];
 }): string {
   const { plan, planet } = a;
   const ships = shipsOfPlanet(plan, planet.id);
@@ -159,6 +167,7 @@ export function renderAdmiralBrief(a: {
       .trimEnd()
       .split("\n")
       .map((l) => `  ${l}`),
+    ...(a.built !== undefined && a.built.length > 0 ? ["", ...a.built] : []),
     "",
     "Your place in the chain of command",
     "  Fleet Admiral (the owner) > Orchestrator > First Mate > you, the Admiral of this Planet > the Captain of each Ship > a Commander for each Task > a Fighter for a Target.",
@@ -237,6 +246,8 @@ export interface AdmiralStartInput {
   readyTimeoutMs?: number;
   /** Give the Admiral a tab in the Herdr window (task P10.SS1.SH1.T171). Default false: headless. */
   show?: boolean;
+  /** The Admiral's agent template as this run uses it (task P28.SS2.SH1.T1). */
+  build?: LevelBuild;
 }
 
 export interface AdmiralStarted {
@@ -249,6 +260,8 @@ export interface AdmiralStarted {
   labels: Record<string, string>;
   event: string;
   warnings: string[];
+  /** The template the Admiral was built from: its model and effort, what was set and what was not. */
+  template?: LevelReport;
 }
 
 const liveQuery = (planet: string, spacedock: string) => ({
@@ -289,7 +302,19 @@ export async function startAdmiral(
     spacedock: f.spacedock,
     show: input.show === true,
   });
-  const message = renderAdmiralBrief({ plan: f.plan, planet: f.planet });
+  const message = renderAdmiralBrief({
+    plan: f.plan,
+    planet: f.planet,
+    ...(input.build === undefined
+      ? {}
+      : {
+          built: levelBuiltLines(
+            input.build,
+            `${f.planet.id} ${f.planet.title}`,
+          ),
+        }),
+  });
+  warnings.push(...(input.build?.warnings ?? []));
 
   const fail = async (stage: string, e: unknown): Promise<never> => {
     const undone: string[] = [];
@@ -325,7 +350,15 @@ export async function startAdmiral(
   };
 
   let address: string;
+  let built: LevelReport | undefined;
   try {
+    const lim =
+      input.build === undefined
+        ? undefined
+        : levelLaunch(input.shipClass, input.build);
+    built = lim?.report;
+    const model = lim?.model ?? input.model;
+    const env = { FLEET_PLANET: f.planet.id };
     // An Admiral is an orchestrator: it is routed on the orchestrators' (Captains') combo.
     const routed =
       deps.routing === undefined
@@ -342,9 +375,19 @@ export async function startAdmiral(
       {
         cwd: f.root,
         name,
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(routed === undefined ? {} : { extraArgs: routed.extraArgs }),
-        env: { FLEET_PLANET: f.planet.id, ...routed?.env },
+        ...(model === undefined ? {} : { model }),
+        ...(routed === undefined && lim === undefined
+          ? {}
+          : {
+              extraArgs: [
+                ...(routed?.extraArgs ?? []),
+                ...(lim?.extraArgs ?? []),
+              ],
+            }),
+        env:
+          lim === undefined
+            ? { ...env, ...routed?.env }
+            : lim.env({ ...env, ...routed?.env }),
         labels: { ...labels, ...routed?.labels },
         message,
         ...(input.readyTimeoutMs === undefined
@@ -392,6 +435,13 @@ export async function startAdmiral(
           spacedock: f.spacedock,
           class: input.shipClass.name,
           terminal: address,
+          ...(built === undefined
+            ? {}
+            : {
+                template: built.template,
+                model: built.model,
+                effort: built.effort,
+              }),
         },
       },
       deps.ledger ?? p,
@@ -408,6 +458,7 @@ export async function startAdmiral(
       labels: seen,
       event: r.record.id,
       warnings,
+      ...(built === undefined ? {} : { template: built }),
     };
   } catch (e) {
     return fail("ledger", e);

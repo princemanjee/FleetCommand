@@ -20,6 +20,11 @@ export interface HarnessLimits {
   mcp?: readonly string[];
   /** The template is read-only. */
   readOnly?: boolean;
+  /**
+   * An orchestrator level (task P28.SS2.SH1.T1): the launch keeps the user's own settings, so
+   * its plugin skills and the owner's instructions stay. A worker's launch is strict (D-AT1).
+   */
+  keepUserSettings?: boolean;
 }
 
 export interface LimitsContext {
@@ -266,6 +271,12 @@ export function claudeLimits(
         ? "MCP servers: none (--strict-mcp-config)"
         : `MCP servers: only ${named.join(", ")} (--strict-mcp-config)`,
     );
+  }
+  if (l.keepUserSettings === true) {
+    r.applied.push(
+      "settings: the user's own kept, with its plugins and skills (an orchestrator level)",
+    );
+    return r;
   }
   // Strict (D-AT1): the user's settings, plugins and skills are left out. `local` stays: the
   // Berth's guard and permission hooks are in `.claude/settings.local.json`. What the owner

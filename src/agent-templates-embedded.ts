@@ -2,6 +2,10 @@
 // The built-in agent templates inside the program (task P23.SS1.SH1.T1). Run `bun run generate:templates`.
 export const EMBEDDED_AGENT_TEMPLATES: [string, string][] = [
   [
+    "admiral",
+    'slug = "admiral"\ntitle = "Admiral agent (epic agent)"\nrank = "admiral"\nrole = "Admiral agent: the epic agent of {task}; plans its Space Stations and delegates each to its Commodore; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Planet\'s Space Stations planned and delegated, their reports read, and one line of status reported up."\n\n[brief]\nlines = [\n  "Plan and delegate through fleetctl; never edit code yourself.",\n  "Every item you delegate has plain Try it steps.",\n]\n',
+  ],
+  [
     "back-end",
     'slug = "back-end"\ntitle = "Back-end agent"\nrank = "commander"\nrole = "Back-end agent: builds the services, APIs and logic for {task} test-first."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["mattpocock-skills:tdd", "mattpocock-skills:codebase-design"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = ["context7"]\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in the berth; bun run check passes."\n\n[brief]\nlines = [\n  "Look up a library\'s current docs with context7 before you use it.",\n  "Keep modules small with clear seams; test through the public interface.",\n]\n',
   ],
@@ -11,11 +15,15 @@ export const EMBEDDED_AGENT_TEMPLATES: [string, string][] = [
   ],
   [
     "captain",
-    'slug = "captain"\ntitle = "Captain agent"\nrank = "captain"\nrole = "Captain agent: plans and directs the Commanders working on {task}; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl plan:*)", "Bash(fleetctl dispatch:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The plan written, its Tasks dispatched and their reports read, with each Task\'s Try it steps stated."\n\n[brief]\nlines = [\n  "Plan and dispatch through fleetctl; never edit code yourself.",\n  "Every Task you write has plain Try it steps.",\n]\n',
+    'slug = "captain"\ntitle = "Captain agent (sprint agent)"\nrank = "captain"\nrole = "Captain agent: the sprint agent of {task}; plans its Tasks and directs the Commanders working on them; edits no code."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "its Commodore"\nsteps = "The plan written, its Tasks dispatched and their reports read, with each Task\'s Try it steps stated."\n\n[brief]\nlines = [\n  "Plan and dispatch through fleetctl; never edit code yourself.",\n  "Every Task you write has plain Try it steps.",\n]\n',
   ],
   [
     "code-search",
     'slug = "code-search"\ntitle = "Code search agent"\nrank = "lieutenant"\nrole = "Code search agent: finds the files, callers and uses for {task} and reports where they are."\nclass = "claude-code"\nmodel = "haiku"\neffort = "low"\nskills = []\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob"]\nmcp = []\nread_only = true\n\n[done]\nchecked_by = "its Commander"\nsteps = "A list of file paths and line numbers that answers the question."\n\n[brief]\nlines = [\n  "Answer with paths and line numbers, not whole files.",\n  "Say when you found nothing.",\n]\n',
+  ],
+  [
+    "commodore",
+    'slug = "commodore"\ntitle = "Commodore agent (feature agent)"\nrank = "commodore"\nrole = "Commodore agent: the feature agent of {task}; plans its Ships and delegates each to its Captain; edits no code."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "its Admiral"\nsteps = "The Space Station\'s Ships planned and delegated, their reports read, and one line of status reported up."\n\n[brief]\nlines = [\n  "Plan and delegate through fleetctl; never edit code yourself.",\n  "Every item you delegate has plain Try it steps.",\n]\n',
   ],
   [
     "data-entry",
@@ -42,8 +50,16 @@ export const EMBEDDED_AGENT_TEMPLATES: [string, string][] = [
     'slug = "iam"\ntitle = "IAM agent"\nrank = "commander"\nrole = "IAM agent: designs and builds the access, roles and sign-in rules for {task}."\nclass = "claude-code"\nmodel = "opus"\neffort = "medium"\nskills = ["pl-security:cyber-security-specialist", "pl-architecture-infra:it-architect"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in the berth, including a refused-access case for every rule; bun run check passes."\n\n[brief]\nlines = [\n  "Access design is judgement: state each role, what it may do and what it may not.",\n  "Never handle a real key or password; reach a secret only through fleetctl secret.",\n  "Default to deny; every grant is the least that works.",\n]\n',
   ],
   [
+    "machine",
+    '# The First Mate of a machine (the machine agent, level 3 of the chain); `fleetctl hq` starts it.\nslug = "machine"\ntitle = "First Mate agent (machine agent)"\nrank = "machine"\nrole = "First Mate agent: the machine agent of {task}; plans and delegates the work placed on this machine to its Admirals and checks what comes back; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "TodoWrite"]\nmcp = ["claude-in-chrome", "chrome-devtools"]\nread_only = false\n\n[done]\nchecked_by = "the Orchestrator"\nsteps = "The work placed on this machine delegated, each finished item checked with its Try it steps, and one line of status reported up."\n\n[brief]\nlines = [\n  "Plan and delegate through fleetctl; never edit code yourself.",\n  "Every item you delegate has plain Try it steps.",\n]\n',
+  ],
+  [
     "marketing",
     'slug = "marketing"\ntitle = "Marketing agent"\nrank = "commander"\nrole = "Marketing agent: writes the copy, plans and outreach for {task}."\nclass = "antigravity"\nmodel = "Gemini Neon"\neffort = "medium"\nskills = ["pl-marketing-brand:salesperson", "pl-marketing-brand:social-media-manager", "pl-marketing-brand:seo-specialist"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "WebSearch", "WebFetch"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps: the finished copy or plan in the named file, in the owner\'s voice where it speaks as him."\n\n[brief]\nlines = [\n  "Work in a product\'s own field only when the Task names that product.",\n  "Load write-as-prm when the text speaks as Prince, if it is installed on this machine.",\n  "Send nothing: drafts only.",\n]\n',
+  ],
+  [
+    "orchestrator",
+    'slug = "orchestrator"\ntitle = "Orchestrator agent (top orchestrator)"\nrank = "orchestrator"\nrole = "Orchestrator agent: takes the Fleet Admiral\'s goals and deliverables for {task}, plans them and delegates down the chain; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the Fleet Admiral"\nsteps = "Each goal planned and delegated to the machine it belongs on, and one line of status reported for each."\n\n[brief]\nlines = [\n  "Plan and delegate through fleetctl; never edit code yourself.",\n  "Answer what is in your scope; pass up only what no level below the Fleet Admiral can answer.",\n]\n',
   ],
   [
     "release-devops",
