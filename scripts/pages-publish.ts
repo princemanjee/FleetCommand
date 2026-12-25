@@ -36,6 +36,9 @@
 // The one-line installers (scripts/install.sh, install.ps1, install.cmd) are copied into the built
 // site's root (P9.SS2.SH4.T3), so cv.princerehman.com/FleetCommand/install.sh and its siblings serve
 // the installers at HEAD. A publish whose site lacks any of them is refused.
+//
+// A commit, or a built site, that holds the private question set or a manual's picture that is not on the list of
+// made-up ones is refused before anything is staged (scripts/private-files.ts, P24.SS3.SH1.T5).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -70,6 +73,7 @@ import {
   MANUALS_SITE,
   siteUrls,
 } from "./pages-site.ts";
+import { privateInCommit, privateInSite, refusal } from "./private-files.ts";
 import { writeSavings } from "./savings-estimates.ts";
 import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import {
@@ -438,6 +442,14 @@ export function main(argv: string[]): number {
       ? git(repo, "rev-parse", "--abbrev-ref", "HEAD")
       : "commit";
 
+  // Asked here, before the commit's own scripts run: an old commit's scripts do not know the question.
+  const held = privateInCommit(repo, full);
+  if (held.length) {
+    for (const p of held) console.error(`PROBLEM: ${p}`);
+    console.error(`[pages] ${refusal(`commit ${full.slice(0, 7)}`, held)}`);
+    return 1;
+  }
+
   // A named commit is judged by its own scripts, run from an unpacked copy (the first pass only).
   if (
     opts.commit !== undefined &&
@@ -471,6 +483,9 @@ function publishLocked(
     throw new Error(
       `${join(dirs.site, "index.html")} is missing; the build did not produce a site`,
     );
+  const held = privateInSite(repo, full, dirs.site);
+  for (const p of held) console.error(`PROBLEM: ${p}`);
+  if (held.length) throw new Error(refusal("the built site", held));
   const missing = missingInstallers(dirs.site);
   if (missing.length)
     throw new Error(
