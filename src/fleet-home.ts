@@ -286,6 +286,14 @@ export interface FleetSettings {
    */
   sleep_after_minutes?: number;
   /**
+   * Minutes a working Commander may show no progress before it is asked if it is stuck (unset 20), minutes after
+   * that before the First Mate is woken (unset 15), and minutes after that before its work is saved, its stuck
+   * command ended and it is restarted once (unset 5; 0 never ends anything). Task P10.SS1.SH1.T239, src/stuck.ts.
+   */
+  stuck_ask_minutes?: number;
+  stuck_raise_minutes?: number;
+  stuck_end_minutes?: number;
+  /**
    * Minutes a Commander may stay idle with uncommitted work before the watcher commits it as
    * "WIP: <task> autocommit" on its Task branch and pushes it (task P22.SS3.SH1.T1; src/berth-push.ts).
    * Unset: 30. 0 turns autocommit off and leaves the nudge as the only response.
@@ -460,6 +468,21 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.sleep_after_minutes) &&
       parsed.sleep_after_minutes >= 0
         ? { sleep_after_minutes: parsed.sleep_after_minutes }
+        : {}),
+      ...(typeof parsed.stuck_ask_minutes === "number" &&
+      Number.isFinite(parsed.stuck_ask_minutes) &&
+      parsed.stuck_ask_minutes > 0
+        ? { stuck_ask_minutes: parsed.stuck_ask_minutes }
+        : {}),
+      ...(typeof parsed.stuck_raise_minutes === "number" &&
+      Number.isFinite(parsed.stuck_raise_minutes) &&
+      parsed.stuck_raise_minutes > 0
+        ? { stuck_raise_minutes: parsed.stuck_raise_minutes }
+        : {}),
+      ...(typeof parsed.stuck_end_minutes === "number" &&
+      Number.isFinite(parsed.stuck_end_minutes) &&
+      parsed.stuck_end_minutes >= 0
+        ? { stuck_end_minutes: parsed.stuck_end_minutes }
         : {}),
       ...(typeof parsed.autocommit_after_minutes === "number" &&
       Number.isFinite(parsed.autocommit_after_minutes) &&

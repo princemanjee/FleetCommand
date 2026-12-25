@@ -274,6 +274,7 @@ export async function spawnSshTunnel(
       "ExitOnForwardFailure=yes",
       "-L",
       `127.0.0.1:${port}:127.0.0.1:${remotePort}`,
+      "--",
       host,
     ],
     { stdio: "ignore", windowsHide: true },
