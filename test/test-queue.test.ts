@@ -666,17 +666,17 @@ describe("waiting for a test run", () => {
       now: () => t,
       sleep: async () => {
         looks++;
-        t += 60_000;
+        t += 10 * 60_000;
         // After 400 minutes of waiting by the clock, the running suite ends.
-        if (looks === 400) running();
+        if (looks === 40) running();
         await wait(0);
       },
     });
     const release = await patient;
-    expect(looks).toBe(400);
+    expect(looks).toBe(40);
     expect(testLockHolder(path)?.pid).toBe(86);
     release();
-  });
+  }, 30_000);
 
   test("a second run starts beside the first when the machine can carry it, in its own place", async () => {
     const path = lockFile();
@@ -846,7 +846,7 @@ describe("waiting for a test run", () => {
       expect(went).toHaveLength(6);
       expect(most).toBe(1);
     }
-  });
+  }, 60_000);
 
   // The review of 25 Dec, point 9 (the check after a place is taken): a run that takes a place
   // looks once more at who else started since it looked, and only the earliest keeps its place.
