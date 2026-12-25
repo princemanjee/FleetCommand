@@ -98,6 +98,42 @@ test("the toast after a comment says what fleetctl did with it", () => {
   expect(m.commentToast("T1", "ok")[0]).toBe("Comment saved, not sent");
 });
 
+test("a failure is told in plain words, with what to do; the raw text is kept apart", () => {
+  const plain = /[/\\{}]|JSON|ENO|EACC|exit code|fleetctl/;
+  for (const [err, what] of [
+    [
+      "/x/plan.json is not valid JSON: JSON Parse error: Expected '}'",
+      "damaged",
+    ],
+    ["fleetctl task note on pc did not answer within 60 s (exit 124).", "time"],
+    ["EACCES: permission denied, open '/x/plan.json'", "save"],
+    ["ENOSPC: no space left on device, write", "save"],
+    ["no such item: T1", "no longer in the plan"],
+    ["exit code 1", "could not be saved"],
+    ["", "could not be saved"],
+  ] as const) {
+    const s = m.commentTrouble(err, "send");
+    expect(s.what).toContain(what);
+    expect(`${s.what} ${s.todo}`).not.toMatch(plain);
+    expect(s.todo).toContain("still in the box");
+    expect(s.raw).toBe(err);
+    const r = m.commentTrouble(err, "read");
+    expect(`${r.what} ${r.todo}`).not.toMatch(plain);
+    expect(r.todo).not.toContain("in the box");
+  }
+  // The same for a comment that was saved but not sent.
+  const why =
+    "could not see whether an agent is running (connect ENOENT /x/hc.sock)";
+  const c = { kind: "owner", by: "ty", text: "x", source: "note" };
+  expect(m.commentRows([{ ...c, notSent: why }])[0]).toMatchObject({
+    foot: "Saved on the card, not sent: could not see whether an agent is running",
+    raw: "connect ENOENT /x/hc.sock",
+  });
+  expect(m.commentToast("T1", `ok\nnot sent: ${why}`)[1]).toBe(
+    "Could not see whether an agent is running. It is on the card of T1.",
+  );
+});
+
 describe("the tab", () => {
   const items = [
     { id: "P1", level: "epic", title: "Planet" },
@@ -116,6 +152,7 @@ describe("the tab", () => {
   const made = base.InputState.new;
   let answer: Any[] = [];
   let failNote = false;
+  const RAW = "/r/plan.json is not valid JSON: JSON Parse error";
   let counts: Any = {};
   beforeEach(() => {
     calls.length = 0;
@@ -141,7 +178,7 @@ describe("the tab", () => {
         return { code: 0, stdout: '{"first":true}', stderr: "" };
       if (a.includes("note"))
         return failNote
-          ? { code: 1, stdout: "", stderr: "fleetctl task: no" }
+          ? { code: 1, stdout: "", stderr: `fleetctl task note: ${RAW}` }
           : { code: 0, stdout: "ok\nsent to T1's agent as message 0001" };
       if (a.includes("--counts"))
         return { code: 0, stdout: JSON.stringify(counts), stderr: "" };
@@ -257,6 +294,28 @@ describe("the tab", () => {
     expect(at()).toBe(first);
     await send("use red");
     expect(at()).not.toBe(first);
+  });
+
+  test("a refused comment is told in plain words on the card, and Details shows the raw text", async () => {
+    failNote = true;
+    const host = await opened({ tab: "comments", text: "use blue" });
+    const before = shown(host);
+    expect(before).toContain("plan file is damaged");
+    expect(before).toContain("still in the box");
+    expect(before).toContain("Details");
+    expect(before).not.toContain("plan.json");
+    command({ tab: "comments", details: true });
+    plan.planTab(host, t, p, cx);
+    await settle();
+    expect(shown(host)).toContain(RAW);
+    // Sent at last: the error goes.
+    failNote = false;
+    command({ tab: "comments", text: "use blue" });
+    plan.planTab(host, t, p, cx);
+    await settle();
+    const after = shown(host);
+    expect(after).not.toContain("damaged");
+    expect(after).not.toContain("Details");
   });
 
   test("the card's number is the number of rows in its tab, and follows it", async () => {

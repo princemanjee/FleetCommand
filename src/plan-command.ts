@@ -604,8 +604,9 @@ function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
 }
 
 /**
- * Who writes a note. Only the owner's own words stand under his name: an agent (told by its isolated copy, its
- * terminal's role or its dispatch, src/agent-guard.ts) that gives his name is refused, and one that gives none is itself.
+ * Who writes a note. An agent (told by its isolated copy, its terminal's role or its dispatch, src/agent-guard.ts)
+ * signs only as itself: as `cmd-<task>`, given or not, and any other name is refused. One with no copy and no Task (a
+ * Captain) gives its name, which may not be a reserved one or another Task's agent.
  */
 async function noteAuthor(
   p: Parsed,
@@ -613,9 +614,6 @@ async function noteAuthor(
   cwd: string,
   berth?: string,
 ): Promise<string> {
-  const by = author(p, o, berth);
-  const { commentKind } = await import("./task-comments.ts");
-  if (commentKind(by) !== "owner") return by;
   const { agentCaller } = await import("./agent-guard.ts");
   const agent = await agentCaller({
     cwd,
@@ -624,12 +622,25 @@ async function noteAuthor(
     env: o.env,
     callerRole: o.callerRole,
   });
-  if (agent === undefined) return by;
-  const task = ((o.env ?? process.env).FLEET_COMMANDER_TASK ?? "").trim();
-  if (str(p, "by") === undefined && task !== "") return BERTH_PREFIX + task;
-  throw new PlanError(
-    `refused: ${agent.why}, and only the owner writes as the owner; give your own name with --by <agent>`,
-  );
+  if (agent === undefined) return author(p, o, berth);
+  const env = o.env ?? process.env;
+  const task = (env.FLEET_COMMANDER_TASK ?? "").trim();
+  const own = berth ?? (task !== "" ? BERTH_PREFIX + task : undefined);
+  const given = str(p, "by");
+  if (own !== undefined) {
+    if (given === undefined || given.trim().toLowerCase() === own.toLowerCase())
+      return own;
+    throw new PlanError(
+      `refused: ${agent.why}, and an agent signs only as itself; leave --by out or give --by ${own}`,
+    );
+  }
+  const by = (given ?? env.FLEET_AGENT ?? "").trim();
+  const { reservedName } = await import("./task-comments.ts");
+  if (reservedName(by) || by.toLowerCase().startsWith(BERTH_PREFIX))
+    throw new PlanError(
+      `refused: ${agent.why}, and an agent signs only as itself; give your own name with --by <agent>, or run this in your own copy`,
+    );
+  return by;
 }
 
 /** The spacedock `dir` belongs to and, inside an agent's isolated copy, that copy's name (`cmd-<task>`). */
@@ -1520,7 +1531,12 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         const to = str(p, "to");
         if (to === undefined) throw new PlanError("handoff needs --to <agent>");
-        const by = author(p, o);
+        const by = await noteAuthor(
+          p,
+          o,
+          cwd,
+          berthOf(cwd, platform, o.home).berth,
+        );
         const r = await assignItem(root, id, to, so);
         const words = str(p, "note");
         const text =

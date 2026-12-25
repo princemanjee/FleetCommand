@@ -82,6 +82,25 @@ export function commentKind(by: string): CommentKind {
   return SYSTEM_NAMES.has(name) ? "system" : "agent";
 }
 
+/** Names nobody else may sign with, besides the owner's and the system's: how cards and pages name them, and who leads. */
+const LEAD_NAMES = new Set([
+  "admiral",
+  "fleetadmiral",
+  "viceadmiral",
+  "fleetcommand",
+  "firstmate",
+  "supervisor",
+]);
+
+/** Whether an agent may never sign as `by`, however it is spaced or written ("Fleet Admiral", " SYSTEM "). */
+export function reservedName(by: string): boolean {
+  const name = by
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return name === "" || commentKind(name) !== "agent" || LEAD_NAMES.has(name);
+}
+
 /** A dispatch record and the note `task delegate` adds for it are this close together. */
 const SAME_DISPATCH_MS = 5 * 60_000;
 /** A rejection's record and the lesson proposed from it are this close together. */
