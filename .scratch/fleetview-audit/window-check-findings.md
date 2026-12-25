@@ -4,70 +4,83 @@ This file says what `bun src/cli.ts window check` found in the real FleetView wi
 
 ## The run this file describes
 
-- Run `2026-12-25T22-11-51`, on the Mac, all 37 pages in three looks: the LCARS look, the plain look and the plain look's dark mode. Report: `.fleet/window-check/2026-12-25T22-11-51/report.html` (git ignores that folder).
-- 119 of 119 pictures were read by the text reader.
-- **115 rows: 93 red, 16 not proven, 6 green.**
+- Run `2026-12-25T23-01-28`, on the Mac, at commit `9929c47d`, all 37 pages in three looks: the LCARS look, the plain look and the plain look's dark mode. Report: `.fleet/window-check/2026-12-25T23-01-28/report.html` (git ignores that folder).
+- 121 of 121 pictures were read by the text reader.
+- **115 rows: 67 red, 33 not proven, 15 green. Buttons were not pressed on any row.**
 
 | Look | Rows | Red | Not proven | Green |
 |---|---|---|---|---|
-| LCARS | 39 | 26 | 9 | 4 |
-| Plain | 38 | 33 | 4 | 1 |
-| Plain, dark mode | 38 | 34 | 3 | 1 |
+| LCARS | 39 | 23 | 12 | 4 |
+| Plain | 38 | 21 | 12 | 5 |
+| Plain, dark mode | 38 | 23 | 9 | 6 |
 
-- The run fails, by design: 296 new faults, 115 things not proven, 0 gone, 0 bad lines. The known-faults file is empty, so nothing is excused.
+- The run fails, by design: 250 new faults, 121 things not proven, 0 gone, 0 bad lines. The known-faults file is empty, so nothing is excused.
 - The check tested on itself in the record: 295 of 295 breaks seen on 37 pages.
-- The check tested on itself in the window: 8 of 8 faults seen (table below).
+- The check tested on itself in the window: 9 of 9 faults seen, and 1 more not checked, as expected (Part 1).
 - Nothing was left behind: no folder, no process. The report's text holds no real host or user name.
 
-## Part 1. The eight faults put into the window's own code
+## Part 1. The ten faults put into the window's own code
 
 Each is put into the throwaway copy of FleetView's code, one at a time; the window is opened again and the page visited. The check must show a new red finding for each.
 
-| Fault put in | Second review | This run |
+| Fault put in | Found by a review's check before | This run |
 |---|---|---|
-| The list of pull requests is drawn without its rows | missed | seen |
-| A text is drawn over another | missed | seen |
-| A text is cut by its box, with no dots | missed | seen |
-| A total says 3 more than the rows under it | missed | seen |
+| The list of pull requests is drawn without its rows | missed (second review) | seen |
+| A text is drawn over another | missed (second review) | seen |
+| A text is cut by its box, with no dots (Clipboard) | missed (second review) | seen |
+| A total says 3 more than the rows under it | missed (second review) | seen |
 | Settings opens the Spend page | found | seen |
 | The Bugs list stays grey bars for ever | found | seen |
 | A page shows a program's raw error | found | seen |
 | The Machines page counts one machine more online than there is | found | seen |
+| A pull request's title is cut by its box to "Show the deli" | missed (third review) | seen |
+| The Refresh button of the pull requests page does nothing | missed (third review) | NOT CHECKED, as expected: nothing is pressed |
 
-## Part 2. The six green rows, and what was proven on each
+## Part 2. The 67 red rows: real faults and noise, counted apart
 
-For every green row: the page that opened is the page asked for; the header says its name, in the words and in the picture; every number equals the made-up fleet's; no text is cut off in the picture; every text of the page is in the picture; no text lies over another.
+| What the row is red for | Rows |
+|---|---|
+| A fault of the product on that page or in that look's frame | 63 |
+| The text reader read the picture wrongly (noise) | 2 |
+| Another look's visit of the same page had a fault; this visit had none | 1 |
+| The check has no row of its own for the page (a machine's Editor page) | 1 |
 
-| Row | Numbers equal | Texts in the picture | Also |
-|---|---|---|---|
-| Spacedock: PRs (LCARS) | 15 | 10 of 10 | pull request #12 and its title are shown; same answer in both other looks |
-| Spacedock: Settings (LCARS) | 15 | 11 of 11 | same answer in both other looks |
-| Clipboard (LCARS) | 12 | 7 of 7 | both clips shown; same answer in both other looks |
-| A machine's page: Services (LCARS) | 16 | 10 of 10 | both services shown; same answer in both other looks |
-| Clipboard (plain look) | 5 | 8 of 8 | both clips shown |
-| Clipboard (plain look, dark mode) | 5 | 8 of 8 | both clips shown |
+- **The two noise rows**, each checked against its picture by eye:
+  - Decisions (plain look): "the picture's header does not say Decisions". The picture says it.
+  - Spacedock: Overview (dark mode): "6 requests · through StarFleet Command" called covered. It stands whole in the picture.
+- **Red for another visit:** a machine's Settings (LCARS) is red only because the same page's draw was cut in the dark mode.
+- **Noise inside rows that are red anyway**, not checked against the picture: "header does not say Mailbox" (dark mode) and "• cmd-p1..t3 over Mac Codex" on Templates (plain look).
+- Of the 63 rows, 3 are the frame's rows, one for each look. A frame fault no longer turns a page's row red: the cut title "Starfleet…" is in the frame's rows of the plain look and the dark mode, said once in each with the pages it was seen on.
+
+## Part 3. The fifteen green rows, and what was proven on each
+
+For every green row: the page that opened is the page asked for; the header says its name, in the words and in the picture; every number equals the made-up fleet's; no text is cut off in the picture; every text of the page is whole in the picture; no text lies over another. No button was pressed on any of them.
+
+- **In all three looks:** Spacedock: PRs (pull request #12 and its title shown), Spacedock: Settings, Clipboard (both clips), a machine's Services (both services).
+- **In the plain look and the dark mode:** Spacedock: Plan.
+- **In the dark mode only:** Team chat, full width.
 
 A green row says nothing of the frame around the page: the frame has its own row for each look, and all three frame rows are red.
 
-Two rows that were green in the run before (`2026-12-25T21-30-42`) are red now, because reading their pictures by eye showed faults the check had passed: Tasks (one Task as working and as waiting on you; one agent listed twice) and Spend (two texts cut with dots in the middle of a line). Topology is red for one name on two agents.
-
-## Part 3. Faults of the product that the run shows
+## Part 4. Faults of the product that the run shows
 
 The frame, on every page:
 
 - **Status bar, "2 waiting for orders":** the made-up fleet has 1.
 - **Status bar, CPU, RAM, Disk:** dashes on the first pages after a start, and on every page of the plain look and the dark mode.
-- **Status bar after a switch of look:** "machines: reading…" stays, and "Live · 74 values · as of <time>" keeps an old time beside "Live" (36 pages of the plain look, 37 of the dark mode). Herdr's log says at each switch that a reload stranded script tasks that will never settle; not traced further.
-- **Plain look, top of the side list:** "Starfleet Command" is cut to "Starfleet…" (on more than 30 rows of the plain look and the dark mode).
+- **Status bar after a switch of look:** "machines: reading…" stays on the first pages, and "Live · 74 values · as of <time>" keeps an old time beside "Live" on every page. Herdr's log says at each switch that a reload stranded script tasks that will never settle; not traced further.
+- **Plain look, top of the side list:** "Starfleet Command" is cut to "Starfleet…".
 
 Pages:
 
-- **Dashboard:** grey bars at 3 seconds; "Checking…" still there after 10; "Agents working" says 2 or 3 for 1 (differs by visit); names cut to "cmd-p1…t1"; "Review" and "Blocked" show a dash; "2 finishe…" and "read 16:2…" cut with dots.
+- **Dashboard:** grey bars at 3 seconds; "Checking…" still there after 10 on some visits; "Agents working" says 2 or 3 for 1; names cut to "cmd-p1…t1"; "Review" and "Blocked" show a dash; texts cut with dots.
 - **Tasks:** P1.SS2.SH1.T1 is "waiting on you" in the agents' rows and "working" in the Tasks' rows; two agents are listed under the same id "P1.SS1.SH1.T1".
-- **Projects:** "with a Commander working" says 3 for 2, in the header and in the page; the second machine's project shows 0 Tasks for 2 on some visits.
+- **Projects:** "with a Commander working" says 3 for 2, in the header and in the page.
+- **Spacedock: Overview (LCARS):** the lines under the spend tiles are cut.
 - **Spacedock: Board:** Task ids wrap over the titles.
 - **Spacedock: Tasks:** "2 epics in progress" for 1; dashes for Backlog and Review.
 - **Spacedock: Agents:** rows cut off; dashes.
+- **Spacedock: Machines (dark mode):** "this machine · you are here · sa…" cut with dots.
 - **An agent's page:** "No task in progress." with 3 in progress; a dash for tokens.
 - **Templates, Limits (side list):** "AGENTS 6" for 5; sample-shop 4 for 3; names cut.
 - **Map:** "All 8" for 5; working 2 for 1.
@@ -75,13 +88,13 @@ Pages:
 - **Mailbox:** "All open 2" for 4. **Ship's Log header:** waiting on you 2 for 4.
 - **Bugs:** "No bugs reported yet." with 2 in the fleet. Cause traced: nothing calls the only code that writes bugs to the live store.
 - **Assimilations:** none shown with 1 in the fleet. Cause traced: nothing writes Assimilations to the live store.
-- **Tokens & Access:** "No secrets yet." with 4. Cause traced: with a live store joined, the fleet answer the page reads has no secrets in it.
+- **Tokens & Access:** "No secrets yet." with 4. **This is a fault of the product, not of the made-up fleet.** `fleetctl secret list` on the same fleet says 4. With a live store joined and usable, the page's data is a stand-in answer that holds no secrets (`liveFleetStub` in `mods/fleet-view/lib.js`; `loadSecrets` reads `secrets` from it), and the live store holds no secrets at all. Any fleet with a live store joined shows the same.
 - **Machines:** "Degraded 0" beside two rows that say "Degraded".
 - **A machine's page:** a dash for Network; agent names cut.
 - **Spend:** "Claude Code session logs (Thi…" and "session-log tok…" cut with dots.
-- **Templates, Limits, a machine's Settings (dark mode pass):** a draw was stopped by Herdr (about 50 ms of script time for each draw). The same limit is the cause of the pull requests page now and then showing no rows.
+- **Limits and a machine's Settings (dark mode):** a draw was cut and the page before stayed on screen. Herdr's red bar, read from the picture, says: "This view could not be re-rendered; showing the last version that worked" and "this input state has been released and can no longer be rendered". That is another cause than the limit of about 50 ms for a draw, which is what stops the pull requests rows now and then.
 
-## Part 4. What the second reviewer saw, and what the check sees now
+## Part 5. What the second reviewer saw, and what the check sees now
 
 | The reviewer saw | The check |
 |---|---|
@@ -94,44 +107,55 @@ Pages:
 | Degraded beside Not degraded | not judged ("Degraded 0" beside Degraded rows is) |
 | Model Codex | not judged |
 
-## Part 5. Numbers without an expected value
+## Part 6. Nothing is pressed: what the later stage needs
 
-A number with no expected value makes its row NOT PROVEN, never green and never red. In the LCARS look 25 pages and the frame still hold such numbers:
+The check opens each page and reads it. It presses no button, tab, link or field, so a control that does nothing is not seen (the dead Refresh button of Part 1). Every row of the report and its summary say so. To press them, a later stage needs:
+
+- **A list of the controls on a page,** from the window itself: each control's id, its label and its box. FleetView gives ids to its buttons (`mp-pr-refresh`), but the window has no command that lists them or gives a box; `fleet-view.words` gives texts only.
+- **A way to press one without the pointer or the keyboard,** in the hidden window: a command of the app that runs a control's action by its id. The owner's pointer and keys must stay his.
+- **For each control, what must change:** the words of the page, the store's values or a `fleetctl` answer, read before and after. A control with no expected change is listed as not checked, as numbers are.
+- **A fleet that may be changed and is built again:** some controls delete or send (Delete Project, Decide, Revoke). The throwaway fleet is the place, built fresh for each such press, or the press is held back at its confirm step.
+- **Time:** a page has from a few to some dozens of controls; at about 5 seconds each, pressing all of them is hours, so it needs its own command or an option, not this run.
+
+## Part 7. Numbers without an expected value
+
+A number with no expected value makes its row NOT PROVEN, never green and never red. 33 rows are not proven in this run. In the LCARS look the 12 rows that are not proven are Spacedock: Plan, Epics, Activity and Machines, Artifacts, Plan breakdown, Artifacts: Map, Decisions, a machine's Access, Services, Settings and Team chat. Red rows hold such numbers too; counting those in, the pages are (this list is from the run before, `22-11-51`, and was not counted again):
 
 - **Of the ten pages named first:** Dashboard (chart axes, "24 events", "Tokens today"), Projects, Spacedock: Overview ("2 needs you", "8 runs today"), Spacedock: Plan, Spacedock: Tasks, an agent's page, Map (the four zones), Decisions, Machines, a machine's page ("Agents with access 7" on a machine with 4). Spend, Topology and Tasks hold none.
 - **The other pages:** Board, Epics, Activity, Spacedock: Machines, Artifacts, Plan breakdown, Artifacts: Map, Templates, Limits, Ship's Log, a machine's Access and Settings, Services, Settings, Team chat.
 
 So point 3 of the second review is not finished.
 
-## Part 6. Pages that did not give the same answer twice
+## Part 8. Pages that did not give the same answer twice
 
-Twelve pages differ between visits in this run. The real ones:
+The rule now compares only what is wrong, not what could not be proven. Four pages differ in this run:
 
-- **Dashboard:** grey bars for 10 seconds on one visit, drawn on the next; "Agents working" differs. Not traced.
-- **Templates, Limits, Map, a machine's Settings, Services:** a draw stopped by Herdr on one visit.
+- **Dashboard:** "Checking…" after 10 seconds on one visit, drawn on the next. Not traced.
+- **Templates, Limits, a machine's Settings:** a draw cut on the dark mode's visit (Part 4).
 - **Projects** (in earlier runs, not this one): the second machine's project with 2 Tasks on one visit and none on another. Not traced.
 
-The others (Spacedock: Overview, Agents, Activity, Artifacts, Machines, a machine's page) differ only in which numbers have no expected value. Several of those are this computer's own readings (memory, free disk), which change between visits. The rule does not set them aside yet, so these six are noise of the check.
+## Part 9. Seen in the pictures by a person
 
-## Part 7. Seen in the pictures by a person
+I read by eye, edge to edge: of this run, the pictures of Decisions (plain look), Spacedock: Overview and Machines (dark mode), Spacedock: Plan (plain look) and Team chat (dark mode); of the two runs before, Tasks, PRs, Settings, Topology, Clipboard, Services, Spend and the Dashboard. The other pictures of this run were read only by the text reader.
 
-I read by eye, edge to edge, the 10-second pictures of the rows that were green (Tasks, PRs, Settings, Topology, Clipboard, Services, Spend) and the Dashboard in the dark mode, about ten pictures. The other pictures of this run were read only by the text reader.
-
-- **Real figures of this computer in a picture:** the Dashboard's "Tokens today 1.1M" and "Tokens per day 7.5M", and the "~$15.68 since 19 Dec" estimate, come from this computer's own session logs; a machine's page shows its core count, memory, free disk and uptime. No name is shown. The pictures are not committed.
+- **Real figures of this computer in a picture:** the Dashboard's "Tokens today" and "Tokens per day", and the "~$15.68 since 19 Dec" estimate, come from this computer's own session logs; a machine's page shows its core count, memory, free disk and uptime. No name is shown. The pictures are not committed.
 - **Dashboard, "Agents working 3 of 5 running · 2 waiting for orders":** the same wrong 2 as the status bar.
-- **The chat's hint** ends "(@ to ask o": cut by its box with no dots. The check does not see this one.
+- **The chat's hint** in the narrow chat ends "(@ to ask o": cut by its box with no dots. The check does not see this one; at full width the hint is whole.
+- **Spacedock: Machines:** both machines show the same figures and "6 agents" each; see Part 10.
 
-## Part 8. Caused by the throwaway fleet or by the check
+## Part 10. Caused by the throwaway fleet or by the check
 
-- **"sample-pc" as "this machine" figures:** both machines are served by this one computer, so they show the same load.
+- **Both machines show the same load:** they are served by this one computer.
 - **Services "not checked":** the stand-in services have no checker.
+- **The first page after a start** may show the side list's count one short ("SPACEDOCKS 2" for 3 in a one-page trial); in a full run the first page is the Dashboard, which has no side list.
 - **After a switch of look** the check waits a flat ten seconds. A loop that asked the window for its words while waiting kept the window on "reading…" for over 90 seconds, so it was taken out; why is not traced.
 
-## Part 9. What is open in the check itself
+## Part 11. What is open in the check itself
 
-- Numbers without an expected value (Part 5).
-- The same-answer rule calls a page unstable for this computer's changing readings (Part 6).
-- Text cut by its box with no dots is seen only where the picture shows a text's beginning and stops inside a word; the chat's hint is missed.
+- Buttons are not pressed (Part 6).
+- Numbers without an expected value (Part 7).
+- The text reader's own misreadings still turn a row red now and then (2 of 67 in this run).
+- Text cut by its box with no dots is seen where the picture shows the text's beginning and stops inside a word or before half of it. A text of which the picture shows nothing readable is NOT PROVEN, and the row says cut text is not checked for it. The chat's hint (Part 9) is missed.
 - A control under a notice is seen only where the two texts overlap.
 - The machine's Editor page has no row of its own, so it is red.
 - A loading sign that is only a turning icon is not seen.
