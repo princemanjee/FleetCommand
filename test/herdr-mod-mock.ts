@@ -393,7 +393,11 @@ export function keepModState(): () => void {
       const was = { ...o };
       undo.push(() => {
         for (const k of Object.keys(o)) if (!(k in was)) delete o[k];
-        Object.assign(o, was);
+        // A read-only value cannot have been set anew, and setting it would throw and leave the rest as it is.
+        for (const k of Object.keys(was)) {
+          const d = Object.getOwnPropertyDescriptor(o, k);
+          if (!d || d.writable || d.set) o[k] = was[k];
+        }
       });
       Object.values(was).forEach(keep);
     }
