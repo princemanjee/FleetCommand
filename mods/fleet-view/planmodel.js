@@ -140,7 +140,8 @@ export function boardColumns(model, scopeId) {
   const tasks = model.items.filter((i) => isTaskItem(i) && inScope(i));
   const cols = STATUSES.map((s) => ({ status: s, tasks: [] }));
   for (const t of tasks) (cols.find((c) => c.status === t.status) ?? cols[0]).tasks.push(t);
-  for (const c of cols) c.tasks.sort((a, b) => (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2) || (a.ref ?? 1e9) - (b.ref ?? 1e9) || (model.order.get(a.id) ?? 0) - (model.order.get(b.id) ?? 0));
+  const rank = new Map(tasks.map((x) => [x, PRIO_RANK[priorityOf(model.byId, x).value] ?? 2])); // the one that counts
+  for (const c of cols) c.tasks.sort((a, b) => rank.get(a) - rank.get(b) || (a.ref ?? 1e9) - (b.ref ?? 1e9) || (model.order.get(a.id) ?? 0) - (model.order.get(b.id) ?? 0));
   return cols;
 }
 
@@ -531,5 +532,6 @@ export function detailRows(model, item, skillSources) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
+import { priorityOf } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("planmodel", SELF_MOD);

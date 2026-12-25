@@ -177,7 +177,7 @@ async function saveForm(o, item, cx) {
   }
   cx.notify();
 }
-/** Sets one item's priority at once ("" takes its own off, so it shows its parent's). */
+/** Sets one item's own priority at once ("" takes it off); what it shows may still come from above. */
 export function setPriority(o, item, value, cx) {
   U.menu = null;
   cx.notify();
@@ -186,7 +186,12 @@ export function setPriority(o, item, value, cx) {
   cx.spawn(async (cx) => {
     const why = await saveFields(o.ctx, item, { priority: value }, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
     if (why) toast(failTitle(item, ["priority"]), sentence(why), "error");
-    else { if (f && f.priority === f.base.priority) { f.priority = value; f.base = { ...f.base, priority: value }; } o.refresh(cx); }
+    else {
+      if (f && f.priority === f.base.priority) { f.priority = value; f.base = { ...f.base, priority: value }; }
+      const over = overOwn(o, item, value);
+      if (over) toast(`${item.id}: its own priority is now ${WORD(value)}`, over, "info");
+      o.refresh(cx);
+    }
     cx.notify();
   });
 }
@@ -211,6 +216,11 @@ export function moveStep(o, item, way, cx) {
 const WORD = (v) => (PRIO[v] ?? PRIO.normal)[0];
 const COLOR = (v) => (PRIO[v] ?? PRIO.normal)[1];
 const parentOf = (o, item) => (item.parent != null ? o.view.byId.get(item.parent) ?? null : null);
+/** Why an item whose own priority is `own` shows another one, in words; "" when it shows its own, or has none. */
+function overOwn(o, item, own) {
+  const p = own ? priorityOf(o.view.byId, { ...item, priority: own }) : null;
+  return p?.from ? `It shows and counts as ${WORD(p.value)}, from ${p.from.id} above it.` : "";
+}
 /** The priorities to choose from; an item under another can also go back to its parent's. */
 function choices(o, item) {
   const up = parentOf(o, item);
@@ -222,7 +232,7 @@ export function priorityChip(o, t, item, where = "row") {
   const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(84)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
     .child(div().flex_none().size(T.dot).rounded_full().bg(COLOR(p.value)))
     .child(div().text_color(p.from ? t.dim : t.foreground).child(WORD(p.value)))
-    .tooltip(p.from ? `${WORD(p.value)}, from ${p.from.id} ${p.from.title}` : `Priority: ${WORD(p.value)}`);
+    .tooltip(p.from ? `${WORD(p.value)}, from ${p.from.id} ${p.from.title}${item.priority ? `; its own is ${WORD(item.priority)}` : ""}` : `Priority: ${WORD(p.value)}`);
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.
@@ -272,6 +282,10 @@ export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
   el = el.cursor_pointer().on_click(click).when(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id, (x) => x.opacity(0.45));
   const nav = { key: `${o.ns}:${item.id}`, open: () => show({ notify() {} }), keys, move: (way, cx) => moveStep(o, item, way, cx), down };
   return host?.navMark ? host.navMark(el, nav) : el.on_mouse_down("left", down);
+}
+/** A Task's card on the board: the keyboard can land on it, Enter opens it and E edits it, as on its row. */
+export function planCard(o, el, item, open) {
+  return o.host?.navMark ? o.host.navMark(el, { key: `${o.ns}:card:${item.id}`, open, keys: { e: (cx) => startEdit(o, item.id, cx) } }, true) : el;
 }
 /** The rows' own box: it follows a drag anywhere in the window and draws the line where the row would land. `rowH`: one row's height. */
 export function planRows(o, t, rows, els, rowH) {
@@ -345,7 +359,8 @@ function editForm(o, t, item, f) {
         .border_color(on ? t.accent : t.border).bg(on ? t.selected ?? t.hover : clear).text_size(T.text.xs).font_medium().text_color(on ? t.foreground : t.muted)
         .on_mouse_down("left", stop).on_click((_e, cx) => { f.priority = v; keepDraft(k, f); cx.notify(); })
         .when(v !== "", (el) => el.child(div().size(T.dot).rounded_full().bg(color))).child(text);
-    }))))
+    })))
+      .when(Boolean(overOwn(o, item, f.priority)), (el) => el.child(div().id(`mp-pe-${o.ns}-form-prio-over`).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(overOwn(o, item, f.priority)))))
     .when(Boolean(f.err), (el) => el.child(h_flex().id(`mp-pe-${o.ns}-form-err`).gap(T.sp.md).items_start().p(T.sp.md).rounded(T.r.ctrl).border_1().border_color(BAD).bg(`${BAD}1a`)
       .child(div().flex_none().pt(T.sp.xxs).child(iconEl("alert", BAD, 13)))
       .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(f.err))))
@@ -395,6 +410,7 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
       .when(Boolean(status), (el) => el.child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.foreground).child(div().size(T.dot).rounded_full().bg(status[1])).child(status[0])))
       .when(!f, (el) => el.child(priorityChip(o, t, item, "panel")))
+      .when(!f && Boolean(overOwn(o, item, item.priority)), (el) => el.child(div().id(`mp-pe-${o.ns}-prio-from`).text_size(T.text.xs).text_color(t.muted).child(`from ${priorityOf(o.view.byId, item).from?.id}; its own is ${WORD(item.priority)}`)))
       .when(Boolean(progress), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).child(progress))))
     .when(!o.ctx && Boolean(o.why), (el) => el.child(div().id(`mp-pe-${o.ns}-why`).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(o.why)))
     .when(Boolean(o.ctx) && !f, (el) => el.child(h_flex().gap(T.sp.sm).flex_wrap()
