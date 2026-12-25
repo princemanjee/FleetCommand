@@ -1,0 +1,201 @@
+// A direct `bun test` of many files takes the machine's test lock too (task P10.SS1.SH1.T238).
+// Every run here names its own lock file (FLEET_TEST_LOCK); the machine's real lock is never touched.
+// The same command on macOS and Windows: bun test test/test-lock-direct.test.ts
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  lockHolderAlive,
+  TEST_LOCK_HELD_ENV,
+  testLockHolder,
+} from "../src/test-lock.ts";
+import {
+  FREE_TEST_FILES,
+  ownArgv,
+  splitWindowsCommandLine,
+  testRunFiles,
+} from "../src/test-lock-direct.ts";
+
+const base = mkdtempSync(join(tmpdir(), "lock-direct-"));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+/** A small repository whose preload is the gate alone, with `count` one-test files. */
+function repo(name: string, count: number): string {
+  const dir = join(base, name);
+  mkdirSync(join(dir, "test"), { recursive: true });
+  const gate = join(import.meta.dir, "..", "src", "test-lock-direct.ts");
+  writeFileSync(join(dir, "bunfig.toml"), '[test]\npreload = ["./pre.ts"]\n');
+  writeFileSync(
+    join(dir, "pre.ts"),
+    `import { gateDirectTestRun } from ${JSON.stringify(gate)};\nawait gateDirectTestRun();\n`,
+  );
+  for (let i = 0; i < count; i++)
+    writeFileSync(
+      join(dir, "test", `f${i}.test.ts`),
+      'import { test } from "bun:test";\ntest("t", () => {});\n',
+    );
+  return dir;
+}
+
+function bunTest(cwd: string, lock: string, args: string[]) {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    FLEET_TEST_LOCK: lock,
+    FLEET_TEST_LOCK_POLL_MS: "20",
+  };
+  delete env[TEST_LOCK_HELD_ENV];
+  const child = spawn(process.execPath, ["test", ...args], { cwd, env });
+  let out = "";
+  child.stdout.on("data", (d) => {
+    out += String(d);
+  });
+  child.stderr.on("data", (d) => {
+    out += String(d);
+  });
+  const exit = new Promise<number | null>((r) => child.on("close", r));
+  const says = async (text: string): Promise<void> => {
+    while (!out.includes(text)) {
+      if (child.exitCode !== null) throw new Error(`ended early: ${out}`);
+      await Bun.sleep(20);
+    }
+  };
+  return { child, exit, says, output: () => out };
+}
+
+function holder(lock: string, pid: number): void {
+  writeFileSync(
+    lock,
+    JSON.stringify({ pid, cwd: "/another/suite", started: "then" }),
+  );
+}
+
+describe("how many files a bun test command runs", () => {
+  const dir = repo("count", 8);
+  const count = (...args: string[]) =>
+    testRunFiles(["bun", "test", ...args], dir);
+
+  test("no names, a folder or a wide filter run them all", () => {
+    expect(count()).toBe(8);
+    expect(count("test/")).toBe(8);
+    expect(count("./test")).toBe(8);
+    expect(count(join(dir, "test"))).toBe(8);
+    expect(count("f")).toBe(8);
+  });
+
+  test("named files are counted once each", () => {
+    expect(count("test/f1.test.ts")).toBe(1);
+    expect(count("./test/f1.test.ts", "test/f2.test.ts", "f2")).toBe(2);
+    expect(count("nothing-here")).toBe(0);
+  });
+
+  test("a flag's value is not a file name", () => {
+    expect(count("--timeout", "120000")).toBe(8);
+    expect(count("-t", "one name", "--bail")).toBe(8);
+    expect(count("--timeout=5", "f1.test")).toBe(1);
+    expect(count("--reporter", "dots", "--seed", "3")).toBe(8);
+  });
+
+  test("files read from a list count too", () => {
+    writeFileSync(join(dir, "list.txt"), "test/f1.test.ts\ntest/f2.test.ts\n");
+    expect(count("--files-from", "list.txt")).toBe(2);
+  });
+
+  test("this process's own arguments are read without starting a process", () => {
+    expect(ownArgv()).toContain("test");
+  });
+
+  test("a Windows command line is split as Windows does", () => {
+    expect(
+      splitWindowsCommandLine(
+        '"C:\\Program Files\\bun.exe" test -t "a \\"b\\" c"  test\\',
+      ),
+    ).toEqual([
+      "C:\\Program Files\\bun.exe",
+      "test",
+      "-t",
+      'a "b" c',
+      "test\\",
+    ]);
+  });
+});
+
+describe("a direct bun test and the lock", () => {
+  const many = FREE_TEST_FILES + 1;
+
+  test("a whole folder waits, naming the holder, and takes over when the holder is killed", async () => {
+    const dir = repo("wait", many);
+    const lock = join(base, "wait.lock");
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    holder(lock, other.pid as number);
+    const run = bunTest(dir, lock, ["test/"]);
+    try {
+      await run.says("waiting for the test suite already running in");
+      expect(run.output()).toContain(`/another/suite (process ${other.pid}`);
+      expect(testLockHolder(lock)?.pid).toBe(other.pid as number);
+      other.kill("SIGKILL");
+      expect(await run.exit).toBe(0);
+      expect(run.output()).toContain(`${many} pass`);
+      expect(existsSync(lock)).toBe(false);
+    } finally {
+      other.kill("SIGKILL");
+      run.child.kill("SIGKILL");
+    }
+  }, 30_000);
+
+  test("one named file runs at once while the lock is held", async () => {
+    const dir = repo("one", many);
+    const lock = join(base, "one.lock");
+    holder(lock, process.pid);
+    const run = bunTest(dir, lock, ["test/f0.test.ts"]);
+    expect(await run.exit).toBe(0);
+    expect(run.output()).not.toContain("waiting");
+    expect(testLockHolder(lock)?.pid).toBe(process.pid);
+  }, 30_000);
+
+  test("a child of the holder never waits on it", async () => {
+    const dir = repo("child", many);
+    const lock = join(base, "child.lock");
+    holder(lock, process.pid);
+    writeFileSync(
+      join(dir, "test", "f0.test.ts"),
+      `import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+test("nested", () => {
+  if (process.env.NESTED) return;
+  const r = spawnSync(process.execPath, ["test", "test/"], {
+    env: { ...process.env, NESTED: "1" },
+  });
+  expect(r.status).toBe(0);
+});
+`,
+    );
+    rmSync(lock);
+    const run = bunTest(dir, lock, ["test/"]);
+    expect(await run.exit).toBe(0);
+    expect(run.output()).not.toContain("waiting");
+  }, 30_000);
+});
+
+describe("checking the holder on Windows", () => {
+  test("starts no process", () => {
+    const path = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      expect(lockHolderAlive(process.pid, "win32")).toBe(true);
+      expect(lockHolderAlive(2 ** 30, "win32")).toBe(false);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+});
