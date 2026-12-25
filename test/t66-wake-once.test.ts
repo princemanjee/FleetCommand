@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -18,7 +19,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { readSweep, setBaseline, watchedState } from "../src/change-check.ts";
 import { commission } from "../src/commission.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { appendEvent, type LedgerInput } from "../src/ledger.ts";
+import { type LedgerInput, ledgerPath, makeRecord } from "../src/ledger.ts";
 import { type Plan, planPath } from "../src/plan-store.ts";
 import {
   type DeliveryResult,
@@ -33,8 +34,10 @@ import {
 } from "../src/wake-queue.ts";
 import {
   answerWakeAsk,
+  answerWakeStands,
   answerWakeTold,
   createWakeGate,
+  type Stands,
 } from "../src/wake-told.ts";
 
 setDefaultTimeout(60_000);
@@ -46,10 +49,13 @@ const KEY = `dependency-regressed:${T}:P1.SS1.SH1.T9`;
 let n = 0;
 
 interface Machine {
+  name: string;
   home: string;
   root: string;
   /** The First Mate's address as this machine's core lists it. */
   mate: string;
+  /** How far its clock is off (ms). */
+  clockOff: number;
 }
 
 function machine(fleet: string, name: string, mate: string): Machine {
@@ -60,7 +66,7 @@ function machine(fleet: string, name: string, mate: string): Machine {
     throw new Error("git init failed");
   commission(root, { fleetHome: home });
   mkdirSync(join(root, ".fleet", "ledger"), { recursive: true });
-  return { home, root, mate };
+  return { name, home, root, mate, clockOff: 0 };
 }
 
 /** Two machines, and the lines their one First Mate was sent. */
@@ -73,17 +79,25 @@ function fleet() {
   /** The ledger record, and the wake the watcher makes of it. */
   const record = async (m: Machine, input: LedgerInput) => {
     await sleep(3); // no two records in one millisecond
-    const { record: r } = await appendEvent(m.root, input, { mirrorDir: null });
+    const r = makeRecord(input, new Date(Date.now() + m.clockOff));
+    appendFileSync(ledgerPath(m.root), `${JSON.stringify(r)}\n`);
     const w = wakeFromRecord("dock", r);
     if (w !== undefined) enqueueWake(wakeQueuePaths(m.home), w);
+  };
+  /** What `wake stands` answers on the machine that told a thing. */
+  const stands: Stands = async (to, offers) => {
+    if (!o.linked) throw new Error("no link");
+    const m = [pc, mac].find((x) => x.name === to);
+    return answerWakeStands(offers, { fleetHome: m?.home as string });
   };
   const onMachine = async (to: string, args: string[], input: string) => {
     expect(to).toBe("pc");
     o.asks++;
     if (!o.linked) throw new Error("no link");
+    const there = { fleetHome: pc.home, machine: "pc", stands };
     if (args[1] === "ask")
-      return `${JSON.stringify(await answerWakeAsk(JSON.parse(input), { fleetHome: pc.home }))}\n`;
-    await answerWakeTold(JSON.parse(input), { fleetHome: pc.home });
+      return `${JSON.stringify(await answerWakeAsk(JSON.parse(input), there))}\n`;
+    await answerWakeTold(JSON.parse(input), there);
     return "";
   };
   const deliver = (m: Machine): Promise<DeliveryResult> => {
@@ -106,7 +120,12 @@ function fleet() {
       }) as never,
     };
     return deliverWakes(client, wakeQueuePaths(m.home), {
-      gate: createWakeGate(undefined, { fleetHome: m.home, onMachine }),
+      gate: createWakeGate(undefined, {
+        fleetHome: m.home,
+        machine: m.name,
+        onMachine,
+        stands,
+      }),
     });
   };
   const report = (m: Machine, state: string, line: string, key?: string) =>
@@ -138,7 +157,7 @@ function fleet() {
   return { pc, mac, got, o, record, deliver, report, finding, queued };
 }
 
-function planWith(status: string, at?: string): Plan {
+function planWith(status: string): Plan {
   const up = (id: string, level: string, parent: string | null) => ({
     id,
     level,
@@ -167,7 +186,6 @@ function planWith(status: string, at?: string): Plan {
         ref: 1,
         after: [],
         priority: "high",
-        ...(at === undefined ? {} : { completed: at }),
       },
     ],
   } as unknown as Plan;
@@ -242,23 +260,37 @@ describe("the Task's Try it", () => {
 });
 
 describe("a done Task", () => {
-  test("landed after its report: no wake, by the ledger of the machine that landed it", async () => {
+  test("landed after its report: no wake; a done after the landing: a wake", async () => {
     const f = fleet();
     await f.report(f.mac, "done", "built it");
-    await f.record(f.pc, { kind: "ship.merge", data: { task: T } });
+    await f.record(f.mac, { kind: "ship.merge", data: { task: T } });
     expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
     expect(f.got).toEqual([]);
-  });
-
-  test("accepted in the plan after its report: no wake; accepted before it: a wake", async () => {
-    const f = fleet();
-    await f.report(f.mac, "done", "built it");
-    setPlan(f.pc, planWith("done", new Date(Date.now() + 1000).toISOString()));
-    expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
-    setPlan(f.pc, planWith("done", "2026-01-01T00:00:00.000Z"));
     await f.report(f.mac, "done", "and one thing more");
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
   });
+
+  test("accepted in the First Mate's plan: its only done is over; a second done is told, since which was accepted is in doubt", async () => {
+    const f = fleet();
+    await f.report(f.mac, "done", "built it");
+    setPlan(f.pc, planWith("done"));
+    expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
+    await f.report(f.mac, "done", "and one thing more");
+    expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+  });
+
+  for (const state of ["blocked", "failed", "needs-decision"])
+    test(`review 1: ${state} after a done that was told still wakes when the Task is merged and accepted`, async () => {
+      const f = fleet();
+      await f.report(f.mac, "done", "built it");
+      await f.deliver(f.mac);
+      await f.report(f.mac, state, "a fault in it", "fault");
+      await f.record(f.mac, { kind: "ship.merge", data: { task: T } });
+      await f.record(f.mac, { kind: "land.landed", data: { task: T } });
+      for (const m of [f.pc, f.mac]) setPlan(m, planWith("done"));
+      expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+      expect(f.got.at(-1)).toContain("a fault in it");
+    });
 
   test("a second done with other words is news", async () => {
     const f = fleet();
@@ -270,17 +302,95 @@ describe("a done Task", () => {
 });
 
 describe("nothing is lost", () => {
-  test("the same key again is one thing, until the Task was sent a message", async () => {
+  test("review 2: the same key with new words wakes; with the same words it does not", async () => {
     const f = fleet();
     await f.report(f.mac, "blocked", "no shell", "no-shell");
     await f.deliver(f.mac);
-    await f.report(f.mac, "blocked", "no shell, still", "no-shell");
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
     expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
-    await f.record(f.mac, { kind: "inbox.accepted", data: { task: T } });
-    await f.report(f.mac, "blocked", "your answer did not help", "no-shell");
+    await f.report(f.mac, "blocked", "no shell, and no network", "no-shell");
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
-    expect(f.got.at(-1)).toContain("your answer did not help");
+    expect(f.got.at(-1)).toContain("no network");
   });
+
+  test("review 2: two reports of one key with different words, both waiting: both are told", async () => {
+    const f = fleet();
+    await f.report(f.mac, "blocked", "no shell", "no-shell");
+    await f.report(f.mac, "blocked", "no network", "no-shell");
+    expect(await f.deliver(f.mac)).toEqual({ delivered: 2 });
+  });
+
+  for (const [what, input] of [
+    [
+      "a resolved",
+      {
+        kind: "ship.report",
+        actor: `cmd-${T}`,
+        data: { state: "resolved", line: "ok", key: "no-shell" },
+      },
+    ],
+    ["a message to the Task", { kind: "inbox.accepted", data: { task: T } }],
+    ["a new dispatch", { kind: "ship.dispatch", data: { task: T } }],
+  ] as const)
+    test(`the same words after ${what} wake again`, async () => {
+      const f = fleet();
+      await f.report(f.mac, "blocked", "no shell", "no-shell");
+      await f.deliver(f.mac);
+      await f.record(f.mac, input);
+      await f.report(f.mac, "blocked", "no shell", "no-shell");
+      expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+    });
+
+  test("review 3: resolved and opened again on one machine while the other's stays open: a wake", async () => {
+    for (const again of ["pc", "mac"] as const) {
+      const f = fleet();
+      for (const m of [f.pc, f.mac]) await f.finding(m, true);
+      await f.deliver(f.pc);
+      await f.deliver(f.mac);
+      await f.finding(f[again], false);
+      await f.finding(f[again], true);
+      expect(await f.deliver(f[again])).toEqual({ delivered: 1 });
+    }
+  });
+
+  test("review 3: told by one machine and resolved there, then opened on the other for the first time: a wake", async () => {
+    for (const [teller, other] of [
+      ["pc", "mac"],
+      ["mac", "pc"],
+    ] as const) {
+      const f = fleet();
+      await f.finding(f[teller], true);
+      await f.deliver(f[teller]);
+      await f.finding(f[teller], false);
+      await f.finding(f[other], true);
+      expect(await f.deliver(f[other])).toEqual({ delivered: 1 });
+    }
+  });
+
+  test("the machine that told it cannot say whether it is still open: a wake", async () => {
+    const f = fleet();
+    await f.finding(f.mac, true);
+    await f.deliver(f.mac);
+    await f.finding(f.pc, true);
+    f.o.linked = false;
+    expect(await f.deliver(f.pc)).toEqual({ delivered: 1 });
+  });
+
+  for (const off of [-3_600_000, 3_600_000])
+    test(`review 4: a clock ${off < 0 ? "behind" : "ahead"} by an hour changes nothing`, async () => {
+      const f = fleet();
+      f.mac.clockOff = off;
+      for (const m of [f.pc, f.mac]) await f.finding(m, true);
+      expect(await f.deliver(f.pc)).toEqual({ delivered: 1 });
+      expect(await f.deliver(f.mac)).toEqual({ held: "nothing-queued" });
+      await f.finding(f.mac, false);
+      await f.finding(f.mac, true);
+      expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+      // The other machine's ledger never ends this one's report: whose came first cannot be known.
+      await f.report(f.mac, "blocked", "no key", "no-key");
+      await f.report(f.pc, "resolved", "another matter", "no-key");
+      expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+    });
 
   test("another key, or another Task's same key, is another thing", async () => {
     const f = fleet();
@@ -313,12 +423,14 @@ describe("nothing is lost", () => {
     const wakes = listPending(wakeQueuePaths(f.pc.home));
     const sending = await createWakeGate(undefined, {
       fleetHome: f.pc.home,
+      machine: "pc",
     }).ask(wakes);
     expect(sending.tell).toHaveLength(1);
     // Another process asks: only the machine that reserved it may tell it now.
     const other = await answerWakeAsk(
       {
         by: "mac#1",
+        machine: "mac",
         offers: [
           {
             id: "x",
@@ -326,8 +438,7 @@ describe("nothing is lost", () => {
             kind: "vice.finding",
             state: "needs-decision",
             key: KEY,
-            ts: new Date().toISOString(),
-            since: "",
+            count: 0,
           },
         ],
       },
@@ -428,6 +539,20 @@ test("the installed command: `wake ask`, `wake told` and the Stop hook share one
   const asked = await viaCli.ask(wakes, "pc");
   expect(asked.tell).toHaveLength(1);
   await asked.settle(asked.tell);
+  // Still open where it was told; not after it is resolved there.
+  const open = JSON.stringify([
+    {
+      id: "x",
+      spacedock: "dock",
+      kind: "vice.finding",
+      state: "needs-decision",
+      key: KEY,
+      count: 0,
+    },
+  ]);
+  expect(JSON.parse(cli(f.mac.home, ["stands"], open).stdout)).toEqual(["x"]);
+  await f.finding(f.mac, false);
+  expect(JSON.parse(cli(f.mac.home, ["stands"], open).stdout)).toEqual([]);
   // The First Mate's own Stop hook: the finding was told, the open key was not.
   await f.finding(f.pc, true);
   await f.report(f.pc, "blocked", "needs a login", "login");

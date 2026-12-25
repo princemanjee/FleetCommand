@@ -21,8 +21,10 @@ import {
 import {
   type AskMessage,
   answerWakeAsk,
+  answerWakeStands,
   answerWakeTold,
   createWakeGate,
+  type Offer,
   type ToldMessage,
 } from "./wake-told.ts";
 
@@ -30,7 +32,7 @@ export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
        fleetctl wake hook
        fleetctl wake deliver
        fleetctl wake compact
-       fleetctl wake ask | told
+       fleetctl wake ask | told | stands
   ls      the wakes queued and not yet delivered
   hook     the Claude Code Stop hook: writes the First Mate's answer to each chat line to the chat's
            ledger (read from the transcript), then prints {"decision":"block","reason":...} with the
@@ -40,7 +42,8 @@ export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
            Set it as a SessionStart hook in the First Mate's settings (a new session or a compaction).
   ask      used between machines: another machine's watcher asks which of its wakes (JSON on standard input)
            the First Mate on this machine still has to be told
-  told     used between machines: which of those it sent (JSON on standard input)`;
+  told     used between machines: which of those it sent (JSON on standard input)
+  stands   used between machines: which of the things this machine told are still open here`;
 
 export async function runWakeCommand(
   args: string[],
@@ -113,11 +116,16 @@ export async function runWakeCommand(
     await asked.settle(sent);
     return 0;
   }
-  if ((sub === "ask" || sub === "told") && args.length === 1) {
+  if (
+    (sub === "ask" || sub === "told" || sub === "stands") &&
+    args.length === 1
+  ) {
     try {
       const input = JSON.parse(await (o.stdin ?? readHookInput)());
       if (sub === "ask")
         o.out(JSON.stringify(await answerWakeAsk(input as AskMessage)));
+      else if (sub === "stands")
+        o.out(JSON.stringify(answerWakeStands(input as Offer[])));
       else await answerWakeTold(input as ToldMessage);
       return 0;
     } catch (e) {
