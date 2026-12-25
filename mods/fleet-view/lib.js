@@ -1381,7 +1381,9 @@ export const livePaged = () => Boolean(LIVE.pages);
 /** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
 export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
 /** Whether the machines, projects and summaries every page shares are here; true in a window without page caches. */
-export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
+// A machine found not joined to a store ("off") has no fill and no own read to bring them: it keeps today's reads and
+// waits for no cache (task P30.SS2.SH4.T5: its status bar said "agents: reading…" for good).
+export const liveBaseReady = () => !LIVE.pages?.baseReady || LIVE.state?.phase === "off" || Boolean(LIVE.pages.baseReady());
 /** Whether every list of this window comes from the local copy (joined to the store, loading page by page). */
 export const liveListed = () => !demo() && livePaged() && Boolean(LIVE.here) && LIVE.state?.phase !== "off";
 /** Waits (`ms` at most) until the projects are built from the copy. False: not yet, and what a caller read now would be empty. */
@@ -2997,6 +2999,8 @@ export function withCommanders(agentList, fleet, spacedock, list) {
 // Plan task 159: every live agent terminal herdr-core knows, on every machine, as fleetctl read it with the
 // fleet-wide refresh (`screen fleet` -> terminals: { address, machine, name, app, state, folder, fleet, spacedock,
 // launched, role, task }). null while fleetctl has not answered (or is older than this FleetView).
+/** Whether fleetctl has answered with the fleet's lists at all: until then a list built from them is empty, not read (task P30.SS2.SH4.T5). */
+export const fleetAnswered = () => Boolean(ST.fleet?.val);
 export function fleetTerminals() { const t = ST.fleet?.val?.terminals; return Array.isArray(t) ? t : null; }
 const hereName = () => HERE.m?.name ?? (typeof ST.fleet?.val?.here?.name === "string" && ST.fleet.val.here.name.trim() ? ST.fleet.val.here.name.trim() : "this-machine");
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
