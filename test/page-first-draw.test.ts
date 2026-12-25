@@ -322,9 +322,8 @@ describe("the bars of every page before anything was read", () => {
     };
     expect(await lib.sharedReady(cx, 60)).toBe(false);
     setTimeout(() => wait(false), 60);
-    const from = Date.now();
-    expect(await lib.sharedReady(cx)).toBe(true);
-    expect(Date.now() - from).toBeLessThan(1000);
+    // Told to wait ten minutes, longer than this test may run: that it answers at all shows it did not wait them out.
+    expect(await lib.sharedReady(cx, 600_000)).toBe(true);
   });
 
   test("a gateway total of nothing waits for the session logs", () => {
