@@ -19,7 +19,6 @@ steps = "The plan written, its Tasks dispatched and their reports read, with eac
 
 [brief]
 lines = [
-  "Used for Big Ships only.",
   "Plan and dispatch through fleetctl; never edit code yourself.",
   "Every Task you write has plain Try it steps.",
 ]
