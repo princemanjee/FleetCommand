@@ -8,6 +8,7 @@
 //   fallback = "opencode"                     # the next route: a class run on a local model
 //   fallback_model = "omniroute/qwen3-coder"  # its model
 //   login_check_minutes = 15                  # how often each machine's logins are checked
+//   director_wait_minutes = 30                # a Task no machine can take this long is asked about
 //
 //   [director.caps]                           # agents at once, all machines together
 //   claude-code = 15
@@ -89,10 +90,18 @@ export interface DirectorDef {
   fallback?: { class: string; model: string };
   /** Minutes between real login checks of each machine; default 15. */
   login_check_minutes: number;
+  /**
+   * Minutes a ready Task may wait for a machine before the Director asks the Orchestrator about it
+   * (task P28.SS1.SH1.T2); default 30. 0 asks on the first pass that cannot place it.
+   */
+  director_wait_minutes: number;
   /** Timed overrides for caps or limits. */
   overrides?: DirectorOverrideDef[];
   machines: DirectorMachineDef[];
 }
+
+/** `director_wait_minutes` when the charter names none. */
+export const DEFAULT_DIRECTOR_WAIT_MINUTES = 30;
 
 export const DIRECTOR_KEYS = [
   "start",
@@ -103,6 +112,7 @@ export const DIRECTOR_KEYS = [
   "fallback",
   "fallback_model",
   "login_check_minutes",
+  "director_wait_minutes",
   "overrides",
   "machines",
 ] as const;
@@ -244,6 +254,17 @@ export function parseDirector(
         t.login_check_minutes,
       );
     else loginMinutes = t.login_check_minutes;
+  }
+
+  let waitMinutes = DEFAULT_DIRECTOR_WAIT_MINUTES;
+  if (t.director_wait_minutes !== undefined) {
+    if (!count(t.director_wait_minutes))
+      bad(
+        "director_wait_minutes",
+        "a whole number of minutes, 0 or more",
+        t.director_wait_minutes,
+      );
+    else waitMinutes = t.director_wait_minutes;
   }
 
   const machines: DirectorMachineDef[] = [];
@@ -407,6 +428,7 @@ export function parseDirector(
     ...(primary === undefined ? {} : { primary }),
     ...(fallback === undefined ? {} : { fallback }),
     login_check_minutes: loginMinutes,
+    director_wait_minutes: waitMinutes,
     overrides,
     machines,
   };
