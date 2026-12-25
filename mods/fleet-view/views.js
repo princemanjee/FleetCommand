@@ -81,7 +81,7 @@ export default class MacProjects extends View {
 // be re-rendered". So each draw is noted when it begins and when it ends: one that began and never ended was cut off. A proof
 // run reads the counts from the window's kept values (mp.drawCuts), and the longest draw of each view with them.
 // `open`: the views whose last draw did not end, so what they show is older than what they were asked to show. `never`: the
-// pages left for another one while still cut off, so nobody saw them.
+// pages left for another one with no draw of them ever finished, so nobody saw them.
 const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
 DRAWS.open ??= new Map();
 DRAWS.never ??= {};
@@ -114,7 +114,7 @@ function drawBegins(v, cx) {
   const name = drawName(v.roleName ?? "?");
   if (v.drawing) {
     DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
-    if (v.drawing !== name) DRAWS.never[v.drawing] = (DRAWS.never[v.drawing] ?? 0) + 1;
+    if (v.drawing !== name && v.shown !== v.drawing) DRAWS.never[v.drawing] = (DRAWS.never[v.drawing] ?? 0) + 1;
   }
   v.drawing = name;
   DRAWS.open.set(v, Date.now());
@@ -123,6 +123,7 @@ function drawBegins(v, cx) {
 function drawEnds(v, from) {
   const name = v.drawing || "?", ms = Date.now() - from;
   v.drawing = false;
+  v.shown = name;
   v.cutRow = 0;
   DRAWS.open.delete(v);
   if (ms > (DRAWS.slow[name] ?? 0)) DRAWS.slow[name] = ms;

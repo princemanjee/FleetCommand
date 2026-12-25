@@ -19,6 +19,7 @@ const views: Any = await import(mod("views.js"));
 const workspace: Any = await import(mod("workspace.js"));
 const activity: Any = await import(mod("projectactivity.js"));
 const decisions: Any = await import(mod("decisions.js"));
+const dashboard: Any = await import(mod("dashboard.js"));
 
 /** A clock `by` times as fast as the real one. */
 function fast(by: number) {
@@ -297,6 +298,49 @@ describe("a view whose draw the runtime cut off", () => {
     const w = cutView(() => true);
     for (let i = 0; i < 20; i++) w.draw();
     expect(w.tick()).toHaveLength(1);
+  });
+});
+
+describe("the Dashboard's rows", () => {
+  const row = (
+    id: string,
+    fleet: string,
+    priority: string,
+    created: string,
+  ) => ({
+    x: { id, priority, created },
+    p: { slug: `${fleet}:A`, name: "A", fleet },
+  });
+
+  test("a machine is asked once whether it is heard from, however many rows it has", () => {
+    const rows = Array.from({ length: 50 }, (_, i) =>
+      row(`T${i}`, i % 2 ? "mac" : "pc", "normal", "2026-12-01"),
+    );
+    const asked: string[] = [];
+    const now = dashboard.stillCurrent(rows, new Set(), (fleet: string) => {
+      asked.push(fleet);
+      return fleet === "mac" ? "as of 10:00" : "";
+    });
+    expect(now).toHaveLength(25);
+    expect(now.every((r: Any) => r.p.fleet === "pc")).toBe(true);
+    expect(asked.sort()).toEqual(["mac", "pc"]);
+  });
+
+  test("a board column is sorted once: urgent first, then the newest", () => {
+    const sets = {
+      todo: [
+        row("old", "pc", "normal", "2026-12-01"),
+        row("new", "pc", "normal", "2026-12-20"),
+        row("urgent", "pc", "urgent", "2026-11-01"),
+      ],
+      doing: [],
+      review: [],
+      blocked: [],
+    };
+    const by = dashboard.boardOrder(sets);
+    expect(by.todo.map((r: Any) => r.x.id)).toEqual(["urgent", "new", "old"]);
+    expect(dashboard.boardOrder(sets)).toBe(by);
+    expect(sets.todo[0]?.x.id).toBe("old");
   });
 });
 
