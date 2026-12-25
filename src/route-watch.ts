@@ -36,6 +36,7 @@ import {
 import { resumeExpiredShips } from "./shield.ts";
 import { listShips } from "./ship.ts";
 import { deliverWakes, enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
+import { createWakeGate } from "./wake-told.ts";
 
 export const ROUTE_UNREACHABLE_EVENT = "route.unreachable";
 export const ROUTE_REACHABLE_EVENT = "route.reachable";
@@ -419,7 +420,9 @@ export async function routeCheckPass(
       session = await (o.connect ?? connectHc)(o.connectOptions);
       const client = createHcClient(session);
       await client.hello();
-      const r = await deliverWakes(client, wakes);
+      const r = await deliverWakes(client, wakes, {
+        gate: createWakeGate(client, { fleetHome }),
+      });
       if ("delivered" in r) wake = "delivered";
       else if (r.held !== "nothing-queued") wake = "waiting";
     } catch {

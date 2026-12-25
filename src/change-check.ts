@@ -265,6 +265,18 @@ export function setBaseline(
   });
 }
 
+/** Take wakes that left the queue untold out of the baseline, so a sweep does not tell their going as a change. */
+export function forgetQueued(fleetHome: string, ids: readonly string[]): void {
+  const old = readSweep(fleetHome);
+  if (old === undefined || !old.state.queue.some((id) => ids.includes(id)))
+    return;
+  const state = {
+    ...old.state,
+    queue: old.state.queue.filter((id) => !ids.includes(id)),
+  };
+  writeSweep(fleetHome, { ...old, state, fingerprint: fingerprint(state) });
+}
+
 /** Take a baseline only when this fleet home has none: a first start tells no backlog. */
 export function ensureBaseline(
   fleetHome: string,

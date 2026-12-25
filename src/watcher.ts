@@ -207,6 +207,7 @@ import {
   wakeFromRecord,
   wakeQueuePaths,
 } from "./wake-queue.ts";
+import { createWakeGate } from "./wake-told.ts";
 import {
   BEAT_EVERY_MS,
   clearStopping,
@@ -732,6 +733,7 @@ async function deliverQueued(
       idle,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
       lessons: () => lessonsWakeBlock(homeOpt(o)),
+      gate: createWakeGate(client, { ...homeOpt(o), log: o.log }),
       ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
     });
     if ("delivered" in r) {

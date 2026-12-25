@@ -623,6 +623,18 @@ The check (`test/ship.test.ts`) runs in throwaway repositories, the same command
 
 `fleetctl ship signoff <sprint-id> <words>` records the owner's merge word, with the sprint branch's commit it covers, as a `ship.signoff` ledger record. `fleetctl ship land <sprint-id>` (code in `src/ship-land.ts`, check `test/ship-land.test.ts`) lands local-only work: it refuses without a sign-off, or when the branch has changed since it. When the default branch has moved, it merges the default branch into the sprint's branch first with no checkout (`git merge-tree` and `git commit-tree`), so the landing is a fast-forward; a conflict, or a sprint branch checked out somewhere, stops it with nothing changed. It then runs `git merge --ff-only` on the main checkout when the default branch is checked out there, which git refuses without changing anything if an uncommitted edit would be overwritten (the files are reported and the sprint branch is put back); otherwise it moves the branch with `git update-ref` and its old value checked. It never resets, stashes, checks out or moves a checked-out branch behind a working tree. It then records `ship.land` and moves the sprint to done. A second run changes nothing. The check is `bun test --timeout 120000 test/ship-land.test.ts`.
 
+### One wake for one thing
+
+Every machine queues wakes from its own ledger, and all of them send to the one Supervisor. `src/wake-told.ts` judges each queued agent report and Vice Admiral finding just before it is sent, from the watcher, `fleetctl wake deliver` and the Stop hook alike (task P30.SS1.SH1.T66).
+
+- **One thing** is the same project, Task, state and key, or the same finding. A report with no key is also told apart by its words, so a second `done` with other words is news.
+- **Over** means the ledger or plan of the sending machine or of the Supervisor's shows it: the key or finding was resolved after the wake's record, or the Task was accepted or landed after it. Acceptance and landing end a `done`, `blocked` or `failed` report. They do not end a `needs-decision`, which only its `resolved` ends.
+- **Told** is kept on the Supervisor's machine, in `<fleet home>/watcher/wake/told.json`. Another machine runs `fleetctl wake ask` there before it sends and `fleetctl wake told` after, with JSON on standard input.
+- **Opened again** is told again: after a `resolved`, or for a report after a message to its Task or a new dispatch.
+- **Nothing is lost.** `ask` reserves a thing for 2 minutes, and other machines keep their copy queued until the send is confirmed. A machine that gets no answer sends the wake on what it knows itself.
+
+The check is `bun test test/t66-wake-once.test.ts`.
+
 ## Captain for a big sprint
 
 Every sprint has a Captain (decision D18): an orchestrator agent for that sprint, given only the sprint's Tasks, that reports to its epic's Admiral (`fleetctl captain send <sprint-id> <line> --to admiral` writes to the Admiral's inbox `adm-<epic>`, the line starting `Captain of <sprint-id>:`). The bridge log says `commanding_officer.rank = "captain"`; `--captain` at launch is kept and changes nothing. The code is in `src/captain.ts` and `src/captain-cli.ts`.

@@ -262,6 +262,10 @@ It should print `running pid <n> since <time>`. A watcher that ended is started 
 
 **Past cause (2026-11-27):** on the Mac every wake failed with `status_mismatch` and stayed queued. The watcher sent wakes with the core's idle guard, which refuses a First Mate whose turn is `done`. Wakes to a `done` First Mate are now sent without that guard. The waiting wakes are in `<fleet home>/watcher/wake/`.
 
+**A wake you expected did not come:** a report or finding wakes the First Mate once, whichever machine tells it. It is dropped when its key or finding was resolved, or its Task was accepted or landed, before the wake was sent. What the First Mate was told is in `<fleet home>/watcher/wake/told.json` on the First Mate's machine.
+
+**The same wake came twice:** the sending machine could not ask the First Mate's machine what it was told, so it sent the wake to be safe. Its watcher's log says so. Run `fleetctl upgrade` on both machines if one has an older `fleetctl`.
+
 ### The First Mate is not shown in the Herdr window
 
 **What you see:** `fleetctl agent ls` lists `first-mate`, but the window has no tab for it.
