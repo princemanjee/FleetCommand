@@ -75,7 +75,7 @@
     },
     {
       "file": "assets/img/home/shot-dashboard.webp",
-      "sha256": "8dccef49539a7be69aedeed8c3761bf3757f3009d37934920f5bbc8878aface5",
+      "sha256": "52af380204d706ee49195309d257ff81cae3b25168f53b974e753aecc6586a06",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -285,7 +285,7 @@
     },
     {
       "file": "docs/manuals/installation/img/mac-fleetview-dashboard.png",
-      "sha256": "d14e27720c8e832c26019922c3eaaec9b316e2035e992ef2f9a63b64d90f09a8",
+      "sha256": "8b2746656761367a708453f8c7468aec136eb95d2567da21624864caea39d848",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -321,7 +321,7 @@
     },
     {
       "file": "docs/manuals/instructions/img/mac-dashboard.png",
-      "sha256": "fdefff48a232d624b58b7883bd0d09bec6495f2b6f6100d8b8662c201a7f6d72",
+      "sha256": "4d06719c5503cd560e0e964fdd521a0f3bcad1723bc74652d1804b79a5ad6a4a",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -393,7 +393,7 @@
     },
     {
       "file": "docs/manuals/technical/img/mac-fleetview-overview.png",
-      "sha256": "9af4ccf7e522690dfe4c82a6b27efa3bd67da3f35a95f61f591f77939fe32769",
+      "sha256": "834e351cd63a407b1cc6f8881928e77dc0d817b2737bb07bfab0bb69be9b7480",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -447,7 +447,7 @@
     },
     {
       "file": "docs/manuals/user/img/mac-dashboard.png",
-      "sha256": "12a43cb3623d93836ef45745354a4d147544e98589de3e40dd7f19de8b25702c",
+      "sha256": "0dffba1cdf44fb5c4b02a24116b7e0b177c55aef1d4684529d9f154f7cd670a6",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -477,7 +477,7 @@
     },
     {
       "file": "docs/manuals/user/img/mac-herdr-settings.png",
-      "sha256": "ab56a9a7f0d15cb6edc744430b88eca7a8172c3a83f8db2fc3c9485977e025a6",
+      "sha256": "4202ca70dfbc51068e5174ef0bc04b853c52183ce849069fc07bc887a96bac72",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -603,7 +603,7 @@
     },
     {
       "file": "docs/manuals/user/img/pc-dashboard.png",
-      "sha256": "9a0398d470183bed528cfd4aa82cebeaec1e8850bf1bb5fc6166609d6ba50b26",
+      "sha256": "67736647e77698986c7fe3c4b347fc1ed653a276be04ed4a48620db5caf9447e",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -615,7 +615,7 @@
     },
     {
       "file": "docs/manuals/user/img/pc-dollars-wasted.png",
-      "sha256": "8fb828d1f4183c9b001031b461b76f565b9e9e59045d7c3a73b9eb4f7fb87d8f",
+      "sha256": "bacc23e3e33be0b5dfdcc916795faa1588440f04e176ebf26e25f8ba312046f7",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -711,7 +711,7 @@
     },
     {
       "file": "docs/manuals/user/img/pc-settings.png",
-      "sha256": "39a2a7c58199d526b8d7a0c2b70c34d9dfaab6c412dad884cabb813978c90112",
+      "sha256": "2f8899f38e610a4813c0c6cb08b40307fed2ace44fdf43868e0f476f8482257e",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },

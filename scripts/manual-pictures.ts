@@ -596,6 +596,16 @@ try {
   if (!/windowHidden\(\) \{ return false/.test(awake) || awake === source)
     throw new Error("FleetView's windowHidden() has changed; see this line");
   put(lib, awake);
+  // The first count of tokens can come before the second machine answers, and the next only after five minutes.
+  const dash = join(appHome, "mods", "fleet-view", "dashboard.js");
+  const counted = readFileSync(dash, "utf8");
+  const soon = counted.replace(
+    /const USAGE_EVERY = .*/,
+    "const USAGE_EVERY = 20000;",
+  );
+  if (soon === counted)
+    throw new Error("FleetView's USAGE_EVERY has changed; see this line");
+  put(dash, soon);
   const version = (run(app, ["--version"], env).stdout.match(
     /\d+\.\d+\.\d+/,
   ) ?? [""])[0];
