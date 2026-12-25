@@ -621,7 +621,7 @@
     },
     {
       "file": "docs/manuals/development/img/pc-project-board.png",
-      "sha256": "7d70158b9af6430d1514320479949729575ace865504b9f9a0a0064157eb713f",
+      "sha256": "5117509a9faebf9e91dd5ad63d332cd5d8d8d53452e7c6f9a2556ac26c7100bf",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -759,7 +759,7 @@
     },
     {
       "file": "docs/manuals/support/img/pc-machine-windows.png",
-      "sha256": "ee3e0ad410dd7bceff332046720be016c3040b28a339a2e67d66042711c59f5f",
+      "sha256": "4c345c2a6eee5f8d32edc0217b9a2a8e37c15b20f24476310515022cb3337a1e",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -789,7 +789,7 @@
     },
     {
       "file": "docs/manuals/technical/img/pc-topology.png",
-      "sha256": "01665ae1b0f299dfc7575b489f3d6f4e043072582d0def8a719e448713a3c27b",
+      "sha256": "d2602a24efb4e3c6d40ff45bee2b151900f12093c20d0422f0d3047a5b4cfb3c",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -933,37 +933,37 @@
     },
     {
       "file": "docs/manuals/user/img/pc-agent-map.png",
-      "sha256": "9b12238e575c6bc192dd7f345ce06775a4bc75a2a0b823771636fa1031d1b2b7",
+      "sha256": "c61d36989f0e7c36d16112b7a406f14ee12d6801f205b4535bd9af24acfef858",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-artifacts.png",
-      "sha256": "e75d6812df4e42f045b6f31999b431059db382c97bd3ed48b0aef699622dd642",
+      "sha256": "3ad09e24585782951948c20c91e71b5cbbe99eece03a1d9ccee5d712bc9baa94",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-assimilation-grilling.png",
-      "sha256": "7662698622a85c219d92a0b22864b364b30eb6fc6dfdcf82fae31dc8aa356051",
+      "sha256": "74563f031f3a79c3670dbc25ef02f69ee6dda85baa17ee80a3464036a2a54024",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-assimilation-species.png",
-      "sha256": "9f38f01020b5bfe70e71513d9533804920dec4f843ff0d73efa094a9fe4f3465",
+      "sha256": "1bff0446e7e09d4d1f3f707de16438ba99e6d1c0833a14978f3786275c07e640",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-assimilation-tickets.png",
-      "sha256": "48f9804bfd670c146e60128ba658649ce21eafae898a64eefd6637eeef7720af",
+      "sha256": "04dbb6a4ba0444ae8ca2d935f8ba453a0cf40223c41e84cc507eabc46631b9b6",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-assimilations.png",
-      "sha256": "7be63a4686861c9aa87318eedda7081eddd7e31184502a18a79a7e12d929e127",
+      "sha256": "baf720c374dfa6cd659d62bcfc7755e512d4730d6b5b99135e3bc03643168639",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -981,151 +981,151 @@
     },
     {
       "file": "docs/manuals/user/img/pc-clipboard.png",
-      "sha256": "0634172460fc96209f64a4aa90f828c6e9c4126a6c47b697ad0e93ba9a8ecf10",
+      "sha256": "052bc58124f46a5745dcf824dba79364dba4eec97ba9a5ca2122a6436c7bbefe",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-dashboard.png",
-      "sha256": "67736647e77698986c7fe3c4b347fc1ed653a276be04ed4a48620db5caf9447e",
+      "sha256": "f4ba7921ce8ccc87fe81491ea0ba5b475121909da8a3cbeca4b60ca9b337c2f8",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-decisions.png",
-      "sha256": "29e5cb9e7337c6dca7635a2ccc476e6d346e2aa2c6a8f544df46446650cfca56",
+      "sha256": "e7f78ecfc6fcd5e6b8db82b83afc41d90fc8f3225dc455d9883e4aa8ea33d5ae",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-dollars-wasted.png",
-      "sha256": "bacc23e3e33be0b5dfdcc916795faa1588440f04e176ebf26e25f8ba312046f7",
+      "sha256": "3bf4fd0d4870938603647d2ab1943bc5ef4015b0e0dfdc0262312c6a445f7296",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-explorer-agents.png",
-      "sha256": "c77c76c5c111a231129e04a5c25fdcd1cd69473f33d3a23c5457356933d11bcf",
+      "sha256": "d9d2f20909d78fefc42d09cb986a30a9eaeaa5b9d1ad2a48f8e08e1db2d08a09",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-explorer-machines.png",
-      "sha256": "a00e00298c623ea3282bb62b2ba2e32eb5f8b8d4e4dcc869733ae3148ab9986e",
+      "sha256": "e7ea9637f019f99babb00e45a127fa6c940c1ded7f0aa762afa79b6c9b00b652",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-machine-windows.png",
-      "sha256": "31f99e0f80e4c50a3115901c067ca4efa40177e520ee3f3eb29467a3a1fc837f",
+      "sha256": "6abbe0fb10b5a14544a20dd7dc3999188dac030cadd7cb3f85be5464a339dea7",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-mailbox.png",
-      "sha256": "ed4cff374b5a3c3ce297c2a121c4928591a4b8a74e07b40ca69d20160dd39d01",
+      "sha256": "2488aacde4f53dac6aa2820344e45f00056303c7596c2752738415c4467992d9",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-map-borg.png",
-      "sha256": "34e4b8e6f73a36a1561b196677c1fb72923aa6a84be3ecd3af5d411aa6d2244d",
+      "sha256": "913d72e3b4e9108fea7e2abc8b487fdccc9cb1a7415e28733c2bec782429c432",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-activity.png",
-      "sha256": "ca3d5aeb39428ceb1fefc2565128a887310bf4765a745edc3c023c67a79b594f",
+      "sha256": "00d15e679e1192b12af7551d91c6018cb997facfb21456138bbdec8b862a6fc9",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-agents.png",
-      "sha256": "8804c8949c01276d71c2dc063f7cd2c6aefa5b2cd1137ab356ab0eaa010c7a5b",
+      "sha256": "46a0efc95072141dae17e1cd980413c1347401110014b70f9dcaacb5703c22c0",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-board.png",
-      "sha256": "a04762fc28a448241479f4d68deb0e92c8250c59f705f45013aeab2dc3a47c03",
+      "sha256": "c3f487eab68e6db11bac8248688983562536b141ba3622a47af0a565346c13ab",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-epics.png",
-      "sha256": "f0a787da1547f62cb50337e823039dd9b0e8dc00851d9c917890c3bf0eb4ba17",
+      "sha256": "66d271a62917ac6f05d88df6297db4c25f48051deafd51d7132a095195928ff0",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-machines.png",
-      "sha256": "62c74172127c27c361707731af105a6626e1215e0b345bbf478ba9ea20ce121f",
+      "sha256": "daa1a84eca7b12cd0344840c7e7f98e18cf7115fe2c0825b530bebd61e9a32aa",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-overview.png",
-      "sha256": "d1935ac57bb6a0a57bcfae60610af7f285c89418db4da64d85e9500f6ec69ea3",
+      "sha256": "61970fa85d7fbe577268426d1f006efcca7641417277a9e3d4bb3aa6eb417703",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-plan.png",
-      "sha256": "d71577f8181e51399cabaa2950071bf3e370e2ac78a76d8c73fd59d555ead509",
+      "sha256": "69b250cfa57b06f82c8e1a2bb04d923977ab4a7ec0fd3121626f5a6104948f78",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-prs.png",
-      "sha256": "4ef19749090878f05f60428ce0a265a3cea7ac91e9e5aeecc13dccee21a0cd2f",
+      "sha256": "1ae0f88779917c814faec461522c04b6629bbfbfd0ce459e4fbb2679e27fb140",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-settings.png",
-      "sha256": "4e90e47b66352a46d858c90ee25633b4802b5e36ced639de5fff0e37a17fb25c",
+      "sha256": "9c9455ed7aecd216127f0c3b0a589023adbf474ac6d9883bc7fb8eea96d07643",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-project-tasks.png",
-      "sha256": "4e3c6c273ad7ee0a773193a9b1e90a09bb8edee492b2dbf9893db4fd904f4b23",
+      "sha256": "b1a282d1c7c0781a55b620eaf2f5157bbf27bda23eb01f17df87e91299003d40",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-settings.png",
-      "sha256": "2f8899f38e610a4813c0c6cb08b40307fed2ace44fdf43868e0f476f8482257e",
+      "sha256": "301096bcb3e738f7ff09a96d2203d72a545d9089a53838b1768a3e528193bb6c",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-ships-log.png",
-      "sha256": "81310433dec429c50d22e82733c1581a2a2c6b778b98218320324ff94f003c67",
+      "sha256": "316d552851eb67afb8771b2c015ce49eb51da2869446878e74fda3b365974277",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-spend.png",
-      "sha256": "84d3b68a2fe813db004edaf0bffca8f988f26da08a98073aad5879fd1d565d44",
+      "sha256": "97d63bcfccc2d2122805a2d6a479f6eb877fcc5493abccfbc5c309e63af7c21b",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-tasks.png",
-      "sha256": "84bd70ec0d7b2c16b00622cb7ea0f3735475e4a6b0c11b0b8f0ae192496e3fe2",
+      "sha256": "1447c26352fcc4754336c02454bf15de57ce030e53e37f27dbb0379ab1c8c2a5",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-tokens.png",
-      "sha256": "ee9b7b85ddc39ef38469a3f18cf1188d6316a6837433d36589fb2dfbdc6d8f91",
+      "sha256": "42a410bfac3074da878a63ab1001d5096fb30b1d67a69bf425c54c384107f579",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
     {
       "file": "docs/manuals/user/img/pc-topology.png",
-      "sha256": "318ba0432dea37c1c6bb09882b552866ee6887af22352b9b27b5ffaad371ab0a",
+      "sha256": "064639722114b6acc3f563886e0218ebc97f23313a7e2dcbef0ed5f8b79105df",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
