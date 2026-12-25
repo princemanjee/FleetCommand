@@ -4,7 +4,13 @@
 // third is reopened. Then the Decisions, Mailbox and Tasks pages are pictured.
 //   bun dev/t72-hand-block-window.ts <out folder>
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -169,14 +175,31 @@ try {
     await sleep(500);
   }
   run("do", "layout.switch", "--name", "fleet-view");
-  await sleep(6000);
+  // The first draw on a new home comes before its data ("local: not listed"), and a window kept off every screen runs
+  // its timers only while something drives it: go to the page again until the window counts the open decision.
+  const waiting = (): number => {
+    try {
+      const shared = readFileSync(join(appHome, "shared.json"), "utf8");
+      return JSON.parse(shared)["mp.decisions"]?.n ?? 0;
+    } catch {
+      return 0;
+    }
+  };
+  for (let i = 0; i < 20 && waiting() === 0; i++) {
+    run("do", "fleet-view.go:project:local:BlockDemo");
+    await sleep(1500);
+    run("do", "fleet-view.go:decisions");
+    await sleep(1500);
+  }
+  check(waiting() > 0, `the window counts ${waiting()} open decision(s)`);
   for (const [page, command] of [
     ["decisions", "fleet-view.go:decisions"],
     ["mailbox", "fleet-view.go:mailbox"],
     ["tasks", "fleet-view.tasks-page"],
   ] as const) {
     run("do", command);
-    await sleep(6000);
+    // The Tasks page starts fleetctl to read; asking for the page again would start that read over.
+    await sleep(page === "tasks" ? 20_000 : 5000);
     const r = run("shot", join(out, `${page}.png`));
     check(r.status === 0, `picture of ${page} ${r.stderr.trim()}`);
   }
