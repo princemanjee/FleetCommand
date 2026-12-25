@@ -7,6 +7,7 @@
 // changed key is still refused). The member sync calls it only for a member's own Tailscale name or address while
 // this machine is on the tailnet, where Tailscale has already proved who answers.
 import { runCaptured, type SshResult } from "./run-captured.ts";
+import { sshDestinationArgs } from "./ssh-target.ts";
 
 /** How long the one ssh run may take. */
 export const HOST_KEY_TIMEOUT_MS = 30_000;
@@ -18,7 +19,10 @@ export function hostKeyRefused(message: string): boolean {
   );
 }
 
-/** ssh's arguments for `target` (`user@host`, `user@host:port`, `ssh://user@host:port`). */
+/**
+ * ssh's arguments for `target` (`user@host`, `user@host:port`, `ssh://user@host:port`), the target after `--`.
+ * Throws for a target whose user or host starts with `-` or that holds a space (`src/ssh-target.ts`).
+ */
 export function hostKeyArgs(target: string): string[] {
   const t = target.trim().replace(/^ssh:\/\//i, "");
   const m = /^(.*):(\d+)$/.exec(t);
@@ -32,7 +36,7 @@ export function hostKeyArgs(target: string): string[] {
     "-o",
     "StrictHostKeyChecking=accept-new",
     ...(plain ? ["-p", m?.[2] as string] : []),
-    dest,
+    ...sshDestinationArgs(dest),
     "exit",
   ];
 }
@@ -50,7 +54,14 @@ export async function acceptHostKey(
   target: string,
   run: SshRun = realSsh,
 ): Promise<boolean> {
-  const r = await run(hostKeyArgs(target));
+  // A target that could be read as an option (it starts with -, or holds a space) is never given to ssh.
+  let argv: string[];
+  try {
+    argv = hostKeyArgs(target);
+  } catch {
+    return false;
+  }
+  const r = await run(argv);
   if (r.timedOut === true || r.code === 124) return false;
   if (hostKeyRefused(r.stderr)) return false;
   if (

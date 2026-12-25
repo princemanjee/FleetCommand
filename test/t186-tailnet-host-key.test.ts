@@ -24,27 +24,27 @@ import type { SshResult } from "../src/run-captured.ts";
 const tmp = mkdtempSync(join(tmpdir(), "fc-t186-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
-const rog = { id: "ROG", name: "rog" };
+const rog = { id: "ROG", name: "laptop" };
 const ROG_TS = {
-  name: "laptop-tp0nnl4l.tail3f217.ts.net",
-  ip: "100.106.214.69",
+  name: "laptop.tail0000.ts.net",
+  ip: "100.64.0.12",
 };
-const MAC_IP = "100.66.11.52";
-const MAC_TS = "macstudios-mac-studio.tail3f217.ts.net";
+const MAC_IP = "100.64.0.11";
+const MAC_TS = "studio.tail0000.ts.net";
 /** What this machine's own `tailscale status` lists: the Mac. */
 const PEERS = [{ name: MAC_TS, ips: [MAC_IP, "fd7a:115c:a1e0::1234"] }];
 
 function mac(): RosterMember {
   return {
     id: "MAC",
-    name: "macstudios-mac-studio",
+    name: "studio",
     removed: false,
     changed_ms: 0,
-    changed_by: "prince-desktop",
+    changed_by: "desk",
     reach: {
-      PC: { target: "macstudio@MacStudios-Mac-Studio.local", at_ms: 5 },
+      PC: { target: "tester@studio.local", at_ms: 5 },
     },
-    addresses: { list: ["10.0.0.214", MAC_IP], at_ms: 6 },
+    addresses: { list: ["192.168.50.14", MAC_IP], at_ms: 6 },
     tailscale: { name: MAC_TS, ip: MAC_IP, at_ms: 7 },
   };
 }
@@ -94,10 +94,7 @@ function fakeCore(known: Set<string>, dead: string[] = []) {
   return { client, added, machines };
 }
 
-const homeTargets = [
-  "macstudio@MacStudios-Mac-Studio.local",
-  "macstudio@10.0.0.214",
-];
+const homeTargets = ["tester@studio.local", "tester@192.168.50.14"];
 
 describe("T186: a member reached only through Tailscale is added although ssh never saw its key there", () => {
   test("the key of its Tailscale address is recorded, the add tried again, and the member kept there", async () => {
@@ -116,12 +113,10 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
         return true;
       },
     });
-    expect(learned).toEqual([`macstudio@${MAC_IP}`]);
+    expect(learned).toEqual([`tester@${MAC_IP}`]);
     expect(r.failed).toEqual([]);
-    expect(r.done).toEqual([
-      `added macstudios-mac-studio (macstudio@${MAC_IP})`,
-    ]);
-    expect(r.machines.map((m) => m.target)).toEqual([`macstudio@${MAC_IP}`]);
+    expect(r.done).toEqual([`added studio (tester@${MAC_IP})`]);
+    expect(r.machines.map((m) => m.target)).toEqual([`tester@${MAC_IP}`]);
   });
 
   test("a home address is never trusted this way, even when it refuses for its host key", async () => {
@@ -130,7 +125,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
     const learned: string[] = [];
     const m = mac();
     delete m.tailscale;
-    m.addresses = { list: ["10.0.0.214"], at_ms: 6 };
+    m.addresses = { list: ["192.168.50.14"], at_ms: 6 };
     const r = await applyRoster(f.client, rog, {
       fleetHome: join(tmp, "home-address"),
       incoming: { schema_version: 1, members: [m] },
@@ -181,8 +176,8 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       // Even were they listed: neither is a Tailscale name or address.
       [{ name: "192.168.1.50", ips: ["evil.example.com"] }],
     );
-    expect(r.tried).toContain("macstudio@192.168.1.50");
-    expect(r.tried).toContain("macstudio@evil.example.com");
+    expect(r.tried).toContain("tester@192.168.1.50");
+    expect(r.tried).toContain("tester@evil.example.com");
     expect(r.learned).toEqual([]);
   });
 
@@ -192,7 +187,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       { name: "someone.tail9999.ts.net", ip: "100.99.9.9" },
       PEERS,
     );
-    expect(r.tried).toContain("macstudio@100.99.9.9");
+    expect(r.tried).toContain("tester@100.99.9.9");
     expect(r.learned).toEqual([]);
   });
 
@@ -208,21 +203,21 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       tailscale: () => ROG_TS,
       tailscalePeers: () => [
         ...PEERS,
-        { name: "other.tail3f217.ts.net", ips: [ROG_TS.ip] },
+        { name: "other.tail0000.ts.net", ips: [ROG_TS.ip] },
       ],
       learnHostKey: async (t) => {
         learned.push(t);
         return false;
       },
     });
-    expect(f.added).toContain(`macstudio@${ROG_TS.ip}`);
-    expect(learned).toEqual([`macstudio@${MAC_TS}`]);
+    expect(f.added).toContain(`tester@${ROG_TS.ip}`);
+    expect(learned).toEqual([`tester@${MAC_TS}`]);
   });
 
   test("what has the form of a Tailscale name or address", () => {
     for (const h of [
       MAC_TS,
-      "MacStudio.Tail3f217.TS.net",
+      "Studio.Tail0000.TS.net",
       "100.64.0.1",
       "100.127.255.254",
       MAC_IP,
@@ -232,11 +227,11 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       expect(tailscaleHost(h)).toBe(true);
     for (const h of [
       "192.168.1.50",
-      "10.0.0.214",
+      "192.168.50.14",
       "100.63.255.255",
       "100.128.0.1",
       "100.66.11",
-      "100.66.11.52.evil.example.com",
+      "100.64.0.11.evil.example.com",
       "evil.example.com",
       "ts.net",
       ".ts.net",
@@ -245,7 +240,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       "-oProxyCommand=x.ts.net",
       "fd7a:115c:a1e1::1",
       "fe80::1",
-      "MacStudios-Mac-Studio.local",
+      "studio.local",
       "",
     ])
       expect(tailscaleHost(h)).toBe(false);
@@ -257,7 +252,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       Self: { DNSName: `${ROG_TS.name}.`, TailscaleIPs: [ROG_TS.ip] },
       Peer: {
         "nodekey:1": {
-          DNSName: "MacStudios-Mac-Studio.tail3f217.ts.net.",
+          DNSName: "Studio.Tail0000.ts.net.",
           TailscaleIPs: [MAC_IP, "FD7A:115C:A1E0::1234"],
         },
         "nodekey:2": { DNSName: "", TailscaleIPs: ["100.70.1.1", 7] },
@@ -303,8 +298,8 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       learnHostKey: async () => false,
     });
     expect(r.done).toEqual([]);
-    expect(f.added.filter((t) => t === `macstudio@${MAC_IP}`)).toHaveLength(1);
-    expect(r.failed[0]).toContain(`macstudio@${MAC_IP}: `);
+    expect(f.added.filter((t) => t === `tester@${MAC_IP}`)).toHaveLength(1);
+    expect(r.failed[0]).toContain(`tester@${MAC_IP}: `);
   });
 
   test("a held member moved to Tailscale gets its key recorded there too", async () => {
@@ -312,9 +307,9 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
     const f = fakeCore(known);
     f.machines.push({
       id: "MAC",
-      name: "macstudios-mac-studio",
-      host: "macstudios-mac-studio",
-      target: "macstudio@10.0.0.214",
+      name: "studio",
+      host: "studio",
+      target: "tester@192.168.50.14",
       state: "unreachable",
       version: "0.1.23",
     });
@@ -332,22 +327,23 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
         return true;
       },
     });
-    expect(learned).toEqual([`macstudio@${MAC_IP}`]);
+    expect(learned).toEqual([`tester@${MAC_IP}`]);
     expect(r.failed).toEqual([]);
-    expect(r.machines.map((m) => m.target)).toEqual([`macstudio@${MAC_IP}`]);
+    expect(r.machines.map((m) => m.target)).toEqual([`tester@${MAC_IP}`]);
   });
 });
 
 describe("T186: recording a host key", () => {
   test("ssh is asked to accept a new key only, never to ask, keeping the user and the port", () => {
-    expect(hostKeyArgs(`macstudio@${MAC_IP}`)).toEqual([
+    expect(hostKeyArgs(`tester@${MAC_IP}`)).toEqual([
       "-o",
       "BatchMode=yes",
       "-o",
       "ConnectTimeout=15",
       "-o",
       "StrictHostKeyChecking=accept-new",
-      `macstudio@${MAC_IP}`,
+      "--",
+      `tester@${MAC_IP}`,
       "exit",
     ]);
     expect(hostKeyArgs(`ssh://fleet@${MAC_IP}:2222`)).toEqual([
@@ -359,6 +355,7 @@ describe("T186: recording a host key", () => {
       "StrictHostKeyChecking=accept-new",
       "-p",
       "2222",
+      "--",
       `fleet@${MAC_IP}`,
       "exit",
     ]);
