@@ -20,12 +20,14 @@ import { commission } from "../src/commission.ts";
 import { setPublishStatus } from "../src/docs-publish.ts";
 import {
   type AutoStarter,
+  guardedPush,
   runAutoPublish,
   setStandingAnswer,
   standingAnswer,
   syncDocs,
 } from "../src/docs-publish-auto.ts";
-import { answerHold, runHoldCommand } from "../src/hold.ts";
+import { PUSH_FAILED_MARK, runPublishJob } from "../src/docs-publish-run.ts";
+import { answerHold, deferHold, runHoldCommand } from "../src/hold.ts";
 import { ADMIRAL, inbox } from "../src/mailbox.ts";
 import { setPlanHome } from "../src/plan-home.ts";
 import { type PlanItem, requirePlan } from "../src/plan-store.ts";
@@ -296,9 +298,13 @@ describe("the docs question is asked once", () => {
     const s = starter();
     const quoted = await asked(s.start);
     const option = "Publish the docs update";
-    const said = ["--words", "yes, publish it"];
+    const said = ["--words", "yes, publish it", "--owner-words"];
     await cli(quoted.dir, [], "answer", quoted.id, "--option", option, ...said);
     expect(standingAnswer(quoted.dir)).toBe("publish");
+    const own = await asked(s.start);
+    const why = ["--words", "recommended, so publishing"];
+    await cli(own.dir, [], "answer", own.id, "--option", option, ...why);
+    expect(standingAnswer(own.dir)).toBe("ask");
     const bare = await asked(s.start);
     await answer(bare.dir, bare.id, option, "first-mate");
     expect(standingAnswer(bare.dir)).toBe("ask");
@@ -332,6 +338,100 @@ describe("the docs question is asked once", () => {
     expect(said[0]).toContain(id);
     expect(said[0]).toContain("Not now");
     expect(said[0]).toContain("fleetctl hold docs-answer");
+  });
+
+  /** A machine that builds and cannot push; `during` happens while it builds. */
+  const cannotPush = (during: () => Promise<unknown>) => ({
+    places: [
+      {
+        where: "mac",
+        staged: "mac:x",
+        docker: async () => ({ ok: true, why: "1" }),
+        publish: async () => {
+          await during();
+          return { code: 3, output: `${PUSH_FAILED_MARK} no credentials` };
+        },
+      },
+    ],
+    skipped: [],
+  });
+
+  test("a stop during a build pushes nothing, and Publish later starts it", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    let pushed = 0;
+    const push = async () => {
+      pushed++;
+      return { code: 0, output: "" };
+    };
+    const places = cannotPush(() => words(dir, id, "stop"));
+    const r = await runAutoPublish(dir, c1, { places, pushHere: push });
+    expect(r.ok).toBe(false);
+    expect(pushed).toBe(0);
+    expect(open(dir)).toEqual([]);
+    // The answered decision's own publish is guarded the same way.
+    await runPublishJob(dir, id, c1, {
+      places: cannotPush(async () => {}),
+      pushHere: guardedPush(dir, push),
+    });
+    expect(pushed).toBe(0);
+    await setStandingAnswer(dir, "publish");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([c1]);
+  });
+
+  test("a deferred question stops publishing until it is answered", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await setStandingAnswer(dir, "publish");
+    await deferHold(dir, id, "2099-01-01");
+    const c2 = commit(dir, "docs/b.md");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([]);
+    expect((await publish(dir, c2)).ok).toBe(false);
+    expect(await cli(dir, [], "publish-docs", id, "--commit", c1)).toBe(1);
+    await answer(dir, id, "Publish the docs update");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([c2]);
+  });
+
+  test("`publish-docs` refuses while the answer is in words only", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await words(dir, id, "stop");
+    const lines: string[] = [];
+    expect(await cli(dir, lines, "publish-docs", id, "--commit", c1)).toBe(1);
+    expect(lines.join("\n")).toContain("answered in words");
+  });
+
+  test("an answer given after the upgrade's first look is not announced", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    await answer(dir, id, "Not now");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(inbox(dir, ADMIRAL)).toEqual([]);
+  });
+
+  test("a publish that fails after a stop opens no new question", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    const c2 = commit(dir, "docs/b.md");
+    await runAutoPublish(dir, c2, {
+      places: {
+        places: [
+          {
+            where: "pc",
+            docker: async () => ({ ok: true, why: "1" }),
+            publish: async () => {
+              await words(dir, id, "stop");
+              return { code: 1, output: "boom" };
+            },
+          },
+        ],
+        skipped: [],
+      },
+    });
+    expect(open(dir)).toEqual([]);
   });
 
   test("the owner changes the answer: publish, ask, or not now", async () => {

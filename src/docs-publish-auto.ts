@@ -183,6 +183,8 @@ async function recordFailure(
 // The owner's answer holds until the owner changes it (task P30.SS2.SH5.T6). Until then each answer covered
 // only the changes listed at that moment, so the next manuals merge asked the same question again (four
 // times on 25 Dec). "Publish" now publishes later changes with no question, "Not now" leaves them counted.
+/** In the outcome of a publish a stop held back, so it is not read as a failure of that commit. */
+const STOPPED_MARK = "Not published:";
 export const UNSETTLED_LINE =
   "Not published: the owner answered in words; nothing is published until fleetctl hold docs-answer says what they mean.";
 export const STANDING_ANSWERS = ["publish", "not-now", "ask"] as const;
@@ -234,8 +236,45 @@ function latestStanding(
 export function standingAnswer(
   root: string,
   o: PlanOptions = {},
-): StandingAnswer | "unsettled" {
-  return latestStanding(root, o).answer;
+): StandingAnswer | "unsettled" | "deferred" {
+  // A question put off stops publishing until it is answered.
+  const deferred = readPlan(root, o)?.items.some(
+    (i) =>
+      i.hold?.source?.startsWith(DOCS_SOURCE) === true &&
+      i.hold.state === "deferred",
+  );
+  return deferred ? "deferred" : latestStanding(root, o).answer;
+}
+
+/**
+ * Why nothing may be published now, or undefined: the question is deferred, the owner's answer is in words
+ * only, or it is "Not now" (which `[docs] auto_publish` overrides, as before).
+ */
+export function publishStopped(
+  root: string,
+  o: PlanOptions = {},
+): string | undefined {
+  const s = standingAnswer(root, o);
+  if (s === "unsettled") return UNSETTLED_LINE;
+  if (s === "deferred") return `${STOPPED_MARK} the question is deferred.`;
+  if (s === "not-now" && !autoPublishOn(root, o))
+    return `${STOPPED_MARK} the standing answer is Not now.`;
+  return undefined;
+}
+
+/**
+ * The push from this machine of what another one built, asked again right before it: a stop given during the
+ * build publishes nothing. A machine that builds and pushes by itself cannot be asked.
+ */
+export function guardedPush(
+  root: string,
+  push: PushHere,
+  o: PlanOptions = {},
+): PushHere {
+  return async (staged) => {
+    const why = publishStopped(root, o);
+    return why === undefined ? push(staged) : { code: 1, output: why };
+  };
 }
 
 const HELD_MEANS = {
@@ -296,7 +335,12 @@ function answeredPublish(
     if (i.hold?.source?.startsWith(DOCS_SOURCE) !== true || !p) continue;
     if (p.state === "running" && Date.now() - Date.parse(p.at) < STALE_MS)
       return "running";
-    if (p.state === "failed" && p.commit === tip) return "failed-before";
+    if (
+      p.state === "failed" &&
+      p.commit === tip &&
+      !p.line.includes(STOPPED_MARK)
+    )
+      return "failed-before";
   }
   return undefined;
 }
@@ -320,7 +364,7 @@ export async function syncDocs(
   if (!auto && standing === "ask") return syncDocsDecision(root, o);
   // Words not settled yet stop every publish; after "Not now" nothing is asked. A question already open
   // is still kept up to date.
-  if (standing === "unsettled" || (!auto && standing === "not-now")) {
+  if (publishStopped(root, o) !== undefined) {
     const plan = readPlan(root, o);
     return plan !== undefined && openDocsQuestion(plan) !== undefined
       ? syncDocsDecision(root, o)
@@ -386,13 +430,14 @@ export async function runAutoPublish(
   const now = () => o.now?.() ?? new Date();
   let current = commit;
   for (;;) {
-    if (standingAnswer(root, o) === "unsettled") {
+    const why = publishStopped(root, o);
+    if (why !== undefined) {
       clearAutoState(root);
       return {
         ok: false,
         status: {
           state: "failed",
-          line: UNSETTLED_LINE,
+          line: why,
           at: now().toISOString(),
           commit: current,
         },
@@ -410,9 +455,14 @@ export async function runAutoPublish(
     const r = await publishWhereDockerAnswers(places, current, {
       skipped,
       now,
-      pushHere: o.pushHere ?? pushStagedHere(root),
+      pushHere: guardedPush(root, o.pushHere ?? pushStagedHere(root), o),
       ...(o.note === undefined ? {} : { note: o.note }),
     });
+    if (!r.ok && publishStopped(root, o) !== undefined) {
+      // Stopped, not failed: nothing to report, and the same commit publishes once that is lifted.
+      clearAutoState(root);
+      return r;
+    }
     if (!r.ok) {
       writeAutoState(root, {
         state: "failed",
@@ -426,8 +476,7 @@ export async function runAutoPublish(
         o,
       );
       // Only a failure asks the owner (task P30.SS1.SH1.T20): the one decision, opened or brought up to date.
-      if (standingAnswer(root, o) !== "unsettled")
-        await syncDocsDecision(root, { ...o, raises: true });
+      await syncDocsDecision(root, { ...o, raises: true });
       return r;
     }
     writePublished(root, current, now());
