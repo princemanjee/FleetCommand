@@ -95,6 +95,7 @@ import {
   inboxTasks,
   inboxView,
   newInboxTracker,
+  readReceipts,
 } from "./inbox.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
@@ -658,14 +659,18 @@ async function inboxDeliverPass(
   const work: { root: string; task: string; spacedock: string }[] = [];
   for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
     let tasks: string[];
+    let receipts: ReturnType<typeof readReceipts>;
     try {
       tasks = inboxTasks(s.path);
+      if (tasks.length === 0) continue;
+      // Read once for all of them (task P30.SS1.SH1.T44): the Mac has 130 inboxes, looked at every 5 s.
+      receipts = readReceipts(s.path);
     } catch {
       continue;
     }
     for (const task of tasks) {
       try {
-        const open = inboxView(s.path, task).some(
+        const open = inboxView(s.path, task, {}, receipts).some(
           (m) => m.state === "accepted" || m.state === "delivered",
         );
         if (open) {

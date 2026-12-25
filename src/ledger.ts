@@ -188,12 +188,21 @@ export interface LedgerReadResult {
   invalid: { line: number; reason: string }[];
 }
 
+let bytesParsed = 0;
+
+/** How many bytes of ledgers and snapshots this process has parsed; a test holds the watcher's reads to it. */
+export function ledgerBytesParsed(): number {
+  return bytesParsed;
+}
+
 function parseLines(
-  text: string,
+  bytes: Buffer,
   firstLine: number,
   out: LedgerReadResult,
 ): number {
-  const lines = text.split("\n");
+  if (bytes.length === 0) return 0;
+  bytesParsed += bytes.length;
+  const lines = bytes.toString("utf8").split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   lines.forEach((l, i) => {
     const r = parseLedgerLine(l);
@@ -251,7 +260,9 @@ function loadSnapshot(
 ): Snapshot | undefined {
   if (!file.endsWith(LEDGER_FILE)) return undefined;
   try {
-    const s = JSON.parse(readFileSync(snapshotPath(file), "utf8")) as Snapshot;
+    const text = readFileSync(snapshotPath(file), "utf8");
+    bytesParsed += text.length;
+    const s = JSON.parse(text) as Snapshot;
     if (
       s.v !== 1 ||
       !Number.isInteger(s.offset) ||
@@ -270,32 +281,112 @@ function loadSnapshot(
 }
 
 /**
- * Read a ledger (or mirror) file; invalid lines are reported, never thrown. When a valid
- * snapshot sits beside the ledger, only the bytes after it are parsed.
+ * How far the snapshot beside `file` reaches, from its first bytes alone; 0 when there is none that holds. Every
+ * append asks this, and parsing the whole snapshot for it cost megabytes each time (task P30.SS1.SH1.T44).
+ */
+function snapshotOffset(file: string, fd: number, size: number): number {
+  if (!file.endsWith(LEDGER_FILE)) return 0;
+  try {
+    const sfd = openSync(snapshotPath(file), "r");
+    let head: string;
+    try {
+      head = readRange(sfd, 0, 256).toString("latin1");
+    } finally {
+      closeSync(sfd);
+    }
+    const m =
+      /^\{"v":1,"offset":(\d+),"lines":\d+,"tailHash":"([0-9a-f]{64})"/.exec(
+        head,
+      );
+    const offset = Number(m?.[1] ?? 0);
+    if (offset <= 0 || offset > size) return 0;
+    return tailHashAt(fd, offset) === m?.[2] ? offset : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** What this process has parsed of a ledger: its whole lines up to `offset`. */
+interface Parsed extends LedgerReadResult {
+  dev: number;
+  ino: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+  offset: number;
+  lines: number;
+  tailHash: string;
+}
+
+/**
+ * Task P30.SS1.SH1.T44: the watcher reads every ledger many times a minute, and each read parsed all of it (on the Mac
+ * 11 MB, once for each of 130 inboxes, every 5 s: gigabytes of memory and most of a core). A ledger only ever grows, so
+ * the records are kept and only the bytes after them are parsed. They are kept only for the very file they came from: the
+ * same inode, and either nothing changed (size and times) or it grew and still holds the last bytes that were parsed.
+ */
+const parsedLedgers = new Map<string, Parsed>();
+
+/** Read `file` from the disk again next time, as a new process does (tests). */
+export function forgetLedger(file: string): void {
+  parsedLedgers.delete(file);
+}
+
+function parsedLedger(file: string, fd: number): Parsed {
+  const st = fstatSync(fd);
+  const { dev, ino, mtimeMs, ctimeMs, size } = st;
+  const had = parsedLedgers.get(file);
+  const sameFile = had !== undefined && had.dev === dev && had.ino === ino;
+  if (
+    sameFile &&
+    had.size === size &&
+    had.mtimeMs === mtimeMs &&
+    had.ctimeMs === ctimeMs
+  )
+    return had;
+  let p: Parsed;
+  if (
+    sameFile &&
+    size > had.size &&
+    tailHashAt(fd, had.offset) === had.tailHash
+  )
+    p = had;
+  else {
+    const snap = loadSnapshot(file, fd, size);
+    p = {
+      ...{ dev, ino, mtimeMs, ctimeMs, size, tailHash: "" },
+      offset: snap?.offset ?? 0,
+      lines: snap?.lines ?? 0,
+      records: snap?.records ?? [],
+      invalid: snap?.invalid ?? [],
+    };
+  }
+  const bytes = readRange(fd, p.offset, size);
+  const whole = bytes.lastIndexOf(0x0a) + 1;
+  p.lines += parseLines(bytes.subarray(0, whole), p.lines + 1, p);
+  p.offset += whole;
+  Object.assign(p, { mtimeMs, ctimeMs, size });
+  p.tailHash = tailHashAt(fd, p.offset);
+  parsedLedgers.set(file, p);
+  return p;
+}
+
+/**
+ * Read a ledger (or mirror) file; invalid lines are reported, never thrown. The lists are the caller's own; the records
+ * in them are shared with every other reader in this process, so a caller never changes one.
  */
 export function readLedger(file: string): LedgerReadResult {
-  const out: LedgerReadResult = { records: [], invalid: [] };
-  if (!existsSync(file)) return out;
   let fd: number;
   try {
     fd = openSync(file, "r");
   } catch {
-    return out;
+    parsedLedgers.delete(file);
+    return { records: [], invalid: [] };
   }
   try {
-    const size = fstatSync(fd).size;
-    const snap = loadSnapshot(file, fd, size);
-    if (snap === undefined) {
-      parseLines(readRange(fd, 0, size).toString("utf8"), 1, out);
-      return out;
-    }
-    out.records.push(...snap.records);
-    out.invalid.push(...snap.invalid);
-    parseLines(
-      readRange(fd, snap.offset, size).toString("utf8"),
-      snap.lines + 1,
-      out,
-    );
+    const p = parsedLedger(file, fd);
+    const out = { records: p.records.slice(), invalid: p.invalid.slice() };
+    // The last line, while it is still being written, is parsed for this answer and never kept.
+    parseLines(readRange(fd, p.offset, p.size), p.lines + 1, out);
     return out;
   } finally {
     closeSync(fd);
@@ -324,8 +415,8 @@ function maybeSnapshot(file: string, snapshotBytes: number): void {
     try {
       const size = fstatSync(fd).size;
       if (size < snapshotBytes) return;
+      if (size - snapshotOffset(file, fd, size) < snapshotBytes) return;
       const prev = loadSnapshot(file, fd, size);
-      if (size - (prev?.offset ?? 0) < snapshotBytes) return;
       const offset = wholeLength(fd, size);
       if (offset === 0) return;
       const acc: LedgerReadResult = prev
@@ -334,7 +425,7 @@ function maybeSnapshot(file: string, snapshotBytes: number): void {
       const lines =
         (prev?.lines ?? 0) +
         parseLines(
-          readRange(fd, prev?.offset ?? 0, offset).toString("utf8"),
+          readRange(fd, prev?.offset ?? 0, offset),
           (prev?.lines ?? 0) + 1,
           acc,
         );

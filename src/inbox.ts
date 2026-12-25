@@ -472,8 +472,9 @@ export function inboxView(
   root: string,
   task: string,
   o: InboxOptions = {},
+  /** The ledger's receipts, for a caller that looks at many inboxes of one repository. */
+  receipts: Map<string, Receipt> = readReceipts(root, o),
 ): InboxView[] {
-  const receipts = readReceipts(root, o);
   return inboxHistory(root, task, o).map((m) => {
     const r = receipts.get(m.request);
     return {
