@@ -50,6 +50,14 @@ export const ANSWER_MS = 10000;
 export const SILENT_WAITS = 3;
 /** Task P10.SS1.SH1.T227: the window says the store is not answering only after this many failed polls in a row. */
 export const DOWN_AFTER = 3;
+/**
+ * Task P30.SS1.SH1.T64: a store that sent nothing for this long is said to be silent (`quiet`), long before the poll fails;
+ * the link stays, since an answer 15 s late still counts. One second over, so that such an answer is not told as silence.
+ */
+export const QUIET_MS = 16000;
+/** Between polls the window looks this often whether the store is there, and waits this long for its first word. */
+export const PROBE_EVERY_MS = 12000;
+export const PROBE_WAIT_MS = 14000;
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
@@ -443,13 +451,14 @@ export function plainError(e, { host, user, pass } = {}) {
  * Returns { run, state(), pollNow(), drop(), stop() }.
  */
 export function createLiveClient(o) {
-  const join = o.join;
+  let join = o.join;
   const now = o.now ?? Date.now;
   const sleep = o.sleep;
   const values = o.values;
-  const host = `${join.host}:${join.wsPort}`;
-  const url = o.url ?? `ws://${host}`;
+  let host = `${join.host}:${join.wsPort}`;
+  let url = o.url ?? `ws://${host}`;
   const user = `${join.machine}-window`;
+  const quietMs = o.quietMs ?? QUIET_MS;
   const buckets = o.buckets ?? BUCKETS;
   const logTail = o.logTail ?? LOG_TAIL;
   const answerMs = o.answerMs ?? ANSWER_MS;
@@ -467,7 +476,7 @@ export function createLiveClient(o) {
   // Task P10.SS1.SH1.T230: the scoped reads a poll cut off, where each goes on (readScoped).
   const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
-  const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
+  const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
@@ -538,6 +547,7 @@ export function createLiveClient(o) {
           if (data == null) throw new Error("the store closed the connection");
           rx++;
           heard = now();
+          if (state.quiet) setState({ quiet: false });
           for (const op of parser.push(data)) {
             if (op.op === "MSG") waiting.get(op.subject)?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
@@ -779,6 +789,14 @@ export function createLiveClient(o) {
     let over = false;
     try {
       heard = now();
+      const watch = async () => {
+        while (!over && !stopped) {
+          const left = heard + quietMs - now();
+          if (left <= 0 && !state.quiet) setState({ quiet: true });
+          await sleep(left > 0 ? left : 1000);
+        }
+      };
+      watch().catch(() => {});
       const limit = async () => {
         for (let left = pollLimitMs; left > 0; left = heard + pollLimitMs - now()) {
           await sleep(left);
@@ -790,7 +808,7 @@ export function createLiveClient(o) {
       values.complete = true;
       values.asOf = now();
       missed = 0;
-      setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
+      setState({ phase: "live", error: null, quiet: false, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
       try { o.onBatch?.(); } catch {}
       try { o.onLive?.(changed); } catch {}
       return { ok: true, changed };
@@ -805,7 +823,14 @@ export function createLiveClient(o) {
       // Task P30.SS1.SH1.T64: the plain sentence hides which wait or socket failed; `cause` keeps the last one's own words.
       const said = String(e?.message ?? e).split(/\r?\n/)[0];
       const cause = `${pass ? said.replaceAll(pass, "…") : said}`.slice(0, 160);
-      setState({ ...(down ? { phase: "down" } : {}), error, cause, polling: false, polls: state.polls + 1 });
+      if (o.rejoin && !(e instanceof AuthError) && !e?.noPassword && !e?.slowPassword) {
+        const j = await o.rejoin().catch(() => null);
+        if (j && (j.host !== join.host || j.wsPort !== join.wsPort)) {
+          join = j; host = `${j.host}:${j.wsPort}`; url = o.url ?? `ws://${host}`;
+          setState({ host });
+        }
+      }
+      setState({ ...(down ? { phase: "down" } : {}), quiet: !e?.slowPassword && !e?.noPassword, error, cause, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
     } finally { over = true; }
   }
@@ -828,6 +853,21 @@ export function createLiveClient(o) {
     state: () => ({ ...state }),
     /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
     heardAt: () => heard,
+    /** Whether the store is there: a connection and its first word, nothing asked. True while a poll runs or was just heard. */
+    async probe() {
+      if (stopped || state.polling || now() - heard < (o.probeEveryMs ?? PROBE_EVERY_MS)) return true;
+      let s = null, over = false;
+      const word = (async () => {
+        s = await o.connect(url);
+        if (over) { try { s.close(); } catch {} return false; }
+        return (await s.read()) != null;
+      })().catch(() => false);
+      const ok = await Promise.race([word, Promise.resolve(sleep(o.probeWaitMs ?? PROBE_WAIT_MS)).then(() => false)]);
+      over = true;
+      try { s?.close(); } catch {}
+      if (!ok && !state.polling && !stopped) setState({ quiet: true });
+      return ok;
+    },
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },
     /** Drop the socket of a poll that runs (it fails and the next one follows). */

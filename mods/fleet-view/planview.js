@@ -4,7 +4,10 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
+import { asOfText } from "./chatsaved.js";
+import { noteLater } from "./drawpace.js";
+import { keepPlan, planLast } from "./planlast.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -381,12 +384,33 @@ function planDrawn(p, s, reading) {
     const open = {};
     for (const id of s.open) { const c = s.model.counts.get(id); if (c && s.model.byId.get(id)?.level === "epic") open[id] = { done: c.done, total: c.total }; }
     const sigOpen = JSON.stringify(open);
-    if (s.openSig !== sigOpen) { s.openSig = sigOpen; setShared("mp.planOpen", { plan: p?.name ?? null, open, at: Date.now() }); }
+    if (s.openSig !== sigOpen) { s.openSig = sigOpen; noteLater("mp.planOpen", { plan: p?.name ?? null, open, at: Date.now() }); }
   }
   const planets = s?.model?.levelCount?.epic ?? 0;
   const sig = `${planets}|${reading}`;
   if (s) { if (s.drawSig === sig) return; s.drawSig = sig; }
-  setShared("mp.planDraw", { plan: p?.name ?? null, planets, reading, at: Date.now() });
+  noteLater("mp.planDraw", { plan: p?.name ?? null, planets, reading, at: Date.now() });
+}
+/** The plan a restarted window draws until its own is in (planlast.js), with its time; null when none is kept for `slug`. */
+export function planLastView(t, slug) {
+  const s = planLast(slug);
+  if (!s) return null;
+  const old = asOfText(s.at);
+  return v_flex().id("mp-plan-last").gap(T.sp.lg)
+    // The page's own note says the time as soon as the window has read that it joined a store.
+    .when(!liveDownNote(), (el) => el.child(liveDownBanner(t, { kind: "reading", text: `${old} · reading the live store; these are the last values` })))
+    .child(div().text_size(T.text.sm).text_color(t.muted).child(s.summary))
+    .child(v_flex().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).gap(1).children(s.rows.map((r) =>
+      h_flex().id(`mp-plan-last-${r.id}`).h(T.h.rowTall).pl(T.sp.md + r.depth * 16).pr(T.sp.md).gap(T.sp.md).items_center()
+        .child(r.kids ? iconEl(r.open ? "chevron-down" : "chevron-right", t.dim, 11) : div().flex_none().w(11))
+        .child(statusDot(r.status))
+        .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.level))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(r.id))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(r.status === "done" ? t.muted : t.foreground).child(r.title))
+        .when(r.kids && r.total != null, (el) => el
+          .child(div().flex_none().w(90).child(meter(t, r.percent, OK, 3)))
+          .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(`${r.done}/${r.total} done`))))))
+    .when(s.more > 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`${s.more} more rows once the plan is read`)));
 }
 export function planTab(host, t, p, cx) {
   // Task P10.SS1.SH1.T230: while the plan is read, the Planets already in are drawn under "Reading the plan: N so far",
@@ -408,6 +432,13 @@ export function planTab(host, t, p, cx) {
     if (s.model.byId.get(pc).level === "epic") { s.open.add(pc); livePrioritizePlanet(p.name, pc); } else selectTask(p, s, pc);
   }
   planDrawn(p, s, reading);
+  if (!reading && !demo()) {
+    const asOf = liveValues().asOf ?? Date.now(), kept = `${[...s.open].join(",")}|${Math.floor(asOf / 60000)}`;
+    if (s.keptOf !== s.model || s.kept !== kept) {
+      s.keptOf = s.model; s.kept = kept;
+      keepPlan(p.slug, { summary: summaryLine(s.model), rows: treeRows(s.model, s.open), names: s.model.names, at: asOf });
+    }
+  }
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
   const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
