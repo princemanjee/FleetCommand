@@ -34,6 +34,7 @@ import { readJoin } from "./livestore-health.ts";
 import { nameToken } from "./livestore-keys.ts";
 import { MACHINE_NAME } from "./livestore-users.ts";
 import type { SecretOptions } from "./secret-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const DELTA_CONTAINER = "fleet-delta-store";
 
@@ -68,6 +69,7 @@ const tokensFile = (fleetHome: string) =>
 function writeWhole(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, text);
   renameOver(tmp, file);
 }
