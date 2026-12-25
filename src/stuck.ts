@@ -149,7 +149,8 @@ function listMac(): Proc[] | undefined {
       /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(
         line,
       );
-    if (m === null) continue;
+    // `<defunct>`: it has ended, and only its parent has not taken note.
+    if (m === null || m[4] === "<defunct>") continue;
     out.push({
       pid: Number(m[1]),
       ppid: Number(m[2]),
