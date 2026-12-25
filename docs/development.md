@@ -616,7 +616,10 @@ Check: `bun test test/plan-order.test.ts`.
 - **Changed elsewhere meanwhile.** Save reads the plan again first (8 seconds at most). A typed field that changed since the edit began is shown, and only a second Save writes over it (`clashesOf`).
 - **Two windows, one drafts file.** A write changes only the keys its window touched. Another window's words for the same item are kept under the key with `OTHER_WINDOW` after it, and the form offers them.
 - **From other pages.** A task's panel has Edit, and E on an Epics row does the same: `openInPlan` opens the Plan tab with the form.
-- **Level names.** `levelNames` reads the fleet's own labels (`FLEET_LABELS` in `planmodel.js`) as epic, feature, sprint and work item; other labels stay.
+- **Level names.** `levelNames` in `planmodel.js` gives every page its words: the plan's own labels, else the glossary's (`DEFAULT_LABELS`). The Epics page keeps its name and says once what the plan calls its epics.
+- **One order.** `pickPlaces` in `planedit.js` is `pickOrder` of `src/plan-order.ts` for the pages. The board, the Tasks page, the Projects page and the Priority sort all use it; a test holds them to `pickOrder` on one plan. Sorted by Priority, an item stands where the first unfinished task under it does.
+- **Status.** The panel changes the status of a task, a work item, or an item with no children. Any other follows what is under it.
+- **Removed meanwhile.** An item that leaves the plan while words typed for it are unsaved keeps them in the panel (`gonePanel`), to copy or drop.
 
 Checks: `bun test test/plan-edit.test.ts test/plan-edit-screens.test.ts`. In the real window, never shown, on a throwaway project (Windows): `bun dev/p30-t62-plan-edit-window.ts <out folder> <steps folder> [--live]`; the head of that file lists the steps it takes, and `--live` adds a stand-in live store that runs behind the plan.
 
