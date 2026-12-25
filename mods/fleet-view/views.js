@@ -22,6 +22,7 @@ import { startMaintenance } from "./maintenance.js";
 import { startWatcherLook } from "./watcherdown.js";
 import { applyWindowTitle } from "./windowtitle.js";
 import { startLiveStore } from "./livestart.js";
+import { startBeacon } from "./beacon.js";
 // Task P10.SS1.SH1.T234: the owner's inputs not yet delivered when the window last closed are sent again.
 import { startOwnerInputs } from "./ownerkeep.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
@@ -50,7 +51,7 @@ export default class MacProjects extends View {
     this.roleName = role;
     if (role === "status") { try { cx.timer.every(5000, () => sayDraws()); } catch {} }
     this.part = Role ? new Role() : null;
-    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); cx.spawn(findStill); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startWatcherLook(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
+    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); cx.spawn(findStill); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startWatcherLook(cx); startLiveStore(cx); startBeacon(cx); if (!herdr.checking?.()) startOwnerInputs(); }
     this.part?.init?.(cx);
   }
 

@@ -208,7 +208,8 @@ export class Status {
           st = s ? { ok: true, cpu: s.cpu, rx: null, tx: null, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
             disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null }
             : statsOfMachine(m) ?? { ok: false, err: "Measuring…" };
-        } else if (statsOfMachine(m)) st = statsOfMachine(m);
+        } else if (m.unheard) st = { ok: false, err: "Not connected" }; // nothing answers there: not asked (task P30.SS1.SH1.T37)
+        else if (statsOfMachine(m)) st = statsOfMachine(m);
         else try {
           if (m.herdr) st = await coreStats(exec, (name) => hp(["stats"], { fleet: name, json: true }, 14000), m.name);
           else {
@@ -252,7 +253,7 @@ export class Status {
     const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(liveUsable() && liveProjectsReady() ? liveProjectsNow() : (this.projects ?? []), { tasksKnown: false }).waiting;
     const stats = demo() ? vmStats() : this.stats;
     // Not heard from is known at each draw, not at the next read of the list (task P30.SS1.SH1.T32).
-    const silent = new Map(this.machines.map((m) => [m.name, m.here ? "" : silentText(m.name)]));
+    const silent = new Map(this.machines.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));
     const offline = this.machines.filter((m) => silent.get(m.name) || machineOnline(m, stats) === false).map((m) => m.name);
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : slug && !everyPageRead() ? "project: reading…" : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
@@ -289,7 +290,7 @@ export class Status {
     out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
     out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : NaN, OK, storeTip));
     out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : this.machines.length ? OK : t.dim, text: this.machinesRead || demo() ? `${this.machines.length - offline.length}/${this.machines.length} online` : "machines: reading…",
-      tip: (offline.length ? `Offline: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
+      tip: (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
       const main = r.wins[0]?.[1];

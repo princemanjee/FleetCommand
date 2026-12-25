@@ -591,7 +591,7 @@ describe("a machine not heard from", () => {
     });
     expect(mac.stats).toBeUndefined();
     expect(lib.machineOnline(mac, { mac: { ok: true, cpu: 3 } })).toBe(false);
-    expect(lib.vmHealth({ ok: true, cpu: 3 }, mac)[0]).toBe("Offline");
+    expect(lib.vmHealth({ ok: true, cpu: 3 }, mac)[0]).toBe("Not connected");
     expect(rows.find((m: any) => m.name === "pc").online).toBe(true);
     const drawn = pages.pageValues(v, null, { silent, summaries: false });
     expect(drawn.get("agents", "mac.X.P2.T1").live).toBeUndefined();

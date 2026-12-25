@@ -17,6 +17,7 @@ import {
   OK, WARN, BAD, INFO,
  fleetLabel, liveUsable, liveStale, liveDown, agedText, oldText, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
+import { NOT_JOINED } from "./fleetroster.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -1236,7 +1237,7 @@ export function decisionsView(ws, t, cx, openForm) {
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
     .child(iconEl("alert", WARN, 13))
     .child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal()
-      .child(`${selChoice.label} is offline (${selChoice.reason || "unreachable"})${hidden ? ` · ${hidden.n} waiting on other machines hidden (${hidden.names.join(", ")})` : ""} · click to show all fleets`)) : null;
+      .child(`${selChoice.label} ${selChoice.reason === NOT_JOINED ? "has no values here" : "is offline"} (${selChoice.reason || "unreachable"})${hidden ? ` · ${hidden.n} waiting on other machines hidden (${hidden.names.join(", ")})` : ""} · click to show all fleets`)) : null;
   // Bug B44: what the one-fleet choice hides, said on the page with one click back to every fleet.
   const note = !offlineNote && hidden ? h_flex().id("mp-dec-hidden").gap(T.sp.sm).items_center().cursor_pointer().tooltip("The fleet selector shows one fleet, so other machines' decisions are not listed. Click to show every fleet.")
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
@@ -1251,7 +1252,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, selOffline ? `${selChoice.label} is offline right now.` : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
+      .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
   const total = groups.reduce((s, g) => s + g.waiting, 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
