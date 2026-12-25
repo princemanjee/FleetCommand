@@ -30,6 +30,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
+import { inbox } from "../src/mailbox.ts";
 import { findDoctorFindings, unreadablePlanLines } from "../src/doctor.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { foldPlan } from "../src/plan-fold.ts";
@@ -407,6 +408,13 @@ describe("two machines and the plan home", () => {
     expect(shared(mac)).toBe(macBefore);
     expect(readUnreadable(mac)[0]).toMatchObject({ where: "home" });
     expect(readUnreadable(mac)[0]?.why).toContain("status: expected one of");
+    // The line reaches the First Mate's mailbox in this project's chat, once.
+    expect((await tellFirstMateOfUnreadable(mac)).length).toBe(1);
+    expect(await tellFirstMateOfUnreadable(mac)).toEqual([]);
+    const got = inbox(mac, "first-mate");
+    expect(got.length).toBe(1);
+    expect(got[0]?.text).toContain("plan not synced");
+    expect(got[0]?.text).toContain("prince-desktop");
   });
 
   test("a home whose read failed is not taken for a home with no plan", async () => {
