@@ -4879,16 +4879,31 @@ export const startRefused = (project, id) => shared("mp.startRefused")?.[refusal
 // Whether a start of the Task is on its way: its panel says so until fleetctl answers, then the refusal or the agent.
 export const startPending = (project, id) => Boolean(shared("mp.starting")?.[refusalKey(project, id)]);
 const keepPending = (project, id, on) => setShared("mp.starting", { ...shared("mp.starting"), [refusalKey(project, id)]: on });
-// A refusal as the page says it: plain words, no error code (task P30.SS2.SH5.T4). The command line keeps the code.
-export function refusalText(why, id) {
+// A refusal as the page says it: plain words, no error code and no command (task P30.SS2.SH5.T4). The command line keeps both.
+// The template a refusal for tools that cannot write offers, or undefined (a review is offered none).
+export const fitTemplate = (why) => (/cannot_write: /.test(String(why)) ? /; use template ([\w-]+)/.exec(String(why))?.[1] : undefined);
+// "Use <template>" under the refusal: gives the Task that template and forgets the refusal.
+export function useFitTemplate(project, id) {
+  const fit = fitTemplate(startRefused(project, id));
+  if (!fit) return;
+  const failed = (why) => toast(`Template not changed`, why, "error");
+  return fleetctlFor(project?.fleet, ["plan", "set", id], { root: project?.path || projectDir(project.slug), agent: fit })
+    .then((r) => {
+      if (!r?.ok) return failed(r?.err || `fleetctl plan set ${id} failed`);
+      keepRefusal(project, id, "");
+      dropTaskCache(project.slug);
+    })
+    .catch((e) => failed(String(e?.message ?? e)));
+}
+export function refusalText(why) {
   const said = String(why ?? "").replace(/^(fleetctl dispatch: )?([a-z]+(_[a-z]+)+: )?/, "");
   const template = /cannot_write: .*? template (\S+) can only read/.exec(String(why))?.[1];
   if (!template) return said;
   const because = said.includes("writes a findings report") ? "it writes a findings report" : said.includes("Files line names files") ? "its Files line names files to change" : "it was started as a build";
-  const fit = /; use template ([\w-]+)/.exec(said)?.[1];
-  const way = fit ? [`Use the ${fit} template: run fleetctl plan set ${id} --agent ${fit}, then start it again.`]
-    : said.includes("review template") ? ["If it must write, make a review template that can write: fleetctl agent template new."]
-    : ["Make a Commander template that can write: fleetctl agent template new."];
+  const fit = fitTemplate(why);
+  const way = fit ? [`Press Use ${fit}, then Start as build.`]
+    : said.includes("review template") ? ["If it must write, make a review template that can write."]
+    : ["Make a Commander template that can write."];
   if (said.includes("take the Files line out")) way.push("If it writes no file, take the Files line out of its description.");
   else if (said.includes("--kind scout")) way.push("If it writes no file, press Start agent instead.");
   return [`The ${template} template can only read, and ${because}.`, ...way].join(" ");
@@ -4923,7 +4938,7 @@ export function startAgent(project, agent, goal, opts = {}) {
         // A review is offered no template to build with: its way out is in the whole message.
         if (cannot && fit) toast(`Use the ${fit} template`, `${cannot[1]} cannot write files`, "error");
         else if (cannot) toast(`${cannot[1]} cannot write files`, "Way out: the Terminal tab", "error");
-        else toast(`Not started: ${who}`, refusalText(why, id), "error");
+        else toast(`Not started: ${who}`, refusalText(why), "error");
       })
       .finally(() => keepPending(project, id, false));
   };

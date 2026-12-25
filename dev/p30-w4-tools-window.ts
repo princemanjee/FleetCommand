@@ -15,7 +15,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname, userInfo } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -143,6 +143,7 @@ Object.assign(process.env, {
   HOME: fakeHome,
   USERPROFILE: fakeHome,
   APPDATA: join(fakeHome, "AppData", "Roaming"),
+  LOCALAPPDATA: join(fakeHome, "AppData", "Local"),
 });
 for (const name of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"])
   delete process.env[name];
@@ -247,6 +248,28 @@ if (named !== machine) throw new Error(`the core is named ${named}`);
 const terminals = () =>
   spawnSync(hc, ["ls"], { env, encoding: "utf8", windowsHide: true }).stdout;
 const log: string[] = [];
+// The window gives no page text, so what its pages read is checked: none may hold this person's or computer's name.
+const realNames = [userInfo().username, hostname()].map((n) => n.toLowerCase());
+const noRealNames = () => {
+  for (const read of [
+    ["spend", "--json"],
+    ["waste", "--json"],
+    ["sector", "ls", "--json"],
+    ["agent", "ls", "--json"],
+    ["screen", "fleet", "--json"],
+  ]) {
+    const r = spawnSync(
+      process.execPath,
+      [resolve(import.meta.dir, "..", "src", "cli.ts"), ...read],
+      { cwd: repo, encoding: "utf8", env: { ...env, FLEET_HOME: home } },
+    );
+    const said = `${r.stdout}${r.stderr}`.toLowerCase();
+    const name = realNames.find((n) => said.includes(n));
+    if (name !== undefined)
+      throw new Error(`fleetctl ${read.join(" ")} holds a real name`);
+    log.push(`${read.join(" ")}: exit ${r.status}, no real name`);
+  }
+};
 let pw: ProofWindow | undefined;
 try {
   const il: string[] = [];
@@ -292,6 +315,7 @@ try {
       bounds: win ? [0, 0, 1900, 1300] : [30000, 30000, 1900, 1300],
     }),
   );
+  noRealNames();
   // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
   pw = openProofWindow({
     app,
@@ -323,7 +347,7 @@ try {
   press(task, "build");
   await frames("1-refused");
   log.push(`terminals after the refusal:\n${terminals()}`);
-  must("plan", "set", task, "--agent", "builder", "--root", repo);
+  press(task, "use");
   await sleep(wait);
   press(task, "build");
   await frames("2-starts");
@@ -335,6 +359,7 @@ try {
   await sleep(wait * 2);
   shot("5-research-running");
   log.push(`terminals after the researcher start:\n${terminals()}`);
+  noRealNames();
   log.push(`model replies recorded: ${replies()}`);
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));

@@ -298,12 +298,42 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(notifyCalls.map((n) => n.title)).toEqual([
       "Use the builder template",
     ]);
-    expect(lib.refusalText(lib.startRefused(project(), x.id), x.id)).toBe(
-      `The looker template can only read, and it was started as a build. Use the builder template: run fleetctl plan set ${x.id} --agent builder, then start it again. If it writes no file, press Start agent instead.`,
+    expect(lib.refusalText(lib.startRefused(project(), x.id))).toBe(
+      "The looker template can only read, and it was started as a build. Press Use builder, then Start as build. If it writes no file, press Start agent instead.",
     );
     expect(
       lib.refusalText("fleetctl dispatch: not_built: Build it first.", x.id),
     ).toBe("Build it first.");
+  });
+
+  it("Use builder gives the Task that template and forgets the refusal", async () => {
+    const lib = await load("lib.js");
+    const id = "P1.SS1.SH1.T13";
+    setExecHandler(
+      async (_command, args) => {
+        calls.push(args ?? []);
+        return {
+          code: (args ?? []).includes("dispatch") ? 1 : 0,
+          stdout: "",
+          stderr: `cannot_write: ${id} must change files and template finder can only read; use template builder: fleetctl plan set ${id} --agent builder`,
+        } as ExecResult;
+      },
+      { raw: true },
+    );
+    lib.startAgent(project(), { name: "dana" }, undefined, { task: id });
+    for (let i = 0; i < 100 && !lib.startRefused(project(), id); i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(lib.fitTemplate(lib.startRefused(project(), id))).toBe("builder");
+    calls.length = 0;
+    await lib.useFitTemplate(project(), id);
+    const a = calls.find((c) => c.includes("plan")) ?? [];
+    expect(a.slice(a.indexOf("plan"), a.indexOf("plan") + 3)).toEqual([
+      "plan",
+      "set",
+      id,
+    ]);
+    expect(a[a.indexOf("--agent") + 1]).toBe("builder");
+    expect(lib.startRefused(project(), id)).toBe("");
   });
 
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
