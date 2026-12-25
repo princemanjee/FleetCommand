@@ -691,6 +691,11 @@ export class Chat {
     this.page = page;
     return page.lines;
   }
+  // A short draw (drawpace.js) that ends brings earlier lines in above, which pushed the newest out of view.
+  stayNewest(list) {
+    if (this.wasLight && !this.light && !this.back) this.scroll.scroll_to_item(Math.max(0, list.length - 1));
+    this.wasLight = Boolean(this.light);
+  }
   lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
@@ -1455,6 +1460,7 @@ export class Chat {
     const full = Boolean(this.fullOn);
     const read = (el) => (full ? el.w_full().max_w(READ_W) : el);
     const list = this.visible();
+    this.stayNewest(list);
     this.drawn = list;
     const live = Date.now() - this.lastAt < 60000 || (p && p.agents.some((a) => liveAgent(p, a.name)?.status === "working"));
     const at = Boolean(p) && this.atOpen();
