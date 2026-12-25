@@ -727,6 +727,7 @@ try {
       const r = run(app, ["shot", frame], env);
       if (r.status !== 0) {
         console.log(`FAILED ${s.file}: ${r.stderr}`);
+        process.exitCode = 1;
         continue;
       }
       finish(s, frame);

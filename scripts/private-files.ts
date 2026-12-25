@@ -99,6 +99,12 @@ function builtFrom(html: string, page: string): boolean {
   return cells.length > 0 && cells.every((c) => said.includes(` ${c} `) || !c);
 }
 
+/** A page at a doc's old address that only sends the reader on (scripts/site-redirects.ts): it says nothing else. */
+const isRedirect = (html: string): boolean =>
+  /^(redirecting )+click here if you are not redirected$/.test(
+    words(html.replace(/<script>location="[^"<]*"<\/script>/, " ")),
+  );
+
 function problems(
   files: { file: string; id?: string; bytes: Buffer }[],
   list: PublicList,
@@ -159,10 +165,9 @@ export function privateInSite(
     }));
   return problems(files, list, (f) => {
     if (isPage(list.pages, f.file, f.bytes)) return true;
-    // The site has the pages of docs/ at its root.
-    const md = f.file.replace(/\.html$/, ".md");
+    if (isRedirect(f.bytes.toString("utf8"))) return true;
     const from = tree.find(
-      (t) => md !== f.file && (t.file === md || t.file === `docs/${md}`),
+      (t) => t.file === f.file.replace(/\.html$/, ".md") && t.file !== f.file,
     );
     return (
       from !== undefined &&
