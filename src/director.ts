@@ -29,6 +29,7 @@ import {
   postOwnerLine,
   warrantsNotice,
 } from "./agy-notice.ts";
+import { machineInbox } from "./chain.ts";
 import {
   type Charter,
   charterFile,
@@ -36,6 +37,17 @@ import {
   SHIP_CLASSES,
 } from "./charter.ts";
 import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
+import {
+  type Asked,
+  askAboutWaiting,
+  DIRECTOR_SENDER,
+  type DirectorQuestion,
+  type FirstMateTarget,
+  questionLine,
+  recordHandOff,
+  type Told,
+  type WaitingFor,
+} from "./director-handoff.ts";
 import {
   applyOverrides,
   type ExpiredOverride,
@@ -65,6 +77,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import { ackInbox, sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -87,7 +100,7 @@ import {
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
-import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
+import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -199,7 +212,27 @@ export interface Start {
 export interface Skip {
   task: ReadyTask;
   why: string;
+  /**
+   * Set only when NO machine can take the Task as things are (task P28.SS1.SH1.T2): what stands in
+   * the way, as sorted keys joined by `+` (`login:claude-code`, `machine:rog`, `route-off:<key>`,
+   * `no-cap:<class>`, `no-machine:<name>`, `no-slot`). A Task that only waits for a cap, a slot,
+   * free memory or a first login check has none: a full queue is no question.
+   */
+  cause?: string;
 }
+
+/** Whether a machine could ever hold an agent of a slot, whatever runs there now. */
+function slotPossible(m: MachineState, slot: SlotKind): boolean {
+  const d = m.def;
+  if (slot === "local" && d.local_allowed === false) return false;
+  const max = slot === "cloud" ? d.max_cloud : d.max_local;
+  const min = slot === "cloud" ? d.min_cloud : d.min_local;
+  if (max !== undefined) return max > 0;
+  return min > 0 || d.min_free_gb !== undefined;
+}
+
+/** A machine that only waits for its first login check is not down: the check is on its way. */
+const FIRST_CHECK = "waits for its first login check";
 
 interface Route {
   class: string;
@@ -356,9 +389,17 @@ export function planStarts(input: PlanInput): {
       skips.push({
         task,
         why: `names ${task.namesClass}, which has no cap in the charter's [director.caps]`,
+        cause: `no-cap:${task.namesClass}`,
       });
       continue;
     }
+    // What a question needs: whether some machine and route would take it but for a cap or a slot
+    // (`open`), whether a first login check is still on its way (`pending`), and what stands in the
+    // way otherwise.
+    let open = false;
+    let pending = false;
+    let matched = false;
+    const causes = new Set<string>();
     // A Task whose agent template runs a capped model waits for that model: it is never moved to
     // another class, which would change the agent the Task was given.
     if (
@@ -383,8 +424,11 @@ export function planStarts(input: PlanInput): {
         if (placed !== undefined) break;
         if (task.machine !== undefined && !namesMachine(m.def, task.machine))
           continue;
+        matched = true;
         if (m.unavailable !== undefined) {
           note(`${m.def.name} ${m.unavailable}`);
+          if (m.unavailable === FIRST_CHECK) pending = true;
+          else causes.add(`machine:${m.def.name}`);
           continue;
         }
         if (round === 2 && extraGiven.has(m.def.name)) continue;
@@ -398,6 +442,7 @@ export function planStarts(input: PlanInput): {
             note(
               `route ${refused.key} is off for build work after ${refused.refusals} empty done report${refused.refusals === 1 ? "" : "s"} (fleetctl director route on ${refused.key})`,
             );
+            causes.add(`route-off:${refused.key}`);
             continue;
           }
           const login = input.login(m.def.name, r.class);
@@ -407,10 +452,15 @@ export function planStarts(input: PlanInput): {
                 ? `${r.class} on ${m.def.name} waits for its first login check`
                 : `${r.class} signed out on ${m.def.name} (${login.detail})`,
             );
+            if (login.unchecked === true) pending = true;
+            else causes.add(`login:${r.class}`);
             continue;
           }
           if (r.slot === "cloud") {
             const cap = def.caps[r.class];
+            if (cap === undefined || cap === 0) {
+              causes.add(`no-cap:${r.class}`);
+            } else if (slotPossible(m, r.slot)) open = true;
             if (cap === undefined) {
               note(`${r.class} has no cap`);
               continue;
@@ -420,7 +470,7 @@ export function planStarts(input: PlanInput): {
               note(`${r.class} at its cap (${have} of ${cap})`);
               continue;
             }
-          }
+          } else if (slotPossible(m, r.slot)) open = true;
           const space = room(m, r.slot, round);
           if (!space.ok) {
             note(space.why);
@@ -456,14 +506,21 @@ export function planStarts(input: PlanInput): {
       if (placed !== undefined) break;
     }
     if (placed !== undefined) starts.push(placed);
-    else
+    else {
+      if (!matched && task.machine !== undefined)
+        causes.add(`no-machine:${task.machine}`);
+      // No machine can take it as things are: nothing is open but for a cap or a slot, and no first
+      // login check is still to come.
+      const stuck = !open && !pending;
       skips.push({
         task,
         why:
           notes.length === 0
             ? "no machine has room"
             : `no room: ${notes.join("; ")}`,
+        ...(stuck ? { cause: [...causes].sort().join("+") || "no-slot" } : {}),
       });
+    }
   }
   return { starts, skips };
 }
@@ -1026,6 +1083,16 @@ export interface DirectorDeps {
   closeWorker?: (address: string) => Promise<void>;
   /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
   releaseTask?: (root: string, id: string) => Promise<void>;
+  /**
+   * Puts a question's line in the inbox of the First Mate on a machine (task P28.SS1.SH1.T2) and rejects when it
+   * could not; default: this machine's inbox, or another machine's through its own fleetctl.
+   */
+  tellFirstMate?: (
+    target: FirstMateTarget,
+    q: DirectorQuestion,
+  ) => Promise<{ root: string; inbox: string; num: number }>;
+  /** Clears a line told earlier, once its question is answered or closed; default: an inbox acknowledge there. */
+  clearTold?: (told: Told) => Promise<void>;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
@@ -1052,6 +1119,17 @@ export interface PassResult {
   unblocked: Unblocked[];
   /** Tasks blocked with no recorded reason, raised to the First Mate this pass. */
   raised: Raised[];
+  /**
+   * The questions held for the Orchestrator this pass (task P28.SS1.SH1.T2): one for each cause that kept a Task
+   * from every machine for longer than `director_wait_minutes`. In a dry run, the ones that would be asked.
+   */
+  asked: Asked[];
+  /** Tasks no machine can take as things are: how long so far, and the question that covers each. */
+  waiting?: WaitingFor[];
+  /** Questions closed this pass because no Task waits on their cause any more. */
+  closedQuestions?: string[];
+  /** The charter's `director_wait_minutes`. */
+  waitMinutes?: number;
 }
 
 /** The `[director]` of the first registered spacedock whose charter has one, with the spacedocks that opt in. */
@@ -1311,6 +1389,7 @@ export async function runDirectorPass(
       idle: "no charter has a [director] table",
       unblocked: [],
       raised: [],
+      asked: [],
     };
 
   // The timed overrides still in force change the numbers used below, never the charter's own values.
@@ -1433,6 +1512,7 @@ export async function runDirectorPass(
       idle: "no spacedock's [director] has start = true",
       unblocked,
       raised,
+      asked: [],
     };
 
   const liveTasks = new Set(
@@ -1446,11 +1526,14 @@ export async function runDirectorPass(
   );
   const ready: ReadyTask[] = [];
   const unplanned: Skip[] = [];
+  const unread: { name: string; root: string }[] = [];
   for (const d of docks) {
     let plan: ReturnType<typeof readPlan>;
     try {
       plan = readPlan(d.root);
     } catch {
+      // Nothing is known of its Tasks this pass: what is held about them is left as it is.
+      unread.push({ name: d.name, root: d.root });
       continue;
     }
     if (plan === undefined) continue;
@@ -1492,9 +1575,116 @@ export async function runDirectorPass(
     ...(def.primary === undefined ? {} : { primary: def.primary }),
     unblocked,
     raised,
+    asked: [],
+    waitMinutes: def.director_wait_minutes,
   };
+  // A Task no machine can take as things are (a skip with a cause) waits; past the charter's limit
+  // the Orchestrator is asked, once per cause. A full queue is no question, and a Task dispatch
+  // itself refuses (the plan gate) is not a placement.
+  const askWaiting = async (dryRun: boolean) => {
+    const w = await askAboutWaiting({
+      fleetHome,
+      now,
+      waitMinutes: def.director_wait_minutes,
+      skips: waiting,
+      dryRun,
+      roots: docks.map((d) => d.root),
+      unread,
+      note: (root, kind, data) => note(root, kind, data, fleetHome),
+      ...(firstMate === undefined ? {} : { firstMate }),
+      tell:
+        deps.tellFirstMate ??
+        (async (target, q) => {
+          const inbox = machineInbox(target.machine);
+          const first = q.tasks[0];
+          if (first === undefined) throw new Error(`${q.id} names no Task`);
+          const line = questionLine(q);
+          if (target.core === undefined) {
+            const sent = await sendInbox(first.root, inbox, line, {
+              from: DIRECTOR_SENDER,
+            });
+            return { root: first.root, inbox, num: sent.num };
+          }
+          // Another machine's inbox is written there, by its own fleetctl, in the folder it registered.
+          const where = await rootOn(target.core, first.spacedock);
+          if ("error" in where) throw new Error(where.error);
+          const r = await runProgram(
+            [
+              ...selfCommand(),
+              "--fleet",
+              target.core,
+              "inbox",
+              "send",
+              inbox,
+              line,
+              "--from",
+              DIRECTOR_SENDER,
+              "--root",
+              where.root,
+            ],
+            120_000,
+          );
+          const sent = /sent (\d+)/.exec(r.out);
+          if (r.code !== 0 || sent === null)
+            throw new Error(
+              lastLine(r.out) ||
+                `inbox send on ${target.core} ended with ${r.code ?? "a time-out"}`,
+            );
+          return { root: where.root, inbox, num: Number(sent[1]) };
+        }),
+      clear:
+        deps.clearTold ??
+        (async (told) => {
+          if (told.core === undefined) {
+            await ackInbox(told.root, told.inbox, told.num);
+            return;
+          }
+          const r = await runProgram(
+            [
+              ...selfCommand(),
+              "--fleet",
+              told.core,
+              "inbox",
+              "ack",
+              told.inbox,
+              String(told.num),
+              "--root",
+              told.root,
+            ],
+            120_000,
+          );
+          if (r.code !== 0)
+            throw new Error(
+              lastLine(r.out) ||
+                `inbox ack on ${told.core} ended with ${r.code ?? "a time-out"}`,
+            );
+        }),
+      ...(deps.log === undefined ? {} : { log: deps.log }),
+    });
+    result.asked = w.asked;
+    result.waiting = w.waiting;
+    result.closedQuestions = w.closed;
+  };
+  // Where a First Mate runs: this machine's first, else another machine's that takes work now. A
+  // question is told there; with none in reach it is kept and told on a later pass.
+  let firstMate: FirstMateTarget | undefined;
+  for (const t of listed.terminals) {
+    if (t.state === "finished" || t.labels?.[LABEL_ROLE] !== FIRST_MATE_ROLE)
+      continue;
+    const m = charterMachineOf(def, machineOfAddress(t.address, self));
+    if (m === undefined) continue;
+    if (isSelfMachine(m, self)) {
+      firstMate = { machine: m.name };
+      break;
+    }
+    const up =
+      machines.find((s) => s.def.name === m.name)?.unavailable === undefined;
+    if (up && firstMate === undefined)
+      firstMate = { machine: m.name, core: coreName(m) };
+  }
   if (o.dryRun) {
     result.started = starts;
+    await askWaiting(true);
     return result;
   }
 
@@ -1562,6 +1752,10 @@ export async function runDirectorPass(
         },
         fleetHome,
       );
+      // The start is that machine's work now, on record. No inbox line: nobody has to act on it.
+      await recordHandOff(s, (root, kind, data) =>
+        note(root, kind, data, fleetHome),
+      );
       deps.log?.(
         `director: started ${s.task.id} on ${s.machine} as ${s.class}`,
       );
@@ -1599,6 +1793,7 @@ export async function runDirectorPass(
       fleetHome,
     );
   }
+  await askWaiting(false);
   return result;
 }
 
@@ -1633,7 +1828,34 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
     out.push(
       `start failed ${f.start.task.id} on ${f.start.machine}: ${f.error}`,
     );
-  for (const k of r.skips) out.push(`waits ${k.task.id}: ${k.why}`);
+  for (const k of r.skips) {
+    const w = r.waiting?.find(
+      (x) => x.task === k.task.id && x.spacedock === k.task.spacedock,
+    );
+    const how =
+      w === undefined
+        ? ""
+        : w.question !== undefined
+          ? ` (no machine can take it as things are; held for the Orchestrator as ${w.question})`
+          : w.minutes >= (r.waitMinutes ?? Number.POSITIVE_INFINITY)
+            ? ` (no machine can take it as things are, for ${w.minutes} minutes: past the wait of ${r.waitMinutes})`
+            : ` (no machine can take it as things are; ${w.minutes} of ${r.waitMinutes ?? "?"} minutes before the Orchestrator is asked)`;
+    out.push(`waits ${k.task.id}${how}: ${k.why}`);
+  }
+  for (const a of r.asked) {
+    const what =
+      a.tasks.length === 1
+        ? `${a.tasks[0]?.task} (${a.tasks[0]?.spacedock})`
+        : `${a.tasks.length} Tasks (${a.tasks
+            .slice(0, 5)
+            .map((t) => t.task)
+            .join(", ")}${a.tasks.length > 5 ? ", ..." : ""})`;
+    out.push(
+      `${dryRun ? "would ask" : "asked"} the Orchestrator about ${what}${a.id === undefined ? "" : ` as ${a.id}`}: no machine could take ${a.tasks.length === 1 ? "it" : "them"} for ${a.minutes} minutes: ${a.why}`,
+    );
+  }
+  for (const id of r.closedQuestions ?? [])
+    out.push(`closed ${id}: no Task waits on it any more`);
   if (r.started.length === 0 && r.failed.length === 0 && r.skips.length === 0)
     out.push("no ready Task to start");
   return out;

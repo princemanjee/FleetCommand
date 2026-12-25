@@ -13,6 +13,7 @@
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { SILO_DIR } from "./commission.ts";
+import { openQuestionsOf } from "./director-handoff.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { answeredHolds, type BearingHold, openHolds } from "./hold.ts";
 import { inboxHistory } from "./inbox.ts";
@@ -53,6 +54,8 @@ export interface StatusOptions {
   /** The time "now" is read at; tests pin it. */
   now?: Date;
   sinceHours?: number;
+  /** Where the Director keeps its questions for the Orchestrator; default: this machine's fleet home. */
+  fleetHome?: string;
 }
 
 export interface Said {
@@ -99,6 +102,40 @@ export interface Finished extends Said {
   how: "done" | "merged";
 }
 
+/** A question the Director holds for the Orchestrator about Tasks of this project. */
+export interface HeldQuestion {
+  id: string;
+  with: string;
+  prompt: string;
+  /** The Tasks of this project it names. */
+  tasks: string[];
+  at: string;
+}
+
+function heldQuestions(root: string, o: StatusOptions): HeldQuestion[] {
+  try {
+    const fleetHome =
+      o.fleetHome ??
+      getFleetHome({
+        ...(o.home === undefined ? {} : { home: o.home }),
+        ...(o.platform === undefined ? {} : { platform: o.platform }),
+      });
+    const p = { platform: o.platform ?? (process.platform as Platform) };
+    const here = normalizePath(root, p).toLowerCase();
+    return openQuestionsOf(fleetHome, root).map((q) => ({
+      id: q.id,
+      with: q.with,
+      prompt: q.prompt,
+      tasks: q.tasks
+        .filter((t) => normalizePath(t.root, p).toLowerCase() === here)
+        .map((t) => t.task),
+      at: q.asked,
+    }));
+  } catch {
+    return []; // no fleet home to read: nothing is held
+  }
+}
+
 export interface DockStatus {
   spacedock: string;
   path: string;
@@ -107,6 +144,11 @@ export interface DockStatus {
   inFlight: TaskStatus[];
   queued: number;
   waiting: BearingHold[];
+  /**
+   * The Director's open questions that name a Task here (task P28.SS1.SH1.T2): held for the Orchestrator, never
+   * the owner's to answer, so they are not in `waiting`.
+   */
+  held: HeldQuestion[];
   decided: Decided[];
   finished: Finished[];
   /** Whether build Tasks wait for an approved spec and a real breakdown, and the line that says so (task P30.SS1.SH1.T40). */
@@ -290,6 +332,7 @@ export function readStatus(
     inFlight,
     queued,
     waiting: plan === undefined ? [] : openHolds(root, po),
+    held: heldQuestions(root, o),
     ...planGateOf(root, plan),
     decided: decided.sort(newest),
     finished: finished
@@ -364,12 +407,18 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
   const out: string[] = [];
   const parts = [`${s.inFlight.length} in flight`, `${s.queued} queued`];
   if (s.waiting.length > 0) parts.push(`${s.waiting.length} waiting on you`);
+  if (s.held.length > 0)
+    parts.push(`${s.held.length} held for the Orchestrator`);
   const opens = s.inFlight.reduce((n, t) => n + t.open.length, 0);
   if (opens > 0) parts.push(`${opens} open in tasks`);
   out.push(`${s.spacedock}: ${parts.join(", ")}`);
   for (const h of s.waiting)
     out.push(
       `  WAITING ON YOU ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}${h.recommendation ? ` [recommended: ${c(h.recommendation)}]` : ""}`,
+    );
+  for (const q of s.held)
+    out.push(
+      `  HELD FOR THE ORCHESTRATOR ${q.id} (${q.tasks.slice(0, 5).join(", ")}${q.tasks.length > 5 ? ", ..." : ""}; ${ago(q.at, now)}): ${c(q.prompt)}`,
     );
   for (const t of s.inFlight) {
     const last =
@@ -541,7 +590,13 @@ export async function runStatusCommand(
   const platform = o.platform ?? (process.platform as Platform);
   const home = o.home ?? homedir();
   const now = o.now ?? new Date();
-  const so: StatusOptions = { platform, home, now, sinceHours: since };
+  const so: StatusOptions = {
+    platform,
+    home,
+    now,
+    sinceHours: since,
+    ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+  };
   try {
     const docks: { name: string; path: string }[] = [];
     if (root !== undefined || task !== undefined) {
@@ -571,7 +626,7 @@ export async function runStatusCommand(
       try {
         const s = readStatus(d.path, so, d.name);
         if (
-          s.inFlight.length + s.queued + s.waiting.length > 0 ||
+          s.inFlight.length + s.queued + s.waiting.length + s.held.length > 0 ||
           root !== undefined
         )
           all.push(s);
