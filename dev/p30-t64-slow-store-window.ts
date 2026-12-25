@@ -194,10 +194,17 @@ function serve(at: number) {
       idleTimeout: 0, // a slow window may be silent for long
       open(ws) {
         void (async () => {
+          // All that is ready goes in one frame, as the real store's server sends what it has waiting.
+          let ready: Uint8Array[] = [];
           for (;;) {
             const b = await ws.data.s.read();
             if (b === null) return;
-            ws.send(b);
+            ready.push(b);
+            if (ready.length > 1) continue;
+            setImmediate(() => {
+              ws.send(Buffer.concat(ready));
+              ready = [];
+            });
           }
         })();
       },
