@@ -12,6 +12,8 @@
 //   6-other-machine-done    that agent took it and answered, on its own card there (no plan home joins the two here)
 //   7-other-machine-ended   that agent has ended too: not sent, and why
 //   8-error                 the plan file is damaged, so fleetctl fails: the words stay in the box; sent again, they are on the card once
+//   9-tasks                 the Tasks page, which reads the same plan
+//   10-changes              a line comment on the Changes tab: a note that is not sent a second time
 // The window reads its projects from a stand-in live store on 127.0.0.1, so no real secret, store or home is touched.
 //
 // While the Mac's screen is locked a hidden window is given no frames: it draws only when a picture is asked for, and
@@ -517,6 +519,21 @@ try {
   const n = comments(near, FAR_TASK).filter((c) => c.text === lost).length;
   if (n !== 1) throw new Error(`sent again, the comment is there ${n} times`);
   say("sent again after the error, it is on the card once");
+
+  w.do("go:project:dock@tasks");
+  await wait(5000);
+  w.shot("9-tasks");
+  const copy = join(near.repo, ".fleet", "spacedock", `cmd-${TASK}`);
+  writeFileSync(join(copy, "lantern.txt"), "a lantern\nits light\n");
+  const line = "Comment on lantern.txt:2: Which light?";
+  // As review.js keeps it, after the words were said to the agent.
+  const kept = near.fleetctl(
+    ...["task", "note", TASK, line, "--by", "ty", "--no-send"],
+  );
+  if (kept !== "ok") throw new Error(`the line comment was sent too: ${kept}`);
+  w.do(`changes:dock|${TASK}|open`);
+  await wait(9000);
+  w.shot("10-changes");
   const errors = w.errors();
   say(`the window reports ${errors}`);
   if (errors !== '"errors": []') throw new Error("the window has errors");
