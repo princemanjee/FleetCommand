@@ -114,6 +114,9 @@
     <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
   
     
+    <li><a href="/FleetCommand/docs/parts/">Section parts</a></li>
+  
+    
     <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
   
     
@@ -417,7 +420,7 @@ Only the owner or the First Mate accepts work. An agent never accepts its own.</
   <li>Never change a guarded file (the list is in the Technical Manual, section 9; it includes <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> and <code class="language-plaintext highlighter-rouge">package.json</code> scripts) unless your Task names it; the merge guard refuses it.</li>
 </ul>
 
-
+<p><img src="img/mac-agents-in-berths.png" alt="Commanders at work in their berths, one per Task, on the Mac's FleetView Overview" /></p>
 
 <h2 id="5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway <code class="language-plaintext highlighter-rouge">FLEET_HOME</code></h2>
 
@@ -488,6 +491,28 @@ The <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> variabl
 
 <p>A test that changes the clock with <code class="language-plaintext highlighter-rouge">setSystemTime</code> must give it back with <code class="language-plaintext highlighter-rouge">setSystemTime()</code> in <code class="language-plaintext highlighter-rouge">afterAll</code>.
 A frozen clock makes every later file that waits on real time hang.</p>
+
+<h3 id="a-fixed-date-must-not-expire">A fixed date must not expire</h3>
+
+<p>A test that writes a fixed date, and runs code that compares it with the clock, gives that code a fixed <code class="language-plaintext highlighter-rouge">now</code>
+(or builds the date from the current time). Otherwise it starts to fail on every machine on the day the date
+gets too old, and blocks every merge.</p>
+
+<p>To find such a test before that day, run the suite with the clock the tests see moved ahead:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nv">FLEET_TEST_CLOCK_DAYS</span><span class="o">=</span>60 bun run check
+</code></pre></div></div>
+
+<p>In PowerShell: <code class="language-plaintext highlighter-rouge">$env:FLEET_TEST_CLOCK_DAYS=60; bun run check</code>.</p>
+
+<p>The preload <code class="language-plaintext highlighter-rouge">test/shifted-clock.ts</code> does this; the machine’s clock is never set.</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">Date.now()</code>, <code class="language-plaintext highlighter-rouge">new Date()</code> and <code class="language-plaintext highlighter-rouge">Date()</code> are ahead by that many days, in the tests and in the Bun processes they start.</li>
+  <li>File times move with the clock, so a file just written still looks new.</li>
+  <li>A clock frozen with <code class="language-plaintext highlighter-rouge">setSystemTime</code> is not moved.</li>
+  <li>git reads the machine’s clock. A test whose code compares a commit’s time with now sets <code class="language-plaintext highlighter-rouge">GIT_COMMITTER_DATE</code> to <code class="language-plaintext highlighter-rouge">new Date().toISOString()</code> for that commit.</li>
+</ul>
 
 <h2 id="7-tests-that-must-not-depend-on-machine-speed">7. Tests that must not depend on machine speed</h2>
 
@@ -797,7 +822,7 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
 
 <p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code class="language-plaintext highlighter-rouge">fleetctl board --json</code> with real data.</p>
 
-
+<p><img src="img/pc-project-board.png" alt="The Board tab on the PC: Planets, Ships and Targets read from the plan store" /></p>
 
 <h3 id="set-up-on-the-pc">Set up on the PC</h3>
 

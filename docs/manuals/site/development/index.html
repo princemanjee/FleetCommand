@@ -26,7 +26,7 @@
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
 <h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html" class="here">FleetCommand Development Manual</a></li><li><a href="../agents/index.html">FleetCommand Agents manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
-<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#1-set-up">1. Set up</a></li><li><a href="#2-repo-layout">2. Repo layout</a></li><li><a href="#3-the-one-check-bun-run-check">3. The one check: bun run check</a></li><li><a href="#4-how-work-flows-from-a-task-to-main">4. How work flows from a Task to main</a></li><li><a href="#5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway FLEET_HOME</a></li><li><a href="#6-the-test-preload-rules">6. The test preload rules</a></li><li><a href="#7-tests-that-must-not-depend-on-machine-speed">7. Tests that must not depend on machine speed</a><ul><li><a href="#tests-that-must-not-depend-on-the-owners-machine">Tests that must not depend on the owner's machine</a></li></ul></li><li><a href="#8-tests-that-need-herdr-core">8. Tests that need herdr-core</a></li><li><a href="#9-adding-a-ship-class">9. Adding a Ship Class</a></li><li><a href="#10-adding-a-screen-to-fleetview">10. Adding a screen to FleetView</a></li><li><a href="#11-adding-a-fleetctl-command">11. Adding a fleetctl command</a></li><li><a href="#12-generated-files">12. Generated files</a><ul><li><a href="#the-manuals-site-is-never-committed">The manuals site is never committed</a></li><li><a href="#the-docs-update-publishes-itself">The docs update publishes itself</a></li><li><a href="#the-supervisor-contract">The supervisor contract</a></li><li><a href="#the-herdr-core-client">The herdr-core client</a></li></ul></li><li><a href="#13-release-and-upgrade">13. Release and upgrade</a></li><li><a href="#14-what-never-to-commit">14. What never to commit</a></li><li><a href="#15-on-a-mac">15. On a Mac</a></li><li><a href="#16-on-windows-pc">16. On Windows (PC)</a><ul><li><a href="#set-up-on-the-pc">Set up on the PC</a></li><li><a href="#tests-on-the-pc">Tests on the PC</a></li><li><a href="#other-pc-notes">Other PC notes</a></li></ul></li><li><a href="#index">Index</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#1-set-up">1. Set up</a></li><li><a href="#2-repo-layout">2. Repo layout</a></li><li><a href="#3-the-one-check-bun-run-check">3. The one check: bun run check</a></li><li><a href="#4-how-work-flows-from-a-task-to-main">4. How work flows from a Task to main</a></li><li><a href="#5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway FLEET_HOME</a></li><li><a href="#6-the-test-preload-rules">6. The test preload rules</a><ul><li><a href="#a-fixed-date-must-not-expire">A fixed date must not expire</a></li></ul></li><li><a href="#7-tests-that-must-not-depend-on-machine-speed">7. Tests that must not depend on machine speed</a><ul><li><a href="#tests-that-must-not-depend-on-the-owners-machine">Tests that must not depend on the owner's machine</a></li></ul></li><li><a href="#8-tests-that-need-herdr-core">8. Tests that need herdr-core</a></li><li><a href="#9-adding-a-ship-class">9. Adding a Ship Class</a></li><li><a href="#10-adding-a-screen-to-fleetview">10. Adding a screen to FleetView</a></li><li><a href="#11-adding-a-fleetctl-command">11. Adding a fleetctl command</a></li><li><a href="#12-generated-files">12. Generated files</a><ul><li><a href="#the-manuals-site-is-never-committed">The manuals site is never committed</a></li><li><a href="#the-docs-update-publishes-itself">The docs update publishes itself</a></li><li><a href="#the-supervisor-contract">The supervisor contract</a></li><li><a href="#the-herdr-core-client">The herdr-core client</a></li></ul></li><li><a href="#13-release-and-upgrade">13. Release and upgrade</a></li><li><a href="#14-what-never-to-commit">14. What never to commit</a></li><li><a href="#15-on-a-mac">15. On a Mac</a></li><li><a href="#16-on-windows-pc">16. On Windows (PC)</a><ul><li><a href="#set-up-on-the-pc">Set up on the PC</a></li><li><a href="#tests-on-the-pc">Tests on the PC</a></li><li><a href="#other-pc-notes">Other PC notes</a></li></ul></li><li><a href="#index">Index</a></li></ul>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>
@@ -183,7 +183,7 @@ Only the owner or the First Mate accepts work. An agent never accepts its own.</
 <li>Commit at each step; every report pushes your branch.</li>
 <li>Never change a guarded file (the list is in the Technical Manual, section 9; it includes <code>biome.json</code>, <code>tsconfig.json</code> and <code>package.json</code> scripts) unless your Task names it; the merge guard refuses it.</li>
 </ul>
-
+<p><img src="../../development/img/mac-agents-in-berths.png" alt="Commanders at work in their berths, one per Task, on the Mac's FleetView Overview" /></p>
 <h2 id="5-tests-with-a-throwaway-fleet_home"><a href="#5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway <code>FLEET_HOME</code></a></h2>
 <p>No test may touch the real fleet home.
 The <code>FLEET_HOME</code> variable moves the fleet home anywhere. Every test that writes state points it at a new temporary folder.</p>
@@ -242,6 +242,21 @@ afterAll(() =&gt; rmSync(base, { recursive: true, force: true }));
 <p>A test that replaces <code>process.env</code> with a plain object (as <code>install-ui</code> does) is still covered: the wrapper is put back before every test.</p>
 <p>A test that changes the clock with <code>setSystemTime</code> must give it back with <code>setSystemTime()</code> in <code>afterAll</code>.
 A frozen clock makes every later file that waits on real time hang.</p>
+<h3 id="a-fixed-date-must-not-expire"><a href="#a-fixed-date-must-not-expire">A fixed date must not expire</a></h3>
+<p>A test that writes a fixed date, and runs code that compares it with the clock, gives that code a fixed <code>now</code>
+(or builds the date from the current time). Otherwise it starts to fail on every machine on the day the date
+gets too old, and blocks every merge.</p>
+<p>To find such a test before that day, run the suite with the clock the tests see moved ahead:</p>
+<pre><code class="language-sh">FLEET_TEST_CLOCK_DAYS=60 bun run check
+</code></pre>
+<p>In PowerShell: <code>$env:FLEET_TEST_CLOCK_DAYS=60; bun run check</code>.</p>
+<p>The preload <code>test/shifted-clock.ts</code> does this; the machine's clock is never set.</p>
+<ul>
+<li><code>Date.now()</code>, <code>new Date()</code> and <code>Date()</code> are ahead by that many days, in the tests and in the Bun processes they start.</li>
+<li>File times move with the clock, so a file just written still looks new.</li>
+<li>A clock frozen with <code>setSystemTime</code> is not moved.</li>
+<li>git reads the machine's clock. A test whose code compares a commit's time with now sets <code>GIT_COMMITTER_DATE</code> to <code>new Date().toISOString()</code> for that commit.</li>
+</ul>
 <h2 id="7-tests-that-must-not-depend-on-machine-speed"><a href="#7-tests-that-must-not-depend-on-machine-speed">7. Tests that must not depend on machine speed</a></h2>
 <p>The rule (plan task 151): a test waits for the event it needs, or polls with a generous hang guard. It never asserts how long something took.</p>
 <ul>
@@ -460,7 +475,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 </ul>
 <h2 id="16-on-windows-pc"><a href="#16-on-windows-pc">16. On Windows (PC)</a></h2>
 <p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code>fleetctl board --json</code> with real data.</p>
-
+<p><img src="../../development/img/pc-project-board.png" alt="The Board tab on the PC: Planets, Ships and Targets read from the plan store" /></p>
 <h3 id="set-up-on-the-pc"><a href="#set-up-on-the-pc">Set up on the PC</a></h3>
 <ul>
 <li>The checkout is <code>W:\Code\Github\FleetCommand</code>. Commanders work in <code>W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code>, each a git worktree on <code>fleet/cmd/&lt;task&gt;</code>.</li>

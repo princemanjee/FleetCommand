@@ -114,6 +114,9 @@
     <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
   
     
+    <li><a href="/FleetCommand/docs/parts/">Section parts</a></li>
+  
+    
     <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
   
     
@@ -185,7 +188,7 @@
   </tbody>
 </table>
 
-<p>The watcher starts the sync within a second of the join, with no restart. A Linux container on the Mac joins the same way and reads from its host: its address is <code class="language-plaintext highlighter-rouge">host.docker.internal</code>, over Docker’s own network.</p>
+<p>The watcher starts the sync within a second of the join, with no restart. It runs in the feeds’ own thread and is woken by each ledger and plan write (<code class="language-plaintext highlighter-rouge">src/feeds.ts</code>). A Linux container on the Mac joins the same way and reads from its host: its address is <code class="language-plaintext highlighter-rouge">host.docker.internal</code>, over Docker’s own network.</p>
 
 <h2 id="an-event">An event</h2>
 
