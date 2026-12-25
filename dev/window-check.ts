@@ -29,7 +29,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { cpus, loadavg, tmpdir } from "node:os";
+import { cpus, homedir, hostname, loadavg, tmpdir, userInfo } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import sampleFleet from "../assets/demo/sample-fleet.json" with {
@@ -50,6 +50,7 @@ import {
   type Capture,
   judgeRun,
   type Part,
+  partName,
   renderReport,
   SECONDS,
   type Truth,
@@ -94,6 +95,7 @@ function awayEnv(env: Env, tree: string): Env {
     HOME: join(pc, "home"),
     USERPROFILE: join(pc, "home"),
     FLEET_HOME: join(pc, "fleet"),
+    FLEET_WINDOW_CHECK_HOST: AWAY,
     HC_SESSION: `${env.HC_SESSION}b`,
     ...(win
       ? { LOCALAPPDATA: join(pc, "state") }
@@ -187,6 +189,20 @@ export async function runWindowCheck(
     FLEET_WINDOW_CHECK_HC: hc,
     FLEET_WINDOW_CHECK_COMMIT: commitOf(),
     FLEET_WINDOW_CHECK_SECRETS: join(tree, "secret-values.json"),
+    // fleetctl on the throwaway fleet calls this computer by the sample name (src/window-check-host.ts).
+    FLEET_WINDOW_CHECK_HOST: HERE,
+    // What must be in no picture: this computer's name and the person's name and home folder. The driver looks for
+    // them in every page's words.
+    FLEET_WINDOW_CHECK_NEVER: JSON.stringify(
+      [
+        ...new Set([
+          hostname(),
+          hostname().split(".")[0] ?? "",
+          userInfo().username,
+          homedir(),
+        ]),
+      ].filter((s) => s.trim().length >= 4),
+    ),
     PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
     HOME: home,
     USERPROFILE: home,
@@ -408,7 +424,7 @@ async function storeProgram(): Promise<number> {
   };
   const feeds = [
     feedOf(HERE, env1, true),
-    ...(win ? [] : [feedOf(AWAY, awayEnv(env1, tree), false)]),
+    ...(win ? [] : [feedOf(AWAY, awayEnv(env1, tree), true)]),
   ];
   let passing = false;
   const pass = async () => {
@@ -440,6 +456,11 @@ async function storeProgram(): Promise<number> {
 async function inner(argv: string[], io: CheckIo): Promise<number> {
   const tree = process.env[INNER] as string;
   const out = process.env.FLEET_WINDOW_CHECK_OUT as string;
+  // Read once and taken out of the environment: no program started from here is handed it.
+  const never = (
+    JSON.parse(process.env.FLEET_WINDOW_CHECK_NEVER ?? "[]") as string[]
+  ).map((s) => s.toLowerCase());
+  delete process.env.FLEET_WINDOW_CHECK_NEVER;
   const hc = process.env.FLEET_WINDOW_CHECK_HC as string;
   const app = process.env.HERDR_APP_PATH as string;
   const appHome = process.env.HERDR_APP_HOME as string;
@@ -945,6 +966,7 @@ local_allowed = false
         "XDG_STATE_HOME",
         "HC_SESSION",
         "FLEET_WINDOW_CHECK_SECRETS",
+        "FLEET_WINDOW_CHECK_HOST",
         "PATH",
       ]
         .map((k) => `${k}='${env2[k]}'`)
@@ -1175,11 +1197,23 @@ local_allowed = false
         // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
         const noChat = Boolean(shared()["mp.chatHidden"]);
         const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
+        // This repo is public: a page that shows this computer's name, the person's name or home folder gets no
+        // picture, and those words are blanked. The page's row says so, in red.
+        let withheld: string | undefined;
+        for (const p of parts)
+          p.words = p.words.map((w) => {
+            const low = w.toLowerCase();
+            if (!never.some((s) => low.includes(s))) return w;
+            withheld ??= `the ${partName(p.part)} showed this computer's name, or the name or home folder of the person using it`;
+            return "<withheld>";
+          });
+        if (withheld !== undefined) rmSync(join(out, picture), { force: true });
         const now = cuts();
         captures.push({
           second,
           at: tookAt,
-          picture,
+          picture: withheld === undefined ? picture : "",
+          ...(withheld === undefined ? {} : { withheld }),
           parts,
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
           ...(noChat ? { hidden: ["chat"] } : {}),
@@ -1276,7 +1310,19 @@ local_allowed = false
       });
     failed = report.rows.filter((p) => p.findings.length > 0).length;
     // Nothing of this computer goes into the report: the run's folder is named as such.
-    const clean = (s: string) => s.split(tree).join("<run folder>");
+    const clean = (s: string) => {
+      let t = s.split(tree).join("<run folder>");
+      for (const n of never)
+        t = t.replace(
+          new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+          "<withheld>",
+        );
+      return t;
+    };
+    // The window's own log lies beside the report: the same goes for it.
+    const logFile = join(out, "window-output.log");
+    if (existsSync(logFile))
+      writeFileSync(logFile, clean(readFileSync(logFile, "utf8")));
     writeFileSync(
       join(out, "report.html"),
       clean(

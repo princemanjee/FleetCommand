@@ -1,9 +1,10 @@
 // Task P30.SS2.SH1.T1 (ticket G1): what `fleetctl window check` holds against each page, and its report.
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { osSecretBackendFor } from "../src/secret-store.ts";
+import { standInHost } from "../src/window-check-host.ts";
 import {
   type Capture,
   judgePage,
@@ -302,6 +303,46 @@ describe("window check: a secret store of its own", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("window check: this computer's name is in no picture", () => {
+  test("with FLEET_WINDOW_CHECK_HOST fleetctl calls this computer by the stand-in name; without it nothing changes", () => {
+    const real = hostname();
+    const undo = standInHost({});
+    expect(hostname()).toBe(real);
+    undo();
+    const back = standInHost({ FLEET_WINDOW_CHECK_HOST: "sample-mac" });
+    try {
+      // code all over fleetctl imports `hostname` by name from node:os: that import must give the stand-in
+      expect(hostname()).toBe("sample-mac");
+    } finally {
+      back();
+    }
+    expect(hostname()).toBe(real);
+  });
+
+  test("a capture whose words held this computer's name has no picture, and the page is red", () => {
+    const c = cap(10, good, {
+      picture: "",
+      withheld: "this computer's name was on the page",
+    });
+    const f = judgePage(spec, [c], truth);
+    expect(f.map((x) => [x.rule, x.text])).toEqual([
+      [
+        "private",
+        "the picture after 10 seconds is withheld: this computer's name was on the page",
+      ],
+    ]);
+    const html = renderReport({
+      at: "2026-12-25T10:00:00.000Z",
+      machine: "sample-mac",
+      commit: "abc1234",
+      truth,
+      pages: [{ spec, captures: [c], findings: f }],
+    });
+    expect(html).toContain("Picture withheld");
+    expect(html).not.toContain('src=""');
   });
 });
 
