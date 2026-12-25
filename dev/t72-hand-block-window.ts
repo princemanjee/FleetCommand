@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -198,9 +199,21 @@ try {
     ["tasks", "fleet-view.tasks-page"],
   ] as const) {
     run("do", command);
-    // The Tasks page starts fleetctl to read; asking for the page again would start that read over.
-    await sleep(page === "tasks" ? 20_000 : 5000);
-    const r = run("shot", join(out, `${page}.png`));
+    await sleep(5000);
+    const file = join(out, `${page}.png`);
+    let r = run("shot", file);
+    if (page === "tasks") {
+      // It says "Reading fleetctl…" until its programs have answered. The window cannot be asked for its text, but the
+      // list makes a far bigger picture than the nearly empty Mailbox.
+      const drawn = () =>
+        statSync(file).size > 1.2 * statSync(join(out, "mailbox.png")).size;
+      for (let i = 0; i < 20 && !drawn(); i++) {
+        run("do", command);
+        await sleep(3000);
+        r = run("shot", file);
+      }
+      check(drawn(), "the Tasks page has drawn its list");
+    }
     check(r.status === 0, `picture of ${page} ${r.stderr.trim()}`);
   }
   const errors = run("status").stdout.match(/"errors": \[[^\]]*\]/)?.[0];
