@@ -325,7 +325,8 @@ function fakeHc(mode: string): { file: string; close(): void } {
   return { file, close: () => rmSync(file, { force: true }) };
 }
 
-function openFake(mode: string, timeoutMs = 2000) {
+/** The default limit only ends a hang: it covers the start of a real program, which a busy machine makes slow. */
+function openFake(mode: string, timeoutMs = 30_000) {
   const fake = fakeHc(mode);
   const session = openHcSession({
     program: process.execPath,
