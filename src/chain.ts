@@ -108,6 +108,17 @@ export function admiralInbox(planet: string): string {
   return `adm-${planet}`;
 }
 
+/**
+ * The inbox the First Mate of a machine reads for the work the Director hands it (task P28.SS1.SH1.T2):
+ * `mate-<machine>`, in the alphabet `fleetctl inbox` takes.
+ */
+export function machineInbox(machine: string): string {
+  return `mate-${machine}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .slice(0, 64);
+}
+
 /** The Planet an item sits under (itself for a Planet), or undefined for an item with no Planet. */
 export function planetOf(plan: Plan, id: string): PlanItem | undefined {
   const top = ancestry(plan, id)[0];
