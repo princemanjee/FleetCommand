@@ -184,6 +184,27 @@ describe("the Plan tab between the end of the read and the draw of it", () => {
     }
   });
 
+  // The project's summary brings recent Tasks before their Ships: hundreds of them, each drawn as a row at the top level,
+  // took the draw past the runtime's limit ("This view could not be re-rendered", in the pictures of 25 Dec).
+  test("a Task whose Ship is not in yet waits for it; in a whole plan one with no Ship is still listed", async () => {
+    mock.setRecordElements(true);
+    try {
+      put(v, [...PLAN.slice(0, 2), PLAN[7]]);
+      await build();
+      await draw();
+      const part = texts(await draw());
+      expect(part).toContain("P2");
+      expect(part).not.toContain("P2.SS1.SH1.T1");
+      pages.end();
+      put(v, [{ ...PLAN[7], title: "again" }]);
+      await build();
+      await draw();
+      expect(texts(await draw())).toContain("P2.SS1.SH1.T1");
+    } finally {
+      mock.setRecordElements(false);
+    }
+  });
+
   test("the panel of an opened item gives no count of a part either", async () => {
     mock.setRecordElements(true);
     try {

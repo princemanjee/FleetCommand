@@ -150,7 +150,7 @@ function countWhole(p, s, item, reading) {
 }
 const partWord = () => (planStopped() ? "not read" : "reading…");
 function treeView(o, t, p, s, reading) {
-  const rows = treeRows(s.view, s.open);
+  const rows = treeRows(s.view, s.open, reading);
   let whole = true; // a Planet's rows follow it in the tree
   return planRows(o, t, rows.map(({ item, depth }) => ({ id: item.id, parent: item.parent, depth })), rows.map(({ item, depth, counts, hasKids, open }) => {
     if (depth === 0) whole = countWhole(p, s, item, reading);
