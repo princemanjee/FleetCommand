@@ -564,10 +564,6 @@ bun run upgrade
 
 <p><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and every connected machine whose <code class="language-plaintext highlighter-rouge">fleetctl</code> answers. The command runs on that machine’s own <code class="language-plaintext highlighter-rouge">fleetctl</code>, and you get its exact output and exit code. <code class="language-plaintext highlighter-rouge">fleetctl exec --on &lt;machine&gt; -- &lt;program&gt;</code> runs any other program there.</p>
 
-
-
-<p><em>The Machines page. Both machines are online; the status bar reads <code class="language-plaintext highlighter-rouge">2/2 online</code>.</em></p>
-
 <h3 id="why-is-the-other-machine-listed-as-incompatible">Why is the other machine listed as incompatible?</h3>
 
 <p>Its <code class="language-plaintext highlighter-rouge">fleetctl</code> is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (<code class="language-plaintext highlighter-rouge">git pull</code> then <code class="language-plaintext highlighter-rouge">bun run upgrade</code> there), then run <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> again. Two builds of the <strong>same</strong> release work together.</p>
@@ -654,10 +650,6 @@ fleetctl <span class="nt">--version</span>
 <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">where.exe</span><span class="w"> </span><span class="nx">fleetctl</span><span class="w">
 </span><span class="n">fleetctl</span><span class="w"> </span><span class="nt">--version</span><span class="w">
 </span></code></pre></div></div>
-
-
-
-<p><em><code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> on the PC. It says it added the folder to the Windows user path, updates the screens, then <code class="language-plaintext highlighter-rouge">fleetctl --version</code> answers.</em></p>
 
 <h3 id="why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade">Why does fleetctl not run in a PowerShell window that was open before the upgrade?</h3>
 

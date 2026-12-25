@@ -193,6 +193,14 @@ To keep the repository clean from the first commit, contributors and automated a
   <li><strong>Untracked Stray Directories:</strong> Watch for stray workspace directories (such as <code class="language-plaintext highlighter-rouge">W:</code> or <code class="language-plaintext highlighter-rouge">.claude</code>) and never stage them; add files by explicit name.</li>
 </ul>
 
+<h3 id="6-pictures-of-a-real-fleet">6. Pictures of a Real Fleet</h3>
+<p>A picture of FleetView or a terminal shows machine names, project names, spend, chat and home folders. Never commit one taken from a real fleet, not even as proof of a fix: leave it in <code class="language-plaintext highlighter-rouge">.fleet/shots/</code>, which git ignores, and say in the report what it shows. Commit only pictures of a made-up fleet, and drawings.</p>
+
+<p><code class="language-plaintext highlighter-rouge">bun run check:public</code>, a part of <code class="language-plaintext highlighter-rouge">bun run check</code>, refuses every picture under <code class="language-plaintext highlighter-rouge">docs/</code>, <code class="language-plaintext highlighter-rouge">.scratch/</code> and <code class="language-plaintext highlighter-rouge">.fleet/shots/</code> that is not listed in <code class="language-plaintext highlighter-rouge">scripts/made-up-pictures.json</code>, and one that changed since it was listed. The check cannot tell a real fleet from a made-up one, so look at the picture edge to edge first, then list it:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>bun scripts/made-up-pictures.ts <span class="nt">--list</span> <span class="s2">"&lt;why it may be public&gt;"</span> &lt;picture&gt;...
+</code></pre></div></div>
+
 <h2 id="pre-commit-hook">Pre-Commit Hook</h2>
 
 <p>A git pre-commit hook is provided in <code class="language-plaintext highlighter-rouge">.githooks/pre-commit</code>. It scans staged changes for API keys, private keys, and absolute user home paths before allowing a commit.</p>

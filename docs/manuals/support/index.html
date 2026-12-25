@@ -419,10 +419,6 @@ t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     &lt;repo&gt;
 
 <p>In FleetView, a repository’s <strong>Tasks</strong> page shows the same. The <strong>Blocked</strong> and <strong>Waiting</strong> filters along the top count the tasks that wait on someone.</p>
 
-
-
-<p><em>The Tasks page. Each card is a task; the dot by the agent shows its state. The chat on the right talks to the First Mate.</em></p>
-
 <pre><code class="language-mermaid">flowchart TD
   A["fleetctl agent ls"] --&gt; W["working"]
   A --&gt; B["blocked"]
@@ -542,10 +538,6 @@ fleetctl reject &lt;<span class="nb">id</span><span class="o">&gt;</span> <span 
 
 <p>An agent waiting with <code class="language-plaintext highlighter-rouge">fleetctl wait-approval &lt;id&gt;</code> exits 0 on approval, 1 on rejection and 2 on its timeout.</p>
 
-
-
-<p><em>The Mailbox. Open items are grouped as Blocked, Review and Messages; the keys are shown along the top.</em></p>
-
 <h3 id="a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</h3>
 
 <p><strong>What you see:</strong> a small pop-up in the bottom-right corner counts down 30 seconds before a step that opens a window or takes a screenshot.</p>
@@ -597,10 +589,6 @@ fleetctl <span class="nb">exec</span> <span class="nt">--on</span> &lt;machine&g
   </tbody>
 </table>
 
-
-
-<p><em>Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.</em></p>
-
 <h3 id="on-a-mac-1">On a Mac</h3>
 
 <p>The PC reaches the Mac through <strong>Remote Login</strong>. Turn it on in <strong>System Settings &gt; General &gt; Sharing &gt; Remote Login</strong>. <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code> tries to do it and prints the line to add this Mac on the other machine:</p>
@@ -623,14 +611,6 @@ fleetctl <span class="nb">exec</span> <span class="nt">--on</span> &lt;machine&g
 </span></code></pre></div>    </div>
   </li>
 </ul>
-
-
-
-<p><em>The Machines page on the PC: <code class="language-plaintext highlighter-rouge">windows</code> is this machine, the Mac is listed under it, and the status bar reads <code class="language-plaintext highlighter-rouge">2/2 online</code>.</em></p>
-
-
-
-<p><em>Fleet topology on the PC. “This fleet” is the PC; the Mac’s fleet is listed below it with its own agents.</em></p>
 
 <h2 id="build-mismatch-between-machines">Build mismatch between machines</h2>
 
