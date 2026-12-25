@@ -8,8 +8,9 @@ export * from "node:os";
 const said = (k: string) => process.env[`FC_MANUAL_${k}`] ?? "";
 const isPc = () => said("OS") === "win32";
 const GB = 1024 ** 3;
-// Busy for the same share of every second.
-const busy = () => (isPc() ? 0.27 : 0.18);
+// Busy for the same share of every second: a little over 27 and 18 percent, so that both windows round the average alike
+// (see freemem).
+const busy = () => (isPc() ? 0.272 : 0.182);
 
 /** The pipe this computer's private core listens on: Windows puts the real account's name in it. Only to connect. */
 export const corePipe = (session: string) =>
