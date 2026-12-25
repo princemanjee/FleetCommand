@@ -136,9 +136,9 @@ const isRange = (hit: string): boolean => {
   return n % 2 ** (32 - Number(mask)) === 0;
 };
 
-/** The name Windows gives a computer by itself. In small letters a digit tells it from words ("desktop-publish"). */
+/** The name Windows gives a computer by itself: seven or eight signs after the dash. In small letters a digit tells it from words ("desktop-publish"). */
 const WINDOWS_NAME =
-  /\b(?:(?:LAPTOP|DESKTOP)-[A-Z0-9]{7}|(?:laptop|desktop)-(?=[a-z]*\d)[a-z0-9]{7})\b/g;
+  /\b(?:(?:LAPTOP|DESKTOP)-[A-Z0-9]{7,8}|(?:laptop|desktop)-(?=[a-z]*\d)[a-z0-9]{7,8})\b/g;
 
 /** An e-mail address; the example domains, the made-up machines and a code host's own "git@" may stand. */
 const EMAIL =

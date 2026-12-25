@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { deflateSync } from "node:zlib";
+import { deflateSync, gzipSync } from "node:zlib";
 import {
   checkPublic,
   findPrivate,
@@ -304,7 +304,7 @@ describe("the review's gaps", () => {
       expect(said1(p)).toEqual([]);
 
     const made = ["machine name made by Windows"];
-    for (const n of ["A1B2C3D", "ABCDEFG"])
+    for (const n of ["A1B2C3D", "ABCDEFG", "A1B2C3D4", "ABCDEFGH"])
       for (const kind of ["LAPTOP", "DESKTOP"])
         expect(said1(`${kind}-${n}`)).toEqual(made);
     expect(said1(`desktop-${"a1b2c3d"}.local`)).toEqual(made);
@@ -403,6 +403,8 @@ describe("pictures", () => {
       "docs/e.apng": png("c"),
       "docs/no-extension": Buffer.from("GIF89a...."),
       "docs/f.bmp": "x",
+      "docs/f2.gz": gzipSync(jpg),
+      "media/f3": gzipSync(png("d".repeat(200_000))),
       "src/g.dat": Buffer.from("\x00\x00\x00\x20ftypavif", "latin1"),
       ".fleet/shots/T1/h.mp4": "x",
       ".scratch/x/i.JPG": "x",
@@ -412,6 +414,7 @@ describe("pictures", () => {
     const want = Object.keys(files).filter((f) => f !== "docs/plan.md");
     expect(found(d).sort()).toEqual(want.sort());
     expect(pictureKind(Buffer.from("BMW and II* are words"))).toBeNull();
+    expect(pictureKind(gzipSync("only words"))).toBeNull();
   });
 
   test("a picture written as base64 in a text is refused, whole or over lines, until it is listed", () => {
