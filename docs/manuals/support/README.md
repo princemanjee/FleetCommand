@@ -527,6 +527,7 @@ FleetCommand writes no single log file. Each part keeps its own record. Start wi
 | What an agent's screen shows now | `hc read <address>` |
 | Live terminal changes | `fleetctl events --timeout 10` |
 | What the watcher saw | `<fleet home>/watcher/`: `records.jsonl`, `core-events.jsonl`, `position.json` |
+| When and why each watcher ended | `fleetctl watch status` for the last one, `<fleet home>/watcher/ends.jsonl` for all |
 | Wakes waiting for the First Mate | `<fleet home>/watcher/wake/` |
 | The supervisor's view of each agent | `fleetctl watch supervisor` |
 | What the window shows, and its errors | `herdr-app status` |
