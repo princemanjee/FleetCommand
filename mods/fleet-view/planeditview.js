@@ -70,6 +70,15 @@ function openForm(o, item, from = null) {
     if (had !== Boolean(draftsStore().get(k))) { try { cx?.notify?.(); } catch {} } // the row's "Unsaved edit"
   });
   f.title.on("submit", (_e, cx) => f.save?.(cx));
+  // Ctrl+Enter (Cmd+Enter on the Mac) saves; Enter alone is a new line. The box has put a line break in by then: it goes out again.
+  f.desc.on("submit", (e, cx) => {
+    if (!e?.secondary) return;
+    try {
+      const { start } = f.desc.selected_range();
+      if (start > 0 && f.desc.value()[start - 1] === "\n") { f.desc.set_selected_range({ start: start - 1, end: start }); f.desc.replace(""); }
+    } catch {}
+    f.save?.(cx);
+  });
   U.forms.set(k, f);
   U.dropped.delete(k);
   return f;
@@ -327,12 +336,11 @@ function editForm(o, t, item, f) {
   };
   const prio = choices(o, item);
   // A press on the page gives the page the keyboard (workspace.js), so the form keeps its own presses: a box clicked keeps it.
-  return v_flex().id(`mp-pe-${o.ns}-form`).key_context("MpPlanEdit").gap(T.sp.lg).on_mouse_down("left", stop)
-    .when(Boolean(globalThis.__fvPlanEditKeys), (el) => el.on_action("mp_plan_save", (_e, cx) => f.save(cx)))
+  return v_flex().id(`mp-pe-${o.ns}-form`).gap(T.sp.lg).on_mouse_down("left", stop)
     .child(v_flex().gap(T.sp.xs).child(label(t, "Title")).child(field(Input.new(f.title), false).h(T.h.inputLg)))
     .child(v_flex().gap(T.sp.xs).child(label(t, "Details")).child(field(Textarea.new(f.desc), true).h(300)))
     .child(v_flex().gap(T.sp.xs).child(label(t, "Priority")).child(h_flex().flex_wrap().gap(T.sp.sm).children(prio.map(([v, text, color]) => {
-      const on = String(f.priority ?? "") === v;
+      const on = (String(f.priority ?? "") || (parentOf(o, item) ? "" : "normal")) === v; // a Planet with none set is Normal
       return h_flex().id(`mp-pe-${o.ns}-form-prio-${v || "parent"}`).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer().border_1()
         .border_color(on ? t.accent : t.border).bg(on ? t.selected ?? t.hover : clear).text_size(T.text.xs).font_medium().text_color(on ? t.foreground : t.muted)
         .on_mouse_down("left", stop).on_click((_e, cx) => { f.priority = v; keepDraft(k, f); cx.notify(); })
@@ -403,17 +411,6 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
     .when(Boolean(extra), (el) => el.child(div().h(1).bg(t.border)).child(extra));
 }
 
-/** Ctrl+Enter saves from either box. Bound once per window, from a task (it cannot be done in a draw). */
-export function bindPlanKeys(cx) {
-  if (globalThis.__fvPlanEditKeys !== undefined) return;
-  globalThis.__fvPlanEditKeys = false;
-  cx.spawn(async (cx) => {
-    try {
-      cx.bind_keys([{ keystroke: "ctrl-enter", action: "mp_plan_save", context: "MpPlanEdit > Input" }, { keystroke: "cmd-enter", action: "mp_plan_save", context: "MpPlanEdit > Input" }]);
-      globalThis.__fvPlanEditKeys = true;
-    } catch {}
-  });
-}
 /** After a save: the pages read the plan again now rather than at their next turn. */
 export function planSaved(ctx, cx) {
   if (demo()) return;

@@ -6,7 +6,7 @@
 // order of one parent's children beside the old one. A copy that still says the old value is an older copy and never puts
 // it back; one that says the new value, or a third one, is newer and wins, and the change is dropped.
 
-const E = (globalThis.__fvPlanEdits ??= { fields: new Map(), orders: new Map(), queues: new Map(), notes: new Map(), full: new Map(), ver: 0 });
+const E = (globalThis.__fvPlanEdits ??= { fields: new Map(), orders: new Map(), queues: new Map(), notes: new Map(), full: new Map(), last: new Map(), ver: 0 });
 
 export const SORTS = [["mine", "My order"], ["priority", "Priority"]];
 export const PRIORITY_IDS = ["urgent", "high", "normal", "low"];
@@ -20,7 +20,7 @@ const str = (x) => (x == null ? "" : String(x));
 const local = (fleet) => !fleet || fleet === "local";
 const bump = () => { E.ver++; };
 export const editVersion = () => E.ver;
-export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full"]) E[k].clear(); bump(); }
+export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last"]) E[k].clear(); bump(); }
 
 /**
  * Where a page's plan is written: { key, name, fleet, root }, or null when the page's tree is no plan of a project. `key`
@@ -43,6 +43,20 @@ export function priorityOf(byId, item) {
   }
   return { value: "normal", from: null };
 }
+/**
+ * A project's items, kept as they last were when its copy goes empty in this window: a plan's file that cannot be read gives
+ * an empty copy, and an open item with an edit in it must not leave the screen for that. `gone` says it is the kept one.
+ */
+export function heldPlan(key, items) {
+  if (!key) return { items, gone: false };
+  if (items.length) { E.last.set(key, items); return { items, gone: false }; }
+  const last = E.last.get(key);
+  return last ? { items: last, gone: true } : { items, gone: false };
+}
+/** Refresh was pressed: what the plan says now is taken, also when that is nothing. */
+export const forgetPlan = (key) => { E.last.delete(key); };
+export const GONE = "The plan reads as empty now: its file may be away. This is how it last was; an edit you are typing is kept.";
+
 /** An id as a text that sorts by its numbers ("P2" before "P10"); this engine's localeCompare does not. */
 export const idPlace = (id) => str(id).replace(/\d+/g, (d) => d.padStart(7, "0"));
 /** Siblings in the owner's order, as src/plan-order.ts has them: by `order` (two alike by id), those without one after them, as the plan has them. */
@@ -172,12 +186,14 @@ export const moveCall = (ctx, id, how) => ["plan", "move", str(id), ...how.map(S
 export function whyNot(err, where = "") {
   const e = str(err).replace(/\s+/g, " ").trim().replace(/^(error: )?fleetctl( plan)?( set| move)?: /i, "");
   const there = where || "this computer";
+  if (/waiting for the ledger lock/i.test(e)) return "another change to the plan is being written. Try again in a moment.";
   if (/did not answer within|timed? ?out|took longer/i.test(e)) return `${there} did not answer in time. It may have been saved all the same: look again in a moment.`;
   if (/unreachable|cannot (be )?reach|could not reach|offline|not connected|no route|connection (refused|closed|reset)|ssh:|unavailable|no (such )?machine/i.test(e)) return `${there} cannot be reached now.`;
   if (/no item|not in the plan|unknown item|no such item/i.test(e)) return "it is no longer in the plan.";
-  if (/no plan in this repository|not a git repository|ENOENT|no such file or directory|cannot find the path/i.test(e)) return `the plan cannot be found on ${there}.`;
+  if (/is not a valid plan/i.test(e)) return `the plan on ${there} is damaged and cannot be read. Nothing in it was changed.`;
+  if (/no plan in this repository|not (inside )?a git repository|not a folder|is not commissioned|ENOENT|no such file or directory|cannot find the path/i.test(e)) return `the plan cannot be found on ${there}.`;
+  if (/\b(EISDIR|EACCES|EPERM|EBUSY|EIO|ENOSPC|EROFS)\b/.test(e)) return `the plan's file on ${there} cannot be read or written now (${/\bE[A-Z]{2,}\b/.exec(e)[0]}).`;
   if (/unknown (verb|command|option)|usage: fleetctl|belong(s)? to tasks only/i.test(e)) return `fleetctl on ${there} is too old for this. Upgrade it, then save again.`;
-  if (/lock/i.test(e)) return "another change to the plan is being written. Try again in a moment.";
   if (/cannot start|could not run fleetctl|not found/i.test(e)) return `fleetctl could not be started on ${there}.`;
   return e ? `${e.slice(0, 240)}${/[.!?]$/.test(e) ? "" : "."}` : "fleetctl gave no reason.";
 }
