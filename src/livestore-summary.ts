@@ -215,6 +215,11 @@ export class Summaries {
     });
   }
 
+  /** Whether a summary moved since the last `sent`. */
+  pending(): boolean {
+    return this.moved.size > 0;
+  }
+
   /** The changes given last are in the store. */
   sent(): void {
     this.moved.clear();

@@ -2803,6 +2803,19 @@ Checks: `bun test test/first-page.test.ts`. In the real window: `bun dev/t19-fir
 - **The first load** waits for the projects to be built from the copy (`everyPageReady`), as the side column does.
 
 Checks: `bun test test/t26-chat-local-copy.test.ts`. In the real window, on the Mac: `bun dev/t26-chat-window.ts <out folder> --agent '<machine>:<project>|<name>'` (hidden; a throwaway store with a copy of the real store's data, a second private core as the other machine): pictures at 1 s from the cache, with the link up, with it cut, and with the store stopped. `--task <id>` opens that Task's Chat tab instead. `--as prince-desktop` with an agent of the Mac shows the PC's view. The pictures hold real values: never commit them.
+### A change reaches the store within a second (task P10.SS1.SH1.T225)
+
+On 21 Dec a ledger write took 1.9 to 7.5 s to reach the live store. The feed was started once in each turn of the watcher's loop, and a turn waits for git, the terminal core and other machines. A file event in the same thread was not enough: the loop runs git synchronously in many places, and one such block held the thread for 7 s.
+
+- **Its own thread.** `startFeeds` in `src/feeds.ts` runs the live store's feed and the delta sync's in a worker thread. The thread is this same program again: `src/cli.ts` starts `runFeedThread` when it finds itself in that worker, from source and in the compiled binary. It starts when the machine has joined, ends with the watcher, and is started again within a second if it fails (`feeds: the thread ended (...)` in the watcher's log). A test that hands in functions runs the feeds in its own thread.
+- **Woken by the write.** `src/feed-watch.ts` watches each project's `.fleet/ledger` folder for `events.jsonl` and `plan.json`. A change calls `push()` on the feed, which sends the new records and plan changes and nothing else. A push and a pass take turns, so no key or position is written by both at once.
+- **The timed pass stays**, every second: the terminals' live status, the machine's own state, and any change no file event told of. It waits for the terminal core outside its turn, so a core that is slow to answer holds up no push. It reads git again for one project in a pass, not for all of them at once.
+- **Small messages.** A push sends only the keys the change moved. A project's summary (244 KB for FleetCommand) goes at most once in half a second during a burst (`SUMMARY_GAP_MS`).
+
+This is the way into the store. A window still reads the store every 5 minutes and at once on a click (D35), so an open page shows the change at its next read.
+
+Checks: `bun test test/feed-events.test.ts test/livestore-feed.test.ts`. The times, on the Mac and the PC: `bun .scratch/live-store/proof/P10.SS1.SH1.T225/measure.ts [--pc <ssh host>] [--ledger <a project's .fleet/ledger>]`, against a throwaway store. In the real window: `bun dev/t225-feed-window.ts <out folder>`.
+
 ### The live store's container is kept running (task P30.SS1.SH1.T54)
 
 The Mac's watcher looks at the live store's container every 15 s (`src/livestore-guard.ts`, beside the loop, so a long pass does not hold it up), starts one that is down on two looks in a row, and wakes the supervisor once with how long it was away. `fleetctl livestore down` leaves a mark that keeps it down until `livestore up`. Never send the container a signal with `docker kill`: Docker then takes it for one stopped by hand and does not start it after a restart, which is what kept the store down on 25 Dec. The whole story is in `containers/live-store/README.md`, "Kept running". Checks: `bun test test/livestore-guard.test.ts`, and with `FLEET_LIVESTORE_TEST_DOCKER=1` on the Mac against a throwaway store.
