@@ -87,6 +87,8 @@ function plan(): Plan {
     ref,
     after: [],
     priority: "normal" as const,
+    // Started before any of its commits (task P30.SS1.SH1.T67: only work since the start counts as merged).
+    started: "2026-01-01T00:00:00Z",
   });
   return {
     title: "t",
@@ -148,7 +150,16 @@ function fleet(): { pc: string; mac: string } {
     git(seed, "commit", "-q", "-m", t);
   }
   git(seed, "checkout", "-q", "main");
-  git(seed, "merge", "-q", "--ff-only", `fleet/cmd/${T1}`);
+  // A merge commit: a fast-forward is proven only where a record of the work is (task P30.SS1.SH1.T67).
+  git(
+    seed,
+    "merge",
+    "-q",
+    "--no-ff",
+    "-m",
+    `Merge fleet/cmd/${T1} into main`,
+    `fleet/cmd/${T1}`,
+  );
   git(seed, "push", "-q", origin, "main", `fleet/cmd/${T1}`, `fleet/cmd/${T2}`);
   const pc = join(base, `pc${n}`);
   const mac = join(base, `mac${n}`);
@@ -186,8 +197,11 @@ afterEach(() => {
 describe("a Task whose branch is already on main", () => {
   test("branchMerged reads origin's branch against origin's main", () => {
     const { pc } = fleet();
-    expect(branchMerged(pc, T1)).toBe(true);
-    expect(branchMerged(pc, T2)).toBe(false);
+    const since = Date.parse("2026-01-01T00:00:00Z");
+    expect(branchMerged(pc, T1, { since })).toBe(true);
+    // With no start time known, its work cannot be told from an earlier round's (task P30.SS1.SH1.T67).
+    expect(branchMerged(pc, T1)).toBe(false);
+    expect(branchMerged(pc, T2, { since })).toBe(false);
     expect(branchMerged(pc, T4)).toBe(false); // no branch at all
   });
 
@@ -331,6 +345,7 @@ function addReview(root: string, id: string, title: string, desc = ""): void {
     ref: doc.items.length + 1,
     after: [],
     priority: "normal",
+    started: "2026-01-01T00:00:00Z",
   });
   writeFileSync(planPath(root), `${JSON.stringify(doc, null, 1)}\n`);
 }

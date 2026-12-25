@@ -336,7 +336,13 @@ describe("report_status (task P23.SS1.SH1.T10)", () => {
     }).stdout.trim();
     expect(at).toMatch(/^[0-9a-f]{40}$/);
     expect(done.map((x) => x.data)).toEqual([
-      { state: "done", line: "read-only work done", sha: at },
+      {
+        state: "done",
+        line: "read-only work done",
+        sha: at,
+        // How many files the branch changes: at least the one the berth committed.
+        changed: expect.any(Number),
+      },
     ]);
   });
 
