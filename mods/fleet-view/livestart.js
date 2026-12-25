@@ -315,7 +315,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           everyMs: POLL_EVERY_MS,
           downMs: POLL_DOWN_MS,
           limitMs: POLL_LIMIT_MS + 10000,
-          heardAt: () => client.heardAt(),
+          heardAt: () => client.heardAt?.() ?? 0, // livestore.js (task P10.SS1.SH1.T227)
           read: async () => {
             // Again when another page was opened meanwhile: its click found the fill reading, so nothing else would read it.
             for (let changed = false; ;) {

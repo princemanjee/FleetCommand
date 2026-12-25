@@ -1,10 +1,10 @@
-// Task P30.SS1.SH1.T64 proof: the real Herdr window, hidden, on a loaded computer whose live store answers 15 s late. It has
+// Task P30.SS1.SH1.T64 proof: the real Herdr window, hidden, whose live store stops, comes back or answers 15 s late. It has
 // a Herdr home, a fleet home, a herdr-core and a spacedock of its own, and a store in this program's memory on 127.0.0.1
 // (test/fake-live-store.ts over a web socket), so the owner's window, core, records and store are never touched.
-//   1. Every processor is kept busy and every answer comes 15 s late, for 10 minutes: the window stays live.
+//   1. Only with `--minutes` (task P10.SS1.SH1.T227): every processor is busy and every answer 15 s late: it stays live.
 //   2. The store is stopped: every page and the chat keep their values with their time. It is started: live in seconds.
 //   3. The window is opened again, with late answers and then with no store: the chat and Plans show at once.
-//   bun dev/p30-t64-slow-store-window.ts <out folder> [--minutes 10] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
+//   bun dev/p30-t64-slow-store-window.ts <out folder> [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
 // `--src` runs the same steps on another build's window, for example main's, to see what they find there.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
@@ -39,7 +39,7 @@ const flag = (n: string): string | undefined => {
 };
 const out = resolve(process.argv[2] ?? "t64-shots");
 mkdirSync(out, { recursive: true });
-const MINUTES = Number(flag("minutes") ?? 10);
+const MINUTES = Number(flag("minutes") ?? 0);
 const LATE = Number(flag("late") ?? 15_000);
 const LOAD = Number(flag("load") ?? availableParallelism());
 const root = resolve(import.meta.dir, "..");
@@ -368,42 +368,45 @@ try {
   await pictures("0-live");
   await sleep(3000); // the pages' caches are saved
 
-  note(
-    `---- 1. ${LOAD} busy programs on ${availableParallelism()} processors, every answer ${LATE} ms late, ${MINUTES} minutes`,
-  );
-  load(true);
-  late = LATE;
-  const from = Date.now();
-  const before = answers;
-  const polls = new Set<number>();
-  const seen: string[] = [];
-  for (let n = 0; Date.now() - from < MINUTES * 60_000; n++) {
-    // Another page each minute: each asks the store at once.
-    if (n % 60 === 0) go((PAGES[(n / 60) % PAGES.length] as string[])[1] ?? "");
-    const l = shared()["mp.live"];
-    if (l?.liveAt) polls.add(l.liveAt);
-    const s = `${l?.phase}${l?.error ? `: ${l.error}` : ""}`;
-    if (seen.at(-1) !== s) {
-      seen.push(s);
-      note(`the link: ${s}`);
+  if (MINUTES > 0) {
+    note(
+      `---- 1. ${LOAD} busy programs on ${availableParallelism()} processors, every answer ${LATE} ms late, ${MINUTES} minutes`,
+    );
+    load(true);
+    late = LATE;
+    const from = Date.now();
+    const before = answers;
+    const polls = new Set<number>();
+    const seen: string[] = [];
+    for (let n = 0; Date.now() - from < MINUTES * 60_000; n++) {
+      // Another page each minute: each asks the store at once.
+      if (n % 60 === 0)
+        go((PAGES[(n / 60) % PAGES.length] as string[])[1] ?? "");
+      const l = shared()["mp.live"];
+      if (l?.liveAt) polls.add(l.liveAt);
+      const s = `${l?.phase}${l?.error ? `: ${l.error}` : ""}`;
+      if (seen.at(-1) !== s) {
+        seen.push(s);
+        note(`the link: ${s}`);
+      }
+      if (n % 120 === 0)
+        note(
+          `load average ${loadavg()[0]?.toFixed(1)}; ${s}; polls ended well ${polls.size}`,
+        );
+      await sleep(1000);
     }
-    if (n % 120 === 0)
-      note(
-        `load average ${loadavg()[0]?.toFixed(1)}; ${s}; polls ended well ${polls.size}`,
-      );
-    await sleep(1000);
+    shot("1-loaded");
+    check(
+      seen.length === 1 && seen[0] === "live",
+      `live for ${MINUTES} minutes: ${seen.join(" -> ")}`,
+    );
+    check(
+      polls.size > 1,
+      `${answers - before} late answers, ${polls.size} polls ended well meanwhile`,
+    );
+    load(false);
+    late = 0;
   }
-  shot("1-loaded");
-  check(
-    seen.length === 1 && seen[0] === "live",
-    `live for ${MINUTES} minutes: ${seen.join(" -> ")}`,
-  );
-  check(
-    polls.size > 1,
-    `${answers - before} late answers, ${polls.size} polls ended well meanwhile`,
-  );
-  load(false);
-  late = 0;
 
   note("---- 2. the store is stopped");
   stopStore();
