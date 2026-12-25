@@ -38,10 +38,7 @@ It is for the owner (the Fleet Admiral) and anyone else who drives the window.</
 <p>Words such as Spacedock, Commander and First Mate are defined in <a href="../../../glossary.html">the Glossary</a>.
 How the parts work underneath is in the <a href="../technical/index.html">Technical Manual</a>.
 How to install FleetCommand is in the <a href="../installation/index.html">Installation Manual</a>.</p>
-<p>Each screen has a Mac screenshot taken from the real window with real data.
-Home-folder paths are greyed out in four of them (Dashboard, Topology, Settings and Editor).
-Windows differences sit under the heading &quot;On Windows (PC)&quot; in each section.
-The Windows screenshots were taken on the PC in the LCARS frame (<code>fleet-view-lcars</code> layout), dark theme, window zoom 1.5.</p>
+<p>Windows differences sit under the heading &quot;On Windows (PC)&quot; in each section.</p>
 <h2 id="contents"><a href="#contents">Contents</a></h2>
 <ol>
 <li><a href="#1-the-window-at-a-glance">The window at a glance</a></li>
@@ -123,7 +120,6 @@ When FleetView opens again, a saved choice of one fleet reads as <strong>All fle
 <p>The activity bar lists every page.
 The lit icon is the page you are on.
 A number on an icon counts items that wait for you.</p>
-
 <p>From top to bottom:</p>
 <table>
 <thead>
@@ -180,13 +176,11 @@ Open the Editor from a machine's page.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
 <p>The activity bar is the same on Windows.</p>
-
 </section>
 <h2 id="3-the-header-and-the-first-mate-button"><a href="#3-the-header-and-the-first-mate-button">3. The header and the First Mate button</a></h2>
 <p>The header runs across the top of every page.
 On the left is the breadcrumb: the page, then the spacedock, machine or agent, then the tab.
 A green dot and a count (for example &quot;7 working&quot;) show how many agents work there.</p>
-
 <p>On a spacedock page the buttons are, from left to right:</p>
 <table>
 <thead>
@@ -217,7 +211,6 @@ There is one button for each machine that has a First Mate.</p>
 <h3 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h3>
 <p>The header is the same on Windows.
 The window's own close, minimise and maximise buttons are drawn by Herdr.</p>
-
 <p>In the LCARS frame the frame's own MIN, RESTORE and CLOSE buttons sit at the top right, in place of the Windows title bar.</p>
 </section>
 <h2 id="4-the-status-bar"><a href="#4-the-status-bar">4. The status bar</a></h2>
@@ -236,13 +229,11 @@ It shows, from left to right:</p>
 <h3 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h3>
 <p>A Windows machine has no <code>sh</code>.
 FleetView reads a Windows machine's figures by asking its <code>fleetctl stats --json</code> instead.</p>
-
 <p>Until Codex is signed in on the PC, the sidebar foot shows &quot;Codex: login needed&quot; with <strong>Log In</strong>, and the status bar shows &quot;Codex log in&quot;.</p>
 </section>
 <h2 id="5-dashboard"><a href="#5-dashboard">5. Dashboard</a></h2>
 <p>The Dashboard is the fleet on one page.
 Open it with the blue cross, or Ctrl+Shift+D.</p>
-
 <p>From top to bottom:</p>
 <ol>
 <li><strong>Spend tiles.</strong> Spent today, this week, this month, and since the first record. A &quot;~&quot; means the figure is an estimate from session logs. Click to open <a href="#21-spend">Spend</a>.
@@ -295,7 +286,6 @@ The page reads again every 15 seconds while it is open.</p>
 <p>The <strong>Dollars wasted</strong> tile adds up what went wrong.
 It reads the owner's failure log through <code>fleetctl waste --json</code>.
 Each entry in the log carries an &quot;Est. cost&quot; line, and the tile sums them.</p>
-
 <ul>
 <li>Click the tile to open <strong>Failures</strong>: every failure, newest first, with a search box. Every word you type must match the date, project, title, part or text.</li>
 <li>Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.</li>
@@ -307,12 +297,10 @@ Each entry in the log carries an &quot;Est. cost&quot; line, and the tile sums t
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-3"><a href="#on-windows-pc-3">On Windows (PC)</a></h3>
 <p>The Dashboard is the same on Windows.</p>
-
 </section>
 <h2 id="6-spacedocks"><a href="#6-spacedocks">6. Spacedocks</a></h2>
 <p>A spacedock is a git repository commissioned for FleetCommand.
 Open the Spacedocks page with the layers icon, or Ctrl+Shift+E.</p>
-
 <h3 id="the-explorer"><a href="#the-explorer">The explorer</a></h3>
 <p>The explorer lists every spacedock, grouped by fleet (&quot;This fleet&quot;, then each other machine).</p>
 <ul>
@@ -354,15 +342,7 @@ Demo mode writes nothing to disk.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-4"><a href="#on-windows-pc-4">On Windows (PC)</a></h3>
 <p>The Spacedocks page is the same on Windows.</p>
-
-<p>The other spacedock tabs on the PC:</p>
-<ul>
-<li></li>
-<li></li>
-<li></li>
-<li></li>
-<li></li>
-</ul>
+<p>Its Agents, Machines, Board, Pull requests and Settings tabs are the same too.</p>
 <p>On the PC its own spacedock is <code>local:FleetCommand</code>. The Mac's copy shows as <code>macstudios-mac-studio:FleetCommand</code>.</p>
 </section>
 <h2 id="7-tasks"><a href="#7-tasks">7. Tasks</a></h2>
@@ -370,7 +350,6 @@ Demo mode writes nothing to disk.</p>
 <h3 id="the-tasks-page"><a href="#the-tasks-page">The Tasks page</a></h3>
 <p>Open it with the check-box icon at the top of the activity bar.
 It lists every running agent and then every spacedock's tasks, each with its state in plain words.</p>
-
 <ul>
 <li><strong>Running agents</strong> come first: task id, title, agent name, machine and state.</li>
 <li>Then one block per spacedock: <strong>Tasks in</strong> <em>name</em>.</li>
@@ -381,7 +360,6 @@ It lists every running agent and then every spacedock's tasks, each with its sta
 <li>In demo mode the page shows only the demo project's agents and tasks, and reads nothing from <code>fleetctl</code>.</li>
 </ul>
 <h3 id="a-spacedocks-tasks-tab"><a href="#a-spacedocks-tasks-tab">A spacedock's Tasks tab</a></h3>
-
 <ul>
 <li><strong>Board</strong> and <strong>By agent</strong> switch between columns by state and one lane per agent.</li>
 <li><strong>Search tasks or #id</strong> finds a task. The <code>/</code> key jumps to it.</li>
@@ -405,13 +383,10 @@ It lists every running agent and then every spacedock's tasks, each with its sta
 <h3 id="on-windows-pc-5"><a href="#on-windows-pc-5">On Windows (PC)</a></h3>
 <p>The task screens are the same on Windows.
 The Tasks page also lists the other machine's spacedocks and their tasks.</p>
-
-
 </section>
 <h2 id="8-plan"><a href="#8-plan">8. Plan</a></h2>
 <p>The Plan tab shows a spacedock's build plan.
 Open a spacedock, then the <strong>Plan</strong> tab.</p>
-
 <ul>
 <li>The top line counts the plan: Planets, Space Stations, Ships and Tasks.</li>
 <li><strong>Refresh</strong> reads the plan again.</li>
@@ -423,12 +398,10 @@ Open a spacedock, then the <strong>Plan</strong> tab.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-6"><a href="#on-windows-pc-6">On Windows (PC)</a></h3>
 <p>The Plan tab is the same on Windows.</p>
-
 </section>
 <h2 id="9-epics"><a href="#9-epics">9. Epics</a></h2>
 <p>The Epics tab lists a spacedock's epics.
 Open a spacedock, then <strong>Epics</strong> (Alt+4).</p>
-
 <ul>
 <li>The top line counts the open epics.</li>
 <li><strong>New Epic</strong> adds one.</li>
@@ -438,14 +411,12 @@ Open a spacedock, then <strong>Epics</strong> (Alt+4).</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-7"><a href="#on-windows-pc-7">On Windows (PC)</a></h3>
 <p>The Epics tab is the same on Windows.</p>
-
 </section>
 <h2 id="10-activity"><a href="#10-activity">10. Activity</a></h2>
 <p>The Activity tab shows what every agent did, as runs.
 A run is one session of one agent.
 A run splits when the agent switches task, or after 30 minutes of quiet.
 Open a spacedock, then <strong>Activity</strong>, or click <strong>Open full activity</strong> on the Overview.</p>
-
 <ul>
 <li><strong>Runs</strong> and <strong>Steps</strong> switch between one row per run and every step.</li>
 <li><strong>Agent</strong> picks one agent.</li>
@@ -456,12 +427,10 @@ Open a spacedock, then <strong>Activity</strong>, or click <strong>Open full act
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-8"><a href="#on-windows-pc-8">On Windows (PC)</a></h3>
 <p>The Activity tab is the same on Windows.</p>
-
 </section>
 <h2 id="11-decisions"><a href="#11-decisions">11. Decisions</a></h2>
 <p>Decisions lists what waits on you, by spacedock.
 Open it with the warning-sign icon.</p>
-
 <ul>
 <li><strong>Fleet</strong> picks This fleet, another machine's fleet, or All fleets.</li>
 <li>The spacedock chips pick one spacedock. Each shows its count.</li>
@@ -492,12 +461,10 @@ Open it with the warning-sign icon.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-9"><a href="#on-windows-pc-9">On Windows (PC)</a></h3>
 <p>The Decisions page is the same on Windows.</p>
-
 </section>
 <h2 id="12-mailbox"><a href="#12-mailbox">12. Mailbox</a></h2>
 <p>The Mailbox holds everything that waits for you across all spacedocks.
 Open it with the inbox icon, or Ctrl+Shift+M.</p>
-
 <ul>
 <li><strong>Open</strong>, <strong>Snoozed</strong> and <strong>Done</strong> are the three lists.</li>
 <li>Items are grouped by importance: Approvals, Questions, Blocked, Review, Messages, Reports.</li>
@@ -511,12 +478,10 @@ Open it with the inbox icon, or Ctrl+Shift+M.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-10"><a href="#on-windows-pc-10">On Windows (PC)</a></h3>
 <p>The Mailbox is the same on Windows.</p>
-
 </section>
 <h2 id="13-clipboard"><a href="#13-clipboard">13. Clipboard</a></h2>
 <p>The Clipboard holds your own notes, prompts and snippets.
 Open it with the paper-clip icon, or press G then C.</p>
-
 <ul>
 <li><strong>New snippet</strong> (or the <strong>+</strong> in the header) adds one.</li>
 <li>In the list, <strong>E</strong> edits a snippet.</li>
@@ -525,12 +490,10 @@ Open it with the paper-clip icon, or press G then C.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-11"><a href="#on-windows-pc-11">On Windows (PC)</a></h3>
 <p>The Clipboard is the same on Windows.</p>
-
 </section>
 <h2 id="14-artifacts"><a href="#14-artifacts">14. Artifacts</a></h2>
 <p>Artifacts are the plans and reports that agents wrote.
 Open them with the page icon.</p>
-
 <ul>
 <li>The left column lists each spacedock's plan first, then the reports.</li>
 <li>Each plan has three views: <strong>Plan</strong>, <strong>Breakdown</strong> (with its item count) and <strong>Map</strong>.</li>
@@ -544,12 +507,10 @@ One marked done reopens only when a Task under it is added or started after it w
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-12"><a href="#on-windows-pc-12">On Windows (PC)</a></h3>
 <p>The Artifacts page is the same on Windows.</p>
-
 </section>
 <h2 id="15-tokens-and-access"><a href="#15-tokens-and-access">15. Tokens and Access</a></h2>
 <p>Tokens &amp; Access lists the secrets your agents may use.
 Open it with the key icon, or Ctrl+Shift+A.</p>
-
 <ul>
 <li><strong>Add a secret</strong> (or the <strong>+</strong> in the header) starts the secret wizard.</li>
 <li>Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.</li>
@@ -568,12 +529,10 @@ Open it with the key icon, or Ctrl+Shift+A.</p>
 <h3 id="on-windows-pc-13"><a href="#on-windows-pc-13">On Windows (PC)</a></h3>
 <p>The page is the same on Windows.
 The secret store is the Windows one.</p>
-
 </section>
 <h2 id="16-machines"><a href="#16-machines">16. Machines</a></h2>
 <p>The Machines page shows each computer in the fleet.
 Open it with the server icon, or Ctrl+Shift+H.</p>
-
 <ul>
 <li>The explorer lists <strong>All machines</strong>, then each machine with its CPU use.</li>
 <li>A machine has three tabs: <strong>Overview</strong>, <strong>Editor</strong> and <strong>Access</strong> (Alt+1 to Alt+3).</li>
@@ -587,14 +546,11 @@ Delete removes the machine from the fleet. The server itself is untouched.</p>
 <h3 id="on-windows-pc-14"><a href="#on-windows-pc-14">On Windows (PC)</a></h3>
 <p>The page is the same on Windows.
 A Windows machine's figures come from its own <code>fleetctl stats --json</code>.</p>
-
-
 <p>On the PC this machine is called <code>windows</code> (Windows, &quot;this machine&quot;). The Mac shows as <code>macstudios-mac-studio</code>.</p>
 </section>
 <h2 id="17-agents"><a href="#17-agents">17. Agents</a></h2>
 <p>The Agents page lists every agent, grouped by spacedock, then loose agents.
 Open it with the bot icon, or Ctrl+Shift+G.</p>
-
 <p>Each row shows the agent's name, its machine badge and a state dot.
 Click an agent to open its page:</p>
 <ul>
@@ -612,14 +568,12 @@ Click an agent to open its page:</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-15"><a href="#on-windows-pc-15">On Windows (PC)</a></h3>
 <p>The page is the same on Windows.</p>
-
 <p>Agents on the PC carry a <strong>PC</strong> badge; agents on the Mac carry a <strong>Mac</strong> badge.</p>
 </section>
 <h2 id="18-agent-map"><a href="#18-agent-map">18. Agent map</a></h2>
 <p>The Agent map draws every agent as a ship on a sector map.
 Where a ship sits says what it is doing.
 Open it with the map emblem.</p>
-
 <table>
 <thead>
 <tr><th>Sector</th><th>Means</th></tr>
@@ -645,13 +599,10 @@ Open it with the map emblem.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-16"><a href="#on-windows-pc-16">On Windows (PC)</a></h3>
 <p>The map is the same on Windows.</p>
-
-
 </section>
 <h2 id="19-topology"><a href="#19-topology">19. Topology</a></h2>
 <p>Fleet topology shows each fleet as a tree: its First Mate, its spacedocks, their Ships, and each Ship's Captain, Commanders and Fighters.
 Open it with the lower layers icon.</p>
-
 <ul>
 <li><strong>Fleet</strong> picks This fleet, another machine's fleet, or All fleets.</li>
 <li>Each fleet's line counts its spacedocks, ships, captains, commanders and fighters.</li>
@@ -672,12 +623,10 @@ Open it with the lower layers icon.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-17"><a href="#on-windows-pc-17">On Windows (PC)</a></h3>
 <p>The page is the same on Windows.</p>
-
 </section>
 <h2 id="20-ships-log"><a href="#20-ships-log">20. Ship's Log</a></h2>
 <p>The Ship's Log is one screen of the talk between agents, by rank.
 Open it with the Ship's Log icon.</p>
-
 <ul>
 <li>The left column, <strong>Chain of command</strong>, lists the agents that have spoken, by rank.</li>
 <li><strong>Fleet Admiral (all)</strong> shows the whole log.</li>
@@ -689,12 +638,10 @@ Open it with the Ship's Log icon.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-18"><a href="#on-windows-pc-18">On Windows (PC)</a></h3>
 <p>The page is the same on Windows.</p>
-
 </section>
 <h2 id="21-spend"><a href="#21-spend">21. Spend</a></h2>
 <p>Spend shows what the fleet costs.
 Open it from the Dashboard's spend tiles, or the palette entry <strong>Spend and usage</strong>.</p>
-
 <ul>
 <li><strong>Fleet</strong> picks This fleet, another machine's fleet, or All fleets.</li>
 <li>The tiles show spend today, this week, this month and since the first record. On this page they follow the <strong>Fleet</strong> picked here. The Dashboard and the status line always show every machine.</li>
@@ -708,13 +655,11 @@ Open it from the Dashboard's spend tiles, or the palette entry <strong>Spend and
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-19"><a href="#on-windows-pc-19">On Windows (PC)</a></h3>
 <p>The page is the same on Windows.</p>
-
 <p>Until Codex is signed in on the PC, Spend says it cannot read Codex usage.</p>
 </section>
 <h2 id="22-editor"><a href="#22-editor">22. Editor</a></h2>
 <p>The Editor edits a machine's files.
 Open a machine, then the <strong>Editor</strong> tab (Alt+2), or the header's <strong>Open editor + terminal</strong>.</p>
-
 <ul>
 <li>The bar above the editor shows the machine, the folder breadcrumb and the git branch.</li>
 <li><strong>Files</strong> shows the file tree.</li>
@@ -735,14 +680,12 @@ A terminal editor runs in this pane. An app editor (such as VS Code) opens as it
 <h3 id="on-windows-pc-20"><a href="#on-windows-pc-20">On Windows (PC)</a></h3>
 <p>Neovim talks to FleetView through a named pipe.
 Where no terminal editor is installed on a machine, Settings says so (&quot;No terminal editor was found&quot;).</p>
-<p>No PC screenshot of the Editor was taken yet.</p>
 </section>
 <h2 id="23-settings"><a href="#23-settings">23. Settings</a></h2>
 <p>There are two Settings screens.</p>
 <h3 id="fleetview-settings"><a href="#fleetview-settings">FleetView Settings</a></h3>
 <p>The gear at the bottom of the activity bar opens FleetView's own Settings page.
 The palette calls it <strong>Bridge settings</strong>.</p>
-
 <ul>
 <li><strong>Appearance:</strong> System, Light or Dark.</li>
 <li><strong>Bridge colours:</strong> None, Nightdrive or LCARS. Every panel works with any choice.</li>
@@ -753,7 +696,6 @@ The palette calls it <strong>Bridge settings</strong>.</p>
 </ul>
 <h3 id="herdr-settings"><a href="#herdr-settings">Herdr Settings</a></h3>
 <p>Ctrl+, (or the palette entry <strong>Settings</strong>) opens the Herdr app's own Settings.</p>
-
 <p>Its sections are Look, Keyboard, Machines, Alerts, Updates and Privacy.
 Under <strong>Look</strong>, pick the <strong>fleet-view</strong> layout (or <strong>fleet-view-lcars</strong>) and the theme.
 <strong>Send feedback</strong> drafts feedback about Herdr for you to review and send.</p>
@@ -761,13 +703,10 @@ Under <strong>Look</strong>, pick the <strong>fleet-view</strong> layout (or <st
 <h3 id="on-windows-pc-21"><a href="#on-windows-pc-21">On Windows (PC)</a></h3>
 <p>Both Settings screens are the same on Windows.
 The Agent command card shows the Windows paths.</p>
-
-<p>The PC pictures do not include FleetView's own Settings page.</p>
 </section>
 <h2 id="24-chat"><a href="#24-chat">24. Chat</a></h2>
 <p>The chat column is on the right of the Spacedocks and Agents pages.
 It is the conversation with the selected spacedock's agents.</p>
-
 <ul>
 <li>The tab at the top names who you talk to, for example &quot;→ First Mate · <em>machine</em>&quot;. Its <strong>×</strong> stops talking to the First Mate. The terminal button beside it shows the First Mate's terminal.</li>
 <li><strong>&gt;</strong> (Collapse panel) folds the column to a rail of agent avatars. The arrows (Expand to full width) widen it; press again to restore.</li>
@@ -781,7 +720,6 @@ It is the conversation with the selected spacedock's agents.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-22"><a href="#on-windows-pc-22">On Windows (PC)</a></h3>
 <p>The chat is the same on Windows.</p>
-<p>The PC pictures show the First Mate's terminal rather than the chat column; see the <a href="#3-the-header-and-the-first-mate-button">header</a> picture.</p>
 </section>
 <h2 id="25-the-command-palette-and-keys"><a href="#25-the-command-palette-and-keys">25. The command palette and keys</a></h2>
 <p>Ctrl+K (or F1) opens the command palette.
@@ -817,7 +755,6 @@ Ctrl+/ opens the full keyboard sheet.</p>
 <p>An Assimilation studies one or more programs and turns what it learns into work for one of your projects.
 Each program it studies is a <strong>Species</strong>: one program at one path on one machine.
 Open Assimilations with the green cube on the activity bar, the palette (<strong>Assimilations</strong>), or the REA box on the Agent map.</p>
-
 <p>The list shows every Assimilation on both machines with its stage:
 Scanning, Grilling, Spec, Tickets, Awaiting build, Building, Done (or Stopped).</p>
 <pre class="mermaid">flowchart LR
@@ -847,20 +784,16 @@ Scanning, Grilling, Spec, Tickets, Awaiting build, Building, Done (or Stopped).<
 <li><strong>Build</strong> starts the build Ship. Nothing is built until you press it.</li>
 <li><strong>Stop</strong> stops the Assimilation.</li>
 </ul>
-
-
-
-<p><strong>Sample data.</strong> The palette's <strong>Assimilations: sample data on</strong> shows a built-in sample set under a banner that says so; nothing you do there is sent. <strong>Show the real ones</strong> (or <strong>Assimilations: sample data off</strong>) goes back. The pictures here use the sample set.</p>
+<p><strong>Sample data.</strong> The palette's <strong>Assimilations: sample data on</strong> shows a built-in sample set under a banner that says so; nothing you do there is sent. <strong>Show the real ones</strong> (or <strong>Assimilations: sample data off</strong>) goes back.</p>
 <p>A machine whose <code>fleetctl</code> has no <code>assimilation</code> command yet is named in a banner.</p>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-23"><a href="#on-windows-pc-23">On Windows (PC)</a></h3>
-<p>The Assimilations view is the same on Windows. The pictures above were taken on the PC.</p>
+<p>The Assimilations view is the same on Windows.</p>
 </section>
 <h2 id="27-bugs"><a href="#27-bugs">27. Bugs</a></h2>
 <p>Bugs is where you report a fault in one of your projects.
 Each bug becomes, at once, a fix Task in that project's <strong>Bugs</strong> Ship, and the First Mate dispatches it on the normal path.
 Open Bugs with the small craft on the activity bar, or the palette (<strong>Bugs</strong>, <strong>Report a bug</strong>).</p>
-
 <ul>
 <li><strong>Report a bug</strong> (or the header's <strong>+</strong>) opens the form: the project (from either machine), a title, what happens, what should happen, the steps, the severity (Critical, High, Normal, Low) and an optional screenshot path. <strong>Report bug</strong> sends it.</li>
 <li>The list shows every bug on both machines, newest first. Filter by <strong>Project</strong> and by <strong>State</strong> (Open, Fixing, Closed).</li>
@@ -868,7 +801,6 @@ Open Bugs with the small craft on the activity bar, or the palette (<strong>Bugs
 <li>A bug is <strong>Open</strong> while its Task waits, <strong>Fixing</strong> while the Task is worked or in review, and <strong>Closed</strong> once the Task is done. Nothing else closes it.</li>
 <li>A critical bug's Task is urgent.</li>
 </ul>
-
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-24"><a href="#on-windows-pc-24">On Windows (PC)</a></h3>
 <p>The Bugs view is the same on Windows.</p>
@@ -880,7 +812,6 @@ Open Bugs with the small craft on the activity bar, or the palette (<strong>Bugs
 <li><code>fleetctl</code>'s data lives under <code>~/Library/Application Support/FleetCommand</code>. The Settings page's Agent command card shows the exact paths.</li>
 <li>The Editor's Neovim uses a socket file in <code>/tmp</code>.</li>
 <li>If a page says macOS does not let FleetView read a folder, the message names the setting. Turn on that folder for Herdr under <strong>System Settings &gt; Privacy &amp; Security &gt; Files and Folders</strong>. The message says &quot;not a folder&quot; only when the folder is missing.</li>
-<li>The screenshots are from the Mac, except Assimilations, Bugs and Dollars wasted, which were taken on the PC; those screens are the same on the Mac.</li>
 </ul>
 <h2 id="29-on-windows-pc"><a href="#29-on-windows-pc">29. On Windows (PC)</a></h2>
 <ul>
@@ -895,7 +826,6 @@ Open Bugs with the small craft on the activity bar, or the palette (<strong>Bugs
 <li>The LCARS frame draws its own MIN, RESTORE and CLOSE buttons in place of the Windows title bar.</li>
 <li>Until Codex is signed in on the PC, the sidebar foot shows &quot;Codex: login needed&quot; with <strong>Log In</strong>.</li>
 <li>To take your own picture: <code>herdr-app shot &quot;$env:TEMP\fleetview.png&quot;</code> in PowerShell. Close any dialog first.</li>
-<li>The PC screenshots are in the LCARS frame, dark theme, zoom 1.5.</li>
 </ul>
 <h2 id="index"><a href="#index">Index</a></h2>
 <ul>

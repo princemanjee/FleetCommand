@@ -420,8 +420,6 @@ Only the owner or the First Mate accepts work. An agent never accepts its own.</
   <li>Never change a guarded file (the list is in the Technical Manual, section 9; it includes <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> and <code class="language-plaintext highlighter-rouge">package.json</code> scripts) unless your Task names it; the merge guard refuses it.</li>
 </ul>
 
-
-
 <h2 id="5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway <code class="language-plaintext highlighter-rouge">FLEET_HOME</code></h2>
 
 <p>No test may touch the real fleet home.
@@ -811,7 +809,7 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
   <li>The release build for this system is <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code>.</li>
   <li>A private herdr-core keeps its state folder under <code class="language-plaintext highlighter-rouge">/tmp</code>, so the socket path stays under macOS’s 104-byte limit.</li>
   <li>macOS links <code class="language-plaintext highlighter-rouge">/var</code> to <code class="language-plaintext highlighter-rouge">/private/var</code>. Compare paths with <code class="language-plaintext highlighter-rouge">realpathSync</code> (the preload keeps both spellings of the temporary folder).</li>
-  <li>Screenshots for the manuals come from the real window: <code class="language-plaintext highlighter-rouge">herdr-app shot docs/manuals/&lt;slug&gt;/img/mac-&lt;name&gt;.png</code>.</li>
+  <li>Pictures for the manuals are taken with <code class="language-plaintext highlighter-rouge">herdr-app shot docs/manuals/&lt;slug&gt;/img/mac-&lt;name&gt;.png</code>, and only of a made-up fleet (<code class="language-plaintext highlighter-rouge">docs/what-not-to-commit.md</code>).</li>
   <li>The Linux containers run here and only here: <code class="language-plaintext highlighter-rouge">bun run linux:containers</code> rebuilds them, checks each over SSH and joins each to this Mac’s fleet as a Sector (<code class="language-plaintext highlighter-rouge">containers/linux/README.md</code>). Never run Docker on the PC.</li>
   <li>The macOS release binary is ad hoc signed (decision D24). When you test a browser download, follow the Gatekeeper steps in the Installation Guide.</li>
   <li>The Berth sandbox is a fleet setting, off by default (decision D25). On a Mac, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> needs no setup; on Windows the Commander account must exist first (see On Windows).</li>
@@ -820,9 +818,7 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
 
 <h2 id="16-on-windows-pc">16. On Windows (PC)</h2>
 
-<p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code class="language-plaintext highlighter-rouge">fleetctl board --json</code> with real data.</p>
-
-
+<p>The Board tab, the screen section 10 uses as its model, draws <code class="language-plaintext highlighter-rouge">fleetctl board --json</code> on the PC as on the Mac.</p>
 
 <h3 id="set-up-on-the-pc">Set up on the PC</h3>
 

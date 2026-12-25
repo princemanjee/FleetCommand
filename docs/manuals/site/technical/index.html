@@ -102,10 +102,8 @@ Each machine is its own fleet (decision D17).</p>
   watcher -- subscribes --&gt; core
   watcher -- wakes --&gt; agents
 </pre>
-<p>This is the FleetView window on a Mac, with real data.
-The left rail lists the spacedocks of this fleet and of the second machine, the PC.
+<p>In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.</p>
-
 <h2 id="2-herdr-core"><a href="#2-herdr-core">2. herdr-core</a></h2>
 <p>herdr-core is the terminal server. Its command is <code>hc</code>.
 It starts programs in terminals, keeps them alive when the window closes, and reports each terminal's state.</p>
@@ -581,7 +579,6 @@ FleetCommand keeps no machine list of its own. herdr-core's machines are the onl
 <p><code>fleetctl topology</code> shows every fleet in one tree, each starting with its own First Mate.
 FleetView's left rail shows both fleets the same way: &quot;This fleet&quot; is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked &quot;also on This fleet&quot;. <code>fleetctl shipslog --all</code> reads the Ship's Log of every spacedock in one call; <code>--root &lt;path&gt;</code> names one.</p>
-
 <h3 id="sectors"><a href="#sectors">Sectors</a></h3>
 <p>A Sector is named by its herdr-core machine name (<code>fleetctl sector ls</code> shows the names; <a href="../../../adr/0003-sectors-past-two-machines.html">ADR 0003</a>).
 This machine's own Sector name is the fleet setting <code>sector</code>. When it is unset, the name is <code>windows</code> on a PC, <code>macos</code> on a Mac, and otherwise the fleet's <code>name</code> or the host name.
@@ -609,9 +606,7 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 <li>The macOS release binary is ad hoc signed, with no Apple Developer ID and no notarization (decision D24). A binary downloaded in a browser is stopped by Gatekeeper. Open it with Open Anyway in System Settings, or remove its quarantine mark with <code>xattr -d com.apple.quarantine &lt;file&gt;</code>. The one-line installer <code>scripts/install.sh</code> fetches with <code>gh release download</code>, which sets no quarantine mark.</li>
 </ul>
 <h2 id="15-on-windows-pc"><a href="#15-on-windows-pc">15. On Windows (PC)</a></h2>
-<p>This is the Fleet topology panel on the PC, with real data.
-&quot;This fleet&quot; is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
-
+<p>On the PC's Fleet topology panel, &quot;This fleet&quot; is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
 <h3 id="paths-on-the-pc"><a href="#paths-on-the-pc">Paths on the PC</a></h3>
 <table>
 <thead>

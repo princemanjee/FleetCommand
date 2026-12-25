@@ -199,8 +199,6 @@ fleetctl status --task &lt;task&gt;
 t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     &lt;repo&gt;/.fleet/spacedock/cmd-P1.SS2.SH1.T13
 </code></pre>
 <p>In FleetView, a repository's <strong>Tasks</strong> page shows the same. The <strong>Blocked</strong> and <strong>Waiting</strong> filters along the top count the tasks that wait on someone.</p>
-
-<p><em>The Tasks page. Each card is a task; the dot by the agent shows its state. The chat on the right talks to the First Mate.</em></p>
 <pre class="mermaid">flowchart TD
   A[&quot;fleetctl agent ls&quot;] --&gt; W[&quot;working&quot;]
   A --&gt; B[&quot;blocked&quot;]
@@ -280,8 +278,6 @@ fleetctl dispatch &lt;task&gt;
 fleetctl reject &lt;id&gt; --words &quot;Not this way&quot;
 </code></pre>
 <p>An agent waiting with <code>fleetctl wait-approval &lt;id&gt;</code> exits 0 on approval, 1 on rejection and 2 on its timeout.</p>
-
-<p><em>The Mailbox. Open items are grouped as Blocked, Review and Messages; the keys are shown along the top.</em></p>
 <h3 id="a-pop-up-asks-to-hold-or-run-now"><a href="#a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</a></h3>
 <p><strong>What you see:</strong> a small pop-up in the bottom-right corner counts down 30 seconds before a step that opens a window or takes a screenshot.</p>
 <p><strong>Why:</strong> you used the keyboard or mouse in the last 180 seconds, so FleetCommand asks before it moves anything.</p>
@@ -304,8 +300,6 @@ fleetctl exec --on &lt;machine&gt; -- git --version   # can it run a program?
 <tr><td>Listed as incompatible</td><td>Different release</td><td><a href="#build-mismatch-between-machines">Build mismatch between machines</a></td></tr>
 </tbody>
 </table>
-
-<p><em>Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.</em></p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h3>
 <p>The PC reaches the Mac through <strong>Remote Login</strong>. Turn it on in <strong>System Settings &gt; General &gt; Sharing &gt; Remote Login</strong>. <code>scripts/new-machine.sh</code> tries to do it and prints the line to add this Mac on the other machine:</p>
@@ -334,10 +328,6 @@ hc machine ls
 </code></pre>
 </li>
 </ul>
-
-<p><em>The Machines page on the PC: <code>windows</code> is this machine, the Mac is listed under it, and the status bar reads <code>2/2 online</code>.</em></p>
-
-<p><em>Fleet topology on the PC. &quot;This fleet&quot; is the PC; the Mac's fleet is listed below it with its own agents.</em></p>
 </section>
 <h2 id="build-mismatch-between-machines"><a href="#build-mismatch-between-machines">Build mismatch between machines</a></h2>
 <p><strong>What you see:</strong> <code>fleetctl fleet ls</code> marks the other machine as incompatible, or <code>--fleet</code> refuses to run, or the other machine's pages are empty.</p>

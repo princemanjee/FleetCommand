@@ -265,8 +265,6 @@ fleetctl spacedock <span class="nb">ls</span>
   <li>Run commands in <code class="language-plaintext highlighter-rouge">zsh</code> (or bash). Verify <code class="language-plaintext highlighter-rouge">fleetctl</code> resolves cleanly with <code class="language-plaintext highlighter-rouge">which -a fleetctl</code>.</li>
 </ul>
 
-
-
 <h3 id="on-windows-pc">On Windows (PC)</h3>
 
 <ul>
@@ -274,8 +272,6 @@ fleetctl spacedock <span class="nb">ls</span>
   <li>Run commands in PowerShell or Git Bash. Verify <code class="language-plaintext highlighter-rouge">fleetctl</code> resolves cleanly with <code class="language-plaintext highlighter-rouge">where.exe fleetctl</code>.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl commission</code> sets <code class="language-plaintext highlighter-rouge">core.longpaths</code> in the repository’s local git config (decision D14) so long paths inside agent Berths do not break git operations.</li>
 </ul>
-
-
 
 <h3 id="how-to-verify">How to verify</h3>
 
@@ -361,16 +357,12 @@ fleetctl ship <span class="nb">ls
   </li>
 </ul>
 
-
-
 <h3 id="on-windows-pc-1">On Windows (PC)</h3>
 
 <ul>
   <li>In PowerShell, wrap multi-word <code class="language-plaintext highlighter-rouge">--title</code> and <code class="language-plaintext highlighter-rouge">--desc</code> strings in double quotes (<code class="language-plaintext highlighter-rouge">"..."</code>) so PowerShell passes each flag value as one argument.</li>
   <li>Open <strong>Plan breakdown</strong> in FleetView with <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Plan breakdown</code>, or run <code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.plan-tree</code>.</li>
 </ul>
-
-
 
 <h3 id="how-to-verify-1">How to verify</h3>
 
@@ -640,8 +632,6 @@ fleetctl dispatch P1.SS1.SH1.T3 <span class="nt">--class</span> perplexity
   <li>Open the <strong>Tasks</strong> view in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>, or <code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.tasks-page</code>) to watch dispatched Commanders live.</li>
 </ul>
 
-
-
 <h3 id="on-windows-pc-2">On Windows (PC)</h3>
 
 <ul>
@@ -660,8 +650,6 @@ fleetctl dispatch P1.SS1.SH1.T3 <span class="nt">--class</span> perplexity
   <li>For Codex on a local route on Windows, FleetCommand passes <code class="language-plaintext highlighter-rouge">--dangerously-bypass-approvals-and-sandbox</code> because Codex’s Windows unelevated sandbox blocks child commands such as <code class="language-plaintext highlighter-rouge">fleetctl report</code>.</li>
   <li>Open the <strong>Tasks</strong> page in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>) to watch Commanders running across both Windows and macOS.</li>
 </ul>
-
-
 
 <h3 id="the-berth-sandbox">The Berth sandbox</h3>
 
@@ -759,8 +747,6 @@ fleetctl admiral ack P1 1 <span class="nt">--as</span> admiral
   <li>View tasks and open the First Mate chat column side by side in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
 
-
-
 <h3 id="on-windows-pc-3">On Windows (PC)</h3>
 
 <ul>
@@ -768,8 +754,6 @@ fleetctl admiral ack P1 1 <span class="nt">--as</span> admiral
   <li>If a message contains literal double quotes, escape them with backticks (<code class="language-plaintext highlighter-rouge">`"</code>) in PowerShell or wrap the message in single quotes (<code class="language-plaintext highlighter-rouge">'...'</code>).</li>
   <li>View tasks and the First Mate chat column side by side in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
-
-
 
 <h3 id="how-to-verify-3">How to verify</h3>
 
@@ -1074,8 +1058,6 @@ The UI form for adding a machine with SSH or <code class="language-plaintext hig
   <li>View all connected machines and fleets in FleetView via <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Fleet topology</code> (<code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.topology</code>).</li>
 </ul>
 
-
-
 <h3 id="on-windows-pc-6">On Windows (PC)</h3>
 
 <ul>
@@ -1100,8 +1082,6 @@ The UI form for adding a machine with SSH or <code class="language-plaintext hig
   </li>
   <li>Run <code class="language-plaintext highlighter-rouge">fleetctl sector import --dry-run</code> and <code class="language-plaintext highlighter-rouge">fleetctl sector import</code> from PowerShell or Git Bash, then open <strong>Fleet topology</strong> (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Fleet topology</code>) in FleetView.</li>
 </ul>
-
-
 
 <h3 id="how-to-verify-6">How to verify</h3>
 
@@ -1326,8 +1306,6 @@ fleetctl spend <span class="nt">--period</span> <span class="nb">history
   </li>
 </ul>
 
-
-
 <h3 id="on-windows-pc-8">On Windows (PC)</h3>
 
 <ul>
@@ -1347,8 +1325,6 @@ fleetctl spend <span class="nt">--period</span> <span class="nb">history
     <p>Open the <strong>Spend and usage</strong> screen in FleetView with <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Spend and usage</code> (<code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.spend</code>).</p>
   </li>
 </ul>
-
-
 
 <h3 id="how-to-verify-8">How to verify</h3>
 
