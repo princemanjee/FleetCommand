@@ -15,6 +15,8 @@ interface Msg {
 
 /** Buckets as streams of one message per subject, each with its own sequence. */
 export class FakeStore {
+  /** A smaller page than the client asks for, when set (a store may cap its replies); none when undefined. */
+  pageBytes?: number;
   streams = new Map<string, { created: string; last: number; msgs: Msg[] }>();
   sent: string[] = [];
   asked: { stream: string; filter: string; from: number }[] = [];
@@ -131,7 +133,20 @@ export class FakeStore {
           (x) => x.seq >= q.seq && FakeStore.matches(filter, x.subject),
         );
         if (!all.length) return reply(to as string, "NATS/1.0 404 No Results");
-        const now = all.slice(0, q.batch);
+        // A page ends at `batch` messages or `max_bytes`, whichever comes first (as the real store does): the rest
+        // waits for the next request, which the Nats-Num-Pending in the end-of-batch status says.
+        const now: typeof all = [];
+        let bytes = 0;
+        const cap = this.pageBytes
+          ? Math.min(q.max_bytes || Infinity, this.pageBytes)
+          : q.max_bytes;
+        for (const x of all) {
+          if (now.length >= q.batch) break;
+          const size = x.data.length + x.subject.length;
+          if (cap && now.length > 0 && bytes + size > cap) break;
+          now.push(x);
+          bytes += size;
+        }
         for (const x of now) {
           this.sent.push(x.subject);
           reply(
