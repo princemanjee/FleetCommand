@@ -54,6 +54,24 @@ export function testLockPath(
   return join(tmpdir(), TEST_LOCK_FILE);
 }
 
+/**
+ * Whether the lock's holder still runs. A waiting run asks every few seconds, so on Windows it
+ * signals the process with 0, which starts nothing; `processAlive` starts a tasklist there each
+ * time (task P10.SS1.SH1.T238).
+ */
+export function lockHolderAlive(
+  pid: number,
+  platform: string = process.platform,
+): boolean {
+  if (platform !== "win32") return processAlive(pid);
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 function waitLimitMs(env: Record<string, string | undefined>): number {
   const n = Number(env.FLEET_TEST_LOCK_WAIT_MINUTES);
   return (Number.isFinite(n) && n > 0 ? n : TEST_LOCK_WAIT_MINUTES) * 60_000;
@@ -103,7 +121,7 @@ export async function takeTestLock(
   const now = o.now ?? Date.now;
   const sleep =
     o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const alive = o.alive ?? processAlive;
+  const alive = o.alive ?? lockHolderAlive;
   const me: TestLockHolder = {
     pid: o.pid ?? process.pid,
     cwd: o.cwd ?? process.cwd(),

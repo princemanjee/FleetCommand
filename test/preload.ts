@@ -26,6 +26,7 @@
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
 import { afterAll, afterEach, beforeEach } from "bun:test";
 import { standInDiskReader } from "../src/disk-guard.ts";
+import { gateDirectTestRun } from "../src/test-lock-direct.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
 import { standInDisk } from "./disk-standin.ts";
 
@@ -53,6 +54,9 @@ process.env.FLEETCTL_NO_PAGES_CHECK ??= "1";
 process.env.FLEETCTL_NO_LIVESTORE_CHECK ??= "1";
 // P2.SS1.SH1.T57: `fleetctl task accept` never lands (merge, push, teardown) unless a test passes its own steps.
 process.env.FLEETCTL_NO_AUTOLAND ??= "1";
+// P10.SS1.SH1.T238: a direct `bun test` of many files waits here for the machine's test lock, before
+// the next line turns the lock off for the tests themselves (src/test-lock-direct.ts).
+await gateDirectTestRun();
 // P10.SS1.SH1.T235: a test's merge check never waits on the machine's test lock (the suite running it
 // holds that already); a test of the lock names its own file with FLEET_TEST_LOCK.
 process.env.FLEET_TEST_LOCK ??= "off";
