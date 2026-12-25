@@ -168,11 +168,17 @@ export interface LoadedTemplate {
 /** The built-in templates, from the embedded copy. */
 export function builtinTemplates(): LoadedTemplate[] {
   return EMBEDDED_AGENT_TEMPLATES.map(([slug, text]) =>
-    loaded(slug, "built-in", `agents/templates/${slug}.toml`, text, false),
+    loadedTemplate(
+      slug,
+      "built-in",
+      `agents/templates/${slug}.toml`,
+      text,
+      false,
+    ),
   );
 }
 
-function loaded(
+export function loadedTemplate(
   slug: string,
   source: "built-in" | "repo",
   path: string,
@@ -215,7 +221,7 @@ export function loadTemplates(
         const file = joinPath(p, dir, name);
         bySlug.set(
           slug,
-          loaded(
+          loadedTemplate(
             slug,
             "repo",
             file,

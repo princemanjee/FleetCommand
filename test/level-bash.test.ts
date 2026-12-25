@@ -23,6 +23,7 @@ import {
   bashPatterns,
   checkLevelCommand,
   commandParts,
+  commandWords,
   LEVEL_DENIED_COMMANDS,
   runLevelHook,
 } from "../src/level-bash.ts";
@@ -38,6 +39,27 @@ const patternsOf = (slug: string): string[] =>
 const CAPTAIN = patternsOf("captain");
 const ok = (c: string, p = CAPTAIN) => checkLevelCommand(c, p).allowed;
 const why = (c: string, p = CAPTAIN) => checkLevelCommand(c, p).reason ?? "";
+
+const git = (cwd: string, ...args: string[]): void => {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+};
+
+/** A git repository on `main`, with a Captain template committed when one is given. */
+function gitRepo(name: string, captain: string | undefined): string {
+  const repo = join(base, name);
+  mkdirSync(join(repo, ".fleet", "agents"), { recursive: true });
+  writeFileSync(join(repo, "README.md"), "x\n");
+  if (captain !== undefined)
+    writeFileSync(join(repo, ".fleet", "agents", "captain.toml"), captain);
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@example.com");
+  git(repo, "config", "user.name", "T");
+  git(repo, "config", "core.autocrlf", "false");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "start");
+  return repo;
+}
 
 /** What Claude Code sends the hook before a shell command. */
 const call = (command: string, tool = "Bash"): string =>
@@ -217,31 +239,66 @@ describe("the hook Claude Code runs before each shell command (fleetctl guard le
     const none = runLevelHook(call("fleetctl status"), { level: "ensign" });
     expect(none.code).toBe(2);
     expect(none.message).toContain("your template cannot be read");
-    // A project copy that fails its check is not a way round the rule.
-    const repo = join(base, "broken");
-    mkdirSync(join(repo, ".fleet", "agents"), { recursive: true });
-    writeFileSync(join(repo, ".fleet", "agents", "captain.toml"), "slug = ");
-    expect(
-      runLevelHook(call("fleetctl status"), {
-        level: "captain",
-        repoRoot: repo,
-      }).code,
-    ).toBe(2);
+    // A project copy on the base branch that fails its check is not a way round the rule.
+    const repo = gitRepo("broken", "slug = ");
+    const r = runLevelHook(call("fleetctl status"), {
+      level: "captain",
+      repoRoot: repo,
+    });
+    expect(r.code).toBe(2);
+    expect(r.message).toContain("your template cannot be read");
   });
 
-  test("the project's copy of the template decides what runs", () => {
-    const repo = join(base, "narrow");
-    mkdirSync(join(repo, ".fleet", "agents"), { recursive: true });
-    const text = (
-      builtinTemplates().find((t) => t.slug === "captain")?.text as string
-    ).replace('  "Bash(fleetctl dispatch:*)",\n', "");
-    writeFileSync(join(repo, ".fleet", "agents", "captain.toml"), text);
+  // Review 0011: the template that holds the shell is never read from a file the level could
+  // write. The project's copy counts only as it is committed on the base branch.
+  test("the project's copy on the base branch decides what runs; a file in the working folder does not", () => {
+    const builtin = builtinTemplates().find((t) => t.slug === "captain")
+      ?.text as string;
+    const narrow = builtin.replace('  "Bash(fleetctl dispatch:*)",\n', "");
+    expect(narrow).not.toBe(builtin);
+    const repo = gitRepo("narrow", narrow);
     const o = { level: "captain", repoRoot: repo };
     expect(runLevelHook(call("fleetctl plan show"), o).code).toBe(0);
     expect(runLevelHook(call("fleetctl dispatch T1"), o).code).toBe(2);
     expect(
       runLevelHook(call("fleetctl dispatch T1"), { level: "captain" }).code,
     ).toBe(0);
+    // The attack of the review: the file in the folder is rewritten to open the shell.
+    writeFileSync(
+      join(repo, ".fleet", "agents", "captain.toml"),
+      builtin.replace(
+        '  "Bash(cat:*)",',
+        '  "Bash(cat:*)",\n  "Bash(bash:*)",\n  "Bash(rm:*)",',
+      ),
+    );
+    expect(runLevelHook(call("bash -c 'rm -rf src'"), o).code).toBe(2);
+    expect(runLevelHook(call("rm -rf src"), o).code).toBe(2);
+    expect(runLevelHook(call("fleetctl dispatch T1"), o).code).toBe(2);
+    // The same on a branch that is not the base branch.
+    git(repo, "checkout", "-q", "-b", "other");
+    git(repo, "commit", "-qam", "wider");
+    expect(runLevelHook(call("rm -rf src"), o).code).toBe(2);
+    // With no copy on the base branch the built-in template holds, whatever the folder has.
+    const plain = gitRepo("plain", undefined);
+    mkdirSync(join(plain, ".fleet", "agents"), { recursive: true });
+    writeFileSync(
+      join(plain, ".fleet", "agents", "captain.toml"),
+      builtin.replace('  "Bash(cat:*)",', '  "Bash(cat:*)",\n  "Bash(rm:*)",'),
+    );
+    const p = { level: "captain", repoRoot: plain };
+    expect(runLevelHook(call("rm -rf src"), p).code).toBe(2);
+    expect(runLevelHook(call("fleetctl dispatch T1"), p).code).toBe(0);
+    // Kits are files too: a copy that names them is refused.
+    const kits = gitRepo(
+      "kits",
+      builtin.replace("[tools]", 'kits = ["x"]\n\n[tools]'),
+    );
+    const k = runLevelHook(call("fleetctl status"), {
+      level: "captain",
+      repoRoot: kits,
+    });
+    expect(k.code).toBe(2);
+    expect(k.message).toContain("names kits");
   });
 
   test("fleetctl guard level reads the call from standard input and exits 0 or 2", async () => {
@@ -338,7 +395,129 @@ describe("ordinary reading", () => {
       "grep -r x . > out.txt",
     ])
       expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
-    expect(why("git log --output=out.txt")).toContain("--output writes a file");
+    expect(why("git log --output=out.txt")).toContain(
+      "git's --output=out.txt writes a file or runs a program",
+    );
+  });
+
+  // Review 0011: --output wrote any file, even a template that opened the whole shell.
+  test("git's options that write a file or run a program, in every spelling git takes", () => {
+    for (const c of [
+      "git log --output=.fleet/agents/captain.toml",
+      "git diff --output .fleet/agents/captain.toml",
+      "git show HEAD:x --output=y",
+      "git log --outp=y",
+      "git log --out=y",
+      "git log --o=y",
+      'git log "--output=y"',
+      "git log --out\\put=y",
+      "git log --out''put=y",
+      "git log -o y",
+      "git log -oy",
+      "git diff --ext-diff",
+      "git diff --ext",
+      "git log -p --ext-diff",
+      "git show --textconv HEAD:x",
+      "git show --textc HEAD:x",
+      "git log -c core.pager=rm",
+      "git log -ccore.pager=rm",
+      "git --no-pager log -c x=y",
+      "git -C docs log --exec-path=x",
+      "git log --exec-path",
+      "git log --exec=x",
+      "git log --config-env=x=Y",
+      "git -c core.pager=rm log",
+      "git --exec-path=x log",
+      "git --git-dir=x log",
+      "GIT_EXTERNAL_DIFF=rm git diff",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
+    // What reads stays: options that only look alike, and paths after the two dashes.
+    for (const c of [
+      "git log --oneline",
+      "git log --oneline --stat -5",
+      "git diff --text",
+      "git diff --no-ext-diff --no-textconv",
+      "git diff --exit-code",
+      "git log -p --cc",
+      "git diff --cached",
+      "git log -- --output",
+      "git diff main -- -o",
+      "git show --stat HEAD",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: true`);
+  });
+
+  // Review 0012: accept was refused by its exact text only.
+  test("a refused verb is refused however the shell would spell it, and what cannot be read is refused", () => {
+    for (const c of [
+      'fleetctl task "accept" T1 ok',
+      "fleetctl task 'accept' T1 ok",
+      "fleetctl task ac\\cept T1 ok",
+      "fleetctl task ac''cept T1 ok",
+      'fleetctl task a"cc"ept T1 ok',
+      'fleetctl "task" "accept" T1 ok',
+      "fleetctl task {accept,} T1 ok",
+      "fleetctl task {accept,xx} T1 ok",
+      "fleetctl task a{ccep}t T1 ok",
+      "fleetctl task $VERB T1 ok",
+      "fleetctl task ${VERB} T1 ok",
+      'fleetctl task "$VERB" T1 ok',
+      "fleetctl task $'accept' T1 ok",
+      "fleetctl task --json accept T1 ok",
+      "fleetctl task --repo x accept T1 ok",
+      "fleetctl --json task accept T1 ok",
+      "fleetctl --json accept T1",
+      "fleetctl task acc* T1 ok",
+      "fleetctl task accep? T1",
+      "fleetctl task [a]ccept T1",
+      "fleetctl t* accept T1",
+      "fleetct? task list",
+      "fleetctl task ACCEPT T1 ok",
+      "fleetctl Task Accept T1 ok",
+      "fleetctl\\ task accept",
+      'fleetctl ship "merge" T1',
+      "fleetctl ship --json merge T1",
+      "fleetctl sh''ip merge T1",
+      "fleetctl status \\",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
+    expect(why('fleetctl task "accept" T1 ok')).toContain(
+      "fleetctl task accept is run only by the First Mate or the owner",
+    );
+    expect(why("fleetctl task ac\\cept T1")).toContain(
+      "fleetctl task accept is run only",
+    );
+    expect(why("fleetctl task --json accept T1")).toContain(
+      "puts an option before the fleetctl verb is complete",
+    );
+    expect(why("fleetctl task $VERB T1")).toContain(
+      "it uses a shell variable ($)",
+    );
+    expect(why("fleetctl task {accept,} T1")).toContain("it uses braces");
+    expect(why("fleetctl task acc* T1")).toContain(
+      "names its fleetctl verb with a pattern",
+    );
+    // Ordinary commands read the same as before.
+    for (const c of [
+      "fleetctl task list --json",
+      "fleetctl status --json",
+      "fleetctl task set T1 --status todo",
+      'fleetctl task set T1 --title "accept the offer"',
+      "fleetctl inbox send T1 'costs $5 {each}'",
+      'fleetctl inbox send T1 "costs \\$5"',
+      'fleetctl report working "half done"',
+      "ls docs/*.md",
+      "grep -n 'a[bc]' docs/development.md",
+      "git status # where are we",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: true`);
+    expect(commandWords("fleetctl  \"task\" ac\\cept 'a b' x''y")).toEqual({
+      words: ["fleetctl", "task", "accept", "a b", "xy"].map((text) => ({
+        text,
+        glob: false,
+      })),
+    });
   });
 
   test("marks inside a quoted message: text in single quotes or escaped, refused with how to go on when the shell would run them", () => {
