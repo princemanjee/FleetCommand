@@ -154,6 +154,8 @@ export interface Finding {
   level?: "unproven";
   /** The Task that will fix it, when the known-faults file lists this fault: it stays red and does not fail the run. */
   known?: string;
+  /** For a fault of the frame: the pages it was seen on. Not part of the text, which a known-faults line names exactly. */
+  on?: string;
 }
 
 export type Verdict = "red" | "not proven" | "green";
@@ -1086,10 +1088,9 @@ export interface PageResult {
  * proven, green only when everything on the screen was proven.
  */
 export function rowVerdict(p: PageResult): Verdict {
-  const own = verdictOf(p.findings);
-  if (own === "red" || (p.frame ?? 0) > 0) return "red";
-  if (own === "not proven" || (p.frameOpen ?? 0) > 0) return "not proven";
-  return "green";
+  // A page is judged by what is on the page, its header and its side list. A fault of the frame is in the frame's own
+  // row: a page that is right must be able to turn green while the frame is still wrong.
+  return verdictOf(p.findings);
 }
 
 /** The parts around the page that are the same on every page; the header and the side list change with the page. */
@@ -1147,7 +1148,10 @@ export function judgeRun(
   }
   const findings = [...frame.values()].map(({ f, pages: on }) => ({
     ...f,
-    text: `${f.text} (${on.length === results.length ? `on all ${on.length} pages` : `on ${on.length} of ${results.length} pages: ${on.join(", ")}`})`,
+    on:
+      on.length === results.length
+        ? `on all ${on.length} pages`
+        : `on ${on.length} of ${results.length} pages: ${on.join(", ")}`,
   }));
   return {
     rows: [{ spec: FRAME_ROW, captures: [], findings }, ...pages],
@@ -1179,14 +1183,18 @@ const attr = (s: string) => esc(s).replace(/"/g, "&quot;");
 export interface KnownFault {
   /** A page's id ("dashboard"), or "frame" for the frame around every page. */
   page: string;
-  /** A regular expression the finding's text must match. */
-  fault: string;
-  /** The Task that fixes it. A line without one is refused. */
+  /** The place the fault is in, as the finding names it: "view bugs", "sidebar templates", "status". */
+  part: string;
+  /** The finding's text, word for word. No pattern: a line excuses one fault, and nothing that only looks like it. */
+  text: string;
+  /** The Task that fixes it: it must be in the plan, and open. */
   task: string;
 }
 export interface Held {
-  /** Findings no line of the file lists: each fails the run. */
-  fresh: { page: string; text: string }[];
+  /** Faults no line of the file names: each fails the run. */
+  fresh: { page: string; part: string; text: string }[];
+  /** What could not be proven. No line can excuse it: each fails the run. */
+  unproven: { page: string; part: string; text: string }[];
   /** Lines whose fault was not seen in this run: each must be taken out of the file, and fails the run until then. */
   gone: KnownFault[];
   /** Lines of the file that cannot be used (no Task, no page, a broken expression): each fails the run. */
@@ -1200,44 +1208,94 @@ export interface Held {
  * the run. A finding no line lists fails it, and so does a line whose fault is gone. `pages` names the pages that were
  * visited: a line for a page that was not visited (a run with --page) is neither used nor gone.
  */
-export function holdKnown(rows: PageResult[], list: KnownFault[]): Held {
-  const out: Held = { fresh: [], gone: [], bad: [], used: [] };
-  const lines: { line: KnownFault; re: RegExp; n: number }[] = [];
+export function holdKnown(
+  rows: PageResult[],
+  list: KnownFault[],
+  /** The plan's Tasks and the status of each. Left out: the plan could not be read, and no line can be used. */
+  plan: Record<string, string> | undefined,
+): Held {
+  const out: Held = { fresh: [], unproven: [], gone: [], bad: [], used: [] };
+  const lines: { line: KnownFault; n: number }[] = [];
+  const text = (x: unknown) => (typeof x === "string" && /\S/.test(x) ? x : "");
   for (const line of list) {
     const said = JSON.stringify(line);
-    if (!line?.page || !line?.fault || !/\S/.test(String(line?.task ?? ""))) {
-      out.bad.push(`${said}: a line needs a page, a fault and a Task`);
+    const task = text(line?.task).trim();
+    if (!text(line?.page) || !text(line?.part) || !text(line?.text) || !task) {
+      out.bad.push(`${said}: a line needs a page, a place, a text and a Task`);
       continue;
     }
-    try {
-      lines.push({ line, re: new RegExp(line.fault), n: 0 });
-    } catch {
-      out.bad.push(`${said}: the fault is not a regular expression`);
+    if (plan === undefined) {
+      out.bad.push(
+        `${said}: the plan could not be read, so the Task could not be looked up`,
+      );
+      continue;
     }
+    const status = plan[task];
+    if (status === undefined) {
+      out.bad.push(`${said}: the plan has no Task ${task}`);
+      continue;
+    }
+    if (CLOSED.includes(status)) {
+      out.bad.push(
+        `${said}: the Task ${task} is ${status}: a closed Task excuses nothing`,
+      );
+      continue;
+    }
+    lines.push({ line, n: 0 });
   }
   const seen = new Set(rows.map((r) => r.spec.id));
+  const same = (l: KnownFault, page: string, f: Finding) =>
+    l.page === page && l.part === f.part && l.text === f.text;
   for (const r of rows)
     for (const f of r.findings) {
+      const at = { page: r.spec.id, part: f.part, text: f.text };
+      if (f.level === "unproven") {
+        out.unproven.push(at);
+        for (const l of lines.filter((x) => same(x.line, r.spec.id, f))) {
+          l.n = -1;
+          out.bad.push(
+            `${JSON.stringify(l.line)}: this is something not proven, not a fault: it cannot be excused`,
+          );
+        }
+        continue;
+      }
       // A fault of the run itself (a picture not taken, a true value not read) is never excused.
       const hit =
         f.part === "run"
           ? undefined
-          : lines.find((l) => l.line.page === r.spec.id && l.re.test(f.text));
+          : lines.find((l) => l.n >= 0 && same(l.line, r.spec.id, f));
       if (hit) {
         hit.n++;
         f.known = hit.line.task;
-      } else out.fresh.push({ page: r.spec.id, text: f.text });
+      } else out.fresh.push(at);
     }
   for (const l of lines) {
     if (l.n > 0) out.used.push({ line: l.line, findings: l.n });
-    else if (seen.has(l.line.page)) out.gone.push(l.line);
+    else if (l.n === 0 && seen.has(l.line.page)) out.gone.push(l.line);
   }
   return out;
 }
 
-/** Whether the known-faults file lets the run pass: nothing new, nothing gone, no bad line. */
+/** A Task in one of these states is closed: it excuses nothing. */
+const CLOSED = ["done", "cancelled", "canceled", "closed", "dropped"];
+
+/** Whether the run passes: no new fault, nothing unproven, no line whose fault is gone, no bad line. */
 export const heldPasses = (h: Held): boolean =>
-  h.fresh.length === 0 && h.gone.length === 0 && h.bad.length === 0;
+  h.fresh.length === 0 &&
+  h.unproven.length === 0 &&
+  h.gone.length === 0 &&
+  h.bad.length === 0;
+
+/** The lines of `mine` that `main` does not have word for word: the file may shrink, and may not grow or widen. */
+export function knownFaultsGrew(
+  mine: KnownFault[],
+  main: KnownFault[],
+): KnownFault[] {
+  const key = (l: KnownFault) =>
+    JSON.stringify([l.page, l.part, l.text, l.task]);
+  const have = new Set(main.map(key));
+  return mine.filter((l) => !have.has(key(l)));
+}
 
 /** How many rows are red, not proven and green, and the one line that says so. */
 export function countRows(rows: PageResult[]): {
@@ -1287,7 +1345,7 @@ export function renderReport(r: Report): string {
           ? `<ul class="findings ${kind}">${fs
               .map(
                 (f) =>
-                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
+                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.on ? ` (${esc(f.on)})` : ""}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
               )
               .join("")}</ul>`
           : "";
@@ -1300,7 +1358,7 @@ export function renderReport(r: Report): string {
       }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}`;
       const frame =
         p.frame || p.frameOpen
-          ? `<p class="also">The frame around this page: ${p.frame ?? 0} fault${p.frame === 1 ? "" : "s"}, ${p.frameOpen ?? 0} not proven. They are listed once, in <a href="#page-${FRAME_ROW.id}">the frame's row</a>, and keep this page from being green.</p>`
+          ? `<p class="also">The frame around this page: ${p.frame ?? 0} fault${p.frame === 1 ? "" : "s"}, ${p.frameOpen ?? 0} not proven. They are listed once, in <a href="#page-${FRAME_ROW.id}">the frame's row</a>, and are judged there, not here.</p>`
           : "";
       const pictures = p.captures
         .map((c) =>
@@ -1363,15 +1421,19 @@ ${
   r.held
     ? `<section class="held"><h2>Known faults</h2><p class="sum">${
         heldPasses(r.held)
-          ? "Every fault and every unproven thing in this run is listed in the known-faults file with its Task: the run passes. The rows stay red or NOT PROVEN."
-          : `<b>The run fails:</b> ${r.held.fresh.length} finding${r.held.fresh.length === 1 ? "" : "s"} not in the known-faults file, ${r.held.gone.length} line${r.held.gone.length === 1 ? "" : "s"} of the file whose fault is gone, ${r.held.bad.length} line${r.held.bad.length === 1 ? "" : "s"} that cannot be used.`
-      }</p>${
+          ? "Every fault in this run is named in the known-faults file, word for word, with an open Task, and nothing is left unproven: the run passes. The rows of those faults stay red."
+          : `<b>The run fails:</b> ${r.held.fresh.length} fault${r.held.fresh.length === 1 ? "" : "s"} not in the known-faults file, ${r.held.unproven.length} thing${r.held.unproven.length === 1 ? "" : "s"} not proven, ${r.held.gone.length} line${r.held.gone.length === 1 ? "" : "s"} of the file whose fault is gone, ${r.held.bad.length} line${r.held.bad.length === 1 ? "" : "s"} that cannot be used.`
+      }</p><p class="sum">A line of the file names one page, one place, one exact text and an open Task. Something not proven cannot be excused.</p>${
         r.held.used.length
-          ? `<p class="head">Excused in this run (still red or NOT PROVEN in its row):</p><table class="words">${r.held.used.map((u) => `<tr><th>${esc(u.line.page)}</th><td>${esc(u.line.task)}: <code>${esc(u.line.fault)}</code> (${u.findings} finding${u.findings === 1 ? "" : "s"})</td></tr>`).join("")}</table>`
+          ? `<p class="head">Excused in this run (still red in its row):</p><table class="words">${r.held.used.map((u) => `<tr><th>${esc(u.line.page)}</th><td>${esc(u.line.task)}, ${esc(partName(u.line.part))}: ${esc(u.line.text)}</td></tr>`).join("")}</table>`
           : `<p class="sum">No page is excused.</p>`
       }${
         r.held.gone.length
-          ? `<p class="head">Listed, and not seen in this run: take the line out of the file.</p><ul class="findings wrong">${r.held.gone.map((g) => `<li>${esc(g.page)}, ${esc(g.task)}: <code>${esc(g.fault)}</code></li>`).join("")}</ul>`
+          ? `<p class="head">Listed, and not seen in this run: take the line out of the file.</p><ul class="findings wrong">${r.held.gone.map((g) => `<li>${esc(g.page)}, ${esc(g.task)}, ${esc(partName(g.part))}: ${esc(g.text)}</li>`).join("")}</ul>`
+          : ""
+      }${
+        r.held.unproven.length
+          ? `<p class="head">Not proven (${r.held.unproven.length}): each needs an expected value or a proof, not a line in the file.</p><ul class="findings open">${r.held.unproven.map((f) => `<li><a href="#page-${attr(f.page)}">${esc(f.page)}</a>: ${esc(f.text)}</li>`).join("")}</ul>`
           : ""
       }${
         r.held.bad.length
