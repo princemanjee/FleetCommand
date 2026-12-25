@@ -1,0 +1,473 @@
+{
+  "about": "Every picture on the public pages, its SHA-256 and what made it. Written by: bun scripts/public-names.ts --list <maker> <picture>...",
+  "pictures": [
+    {
+      "file": "assets/demo/fleetview.mp4",
+      "sha256": "ed96c175f690cc899656a641f26bc9e3ab98044c72728463edc8f0684bc451db",
+      "made_by": "scripts/record-demo.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/demo/poster.jpg",
+      "sha256": "acfda4a287913344e34415031654c76bf5de3bd4514d2edbef3c44bf820765af",
+      "made_by": "scripts/record-demo.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/demo/sample-fleet.svg",
+      "sha256": "0b3dd3af21267a5322772407e4c57703053bc3921831e3f56a762d02af2dbebb",
+      "made_by": "scripts/sample-fleet.ts",
+      "words": "text"
+    },
+    {
+      "file": "assets/img/chain-of-command.svg",
+      "sha256": "5d2ea7c4b2f0ac9bbe9ec8f720df9f14ee29c113fc99df5258ad6876e1d56673",
+      "made_by": "scripts/ranks-diagram.ts",
+      "words": "text"
+    },
+    {
+      "file": "assets/img/fleet-architecture.svg",
+      "sha256": "bc8ee6b612839b175beebd0c97a28d24f407e854250a1a08d9b72f3645fa676f",
+      "made_by": "assets/img/fleet-architecture.svg",
+      "words": "text"
+    },
+    {
+      "file": "assets/img/home/agents-own-copy.webp",
+      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/director-decisions.webp",
+      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/hero-cost-per-task.webp",
+      "sha256": "4f059ab700c81238f379ec7a2b9be169757133ae1033ed6677e371c00142ea1d",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/one-tool-instead-of-eight.webp",
+      "sha256": "dbadb3272bdcce348848936913a39decbcf1acc8dd3a2c22ba79b31a1167c5cf",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/ranks-chain-of-command.webp",
+      "sha256": "480b8b2a04b77e24b14f73348ae4d7530d975f9caeaecc7b3cb375f3aa93d4c5",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/savings-stack.webp",
+      "sha256": "d0d19ccd61434bed0664f937bf0dfc71dfb095c526f231277bc1e0851deb8e00",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/shot-agents.webp",
+      "sha256": "5432f450b66a5ce4f3793f9a3925f87ac1eb6a6ee5cb97275b17400c53d6d53c",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/shot-dashboard.webp",
+      "sha256": "8d2ab3ae246343f671a7149ac30f07e5fcca8130cf911eca724d559d5999eed3",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/shot-decisions.webp",
+      "sha256": "3e0988296eb3a09dbca2fc2a20bf2265df6b38627df412162849a75ca10e7e02",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/shot-map.webp",
+      "sha256": "d8efc6b98c0946dbb583feca7fc103385c91a79f2d6238d7443e68a53bf41155",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/shot-plans.webp",
+      "sha256": "c3b8eb53c12fc5fc644e5c0068cdf43f4b2daa6d777b324f3f514622c416eb34",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/shot-spend.webp",
+      "sha256": "d80a0e92dae49d356ad28fcb93de2c35c70de000b60b38af0c29eb19b4a83272",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/social-card.jpg",
+      "sha256": "63b433209a8e7b77ac03d85326166234c1e62b80d08568a3d90020ffb67b4753",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/time-back.webp",
+      "sha256": "0a9db8625e49dd26a32f30a14410f4aa4dd9d35171b8d52f5b20066963eb9f4d",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/home/typical-week-vs-fleet.webp",
+      "sha256": "66a474e2ec6e107ac9dd52280344efc3559c4257645659cb5c2f8ccf0a8c8327",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/img/spacedock.svg",
+      "sha256": "19cfa6e4cd7aad9ec59ecdc74d02f8bdf09ab4dfe13e9ba941a4797dfd7ffda7",
+      "made_by": "assets/img/spacedock.svg",
+      "words": "text"
+    },
+    {
+      "file": "assets/img/task-flow.svg",
+      "sha256": "3e0c9739fe9737772fc803db4191103069c9b963c7c2bc9a9cf8fa821c0131a8",
+      "made_by": "assets/img/task-flow.svg",
+      "words": "text"
+    },
+    {
+      "file": "assets/insignia/insignia-128.png",
+      "sha256": "07a3cbf1238fc84df51a01df1eb58188fb544f8e440ecf7faa1a2e88b9ed4695",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-16.png",
+      "sha256": "f08c6ba0b802d02bf0550c3b2c81f6478b418c39b7b5e9700af7aeb89a095b87",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-24.png",
+      "sha256": "e8cc6cab3d2d98ccc8ff77f302c9177f43b245468aa33994bc5f5c950231f69c",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-256.png",
+      "sha256": "aed3163871b2832c9b112ee60d2ec1b965af2ebe6ee0197abb2c1e1e2d9af5d6",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-32.png",
+      "sha256": "d8b9242aab69a3b0e00beffe1710f4994f7f5b7c823a616305e8a987cf7207d6",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-48.png",
+      "sha256": "4931551eb282bf47381f2e7badf80932dc57a68daaa3e3dcc4b128420ba2f13e",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-512.png",
+      "sha256": "a3a4751a051fc98cf9c81984b403c92ea3aba875702f457417d89f7454ad0bcc",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/insignia/insignia-64.png",
+      "sha256": "de51db1e99a6b999ccb2cc92e2cf9600f0ec07f865ce25cfda5791627eaec422",
+      "made_by": "mods/fleet-view/icons/logo.svg",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/development/img/mac-agents-in-berths.png",
+      "sha256": "2b250dcd29ee1bc9ba494a38840ebc6a589c3b27cf71bb74d580b8d153eebc73",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/faq/img/machines.png",
+      "sha256": "5b426d93507dd5be342fcbd5f501a4284cdd148d4bba2c1fb2eb2032413b506e",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/how-to/img/mac-plan-tree.png",
+      "sha256": "fd8c6e9b330df5a055d2d7ed97abe7ae2c3497bc693507914b97773d562aa85b",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/how-to/img/mac-spacedock-overview.png",
+      "sha256": "e8bbd490388e721458496da6e4744db712f58988422145b2690dd03ab84867f1",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/how-to/img/mac-spacedock-tasks.png",
+      "sha256": "f21b9b496c019622d4c5a33565a31bef155589ef2d380b1685a88b8b82a1dc53",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/how-to/img/mac-spend.png",
+      "sha256": "318135df11c559d55af08259afcc1d9f551551378de7cc5e2f3af109a990164c",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/how-to/img/mac-tasks.png",
+      "sha256": "8adc98a522298d4a88370fe59735ec5a71dd3c1a9eca4fd964bdceca944f6dbf",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/how-to/img/mac-topology.png",
+      "sha256": "6cc5cae6ba12f596342623ef0e9d6de35e9c3b417a8f67f1168ea10a33211d18",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/installation/img/mac-fleet-topology.png",
+      "sha256": "6cc5cae6ba12f596342623ef0e9d6de35e9c3b417a8f67f1168ea10a33211d18",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/installation/img/mac-fleetview-dashboard.png",
+      "sha256": "35b3fb5020fe12d9a2841f3bca6c0ddcb0001549e5bbe2eb15d6123e53fe2ad8",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/installation/img/mac-machines-view.png",
+      "sha256": "de6cc90245d6c47e57691139c958761a81be1f4fc79a6e2cbc03cf16434b3f79",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/installation/img/mac-tasks-screen.png",
+      "sha256": "45ceb63466a16ef33dd6f4079821e5c782e5083beb47cbd1f999394e3e57cf8f",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/instructions/img/chain-of-command.svg",
+      "sha256": "38504604fb80e31b863879e8e1b30a42ccbabcca2aac1ae8940cadabb61bf7bd",
+      "made_by": "scripts/ranks-diagram.ts",
+      "words": "text"
+    },
+    {
+      "file": "docs/manuals/instructions/img/mac-dashboard.png",
+      "sha256": "f1bb8d46dd5e97421b3079e2ce818479f019f6a5f9a9b12c1a76d2f6ccc2006c",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/instructions/img/mac-decisions.png",
+      "sha256": "6952b6e54f7bf3d9e8e25500ecd2d5c1114970b1a8bad54ee82c9c0521e09d86",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/instructions/img/mac-shipslog.png",
+      "sha256": "3cb2819dc7b37015d540b010b4b606613e36e9bfa5c30a684822a7d7fb1d4339",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/instructions/img/mac-topology.png",
+      "sha256": "f7c138d6416f3e33e1b47b8a027a91dd78230bcd79b5ac3a57c07a7e0dd29a70",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/instructions/img/ranks-chain-of-command.webp",
+      "sha256": "480b8b2a04b77e24b14f73348ae4d7530d975f9caeaecc7b3cb375f3aa93d4c5",
+      "made_by": "_data/home_art.yml",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/quick-start/img/mac-decisions.png",
+      "sha256": "6952b6e54f7bf3d9e8e25500ecd2d5c1114970b1a8bad54ee82c9c0521e09d86",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/quick-start/img/mac-tasks-page.png",
+      "sha256": "45ceb63466a16ef33dd6f4079821e5c782e5083beb47cbd1f999394e3e57cf8f",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/support/img/mailbox.png",
+      "sha256": "48218e96bebe65e6de89a458c821f2cf70733aecab1be6b8c2b26d86754804f9",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/support/img/tasks.png",
+      "sha256": "3fa58e3b008b9accb6430e6e12f27ea4cc3dcb8cf2b8091a09b1c2b322e30844",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/support/img/topology.png",
+      "sha256": "a26b29aaae48011665dd3c9987bcad08c41b3b29ef47a54090e2334bbfd5da26",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/technical/img/mac-fleetview-overview.png",
+      "sha256": "6f337948ee8a2eca23f8e94071505c2f0a88d4883bd6cd664c9c59e8e61ab18c",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/technical/img/mac-two-fleets-rail.png",
+      "sha256": "69bfa36fc122dbec5559215b73234fdf1bc50263caf6a6ff4f9c204241d66d0e",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-activity.png",
+      "sha256": "fef8f9df000e8c97cd3eed40a9f7c615bdeb4a4103949ba49ffeab03b0f7d7c0",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-agent-map.png",
+      "sha256": "cd784200f4c798662b0f4f1ecdd0993702cbcfe96a457433b257ba588ad5a273",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-agents.png",
+      "sha256": "3bed5f6edbbd7cd93ea225d5e5f19b01c9425f5c7800645fefed1b0f8423c79e",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-artifacts.png",
+      "sha256": "9f73468b81c16a13fdb08d2659b024dec056cd5bd22e181290c2351717e4e35e",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-chat.png",
+      "sha256": "518369610fa93b2fa17a692e4a13eeba4b432af449a6bf09d67a01ee128e81d4",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-clipboard.png",
+      "sha256": "601ebaae511e6b81b117f1e84fc9aedc9fa8ad5391bd191dec4d98219e3463cf",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-dashboard.png",
+      "sha256": "30aa6d348476cd7e6a4f032066baf414cf9a8f8b028a83ba7b758dce202c2e91",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-decisions.png",
+      "sha256": "444a12e6373d3080c762ce8878a79daf878fea30003dbdbac4eb400f83640b2d",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-editor.png",
+      "sha256": "7f3a2576207bc92f832d1d6442041a8344754bbcf1d00dcfa0e13047419a9c89",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-epics.png",
+      "sha256": "953df4c3c4e361c0651c788448304235a44e38a2c6a6b5a36a66ddc21fe1cc21",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-first-mate-button.png",
+      "sha256": "6c2bf88b531c0a69cc181809cfa0fbebe83fc0ddd8ef672c90dbd9a59e6037b1",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-herdr-settings.png",
+      "sha256": "b2d3866da6d50054e9b88b0356899cd6b2f5c23db025a4eba5073c0c8546deb9",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-machines.png",
+      "sha256": "0902ee6d59871aca137540a0c0b1c3d1fd9447b52f31021c4b32a7bb81826f1e",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-mailbox.png",
+      "sha256": "e55ebfb77a25e0cdab8d99f92dc8c9351c8c9e2bfc118d62d76729b074e3b089",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-plan.png",
+      "sha256": "e33102e82fc2e36879e2172232f3af5a2e5965c1b206e1a9172380ab525d9a15",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-settings.png",
+      "sha256": "712268dcfd54500e067422dc5fdd1f7e90a817a0c5416b29041788471173f7be",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-ships-log.png",
+      "sha256": "c2f25dbe822727a8acebe2b825c8269e0c89ade21f7f62eb88fce32fd21a05ab",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-spacedock-tasks.png",
+      "sha256": "d114362184825a618e69682a2d90d2be28b92fc45528570a9d1bb710deaa4484",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-spacedocks.png",
+      "sha256": "d45db761a2a417a088eab63fc37a60836e8a5d0dc4b631bf6d0c016498b3fb20",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-spend.png",
+      "sha256": "d662e12f2e8df5a99533141df099ffc9425eabaf49f23a42d980c56c797928e7",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-tasks-page.png",
+      "sha256": "ba0b30b4b5697d62af62ca06e4eae008087825a03d470bdb1da2b03c5fd1fa9d",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-tokens-access.png",
+      "sha256": "a4a2cad2455bef5ef1536b62f65230fa5bc7319d21adf9583b548a6f91d48f38",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/manuals/user/img/mac-topology.png",
+      "sha256": "0e379346fe06916704cf600c6bc8dc9135d4f88776282743336b12a149f87eee",
+      "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    }
+  ]
+}

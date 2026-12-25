@@ -46,7 +46,7 @@ The pictures sit in `docs/manuals/user/img/`.
 
 ## What is different on the PC
 
-- **This machine is `windows`.** The machine page names it `windows`, Windows, "this machine". The Mac shows up as `my-mac`. Agents on the PC carry a **PC** badge and agents on the Mac carry a **Mac** badge.
+- **This machine is `pc-desk`** in the pictures. The machine page names it `pc-desk`, Windows, "this machine". The Mac shows up as `my-mac`. Agents on the PC carry a **PC** badge and agents on the Mac carry a **Mac** badge.
 - **The PC's spacedock is `local:FleetCommand`.** Its folder is `C:\Code\FleetCommand`. The Mac's copy is `my-mac:FleetCommand`, in `~/Documents/GitHub/FleetCommand` on the Mac.
 - **The First Mate's folder** is `C:\Code\FleetCommand\.fleet\home\first-mate`, so its terminal header shows that path.
 - **Commanders' isolated copies** sit under `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>`. Each one is a Herdr tab in the FleetCommand space.
