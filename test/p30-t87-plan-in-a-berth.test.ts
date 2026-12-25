@@ -273,6 +273,78 @@ describe("in an agent's copy on a machine that is not the plan home", () => {
   });
 });
 
+describe("in a worktree that is not an agent's copy", () => {
+  async function worktree(): Promise<{ mac: string; tree: string }> {
+    const { mac } = await machines();
+    const tree = join(base, `tree${++n}`);
+    git(mac, "worktree", "add", "-q", "-b", `side${n}`, tree);
+    return { mac, tree };
+  }
+
+  test("commissioned: it keeps reading and writing its own plan", async () => {
+    const { mac, tree } = await worktree();
+    commission(tree, { fleetHome });
+    writeFileSync(planPath(tree), `${JSON.stringify(plan, null, 1)}\n`);
+    const before = JSON.stringify(readPlan(mac));
+    const add = ["--parent", "P1.SS1.SH1", "--title", "only in the worktree"];
+    expect((await run(tree, off, "task", "add", ...add)).code).toBe(0);
+    for (const args of READS) {
+      const r = await run(tree, off, ...args);
+      expect([args, r.code, r.err]).toEqual([args, 0, ""]);
+      expect(r.out).not.toContain("the agent's own Task");
+    }
+    expect((await run(tree, off, "task", "show", TASK)).out).toContain(
+      "only in the worktree",
+    );
+    expect(JSON.stringify(readPlan(mac))).toBe(before);
+  });
+
+  test("not commissioned: it reads the main plan and says so in one line, and changes nothing", async () => {
+    const { mac, tree } = await worktree();
+    for (const args of READS) {
+      const r = await run(tree, off, ...args);
+      expect([args, r.code]).toEqual([args, 0]);
+      expect(r.err.split("\n")).toEqual([
+        expect.stringContaining(
+          `${tree} is a worktree with no plan of its own: reading the plan of ${mac}`,
+        ),
+      ]);
+    }
+    const before = JSON.stringify(readPlan(mac));
+    for (const args of [
+      ["task", "note", TASK, "a note"],
+      ["task", "add", "--title", "x"],
+      ["plan", "init"],
+      ["plan", "backfill-agents", "--root", tree],
+    ]) {
+      const r = await run(tree, off, ...args);
+      expect([args, r.code]).toEqual([args, 1]);
+      expect(r.err).toContain(`only reads the plan of ${mac}`);
+    }
+    expect(JSON.stringify(readPlan(mac))).toBe(before);
+    expectCopyUntouched(tree);
+  });
+});
+
+test("a home that hangs: the command goes on after 3 s with this machine's copy", async () => {
+  setPlanHome("some-far-machine", { fleetHome });
+  const { copy } = await machines();
+  const waits: number[] = [];
+  const hang: Pull = (root) =>
+    pullFromHome(root, {
+      fleetHome,
+      env: {},
+      run: async (_argv, ms) => {
+        waits.push(ms);
+        return { code: null, timedOut: true };
+      },
+    });
+  const r = await run(copy, hang, "task", "show", TASK);
+  expect(waits).toEqual([3_000]);
+  expect(r.out).toContain("the agent's own Task");
+  expect(r.err).toContain("did not answer within 3 s: using this machine's");
+});
+
 test("the age of a copy: never matched, then the last merge's file where no time was kept", async () => {
   setPlanHome("some-far-machine", { fleetHome });
   const mac = checkout("mac");
@@ -285,7 +357,7 @@ test("the age of a copy: never matched, then the last merge's file where no time
     run: async () => ({ code: null, timedOut: true }),
   };
   expect((await pullFromHome(mac, o)).line).toBe(
-    "the plan home some-far-machine did not answer within 8 s: using this machine's copy of the plan, never matched with it yet",
+    "the plan home some-far-machine did not answer within 3 s: using this machine's copy of the plan, never matched with it yet",
   );
   writeFileSync(homeBasePath(mac), "{}");
   const at = new Date(now - 3 * 3_600_000);

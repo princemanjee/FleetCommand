@@ -16,7 +16,8 @@ import { type HomePullResult, pullFromHome } from "./plan-home.ts";
 import {
   article,
   findItem,
-  findSpacedockRoot,
+  findPlanRoot,
+  lentPlanLine,
   type Plan,
   PlanError,
   type PlanItem,
@@ -390,7 +391,10 @@ export async function runBriefCommand(
     const { task, kind, root } = parseBriefArgs(args.slice(1));
     const platform = o.platform ?? (process.platform as Platform);
     const opts = { platform, home: o.home };
-    const repo = findSpacedockRoot(root, opts);
+    const from = findPlanRoot(root, opts);
+    const repo = from.root;
+    const lent = lentPlanLine(from);
+    if (lent !== undefined) o.err(`fleetctl brief render: ${lent}`);
     if (!existsSync(joinPath(opts, repo, SILO_DIR)))
       throw new BriefError(
         `${repo} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,

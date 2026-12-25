@@ -40,7 +40,6 @@ import {
   planFromText,
   pullFromHome,
 } from "./plan-home.ts";
-import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -62,18 +61,20 @@ import {
   childrenOf,
   closeItemsUnderDone,
   findItem,
-  findSpacedockRoot,
+  findPlanRoot,
   foldIntoPlan,
   type ItemChanges,
   importPlan,
   LEVELS,
   type Level,
+  lentPlanLine,
   listItems,
   moveItem,
   noteItem,
   type Plan,
   PlanError,
   type PlanItem,
+  type PlanRoot,
   PRIORITIES,
   type Priority,
   planConflicts,
@@ -93,6 +94,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
@@ -136,6 +138,14 @@ export interface PlanCommandOptions {
 
 /** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
 const NO_HOME_PULL = ["sync", "home", "merge-driver", "init", "import", "fold"];
+
+/** Whether a command only reads the plan: all a plain worktree may do with the main repository's (T87). */
+function onlyReads(verb: string, p: Parsed): boolean {
+  if (verb === "health") return p.flags.get("record") !== true;
+  if (verb === "conflicts")
+    return !p.flags.has("clear") && !p.flags.has("acknowledge");
+  return ["list", "show", "detail", "export"].includes(verb);
+}
 
 /**
  * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
@@ -603,6 +613,19 @@ function defaultSpacedocks(): string[] {
     .map((s) => s.path);
 }
 
+/** The repository whose plan a command run in `start` may change; a plain worktree is only lent one. */
+function writablePlanRoot(
+  start: string,
+  o: { platform: Platform; home: string | undefined },
+): string {
+  const r = findPlanRoot(start, o);
+  if (r.plain !== undefined)
+    throw new PlanError(
+      `${r.plain} is a worktree with no plan of its own, and only reads the plan of ${r.root}; to change that plan pass --root ${r.root}, or run fleetctl commission here for a plan of its own`,
+    );
+  return r.root;
+}
+
 /**
  * `fleetctl plan backfill-agents` (task P23.SS1.SH1.T7): every open Task of each plan gets an agent
  * template, its own when it names one, otherwise the suggestion. Prints each choice. A real run
@@ -782,7 +805,7 @@ export async function runPlanCommand(
       const rootArg = str(p, "root");
       const roots =
         rootArg !== undefined
-          ? [findSpacedockRoot(rootArg, pathOpts)]
+          ? [writablePlanRoot(rootArg, pathOpts)]
           : (o.spacedocks ?? defaultSpacedocks)();
       return await runBackfillAgents(
         roots,
@@ -802,10 +825,15 @@ export async function runPlanCommand(
       str(p, "kind") === "rea" &&
       str(p, "root") === undefined &&
       str(p, "parent") === undefined;
-    const root = reaHome
-      ? ensureReaProject({ platform, home: o.home })
-      : // In an agent's isolated copy: the repository it belongs to (task P30.SS1.SH1.T87).
-        findSpacedockRoot(str(p, "root") ?? cwd, pathOpts);
+    // In an agent's isolated copy: the repository it belongs to (task P30.SS1.SH1.T87).
+    const from: PlanRoot = reaHome
+      ? { root: ensureReaProject({ platform, home: o.home }) }
+      : onlyReads(verb, p)
+        ? findPlanRoot(str(p, "root") ?? cwd, pathOpts)
+        : { root: writablePlanRoot(str(p, "root") ?? cwd, pathOpts) };
+    const { root } = from;
+    const lent = lentPlanLine(from);
+    if (lent !== undefined) o.err(`fleetctl ${group}: ${lent}`);
     const so = { platform, home: o.home };
     unreadableRoot = normalizePath(root, pathOpts);
     // Not the plan home: read the home's plan, not a copy that may lag it (task P10.SS1.SH1.T97).

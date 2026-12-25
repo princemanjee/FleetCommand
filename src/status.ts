@@ -28,7 +28,8 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { planGateOf } from "./plan-gate.ts";
 import { type HomePullResult, pullFromHome } from "./plan-home.ts";
 import {
-  findSpacedockRoot,
+  findPlanRoot,
+  lentPlanLine,
   PlanError,
   type PlanItem,
   readPlan,
@@ -600,7 +601,10 @@ export async function runStatusCommand(
   try {
     const docks: { name: string; path: string }[] = [];
     if (root !== undefined || task !== undefined) {
-      const top = findSpacedockRoot(root ?? ".", { platform, home });
+      const from = findPlanRoot(root ?? ".", { platform, home });
+      const top = from.root;
+      const lent = lentPlanLine(from);
+      if (lent !== undefined) o.err(`fleetctl status: ${lent}`);
       docks.push({ name: nameOf(top), path: top });
       // Not the plan home: the home's plan first, as `task show` reads it (task P30.SS1.SH1.T87). The
       // whole-fleet read stays files only; the watcher keeps those copies fresh.

@@ -144,6 +144,7 @@ import { memoryTick } from "./memory-remote-cli.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   HOME_PULL_EVERY_MS,
+  HOME_PULL_WATCHER_TIMEOUT_MS,
   type HomePullResult,
   pullFromHome,
 } from "./plan-home.ts";
@@ -1778,6 +1779,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               ((root) =>
                 pullFromHome(root, {
                   force: true,
+                  timeoutMs: HOME_PULL_WATCHER_TIMEOUT_MS,
                   ...(o.fleetHome === undefined
                     ? {}
                     : { fleetHome: o.fleetHome }),

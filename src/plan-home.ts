@@ -440,7 +440,9 @@ export function clearHomeSyncPending(root: string): void {
 // the same on a timer, so the plans page and the standing order see the home's plan too.
 
 /** How long a command waits for the plan home before it reads this machine's copy. */
-export const HOME_PULL_TIMEOUT_MS = 8_000;
+export const HOME_PULL_TIMEOUT_MS = 3_000;
+/** How long the watcher waits: nobody waits on it, so a slow home still gets through. */
+export const HOME_PULL_WATCHER_TIMEOUT_MS = 8_000;
 /** A pull this recent is fresh enough: a burst of commands waits on the home once. */
 export const HOME_PULL_FRESH_MS = 15_000;
 /** How often the watcher refreshes each project's plan from the home. */
