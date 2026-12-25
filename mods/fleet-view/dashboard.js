@@ -146,7 +146,7 @@ function refreshUsage(cx) {
         return r.ok && r.json ? r.json : null;
       }));
       const ok = got.filter(Boolean);
-      if (ok.length) { U.days = mergeUsageDays(ok); U.ext = usageHasExt(ok); U.sel = sel; U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
+      if (ok.length) { U.days = mergeUsageDays(ok); U.ext = usageHasExt(ok); U.sel = sel; U.at = Date.now(); SER = { ...SER, at: -1 }; cx.notify(); } // the last charts stay until the new ones are worked out (T64)
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
     } finally { U.busy = 0; }
   });
