@@ -95,7 +95,7 @@ Commissioning registers a git repository as a **Spacedock** in your machine's fl
 - Keep commissioned repositories under `~/Documents/GitHub/<repo>` so they sit under the default fleet root.
 - Run commands in `zsh` (or bash). Verify `fleetctl` resolves cleanly with `which -a fleetctl`.
 
-![FleetCommand Spacedock overview in FleetView on macOS](img/mac-spacedock-overview.png)
+![The overview of the HarborShop Spacedock in FleetView on macOS](img/mac-spacedock-overview.png)
 
 ### On Windows (PC)
 
@@ -103,7 +103,7 @@ Commissioning registers a git repository as a **Spacedock** in your machine's fl
 - Run commands in PowerShell or Git Bash. Verify `fleetctl` resolves cleanly with `where.exe fleetctl`.
 - `fleetctl commission` sets `core.longpaths` in the repository's local git config (decision D14) so long paths inside agent Berths do not break git operations.
 
-![Spacedock overview in FleetView on Windows (PC)](../user/img/pc-project-overview.png)
+![The overview of the RecipeBox Spacedock in FleetView on Windows (PC)](../user/img/pc-project-overview.png)
 
 ### How to verify
 
@@ -181,14 +181,14 @@ When no plan exists yet, `fleetctl task add` creates one and puts the Task into 
   herdr-app do fleet-view.plan-tree
   ```
 
-![Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on macOS](img/mac-plan-tree.png)
+![Plan breakdown of HarborShop in FleetView on macOS, one Epic open down to its Features, Sprint, Tasks and work items](img/mac-plan-tree.png)
 
 ### On Windows (PC)
 
 - In PowerShell, wrap multi-word `--title` and `--desc` strings in double quotes (`"..."`) so PowerShell passes each flag value as one argument.
 - Open **Plan breakdown** in FleetView with `Ctrl+K` → `Plan breakdown`, or run `herdr-app do fleet-view.plan-tree`.
 
-![Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on Windows (PC)](../user/img/pc-artifacts.png)
+![Plan breakdown of RecipeBox in FleetView on Windows (PC), one Epic open down to its Feature, Sprints and Tasks](../user/img/pc-artifacts.png)
 
 ### How to verify
 

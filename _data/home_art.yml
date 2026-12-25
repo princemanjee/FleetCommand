@@ -329,9 +329,9 @@ slots:
     file: shot-spend.webp
   - id: shot-agents
     ratio: window
-    alt: FleetView with one agent's live terminal open over the Map, on the sample fleet.
+    alt: FleetView with one agent's live terminal open over the Tasks page, on the sample fleet.
     file: shot-agents.webp
   - id: shot-map
     ratio: window
-    alt: FleetView's Map on the sample fleet, the agents at work in their zones and one held for a decision.
+    alt: FleetView's Map on the sample fleet, the agents at work in their zones and the First Mates waiting for orders.
     file: shot-map.webp

@@ -286,7 +286,7 @@ The **Dollars wasted** tile adds up what went wrong.
 It reads the owner's failure log through `fleetctl waste --json`.
 Each entry in the log carries an "Est. cost" line, and the tile sums them.
 
-![The Dollars wasted tile and the Activity chart on the PC](img/pc-dollars-wasted.png)
+![The Dollars wasted tile, what needs you and the Activity chart on the PC](img/pc-dollars-wasted.png)
 
 - Click the tile to open **Failures**: every failure, newest first, with a search box. Every word you type must match the date, project, title, part or text.
 - Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.
@@ -488,7 +488,7 @@ Open it with the warning-sign icon.
 - Each spacedock heading says how many wait and how many you decided.
   "Red alert · work is stopped waiting on you" means nothing in that spacedock is working.
 - **From the plan** marks a blocked plan task with no decision of its own.
-- **Open task** opens the task.
+- **Open task**, on a **From the plan** row, opens the task.
 - **Decide** opens the decision form. Pick an option, or type your own words, or both. FleetView sends it with `fleetctl answer`.
 - The dialog closes only once the decision's spacedock no longer lists it as open. If it still does, the dialog stays open and says why, and gives the `fleetctl answer` command to run by hand.
 - Once the answer is confirmed, the row shows **Decided** with your words, and it no longer counts as waiting, even before the list catches up. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
@@ -577,7 +577,7 @@ Open them with the page icon.
 
 The Artifacts page is the same on Windows.
 
-![Artifacts on the PC](img/pc-artifacts.png)
+![Artifacts on the PC, showing a plan's breakdown](img/pc-artifacts.png)
 
 ## 15. Tokens and Access
 
@@ -632,7 +632,7 @@ A Windows machine's figures come from its own `fleetctl stats --json`.
 
 ![The PC's own machine page](img/pc-machine-windows.png)
 
-On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `my-mac`.
+On the PC in the picture this machine is called `pc-desk` (Windows, "this machine"). The Mac shows as `my-mac`.
 
 ## 17. Agents
 
