@@ -192,6 +192,7 @@ describe("separate processes", () => {
     const cli = join(import.meta.dir, "..", "src", "cli.ts");
     const kids = Array.from({ length: 6 }, () =>
       Bun.spawn([process.execPath, cli, "hold", "sync", "--root", root], {
+        env: { ...process.env },
         stdout: "pipe",
         stderr: "pipe",
       }),
