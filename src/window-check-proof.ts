@@ -470,6 +470,10 @@ export function provePicture(
         )}${new Set(cut).size > 6 ? ` and ${new Set(cut).size - 6} more` : ""}`,
     );
   else out.proven.push("no text in the picture is cut off");
+  // Not judged: a text cut by its box with NO ellipsis (the chat's hint ends "(@ to ask o"). It was tried as "a line
+  // that is the beginning of a longer text of the window, whose rest is nowhere in the picture"; on the run of 25 Dec
+  // every hit was a line the reader had only read part of (it gave "Live · 74 values" and left out "as of 14:04"). The
+  // reader does not read every text, so the rule called whole texts cut. A person still has to look for these.
   // A line the reader could not read, that is none of the window's words: text under other text, or too small.
   const unread = lines.filter(
     (l) =>

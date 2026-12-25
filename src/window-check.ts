@@ -501,7 +501,8 @@ export const UNDER: Record<string, string> = {
   "view project/overview:Completed": "tasksShopDone",
   "view project/tasks:Blocked": "tasksShopBlocked",
   "view project/plan:To Do": "tasksShopTodo",
-  "view projects-page:with a Commander working": "projectsWorking",
+  // A project's own count: its open decisions and its agents stopped at a question.
+  "view project/overview:Needs you": "needYouShop",
   // Figures of this computer itself: held to a range.
   CPU: "range:0..100",
   RAM: "range:0..100",
