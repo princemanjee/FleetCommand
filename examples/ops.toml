@@ -64,6 +64,7 @@ classes = ["claude-code", "antigravity"]   # cloud routes, in order, for a Task 
 fallback = "opencode"                      # the next route when every cloud route is signed out or full
 fallback_model = "omniroute/qwen3-coder"   # a local model through OmniRoute
 login_check_minutes = 15                   # real login checks of each machine this often
+director_wait_minutes = 30                 # a Task no machine can take this long is asked about (the Orchestrator's question)
 
 [director.caps]                            # agents at once, all machines together
 claude-code = 15

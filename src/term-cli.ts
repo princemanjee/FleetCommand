@@ -655,14 +655,15 @@ async function runServeForward(a: ServeArgs, o: TermDeps): Promise<number> {
         : await anyFreePort();
   const logFile = `${previewDir(fleetHome)}/term-${safeName(sector)}@${remotePort}.log`;
   mkdirSync(dirname(logFile), { recursive: true });
-  const argv = previewSshArgv(
-    target,
-    localPort,
-    remotePort,
-    o.sshProgram ?? "ssh",
-  );
   let child: SpawnedForward;
   try {
+    // Inside the try: a destination ssh could read as an option is refused here, with its reason.
+    const argv = previewSshArgv(
+      target,
+      localPort,
+      remotePort,
+      o.sshProgram ?? "ssh",
+    );
     child = (o.spawnForward ?? spawnDetachedForward)(argv, logFile);
   } catch (e) {
     return reportFailure(
