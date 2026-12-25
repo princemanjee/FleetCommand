@@ -138,6 +138,7 @@ export const LIVE_FILES: readonly string[] = [
   "route-watch.json",
   "decision-suggestions.json",
   "fleet-members.json",
+  "fleet-presence.json",
 ];
 
 /**
