@@ -103,10 +103,11 @@ const BAD = [
 ];
 
 test("private addresses, folders and machine names are refused in the docs, the site pages and README", () => {
-  for (const line of BAD) {
-    const d = folder({ "docs/a.md": line });
-    expect([line, privateInCommit(d, commit(d)).length]).toEqual([line, 1]);
-  }
+  // One repository for every line: a repository each passes the time limit on a loaded machine.
+  const all = folder({ "docs/a.md": BAD.join("\n") });
+  expect(privateInCommit(all, commit(all)).map((l) => l.split(":")[1])).toEqual(
+    BAD.map((_, i) => String(i + 1)),
+  );
   const d = folder({
     "docs/a.md": `studio workshop-pc travel-laptop 192.0.2.14 127.0.0.1 100.64.0.0/10 C:\\sample C:\\Users\\<name> ${FIRST.toLowerCase()}manjee`,
     "about.md": `by ${AUTHOR}`,
@@ -131,6 +132,16 @@ test("the built site is searched for them too", () => {
   });
   expect(privateInSite(d, at, site)).toEqual([
     "docs/a.html:2: a private network address",
+  ]);
+});
+
+test("the owner's quoted words pass as they are, and nothing else on their line", () => {
+  const words = `On the Mac in Docker, one copy restarted by Docker; the PC and ${["R", "OG"].join("")} reach it over the network they already use`;
+  const d = folder({ "docs/a.md": `- D6: "${words}"` });
+  expect(privateInCommit(d, commit(d))).toEqual([]);
+  put(d, { "docs/a.html": `<li>D6: “${words}” at ${IP}</li>` });
+  expect(privateInCommit(d, commit(d))).toEqual([
+    "docs/a.html:1: a private network address",
   ]);
 });
 

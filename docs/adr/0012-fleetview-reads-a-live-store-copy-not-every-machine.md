@@ -11,7 +11,7 @@ His answers, quoted exactly:
 - D3: "The window connects to the store itself over WebSocket"
 - D4: "Draw the last values only, marked 'as of <time>', until the store is back"
 - D5: "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage"
-- D6: "On the Mac in Docker, one copy restarted by Docker; the PC and the travel laptop reach it over the network they already use"
+- D6: "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use"
 - D7: "Decisions and Dashboard first, then the rest page by page"
 - D8: "Yes: the window shows its own change at once; nothing else moves until the store is back"
 - D9: "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret"
