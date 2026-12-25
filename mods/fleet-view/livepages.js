@@ -490,7 +490,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
   return out;
 }
 
-const OPEN_REPORTS = new Set(["paused", "needs-decision", "blocked"]);
+const OPEN_REPORTS = new Set(["paused", "needs-decision", "unknown", "blocked"]);
 /**
  * `fleetctl status --json` of each machine, from the `agents` values (task P26.SS4.SH1.T2): [{ fleet, list }], `list` the
  * spacedocks of that machine as { spacedock, path, inFlight: [{ id, open: [{ state, line, at }], last: { line, at } }] }.

@@ -117,7 +117,7 @@ function agentRow(v: Obj): Obj {
   return out;
 }
 
-const OPEN_REPORTS = ["paused", "needs-decision", "blocked"];
+const OPEN_REPORTS = ["paused", "needs-decision", "unknown", "blocked"];
 
 /** What the `decisions` bucket holds that waits on the owner or was answered; suggested options are not decisions. */
 const DECISION_KINDS = ["hold", "permission", "approval", "asks"];

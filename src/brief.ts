@@ -21,6 +21,7 @@ import {
   type PlanItem,
   requirePlan,
 } from "./plan-store.ts";
+import { proofFile } from "./proof.ts";
 import { reaOfferLines } from "./rea-tool.ts";
 import {
   defaultSitrepFetch,
@@ -34,6 +35,10 @@ export const BRIEF_KINDS = ["build", "scout"] as const;
 export type BriefKind = (typeof BRIEF_KINDS)[number];
 
 export class BriefError extends Error {}
+
+/** In every brief (the owner's D8; task P29.SS2.SH1.T1). */
+export const UNKNOWN_LINE =
+  "If you cannot establish something, say so with `fleetctl report unknown`; a guess reported as fact is a failure.";
 
 /**
  * The brief's text, in one place: everything that is fixed, plus the lines that differ
@@ -57,17 +62,24 @@ export const BRIEF_TEMPLATES = {
     'fleetctl report working "what you are doing"',
     'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]',
     "  A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.",
+    'fleetctl report unknown "what you could not establish" --key <slug> [--step "<what would settle it>"]',
     'fleetctl report blocked "what is stuck" --key <slug>',
     'fleetctl report paused "what you are waiting for"',
     'fleetctl report resolved "what closed it" --key <slug>',
-    'fleetctl report done "what you delivered"',
-    'fleetctl report failed "what went wrong"',
   ],
+  /** How a run ends: a build Task's done report needs its proof (task P29.SS2.SH1.T1). */
+  finish: {
+    build: (task: string) => [
+      'fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" names your own)',
+      `fleetctl report done "what you delivered" --proof ${proofFile(task)}`,
+    ],
+    scout: () => ['fleetctl report done "what you delivered"'],
+  },
   done: {
     build: [
       "The task's description says what done means for this task; meet it.",
       "The work is committed on the berth's branch and the project's check passes.",
-      "Report done with a line that says what you delivered.",
+      "Report done with its proof and a line that says what you delivered.",
     ],
     scout: [
       "The task's description says what to scout; answer it.",
@@ -294,8 +306,13 @@ export function renderBrief(input: BriefInput): string {
     `  route: ${charter.routes.commander ?? "none"}`,
   );
   for (const l of BRIEF_TEMPLATES.commit) lines.push(`  ${l}`);
+  lines.push(`  ${UNKNOWN_LINE}`);
   lines.push("", "Reporting  (run from the berth)");
   for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
+  // A REA or grilling Task finishes with a written report, checked on its own (src/empty-done.ts).
+  const finish = kind === "scout" || rea || grill ? "scout" : "build";
+  for (const l of BRIEF_TEMPLATES.finish[finish](item.id)) lines.push(`  ${l}`);
+  lines.push('  fleetctl report failed "what went wrong"');
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
   for (const l of scan !== undefined
     ? scanDone(scan)

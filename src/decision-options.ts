@@ -62,6 +62,33 @@ export function optionsProblem(options: DecisionOption[]): string | undefined {
 }
 
 /**
+ * The three fixed options of a `fleetctl report unknown` (task P29.SS2.SH1.T1). Looking further is recommended when
+ * the agent named the step that would settle it; with none named, the level above is.
+ */
+export function unknownOptions(step?: string): DecisionOption[] {
+  const named = step?.replace(/\s+/g, " ").trim() ?? "";
+  return [
+    {
+      text: `look further with ${named === "" ? "a step you name in the answer" : named}`,
+      recommended: named !== "",
+      reason: "The agent goes on until that step has shown it, or has not.",
+    },
+    {
+      text: "stop here",
+      recommended: false,
+      reason:
+        "Nothing more is spent on it; the work goes on with this stated as not known.",
+    },
+    {
+      text: "ask the level above",
+      recommended: named === "",
+      reason:
+        "Whoever gave the work may know it, or know who does, before more is spent looking.",
+    },
+  ];
+}
+
+/**
  * Build options from the flag lists of `--option`, `--reason` (one per option, in order) and
  * `--recommend` (an option's 1-based number or its text). Throws the plain refusal.
  */

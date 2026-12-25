@@ -279,6 +279,10 @@ export async function runReportStatus(
     typeof a.line === "string" ? a.line.replace(/\s+/g, " ").trim() : "";
   const key =
     typeof a.key === "string" && a.key.trim() !== "" ? a.key.trim() : undefined;
+  const proof =
+    typeof a.proof === "string" && a.proof.trim() !== ""
+      ? a.proof.trim()
+      : undefined;
   if (!(REPORT_TOOL_STATES as readonly string[]).includes(state))
     return {
       text: `report_status refused: state must be one of ${REPORT_TOOL_STATES.join(", ")} (to ask a question use ask_owner)`,
@@ -286,7 +290,12 @@ export async function runReportStatus(
     };
   try {
     const r = await report(
-      { state, line, ...(key === undefined ? {} : { key }) },
+      {
+        state,
+        line,
+        ...(key === undefined ? {} : { key }),
+        ...(proof === undefined ? {} : { proof }),
+      },
       d,
     );
     const extra =

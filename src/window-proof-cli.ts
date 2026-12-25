@@ -7,8 +7,13 @@
 import { hostname } from "node:os";
 import { terminalRole } from "./agent-guard.ts";
 import type { Platform } from "./paths.ts";
-import { type PlanCommandOptions, runPlanCommand } from "./plan-command.ts";
+import {
+  assertNotAgent,
+  type PlanCommandOptions,
+  runPlanCommand,
+} from "./plan-command.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { proofHolds } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import {
   type CallerContext,
@@ -138,7 +143,10 @@ export async function passGate(
   };
 }
 
-/** `fleetctl task accept <task> <words> [--owner-override "<words>"]`: the gate, then the accept. */
+/**
+ * `fleetctl task accept <task> <words> [--owner-override "<words>"]`: the gate, then the Task's proof run again
+ * (task P29.SS2.SH1.T1), then the accept.
+ */
 export async function runTaskAccept(
   args: string[],
   o: PlanCommandOptions,
@@ -158,6 +166,16 @@ export async function runTaskAccept(
         return 1;
       }
       for (const l of g.lines) o.out(l);
+      // Only for an accept that would go on: a refused caller runs and rejects nothing.
+      if (rest.filter((a) => !a.startsWith("--")).length >= 2) {
+        await assertNotAgent(
+          "accept",
+          o.cwd ?? ".",
+          o.platform ?? (process.platform as Platform),
+          o,
+        );
+        if (!(await proofHolds(root, task, o))) return 1;
+      }
     }
     return await runPlanCommand("task", ["accept", ...rest], o);
   } catch (e) {

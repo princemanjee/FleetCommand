@@ -103,6 +103,7 @@ import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
+import { runProofCommand } from "./proof-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
 import { makeReaHooks } from "./rea.ts";
 import { REA_RUN_TIMEOUT } from "./rea-run.ts";
@@ -186,6 +187,7 @@ export const HELP_LINES: readonly string[] = [
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
   "  report <state> <line>       Report status from inside an agent's copy",
+  "  proof run | check <task>    Run a task's try-it commands, or run its proof again",
   "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
@@ -203,6 +205,8 @@ export const HELP_LINES: readonly string[] = [
 const REPORT_USAGE = [
   "Usage: fleetctl report <state> <line> [--key <slug>]",
   "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
+  "       fleetctl report unknown <what> --key <slug> [--step <what would settle it>]",
+  "       fleetctl report done <line> --proof <file>  (a build Task; the file is from fleetctl proof run)",
 ].join("\n");
 
 async function runReport(
@@ -216,10 +220,14 @@ async function runReport(
   const reasons: string[] = [];
   const recommend: string[] = [];
   let multi = false;
+  const steps: string[] = [];
+  const proofs: string[] = [];
   const lists: Record<string, string[]> = {
     "--option": texts,
     "--reason": reasons,
     "--recommend": recommend,
+    "--step": steps,
+    "--proof": proofs,
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
@@ -282,6 +290,8 @@ async function runReport(
       key,
       options,
       multi,
+      ...(steps.length === 0 ? {} : { step: steps.at(-1) }),
+      ...(proofs.length === 0 ? {} : { proof: proofs.at(-1) }),
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
     if (r.mirrorError)
@@ -687,6 +697,9 @@ export function main(
     err("Usage: fleetctl spacedock ls [--strays] [--json]");
     return 1;
   }
+  // A Task's proof: its try-it commands run, and run again (task P29.SS2.SH1.T1).
+  if (args[0] === "proof")
+    return runProofCommand(args.slice(1), { out, err, home: homedir() });
   // The window-proof gate (task P10.SS1.SH1.T233) runs before `task accept`; `task proof` records it.
   if (args[0] === "task" && (args[1] === "accept" || args[1] === "proof"))
     return (args[1] === "accept" ? runTaskAccept : runTaskProof)(

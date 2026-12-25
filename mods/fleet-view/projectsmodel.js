@@ -68,6 +68,7 @@ export function isOpenHold(h, now = Date.now()) {
 const REPORT_WORDS = {
   paused: "The Commander paused",
   "needs-decision": "The Commander asks",
+  unknown: "The Commander could not find out",
   blocked: "The Commander is stuck",
 };
 
