@@ -35,7 +35,9 @@ export const LOG_LOOK_BACK = 2000;
 /** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
 export const POLL_EVERY_MS = 300000;
 /** After a poll that failed, the next one this soon, so a store that comes back is read within seconds. */
-export const POLL_DOWN_MS = 10000;
+// Task P10.SS1.SH1.T230: 3 s, not 10 s: a store that came back after a drop was seen 5 to 10 s later, and the plan read
+// after it waited for that.
+export const POLL_DOWN_MS = 3000;
 /** A whole poll ends by this time, whatever happens. */
 export const POLL_LIMIT_MS = 120000;
 /** How long the store has to answer the sign-in, one request, or the next value of a page being read. */
