@@ -23,6 +23,7 @@ const planlast: Any = await import(mod("planlast.js"));
 const pace: Any = await import(mod("drawpace.js"));
 const start: Any = await import(mod("livestart.js"));
 const views: Any = await import(mod("views.js"));
+const sidebar: Any = await import(mod("sidebar.js"));
 
 const png = (w: number, h: number, red: (x: number, y: number) => boolean) => {
   const raw = Buffer.alloc((w * 3 + 1) * h, 250);
@@ -317,18 +318,22 @@ describe("a short draw", () => {
   afterEach(() => {
     G.__fvOpenedAt = opened;
   });
-  test("is what a window that has just opened makes, and one whose draws are cut off again and again", () => {
+  test("is what a window that has just opened makes, and one whose draw was cut off, each time for longer", () => {
     const now = 1_000_000_000;
     expect(pace.lightLeft({}, now, now - 1000)).toBe(pace.LIGHT_OPEN_MS - 1000);
     const v: Any = {};
     const left = (at: number) => pace.lightLeft(v, at, 0);
+    expect(left(now)).toBe(0);
     pace.wasCut(v, now);
-    expect(left(now)).toBe(0); // one cut is chance
-    pace.wasCut(v, now + 100);
-    expect(left(now + 100)).toBe(pace.LIGHT_MS);
-    pace.wasCut(v, now + 200);
-    expect(left(now + 200)).toBe(2 * pace.LIGHT_MS);
-    expect(left(now + 201 + 2 * pace.LIGHT_MS)).toBe(0);
+    expect(left(now)).toBe(pace.LIGHT_MS);
+    // A short draw that is cut off too keeps it short, and no longer than that.
+    pace.wasCut(v, now + 1000);
+    expect(left(now + 1000)).toBe(pace.LIGHT_MS);
+    // The next full draw is cut off as well: twice as long until another is tried.
+    const next = now + 1000 + pace.LIGHT_MS;
+    expect(left(next)).toBe(0);
+    pace.wasCut(v, next);
+    expect(left(next)).toBe(2 * pace.LIGHT_MS);
   });
   test("is told to the part, and all of it is drawn when that time is over", () => {
     G.__fvOpenedAt = Date.now();
@@ -395,6 +400,12 @@ describe("a short draw", () => {
     };
     expect(count(true)).toEqual([planview.TREE_LIGHT, planview.CARDS_LIGHT]);
     expect(count(false)).toEqual([planview.TREE_ROWS, planview.CARDS]);
+  });
+  test("of the icon rail reads the app's key list once, not once for each icon", () => {
+    const before = mock.keyReads.n;
+    const side = Object.create(sidebar.Sidebar.prototype);
+    side.activityBar({ chrome: "#000000" }, { kind: "dashboard" });
+    expect(mock.keyReads.n - before).toBe(1);
   });
   test("of the chat has its newest lines, and Earlier goes on from them", () => {
     const list = Array.from({ length: 200 }, (_, i) => i);

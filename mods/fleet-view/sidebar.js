@@ -113,8 +113,8 @@ const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", s
 // tooltip and the page's banner. It showed "!" in place of the number then, so the badge said nothing of the
 // two decisions the page listed. "!" is left for an unsent answer with nothing waiting.
 export const decBadgeText = (dec) => (Number(dec?.n) > 0 ? String(Math.min(99, Number(dec.n))) : dec?.unsynced ? "!" : "");
-export function keyOf(cmd) {
-  try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
+export function keyOf(cmd, all) {
+  try { return all.find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
 }
 const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
@@ -600,9 +600,12 @@ export class Sidebar {
     const dec = shared("mp.decisions") ?? {};
     // An answer that never reached origin (task P4.SS1.SH1.T9) is red whatever else waits.
     const decColor = dec.unsynced || dec.level === "red" ? BAD : dec.level === "yellow" ? WARN : null;
+    // Read once a draw: the app copies its whole key list into the script on each call, which was most of this part's draw.
+    let all = [];
+    try { all = keys() ?? []; } catch {}
     const cell = (a) => {
       const active = a.id === lit, kb = aFocus && this.actSel === a.id;
-      const key = keyOf(a.cmd);
+      const key = keyOf(a.cmd, all);
       const alert = a.id === "decisions" ? decColor : null;
       const lost = a.id === "decisions" && dec.unsynced ? `\nWarning: ${dec.unsynced} answer${dec.unsynced === 1 ? "" : "s"} not on origin` : "";
       const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert && dec.n > 0 ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : ", work continues"}` : ""}${lost}`;
