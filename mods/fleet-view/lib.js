@@ -3047,11 +3047,12 @@ export function terminalsIn(fleet, spacedock, own) {
 // index and passes it on: each list is read at most once, on first use, and looked up by address and by
 // space/tab; a lookup returns what the list's first match was. A read that throws is not kept (the next use
 // throws again), so callers keep their own try / catch.
-export function liveIndex() {
+// `read`: the agent and terminal lists, for a caller that has read them already.
+export function liveIndex(read = {}) {
   const once = (read, build) => { let v, done = false; return () => { if (!done) { v = build(read()); done = true; } return v; }; };
   const first = (m, k, x) => { if (!m.has(k)) m.set(k, x); };
   const sub = (m, k) => { let x = m.get(k); if (!x) m.set(k, (x = new Map())); return x; };
-  const ag = once(() => agents(), (list) => {
+  const ag = once(() => read.agents ?? agents(), (list) => {
     const byAddr = new Map(), byTab = new Map(), byName = new Map();
     for (const a of list) {
       const all = byAddr.get(a.address); if (all) all.push(a); else byAddr.set(a.address, [a]);
@@ -3061,7 +3062,7 @@ export function liveIndex() {
     }
     return { byAddr, byTab, byName };
   });
-  const tm = once(() => terminals(), (list) => {
+  const tm = once(() => read.terminals ?? terminals(), (list) => {
     if (!Array.isArray(list)) return { list: false, byAddr: new Map(), machines: new Set() };
     const byAddr = new Map(), machines = new Set();
     for (const y of list) {
