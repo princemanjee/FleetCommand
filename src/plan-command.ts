@@ -271,7 +271,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   start: [],
   done: [],
   block: ["reason"],
-  note: ["by"],
+  note: ["by", "text", "at"],
   comments: [],
   accept: [],
   reject: [],
@@ -303,7 +303,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   init: [],
   assign: ["clear"],
   note: ["no-send"],
-  comments: ["json"],
+  comments: ["json", "counts"],
   sync: ["json", "home"],
   conflicts: ["json", "all"],
   home: ["clear", "json", "here"],
@@ -328,8 +328,8 @@ export const PLAN_USAGE = [
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
-  "       fleetctl task note <id> <line> [--by <agent>] [--no-send]   (a comment on the Task's card; the owner's goes to the Task's running agent through its inbox, unless --no-send; in an agent's isolated copy the author is that agent)",
-  "       fleetctl task comments <id> [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's)",
+  "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent never writes as the owner; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
+  "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
@@ -365,6 +365,11 @@ function parseArgs(verb: string, rest: string[]): Parsed {
   const positional: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
+    // After `--` every word is text, whatever it starts with.
+    if (a === "--") {
+      positional.push(...rest.slice(i + 1));
+      break;
+    }
     if (!a.startsWith("--")) {
       positional.push(a);
       continue;
@@ -385,6 +390,9 @@ function parseArgs(verb: string, rest: string[]): Parsed {
       }
       if (flags.has(name)) throw new PlanError(`--${name} given twice`);
       flags.set(name, value);
+    } else if (verb === "note" && /\s/.test(a)) {
+      // A comment that starts with dashes: no option holds a space.
+      positional.push(a);
     } else throw new PlanError(`unknown option --${name} for ${verb}`);
   }
   return { flags, positional };
@@ -595,6 +603,35 @@ function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
   return str(p, "by") ?? (env !== "" ? env : (berth ?? ADMIRAL));
 }
 
+/**
+ * Who writes a note. Only the owner's own words stand under his name: an agent (told by its isolated copy, its
+ * terminal's role or its dispatch, src/agent-guard.ts) that gives his name is refused, and one that gives none is itself.
+ */
+async function noteAuthor(
+  p: Parsed,
+  o: PlanCommandOptions,
+  cwd: string,
+  berth?: string,
+): Promise<string> {
+  const by = author(p, o, berth);
+  const { commentKind } = await import("./task-comments.ts");
+  if (commentKind(by) !== "owner") return by;
+  const { agentCaller } = await import("./agent-guard.ts");
+  const agent = await agentCaller({
+    cwd,
+    platform: o.platform,
+    home: o.home,
+    env: o.env,
+    callerRole: o.callerRole,
+  });
+  if (agent === undefined) return by;
+  const task = ((o.env ?? process.env).FLEET_COMMANDER_TASK ?? "").trim();
+  if (str(p, "by") === undefined && task !== "") return BERTH_PREFIX + task;
+  throw new PlanError(
+    `refused: ${agent.why}, and only the owner writes as the owner; give your own name with --by <agent>`,
+  );
+}
+
 /** The spacedock `dir` belongs to and, inside an agent's isolated copy, that copy's name (`cmd-<task>`). */
 function berthOf(
   dir: string,
@@ -610,6 +647,11 @@ function berthOf(
     return {};
   }
 }
+
+const isIsoTime = (s: string): boolean => {
+  const t = Date.parse(s);
+  return !Number.isNaN(t) && new Date(t).toISOString() === s;
+};
 
 function requireTask(item: PlanItem, group: Group): void {
   if (group === "task" && item.level !== "task")
@@ -1364,38 +1406,46 @@ export async function runPlanCommand(
         return 0;
       }
       case "note": {
-        expectPositional(p, verb, 2);
+        const words = str(p, "text");
+        expectPositional(p, verb, words === undefined ? 2 : 1);
         const id = p.positional[0] as string;
+        const at = str(p, "at");
+        if (at !== undefined && !isIsoTime(at))
+          throw new PlanError(
+            `--at: expected a time like 2026-12-25T10:00:00.000Z, got "${at}"`,
+          );
         const { berth } = berthOf(cwd, platform, o.home);
         const { item, note } = await noteItem(
           root,
           id,
-          p.positional[1] as string,
+          words ?? (p.positional[1] as string),
           // A proof window's words are never recorded as the owner's.
-          ownerSpeaker(author(p, o, berth), root, o.env),
-          so,
+          ownerSpeaker(await noteAuthor(p, o, cwd, berth), root, o.env),
+          at === undefined ? so : { ...so, once: at },
         );
-        // The owner's comment reaches the Task's agent; an agent's copy never speaks for the owner.
+        // The owner's own comment, which names him, reaches the Task's agent. A note with no --by (a script's, the
+        // First Mate's) only stands on the card.
         let sent: string | undefined;
-        if (berth === undefined && p.flags.get("no-send") !== true) {
+        if (str(p, "by") !== undefined && p.flags.get("no-send") !== true) {
           const { deliverComment } = await import("./task-comments.ts");
-          try {
-            sent = await deliverComment(root, item, note, {
-              ...so,
-              ...(o.core === undefined ? {} : { core: o.core }),
-            });
-          } catch (e) {
-            if (!(e instanceof InboxError || e instanceof LedgerError)) throw e;
-            throw new PlanError(
-              `the comment is on the card of ${id}, but it was not sent to its agent: ${e.message}`,
-            );
-          }
+          sent = await deliverComment(root, item, note, {
+            ...so,
+            ...(o.core === undefined ? {} : { core: o.core }),
+          });
         }
         o.out("ok");
         if (sent !== undefined) o.out(sent);
         return 0;
       }
       case "comments": {
+        if (p.flags.get("counts") === true) {
+          expectPositional(p, verb, 0);
+          const { commentCounts } = await import("./task-comments.ts");
+          const n = commentCounts(root, requirePlan(root, so).items, so);
+          if (p.flags.get("json") === true) o.out(JSON.stringify(n));
+          else for (const [id, c] of Object.entries(n)) o.out(`${id}  ${c}`);
+          return 0;
+        }
         expectPositional(p, verb, 1);
         const item = findItem(requirePlan(root, so), p.positional[0] as string);
         requireTask(item, group);

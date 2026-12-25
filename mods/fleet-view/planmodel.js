@@ -240,7 +240,9 @@ export function agentChip(task, terminal) {
 /** `fleetctl task comments <id> --json`: notes, the agent's reports, dispatches, acceptances and rejections, oldest first. */
 export const commentsCall = (task, root) => [["task", "comments", String(task)], { json: true, ...rootOpt(root) }];
 /** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. */
-export const commentCall = (task, text, root) => [["task", "note", String(task), String(text)], { by: "admiral", ...rootOpt(root) }];
+export const commentCall = (task, text, root, at) => [["task", "note", String(task)], { text: String(text), at, by: "admiral", ...rootOpt(root) }];
+/** How many comments every card has, in one read: `{ <task>: n }`. */
+export const commentCountsCall = (root) => [["task", "comments"], { counts: true, json: true, ...rootOpt(root) }];
 const OWNER_BY = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
 const SYSTEM_BY = new Set(["system", "fleetctl", "watcher"]);
 /** The kind of a comment from who wrote it; the same rule as src/task-comments.ts. */
