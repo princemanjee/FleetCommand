@@ -40,13 +40,20 @@
     "test:targeted": "bun scripts/test-targeted.ts",
     "docs:site": "bun scripts/docs-site.ts",
     "docs:pages": "bun scripts/pages-site.ts",
+    "parts:build": "bun scripts/parts-build.ts",
+    "parts:clone": "bun scripts/parts-clone.ts",
+    "parts:gallery": "bun scripts/parts-gallery.ts",
+    "parts:fixtures": "bun scripts/parts-fixtures.ts",
     "pages:publish": "bun scripts/pages-publish.ts",
     "check": "bun run check:plain-words && bun run check:secrets:all && bun run check:public && bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },
   "devDependencies": {
+    "@astrojs/compiler": "4.0.0",
     "@biomejs/biome": "2.2.4",
     "@types/bun": "1.4.4",
     "dompurify": "3.5.0",
+    "handlebars": "4.7.10",
+    "liquidjs": "10.31.1",
     "marked": "13.0.3",
     "mermaid": "11.4.1",
     "typescript": "5.9.2"

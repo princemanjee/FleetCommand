@@ -13,28 +13,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { findSh } from "./find-sh.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const hook = join(repoRoot, ".githooks", "pre-commit");
 let scratch = "";
 
-// The shell git itself runs hooks with. On Windows, `sh` is often not on the PATH of a PowerShell
-// session, but Git for Windows ships one beside git, so find it through git.
-function findSh(): string {
-  if (process.platform !== "win32") return "sh";
-  const onPath = spawnSync("where", ["sh"], { encoding: "utf8" });
-  if (onPath.status === 0) return onPath.stdout.split(/\r?\n/)[0] as string;
-  const exec = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
-  const root = resolve(String(exec.stdout ?? "").trim(), "..", "..", "..");
-  for (const rel of [
-    ["bin", "sh.exe"],
-    ["usr", "bin", "sh.exe"],
-  ]) {
-    const candidate = join(root, ...rel);
-    if (existsSync(candidate)) return candidate;
-  }
-  return "sh";
-}
+// The shell git itself runs hooks with (test/find-sh.ts).
 const sh = findSh();
 
 // The repo's node_modules, found the way the hook and the merge guard find it: walk up from the

@@ -182,6 +182,42 @@
       "words": "tesseract"
     },
     {
+      "file": "assets/parts/img/five-jobs-bento/agents-own-copy.webp",
+      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
+      "made_by": "scripts/parts-build.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/parts/img/five-jobs-bento/director-decisions.webp",
+      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
+      "made_by": "scripts/parts-build.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/parts/img/five-jobs-cards/agents-own-copy.webp",
+      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
+      "made_by": "scripts/parts-build.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/parts/img/five-jobs-cards/director-decisions.webp",
+      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
+      "made_by": "scripts/parts-build.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/parts/img/five-jobs-rows/agents-own-copy.webp",
+      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
+      "made_by": "scripts/parts-build.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "assets/parts/img/five-jobs-rows/director-decisions.webp",
+      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
+      "made_by": "scripts/parts-build.ts",
+      "words": "tesseract"
+    },
+    {
       "file": "docs/manuals/development/img/mac-agents-in-berths.png",
       "sha256": "2b250dcd29ee1bc9ba494a38840ebc6a589c3b27cf71bb74d580b8d153eebc73",
       "made_by": "scripts/manual-pictures.ts",
