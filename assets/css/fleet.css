@@ -55,7 +55,10 @@ code,pre{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;back
 code{padding:1px 5px;color:var(--gold)}
 pre{padding:12px 14px;overflow:auto;border-left:6px solid var(--violet)}
 pre code{padding:0;background:none;color:var(--fg)}
+code{overflow-wrap:break-word}
+pre code{overflow-wrap:normal}
 pre.mermaid{background:none;border:0;text-align:center}
+.edgeLabel p{color:#fff!important}
 .highlight{background:none}
 table{border-collapse:collapse;display:block;overflow:auto;margin:16px 0}
 th{background:var(--slate);color:#fff;font-family:Antonio,"Arial Narrow",sans-serif;letter-spacing:.05em;text-transform:uppercase;font-weight:400}

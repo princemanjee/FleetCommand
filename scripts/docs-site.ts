@@ -408,6 +408,8 @@ pre,code{background:var(--code);border-radius:4px;font:14px/1.5 ui-monospace,SFM
 code{padding:1px 4px}
 pre{padding:10px 12px;overflow:auto}
 pre code{padding:0;background:none}
+code{overflow-wrap:break-word}
+pre code{overflow-wrap:normal}
 pre.mermaid{background:none;text-align:center}
 table{border-collapse:collapse;display:block;overflow:auto}
 th,td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}

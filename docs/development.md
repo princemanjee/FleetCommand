@@ -2972,7 +2972,7 @@ The window logs the first frame with chat lines (how long after the chat started
 
 The try-it in the real window: `bun dev/t176-chat-window.ts <out> --ledger <real events.jsonl> [--dir <folder for the copy>] [--runs 6] [--view project|mailbox]`. It copies the real ledger into a throwaway project (on `W:` for the PC, with `--dir W:\`), has this checkout's fleetctl write one line there (which builds `chat.jsonl` from the whole ledger), and starts Herdr with this checkout's FleetView, a Herdr home, a private core and a fleet home of its own, on a hidden desktop on Windows and off every screen on macOS. It starts the window `--runs` times on the project (its chat) or on the Mailbox page, and reads each start's line from `chat-first.log`. A window that does not open within 60 s is logged and started once more. On the PC on 19 Dec, with a copy of its 3,032,821-byte ledger (a 261,539-byte chat file) and the CPU at 100% for every start:
 
-| | First start, nothing saved | Restarts 2 to 6, from the saved list |
+| Measure | First start, nothing saved | Restarts 2 to 6, from the saved list |
 | --- | --- | --- |
 | Chat (ms after the chat started) | 2,451 (183 lines, from the conversation) | 49, 56, 94, 99, 59 |
 | Mailbox (ms after FleetView loaded) | 2,724 (from the full load) | 48, 47, 59, 64, 52 |

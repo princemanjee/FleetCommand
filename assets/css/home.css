@@ -636,6 +636,7 @@ body.hyp-env.home {
   background: #3a3f4d;
 }
 .home-shot-bar b {
+  color: #c9d1e3;
   margin-left: var(--space-2);
   font-weight: 600;
 }
