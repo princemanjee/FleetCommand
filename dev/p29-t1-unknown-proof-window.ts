@@ -1,5 +1,5 @@
-// Task P29.SS2.SH1.T1 proof: `report unknown` and a proof's result in the real window. One throwaway project with three
-// Tasks, made with the real `fleetctl`: one done with a proof that holds, one that reports unknown, and one whose code
+// Task P29.SS2.SH1.T1 proof: `report unknown` and a proof's result in the real window. One throwaway project with four
+// Tasks, made with the real `fleetctl`: one done with a proof that holds, one that reports unknown, one from before proofs, and one whose code
 // breaks after its proof, so `task accept` refuses it and the First Mate sends it back. Then the Decisions page, the project's
 // page, the Ship's Log, and the panels of the Task whose proof held and of the one whose proof was refused.
 // The fleet home, the core and the Herdr home are temporary and the window is hidden (dev/proof-window.ts).
@@ -15,7 +15,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
@@ -49,10 +51,24 @@ const expectThat = (what: string, ok: boolean) => {
 };
 
 const core = startCore(hc, fleetHome);
-// A home folder of its own and a core not named after this computer. The Overview still shows this computer's spend.
+// A home folder of its own, so the spend read from session logs is nothing and never this computer's (Windows asks
+// USERPROFILE for it, the others HOME), and a core not named after this computer.
 const fakeHome = join(root, "home");
 mkdirSync(fakeHome);
 core.env.HOME = fakeHome;
+core.env.USERPROFILE = fakeHome;
+// StarFleet Command: a stand-in with no usage, so the service this computer really runs is never asked.
+const gateway = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+  res.setHeader("content-type", "application/json");
+  if (path === "/api/usage/history") res.end('{"history":[]}');
+  else if (path === "/api/keys") res.end('{"keys":[]}');
+  else {
+    res.statusCode = 404;
+    res.end("{}");
+  }
+});
+await new Promise<void>((r) => gateway.listen(0, "127.0.0.1", () => r()));
 const stateRoot = (
   process.platform === "win32" ? core.env.LOCALAPPDATA : core.env.XDG_STATE_HOME
 ) as string;
@@ -64,7 +80,7 @@ const coreJson = join(
 );
 const server = (verb: string) =>
   spawnSync(hc, ["server", verb], {
-    env: { ...core.env, USERPROFILE: fakeHome },
+    env: core.env,
     windowsHide: true,
   });
 server("stop");
@@ -119,6 +135,32 @@ try {
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "init");
   must(dir, "commission", dir);
+  // The fleet carries a made-up machine name, never this computer's.
+  const settingsFile = join(fleetHome, "settings.json");
+  const settings = existsSync(settingsFile)
+    ? JSON.parse(readFileSync(settingsFile, "utf8"))
+    : { schema_version: 1 };
+  writeFileSync(
+    settingsFile,
+    JSON.stringify({
+      ...settings,
+      fleet_name: "sample-pc",
+      name: "sample-pc",
+      starfleet_command: `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`,
+    }),
+  );
+  writeFileSync(join(fleetHome, "fleet.name"), "sample-pc\n");
+  // Not `spawnSync`: the stand-in answers from this process.
+  const asked = Bun.spawn(
+    [process.execPath, join(top, "src", "cli.ts"), "spend", "--json"],
+    { cwd: dir, env: core.env, stdout: "pipe", windowsHide: true },
+  );
+  const spend = await new Response(asked.stdout).text();
+  say(`$ fleetctl spend --json\n${spend.slice(0, 1500)}`);
+  expectThat(
+    "nothing of this computer's spend is read",
+    !/"(?:usd|cost|total)[^"]*":\s*[1-9]/.test(spend),
+  );
   /** A build Task with its isolated copy and a committed file its try-it step reads. */
   const task = (title: string) => {
     const id =
@@ -189,6 +231,23 @@ try {
     "its proof does not hold: check.txt says it broke, not ok",
   );
 
+  // Finished before proofs were asked for: in review, with no proof. It is the First Mate's, not the owner's.
+  const old = task("Paint the lamp post");
+  const put = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `const { markReady } = await import(${JSON.stringify(join(top, "src", "plan-store.ts"))}); await markReady(process.argv[1], process.argv[2]);`,
+      dir,
+      old.id,
+    ],
+    { cwd: dir, env: core.env, encoding: "utf8", windowsHide: true },
+  );
+  expectThat(
+    `an old Task is in review with no proof ${put.stderr}`.trim(),
+    put.status === 0,
+  );
+
   const il: string[] = [];
   const ic = runInstallCommand(["ui"], {
     out: (l) => il.push(l),
@@ -252,6 +311,8 @@ try {
     ["go:decisions", "1-decisions"],
     [`task:local:Lantern|${holds.id}`, "5-task-proof-held"],
     [`task:local:Lantern|${broken.id}`, "6-task-proof-refused"],
+    ["go:mailbox", "7-mailbox"],
+    ["tasks-page", "8-tasks"],
   ] as const) {
     const d = run(["do", `fleet-view.${cmd}`]);
     expectThat(`opened ${cmd} ${d.stderr}`.trim(), d.status === 0);
@@ -267,7 +328,16 @@ try {
     pw.close();
   }
   core.stop();
-  writeFileSync(join(out, "run-log.txt"), `${log.join("\n")}\n`);
+  gateway.close();
+  // The log names neither this computer nor its user.
+  const mine = new RegExp(
+    [hostname(), userInfo().username].map((w) => RegExp.escape(w)).join("|"),
+    "gi",
+  );
+  writeFileSync(
+    join(out, "run-log.txt"),
+    `${log.join("\n").replace(mine, "<this computer>")}\n`,
+  );
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
