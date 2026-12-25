@@ -273,10 +273,18 @@ export function judgePage(
       const dashes: string[] = [];
       p.words.forEach((w, i) => {
         if (NOT_JUDGED.some((n) => n.find.test(w.trim()))) return;
-        // A dash standing alone is the value of the label drawn before it.
-        if (/^[–—-]$/.test(w.trim()))
-          dashes.push(`"${(p.words[i - 1] ?? "").trim()}"`);
-        else if (isDash(w)) dashes.push(`"${w.trim()}"`);
+        // A dash standing alone is the value of the label drawn before it: the nearest word before it that is not
+        // itself a figure, an age ("2m", "now") or another dash.
+        if (/^[–—-]$/.test(w.trim())) {
+          let label = "";
+          for (let j = i - 1; j >= 0 && j >= i - 4 && label === ""; j--) {
+            const b = (p.words[j] ?? "").trim();
+            if (!/^([\d.,%~$]+|now|\d+[smhd]|[–—-])$/.test(b)) label = b;
+          }
+          dashes.push(
+            `"${label.length > 60 ? `${label.slice(0, 60)}…` : label}"`,
+          );
+        } else if (isDash(w)) dashes.push(`"${w.trim()}"`);
       });
       if (dashes.length === 1 && !/^"[^"]* [–—-]"$/.test(dashes[0] as string))
         add(
