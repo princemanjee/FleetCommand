@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -261,6 +262,86 @@ test("nested", () => {
     const run = bunTest(dir, lock, ["test/"]);
     expect(await run.exit).toBe(0);
   }, 30_000);
+
+  // The supervisor's finding on P10.SS1.SH1.T238, 25 Dec: only a direct child was spared. A run
+  // two steps down, through a shell (`cmd /c` on Windows), has the shell for its parent and
+  // waited for its own suite, up to 180 minutes. The holder is known by the process tree now.
+  test("a run two steps down from the holder, through a shell, does not wait on it", async () => {
+    const dir = repo("grandchild", groupSize);
+    const lock = join(base, "grandchild.lock");
+    writeFileSync(
+      join(dir, "test", "f0.test.ts"),
+      `import { expect, test } from "bun:test";
+test("nested through a shell", () => {
+  const fs = require("node:fs");
+  if (fs.existsSync("nested")) return;
+  fs.writeFileSync("nested", "");
+  const bun = process.execPath;
+  // The shell stays between the two runs: it has a second command to run after the first.
+  const cmd =
+    process.platform === "win32"
+      ? ["cmd", "/d", "/s", "/c", '"' + bun + '" test test/ & exit /b %errorlevel%']
+      : ["sh", "-c", '"$0" test test/; exit $?', bun];
+  const r = Bun.spawnSync(cmd, {
+    timeout: 15000,
+    windowsVerbatimArguments: true,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const out = String(r.stdout) + String(r.stderr);
+  expect(out).not.toContain("waiting");
+  expect(r.exitCode).toBe(0);
+}, 25000);
+`,
+    );
+    const run = bunTest(dir, lock, ["test/"]);
+    expect(await run.exit).toBe(0);
+    expect(run.output()).not.toContain("waiting");
+  }, 40_000);
+
+  // scripts/test-all.ts starts each group with `env: process.env`. Without that line a group on
+  // Windows gets the environment the run began with: it never learns the run holds a place, and
+  // a word meant for this run only (the landing's record mark) reaches the runs its tests start.
+  test("a group of bun run test gets the run's environment as it is now, not as it began", async () => {
+    const dir = repo("group-env", 1);
+    const lock = join(base, "group-env.lock");
+    const seen = join(base, "group-env.seen");
+    writeFileSync(
+      join(dir, "test", "f0.test.ts"),
+      `import { test } from "bun:test";
+test("says what it was given", () => {
+  require("node:fs").writeFileSync(
+    ${JSON.stringify(seen)},
+    JSON.stringify({
+      held: process.env.FLEET_TEST_LOCK_HELD ?? null,
+      record: process.env.FLEET_TEST_RECORD ?? null,
+      skip: process.env.FLEET_TEST_SKIP_PASSED ?? null,
+    }),
+  );
+});
+`,
+    );
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      FLEET_TEST_LOCK: lock,
+      FLEET_TEST_LOCK_POLL_MS: "20",
+      FLEET_TEST_RECORD: "a-landing",
+      FLEET_TEST_SKIP_PASSED: "1",
+    };
+    delete env[TEST_LOCK_HELD_ENV];
+    const runner = join(import.meta.dir, "..", "scripts", "test-all.ts");
+    const child = spawn(process.execPath, [runner], { cwd: dir, env });
+    const code = await new Promise((r) => child.on("close", r));
+    expect(code).toBe(0);
+    expect(JSON.parse(readFileSync(seen, "utf8"))).toEqual({
+      held: lock,
+      record: null,
+      skip: null,
+    });
+    // And the line itself, so it is not taken out as needless.
+    const source = readFileSync(runner, "utf8");
+    expect(source).toMatch(/Bun\.spawn\(argv, \{[^}]*\benv: process\.env,/);
+  }, 40_000);
 });
 
 describe("checking the holder on Windows", () => {

@@ -41,7 +41,7 @@ function blankTable(slug: string): TomlTable {
     done: {
       checked_by: "the First Mate",
       steps:
-        "The Task's Try it steps, run in the berth; the test files the change touches, lint and the type check pass (the landing runs the whole check).",
+        "The Task's Try it steps, run in the berth; only the test files that cover the changed lines (at most 15, one run at a time, named in the report), lint and the type check pass. The landing runs the whole check.",
     },
     brief: { lines: [] },
   };
