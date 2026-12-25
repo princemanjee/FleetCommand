@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { toPortable } from "./portable-path.ts";
+import { projectsRoot, toPortable } from "./portable-path.ts";
 import { isSectorName, localSectorName, sectorOf } from "./sector-names.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
@@ -749,7 +749,7 @@ export function registerSpacedock(
 
 function portableOrPath(
   path: string,
-  o: { home?: string; fleetHome: string },
+  o: { home?: string; fleetHome: string; root?: string | null },
 ): string {
   try {
     return toPortable(path, o);
@@ -843,6 +843,8 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
     }
   }
   const entries = withFleetCommand(homeDir, once, opts);
+  // Read once for the whole list, not once for each project (task P30.SS1.SH1.T44): the watcher lists them many times a second.
+  const root = projectsRoot({ home: opts.home, fleetHome: homeDir });
 
   return entries.map((e) => {
     // A path that cannot be read is a folder that is gone, never a reason to stop the list.
@@ -858,7 +860,11 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
       name: e.name,
       path: norm,
       // The same folder as every machine writes it (src/portable-path.ts).
-      portable: portableOrPath(norm, { home: opts.home, fleetHome: homeDir }),
+      portable: portableOrPath(norm, {
+        home: opts.home,
+        fleetHome: homeDir,
+        root,
+      }),
       registered_at: e.registered_at,
       ...(e.desc !== undefined ? { desc: e.desc } : {}),
       ...(e.status !== undefined ? { status: e.status } : {}),
