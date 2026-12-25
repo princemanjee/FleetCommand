@@ -5,9 +5,11 @@
 // had not landed it. `fleetctl bearings` (which the Decisions page reads, on every machine) now runs
 // `settleReviews` on each spacedock first:
 //
-//   * a Task in review whose branch (`fleet/cmd/<task>`, local or origin's) is already in the default branch is
-//     accepted and marked done here, so its done status is written to the shared plan (`updatePlan`) and travels
-//     to the other machines like any plan change;
+//   * a Task in review whose work is proven to be in the default branch (task P30.SS1.SH1.T67, src/merged-proof.ts:
+//     the commit its agent last reported, its branch here and its branch on origin now are all on it, and the
+//     branch once had a commit of its own) is accepted and marked done here, so its done status is written to the
+//     shared plan (`updatePlan`) and travels to the other machines like any plan change; one this machine
+//     cannot tell about is left in review and named in `unproven` with why;
 //   * landing starts only on `fleetctl task accept` (task P30.SS1.SH1.T16): when the charter lands accepted
 //     work (`[land] auto`), no other Task in review is accepted or queued here; it is left waiting for that;
 //   * where the charter does not, any other Task in review gets its decision held with the fixed fallback
@@ -21,7 +23,6 @@
 //     desc says never land on main. The first is not closed as done even when its branch is on main.
 
 import { autoApproveHere } from "./auto-approve-home.ts";
-import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
@@ -33,6 +34,8 @@ import {
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
+import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import { type MergedProofInput, mergedProof } from "./merged-proof.ts";
 import {
   acceptItem,
   moveItem,
@@ -58,12 +61,17 @@ export const ACCEPT_WAIT =
   "it lands only on fleetctl task accept, which has not been given";
 
 export interface SettleResult {
-  /** Tasks whose branch was on the default branch already: accepted and done. */
+  /** Tasks whose work is proven to be on the default branch already: accepted and done. */
   closed: string[];
   /** Tasks whose fixed-option decision was answered automatically and that were accepted. */
   accepted: string[];
   /** Tasks left for the owner (outward work, their sign-off, holds, stacked or integration branches), with why. */
   waiting: Array<{ task: string; why: string }>;
+  /**
+   * Tasks whose branch looks merged here but is not proven to be (task P30.SS1.SH1.T67): not closed, with why.
+   * They go on through the other rules like any Task in review.
+   */
+  unproven: Array<{ task: string; why: string }>;
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
@@ -97,23 +105,15 @@ function defaultTips(root: string): string[] {
 }
 
 /**
- * Whether task `id`'s work is already on the default branch: its branch (local, else origin's) exists and its
- * tip is reachable from the default branch here or on origin. A Task with no branch is not known to be merged.
+ * Whether task `id`'s work is proven to be on the default branch (task P30.SS1.SH1.T67, src/merged-proof.ts):
+ * every commit known for it (reported, here, on origin now) is on it, and the branch once had a commit of its own.
  */
-export function branchMerged(root: string, id: string): boolean {
-  const branch = `${BERTH_BRANCH_PREFIX}${id}`;
-  const tips = [
-    refSha(root, `refs/heads/${branch}`),
-    refSha(root, `refs/remotes/origin/${branch}`),
-  ].filter((x): x is string => x !== undefined);
-  if (tips.length === 0) return false;
-  const bases = defaultTips(root);
-  // A tip that is a base itself counts too: the branch was fast-forwarded into it.
-  return tips.some((tip) =>
-    bases.some(
-      (b) => git(root, ["merge-base", "--is-ancestor", tip, b]).ok === true,
-    ),
-  );
+export function branchMerged(
+  root: string,
+  id: string,
+  input: MergedProofInput = {},
+): boolean {
+  return mergedProof(root, id, input).merged;
 }
 
 /** The Tasks in review that are work (not decisions themselves). */
@@ -148,12 +148,30 @@ export async function settleReviews(
   root: string,
   o: DecisionFileOptions = {},
 ): Promise<SettleResult> {
-  const out: SettleResult = { closed: [], accepted: [], waiting: [] };
+  const out: SettleResult = {
+    closed: [],
+    accepted: [],
+    waiting: [],
+    unproven: [],
+  };
   const plan = readPlan(root, o);
   if (plan === undefined) return out;
+  let records: readonly LedgerRecord[] = [];
+  try {
+    records = readLedger(ledgerPath(root, o)).records;
+  } catch {
+    // no ledger here: the branches alone say what is known
+  }
   for (const t of reviewTasks(plan)) {
-    // (1) Already on main: done everywhere, whatever else.
-    if (branchMerged(root, t.id)) {
+    // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
+    // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67).
+    const proof = mergedProof(root, t.id, {
+      records,
+      since: Date.parse(t.started ?? "") || 0,
+    });
+    if (!proof.merged && proof.unknown)
+      out.unproven.push({ task: t.id, why: proof.why });
+    if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
       // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
       const gate = ownerGate(root, t);
