@@ -348,7 +348,7 @@ describe("a line the Fleet Admiral sends shows at once (P4.SS1.SH1.T2: shown lat
     const t0 = performance.now();
     for (let k = 0; k < 10; k++) c.visible();
     expect((performance.now() - t0) / 10).toBeLessThan(25);
-    expect(c.visible().length).toBe(80); // one draw builds a page of them (P30.SS1.SH1.T13)
-    expect(c.page.earlier).toBe(320);
+    expect(c.visible().length).toBe(40); // one draw builds a page of them (P30.SS1.SH1.T13, T64)
+    expect(c.page.earlier).toBe(360);
   });
 });
