@@ -209,6 +209,9 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       });
       // Task P30.SS1.SH1.T32: this machine's own records, until the store answers and holds what they say.
       const own = createOwnRead({
+        // Task P10.SS1.SH1.T230: when the store's values come back, its reads start over (the values this read dropped are
+        // not in the incremental reads any more).
+        resync: () => FILL.cursors?.clear(),
         values: liveValues(),
         run: (args) => fleetctlNow("local", args, {}, 20000),
         view: () => { const p = projectCopy(); return p?.name && readsProject(view(), { project: p.name, machine: p.machine }) ? p.name : null; },

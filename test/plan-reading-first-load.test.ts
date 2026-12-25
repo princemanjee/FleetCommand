@@ -77,7 +77,7 @@ describe("a Plan page while its project is still being read", () => {
     expect(lib.liveReadingPlans()).toBe(true);
     // The two rows read so far are the model (the Planets read so far); the header says "reading", never a total.
     expect(host.planStates[p.slug].model.levelCount.epic).toBe(1);
-    expect(lib.liveReadingCount(p)).toEqual({ read: 2, of: 2 });
+    expect(lib.liveReadingCount(p)).toEqual({ read: 2 });
     expect(calls).toEqual([]);
   });
 
@@ -115,14 +115,14 @@ describe("a Plan page while its project is still being read", () => {
       name: "DeskCam",
       planItems: rows.slice(0, 2),
     };
-    expect(lib.liveReadingCount(p)).toEqual({ read: 2, of: 42 });
-    // The machine's summary counts the whole plan: "about" is that total, not what the reads have left to come.
+    // Only what is read so far: the reads' "left" and the summary's counts (tasks only) are not the plan's total.
+    expect(lib.liveReadingCount(p)).toEqual({ read: 2 });
     expect(
       lib.liveReadingCount({
         ...p,
         counts: { "epic:done": 1, "task:todo": 6 },
       }),
-    ).toEqual({ read: 2, of: 7 });
+    ).toEqual({ read: 2 });
     // Nothing read yet: no count at all, the page says only "Reading the plan".
     expect(lib.liveReadingCount({ ...p, planItems: [] })).toBeNull();
   });

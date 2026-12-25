@@ -49,12 +49,28 @@ if (machine === undefined || machine.startsWith("--") || plans.length === 0) {
   process.exit(2);
 }
 
-const c = await connectNats(URL_, { user: "", pass: "" });
+// The watcher's way: when the store goes away its writes wait, and when it is back they go on (a new connection).
+let c = await connectNats(URL_, { user: "", pass: "" });
 const made = new Set<string>();
 const bucket = async (b: string): Promise<void> => {
   if (made.has(b)) return;
   await ensureBucket(c, b);
   made.add(b);
+};
+const reconnect = async (): Promise<void> => {
+  for (;;) {
+    try {
+      try {
+        c.close();
+      } catch {}
+      c = await connectNats(URL_, { user: "", pass: "" });
+      made.clear();
+      console.log(`reconnected to ${URL_}`);
+      return;
+    } catch {
+      await sleep(1000);
+    }
+  }
 };
 const apply = async (changes: KeyChange[]): Promise<number> => {
   let n = 0;
@@ -67,6 +83,16 @@ const apply = async (changes: KeyChange[]): Promise<number> => {
     n++;
   }
   return n;
+};
+const keep = async (changes: KeyChange[]): Promise<void> => {
+  try {
+    await apply(changes);
+  } catch (e) {
+    console.log(
+      `store did not take a write (${String((e as Error)?.message ?? e).split("\n")[0]}); waiting`,
+    );
+    await reconnect();
+  }
 };
 const presence = (): KeyChange => ({
   bucket: "fleet",
@@ -102,7 +128,7 @@ try {
   );
   const until = Date.now() + keepSeconds * 1000;
   while (Date.now() < until) {
-    await apply([presence()]);
+    await keep([presence()]);
     await sleep(5000);
   }
 } finally {

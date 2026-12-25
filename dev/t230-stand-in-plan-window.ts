@@ -297,7 +297,7 @@ try {
       }
       // Every change of the live connection's state (phase, polling, the next poll), to see a stall from outside.
       const st = live
-        ? `${live.phase}|${live.polling}|${live.nextPollAt ? "next" : "-"}|${live.polls}`
+        ? `${live.phase}|${live.polling}|${live.nextPollAt ? "next" : "-"}|${live.polls}|keys=${live.keys}`
         : "none";
       if (states.at(-1)?.state !== st)
         states.push({
