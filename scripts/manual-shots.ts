@@ -174,6 +174,7 @@ export const SHOTS: Shot[] = [
   pc("user/img/pc-topology.png", ["topology"]),
   pc("user/img/pc-settings.png", ["dashboard", "settings"]),
   // Last: these open a space of their own, which the other pictures do not show.
+  // The window shows the First Mate's terminal first, a moment after it is asked; the picture's own comes after that.
   ...(
     [
       ["faq/img/pc-upgrade.png", "upgrade"],
@@ -181,8 +182,18 @@ export const SHOTS: Shot[] = [
       ["installation/img/pc-install-ui.png", "install"],
     ] as const
   ).map(([file, name]) =>
-    pc(file, ["toggle-terminals", `app:pane.focus --terminal {${name}}`], {
-      fresh: true,
-    }),
+    pc(
+      file,
+      [
+        "toggle-terminals",
+        "wait:4",
+        `app:pane.focus --terminal {${name}}`,
+        "wait:3",
+        `app:pane.focus --terminal {${name}}`,
+      ],
+      {
+        fresh: true,
+      },
+    ),
   ),
 ];
