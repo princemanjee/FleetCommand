@@ -296,14 +296,15 @@ describe("the stream", () => {
     const b = new FakeConn({ seq: 5, terminals: [term("t1")] });
     const gen = subscribeEvents({
       connect: connector([a, b]).connect,
-      staleMs: 120,
+      staleMs: 1000,
       retryMs: 1,
     });
     await take(gen, 1);
     const next = take(gen, 1);
-    // heartbeats for longer than the window: still alive
+    // heartbeats for longer than the window: still alive. The window is 700 ms longer than the time between two, because a
+    // busy machine holds a timer back, and 60 ms was less than that.
     for (let i = 0; i < 4; i++) {
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => setTimeout(r, 300));
       a.emit("heartbeat", {});
     }
     expect(a.closed).toBe(false);
