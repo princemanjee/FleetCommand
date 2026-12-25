@@ -46,7 +46,7 @@ import {
   runPlanHomeEverywhere,
 } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
-import { countedPriority, type Place, shownPriority } from "./plan-order.ts";
+import { countedPriority, type Place } from "./plan-order.ts";
 import {
   acknowledgedConflicts,
   clearedConflicts,
@@ -530,11 +530,12 @@ function pad(rows: string[][]): string[] {
   );
 }
 
-/** The priority an item shows, with the item it comes from when it has none of its own. */
+/** The priority an item counts with, as `plan next` has it, with the item it comes from and its own when that differs. */
 function priorityLine(plan: Plan, item: PlanItem): string {
-  const p = shownPriority(plan, item);
+  const p = countedPriority(plan, item);
   if (p.from === item.id) return `priority: ${p.priority}`;
-  return `priority: ${p.priority} (${p.from === undefined ? "none set" : `from ${p.from}`})`;
+  if (p.from === undefined) return `priority: ${p.priority} (none set)`;
+  return `priority: ${p.priority} (from ${p.from}${item.priority === undefined ? "" : `; its own is ${item.priority}`})`;
 }
 
 /**
