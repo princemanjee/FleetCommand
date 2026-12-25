@@ -5,8 +5,8 @@
 // (action "fleet-view.mailbox", handled by nextCommand below). Ids seen are kept in memory and
 // seeded silently on the first run (and after demo mode), and an item older than the last look is no news, so old items never pop up.
 // Off with the bell in the Mailbox (mailbox.json "notify"); nothing in demo mode.
-import { notify, nextCommand } from "herdr";
-import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate, lendTimer, storeHeardAt, setShared } from "./lib.js";
+import { notify, nextCommand, setShared } from "herdr";
+import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate, lendTimer, storeHeardAt } from "./lib.js";
 import { waitsOnYou } from "./counts.js";
 import { loadMailbox, notifyOn } from "./mailbox.js";
 
