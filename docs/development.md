@@ -641,18 +641,20 @@ The check (`test/ship.test.ts`) runs in throwaway repositories, the same command
 
 ### One wake for one thing
 
-Every machine queues wakes from its own ledger, and all of them send to the one Supervisor. `src/wake-told.ts` judges each queued agent report and Vice Admiral finding just before it is sent, from the watcher, `fleetctl wake deliver` and the Stop hook alike (task P30.SS1.SH1.T66).
+Every machine queues wakes from its own ledger. Only the queue on the Supervisor's own machine sends them: its watcher types to an idle Supervisor, and its Stop hook tells a working one when the turn ends. `src/wake-told.ts` judges each queued agent report and Vice Admiral finding just before it is sent, from the watcher, `fleetctl wake deliver` and the Stop hook alike (task P30.SS1.SH1.T66).
 
 The rule in doubt is to wake: a repeat costs a little, a lost wake leaves work stuck.
 
+- **Handed over.** Another machine's watcher puts its wakes in that queue at once, whatever the Supervisor is doing, with `fleetctl wake hand` (JSON on standard input). Each id is taken once. The answer is the receipt; until it comes the wake stays queued where it was and is handed again after 10 seconds. A handed wake stands in `watcher/wake/handed/` on its own machine, which asks after it every 30 seconds, takes back what became over in its own ledger, and queues it again if the other queue does not know it. A machine's sweep wake is not handed.
+- **Late.** The watcher writes `watcher/wakes.json`: how many wakes wait on this machine, since when and why. `fleetctl doctor` says it when one has waited more than 10 minutes, or at once when the Supervisor's machine is away. FleetView's status bar shows "3 alerts waiting for 25 min" after the same 10 minutes. Code: `src/wake-late.ts`, `mods/fleet-view/watcherdown.js`.
 - **One thing** is one report record by its id, or one finding by its key. The same record in two ledgers is one thing. Every new report is news, also with the same words: the answer in between may stand in another machine's ledger.
-- **Over** is read only from the ledger that holds the wake's record, by what stands after it: its key or finding resolved, or for a `done` only, its Task landed. The Task's first `done` is also over once the Task is accepted, so in the landing queue for the first time. The plan is not asked, since a done Task that is dispatched again stays done in it. A `blocked`, `failed` or `needs-decision` report is ended only by its `resolved`.
-- **Told** is kept on the Supervisor's machine, in `<fleet home>/watcher/wake/told.json`. Another machine runs `fleetctl wake ask` there before it sends and `fleetctl wake told` after, with JSON on standard input.
+- **Over** is read only from the ledger that holds the wake's record, by what stands after it: its key or finding resolved, or for a `done` only, its Task landed. A Task that is only queued to land is not over. The plan is not asked, since a done Task that is dispatched again stays done in it. A `blocked`, `failed` or `needs-decision` report is ended only by its `resolved`.
+- **Told** is kept on the Supervisor's machine, in `<fleet home>/watcher/wake/told.json`. When the `fleetctl` there is too old for a hand-over, the other machine sends by itself to an idle Supervisor: it runs `fleetctl wake ask` there before and `fleetctl wake told` after.
 - **A finding opened again** is told again. Each ledger counts how often it was resolved before a record of it. The list keeps the count of each machine, and a changed count means open again. Two machines' clocks are never compared.
 - **From another machine** the same finding is dropped only when the machine that told it answers `fleetctl wake stands`: still open there, at the count that was told. Another count or no answer sends the wake.
-- **Nothing is lost.** `ask` reserves a thing for 2 minutes, and other machines keep their copy queued until the send is confirmed. A machine that gets no answer sends the wake on what it knows itself. A wake being sent stands in `watcher/wake/sending/<pid>-<ms>/`. When that process ends before the send, or the claim is 10 minutes old, the next pass puts it back in the queue.
+- **Nothing is lost.** Asking reserves a thing for 2 minutes, and another asker keeps its copy queued until the send is confirmed. A wake being sent stands in `watcher/wake/sending/<pid>-<ms>/`. When that process ends before the send, or the claim is 10 minutes old, the next pass puts it back in the queue.
 
-The check is `bun test test/t66-wake-once.test.ts`.
+The checks are `bun test test/t66-wake-once.test.ts` and, between two real private cores on one computer, `bun test test/t66-two-cores.test.ts`.
 
 ## Captain for a big sprint
 
