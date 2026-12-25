@@ -6,7 +6,7 @@
 // says for each whether it is the made-up one. It never prints a real value.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { cpus, hostname, tmpdir } from "node:os";
+import { cpus, hostname, tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 
 const here = resolve(import.meta.dir, "..");
@@ -39,9 +39,23 @@ try {
     try {
       cores = JSON.parse(r.stdout).cpu?.cores;
     } catch {}
-    if (real || (cores !== undefined && cores !== 12)) bad++;
+    const made = text.includes("made-up");
+    if (
+      r.status !== 0 ||
+      real ||
+      !made ||
+      (cores !== undefined && cores !== 12)
+    )
+      bad++;
+    if (r.status !== 0)
+      console.log(
+        r.stderr
+          .replaceAll(userInfo().username, "<user>")
+          .replaceAll(hostname(), "<host>")
+          .slice(0, 1500),
+      );
     console.log(
-      `${a.join(" ")}: exit ${r.status}, real name ${real ? "SHOWN" : "hidden"}, made-up name ${text.includes("made-up") ? "shown" : "absent"}${cores === undefined ? "" : `, ${cores} cores`}`,
+      `${a.join(" ")}: exit ${r.status}, real name ${real ? "SHOWN" : "hidden"}, made-up name ${made ? "shown" : "absent"}${cores === undefined ? "" : `, ${cores} cores`}`,
     );
   }
 } finally {
