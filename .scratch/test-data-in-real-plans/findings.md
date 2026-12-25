@@ -32,3 +32,32 @@ Copies of throwaway projects' ledgers, in `mirror/`:
 - Not a registered project, but not clearly test data: `cmd-P30.SS1.SH1.T21-5b98caf4`, `FleetCommand-b321105c`, `StartupGenerator-4e9fcf95`, `wipEout-d6c30c28`.
 
 Also `strays.json` holds an entry for a removed `t75-throwaway` folder (15 Dec), and `berths/repo-48c5e178` is an empty folder of 2 Dec.
+
+## Tests that reached the real ones, now mended
+
+- `test/inbox.test.ts` acknowledged a message in the real inbox of the agent that ran it.
+- `test/decision-three-cases.test.ts` ended by unsetting `FLEET_HOME`, so `disk-guard` and `route-sync`, later in the same Bun process, used the real fleet home. The preload now puts the run's own back before every test.
+- `test/fleet-view-p27-limits.test.ts` and `test/reported-decisions-race.test.ts` started `fleetctl` with `Bun.spawn` and no `env`, which gives the environment the run began with.
+- `test/proof-answer.test.ts` kept its stand-in home in `.fleet/`; it is now in `.fleet/test-scratch/`.
+
+## Removing P31
+
+Not run. The plan and file steps were rehearsed on a throwaway project; the teardown and branch steps were not.
+The Mac's copy has one commit that is on no other branch, `e763185d` (the probe template); it is lost with the branch.
+Run them after P30.SS1.SH1.T72 has landed, in this order.
+
+On the Mac, in `~/Code/GitHub/FleetCommand`:
+
+1. `fleetctl teardown P31.SS1.SH1.T1 --force`
+2. `git branch -D fleet/cmd/P31.SS1.SH1.T1` (only if it is still there)
+
+On the PC, in the FleetCommand checkout:
+
+3. `git push origin --delete fleet/cmd/P31.SS1.SH1.T1`
+4. `rm .fleet-decisions/P31.SS1.SH1.T1.D1.json` (first, because the decision comes back from its file while its Task is in the plan, and a later Task with the same number would get it)
+5. `fleetctl plan rm P31.SS1.SH1.T1.D1`
+6. `fleetctl plan rm P31.SS1.SH1.T1`
+7. `fleetctl plan rm P31.SS1.SH1`
+8. `fleetctl plan rm P31.SS1`
+9. `fleetctl plan rm P31`
+10. `fleetctl hold commit` (commits and shares the plan and the removed file)
