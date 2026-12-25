@@ -51,6 +51,9 @@ const LATE = Number(flag("late") ?? 15_000);
 const LOAD = Number(flag("load") ?? Math.ceil(availableParallelism() / 2));
 // The Tasks of the plan on screen: with its Planets, Stations and Ships 2,400 items.
 const ITEMS = Number(flag("tasks") ?? 1930);
+// On a Mac the busy programs run at the hidden window's own low priority, or with --hard at an ordinary one, above it.
+const HARD = process.argv.includes("--hard");
+const RESTARTS = Number(flag("restarts") ?? 5);
 const STEPS = (flag("steps") ?? "1,2,3,4").split(",");
 const root = resolve(import.meta.dir, "..");
 const srcDir = resolve(flag("src") ?? join(root, "src"));
@@ -360,7 +363,9 @@ const load = (n: number) => {
     "const e=Date.now()+1800000;while(Date.now()<e);",
   ];
   const [program = "", ...rest] =
-    process.platform === "darwin" ? ["taskpolicy", "-b", ...spin] : spin;
+    process.platform === "darwin" && !HARD
+      ? ["taskpolicy", "-b", ...spin]
+      : spin;
   busy = Array.from({ length: n }, () =>
     spawn(program, rest, { stdio: "ignore", windowsHide: true }),
   );
@@ -658,9 +663,11 @@ if (a.includes("secret") && a.includes("get")) {
 
   if (STEPS.includes("4")) {
     const n = availableParallelism();
-    note(`---- 4. five restarts with ${n} busy programs on ${n} processors`);
+    note(
+      `---- 4. ${RESTARTS} restarts with ${n} busy programs on ${n} processors`,
+    );
     load(n);
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= RESTARTS; i++) {
       // Every other one with no store at all; else its answers are late.
       const away = i % 2 === 0;
       go(`go:project:local:${DOCK}@plan`);
