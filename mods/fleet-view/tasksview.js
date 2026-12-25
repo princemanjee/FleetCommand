@@ -12,9 +12,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
+import { crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
-import { loadPage, livePage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
+import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
@@ -29,6 +29,27 @@ const read = (args) => execFleetctl(args, { timeout: 30000 });
 
 // What the page was read from: the values' count, the project in view, and whether that project's data is here.
 const liveKeyNow = () => `${liveRevNow()}|${projectInView() ?? ""}|${livePageReady() && liveProjectsReady()}`;
+
+const inOrder = (l) => [...l].sort((a, b) => fleetLabel(a.machine ?? "local").localeCompare(fleetLabel(b.machine ?? "local")) || String(a.name).localeCompare(String(b.name)));
+const NOW = { sign: null, repos: null, rows: [] };
+/**
+ * The running agents as they are at this draw (task P30.SS1.SH1.T63): the page's own read waits for the machines' choices and more, and
+ * an agent that had ended stood there as working until it was over.
+ */
+export function agentsNow() {
+  if (demo() || !liveUsable()) return S.agents;
+  const crew = crewNow(liveProjectsNow()), sign = crewSign();
+  if (NOW.sign !== sign || NOW.repos !== S.repos) Object.assign(NOW, { sign, repos: S.repos, rows: inOrder(crewRows(crew, S.repos)) });
+  return NOW.rows;
+}
+/** What each Task is at this draw: "working" only while an agent of it works, else what it waits for (task P30.SS1.SH1.T63). */
+export function tasksNow(rows, agents = agentsNow()) {
+  if (demo() || !liveUsable()) return rows.map((x) => ({ ...x, state: taskNow(x, agents) }));
+  const sign = crewSign();
+  if (OFF.sign !== sign || OFF.repos !== S.repos) Object.assign(OFF, { sign, repos: S.repos, rows: crewOffRows(crewNow(liveProjectsNow()), S.repos) });
+  return rows.map((x) => ({ ...x, state: taskNow(x, agents, OFF.rows) }));
+}
+const OFF = { sign: null, repos: null, rows: [] };
 
 /** The page's last answer: { at, repos, tasks, agents, error, agentsError }. */
 export const tasksPage = () => S;
@@ -64,7 +85,7 @@ export async function refreshTasksPage() {
     // Each project once, the plan home's copy, as on the plans page and on every machine (task P10.SS1.SH1.T92).
     // Task P26.SS4.SH1.T2: with the live store the page is built from memory: no fleetctl program, no other machine asked.
     const page = demo() ? demoPage(await loadProject(DEMO_PROJECT.slug), DEMO_LIVE)
-      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet, inView: livePaged() ? projectInView() : undefined }), {
+      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet, inView: livePaged() ? projectInView() : undefined, crew: crewNow(liveProjectsNow()) }), {
         choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
         home: planHomeFleetNow() ? { fleet: planHomeFleetNow() } : null,
       })
@@ -76,7 +97,7 @@ export async function refreshTasksPage() {
     // agents in one order on every machine (by machine, then name), never this machine's first.
     S.repos = page.repos;
     S.tasks = taskRows(S.repos);
-    S.agents = demo() ? page.agents : [...page.agents].sort((a, b) => fleetLabel(a.machine ?? "local").localeCompare(fleetLabel(b.machine ?? "local")) || String(a.name).localeCompare(String(b.name)));
+    S.agents = demo() ? page.agents : inOrder(page.agents);
     S.error = page.error;
     S.agentsError = page.agentsError;
   } finally {
@@ -110,7 +131,7 @@ export function openAgentTerminal(address, name) {
 
 /** Opens the terminal of one task row: the agent on that task in that repo. A task with none says so plainly
  * and opens nothing else (task P2.SS1.SH1.T74). Answers the agent it opened, or null. */
-export function openTaskTerminal(row, agents = S.agents) {
+export function openTaskTerminal(row, agents = agentsNow()) {
   const a = taskAgent(row, agents);
   if (a) { openAgentTerminal(a.address, a.name); return a; }
   toast(`${row.id} has no terminal`, `No agent is running ${row.id} in ${row.repo} now, so there is nothing to open.`, "info");
@@ -148,10 +169,11 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   }
   if (!S.at) return root.child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading fleetctl…"));
 
+  const agents = agentsNow();
   root.child(heading(t, "mp-tasks-agents", "Running agents"));
   if (S.agentsError) root.child(line(t, "mp-tasks-agents-err", BAD, S.agentsError));
-  else if (!S.agents.length) root.child(line(t, "mp-tasks-agents-none", t.dim, "No agent is running"));
-  for (const a of S.agents)
+  else if (!agents.length) root.child(line(t, "mp-tasks-agents-none", t.dim, "No agent is running"));
+  for (const a of agents)
     root.child(h_flex().id(`mp-tasks-agent-${a.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
       .cursor_pointer().hover((s) => s.opacity(0.8))
       .on_click((_e, cx2) => { openAgentTerminal(a.address, a.name); cx2.notify(); })
@@ -160,6 +182,10 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       .child(machineChip(t, a.machine))
       .child(tagChips(t, harnessTags(a)))
       .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
+  // A machine not heard from: nothing says whether its agents run, so they are named here and in no list of running ones.
+  if (!demo()) for (const { machine: m, since, rows: l, old } of crewNow().away)
+    root.child(line(t, `mp-tasks-away-${m}${old ? "-old" : ""}`, BAD, old ? `${machineShort(m)}: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => `${r.name} ${seenText(r)}`).join(", ")})`
+      : `${machineShort(m)} is not heard from${since ? ` ${sinceText(since)}` : ""}${!l.length ? "" : `: ${l.length} agent${l.length === 1 ? "" : "s"} not counted (${l.map((r) => r.name).join(", ")})`}`));
 
   if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No repos are registered (fleetctl spacedock ls lists none)."));
   for (const r of S.repos) {
@@ -189,7 +215,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     if (!all.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     const { open, finished } = splitFinished(all);
     const shown = (S.shown ??= new Set()).has(k);
-    const rows = shown ? all : open;
+    const rows = tasksNow(shown ? all : open, agents);
     if (all.length && !open.length && !shown) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)

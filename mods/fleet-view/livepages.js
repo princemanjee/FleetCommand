@@ -388,7 +388,7 @@ export function liveAgentRow(v, fleet, now = Date.now()) {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,
     state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: addressOn(v.terminal, fleet),
-    asleep: Boolean(v.asleep), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
+    asleep: Boolean(v.asleep), ...(v.asleep ? { asleepSince: str(v.sleptAt) || str(v.at) } : {}), ...(!status && !v.asleep && starting ? { starting: true } : {}), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
   };
 }
 
