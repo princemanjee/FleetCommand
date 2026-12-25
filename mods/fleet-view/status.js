@@ -222,7 +222,9 @@ export class Status {
         const h = (this.history[m.name] ??= []);
         if (st.ok) { h.push(Math.round(st.cpu)); if (h.length > 40) h.shift(); }
         this.stats[m.name] = { ...st, at: Date.now(), cpuHistory: [...h] };
-        if (--left === 0) { this.vmBusy = 0; setSharedIf("mp.vmstats", { ...this.stats }, ["at"]); }
+        // Each answer is shared as it comes: the Dashboard's machines said 2/2 while this bar already said "1 degraded" (task P30.SS1.SH1.T63).
+        setSharedIf("mp.vmstats", { ...this.stats }, ["at"]);
+        if (--left === 0) this.vmBusy = 0;
         cx.notify();
       });
     }
@@ -253,7 +255,7 @@ export class Status {
     const working = p ? crewOfProject(p, listNow).working.length : 0;
     // How many wait is asked at this draw: the map's own number, kept for a minute, was seen a step behind (task P30.SS1.SH1.T63).
     const waiting = shipCounts(listNow).waiting;
-    const stats = demo() ? vmStats() : this.stats;
+    const stats = vmStats(); // the shared answers, as the Dashboard and every machine page read them (task P30.SS1.SH1.T63)
     // Not heard from is known at each draw, not at the next read of the list (task P30.SS1.SH1.T32).
     const count = machineCount(this.machines, stats); // the Dashboard's too (task P30.SS1.SH1.T37)
     const silent = new Map(count.list.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));

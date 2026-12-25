@@ -454,9 +454,9 @@ describe("P30.SS1.SH1.T63: one crew for every place", () => {
     const ls = await agentLs(terms);
     for (const t of terms) {
       const want = ls.find((a) => a.address === t.address)?.state ?? "exited";
-      expect(`${t.address} ${crewMod.terminalState(t)}`).toBe(
-        `${t.address} ${want}`,
-      );
+      // "lost" (only a shell is left) is agent ls's "exited" with agent_missing.
+      const is = crewMod.terminalState(t).replace("lost", "exited");
+      expect(`${t.address} ${is}`).toBe(`${t.address} ${want}`);
     }
   });
 
@@ -496,7 +496,7 @@ describe("P30.SS1.SH1.T63: one crew for every place", () => {
     const P = projects();
     P[0].agents[1].at = "2026-12-20T10:00:00Z";
     const of1 = (name: string) =>
-      lib.crewNow(P).asleep.find((r: Any) => r.a.name === name);
+      lib.crewNow(P).ended.find((r: Any) => r.a.name === name);
     expect(lib.offText(of1("cmd-p1.ss1.sh1.t1"))).toMatch(/^Ended since /);
     G.__fvCrewSeen.clear();
     await Bun.sleep(1);

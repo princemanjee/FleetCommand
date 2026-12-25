@@ -204,7 +204,7 @@ export function projectSummary(dock, now = Date.now()) {
 const machineRow = (c) => ({ machine: str(c?.machine), hosted: Boolean(c?.hosted), reach: c?.reach ? str(c.reach) : null, why: str(c?.why) });
 
 const UNSTAFFED = "In progress, but no Commander is on it.";
-const idleText = (c) => `Its Commander is ${AGENT_WORDS[c.word ?? agentWord(c.state)]}.`;
+const idleText = (c) => `Its Commander ${doesText(c.word ?? agentWord(c.state))}.`;
 const unheardText = (x) => `${str(x.text)}: whether its Commander works is not known.`;
 /**
  * A card as the crew has it at this draw (task P30.SS1.SH1.T63). Cards are worked out in slices, and on a busy computer one said
@@ -381,6 +381,6 @@ export function ago(iso, now = Date.now()) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
-import { AGENT_WORDS, agentWord } from "./crew.js";
+import { agentWord, doesText } from "./crew.js";
 import { registerMod } from "./modreg.js";
 registerMod("projectsmodel", SELF_MOD);

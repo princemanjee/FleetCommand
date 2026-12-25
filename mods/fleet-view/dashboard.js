@@ -11,7 +11,7 @@ import {
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
-  machineCount, machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
@@ -687,7 +687,7 @@ function tiles(t, G, X, cw, cx) {
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
-    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
+    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },

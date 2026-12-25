@@ -307,7 +307,7 @@ const mapOf = async (client: HcClient, repo: string) =>
   )[0];
 
 describe("every reader sees that the agent is gone", () => {
-  test("agent ls says ended", async () => {
+  test("agent ls says it stopped responding", async () => {
     const c = core([
       terminal({ name: "cmd-t1" }),
       terminal({
@@ -328,7 +328,9 @@ describe("every reader sees that the agent is gone", () => {
       return out;
     };
     const lines = await run();
-    expect(lines.find((l) => l.startsWith("t1 "))).toContain("ended");
+    expect(lines.find((l) => l.startsWith("t1 "))).toContain(
+      "stopped responding",
+    );
     expect(lines.find((l) => l.startsWith("t2 "))).toContain("working");
     expect(JSON.parse((await run("--json")).join("\n"))).toMatchObject([
       { address: "t1", state: "exited", agent_missing: true },

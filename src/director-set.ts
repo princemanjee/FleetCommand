@@ -24,7 +24,9 @@ export type DirectorEdit =
   | { kind: "cap"; target: string; value: number }
   | { kind: "machine"; name: string; set: MachineSet }
   | { kind: "order"; names: string[] }
-  | { kind: "primary"; name: string };
+  | { kind: "primary"; name: string }
+  /** `director_wait_minutes`: how long a Task may wait for a machine before the Orchestrator is asked. */
+  | { kind: "wait"; minutes: number };
 
 /** The edit cannot be made, or would not leave the file as intended. Nothing was written. */
 export class DirectorEditError extends Error {}
@@ -249,6 +251,14 @@ export function applyDirectorEdit(text: string, edit: DirectorEdit): string {
     }
   } else if (edit.kind === "primary") {
     putKey(lines, need("director"), "primary", "primary", edit.name);
+  } else if (edit.kind === "wait") {
+    putKey(
+      lines,
+      need("director"),
+      "director_wait_minutes",
+      "director_wait_minutes",
+      edit.minutes,
+    );
   } else if (edit.kind === "machine") {
     const first = machineBlocks(lines, hs).find((b) => b.name === edit.name);
     if (first === undefined)
@@ -321,6 +331,8 @@ function expectedAfter(before: TomlTable, edit: DirectorEdit): TomlTable {
     };
   } else if (edit.kind === "primary") {
     d.primary = edit.name;
+  } else if (edit.kind === "wait") {
+    d.director_wait_minutes = edit.minutes;
   } else if (edit.kind === "machine") {
     const m = (d.machines as TomlTable[]).find((x) => x.name === edit.name);
     if (m !== undefined)

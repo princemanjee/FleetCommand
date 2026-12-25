@@ -6,7 +6,7 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
-import { AGENT_WORDS, agentWord, seenText } from "./crew.js";
+import { AGENT_WORDS, agentWord, doesText, seenText } from "./crew.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 
@@ -39,7 +39,7 @@ const STARTED = "started, no agent";
 export function taskNow(row, agents, off = []) {
   if (row?.state !== STARTED) return row?.state;
   const on = taskAgent(row, agents);
-  if (on) return on.state === AGENT_WORDS.working ? on.state : `started, its agent is ${on.state}`;
+  if (on) return on.state === AGENT_WORDS.working ? on.state : `started, its agent ${doesText(Object.keys(AGENT_WORDS).find((k) => AGENT_WORDS[k] === on.state) ?? on.state)}`;
   const was = taskAgent(row, off);
   return was?.say ? `started, ${was.say}` : STARTED;
 }
@@ -277,7 +277,7 @@ export const crewRows = (crew, repos) => agentRows(crewAgents(crew), repos);
 /** The agents that sleep, ended or cannot be seen, as rows a Task finds its own among, each with what is known of it (`say`). */
 export const crewOffRows = (crew, repos) => agentRows(crewAgents({ running: [
   ...arr(crew?.away).flatMap((m) => m.rows.map((r) => ({ ...r, machine: m.machine, say: `its agent was ${r.word || r.at ? seenText(r) : "not heard from"}` }))),
-  ...arr(crew?.asleep).filter((r) => r.word === "asleep").map((r) => ({ ...r, say: `its agent is ${AGENT_WORDS.asleep}` })),
+  ...[...arr(crew?.asleep), ...arr(crew?.ended).filter((r) => r.word === "silent")].map((r) => ({ ...r, say: `its agent ${doesText(r.word)}` })),
 ] }), repos);
 /**
  * Task P30.SS1.SH1.T63: `crew` (lib.js crewNow()) names the agents that run, as every other place does: its running ones are the

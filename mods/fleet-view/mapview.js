@@ -25,7 +25,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
+  AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -47,20 +47,21 @@ const sector = (c, r, z) => {
   return { ...z, cell: [x0, y0, x1, y1], rect: [x0 + 0.008, y0 + 0.075, x1 - 0.008, y1 - 0.012], sign: [(x0 + x1) / 2, y0 + 0.032] };
 };
 export const ZONES = {
-  idle: sector(0, 0, { place: "Mothball Yard", meaning: "Asleep", color: IDLE_C }),
+  idle: sector(0, 0, { place: "Mothball Yard", meaning: "Asleep; ended ones stand here too and are not counted", color: IDLE_C }),
   review: sector(1, 0, { place: "Spacedock", meaning: "Docked · finished", color: INFO }),
   working: sector(2, 0, { place: "Neutral Zone", meaning: "Working (battle)", color: OK }),
-  waiting: sector(0, 1, { place: "Federation Space", meaning: "Waiting for orders", color: WARN }),
+  waiting: sector(0, 1, { place: "Federation Space", meaning: "Waiting for orders, at a question or stopped on an error", color: WARN }),
   rea: sector(1, 1, { place: "REA", meaning: "Planned · coming later", color: "#5fbf7a", later: true }),
   blocked: sector(2, 1, { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD }),
 };
 const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle", "rea"];
 // What a ship does, in the one table of words (crew.js, task P30.SS1.SH1.T63): its place on the map (`state`) may differ, as a
 // ship that starts stands where it will work.
-const says = (f) => wordText(f.word);
-// Which figure of the counts bar a ship is in, by its word as well (lib.js shipCounts); null: started by hand, in no count.
-const countOf = (f) => (f.works ? "working" : f.word === "working" ? null : f.state === "stopped" ? "stopped" : f.word === "finished" ? "review" : f.word === "ended" ? "ended" : "waiting");
-const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80", ended: "#6b6b80", unheard: BAD };
+// A ship whose Task is blocked says that too: the owner has to act, whatever its terminal does.
+export const says = (f) => (f.say ? wordText(f.say) : `${wordText(f.word)}${f.state === "blocked" ? " · Task blocked, waits on you" : ""}`);
+/** "2 Tasks blocked, wait on you", for the header and the counts bar. */
+const blockedLabel = (n) => (n === 1 ? "Task blocked, waits on you" : "Tasks blocked, wait on you");
+const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80", asks: WARN, error: BAD, starting: IDLE_C, silent: BAD, unheard: BAD };
 const RANK = { waiting: 0, blocked: 1, working: 2, review: 3, idle: 4, stopped: 5 };
 const inFilter = (f) => !S.filter || (S.filter === "__loose" ? Boolean(f.p.loose) : f.p.slug === S.filter);
 const zoneOf = (state) => (state === "stopped" ? "idle" : state);
@@ -124,7 +125,7 @@ function factsOf(p, a, live = liveAgent(p, a.name), ship = shipState(p, a, live)
   const mine = workerTasksOf(p, a);
   const cur = currentTask(p, a.name) ?? mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
   const { state, why } = ship;
-  return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, word: ship.word ?? wordOf(p, a, live), why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
+  return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, word: ship.word ?? wordOf(p, a, live), say: ship.say ?? null, why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
 }
 
 // ------------------------------------------------------------ layout
@@ -321,7 +322,7 @@ function resume(f) {
     return ask(`Ask ${f.a.name} to resume its tasks?`, "Sends it a message in the project chat.", "Send", (cx) =>
       cx.spawn(async () => sayDo(f.p.slug, f.a.name, `Please resume your tasks (fleetctl task list).`, `Asked ${f.a.name} to resume`)));
   }
-  if (f.state === "waiting") {
+  if (f.word === "asks") {
     say(`${f.a.name} is waiting for your answer`, `Click the toast to open its terminal and answer${isFm(f) ? " (or answer under Decisions)" : ""}.`, "info", { live: f.live });
     return;
   }
@@ -449,7 +450,8 @@ function ghostEl(t, G, f, dropOn) {
         .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(sel ? t.accent_foreground : "#eef3ee").child(mapShipName(f.a.name)))
         .child(machineChip(t, f.mach, T.text.micro)))
       .when(!req, (e) => e.child(div().absolute().top(16).left(0).w(labelW).text_center().truncate().text_size(T.text.micro).text_color("#c9d4cc")
-        .child([f.tool, agentTags(f.a, f.live)?.model, f.word === "working" ? null : says(f).toLowerCase()].filter(Boolean).join(" · ")))));
+        // What it does comes first: the end of the line is cut off.
+        .child([f.state === "blocked" ? "Task blocked, waits on you" : f.word === "working" && !f.say ? null : says(f).toLowerCase(), f.tool, agentTags(f.a, f.live)?.model].filter(Boolean).join(" · ")))));
   return el;
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
@@ -612,7 +614,7 @@ function chips(t, all) {
 function countsBar(t, by, extra, nb = 0) {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(String(by[k]))).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
-  const parts = [part("working", "working"), part("waiting", "waiting for orders"), nb ? part("blockedT", `Task${nb === 1 ? "" : "s"} blocked`) : null, part("review", "finished"), part("stopped", "asleep"), part("ended", "ended"), part("unheard", "not counted")].filter(Boolean);
+  const parts = [part("working", "working"), part("waiting", "waiting for orders"), ...["asks", "error", "starting", "silent"].map((k) => part(k, AGENT_WORDS[k])), nb ? part("blockedT", blockedLabel(nb)) : null, part("review", "finished"), part("stopped", "asleep"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
     .on_mouse_down("left", stopDown)
@@ -933,9 +935,9 @@ export function mapView(ws, t, cx) {
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
   if (S.sel && !shown.some((f) => f.key === S.sel)) S.sel = null;
   const by = {};
-  for (const f of all) { const k = countOf(f); if (k) by[k] = (by[k] ?? 0) + 1; }
+  for (const f of all) { const k = countOfShip(f); if (k) by[k] = (by[k] ?? 0) + 1; }
   const zc = {};
-  for (const f of shown) if (f.state !== "working" || f.works) zc[f.zone] = (zc[f.zone] ?? 0) + 1;
+  for (const f of shown) if (countOfShip(f)) zc[f.zone] = (zc[f.zone] ?? 0) + 1;
   const TS = taskSets(S.taskProjects ?? S.projects);
   const nBlocked = TS.blocked.length;
   const fpB = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
@@ -946,8 +948,9 @@ export function mapView(ws, t, cx) {
   if (lost.length) by.unheard = lost.length;
   by.blockedT = nBlocked;
   zc.blockedTasks = blockedShown.length;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked} Task${nBlocked === 1 ? "" : "s"} blocked` : ""}` : "No agents";
-  if (S.at && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked} ${blockedLabel(nBlocked)}` : ""}` : "No agents";
+  // Also before its first own read, once the shared list has agents: the header then said less than this page's own bar.
+  if ((S.at || all.length) && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
   if (mf && mf.at !== S.focusAt) {
     S.focusAt = mf.at;

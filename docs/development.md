@@ -843,9 +843,10 @@ The command exits 0 when the mod loads cleanly. On Windows, `<path-to-herdr-app>
 `mods/fleet-view/crew.js` says which agents run, work or sleep. Every place that names or counts agents asks it, through `crewNow()` in `lib.js`: the LCARS panel and bottom line, the Agents explorer, the status bar, Dashboard, Agent map, Topology, Machines, Tasks, Projects, a project's Agents tab, the chat strip and the lists that say how many agents a project has. A new place asks it too, and never counts rows of its own. A page that keeps what it read corrects it against the crew each time it draws (`machinesNow()` for machines, `cardNow()` for a Projects card), so a machine that is cut off is not shown as working until the next read.
 
 - **Running** is what `fleetctl agent ls` lists: a live terminal with a `fleet.class` label, in the terminal core's own list, which the window holds live for each connected machine. An agent started by hand is not in it; the explorer shows those under "Started by hand" and counts none of them.
-- **Asleep** holds the agents that sleep or ended, in a group that starts closed. "Ended since" is said only when this window saw the agent end; otherwise the row gives its last word.
+- **Asleep** holds the agents that sleep, in a group that starts closed. "N asleep" counts these alone.
+- **Ended** is a second closed group, for agents that ended or stopped responding. It has no number, because they are in no count. "Ended since" is said only when this window saw the agent end; otherwise the row gives its last word.
 - **Not heard from** is a machine the core cannot reach. Its agents are in no count and are not called ended, because nobody knows. `awayText()` says since when, and the Tasks page names those agents.
-- **Last seen.** An agent on a machine this core does not list, or any agent before the terminal list is read, is known from the live store alone. It runs only while the store's last pass of that machine's watcher is under 60 s old (`SIGN_MS`). After that it is "last seen working 3 min ago" and in no count. The window reads the store every few minutes, so such an agent may be counted for a minute and then not until the next read.
+- **Last seen.** An agent on a machine this core does not list, or any agent before the terminal list is read, is known from the live store alone. It runs only while the store's last pass of that machine's watcher is under 60 s old (`SIGN_MS`). After that every list still names it, as "last seen working 3 min ago", and no count has it. The window reads the store every few minutes, so such an agent may be counted for a minute and then not until the next read.
 - **One agent** is its machine, project and name (`agentKey`): two projects may each have the same Task on one machine. The supervisor is one agent, whichever project lists it.
 - **A Task in progress** says "working" on the Tasks page only while an agent works on it. Otherwise it says "started, no agent", or what its agent does.
 
@@ -854,16 +855,24 @@ An agent's state has one word everywhere, from one table: `AGENT_WORDS` and `age
 | Word | When |
 |---|---|
 | working | Its terminal works now, whatever it last reported. |
-| waiting for orders | It runs and does not work: at its prompt, at a question, just started, or stopped by an error. |
+| waiting for orders | It is idle at its prompt. |
+| asks a question | It stopped at a question, a prompt or an approval. |
+| stopped on an error | Its terminal reports an error. |
+| starting | It was just launched and has said nothing yet. |
+| stopped responding | Its terminal is there without a sign of life: only a shell is left in it, or its state is unknown. |
 | finished | It runs, does not work, and it reported its Task done (the Task may still wait for the owner). A turn that ended is not enough. This replaces the rule of plan task 159, which docked an idle agent on the map as finished. |
 | asleep | The watcher put it to sleep. |
-| ended | No terminal runs it, or only a shell is left in it. |
+| ended | Its terminal is closed. |
+
+No word stands for two of these, and only "working" is in a number of working agents. A Task that is blocked is a separate matter: the map says "Task blocked, waits on you" under the agent's name, in its bar and in the header.
+
+Machine figures have one source too: `vmStats()`, which the status bar fills as each machine answers and every page reads.
 
 `fleetctl agent ls --json` keeps the terminal's own `state` word (`idle`, `blocked`), as programs read it.
 
 Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's number and names against the real `fleetctl agent ls`, and `bun test test/p30-t63-every-list.test.ts`, which holds the pages and lists beside them.
 
-`bun dev/p30-t63-crew-window.ts <folder> fleet-view` (or `fleet-view-lcars`) opens the real window, hidden, on a throwaway fleet of two machines with made-up names. It has working, idle, sleeping and ended agents, starts one, ends one, cuts one machine off and takes the pictures. It reads each picture with the Mac's own text recognition (`dev/read-picture.swift`, so it needs `swiftc`) and takes it again until the page has loaded and says the right numbers. It takes about 90 seconds; the first run on a computer can take some minutes more, while macOS prepares the text recognition.
+`bun dev/p30-t63-crew-window.ts <folder> fleet-view` (or `fleet-view-lcars`) opens the real window, hidden, on a throwaway fleet of two machines with made-up names. It has working, idle, sleeping and ended agents, one that asks a question and a blocked Task. It starts one, ends one, cuts one machine off and takes the pictures. It reads each picture with the Mac's own text recognition (`dev/read-picture.swift`, so it needs `swiftc`) and takes it again until the page has loaded and says the right numbers. It takes about 90 seconds; the first run on a computer can take some minutes more, while macOS prepares the text recognition.
 
 ## Terminal operations
 
@@ -1057,6 +1066,19 @@ The Director is the supervisor pass that keeps every machine busy. Every minute 
 
 The check is `bun test test/director.test.ts`. The try-it is `bun scripts/try-director.ts`: a throwaway home with stand-in machines (mac, rog, pc), stand-in classes and logins and 20 ready Tasks, through the real pass with a stand-in core and start (`scripts/director-standin.ts`); it touches no core, agent or real fleet home.
 
+### The Director as a layer of the chain (task P28.SS1.SH1.T2, decision D34)
+
+The Director stays code at zero tokens. Its orders come only from the Orchestrator: the priorities in the plan, and the caps and placement set with `fleetctl director set` and `fleetctl director override`. What it adds as a layer is in `src/director-handoff.ts`.
+
+- **Each start is handed to that machine's agent** (the machine agent of `GLOSSARY.md`). Beside the `supervisor.started` note, a start writes a `director.handed` record (actor `director`; `machine`, `task`, `why`, `class`, `slot`). A normal start puts no line in any inbox: the ledger has it, and a line nobody has to act on would only pile up. A failed start hands nothing.
+- **A placement it cannot make goes up to the Orchestrator.** Only a Task NO machine can take as things are counts: the planner (`planStarts`) gives its skip a `cause`, sorted keys joined by `+`: `login:<class>` (signed out on every machine it could go to), `machine:<name>` (down or marked degraded), `route-off:<key>`, `no-cap:<class>`, `no-machine:<name>`, `no-slot`. A full queue is no question: a Task that only waits for a cap, a model cap, a slot, free memory or a first login check has no cause and is never asked about, however long it waits. A Task with a cause is first seen in `<fleet home>/director/waiting.json`, so the clock survives a restart and a pass run by hand. The clock is the Task's, from when it first could not start: it runs on while the cause changes (a machine dropping off and back) and stops only when the Task starts or can start, and a question follows its Tasks to the new cause, so they are asked about once. Once one has waited `director_wait_minutes` (charter `[director]`, default 30; `fleetctl director set wait <minutes>`; 0 asks on the first pass), the pass holds one question for that cause, naming every Task that waits on it: one per cause, never one per Task or per pass. The question stays while the cause stays, answered or not, so an answered one is not asked again; it closes when no Task waits on that cause any more, whoever started them (the Director, or a dispatch by hand). A Task dispatch itself refuses (the plan gate) is not a placement and is not asked about.
+- **The questions are the Director's own**, in `<fleet home>/director/questions.json` (`DQ<n>`, `with: "orchestrator"`, the cause, the Tasks, the answer), with `director.asked`, `director.answered` and `director.question_closed` records in each project they name. The file is written whole (a temporary file, then a rename) under its own lock, and the next number is the highest in the file or in the projects' `director.asked` records plus one, so a lost file never gives `DQ1` out twice. A pass that cannot read a project's plan leaves what is held about that project's Tasks as it is: the clocks, the question and its line. They are not plan decisions: nothing is added to the plan or to the decision files, so they never show on the owner's Decisions page or in the daily report, never gate a Task's done, and no other machine's fleetctl has to read a new plan field. `fleetctl director questions [--all] [--json]` lists them and `fleetctl director answer <id> "<words>"` records the Orchestrator's answer.
+- **A question is the only thing that makes an inbox line.** It is told once, as one line in the inbox `mate-<machine>` (`machineInbox` in `src/chain.ts`) of the machine where a machine agent runs (a live terminal with the role `first-mate`): this machine when one runs here, else another machine that takes work now, written there by its own fleetctl (`fleetctl --fleet <machine> inbox send`) in the folder that machine registered. With none in reach, or when the line could not be put, the question is kept without `told` and told on a later pass; nothing is queued where nobody looks. The Director clears its own line (an inbox acknowledge) when the question is answered or closed, so nobody has to.
+- **`fleetctl status`** counts an open question as `1 held for the Orchestrator` and lists it as `HELD FOR THE ORCHESTRATOR <id>` with its Tasks, never as `WAITING ON YOU`; `--json` carries them as `held`, apart from `waiting`.
+- **`fleetctl director plan`** names the machine each Task would go to and why; for a Task no machine can take it says how many minutes of the wait have passed, or the question that covers it, and it lists what it would ask the Orchestrator. It writes nothing: not the waiting file, not a question, not a record. `--json` carries these as `asked`, `waiting`, `closedQuestions` and `waitMinutes`.
+
+The check is `bun test test/director-layer.test.ts`. The try-it is `bun scripts/try-director-layer.ts`: a throwaway home with two stand-in machines, the real `fleetctl inbox list` and `fleetctl status` over it.
+
 ### Blocked Tasks are reviewed every pass (task P10.SS1.SH1.T172)
 
 On 19 Dec four Tasks sat blocked with every dependency done and no reason recorded, and the supervisor cleared them by hand. Now every block records what it waits on, and each Director pass checks it again (`src/blocked-review.ts` decides, `src/director-unblock.ts` reads and writes).
@@ -1073,7 +1095,7 @@ The check is `bun test test/blocked-review.test.ts`. The try-it is `bun scripts/
 
 `fleetctl director set` is the one way to change the `[director]` table; FleetView uses it and never writes the file itself (`src/director-set.ts`, `src/director-set-cli.ts`).
 
-- `director set cap <class|class.model> <n>`, `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>` and `director set primary <name>`.
+- `director set cap <class|class.model> <n>`, `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>`, `director set primary <name>` and `director set wait <minutes>` (`director_wait_minutes`).
 - The file is edited as text: only the changed value moves, with its comment kept in its column. Every other comment, blank line and key stays as it was. A key that is not there yet is added as one line after the table's last key; `order` moves whole machine blocks, comments with them.
 - Two guards run before anything is written: the edited text must parse to the old file plus the one change, and the charter check (`parseCharter`) must accept it. If either refuses, the message says why and the file is unchanged. A value the file already has writes nothing.
 - The charter is the first registered project's that has a `[director]`, or the file named by `--file <ops.toml>`.

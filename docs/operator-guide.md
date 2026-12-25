@@ -841,7 +841,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 | 8a | Break down and approve | `fleetctl plan add --level item --parent P1.SS1.SH1.T1 ...`, then `fleetctl hold ... "Approve the spec <file> at commit <commit>?"` and `fleetctl answer <id> --option 1 --by fleet-admiral` | `fleetctl doctor` prints no `plan: no spec ...` line; without this step the dispatch of step 10 is refused |
 | 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
 | 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
-| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`waiting for orders`/`working`), berth `in-use`, `git status --porcelain` empty |
+| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`working`, `waiting for orders` or `asks a question`), berth `in-use`, `git status --porcelain` empty |
 | 12 | Report & clean up (optional) | `fleetctl report done "..."` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
 
 ### Recorded Checklist Runs

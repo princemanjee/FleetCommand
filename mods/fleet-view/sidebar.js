@@ -17,7 +17,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
   everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
-  crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
+  crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
@@ -422,7 +422,7 @@ export class Sidebar {
           });
           child("overview", "Overview", "compass");
           child("agents", "Agents", "users", on.length, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
-          const offKey = `${agKey}/asleep`, offOpen = this.isOpen(offKey);
+          const offKey = `${agKey}/asleep`;
           const agentRow = (a, level, parent, la = liveAgent(p, a.name), said = stateText(p, a, la)) => {
             rows.push({
               key: `a:${p.slug}:${a.name}`, parent, level, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
@@ -434,10 +434,17 @@ export class Sidebar {
           if (agOpen && q && agentHit.length) for (const a of agentHit) agentRow(a, 4, agKey);
           else if (agOpen) {
             for (const r of on) agentRow(r.a, 4, agKey, crewLive(r), wordText(r.word));
-            // The ones that sleep or stopped, closed until opened (task P30.SS1.SH1.T63).
-            if (off.length) rows.push({ key: offKey, parent: agKey, level: 4, label: "Asleep", sec, group: true, exp: offOpen, sel: false, toggle: () => this.toggleOpen(offKey), open: () => this.toggleOpen(offKey), ref: null,
-              icon: () => iconEl("clock", t.dim, 13), right: { count: off.length, tip: `${off.length} agent${off.length === 1 ? "" : "s"} of ${p.name} asleep or ended: none of them is counted` } });
-            if (off.length && offOpen) for (const r of off) agentRow(r.a, 5, offKey, null, offText(r));
+            for (const r of crewHere.away.filter((m) => m.old).flatMap((m) => m.rows).filter(mine)) agentRow(r.a, 4, agKey, null, wordText(seenText(r)));
+            // The ones that sleep, and the ones that ended, closed until opened (task P30.SS1.SH1.T63). Only the first have a number.
+            const group = (key, label, icon, l, count, tip) => {
+              if (!l.length) return;
+              const isOpen = this.isOpen(key), toggle = () => this.toggleOpen(key);
+              rows.push({ key, parent: agKey, level: 4, label, sec, group: true, exp: isOpen, sel: false, toggle, open: toggle, ref: null, icon: () => iconEl(icon, t.dim, 13), right: { ...(count ? { count: l.length } : {}), tip } });
+              if (isOpen) for (const r of l) agentRow(r.a, 5, key, null, offText(r));
+            };
+            group(offKey, "Asleep", "clock", off, true, `${off.length} agent${off.length === 1 ? "" : "s"} of ${p.name} asleep: not counted as running`);
+            const over = crewHere.ended.filter(mine);
+            group(`${agKey}/ended`, groupText(over), "square", over, false, `Agents of ${p.name} that ended or stopped responding: in no count`);
           }
           child("tasks", "Tasks", "check-square", d?.tasks ?? null);
           child("epics", "Epics", "layers", d?.epics || null);
@@ -533,15 +540,19 @@ export class Sidebar {
           icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
           right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
       }
-      const slept = crew.asleep.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
-      if (slept.length && extraGroup("agp:*asleep", "Asleep", "clock", slept.length, `${slept.length} asleep or ended: in no count of agents`, true)) for (const r of slept) {
-        const { p, a } = r, since = offText(r);
-        rows.push({ key: `ag:${p.slug}:${a.name}`, parent: "agp:*asleep", level: 2, label: a.name, display: shortAgentName(a.name), sec, exp: null, sel: v.kind === "project" && v.slug === p.slug && v.tab === "agent" && v.agent === a.name,
+      const found = (l) => l.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
+      const slept = found(crew.asleep), over = found(crew.ended), olds = crew.away.filter((m) => m.old).flatMap((m) => found(m.rows).map((r) => ({ ...r, machine: m.machine, old: true })));
+      const groups2 = [["agp:*seen", "Last seen", "alert", olds, null, "No live sign for over a minute: in no count of agents", false],
+        ["agp:*asleep", "Asleep", "clock", slept, slept.length, `${slept.length} asleep: in no count of running agents`, true],
+        ["agp:*ended", groupText(over), "square", over, null, "Ended or stopped responding: in no count of agents", true]];
+      for (const [gk, gl, gi, list, gn, tip, shut] of groups2) if (list.length && extraGroup(gk, gl, gi, gn, tip, shut)) for (const r of list) {
+        const { p, a } = r, since = r.old ? wordText(seenText(r)) : offText(r);
+        rows.push({ key: `ag:${p.slug}:${a.name}`, parent: gk, level: 2, label: a.name, display: shortAgentName(a.name), sec, exp: null, sel: v.kind === "project" && v.slug === p.slug && v.tab === "agent" && v.agent === a.name,
           ref: { kind: "agent", slug: p.slug, name: a.name }, icon: () => this.agentIcon(t, a.name, null, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-          right: { mach: r.machine, machOn: true, sub: offShort(r), tip: `${a.name} · ${p.name} · ${since} · on ${machineShort(r.machine)}` } });
+          right: { mach: r.machine, machOn: true, sub: r.old ? seenText(r).replace(/^last seen /, "") : offShort(r), tip: `${a.name} · ${p.name} · ${since} · on ${machineShort(r.machine)}` } });
       }
-      for (const m of crew.away) if (!q || hit(m.machine ?? "")) rows.push({ key: `agw:${m.machine}${m.old ? ":old" : ""}`, level: 1, label: m.old ? "Last seen" : "Not heard from", sec, group: true, exp: null, sel: false, toggle: () => {}, open: () => { if (m.machine) openVm(m.machine); showCenter("mp-view"); }, ref: null,
-        icon: () => iconEl("alert", WARN, 13), right: { dot: BAD, mach: m.machine, machOn: true, sub: m.old ? awayLine(m).replace(/^last seen ?/, "") : shortSince(m.since), tip: `${machineShort(m.machine)}: ${awayLine(m)}, so none of these agents is counted as working${m.rows.length ? `\n${m.rows.map((r) => `${r.name} · ${seenText(r)}`).join("\n")}` : ""}` } });
+      for (const m of crew.away) if (!m.old && (!q || hit(m.machine ?? ""))) rows.push({ key: `agw:${m.machine}`, level: 1, label: "Not heard from", sec, group: true, exp: null, sel: false, toggle: () => {}, open: () => { if (m.machine) openVm(m.machine); showCenter("mp-view"); }, ref: null,
+        icon: () => iconEl("alert", WARN, 13), right: { dot: BAD, mach: m.machine, machOn: true, sub: shortSince(m.since), tip: `${machineShort(m.machine)}: ${awayLine(m)}, so none of these agents is counted as working${m.rows.length ? `\n${m.rows.map((r) => `${r.name} · ${seenText(r)}`).join("\n")}` : ""}` } });
     }
     if (sec !== "vms") {
       const extra = herdrAgents(this.projects)

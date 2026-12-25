@@ -142,8 +142,10 @@ export function stripAgents(project, events, keep = null) {
   const all = sideAgents(project, events);
   if (!terminalsKnown()) return all;
   const c = crewOfProject(project), bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
-  const names = new Set(c.running.map((r) => bare(r.name))), tasks = new Set(c.running.map((r) => bare(r.task)).filter(Boolean));
-  const lost = new Set(c.away.flatMap((m) => m.rows).map((r) => bare(r.name)));
+  // One whose last live sign is old may still run, and its machine is reached: it keeps its box.
+  const on = [...c.running, ...c.away.filter((m) => m.old).flatMap((m) => m.rows)];
+  const names = new Set(on.map((r) => bare(r.name))), tasks = new Set(on.map((r) => bare(r.task)).filter(Boolean));
+  const lost = new Set(c.away.filter((m) => !m.old).flatMap((m) => m.rows).map((r) => bare(r.name)));
   const roster = new Set((project?.agents ?? []).map((a) => bare(a?.name)));
   return all.filter((n) => {
     const task = boxTask(project, events, n);
@@ -1501,7 +1503,9 @@ export class Chat {
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     const note = this.noted = this.note(list);
-    return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
+    // While the column slides open it is a few pixels wide: the text keeps this width and is cut at the edge, where it broke
+    // after every letter (task P30.SS1.SH1.T63).
+    return v_flex().id("mp-chat-body").flex_1().min_w(240).h_full()
       // One simple header: collapse, full width, "Chat", the project.
       .child(h_flex().flex_none().px(12).pt(12).pb(12).gap(8).items_center().border_b_1().border_color(t.border)
         .child(iconButton(t, "mp-chat-collapse", "chevron-right", (_e, cx) => this.collapse(cx), "Collapse panel"))

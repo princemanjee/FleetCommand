@@ -13,7 +13,7 @@ import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machi
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 import { AGENT_WORDS, agentWord } from "./crew.js";
 // What an agent does, in the one table of words (task P30.SS1.SH1.T63).
-const does = (a) => AGENT_WORDS[a.word ?? agentWord(a.state, a.task_status)];
+const does = (a) => a.say ?? AGENT_WORDS[a.word ?? agentWord(a.state, a.task_status)];
 
 // State word (src/adapters.ts agentState) to colour.
 export const STATE_COLOR = { working: OK, blocked: WARN, error: BAD, idle: INFO, starting: "#9aa3ad", exited: "#6b6b80", unknown: "#6b6b80" };
