@@ -2798,14 +2798,23 @@ The Mac's watcher looks at the live store's container every 15 s (`src/livestore
 
 ### Pages and chat on a slow PC (task P30.SS1.SH1.T64)
 
-The link itself, and how long an answer may take, is task P10.SS1.SH1.T227's (`mods/fleet-view/livestore.js`).
+How long an answer may take, and when the link counts as down, is task P10.SS1.SH1.T227's part (`mods/fleet-view/livestore.js`, "polls" below); both landed together.
 
 - **The start waits for no program.** The store is asked from the fleet home remembered from the last run. `fleetctl fleet home` is asked beside it, and only another answer starts the link again. The store's password is read at once, not queued behind the window's other programs.
 - **A long read is not a stalled one.** The fill and its watchdog (`mods/fleet-view/localcopy.js`) count a read's time limit from the store's last answer, where the client says when that came (`heardAt`).
 - **Old values say so.** Until the first poll has ended, the pages have a line with the time of their values, and the chat has it in its header. The status bar no longer starts on the last window's "Live".
 - **Plans** (`loadArtifacts`) lists nothing until the copy is in. It says "Loading plans…" meanwhile, and "No plans yet" only when the plans were read and there are none.
+- **A slow password is asked for again.** `fleetctl secret get` that runs out of its 30 s (`slow` from `readSecretValue`) is said as "this machine is slow", not as a missing password, and does not take the link down.
+- **A draw that was cut off is drawn again.** The runtime ends a draw after about 50 ms by the clock, with no error the code can catch, and shows "This view could not be re-rendered" over the page before it. On a loaded machine even a 1 ms draw can be cut. `lookAfter` in `views.js` asks for another draw after 250 ms, then less often up to every 4 s.
+- **A draw must be short, or drawing it again helps nothing.** Decisions drew every decision ever decided on each draw (250 rows, 40 ms), so with a little load it was cut each time. It now draws `DEC_PAGE` (40) rows at a time, what waits first over every project (`decisionPage` in `decisions.js`). The chat's strip draws its newest 60 agents, and the Overview keeps its counts and activity between draws.
+- **The counts.** The shared value `mp.drawCuts` has the draws cut off by view (`cut`), the longest draw of each (`slowestMs`), the views cut off now (`left`) and the pages that were left for another while still cut off (`never`), which nobody saw.
 
-Checks: `bun test test/t64-slow-store.test.ts`. In the real window, hidden, with a stand-in store: `bun dev/p30-t64-slow-store-window.ts <out folder>` stops and starts the store, and opens the window again with late answers and with no store. `--minutes <n>` first keeps every processor busy for that long with each answer 15 s late; `--src <another copy's src>` runs it on another build. A window hidden on a Mac draws only when a picture is taken, so a page's first picture shows its first draw; the script takes a frame every 250 ms before each picture it keeps.
+Checks: `bun test test/t64-slow-store.test.ts`. In the real window, hidden, on a Mac or a Windows PC, with a private herdr-core, a store in the program's own memory and a made-up fleet of real size (`dev/made-up-fleet.ts`, about 5,900 values):
+
+- `bun dev/p30-t64-slow-store-window.ts <out folder> --steps 2,3` stops and starts the store, then opens the window again with every processor busy: with late answers, with no store, and with a password that takes 40 s.
+- `bun dev/t227-slow-machine-window.ts <out folder>` is step 1 of the same program: 10 minutes with half the processors busy and every answer 15 s late.
+
+It writes `checks.txt` and a picture of each page; look at the pictures too. `--pages`, `--minutes`, `--late`, `--load` and `--src <another copy's src>` change a run. A window hidden on a Mac draws only when a picture is taken, so the script takes a frame every 250 ms. macOS also runs an app that is not in view at its lowest priority, so there the busy programs run at that priority too; beside ordinary ones the hidden window got no turn for up to 15 s, which a window in view does not meet.
 
 ### The live store's machine is away (task P30.SS1.SH1.T32)
 
