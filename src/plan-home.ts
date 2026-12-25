@@ -43,12 +43,18 @@ import { foldPlan } from "./plan-fold.ts";
 import {
   PLAN_DIR,
   parseShared,
+  planTextProblem,
   SHARED_PLAN_FILE,
   serializeShared,
   sharedPlanPath,
   stripConflicts,
 } from "./plan-share.ts";
 import { type Plan, validatePlan } from "./plan-store.ts";
+import {
+  clearUnreadable,
+  noteUnreadable,
+  unreadableAdvice,
+} from "./plan-unreadable.ts";
 import { mergePlanTexts, type OtherSide } from "./private-share.ts";
 import { isSectorName } from "./sector-names.ts";
 import { refuseRealWrite } from "./test-guard.ts";
@@ -123,9 +129,10 @@ function readText(file: string): string | undefined {
 export interface HomeSyncResult {
   /**
    * none: no plan on either side; same: nothing to do; sent: the home had none; folded: first meeting; merged;
-   * busy: this machine's plan changed during every try, so nothing was written here (the next sync takes it).
+   * busy: this machine's plan changed during every try, so nothing was written here (the next sync takes it);
+   * unreadable: a copy exists but could not be read, so neither was changed (task P30.SS1.SH1.T73).
    */
-  plan: "none" | "same" | "sent" | "folded" | "merged" | "busy";
+  plan: "none" | "same" | "sent" | "folded" | "merged" | "busy" | "unreadable";
   /** On a fold: how many items joined the home's, were added under a new id, kept their id. */
   joined?: number;
   moved?: number;
@@ -226,8 +233,48 @@ async function syncWithHomeOnce(
   const hereText = seen.text;
   // The base changes only in a sync's locked write, which checks `seen` first.
   const base = readText(homeBasePath(root));
-  const thereText = await home.read(rel);
+  const thereRead = await home.read(rel);
+  // An empty file holds nothing to keep: it is no plan.
+  const thereText = thereRead?.trim() === "" ? undefined : thereRead;
   const writeHere = (text: string) => writeHereIfUnchanged(root, seen, text);
+  // Task P30.SS1.SH1.T73: a copy that exists and cannot be read (a newer fleetctl's, a damaged file, a read that
+  // failed) is not "no plan". Both copies stay as they are, this plan's sync stops here, and it is recorded for
+  // doctor and the First Mate. It used to be overwritten with the other side's copy.
+  const stop = (what: string, why: string): HomeSyncResult => ({
+    plan: "unreadable",
+    line: `${what}; neither copy was changed; ${unreadableAdvice(why)}`,
+  });
+  const failed = thereText === undefined ? home.failed?.(rel) : undefined;
+  if (failed !== undefined)
+    return {
+      plan: "unreadable",
+      line: `the plan home ${o.homeName}'s plan could not be read (${failed}); nothing was changed on either machine`,
+    };
+  const stamp = o.now === undefined ? {} : { now: o.now };
+  const whyThere = planTextProblem(thereText);
+  if (whyThere !== undefined) {
+    const file = `the plan home ${o.homeName}'s ${rel}`;
+    noteUnreadable(root, { where: "home", file, why: whyThere, ...stamp });
+    return stop(
+      `${file} exists but cannot be read as a plan (${whyThere})`,
+      whyThere,
+    );
+  }
+  // It reads: its record goes, under whichever name a sync recorded this machine (`fleetctl sync` records the
+  // same copy as `sector:<name>`), so doctor does not go on naming a copy that is fine.
+  clearUnreadable(root, "home");
+  clearUnreadable(root, `sector:${o.homeName}`);
+  const whyHere = planTextProblem(hereText);
+  if (whyHere !== undefined) {
+    const file = existsSync(sharedPlanPath(root))
+      ? sharedPlanPath(root)
+      : join(root, ".fleet", "ledger", "plan.json");
+    noteUnreadable(root, { where: "here", file, why: whyHere, ...stamp });
+    return stop(
+      `${file} exists but cannot be read as a plan (${whyHere})`,
+      whyHere,
+    );
+  }
   if (hereText === undefined && thereText === undefined)
     return { plan: "none", line: "no plan on this machine or the plan home" };
   if (thereText === undefined) {
