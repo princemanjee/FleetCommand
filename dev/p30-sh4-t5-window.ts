@@ -324,16 +324,9 @@ async function openWindow(tag: string, first: boolean) {
       join(appHome, "window.json"),
       JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
     );
-    // Herdr's own "Updated to <version>" note shows once in a Herdr home that has not run this version, over the status
-    // bar's right end. The owner's home has run it, so this new home says so too (as dev/t13-real-window.ts does).
-    const ver = /(\d+\.\d+\.\d+)/.exec(
-      spawnSync(app, ["--version"], { encoding: "utf8" }).stdout ?? "",
-    )?.[1];
-    if (ver)
-      writeFileSync(
-        join(appHome, "update-notes.json"),
-        JSON.stringify({ last_run: ver, presented: [ver] }),
-      );
+    // Herdr's own "Updated to <version>" note shows in a Herdr home that has not run this version, as this new home has
+    // not. It is left to show (review point 1: a fault is never hidden from a picture): the pictures prove that the
+    // status bar, and in the LCARS look the frame's bottom strip, keep out from under it (updatenote.js).
   }
   kid = openProofWindow({
     app,

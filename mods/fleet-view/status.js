@@ -9,8 +9,9 @@ import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, 
 import { countKnown } from "./localcopy.js";
 import { waitWords } from "./counts.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
-import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
+import { shownLimitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
+import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
 
 const KSM = new WeakMap();
 const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; };
@@ -123,6 +124,7 @@ export function fleetctlTip() {
 
 export class Status {
   init(cx) {
+    cx.spawn(async (cx) => { await loadNote().catch(() => null); cx.notify(); });
     this.s = null;
     this.busy = false;
     this.machines = [];
@@ -299,7 +301,7 @@ export class Status {
     out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online` : "machines: reading…",
       tip: (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
-    for (const r of limitRows()) {
+    for (const r of shownLimitRows()) {
       // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
       // when it was read once that is a while ago (limitstext.js).
       const f = limitText(r);
@@ -355,7 +357,12 @@ export class Status {
       .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
       .children(items.filter((x) => x.side === "l").map(cell))
       .child(div().flex_1().min_w(0))
-      .children(items.filter((x) => x.side === "r").map(cell));
+      .children(items.filter((x) => x.side === "r").map(cell))
+      // Herdr's "Updated to" note sits over this corner for a launch after an update: the bar leaves it room
+      // (updatenote.js; task P30.SS2.SH4.T5, review point 1).
+      // In the LCARS look the note sits below this bar, over the frame's bottom strip, which leaves the room (lcars.js).
+      .when(shared("layout") !== "fleet-view-lcars" && noteRoom(noteState()) > 0, (el) => el.child(div().id("mp-sb-note-room").flex_none().w(noteRoom(noteState())).h(20).tooltip(NOTE_ROOM_TIP)
+        .on_click((_e, cx) => { giveRoomBack(); cx.notify(); })));
   }
 }
 

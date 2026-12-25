@@ -10,6 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
+import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
 import { fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
@@ -171,6 +172,7 @@ class LcarsPart {
       repeat(cx, 15000, (c) => { this.now = Date.now(); c.notify(); }, isCurrentBuild); // ends with its build (task 161)
     }
     // Money spent, seen from every space, the First Mate's HQ included (P8.SS1.SH1.T42): the Spend page's read.
+    if (this.part === "bottom") cx.spawn?.(async (c) => { await loadNote().catch(() => null); c.notify(); });
     if (this.part === "bottom") { try { ensureSpend(cx, true); ensureHistory(cx, true); } catch {} repeat(cx, 30000, (c) => { try { ensureSpend(c, true); ensureHistory(c, true); } catch {} }, isCurrentBuild); }
     if (this.part === "side" || this.part === "bottom") {
       this.poll(cx);
@@ -364,7 +366,11 @@ class LcarsPart {
           .child(`${two(this.shep.need + this.shep.ready)} SHEPHERDR`)))
         .child(div().flex_1())
         .child(div().id("lcars-palette").text_color(C.tan).cursor_pointer().on_click(() => run("app.palette"))
-          .child(`${window()?.platform === "macos" ? "⌘" : "CTRL"} SHIFT P · ${clock}`)));
+          .child(`${window()?.platform === "macos" ? "⌘" : "CTRL"} SHIFT P · ${clock}`))
+        // In this look Herdr's "Updated to" note sits over this strip's right end, not the status bar: the strip
+        // leaves it room (updatenote.js; task P30.SS2.SH4.T5, review point 1).
+        .when(noteRoom(noteState()) > 0, (el) => el.child(div().id("lcars-note-room").flex_none().w(noteRoom(noteState())).h_full().tooltip(NOTE_ROOM_TIP)
+          .on_click((_e, cx) => { giveRoomBack(); cx.notify(); }))));
     const arm = h_flex().w_full().h(16).flex_none().gap(GAP)
       .child(div().w(120).h_full().bg(C.gray))
       .child(div().flex_1().h_full().bg(C.sky))

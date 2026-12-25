@@ -915,3 +915,87 @@ describe("7b. the First Mate's chat says it is reading, never the empty words fi
     expect(s).not.toContain("this.fmEvents ??= [];");
   });
 });
+
+describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
+  it("1: the status bar leaves room for Herdr's Updated note on a launch that shows it", async () => {
+    const un = await import(url("updatenote.js"));
+    // A version FleetView has not run with before (also a new home) is a launch with the note.
+    expect(un.noteShows({ seen: null, version: "0.1.21" })).toBe(true);
+    expect(un.noteShows({ seen: "0.1.20", version: "0.1.21" })).toBe(true);
+    expect(un.noteShows({ seen: "0.1.21", version: "0.1.21" })).toBe(false);
+    expect(un.noteShows({ seen: null, version: null })).toBe(false);
+    expect(un.noteRoom({ shows: true, closed: false })).toBe(un.NOTE_ROOM);
+    expect(un.noteRoom({ shows: true, closed: true })).toBe(0);
+    expect(un.noteRoom({ shows: false, closed: false })).toBe(0);
+
+    // One read a launch: it keeps the version, so the next launch has no room; a click gives the room back.
+    const files = new Map<string, string>();
+    const io = {
+      version: () => "0.1.21",
+      read: async (p: string) => files.get(p) ?? null,
+      write: async (p: string, text: string) => {
+        files.set(p, text);
+      },
+    };
+    un.resetNoteForTest();
+    const first = await un.loadNote(io);
+    expect(un.noteRoom(first)).toBe(un.NOTE_ROOM);
+    expect([...files.values()]).toEqual(['{"version":"0.1.21"}']);
+    un.giveRoomBack();
+    expect(un.noteRoom(un.noteState())).toBe(0);
+    un.resetNoteForTest();
+    expect(un.noteRoom(await un.loadNote(io))).toBe(0);
+    un.resetNoteForTest();
+
+    // The status bar holds the room; in the LCARS look the frame's bottom strip does, where the note sits.
+    expect(src("status.js")).toContain('"mp-sb-note-room"');
+    expect(src("status.js")).toContain(
+      'shared("layout") !== "fleet-view-lcars" && noteRoom(noteState()) > 0',
+    );
+    expect(src("lcars.js")).toContain('"lcars-note-room"');
+    // The proof no longer marks the note as seen.
+    expect(
+      readFileSync(
+        new URL("../dev/p30-sh4-t5-window.ts", import.meta.url),
+        "utf8",
+      ),
+    ).not.toContain("update-notes.json");
+  });
+
+  it("2: limits that no command reads are not shown", async () => {
+    const side = await import(url("sidebar.js"));
+    resetSharedStore();
+    sharedStore.set("mp.limits", {
+      claude: { ok: true, five_hour: { used: 10, resets_at: null } },
+      checked: Date.now(),
+    });
+    expect(lib.engineHas("limits")).toBe(false);
+    expect(side.limitsReadable()).toBe(false);
+    expect(side.shownLimitRows()).toEqual([]);
+    expect(src("status.js")).toContain("for (const r of shownLimitRows())");
+    expect(src("sidebar.js")).toContain("const warn = shownLimitRows().map(");
+    expect(src("dashboard.js")).toContain('.when(engineHas("limits"), (el) =>');
+  });
+
+  it("3: the screen line the First Mate reads names the terminal on show, as the header does", () => {
+    const v = { kind: "templates" };
+    expect(lib.screenContext(v, { term: null })).toBe(
+      "[Screen: page templates]",
+    );
+    expect(
+      lib.screenContext(v, {
+        term: { space: "fleet-hq", tab: "first-mate", address: "t1" },
+      }),
+    ).toBe("[Screen: terminal fleet-hq › first-mate]");
+    expect(
+      lib.screenContext(v, {
+        fleet: "Home",
+        term: { space: "fleet-hq", tab: null, address: null },
+      }),
+    ).toBe("[Screen: fleet Home · terminal fleet-hq]");
+    // A terminal area that names nothing keeps the page's line.
+    expect(
+      lib.screenContext(v, { term: { space: null, tab: null, address: null } }),
+    ).toBe("[Screen: page templates]");
+  });
+});

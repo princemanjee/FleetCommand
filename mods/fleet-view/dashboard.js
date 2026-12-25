@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
+  engineHas, agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -889,7 +889,9 @@ export function dashboardView(ws, t, cx) {
   const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(activityPanel(t, X, chartH))
     .child((cw >= 760 ? h_flex() : v_flex()).w_full().gap(T.sp.lg).items_start().child(tokensPanel(t, X, small)).child(throughputPanel(t, X, small)));
-  const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
+  const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t))
+    // Limits that cannot be read are not shown (task P30.SS2.SH4.T5, review point 2; sidebar.js limitsReadable).
+    .when(engineHas("limits"), (el) => el.child(div().h(1).bg(t.border)).child(limits(t)));
   const strays = straysPanel(t);
   const skip = Number(shared("mp.devDashSkip")) || 0;
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
