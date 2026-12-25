@@ -24,6 +24,8 @@
 // the replacement go unnoted and the folders they name would remain. The wrapper is therefore
 // re-applied before every test, and whatever FLEET_HOME the replaced object already names is
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
+// First, so every module loaded after it sees the moved clock (FLEET_TEST_CLOCK_DAYS).
+import "./shifted-clock.ts";
 import { afterAll, afterEach, beforeEach } from "bun:test";
 import { standInDiskReader } from "../src/disk-guard.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
