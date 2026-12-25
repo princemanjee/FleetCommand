@@ -132,7 +132,7 @@ At OmniRoute: not measurable (no bodies, no traffic).
 
 ## P0.5 OmniRoute overlap
 
-Runtime: `~/OmniRoute-runtime` on the Mac, `node bin/omniroute.mjs serve`, port 20128. Installed version v3.8.54 (`package.json`, `.omniroute-release-tag`, git HEAD `1c880c5c Release v3.8.54`). The source checkout `~/Documents/GitHub/OmniRoute` is on branch `release/v3.8.52` at `c754707d0e`, so the runtime is two patch releases ahead of the source. `/api/version` needs a login (401) and was not used.
+Runtime: `~/<runtime>` on the Mac, `node bin/omniroute.mjs serve`, port 20128. Installed version v3.8.54 (`package.json`, `.omniroute-release-tag`, git HEAD `1c880c5c Release v3.8.54`). The source checkout `~/Documents/GitHub/<repo>` is on branch `release/v3.8.52` at `c754707d0e`, so the runtime is two patch releases ahead of the source. `/api/version` needs a login (401) and was not used.
 
 Settings live in the `key_value` table of `~/.omniroute/storage.sqlite`; defaults in `src/types/databaseSettings.ts`.
 
@@ -154,9 +154,9 @@ Against the handoff's Workstream A: A3 (exact cache), A4 (semantic cache, includ
 | Item | Finding | Evidence |
 | --- | --- | --- |
 | Version | 3.12.0 | `pyproject.toml`; `mempalace.__version__` |
-| Upstream or fork | The owner's clone at `C:\Code\mempalace`, editable install into the `mempalace` venv. Branch `fix/extract-mode-honors-project-config`, HEAD `027b0754` ("Miner changes in progress ... saved locally 2026-11-29") on top of upstream merge `84582fb0`. Its only remote is upstream `MemPalace/mempalace`. | `git log`, `git remote -v`, `mempalace.__file__` |
+| Upstream or fork | The owner's clone at `C:\Code\<repo>`, editable install into the `mempalace` venv. Branch `fix/extract-mode-honors-project-config`, HEAD `027b0754` ("Miner changes in progress ... saved locally 2026-11-29") on top of upstream merge `84582fb0`. Its only remote is upstream `MemPalace/mempalace`. | `git log`, `git remote -v`, `mempalace.__file__` |
 | MCP server | `mempalace-mcp.exe` from that venv (stdio) | Claude Code MCP config |
-| Palace | `C:\Mempalace\palace`; `chroma.sqlite3` is 27,777,875,968 bytes (25.9 GiB, the "26 GB"); 33 GB on disk with segment folders | `config.json` `palace_path`, `ls`, `du` |
+| Palace | The palace folder; `chroma.sqlite3` is 27,777,875,968 bytes (25.9 GiB, the "26 GB"); 33 GB on disk with segment folders | `config.json` `palace_path`, `ls`, `du` |
 | Backend | chroma (chromadb 1.5.9) | palace layout, `pip list` |
 | Embedding model | `minilm` = `all-MiniLM-L6-v2`, 384 dimensions, for drawers and closets | `palace/mempalace_embedder.json`, `mempalace/embedding.py` |
 | Device | CPU: plain `onnxruntime` 1.31.1 is installed, not `onnxruntime-gpu` | `pip list` |
@@ -194,7 +194,7 @@ Confirmed: no automatic triple extraction runs today.
 
 Draft test set: [p0.8-test-set.md](p0.8-test-set.md), 50 rows, for the owner to review once.
 
-- 2,506 session transcripts were scanned (2,350 under `~/.claude/projects`, 156 under `C:\TRANSCRIPTS`), plus the non-JSONL exports there and `~/.codex/sessions`.
+- 2,506 session transcripts were scanned (2,350 under `~/.claude/projects`, 156 under a folder of exports), plus the non-JSONL exports there and `~/.codex/sessions`.
 - They hold only 6 real palace searches (5 CLI calls on 2026-11-18, 1 MCP call on 2026-11-28), all issued by agents, 3 because the owner asked. A second, independent grep found the same handful. These are rows 1 to 6, marked "agent search".
 - To reach 50, the First Mate decided (supervisor message 0001) to add the owner's own past-event questions from the transcripts, rewritten as palace queries. A narrow past-event filter matched 57 typed owner lines and a broader question filter 325, read by hand; about 55 were shortlisted and 42 kept. With the owner's two phrasings of the agent searches, 44 rows are marked "owner question", each with his original line.
 - Expected drawer IDs (1 to 5 per row, 87 in all) were found with reworded read-only searches, never by copying the row's own top results, and every one was read back with `mempalace_get_drawers` (0 errors). Two were spot-checked again for this report. Confidence: 36 high, 12 medium, 2 low.

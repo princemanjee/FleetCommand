@@ -384,7 +384,7 @@ Every winget call the installer makes, on any PC, names the `winget` source (`--
 | Fleet Home | `C:\Code\FleetCommand\.fleet\home` (First Mate folder: `...\home\first-mate`; override with `$env:FLEET_HOME`) |
 | Herdr Home | `%USERPROFILE%\.config\herdr-app` (override with `$env:HERDR_APP_HOME` or `--home <dir>`) |
 
-> **PowerShell environment variable syntax:** In PowerShell, set environment variables with `$env:FLEET_HOME = 'D:\scratch\fleet'` on its own line rather than prefixing a command (`FLEET_HOME=... fleetctl ...`). For contributors, installing the repository pre-commit hook uses the same command as on a Mac: `git config core.hooksPath .githooks`.
+> **PowerShell environment variable syntax:** In PowerShell, set environment variables with `$env:FLEET_HOME = 'C:\fc-work\fleet'` on its own line rather than prefixing a command (`FLEET_HOME=... fleetctl ...`). For contributors, installing the repository pre-commit hook uses the same command as on a Mac: `git config core.hooksPath .githooks`.
 
 #### Option 1: Download a Release (Windows)
 

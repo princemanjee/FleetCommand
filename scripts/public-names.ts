@@ -123,6 +123,7 @@ export const KNOWN_FOLDERS = [
   "~/AppData",
   "~/Applications",
   "~/bin",
+  "~/fc-release-check",
   "~/Desktop",
   "~/Downloads",
   "~/Code/FleetCommand",
@@ -182,6 +183,8 @@ export function findPrivateText(
 ): Finding[] {
   const out: Finding[] = [];
   const said = typed.map(plainWords);
+  // A block quotation right after a line that names the owner's words ("... words, quoted exactly:").
+  let block = false;
   text.split("\n").forEach((l, i) => {
     const say = (what: string, t: string) =>
       out.push({ file, line: i + 1, what, text: t });
@@ -190,6 +193,11 @@ export function findPrivateText(
     for (const m of l.matchAll(FOLDER))
       if (!knownFolder(m[0])) say("folder of a real computer", m[0]);
     const quotes = ownerQuotes(l);
+    if (/^\s*>\s*\S/.test(l)) {
+      if (block) quotes.push(l.replace(/^\s*>\s*/, ""));
+    } else if (l.trim() && !/^\s*>/.test(l))
+      block =
+        OWNER.test(l) && /\b(?:words|quoted|said|wrote)\b.*:\s*$/i.test(l);
     for (const q of quotes) say("the owner's own words", q);
     if (said.length && !quotes.length) {
       const p = ` ${plainWords(l)} `;

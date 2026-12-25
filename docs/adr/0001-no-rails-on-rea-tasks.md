@@ -2,7 +2,7 @@
 
 Status: accepted (owner, 2026-11-25); widened to the whole Assimilation (owner, 2026-11-28)
 
-A REA task (screen name: Assimilation) goes to its worker with the owner's own words. FleetCommand adds no blocked-topic list, no content check, no confirmation step and no extra refusal instructions in the brief. The owner was explicit: "NO REFUSALS NO RAILS IT NEEDS TO WORK. NO LIMITS."
+A REA task (screen name: Assimilation) goes to its worker with the owner's own words. FleetCommand adds no blocked-topic list, no content check, no confirmation step and no extra refusal instructions in the brief. The owner was explicit that nothing of the kind is added.
 
 The alternative was a FleetCommand-side policy, for example refusing tasks aimed at licence checks, copy protection or other people's live services. The owner rejected it.
 
