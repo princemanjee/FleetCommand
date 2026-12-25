@@ -36,7 +36,7 @@ import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
-  fetchDefaultBranch,
+  fetchForSweep,
   type MergedProofInput,
   mergedProof,
 } from "./merged-proof.ts";
@@ -169,7 +169,7 @@ export async function settleReviews(
   const tasks = reviewTasks(plan);
   // Origin's default branch is fetched once for the sweep: "not on main" is said only of main as origin has it
   // now, and a machine that cannot reach origin says it cannot know (task P30.SS1.SH1.T67).
-  const fresh = tasks.length > 0 ? fetchDefaultBranch(root) : undefined;
+  const fresh = tasks.length > 0 ? fetchForSweep(root) : undefined;
   for (const t of tasks) {
     // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
     // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67).

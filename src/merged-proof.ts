@@ -61,8 +61,9 @@ export interface MergedProofInput {
    */
   askOrigin?: boolean;
   /**
-   * Whether origin's default branch was fetched just now by the caller: true when it was, false when the fetch
-   * failed. Left out, it is fetched here before anything is said to be not on it.
+   * The caller's one fetch for its sweep (`fetchForSweep`): true when origin's default branch and the Task
+   * branches were fetched just now, false when that failed. Either way origin is not asked again here. Left
+   * out, this call asks origin itself, and fetches the default branch before anything is said to be not on it.
    */
   fresh?: boolean;
   /** This machine's ledger records; read from the spacedock when left out. */
@@ -73,7 +74,8 @@ export interface MergedProofInput {
   timeoutMs?: number;
 }
 
-const NET_MS = 60_000;
+/** How long origin may take to answer: a hung origin must not hold `fleetctl bearings` up for longer. */
+const NET_MS = 10_000;
 
 function git(root: string, args: string[], timeoutMs = 15_000) {
   const r = runGitHidden(root, args, timeoutMs, { GIT_TERMINAL_PROMPT: "0" });
@@ -104,8 +106,36 @@ export function defaultBranchName(root: string): string | undefined {
 }
 
 /**
- * Fetch origin's default branch, once for a sweep over many Tasks (`MergedProofInput.fresh`): true when it was
- * fetched, false when origin could not be reached, undefined when there is no origin or no default branch.
+ * The one fetch of a sweep over many Tasks (`MergedProofInput.fresh`): origin's default branch and every Task
+ * branch as origin has them now, with the names of branches origin no longer has dropped. True when it was
+ * fetched, false when origin did not answer within `timeoutMs` or could not be reached, undefined when there
+ * is no origin or no default branch. After it no Task of the sweep asks origin again.
+ */
+export function fetchForSweep(
+  root: string,
+  timeoutMs = NET_MS,
+): boolean | undefined {
+  if (!git(root, ["remote", "get-url", "origin"]).ok) return undefined;
+  const name = defaultBranchName(root);
+  if (name === undefined) return undefined;
+  return git(
+    root,
+    [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--prune",
+      "origin",
+      `+refs/heads/${name}:refs/remotes/origin/${name}`,
+      `+refs/heads/${BERTH_BRANCH_PREFIX}*:refs/remotes/origin/${BERTH_BRANCH_PREFIX}*`,
+    ],
+    timeoutMs,
+  ).ok;
+}
+
+/**
+ * Fetch origin's default branch alone: true when it was fetched, false when origin could not be reached,
+ * undefined when there is no origin or no default branch.
  */
 export function fetchDefaultBranch(
   root: string,
@@ -194,6 +224,51 @@ function nothingToMerge(root: string, tip: string, base: string): boolean {
     `${base}^{tree}`,
   ]);
   return tree.ok && tree.out !== "" && merged.out.split("\n")[0] === tree.out;
+}
+
+/**
+ * A commit made straight on `base` since `from` (ms), not on `tip` and no merge, that changes every file `tip`
+ * changes against the place it left `base`: it may be a squash of `tip` (one commit holding all its files)
+ * whose files `base` changed afterwards, which merging `tip` again can no longer show. Undefined when there is
+ * none, so `tip` is plainly not on `base`.
+ */
+function squashedThenChanged(
+  root: string,
+  tip: string,
+  base: string,
+  from: number,
+): string | undefined {
+  const fork = git(root, ["merge-base", base, tip]);
+  if (!fork.ok || fork.out === "") return undefined;
+  const mine = git(root, ["diff", "--name-only", fork.out, tip], 60_000);
+  if (!mine.ok || mine.out === "") return undefined;
+  const files = mine.out.split("\n");
+  const log = git(
+    root,
+    [
+      "log",
+      "--first-parent",
+      "--no-merges",
+      `--since=@${Math.floor(from / 1000)}`,
+      "-n",
+      "300",
+      "--format=%x01%H",
+      "--name-only",
+      `${fork.out}..${base}`,
+    ],
+    60_000,
+  );
+  if (!log.ok) return undefined;
+  for (const entry of log.out.split("\x01")) {
+    const [commit, ...touched] = entry
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "");
+    if (commit === undefined) continue;
+    const has = new Set(touched);
+    if (files.every((f) => has.has(f))) return commit;
+  }
+  return undefined;
 }
 
 /** The latest dispatch of `task` in `records`, ms; 0 when there is none. */
@@ -465,16 +540,17 @@ export function mergedProof(
   const name = input.base ?? defaultBranchName(root);
   if (name === undefined)
     return no(true, "this repository's default branch cannot be found");
+  const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
+  // Done needs origin's default branch: a merge that is only on this machine's own, never pushed, is on no
+  // other machine. A repository with no origin has its own default branch alone.
   const bases = (): string[] => {
-    const out: string[] = [];
-    for (const ref of [
-      ...(input.originOnly === true ? [] : [`refs/heads/${name}`]),
-      `refs/remotes/origin/${name}`,
-    ]) {
-      const sha = commitOf(root, ref);
-      if (sha !== undefined && !out.includes(sha)) out.push(sha);
-    }
-    return out;
+    const sha = commitOf(
+      root,
+      hasOrigin || input.originOnly === true
+        ? `refs/remotes/origin/${name}`
+        : `refs/heads/${name}`,
+    );
+    return sha === undefined ? [] : [sha];
   };
   let known = bases();
   /** The base `tip` is on, and whether it is in it (not only squashed into it). */
@@ -486,8 +562,19 @@ export function mergedProof(
       if (nothingToMerge(root, tip, b)) return { base: b, inIt: false };
     return undefined;
   };
-  const notOn = (tip: string, what: string, origin = "none") =>
-    no(false, `${what} ${short(tip)} is not on ${name}`, origin);
+  const notOn = (tip: string, what: string, origin = "none") => {
+    // A squash of it that the default branch changed afterwards reads the same as work never merged.
+    for (const b of known) {
+      const later = squashedThenChanged(root, tip, b, from);
+      if (later !== undefined)
+        return no(
+          true,
+          `${what} ${short(tip)} is not in ${name}, but ${short(later)} on ${name} changes every file it changes and may be a squash of it that ${name} changed afterwards, so this machine cannot prove it merged or not merged`,
+          origin,
+        );
+    }
+    return no(false, `${what} ${short(tip)} is not on ${name}`, origin);
+  };
 
   let records: readonly LedgerRecord[];
   try {
@@ -502,7 +589,6 @@ export function mergedProof(
 
   // Only work since the Task was last started counts: an earlier merge of it proves nothing about this round.
   const from = Math.max(sent, input.since ?? 0);
-  const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
   const net = input.timeoutMs ?? NET_MS;
   const fetch = (b: string) =>
     git(
@@ -572,11 +658,30 @@ export function mergedProof(
     reported === undefined &&
     local === undefined &&
     tracking === undefined
-  )
+  ) {
+    if (hasOrigin && input.fresh === true) {
+      // The sweep's fetch found no such branch on origin either: a merge of it since the start is what is left.
+      if (from > 0)
+        for (const b of known) {
+          const merge = mergeSince(root, branch, b, from);
+          if (merge !== undefined)
+            return {
+              merged: true,
+              why: `${branch} has left origin and ${short(merge)} merged it with its changes`,
+              origin: "gone",
+            };
+        }
+      return no(
+        false,
+        `${branch} is not on origin or on this machine and no commit is reported for it here`,
+        "gone",
+      );
+    }
     return no(
       false,
       `${branch} is not on this machine and no commit is reported for it here`,
     );
+  }
   // What this machine holds already says no, with no word from origin about the branch needed.
   const early = (): MergedProof | undefined => {
     if (reported !== undefined && !stands(reported))
@@ -589,10 +694,7 @@ export function mergedProof(
       tracking !== undefined &&
       !stands(tracking)
     )
-      return no(
-        false,
-        `${branch} as origin last showed it, at ${short(tracking)}, is not on ${name}`,
-      );
+      return notOn(tracking, `${branch} as origin last showed it, at`);
     return undefined;
   };
   if (input.askOrigin !== true) {
@@ -607,7 +709,12 @@ export function mergedProof(
   // Origin's branch as origin has it now, never the name left here from an earlier fetch.
   let origin = "none";
   let remote: string | undefined;
-  if (hasOrigin) {
+  if (hasOrigin && input.fresh === true) {
+    // The sweep's one fetch brought every Task branch as origin has it now, and dropped the ones it has not.
+    remote = tracking;
+    origin = remote ?? "gone";
+  } else if (hasOrigin && input.fresh === false) origin = "unreachable";
+  else if (hasOrigin) {
     const ls = git(root, ["ls-remote", "origin", `refs/heads/${branch}`], net);
     if (!ls.ok) {
       origin = "unreachable";

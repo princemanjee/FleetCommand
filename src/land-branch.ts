@@ -114,7 +114,13 @@ export function branchHome(
   const localWhole = local !== undefined && whole(root, local, input.base);
   const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
   const originBase = `refs/remotes/origin/${input.base}`;
-  const proofInput = { base: input.base, originOnly: true, since: input.since };
+  // A landing may wait longer for origin than a sweep that `fleetctl bearings` waits on.
+  const proofInput = {
+    base: input.base,
+    originOnly: true,
+    since: input.since,
+    timeoutMs: 60_000,
+  };
   if (localWhole) {
     // Task P10.SS1.SH1.T179: a branch whose changes origin's default branch already has (merged by
     // hand, then main merged back into the branch) is landed: nothing is left to check or merge.
