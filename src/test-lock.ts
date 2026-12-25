@@ -8,9 +8,20 @@
 // holder whose process is gone is taken over. `FLEET_TEST_LOCK` names another file (tests use
 // their own); `FLEET_TEST_LOCK=off` runs with no lock. The temporary folder is per user, and every
 // agent on a machine runs as its one user, so one file covers the machine.
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+//
+// A waiting suite says so in a file beside the lock, `<lock>.wait-<pid>`, so the watcher never takes
+// it for a hung command, on any system (task P10.SS1.SH1.T239).
+import {
+  closeSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { processAlive } from "./proc.ts";
 
 export const TEST_LOCK_FILE = "fleetcommand-test-suite.lock";
@@ -69,6 +80,39 @@ export function testLockHolder(path: string): TestLockHolder | undefined {
   }
 }
 
+const waitFile = (path: string, pid: number): string => `${path}.wait-${pid}`;
+
+/** Say that `me` waits, and clear what waiters that are gone left behind. Never stops the wait. */
+function sayWaiting(
+  path: string,
+  me: TestLockHolder,
+  alive: (pid: number) => boolean,
+): void {
+  try {
+    writeFileSync(waitFile(path, me.pid), `${JSON.stringify(me)}\n`);
+    const prefix = `${basename(path)}.wait-`;
+    for (const f of readdirSync(dirname(path))) {
+      if (!f.startsWith(prefix)) continue;
+      const pid = Number(f.slice(prefix.length));
+      if (pid !== me.pid && !alive(pid))
+        rmSync(join(dirname(path), f), { force: true });
+    }
+  } catch {
+    // only the watcher reads it
+  }
+}
+
+/** Whether the process `pid`, started at `started` (ms), waits for the lock at `path` now. */
+export function waitsForLock(
+  path: string,
+  pid: number,
+  started: number,
+): boolean {
+  const since = Date.parse(testLockHolder(waitFile(path, pid))?.started ?? "");
+  // One left by an earlier process with the same number is older than this process.
+  return since >= started - 2_000;
+}
+
 function tryCreate(path: string, holder: TestLockHolder): boolean {
   let fd: number;
   try {
@@ -112,11 +156,16 @@ export async function takeTestLock(
   const start = now();
   let said = start;
   let first = true;
+  const waited = () => {
+    if (!first) rmSync(waitFile(path, me.pid), { force: true });
+  };
   for (;;) {
-    if (tryCreate(path, { ...me, started: new Date(now()).toISOString() }))
+    if (tryCreate(path, { ...me, started: new Date(now()).toISOString() })) {
+      waited();
       return () => {
         if (testLockHolder(path)?.pid === me.pid) rmSync(path, { force: true });
       };
+    }
     const holder = testLockHolder(path);
     if (holder === undefined || holder.pid === me.pid || !alive(holder.pid)) {
       // Gone, half written or our own leftover: take it over.
@@ -128,12 +177,15 @@ export async function takeTestLock(
         `waiting for the test suite already running in ${holder.cwd} (process ${holder.pid}, since ${holder.started}); one full suite runs at a time on a machine`,
       );
       said = now();
+      if (first) sayWaiting(path, me, alive);
       first = false;
     }
-    if (now() - start >= waitLimitMs(env))
+    if (now() - start >= waitLimitMs(env)) {
+      waited();
       throw new Error(
         `the test suite in ${holder.cwd} (process ${holder.pid}) held the machine's test lock (${path}) for over ${Math.round(waitLimitMs(env) / 60_000)} minutes; nothing was run`,
       );
+    }
     await sleep(pollMs);
   }
 }

@@ -15,6 +15,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -38,17 +39,22 @@ import {
 import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { answerHold } from "../src/hold.ts";
+import { LAND_QUEUE_FILE, landDir } from "../src/land.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { addItem, type PlanItem, readPlan } from "../src/plan-store.ts";
 import { processAlive, processTreeEnd } from "../src/proc.ts";
 import { REPORT_KIND } from "../src/report.ts";
 import { readShipsLog } from "../src/ships-log.ts";
 import {
+  commandText,
   endStuck,
+  isSecretFile,
   type LookInput,
   lookAtStuck,
   type Proc,
   type StuckLook,
+  savedWords,
+  saveWork,
   screenProgress,
   stuckLimits,
 } from "../src/stuck.ts";
@@ -62,6 +68,7 @@ import {
   SUPERVISOR_STUCK_KIND,
   type SupervisorPassOptions,
 } from "../src/supervisor.ts";
+import { takeTestLock } from "../src/test-lock.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
@@ -95,6 +102,8 @@ async function setup(dispatch: Record<string, unknown> = {}) {
   git(repo, "init", "-q", "-b", "main");
   git(repo, "config", "user.email", "stuck@example.invalid");
   git(repo, "config", "user.name", "stuck");
+  // As Git for Windows is set up: files are checked out with CRLF there.
+  git(repo, "config", "core.autocrlf", "true");
   writeFileSync(join(repo, "README.md"), "ok\n");
   git(repo, "add", "README.md");
   git(repo, "commit", "-q", "-m", "init");
@@ -310,6 +319,73 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
     expect(look(runs, { now }).outputAt).toBeNull();
   });
 
+  test("a process that says it waits for the test lock is not stuck, on any system", async () => {
+    const dir = join(base, "waits");
+    mkdirSync(dir, { recursive: true });
+    const lock = join(dir, "suite.lock");
+    // Held by this test, which lives; the waiter has a name nothing knows.
+    const release = await takeTestLock({ path: lock });
+    const script = join(dir, "other-runner.ts");
+    writeFileSync(
+      script,
+      `import { takeTestLock } from ${JSON.stringify(join(import.meta.dir, "..", "src", "test-lock.ts"))};
+await takeTestLock({ path: ${JSON.stringify(lock)}, pollMs: 50 });
+setInterval(() => {}, 1000);`,
+    );
+    const agent = spawn(
+      process.execPath,
+      [
+        "-e",
+        `require("node:child_process").spawn(process.execPath, [${JSON.stringify(script)}], { stdio: "ignore", windowsHide: true }); setInterval(() => {}, 1000)`,
+      ],
+      { stdio: "ignore", windowsHide: true },
+    );
+    children.push(agent);
+    const was = process.env.FLEET_TEST_LOCK;
+    process.env.FLEET_TEST_LOCK = lock;
+    const see = () => {
+      const now = Date.now();
+      return (
+        lookAtStuck({
+          pid: agent.pid as number,
+          screen: "",
+          berth: dir,
+          since: now,
+          now,
+        })?.outputAt === now
+      );
+    };
+    const until = async (want: boolean) => {
+      for (let i = 0; i < 100 && see() !== want; i++) await sleep(100);
+      return see();
+    };
+    try {
+      expect(await until(true)).toBe(true);
+      release();
+      // It holds the lock now, so it is judged by what it does.
+      expect(await until(false)).toBe(false);
+      expect(readdirSync(dir).filter((f) => f.includes(".wait-"))).toEqual([]);
+    } finally {
+      if (was === undefined) delete process.env.FLEET_TEST_LOCK;
+      else process.env.FLEET_TEST_LOCK = was;
+    }
+  });
+
+  test("a command that waits for ssh or a container is told apart from a hang", async () => {
+    const bin = join(base, "remote");
+    mkdirSync(bin, { recursive: true });
+    for (const name of ["ssh", "docker"]) {
+      const at = join(bin, name);
+      symlinkSync("/bin/sleep", at);
+      const c = agentWith(`${at} 311; true`);
+      await sleep(400);
+      expect(look(c).remote).toBe(name);
+    }
+    const plain = agentWith("sleep 312");
+    await sleep(300);
+    expect(look(plain).remote).toBeUndefined();
+  });
+
   test("a file written in an ignored folder of the isolated copy is output", async () => {
     const berth = join(base, "built");
     mkdirSync(join(berth, "dist"), { recursive: true });
@@ -369,6 +445,43 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
   });
 });
 
+describe("what is written down", () => {
+  test("a command line loses the secrets given on it, and only those", () => {
+    const said = (command: string) => commandText({ ...HUNG, command });
+    for (const c of [
+      "curl -H 'Authorization: Bearer hunter2hunter2' https://x.example",
+      "curl -u me:hunter2 https://x.example",
+      "git clone https://me:hunter2@x.example/r.git",
+      "GITHUB_TOKEN=hunter2 bun test",
+      "deploy --password hunter2 --api-key=hunter2",
+      "MY_SECRET='hunter2 hunter2' run",
+      "sshpass -p hunter2 ssh box",
+    ]) {
+      expect(said(c)).not.toContain("hunter2");
+      expect(said(c)).toContain("[secret removed]");
+    }
+    for (const c of ["bun test token parser", "grep -u secret notes.txt"])
+      expect(said(c)).toBe(c);
+  });
+
+  test("the names of files that keep secrets", () => {
+    for (const f of [
+      ".env",
+      "a/.env.local",
+      "prod.env",
+      "credentials.json",
+      "aws-credentials",
+      "k/server.pem",
+      "id_ed25519",
+      ".ssh/config",
+      "client_secret_1.json",
+    ])
+      expect([f, isSecretFile(f)]).toEqual([f, true]);
+    for (const f of [".env.example", "src/secrets.ts", "keys.ts", "README.md"])
+      expect([f, isSecretFile(f)]).toEqual([f, false]);
+  });
+});
+
 // The rule itself, with a scripted core and clock.
 function terminal(dock: string, over: Partial<Terminal> = {}): Terminal {
   return {
@@ -400,7 +513,7 @@ const HUNG: Proc = {
 
 async function rig(
   o: {
-    look?: () => StuckLook | undefined;
+    look?: (i: LookInput) => StuckLook | undefined;
     dispatch?: Record<string, unknown>;
     term?: Partial<Terminal>;
     left?: number;
@@ -665,6 +778,7 @@ describe("the rule", () => {
       writeFileSync(join(r.berth, "pic.bin"), Buffer.from([0, 1, 2, 255]));
       git(r.berth, "add", "pic.bin");
       writeFileSync(join(r.berth, ".env"), "KEY=x\n");
+      writeFileSync(join(r.berth, "new file.ts"), "new\n");
       const head = git(r.berth, "rev-parse", "HEAD");
       const status = git(r.berth, "status", "--porcelain");
       const was = process.env.FLEETCTL_REPO_VISIBILITY;
@@ -676,15 +790,21 @@ describe("the rule", () => {
       }
       expect(git(r.repo, "rev-parse", `fleet/cmd/${T}`)).toBe(head);
       expect(git(r.berth, "status", "--porcelain")).toBe(status);
-      expect(saves(r.home)).toContain("untracked/.env");
-      const folder = /a copy of it is in (.*?)\. If a/.exec(
+      expect(saves(r.home)).toContain("untracked/new file.ts");
+      expect(saves(r.home)).not.toContain("untracked/.env");
+      expect(r.started[0]?.message).toContain(
+        "Not in that copy: .env (it may hold a secret)",
+      );
+      expect(existsSync(join(r.berth, ".env"))).toBe(true);
+      const folder = /a copy of it is in (.*?)\. Not in/.exec(
         r.started[0]?.message ?? "",
       )?.[1] as string;
       // The patch gives the changes back, the binary file included.
       const fresh = join(base, `fresh-${visibility}`);
       git(r.repo, "worktree", "add", "-q", "--detach", fresh, head);
       git(fresh, "apply", join(folder, "changes.patch"));
-      expect(readFileSync(join(fresh, "README.md"), "utf8")).toBe("changed\n");
+      const back = readFileSync(join(fresh, "README.md"), "utf8");
+      expect(back.replaceAll("\r\n", "\n")).toBe("changed\n");
       expect([...readFileSync(join(fresh, "pic.bin"))]).toEqual([0, 1, 2, 255]);
       if (posix) expect(statSync(folder).mode & 0o077).toBe(0);
       expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
@@ -724,6 +844,258 @@ describe("the rule", () => {
       expect(r.log).toContain("restarted");
     },
   );
+
+  test("the copy leaves out ignored files, secrets, other repositories and big files, lists them, and never holds up its caller", async () => {
+    const s = await setup();
+    const put = (f: string, text: string | Buffer) => {
+      mkdirSync(join(s.berth, f, ".."), { recursive: true });
+      writeFileSync(join(s.berth, f), text);
+    };
+    put(".gitignore", "dist\n");
+    put("dist/a.js", "x");
+    put("credentials.json", "{}");
+    put("notes.txt", `key ${"AKIA"}${"ABCDEFGHIJKLMNOP"}\n`);
+    put("ok.ts", "ok\n");
+    put("big.bin", Buffer.alloc(11 * 1024 * 1024));
+    put("staged.bin", Buffer.alloc(11 * 1024 * 1024));
+    put("staged.pem", "x\n");
+    git(s.berth, "add", "-f", "staged.bin", "staged.pem");
+    put("inner/a.ts", "x\n");
+    git(join(s.berth, "inner"), "init", "-q");
+    const dir = join(s.home, "stuck-work", "one");
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 5);
+    const saved = await saveWork({
+      berth: s.berth,
+      task: T,
+      dir,
+      visibility: () => "public",
+    });
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(2);
+    if (saved.how !== "folder") throw new Error(JSON.stringify(saved));
+    expect(saved.leftOut.map((x) => x.split(" (")[0]).sort()).toEqual([
+      "big.bin",
+      "credentials.json",
+      "inner/",
+      "notes.txt",
+      "staged.bin",
+      "staged.pem",
+    ]);
+    expect(readdirSync(join(dir, "untracked")).sort()).toEqual([
+      ".gitignore",
+      "ok.ts",
+    ]);
+    expect(readFileSync(join(dir, "changes.patch"), "utf8")).toBe("");
+    expect(readFileSync(join(dir, "left-out.txt"), "utf8")).toContain(
+      "big.bin (it is 11 MB)",
+    );
+    expect(savedWords(saved)).toContain("and 3 more");
+    expect(existsSync(join(s.berth, "big.bin"))).toBe(true);
+  });
+
+  test.skipIf(!posix)(
+    "what the commit hook writes is not the agent's output: it is ended all the same, with one save",
+    async () => {
+      // The clock ends near the real one, so the hook's file is newer than the pass that saves.
+      const t0 = Date.now() - (STUCK_MS + STUCK_TELL_MS + STUCK_END_MS) - 5000;
+      let berth = "";
+      const r = await rig({
+        look: (i) => {
+          const f = join(berth, "hook.log");
+          const at = existsSync(f) ? statSync(f).mtimeMs : 0;
+          return {
+            commands: [HUNG],
+            all: [HUNG],
+            outputAt: at > i.since ? at : null,
+            limitUntil: null,
+          };
+        },
+      });
+      berth = r.berth;
+      writeFileSync(join(r.berth, "half.ts"), "half\n");
+      const hooks = join(r.home, "hooks");
+      mkdirSync(hooks, { recursive: true });
+      writeFileSync(
+        join(hooks, "pre-commit"),
+        "#!/bin/sh\necho ran > hook.log\n",
+        { mode: 0o755 },
+      );
+      git(r.berth, "config", "core.hooksPath", hooks);
+      await r.stuckFrom(t0);
+      expect(existsSync(join(r.berth, "hook.log"))).toBe(true);
+      expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
+      expect(stages(r.repo).filter((x) => x === "saved")).toHaveLength(1);
+    },
+  );
+
+  test("after the save it is looked at once more: an agent that works again, or cannot be seen, is not ended, and is saved once", async () => {
+    const still = {
+      commands: [HUNG],
+      all: [HUNG],
+      outputAt: null,
+      limitUntil: null,
+    };
+    for (const then of [
+      (i: LookInput) => ({ ...still, outputAt: i.now + 1 }),
+      () => ({ ...still, unseen: "lsof failed" }),
+      () => ({ ...still, remote: "ssh" }),
+      (i: LookInput) => ({ ...still, limitUntil: i.now + 60_000 }),
+      () => undefined,
+    ]) {
+      let repo = "";
+      const r = await rig({
+        look: (i) =>
+          repo !== "" && stages(repo).includes("saved") ? then(i) : still,
+      });
+      repo = r.repo;
+      writeFileSync(join(r.berth, "half.ts"), "half\n");
+      const t = await r.stuckFrom(0);
+      await r.pass(t + 30_000);
+      expect(r.log).toEqual(["asked"]);
+      expect(stages(r.repo).filter((x) => x === "saved")).toHaveLength(1);
+    }
+    // The screen moved while its work was saved.
+    let repo = "";
+    const r = await rig({
+      screen: () =>
+        repo !== "" && stages(repo).includes("saved")
+          ? "test 2 ok"
+          : "test 1 ok",
+    });
+    repo = r.repo;
+    await r.stuckFrom(0);
+    expect(r.log).toEqual(["asked"]);
+  });
+
+  test("a Task that is accepted, or waits to land, is never ended or asked about", async () => {
+    const accepted = await rig();
+    const file = join(accepted.repo, ".fleet", "ledger", "plan.json");
+    const plan = JSON.parse(readFileSync(file, "utf8"));
+    const item = plan.items.find((i: PlanItem) => i.id === T);
+    item.accepted = { words: "good", at: new Date().toISOString() };
+    writeFileSync(file, JSON.stringify(plan));
+    expect(
+      readPlan(accepted.repo)?.items.find((i) => i.id === T)?.accepted,
+    ).toBeDefined();
+
+    const landing = await rig();
+    mkdirSync(landDir(landing.repo), { recursive: true });
+    const at = new Date().toISOString();
+    writeFileSync(
+      join(landDir(landing.repo), LAND_QUEUE_FILE),
+      JSON.stringify({
+        schema_version: 1,
+        entries: [
+          {
+            task: T,
+            accepted_at: at,
+            state: "queued",
+            steps: [],
+            catchups: 0,
+            warnings: [],
+            updated_at: at,
+          },
+        ],
+      }),
+    );
+    for (const r of [accepted, landing]) {
+      await r.stuckFrom(0);
+      expect(stages(r.repo)).toEqual(["asked", "escalated"]);
+      expect(r.log).toEqual(["asked"]);
+      expect(holds(r.repo).filter((h) => h.id !== T)).toEqual([]);
+    }
+  });
+
+  test("a new dispatch of the Task has its own one restart and its own one Decisions item; never two open", async () => {
+    const r = await rig();
+    const again = () =>
+      appendEvent(
+        r.repo,
+        {
+          kind: DISPATCH_EVENT,
+          data: {
+            task: T,
+            spacedock: r.dock,
+            class: "claude-code",
+            kind: "build",
+            berth: r.berth,
+          },
+        },
+        r.mirror,
+      );
+    const count = (x: string) => r.log.filter((l) => l === x).length;
+    let t = await r.stuckFrom(await r.stuckFrom(0));
+    expect([count("restarted"), holds(r.repo).length]).toEqual([1, 1]);
+
+    // Dispatched again with the item still open: watched afresh, and no second item beside it.
+    await again();
+    t = await r.stuckFrom(t + STUCK_MS);
+    expect(count("restarted")).toBe(2);
+    t = await r.stuckFrom(t + 1000);
+    expect([count("restarted"), holds(r.repo).length]).toEqual([2, 1]);
+
+    const open = holds(r.repo)[0]?.hold;
+    await answerHold(r.repo, {
+      id: holds(r.repo)[0]?.id as string,
+      option: (open?.options as Array<{ text: string }>)[0]?.text as string,
+      words: "again",
+    });
+    await again();
+    t = await r.stuckFrom(t + STUCK_MS);
+    expect(count("restarted")).toBe(3);
+    t = await r.stuckFrom(t + 1000);
+    await r.stuckFrom(t + 1000);
+    expect([count("restarted"), holds(r.repo).length]).toEqual([3, 2]);
+  });
+
+  test("a quiet wait on remote or container work: the First Mate is told once, nothing is ended or asked", async () => {
+    for (const early of [true, false]) {
+      let remote = early;
+      const r = await rig({
+        look: () => ({
+          commands: [HUNG],
+          all: [HUNG],
+          outputAt: null,
+          limitUntil: null,
+          ...(remote ? { remote: "ssh" } : {}),
+        }),
+      });
+      await r.pass(0);
+      await r.pass(STUCK_MS);
+      await r.pass(STUCK_MS + STUCK_TELL_MS);
+      remote = true;
+      const end = STUCK_MS + STUCK_TELL_MS + STUCK_END_MS;
+      for (const at of [end, end + 30_000, end + STUCK_MS]) await r.pass(at);
+      expect(r.log).toEqual(["asked"]);
+      expect(stages(r.repo)).toEqual(["asked", "escalated", "left_running"]);
+      expect(holds(r.repo)).toEqual([]);
+      const told = listPending(r.wakes).filter((w) =>
+        JSON.stringify(w).includes("remote or container work (ssh)"),
+      );
+      expect(told).toHaveLength(1);
+    }
+  });
+
+  test("no secret of a command line reaches the ledger, the note or the Decisions item", async () => {
+    const command = "sh -c 'GITHUB_TOKEN=hunter2hunter2 bun test'";
+    const r = await rig({
+      look: () => ({
+        commands: [{ ...HUNG, command }],
+        all: [HUNG],
+        outputAt: null,
+        limitUntil: null,
+      }),
+    });
+    await r.stuckFrom(await r.stuckFrom(0));
+    const all = JSON.stringify([
+      readLedger(ledgerPath(r.repo)).records,
+      r.started,
+      holds(r.repo),
+    ]);
+    expect(all).toContain("[secret removed]");
+    expect(all).not.toContain("hunter2");
+  });
 
   test("during an unfinished merge nothing is saved or ended", async () => {
     const r = await rig();
