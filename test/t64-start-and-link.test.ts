@@ -299,6 +299,14 @@ describe("what a page says of values that are not in, or old", () => {
 });
 
 describe("the Plan tab's last rows", () => {
+  const words = (el: Any): string =>
+    typeof el === "string"
+      ? el
+      : (el?.__ops ?? [])
+          .filter(([n]: Any) => n === "child" || n === "children")
+          .flatMap(([, a]: Any) => a.flat())
+          .map(words)
+          .join(" ");
   const rows = Array.from({ length: 70 }, (_, i) => ({
     item: { id: `P${i}`, level: "epic", title: `Planet ${i}`, status: "todo" },
     depth: 0,
@@ -322,15 +330,19 @@ describe("the Plan tab's last rows", () => {
     expect(planlast.planLast("mac:Alpha")).toBeNull();
     expect(planlast.planLast("Beta")).toBeNull();
   });
+  test("stand in the tab while its plan is still being built, and no longer", async () => {
+    const p: Any = { slug: "local:Alpha", name: "Alpha", planItems: [] };
+    keep("local:Alpha");
+    mock.setRecordElements(true);
+    const cx: Any = { spawn: () => {}, notify: () => {} };
+    lib.setLiveState({ phase: "off", error: null });
+    expect(words(planview.planTab({}, {}, p, cx))).toContain("Planet 3");
+    const other = { ...p, slug: "local:Beta", name: "Beta" };
+    expect(words(planview.planTab({}, {}, other, cx))).toContain(
+      "Reading the plan…",
+    );
+  });
   test("are drawn with their time before anything of the store is read", () => {
-    const words = (el: Any): string =>
-      typeof el === "string"
-        ? el
-        : (el?.__ops ?? [])
-            .filter(([n]: Any) => n === "child" || n === "children")
-            .flatMap(([, a]: Any) => a.flat())
-            .map(words)
-            .join(" ");
     keep("local:Alpha");
     mock.setRecordElements(true);
     const el = planview.planLastView({}, "Alpha");
