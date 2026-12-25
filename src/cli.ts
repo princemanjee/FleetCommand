@@ -184,7 +184,6 @@ export const HELP_LINES: readonly string[] = [
   "  dispatch <task>             Start an agent on a task in an isolated copy",
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
-  "  inbox list [<task>]         List messages; in an agent's copy, its own task's",
   "  report <state> <line>       Report status from inside an agent's copy",
   "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
