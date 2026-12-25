@@ -287,7 +287,12 @@ try {
     // The Planet opened at 3 s (set below) and its tasks as drawn over time.
     let openedId: string | null = null;
     let openedClickSec: number | null = null;
-    const openHist: { sec: number; done: number; total: number }[] = [];
+    const openHist: {
+      sec: number;
+      done: number;
+      total: number;
+      whole: boolean;
+    }[] = [];
     const poll = () => {
       const live = shared()["mp.live"];
       if (live?.error) {
@@ -307,13 +312,19 @@ try {
       // The opened Planet's tasks as drawn (done of total), each time they change.
       const po = shared()["mp.planOpen"];
       if (openedId && po?.plan === p.name && po.open?.[openedId]) {
-        const { done, total } = po.open[openedId];
+        const { done, total, whole } = po.open[openedId];
         const last = openHist.at(-1);
-        if (!last || last.done !== done || last.total !== total)
+        if (
+          !last ||
+          last.done !== done ||
+          last.total !== total ||
+          last.whole !== whole
+        )
           openHist.push({
             sec: Math.round((Date.now() - t0) / 100) / 10,
             done,
             total,
+            whole,
           });
       }
       const d = shared()["mp.planDraw"];
@@ -419,13 +430,9 @@ try {
       join(out, `${p.name}-plan-draws.json`),
       JSON.stringify(draws, null, 1),
     );
-    // The opened Planet is whole when its count reaches the last value it drew (its tasks, all in).
+    // The opened Planet is whole when the window says so: it drew the count in place of "reading".
     const finalOpen = openHist.at(-1);
-    const openedWhole = finalOpen
-      ? openHist.find(
-          (h) => h.done === finalOpen.done && h.total === finalOpen.total,
-        )
-      : undefined;
+    const openedWhole = openHist.find((h) => h.whole);
     writeFileSync(
       join(out, `${p.name}-plan-timing.json`),
       JSON.stringify(

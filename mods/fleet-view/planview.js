@@ -383,7 +383,7 @@ function planDrawn(p, s, reading) {
   // Timing (T230): the expanded Planets' tasks as drawn (done of total), written when they change.
   if (s?.model) {
     const open = {};
-    for (const id of s.open) { const c = s.model.counts.get(id); if (c && s.model.byId.get(id)?.level === "epic") open[id] = { done: c.done, total: c.total }; }
+    for (const id of s.open) { const c = s.model.counts.get(id); if (c && s.model.byId.get(id)?.level === "epic") open[id] = { done: c.done, total: c.total, whole: !reading || livePlanetWhole(p, s.rows, id) }; }
     const sigOpen = JSON.stringify(open);
     if (s.openSig !== sigOpen) { s.openSig = sigOpen; setShared("mp.planOpen", { plan: p?.name ?? null, open, at: Date.now() }); }
   }

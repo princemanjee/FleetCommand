@@ -2769,6 +2769,18 @@ The owner's order of 23 Dec: a page loads only its own data, only when it is ope
 
 Checks: `bun test test/page-reads.test.ts test/page-cache.test.ts test/page-summary-view.test.ts test/tasks-page-in-view.test.ts test/livestore-summary.test.ts`.
 
+### A plan that is still being read (task P30.SS1.SH1.T60)
+
+On 25 Dec DeskCam's Plan said "24 Tasks" and "0/0 done" with no reading line. The flag ended with the store's read, while the tab still drew rows built from earlier values.
+
+- **Reading ends with what is drawn.** `liveReadingPlans(rows)` in `lib.js` compares the bucket revision the rows were built from (`noteBuilt`) with the one at which the plan came in (`planReadAt` in `pagecache.js`). A new screen that counts a plan passes the rows it draws. Until then an epic's row says "reading…" unless `livePlanetWhole` says all of it was read, and there is no board.
+- **The plan's reads** (`planReadsOf` in `pagereads.js`) are two: the epics, then the whole plan in pages. One read per epic was 31 reads for FleetCommand. An opened epic is read between two pages (`readUrgent` in `livestore.js`).
+- **Fewer builds.** While a plan is read, the projects are built when there is news (epics in, opened epic whole, plan in) or after 2.5 s (`buildPace` in `localcopy.js`, `READING_BUILD_MS` in `livestart.js`), not at every batch: each build draws every pane again.
+- **A draw writes shared state only when it changed.** Every `setShared` draws the window again, and `planDrawn` once did so on each draw, for ever.
+- **Answers come from an index** (`indexOf` in `counts.js`), made once per conversation list. `questionAnswer` used to read the rest of the conversation for each message, which held the window's one thread for 0.4 s, about 15 times during the opening. The index is kept with the list: add lines at its end or make a new list, never change a line in place.
+
+Checks: `bun test test/plan-reading-drawn.test.ts test/answer-index.test.ts test/plan-queue-jump.test.ts test/plan-reading-first-load.test.ts`. In the real window, with a throwaway NATS that `dev/t230-nats-fill.ts` fills, `dev/t230-stand-in-plan-window.ts --pictures` takes a picture every 0.2 s for 5 s and writes the times.
+
 ### The first page of a window (task P30.SS1.SH1.T19)
 
 On 24 Dec Tasks, opened as the first page of a new window, said "No agent is running" and "No repos are registered" at 1 s: it had read the copy before the copy was in. Topology, Plans, Limits, Machines and the side column kept such an empty list for good.
