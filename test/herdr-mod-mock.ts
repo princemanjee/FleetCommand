@@ -295,6 +295,12 @@ export function setPanesList(list: Array<Record<string, unknown>>): void {
   currentPanesList = list;
 }
 
+let currentMachinesList: Array<Record<string, unknown>> = [];
+/** What machines() answers: `{ name, layout: "loading" | "ready" | "unavailable" }`; none by default. */
+export function setMachinesList(list: Array<Record<string, unknown>>): void {
+  currentMachinesList = list;
+}
+
 /** What layout() answers (the shown layout's file); {} by default. */
 export function setLayoutTree(tree: unknown): void {
   currentLayoutTree = tree;
@@ -639,7 +645,7 @@ mock.module("herdr", () => ({
     herdrReads.terminals++;
     return currentTerminalsList;
   },
-  machines: () => [],
+  machines: () => currentMachinesList,
   spaces: () => {
     herdrReads.spaces++;
     return currentSpacesList;

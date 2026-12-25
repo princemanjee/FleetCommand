@@ -527,6 +527,7 @@ export const PAGE_FIELDS: PageField[] = [
       "inbox.accepted",
       "inbox.completed",
       "inbox.moved",
+      "inbox.cancelled",
       "approval.ask",
       "approval.decide",
       "vice.finding",

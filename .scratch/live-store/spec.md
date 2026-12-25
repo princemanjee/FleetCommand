@@ -179,6 +179,7 @@ Every kind found in the Mac's ledgers. Every record also counts in its spacedock
 | `berth.push` | `agents` |
 | `guard.refused` | `spacedocks` |
 | `inbox.accepted` | `log` |
+| `inbox.cancelled` | `log` |
 | `inbox.completed` | `log` |
 | `inbox.delivered` | `log` |
 | `inbox.moved` | `log` |
@@ -298,7 +299,7 @@ Plan fields (`plan:<field>`) come from `.fleet/ledger/plan.json`, put by `planCh
 
 | Field | Screen check | Bucket | Key | Set by | Read in |
 | --- | --- | --- | --- | --- | --- |
-| Each line: time, from, kind, to, state, words, spacedock | logLines | `log` | `log.<m>.<sd>.<record id>` | `message.say`, `message.ack`, `ship.report`, `supervisor.nudge`, `supervisor.retried`, `supervisor.stuck`, `supervisor.gave_up`, `supervisor.restart`, `inbox.delivered`, `inbox.accepted`, `inbox.completed`, `inbox.moved`, `approval.ask`, `approval.decide`, `vice.finding` | shipslog.js conversation, readFleetLogs |
+| Each line: time, from, kind, to, state, words, spacedock | logLines | `log` | `log.<m>.<sd>.<record id>` | `message.say`, `message.ack`, `ship.report`, `supervisor.nudge`, `supervisor.retried`, `supervisor.stuck`, `supervisor.gave_up`, `supervisor.restart`, `inbox.delivered`, `inbox.accepted`, `inbox.completed`, `inbox.moved`, `inbox.cancelled`, `approval.ask`, `approval.decide`, `vice.finding` | shipslog.js conversation, readFleetLogs |
 | Waiting on the owner (count) |  | `decisions` | `<m>.<sd>.asks-<sender> and <m>.<sd>.approval-<record id>` | `message.say`, `approval.ask`, `approval.decide` | shipslog.js waitingOnOwner |
 | Spacedocks to pick and reply to | text | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list` | shipslog.js readLog (listProjects) |
 
