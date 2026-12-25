@@ -74,7 +74,11 @@ import {
   standingAnswer,
   syncDocs,
 } from "./docs-publish-auto.ts";
-import { pushStagedHere, runPublishJob } from "./docs-publish-run.ts";
+import {
+  type PublishJobDeps,
+  pushStagedHere,
+  runPublishJob,
+} from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { landStatus, waitingLine } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
@@ -816,6 +820,8 @@ export interface HoldCommandOptions {
   callerRole?: () => Promise<string | undefined>;
   /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
   suggest?: SuggestDeps;
+  /** Where `hold publish-docs` builds and how it pushes (tests); the fleet's machines by default. */
+  publishDeps?: Pick<PublishJobDeps, "places" | "pushHere">;
   /** Starts the docs publish when the owner chooses it (tests); `bun run pages:publish` by default. */
   publishDocs?: DocsPublisher;
 }
@@ -1209,7 +1215,14 @@ async function publishDocsCommand(
       throw new PlanError("the default branch could not be read");
     const r = await runPublishJob(root, id, commit, {
       ...po,
-      pushHere: guardedPush(root, pushStagedHere(root), po),
+      ...(o.publishDeps?.places === undefined
+        ? {}
+        : { places: o.publishDeps.places }),
+      pushHere: guardedPush(
+        root,
+        o.publishDeps?.pushHere ?? pushStagedHere(root),
+        po,
+      ),
       note: (l) => o.out(`[publish] ${l}`),
     });
     (r.ok ? o.out : o.err)(r.status.line);

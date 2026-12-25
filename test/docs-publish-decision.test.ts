@@ -23,7 +23,7 @@ import {
   DOCS_PROMPT,
   type DocsPublishJob,
   LATER_OPTION,
-  PUBLISH_OPTION,
+  ONCE_OPTION,
   readPublished,
   writePublished,
 } from "../src/docs-publish.ts";
@@ -211,7 +211,7 @@ describe("the docs update decision", () => {
     expect(docsHolds().length).toBe(1);
 
     // Choosing to publish starts the one publish, once, and puts its standing Task back in the backlog.
-    const said = await answer(id, PUBLISH_OPTION);
+    const said = await answer(id, ONCE_OPTION);
     expect(said).toContain("publishing the docs update");
     expect(published).toBe(1);
     const origin = findItem(requirePlan(repo), id).hold?.origin as string;

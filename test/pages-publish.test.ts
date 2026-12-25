@@ -1,6 +1,7 @@
 // `bun run pages:publish` (P8.SS1.SH1.T78): the parts that need neither Docker nor GitHub. The
 // build and the staged gh-pages commit are tried for real with `bun run pages:publish -- --dry-run`.
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   readdirSync,
@@ -8,10 +9,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   addInstallers,
   BRANCH,
+  checkPublicPages,
   dockerArgs,
   INSTALLERS,
   listFiles,
@@ -240,5 +242,49 @@ describe("pages:publish", () => {
       rmSync(src, { recursive: true, force: true });
       rmSync(site, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the private data check before a publish (task P30.SS2.SH5.T6)", () => {
+  function commitWith(files: Record<string, string>) {
+    const dir = scratchDir("fc-public-check-");
+    const git = (...a: string[]) =>
+      spawnSync("git", a, { cwd: dir, encoding: "utf8" }).stdout.trim();
+    git("init", "-q");
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    }
+    git("add", "-A");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "commit",
+      "-qm",
+      "x",
+    );
+    return { dir, full: git("rev-parse", "HEAD") };
+  }
+
+  test("a commit without the check is not published", () => {
+    const { dir, full } = commitWith({ "docs/a.md": "a\n" });
+    expect(() => checkPublicPages(dir, full)).toThrow(
+      "has no scripts/public-names.ts",
+    );
+  });
+
+  test("a finding stops it and names the file; a clean commit passes", () => {
+    const stand = (body: string) =>
+      commitWith({ "scripts/public-names.ts": body });
+    const bad = stand(
+      'console.error("  docs/shot.png: not listed"); process.exit(1);\n',
+    );
+    expect(() => checkPublicPages(bad.dir, bad.full)).toThrow(
+      "docs/shot.png: not listed",
+    );
+    const good = stand("process.exit(0);\n");
+    expect(() => checkPublicPages(good.dir, good.full)).not.toThrow();
   });
 });

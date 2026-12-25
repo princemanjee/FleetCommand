@@ -23,7 +23,7 @@ import {
 import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
 import { isFleetContainer } from "./container-self.ts";
-import type { DecisionOption } from "./decision-options.ts";
+import { type DecisionOption, normalizeOptions } from "./decision-options.ts";
 import type { FleetHomeOptions } from "./fleet-home.ts";
 import { addHold } from "./hold.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
@@ -42,7 +42,11 @@ import { OWNER_DECISIONS_TITLE } from "./recorded-decisions.ts";
 import { selfCommand } from "./self-command.ts";
 
 export const DOCS_PROMPT = "The manuals changed: publish the docs update?";
+/** The one yes a question offered before task P30.SS2.SH5.T6: it publishes once, never more. */
 export const PUBLISH_OPTION = "Publish the docs update";
+export const ONCE_OPTION = "Publish this once";
+/** The yes that lasts. A question that offers it is one whose answer may hold; no older question did. */
+export const ALWAYS_OPTION = "Publish this and later changes";
 export const LATER_OPTION = "Not now";
 /** The prefix of a docs update hold's `source`; the newest listed commit follows it. */
 export const DOCS_SOURCE = "docs-publish:";
@@ -223,7 +227,7 @@ export function docsReasons({ base, changes, lost }: DocsSince): string {
     }`;
   }
   return [
-    `${head} Nothing is rebuilt or published until you choose to; publishing runs bun run pages:publish once for all of them, on a machine where Docker answers (this one, else the Mac; no GitHub Actions), and this decision then shows whether it published.`,
+    `${head} Nothing is rebuilt or published until you choose. "${ALWAYS_OPTION}" is a yes that lasts: later manuals changes publish with no question until you change it. Publishing runs bun run pages:publish for all of them, on a machine where Docker answers (this one, else the Mac; no GitHub Actions), and this decision then shows whether it published.`,
     ...lines,
   ].join("\n");
 }
@@ -231,16 +235,22 @@ export function docsReasons({ base, changes, lost }: DocsSince): string {
 export function docsOptions(): DecisionOption[] {
   return [
     {
-      text: PUBLISH_OPTION,
+      text: ALWAYS_OPTION,
       recommended: true,
       reason:
-        "Runs bun run pages:publish once for every change listed: the site is built where Docker answers (this machine, else the Mac) and pushed to gh-pages from there; GitHub Actions is never used. The Decisions page shows whether it published or why not. Your answer holds: later manuals changes publish with no new question, until you change it (tell the First Mate).",
+        "A yes that lasts: these changes publish now, and later manuals changes publish with no new question until you change it (tell the First Mate). The site is built where Docker answers, never by GitHub Actions, and the Decisions page shows whether it published.",
+    },
+    {
+      text: ONCE_OPTION,
+      recommended: false,
+      reason:
+        "Publishes the changes listed here and no more: the next manuals change asks again.",
     },
     {
       text: LATER_OPTION,
       recommended: false,
       reason:
-        "Nothing is built or published, and you are not asked again; the changes stay counted. Your answer holds until you change it (tell the First Mate).",
+        "Nothing is built or published, and you are not asked again until you change it (tell the First Mate); the changes stay counted.",
     },
   ];
 }
@@ -622,15 +632,27 @@ export async function afterDocsAnswer(
     };
   });
   if (found === undefined) return undefined;
-  const owners =
-    found.hold?.answer?.by === "fleet-admiral" ||
-    found.hold?.answer?.quoted === true;
-  if (owners && (found.hold?.answer?.chosen?.length ?? 0) === 0)
-    return "docs update not published, and not asked again: the First Mate settles these words (fleetctl hold docs-answer publish|not-now|ask)";
-  if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
-    return owners && found.hold?.answer?.chosen?.includes(LATER_OPTION)
+  const hold = found.hold;
+  const chosen = hold?.answer?.chosen ?? [];
+  if (
+    ![PUBLISH_OPTION, ONCE_OPTION, ALWAYS_OPTION].some((x) =>
+      chosen.includes(x),
+    )
+  ) {
+    const owners =
+      hold?.answer?.by === "fleet-admiral" || hold?.answer?.quoted === true;
+    // Only an answer to a question that offered the lasting yes can hold.
+    const holds =
+      owners &&
+      normalizeOptions(hold?.options ?? []).some(
+        (x) => x.text === ALWAYS_OPTION,
+      );
+    if (holds && chosen.length === 0)
+      return "docs update not published, and not asked again: the First Mate settles these words (fleetctl hold docs-answer publish|not-now|ask)";
+    return holds && chosen.includes(LATER_OPTION)
       ? "docs update not published, and not asked again until this answer is changed (fleetctl hold docs-answer publish|ask)"
       : "docs update not published; the next manuals change asks again, listing every change since the last publish";
+  }
   // Only the plan home publishes (task P10.SS1.SH1.T175): a container or another machine's copy never does.
   if (!(o.raises ?? raisesDocsDecision()))
     return "docs update not published here: only the plan home publishes; answer the plan home's question";
