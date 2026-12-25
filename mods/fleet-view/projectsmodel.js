@@ -95,7 +95,9 @@ export function projectSummary(dock, now = Date.now()) {
   const lastOf = (id) => reports.get(str(id))?.last ?? null;
 
   // What waits on the Fleet Admiral: the open decisions, then the work ready for sign-off with no decision of its own.
+  // A finished Task that no proof shows to work is the First Mate's, not the owner's (task P29.SS2.SH1.T1).
   const admiral = [];
+  const unproved = [];
   const decided = new Set();
   for (const h of arr(dock?.holds)) {
     if (!isOpenHold(h, now)) continue;
@@ -105,6 +107,7 @@ export function projectSummary(dock, now = Date.now()) {
   }
   for (const t of tasks) {
     if (t.status !== "review" || t.accepted || decided.has(str(t.id))) continue;
+    if (!provedForOwner(dock?.proofs?.[str(t.id)])) { unproved.push(t); continue; }
     admiral.push({ kind: "review", id: str(t.id), task: str(t.id), text: `${str(t.title) || str(t.id)} is ready for your sign-off`, title: str(t.title) });
   }
 
@@ -133,6 +136,9 @@ export function projectSummary(dock, now = Date.now()) {
     if (inUse.has(id)) other.push({ kind: "stopped", id, title, text: `The Commander stopped responding.${said}` });
     else other.push({ kind: "unstaffed", id, title, text: "In progress, but no Commander is on it." });
   }
+  if (unproved.length) other.push({ kind: "unproved", id: str(unproved[0].id),
+    title: unproved.length === 1 ? str(unproved[0].title) || str(unproved[0].id) : `${unproved.length} finished Tasks`,
+    text: `With the First Mate: no proof on record shows that ${unproved.length === 1 ? "it works" : "they work"}` });
 
   // What is next: the first Task ready to start, by priority, then plan order.
   const doneIds = new Set(tasks.filter((t) => t.status === "done").map((t) => str(t.id)));
@@ -338,6 +344,6 @@ export function ago(iso, now = Date.now()) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
-import { isDecision, isClosedDuplicate, forFirstMate } from "./counts.js";
+import { isDecision, isClosedDuplicate, forFirstMate, provedForOwner } from "./counts.js";
 import { registerMod } from "./modreg.js";
 registerMod("projectsmodel", SELF_MOD);

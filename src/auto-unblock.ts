@@ -42,6 +42,8 @@ export interface AutoUnblockDeps {
   dispatch: (root: string, task: string) => Promise<void>;
   /** A Task ready for review that is left for the First Mate, with why. */
   firstMate: (task: string, title: string, why: string) => void;
+  /** All Tasks in review with no proof, when one joined them. */
+  unproved?: (tasks: string[]) => void;
   log?: (line: string) => void;
 }
 
@@ -55,6 +57,14 @@ interface State {
   done: string[];
   /** Dispatches made, by task. */
   dispatched: Record<string, number>;
+  /** The Tasks with no proof the First Mate was told of last. */
+  unproved: string[];
+}
+
+/** The one line the First Mate gets for the Tasks in review that have no proof. */
+export function unprovedLine(tasks: readonly string[]): string {
+  const one = tasks.length === 1;
+  return `${tasks.length} Task${one ? "" : "s"} in review ${one ? "has" : "have"} no proof on record on this machine, so nothing here shows that ${one ? "it works" : "they work"}: ${tasks.join(", ")}. Yours to look at, not the owner's: send each back with fleetctl task reject <task> "<what is missing>", or accept it with fleetctl task accept <task> "<words>" --proof-override "<why>"`;
 }
 
 function stateFile(root: string): string {
@@ -64,9 +74,13 @@ function stateFile(root: string): string {
 function readState(root: string): State {
   try {
     const v = JSON.parse(readFileSync(stateFile(root), "utf8")) as State;
-    return { done: v.done ?? [], dispatched: v.dispatched ?? {} };
+    return {
+      done: v.done ?? [],
+      dispatched: v.dispatched ?? {},
+      unproved: v.unproved ?? [],
+    };
   } catch {
-    return { done: [], dispatched: {} };
+    return { done: [], dispatched: {}, unproved: [] };
   }
 }
 
@@ -89,6 +103,12 @@ export async function autoUnblockPass(
     const t = readPlan(root)?.items.find((i) => i.id === w.task);
     d.firstMate(w.task, t?.title ?? "", w.why);
   }
+  // One line for all Tasks with no proof, and a new one only when a Task joins the list (task P29.SS2.SH1.T1).
+  const told = readState(root);
+  if (settled.unproved.some((id) => !told.unproved.includes(id)))
+    d.unproved?.(settled.unproved);
+  if (settled.unproved.join() !== told.unproved.join())
+    writeState(root, { ...told, unproved: settled.unproved });
 
   await holdBlockedTasks(root);
   // Only the plan home writes the answer (task P10.SS1.SH1.T108); every machine follows it up below.

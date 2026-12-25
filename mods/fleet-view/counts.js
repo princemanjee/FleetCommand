@@ -13,6 +13,11 @@ export const forFirstMate = (x) => {
   const h = x?.hold ?? x;
   return x?.held === "unknown" || h?.state === "unknown" || String(h?.source ?? "").startsWith("report:unknown:");
 };
+/**
+ * Whether a finished Task may be put before the owner: its proof (`task.proof_*`, see livestore-keys) was made or held.
+ * One with no proof, or one refused, waits for the First Mate, and so does one whose proof is not read yet.
+ */
+export const provedForOwner = (proof) => proof?.state === "made" || proof?.state === "held";
 // A Task closed because it was a second ticket for the same work is not work done, so no "done" count holds it.
 export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a word-for-word duplicate\b/i.test(String(x?.accepted?.words ?? ""));
 // The Tasks of a plan: its Planets are counted on their own.

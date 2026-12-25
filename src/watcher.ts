@@ -37,7 +37,7 @@ import {
   type AnswerSeen,
   answerWakePass,
 } from "./answer-wakes.ts";
-import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
+import { autoUnblockPass, realDeps, unprovedLine } from "./auto-unblock.ts";
 import {
   autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
@@ -2053,23 +2053,32 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
             if (stop.signal.aborted || !s.exists) continue;
             const log = (l: string) => o.log?.(`${s.name}: ${l}`);
-            await autoUnblockPass(
-              s.path,
-              realDeps((task, title, why) => {
-                const line = `${task} is ready for review${title ? `: ${title}` : ""} (${why})`;
-                if (
-                  enqueueWake(wakes, {
-                    id: `review-queue-${s.name}-${task}`,
-                    ts: new Date().toISOString(),
-                    spacedock: s.name,
-                    state: "done",
-                    line,
-                    reason: "review",
-                  })
-                )
-                  log(`to the First Mate: ${line}`);
-              }, log),
-            ).catch((e) =>
+            const tell = (id: string, line: string) => {
+              const sent = enqueueWake(wakes, {
+                id: `review-queue-${s.name}-${id}`,
+                ts: new Date().toISOString(),
+                spacedock: s.name,
+                state: "done",
+                line,
+                reason: "review",
+              });
+              if (sent) log(`to the First Mate: ${line}`);
+            };
+            await autoUnblockPass(s.path, {
+              ...realDeps(
+                (task, title, why) =>
+                  tell(
+                    task,
+                    `${task} is ready for review${title ? `: ${title}` : ""} (${why})`,
+                  ),
+                log,
+              ),
+              unproved: (tasks) =>
+                tell(
+                  `no-proof-${Bun.hash(tasks.join()).toString(36)}`,
+                  unprovedLine(tasks),
+                ),
+            }).catch((e) =>
               log(
                 `auto-unblock: ${e instanceof Error ? e.message : String(e)}`,
               ),

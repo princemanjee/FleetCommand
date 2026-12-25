@@ -41,7 +41,7 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
-import { type AcceptProof, acceptProof } from "./proof-cli.ts";
+import { type AcceptProof, acceptProof, withoutProof } from "./proof-cli.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
 
@@ -67,6 +67,8 @@ export interface SettleResult {
   waiting: Array<{ task: string; why: string }>;
   /** What an accept here said of a proof it could not run again. */
   said: string[];
+  /** Tasks with no proof: the First Mate's to look at, never the owner's (task P29.SS2.SH1.T1). */
+  unproved: string[];
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
@@ -161,7 +163,8 @@ async function proofAllows(
     run: false,
   });
   if (p.ok) out.said.push(...p.lines);
-  else out.waiting.push({ task, why: p.lines[0] ?? "its proof does not hold" });
+  else if (!out.unproved.includes(task))
+    out.waiting.push({ task, why: p.lines[0] ?? "its proof does not hold" });
   return p;
 }
 
@@ -175,10 +178,19 @@ export async function settleReviews(
     accepted: [],
     waiting: [],
     said: [],
+    unproved: [],
   };
   const plan = readPlan(root, o);
   if (plan === undefined) return out;
-  for (const t of reviewTasks(plan)) {
+  const tasks = reviewTasks(plan);
+  const bare = withoutProof(
+    root,
+    tasks.filter((t) => t.accepted === undefined).map((t) => t.id),
+    o,
+  );
+  // One line for all of them, from the plan home alone: every machine sees the same Tasks.
+  if (autoApproveHere(o)) out.unproved.push(...bare);
+  for (const t of tasks) {
     // (1) Already on main: done everywhere, whatever else.
     if (branchMerged(root, t.id)) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
@@ -198,6 +210,7 @@ export async function settleReviews(
       }
       await moveItem(root, t.id, "done", o);
       out.closed.push(t.id);
+      out.unproved = out.unproved.filter((id) => id !== t.id);
       continue;
     }
     // Only the plan home holds and answers a Task's review decision (task P10.SS1.SH1.T108).
@@ -221,7 +234,7 @@ export async function settleReviews(
     }
     // (2) A FleetView change with no window proof on its head (task P10.SS1.SH1.T235): a done
     // report is not an accept, so nothing is accepted or queued until the proof is recorded.
-    const unseen = windowWait(root, t.id);
+    const unseen = bare.has(t.id) ? undefined : windowWait(root, t.id);
     if (unseen !== undefined) {
       out.waiting.push({ task: t.id, why: unseen });
       continue;
@@ -234,6 +247,8 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: "it is about outward work" });
       continue;
     }
+    // (2) With no proof it is in the First Mate's one line (`unproved`), whatever the charter lands.
+    if (bare.has(t.id)) continue;
     // (2) Accepting it here would land it: only `fleetctl task accept` does that (P30.SS1.SH1.T16).
     if (autoLandOn(root, o)) {
       out.waiting.push({ task: t.id, why: ACCEPT_WAIT });

@@ -554,18 +554,47 @@ export function windowGate(root: string, task: string): GateResult {
     : own;
 }
 
-/** The files the branch's own commits change, and those a merge on it settles by hand; not what a merge brought in. */
+/**
+ * The files the branch's commits change, and those a merge on it settles by hand. Only what a merge of the default
+ * branch itself brought in is left out: git's own words for that merge, of a commit that comes after the default branch
+ * as it is known here. What any other merge brought in, a side branch's work, is the branch's to show.
+ */
 function ownFiles(root: string, change: BranchChange): Set<string> | undefined {
+  const base = originBase(root);
+  const name = base.replace(/^origin\//, "");
+  const ofMain = new RegExp(
+    `^Merge (?:remote-tracking )?branch '(?:origin/)?${RegExp.escape(name)}'(?: of .+?)?(?: into \\S+)?$`,
+  );
+  const merges = git(root, [
+    "log",
+    "--first-parent",
+    "--merges",
+    "--format=%P%x09%s",
+    `${base}..${change.head}`,
+  ]);
+  if (!merges.ok) return undefined;
+  const mains = merges.out.split(/\r?\n/).flatMap((l) => {
+    const [parents = "", words = ""] = l.split("\t");
+    const from = parents.split(" ");
+    const other = from[1];
+    return from.length === 2 &&
+      other !== undefined &&
+      ofMain.test(words) &&
+      git(root, ["merge-base", "--is-ancestor", base, other]).ok
+      ? [`^${other}`]
+      : [];
+  });
   const r = git(root, [
     "-c",
     "core.quotePath=false",
     "log",
-    "--first-parent",
     "--diff-merges=dense-combined",
     "--name-only",
     "--no-renames",
     "--format=",
-    `${originBase(root)}..${change.head}`,
+    change.head,
+    `^${base}`,
+    ...mains,
   ]);
   return r.ok ? new Set(r.out.split(/\r?\n/).filter(Boolean)) : undefined;
 }
@@ -740,9 +769,11 @@ export interface CallerContext {
   role?: string;
   /** The berth it runs in, when it runs in an agent's isolated copy. */
   berth?: string;
+  /** Why the programs above this command are no sign of the owner's own hand (src/owner-hand.ts); none when they are. */
+  unsigned?: string;
 }
 
-/** Why the caller is not the owner, or null when nothing says it is an agent. */
+/** Why the caller is not the owner, or null when it is the owner's own hand. */
 export function notOwner(c: CallerContext): string | null {
   if (c.berth !== undefined)
     return `this runs in an agent's isolated copy (${c.berth})`;
@@ -752,5 +783,6 @@ export function notOwner(c: CallerContext): string | null {
     const v = (c.env[k] ?? "").trim();
     if (v !== "" && v !== "0") return `this runs under an agent (${k} is set)`;
   }
-  return null;
+  // No variable set is no sign of the owner: an agent leaves one out (task P29.SS2.SH1.T1).
+  return c.unsigned ?? null;
 }

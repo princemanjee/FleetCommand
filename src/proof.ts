@@ -8,7 +8,8 @@
 //   * Only commands that read or test are run (`whyNotRun`): a description is text, and an accept runs it.
 //   * Every command must end with exit 0. A step that shows a refusal is written `! <command>`.
 //   * One of them must show the work (`prove`): it fails on the default branch without it, and is a try-it step or a test
-//     file that covers what the branch changes. A command that passes there too proves nothing.
+//     file that covers what the branch changes. A command that passes there too proves nothing. Two kinds of honest work
+//     cannot fail that way and have a proof of their own, named as such (`Shows`): documents, and a refactor.
 //   * The file's hash is in the ledger (`task.proof_run`), so a file written or changed by hand is no proof.
 //
 // The commands are the backticked ones in the description's "Try it" steps. `<task>` and `<id>` become the Task's id.
@@ -55,8 +56,10 @@ export interface ProofCommand {
   output: string;
   /** Its exit code on the default branch without this Task's work; none when it failed on the branch already. */
   main?: number;
-  /** Whether it shows the work: a try-it step, or a test of what the branch changes, that fails without the work. */
+  /** Whether it shows anything of the work. */
   counts?: boolean;
+  /** What it shows; none when it shows nothing. */
+  shows?: Shows;
 }
 
 export interface NotRun {
@@ -468,6 +471,8 @@ export async function runCommands(
     commit?: string;
     /** Files taken from another commit into the fresh copy: the branch's tests, to run them on the default branch. */
     overlay?: { from: string; files: string[] };
+    /** Files written into the fresh copy, by their path. */
+    written?: Map<string, string>;
   } = {},
 ): Promise<ProofCommand[]> {
   const top = join(berth, ".fleet", "proof");
@@ -503,6 +508,10 @@ export async function runCommands(
         "--",
         ...o.overlay.files,
       ]);
+    for (const [f, text] of o.written ?? []) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), text);
+    }
     if (o.uncommitted === true)
       for (const f of gitIn(berth, [
         "ls-files",
@@ -546,7 +555,10 @@ export async function runCommands(
 
 /** Why a proof of commands that all pass can still prove nothing. */
 export const NOTHING_SHOWN =
-  "no command in this proof shows the work: one must be a try-it step, or a test file that covers what the branch changes, and must fail on the default branch without the work";
+  "no command in this proof shows the work: one must be a try-it step, or a test file that asserts something and covers what the branch changes, and must fail on the default branch without the work";
+/** The two kinds of work that cannot fail that way, and how each is shown. */
+export const OTHER_PROOFS =
+  'Work that changes only documents: fleetctl proof run --command "grep -q <words> <document>". A refactor, which changes nothing one can see: fleetctl proof run --refactor --command "bun test <a test file that covers it>"';
 
 const TEST_FILE =
   /(?:[._-](?:test|spec)\.[cm]?[jt]sx?|_test\.\w+|(?:^|\/)test_[^/]*\.py)$/;
@@ -567,7 +579,30 @@ function testFileOf(command: string): string | undefined {
     .find((w) => !w.startsWith("-") && TEST_FILE.test(w));
 }
 
-/** Whether a command runs a test file the branch changes, or one that imports a file the branch changes. */
+/** The file at a commit, or undefined when it is not there. */
+function fileAt(dir: string, commit: string, file: string): string | undefined {
+  const r = runGitHidden(dir, ["show", `${commit}:${file}`]);
+  return r.code === 0 ? r.out : undefined;
+}
+
+/** The files of the repository a file imports by a relative path, without their endings. */
+const importsOf = (file: string, text: string): string[] =>
+  [
+    ...text.matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.[^"']+)/g),
+  ].map((m) => stem(posix.join(posix.dirname(file), m[1] as string)));
+
+const ASSERTS =
+  /\b(?:expect|assert\w*|should|raises|require\.\w+|t\.(?:Error|Fatal|Fail)\w*)\b/;
+/** Whether a test file asserts something, itself or through a helper of the tests; its comments do not count. */
+function asserts(file: string, text: string): boolean {
+  const code = text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*(?:\/\/|#).*$/gm, "")
+    .replace(/^\s*import\b[^;]*;?\s*$/gm, "");
+  return ASSERTS.test(code) || importsOf(file, text).some(inTests);
+}
+
+/** Whether a command runs a test file that asserts, and that the branch changes or that imports a file it changes. */
 function coversChange(
   dir: string,
   commit: string,
@@ -575,23 +610,100 @@ function coversChange(
   changed: readonly string[],
 ): boolean {
   const file = testFileOf(command);
-  if (file === undefined) return false;
-  if (changed.includes(file)) return true;
-  const r = runGitHidden(dir, ["show", `${commit}:${file}`]);
-  if (r.code !== 0) return false;
+  const text = file === undefined ? undefined : fileAt(dir, commit, file);
+  if (file === undefined || text === undefined || !asserts(file, text))
+    return false;
   const stems = new Set(changed.map(stem));
-  return [
-    ...r.out.matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.[^"']+)/g),
-  ].some((m) =>
-    stems.has(stem(posix.join(posix.dirname(file), m[1] as string))),
+  return (
+    changed.includes(file) || importsOf(file, text).some((f) => stems.has(f))
+  );
+}
+
+const SCRIPT = /\.([cm]?[jt]sx?)$/;
+function exportsOf(file: string, text: string): string[] {
+  const ext = SCRIPT.exec(file)?.[1] ?? "ts";
+  try {
+    return new Bun.Transpiler({
+      loader: ext.endsWith("x") ? "tsx" : ext.includes("j") ? "js" : "ts",
+    }).scan(text).exports;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The branch's code files as they are without its work, with every name the branch exports there and doing nothing. A
+ * test that imports a new file fails on the default branch for that alone, whatever it asserts; with the names there,
+ * it fails only when it looks at what the work does. `all`: the names that were there before do nothing either.
+ */
+function emptied(
+  dir: string,
+  fork: string,
+  commit: string,
+  changed: readonly string[],
+  all: boolean,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of changed) {
+    if (!SCRIPT.test(f) || f.endsWith(".d.ts") || inTests(f)) continue;
+    const was = all ? "" : (fileAt(dir, fork, f) ?? "");
+    const had = new Set(exportsOf(f, was));
+    const names = exportsOf(f, fileAt(dir, commit, f) ?? "").filter(
+      (n) => !had.has(n),
+    );
+    if (names.length > 0)
+      out.set(
+        f,
+        `${was}\nconst __nothing = () => undefined;\nexport { ${names.map((n) => `__nothing as ${n}`).join(", ")} };\n`,
+      );
+  }
+  return out;
+}
+
+const DOCUMENT = /\.(?:md|mdx|markdown|rst|adoc)$/i;
+
+/** Whether a command does nothing but look for words in documents, one of `files` among them. */
+function looksForText(command: string, files: readonly string[]): boolean {
+  const parts = simpleCommands(command) ?? [];
+  return (
+    parts.length > 0 &&
+    parts.every((w) => {
+      const args = w[0] === "git" ? w.slice(1) : w;
+      const [words, ...where] = args
+        .slice(1)
+        .filter((a) => !a.startsWith("-"))
+        .map((a) => a.replaceAll("\\", "/").replace(/^\.\//, ""));
+      return (
+        /^(?:grep|egrep|fgrep|rg)$/.test(args[0] ?? "") &&
+        /[\p{L}\p{N}]{3}/u.test(words ?? "") &&
+        where.some((f) => files.includes(f))
+      );
+    })
+  );
+}
+
+/**
+ * What a proof shows. `work`: a command fails without the work. `text`: the branch changes only documents, and the
+ * words looked for are there because of it. `refactor`: the agent says the work changes nothing one can see, and tests
+ * that cover it pass before and after, and fail once the changed code does nothing.
+ */
+export type Shows = "work" | "text" | "refactor";
+
+/** What a proof as a whole shows, or undefined when it shows nothing. */
+export function proofShows(
+  commands: readonly ProofCommand[],
+): Shows | undefined {
+  return (["work", "text", "refactor"] as const).find((s) =>
+    commands.some((c) => c.shows === s),
   );
 }
 
 /**
  * Run a proof's commands on `commit`, and those that pass once more on the default branch as it was without the work,
- * since a command that passes there too shows nothing of it. The branch's own tests are put into that second copy, so
- * a test of the new work fails there for want of the work, and a test of nothing passes. A branch that changes only
- * tests is compared without them: the tests are its work.
+ * since a command that passes there too shows nothing of it. The branch's own tests are put into that second copy,
+ * beside its new names doing nothing (`emptied`), so a test of the new work fails there for want of the work, and a
+ * test of nothing passes. A branch that changes only tests is compared without them: the tests are its work.
+ * `refactor`: tests that pass on both sides count too, when they fail once the changed code does nothing.
  */
 export async function prove(
   task: string,
@@ -602,6 +714,7 @@ export async function prove(
   o: {
     each?: (c: ProofCommand) => void;
     onMain?: (c: ProofCommand) => void;
+    refactor?: boolean;
   } = {},
 ): Promise<ProofCommand[]> {
   const ran = await runCommands(task, dir, list, { each: o.each, commit });
@@ -622,24 +735,58 @@ export async function prove(
       .split("\0")
       .filter(Boolean);
   const changed = names("--diff-filter=d");
-  const code = names("--diff-filter=ACDMT").some(
-    (f) => !inTests(f) && !/\.(?:md|markdown)$/i.test(f),
-  );
-  const without = await runCommands(task, dir, good, {
-    commit: fork,
-    overlay: { from: commit, files: code ? changed.filter(inTests) : [] },
-  });
+  const every = names("--diff-filter=ACDMT");
+  const code = every.some((f) => !inTests(f) && !DOCUMENT.test(f));
+  const documents = every.length > 0 && every.every((f) => DOCUMENT.test(f));
+  const overlay = { from: commit, files: code ? changed.filter(inTests) : [] };
+  /** Each command's exit code in a copy of the default branch without the work. */
+  const exitsOf = async (
+    list: ProofCommand[],
+    written?: Map<string, string>,
+  ): Promise<Map<ProofCommand, number>> => {
+    if (list.length === 0) return new Map();
+    const done = await runCommands(task, dir, list, {
+      commit: fork,
+      overlay,
+      written,
+    });
+    return new Map(list.map((c, i) => [c, (done[i] as ProofCommand).exit]));
+  };
+  // Only a test file sees the empty names: a step that looks for a name in the code would find it there.
+  const tests = good.filter((c) => testFileOf(c.command) !== undefined);
+  const onMain = new Map([
+    ...(await exitsOf(good.filter((c) => !tests.includes(c)))),
+    ...(await exitsOf(tests, emptied(dir, fork, commit, changed, false))),
+  ]);
+  const covers = (c: ProofCommand, files: readonly string[]) =>
+    coversChange(dir, commit, c.command, files);
+  const source = changed.filter((f) => !inTests(f) && !DOCUMENT.test(f));
+  const same =
+    o.refactor === true
+      ? tests.filter((c) => onMain.get(c) === 0 && covers(c, source))
+      : [];
+  const hollow = emptied(dir, fork, commit, changed, true);
+  const onNothing =
+    hollow.size > 0 ? await exitsOf(same, hollow) : new Map<never, number>();
+  const failed = (n: number | undefined) =>
+    n !== undefined && n !== 0 && n !== TIMED_OUT;
   return ran.map((c) => {
-    const i = good.indexOf(c);
-    if (i < 0) return c;
-    const main = (without[i] as ProofCommand).exit;
+    const main = onMain.get(c);
+    if (main === undefined) return c;
+    const shows: Shows | undefined = failed(main)
+      ? documents && looksForText(c.command, changed)
+        ? "text"
+        : c.step !== undefined || covers(c, changed)
+          ? "work"
+          : undefined
+      : failed(onNothing.get(c as never))
+        ? "refactor"
+        : undefined;
     const done: ProofCommand = {
       ...c,
       main,
-      counts:
-        main !== 0 &&
-        main !== TIMED_OUT &&
-        (c.step !== undefined || coversChange(dir, commit, c.command, changed)),
+      counts: shows !== undefined,
+      ...(shows === undefined ? {} : { shows }),
     };
     o.onMain?.(done);
     return done;
