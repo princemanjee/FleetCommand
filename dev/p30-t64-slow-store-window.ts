@@ -808,6 +808,11 @@ if (a.includes("secret") && a.includes("get")) {
         `${ok ? "reads" : "STUCK"} ${name}: ${JSON.stringify(l)} ${l ? l.at - from : "-"} ms after the switch`,
       );
       shot(name);
+      // The side panel and the bar read again after a switch: every fifth is pictured again 3 s after it.
+      if (tried % 5 === 1) {
+        await frames(Math.max(300, 3000 - (Date.now() - from)));
+        shot(`${name}-3s`);
+      }
     };
     for (let i = 0; i < 20; i++) {
       go(WHERE[i % WHERE.length] as string);

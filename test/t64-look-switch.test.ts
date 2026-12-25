@@ -16,6 +16,7 @@ const start: Any = await import(mod("livestart.js"));
 const cache: Any = await import(mod("pagecache.js"));
 const { Workspace }: Any = await import(mod("workspace.js"));
 const status: Any = await import(mod("status.js"));
+const { Sidebar }: Any = await import(mod("sidebar.js"));
 
 const HOME = "/t64look/fleet";
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -136,6 +137,71 @@ describe("every way out of the start ends the wait", () => {
     start.startLiveStore(cx, { lateMs: 60 });
     expect(await until(() => !lib.liveWaiting())).toBe(true);
     expect(reads).toBe(3);
+  });
+});
+
+describe("a screen made anew by a switch of the look", () => {
+  const G = globalThis as Any;
+  const PROJECT = { slug: "local:one", name: "one", agents: [], tasks: [] };
+  const still: Any = {
+    ...cx,
+    spawn: () => ({ is_done: () => false }), // its own read has not come through
+    timer: { after: () => {}, every: () => ({ cancel() {} }) },
+    focus_handle: () => ({}),
+    bind_keys: () => {},
+  };
+  afterEach(() => {
+    G.__fvLists.projects = undefined;
+    G.__fvLists.machines = undefined;
+  });
+  test("lists what the window last listed", () => {
+    lib.keepLists({ projects: [PROJECT], machines: [{ name: "pc" }] });
+    const side = new Sidebar();
+    side.init(still);
+    expect(side.projects).toEqual([PROJECT]);
+    expect(side.listsRead).toBe(true);
+    const bar = new status.Status();
+    bar.init(still);
+    expect(bar.projects).toEqual([PROJECT]);
+    expect(bar.machines).toEqual([{ name: "pc" }]);
+  });
+  test("a read made while values are still coming in is kept only when it lists no less", () => {
+    const two = [PROJECT, { ...PROJECT, slug: "far:two" }];
+    lib.keepLists({ projects: [PROJECT] });
+    lib.keepLists({ projects: two }, false);
+    expect(lib.keptLists().projects).toEqual(two);
+    lib.keepLists({ projects: [PROJECT] }, false);
+    expect(lib.keptLists().projects).toEqual(two);
+    lib.keepLists({ projects: [PROJECT] }); // one was removed
+    expect(lib.keptLists().projects).toEqual([PROJECT]);
+  });
+  test("a first window has nothing to list yet, and does not say it read it", () => {
+    const side = new Sidebar();
+    side.init(still);
+    expect(side.projects).toEqual([]);
+    expect(side.listsRead).toBe(false);
+  });
+  test("reads again when its first read does not come through, once", () => {
+    for (const done of [false, true]) {
+      const timers: Any[] = [];
+      let reads = 0;
+      const at = {
+        ...still,
+        timer: {
+          ...still.timer,
+          after: (ms: number, f: Any) => timers.push([ms, f]),
+        },
+      };
+      lib.watchData(at, () => {
+        reads++;
+        return { is_done: () => done };
+      });
+      expect(reads).toBe(1);
+      const again = timers.filter(([ms]) => ms === lib.FIRST_AGAIN_MS);
+      expect(again).toHaveLength(1);
+      again[0][1](at);
+      expect(reads).toBe(done ? 1 : 2);
+    }
   });
 });
 

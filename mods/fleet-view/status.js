@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { keptLists, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
@@ -140,7 +140,10 @@ export class Status {
   init(cx) {
     this.s = null;
     this.busy = false;
-    this.machines = [];
+    const kept = keptLists(); // what the window last listed, until this copy's own read is in
+    this.machines = kept.machines ?? [];
+    this.machinesRead = Boolean(kept.machines);
+    if (kept.projects) { this.projects = kept.projects; this.projectsFromCopy = liveUsable(); }
     this.stats = { ...vmStats() };
     this.history = {}; // machine -> recent CPU samples
     this.local = { cpu: [], ram: [], disk: [] };
