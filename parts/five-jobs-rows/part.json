@@ -6,5 +6,6 @@
   "layout": "../../assets/css/look-rows.css",
   "extra": "extra.css",
   "content": "../shared/five-jobs.json",
+  "pictures": "../../assets/img/home",
   "look": {}
 }

@@ -74,12 +74,23 @@
   background: var(--art-fill, var(--surface-2));
 }
 .part-picture img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: var(--art-fit, cover);
 }
-/* An item with no picture shows its icon large. */
+/* The item's icon, large, on a panel. It gives way to the picture and its own fill colour only when the picture has
+   loaded, so an item with no picture, or one that is late or missing, shows this and never an empty dark box. */
+.part-loaded {
+  --art-fill: var(--picture-fill, var(--surface-2));
+}
+.part-loaded .part-picture-ph {
+  display: none;
+}
+.part-missing img {
+  opacity: 0;
+}
 .part-picture-ph {
   position: absolute;
   inset: 0;

@@ -102,12 +102,23 @@
   background: var(--art-fill, var(--surface-2));
 }
 .five-jobs-bento-picture img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: var(--art-fit, cover);
 }
-/* An item with no picture shows its icon large. */
+/* The item's icon, large, on a panel. It gives way to the picture and its own fill colour only when the picture has
+   loaded, so an item with no picture, or one that is late or missing, shows this and never an empty dark box. */
+.five-jobs-bento-loaded {
+  --art-fill: var(--picture-fill, var(--surface-2));
+}
+.five-jobs-bento-loaded .five-jobs-bento-picture-ph {
+  display: none;
+}
+.five-jobs-bento-missing img {
+  opacity: 0;
+}
 .five-jobs-bento-picture-ph {
   position: absolute;
   inset: 0;
@@ -323,8 +334,9 @@
     {{#each items as |item|}}
     <article class="five-jobs-bento-item{{#if @first}} five-jobs-bento-item--feature{{/if}}" aria-labelledby="{{#if ../id}}{{../id}}{{else}}five-jobs-bento{{/if}}-{{item.id}}">
       <div class="five-jobs-bento-art">
-        <div class="five-jobs-bento-picture"{{#if item.fill}} style="--art-fill: {{item.fill}}; --art-fit: contain"{{/if}}>
-          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="async">{{else}}<div class="five-jobs-bento-picture-ph" aria-hidden="true"><svg class="five-jobs-bento-svg" viewBox="0 0 24 24"><use href="#five-jobs-bento-i-{{item.icon}}"></use></svg></div>{{/if}}
+        <div class="five-jobs-bento-picture"{{#if item.fill}} style="--picture-fill: {{item.fill}}; --art-fit: contain"{{/if}}>
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><svg class="five-jobs-bento-svg" viewBox="0 0 24 24"><use href="#five-jobs-bento-i-{{item.icon}}"></use></svg></div>
+          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="async" onload="this.parentNode.classList.add('five-jobs-bento-loaded')" onerror="this.parentNode.classList.add('five-jobs-bento-missing')">{{/if}}
         </div>
       </div>
       <div class="five-jobs-bento-text">

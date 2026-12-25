@@ -4,8 +4,12 @@
   const kit = window.FleetParts;
   const data = window.FLEET_PARTS;
   const parts = data.parts.map((p) => ({ ...p, theme: data.theme, icons: data.icons }));
-  const LIVE = "https://cv.princerehman.com/FleetCommand/";
-  const siteRoot = new URL("../../", document.baseURI).href;
+  /** Where this page has a part's pictures. A new part shows those of the part it is made from. */
+  const picturesOf = (name) => new URL(`../../assets/parts/img/${name}/`, document.baseURI).href;
+  /** The file names of the pictures the content names as img/<file>. */
+  const pictures = (part) => [
+    ...new Set(part.content.items.map((i) => /^img\/([\w.-]+)$/.exec(i.image || "")?.[1]).filter(Boolean)),
+  ];
 
   /** An element with properties, attributes (those with a dash, and `for`) and children. */
   function el(tag, props = {}, ...children) {
@@ -56,10 +60,23 @@
       frame.style.transform = `scale(${scale})`;
       box.style.height = `${Math.ceil(height * scale)}px`;
     };
-    frame.addEventListener("load", () => {
+    // The frame runs no scripts, so the page says when a picture has loaded, as the part's own onload does. It starts as
+    // soon as the words are in: the frame's own load event waits for every picture.
+    let turn = 0;
+    const settle = (n, prefix) => {
+      if (n !== turn) return;
+      const doc = frame.contentDocument;
+      if (doc?.body?.dataset.turn !== String(n) || doc.readyState === "loading") {
+        setTimeout(() => settle(n, prefix), 30);
+        return;
+      }
+      for (const img of doc.images) {
+        const done = () => img.parentNode.classList.add(`${prefix}-${img.naturalWidth ? "loaded" : "missing"}`);
+        if (img.complete) done();
+        else for (const e of ["load", "error"]) img.addEventListener(e, done);
+      }
       fit();
-      for (const img of frame.contentDocument.images) img.addEventListener("load", fit);
-    });
+    };
     new ResizeObserver(fit).observe(box);
     const buttons = Object.entries(WIDTHS).map(([label, w]) => {
       const b = el("button", { type: "button", className: "pill", "aria-pressed": String(w === width) }, label);
@@ -72,9 +89,15 @@
     });
     return {
       node: el("div", {}, el("div", { className: "parts-row" }, ...buttons), box),
-      show(part) {
-        const html = kit.exports(part)[kit.paths(part.name).html].replaceAll(`${LIVE}assets/`, `${siteRoot}assets/`);
-        frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><body style="margin:0;overflow:hidden">${html}</body></html>`;
+      show(part, from = part.name) {
+        const html = kit
+          .exports(part)
+          [kit.paths(part.name).html].replaceAll('src="img/', `src="${picturesOf(from)}`)
+          .replaceAll('loading="lazy"', "")
+          .replace(/ on(load|error)="this\.parentNode[^"]*"/g, "");
+        turn++;
+        frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><body data-turn="${turn}" style="margin:0;overflow:hidden">${html}</body></html>`;
+        settle(turn, part.name);
       },
     };
   }
@@ -89,6 +112,7 @@
     const call = el("pre", { className: "parts-call" });
     const file = el("p", { className: "parts-file" });
     const body = el("pre", { className: "parts-code", tabIndex: 0 });
+    const images = el("p");
     const text = () => {
       const part = get();
       return kind === "content"
@@ -105,6 +129,12 @@
       call.hidden = !u?.code;
       file.textContent =
         kind === "content" ? `${part.name}.json` : `parts/${part.name}/${kit.paths(part.name)[kind]}`;
+      const own = parts.some((p) => p.name === part.name) ? part.name : part.base;
+      images.replaceChildren(
+        "Its pictures go in a folder named img beside the page, or change their addresses to yours. A missing one shows the icon instead. Download: ",
+        ...pictures(part).flatMap((f, i) => [i ? ", " : "", el("a", { href: picturesOf(own) + f, download: f }, f)]),
+      );
+      images.hidden = !pictures(part).length;
       body.textContent = text();
       for (const [i, b] of tabs.entries()) b.setAttribute("aria-pressed", String(kinds[i] === kind));
     };
@@ -127,6 +157,7 @@
         el("div", { className: "parts-row" }, ...tabs),
         steps,
         call,
+        images,
         el("div", { className: "parts-row" }, file, copyButton("Copy", text)),
         body,
       ),
@@ -224,7 +255,7 @@
         if (parts.some((p) => p.name === name.value))
           throw new Error(`there is already a part named ${name.value}; pick another name`);
         const next = kit.clone(base(), name.value, o);
-        shown.show(next);
+        shown.show(next, from.value);
         command.textContent = kit.command(from.value, name.value, o);
         made = next;
         codebox.draw();
@@ -256,11 +287,23 @@
       });
     } else {
       save.textContent = "Download the new part (.zip)";
-      save.addEventListener("click", () => {
-        const url = URL.createObjectURL(new Blob([kit.zip(`parts/${made.name}/`, kit.files(made))], { type: "application/zip" }));
-        el("a", { href: url, download: `${made.name}.zip` }).click();
+      save.addEventListener("click", async () => {
+        const part = made;
+        const files = kit.files(part);
+        try {
+          for (const f of pictures(part)) {
+            const r = await fetch(picturesOf(from.value) + f);
+            if (!r.ok) throw new Error(`the picture ${f} did not load`);
+            files[`html/img/${f}`] = new Uint8Array(await r.arrayBuffer());
+          }
+        } catch (e) {
+          problem.textContent = `Not downloaded: ${e.message}`;
+          return;
+        }
+        const url = URL.createObjectURL(new Blob([kit.zip(`parts/${part.name}/`, files)], { type: "application/zip" }));
+        el("a", { href: url, download: `${part.name}.zip` }).click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-        status.textContent = `Unzip it at the top of the repository (it holds parts/${made.name}/), then run bun run parts:build to add it to this gallery.`;
+        status.textContent = `Unzip it at the top of the repository (it holds parts/${part.name}/), then run bun run parts:build to add it to this gallery.`;
       });
     }
     const actions = el("div", { className: "parts-row" }, save, copyButton("Copy the command", () => command.textContent));

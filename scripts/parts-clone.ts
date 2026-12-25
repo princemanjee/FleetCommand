@@ -10,6 +10,7 @@ import {
   type Options,
   type Part,
   partNames,
+  pictures,
   writeFiles,
 } from "./parts-lib.ts";
 
@@ -95,8 +96,11 @@ export function makeClone(
     throw new Error(
       `there is already a part named ${name} (parts/${name}); pick another name, or delete that folder first`,
     );
-  const part = kit.clone(loadPart(root, from), name, options);
+  const base = loadPart(root, from);
+  const part = kit.clone(base, name, options);
   const files: Files = {};
+  for (const [f, body] of Object.entries(pictures(root, base)))
+    files[`parts/${name}/html/img/${f}`] = body;
   for (const [f, body] of Object.entries(kit.files(part)))
     files[`parts/${name}/${f}`] = body;
   writeFiles(root, files);

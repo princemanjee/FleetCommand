@@ -37,6 +37,7 @@ function scratch(): string {
     "parts",
     "assets/parts",
     "assets/css",
+    "assets/img/home",
     "_includes",
     "docs/parts",
   ])
@@ -88,6 +89,61 @@ describe("the shipped parts", () => {
       for (const m of css.matchAll(/var\((--[\w-]+)(,)?/g))
         if (!m[2]) expect(css, `${n} ${m[1]}`).toContain(`${m[1]}:`);
     }
+  });
+});
+
+describe("the pictures", () => {
+  test("are files in the repository, beside each part's HTML and the gallery, never loaded from a live site", () => {
+    for (const n of SHIPPED) {
+      const part = loadPart(repo, n);
+      const named = part.content.items.flatMap((i) => i.image ?? []);
+      expect(named.length).toBeGreaterThan(0);
+      for (const f of named) {
+        expect(f).toMatch(/^img\/[\w.-]+$/);
+        expect(existsSync(join(repo, "parts", n, "html", f)), f).toBe(true);
+        expect(
+          existsSync(join(repo, "assets/parts/img", n, f.slice(4))),
+          f,
+        ).toBe(true);
+      }
+      for (const [path, text] of Object.entries(kit.exports(part)))
+        expect(text, path).not.toMatch(/<img[^>]*src="https?:/);
+    }
+  });
+
+  test("every item has its icon panel, which goes only once its picture has loaded, so a late or missing one is no black box", () => {
+    for (const n of SHIPPED) {
+      const part = loadPart(repo, n);
+      const html = kit.exports(part)[`html/${n}.html`] as string;
+      expect(
+        html.match(new RegExp(`class="${n}-picture-ph"`, "g"))?.length,
+      ).toBe(part.content.items.length);
+      for (const img of html.match(/<img[^>]*>/g) ?? []) {
+        expect(img).toContain(
+          `onload="this.parentNode.classList.add('${n}-loaded')"`,
+        );
+        expect(img).toContain(
+          `onerror="this.parentNode.classList.add('${n}-missing')"`,
+        );
+      }
+      expect(kit.css(part)).toMatch(
+        new RegExp(`\\.${n}-loaded \\.${n}-picture-ph \\{\\s*display: none;`),
+      );
+    }
+  });
+
+  test("a clone brings its pictures, says which one is missing, and leaves none behind when it is deleted", () => {
+    const root = scratch();
+    expect(runClone(root, ["five-jobs-cards", "pics"]).error).toBeUndefined();
+    const mine = join(root, "parts/pics/html/img/agents-own-copy.webp");
+    expect(readFileSync(mine)).toEqual(
+      readFileSync(join(repo, "assets/img/home/agents-own-copy.webp")),
+    );
+    rmSync(mine);
+    expect(() => buildParts(root)).toThrow("agents-own-copy.webp");
+    rmSync(join(root, "parts/pics"), { recursive: true });
+    buildParts(root);
+    expect(existsSync(join(root, "assets/parts/img/pics"))).toBe(false);
   });
 });
 

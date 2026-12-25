@@ -118,12 +118,23 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
   background: var(--art-fill, var(--surface-2));
 }
 .five-jobs-rows-picture img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: var(--art-fit, cover);
 }
-/* An item with no picture shows its icon large. */
+/* The item's icon, large, on a panel. It gives way to the picture and its own fill colour only when the picture has
+   loaded, so an item with no picture, or one that is late or missing, shows this and never an empty dark box. */
+.five-jobs-rows-loaded {
+  --art-fill: var(--picture-fill, var(--surface-2));
+}
+.five-jobs-rows-loaded .five-jobs-rows-picture-ph {
+  display: none;
+}
+.five-jobs-rows-missing img {
+  opacity: 0;
+}
 .five-jobs-rows-picture-ph {
   position: absolute;
   inset: 0;
@@ -289,8 +300,9 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
     {items.map((item, index) => (<Fragment>
     <article class={`five-jobs-rows-item${index === 0 ? ` five-jobs-rows-item--feature` : ``}`} aria-labelledby={`${id ? `${id ?? ""}` : `five-jobs-rows`}-${item.id ?? ""}`}>
       <div class="five-jobs-rows-art">
-        <div class="five-jobs-rows-picture" style={item.fill ? `--art-fill: ${item.fill ?? ""}; --art-fit: contain` : undefined}>
-          {item.image ? (<Fragment><img src={`${item.image ?? ""}`} alt={`${item.alt ?? ""}`} loading="lazy" decoding="async"></Fragment>) : (<Fragment><div class="five-jobs-rows-picture-ph" aria-hidden="true"><svg class="five-jobs-rows-svg" viewBox="0 0 24 24"><use href={`#five-jobs-rows-i-${item.icon ?? ""}`}></use></svg></div></Fragment>)}
+        <div class="five-jobs-rows-picture" style={item.fill ? `--picture-fill: ${item.fill ?? ""}; --art-fit: contain` : undefined}>
+          <div class="five-jobs-rows-picture-ph" aria-hidden="true"><svg class="five-jobs-rows-svg" viewBox="0 0 24 24"><use href={`#five-jobs-rows-i-${item.icon ?? ""}`}></use></svg></div>
+          {item.image ? (<Fragment><img src={`${item.image ?? ""}`} alt={`${item.alt ?? ""}`} loading="lazy" decoding="async" onload="this.parentNode.classList.add('five-jobs-rows-loaded')" onerror="this.parentNode.classList.add('five-jobs-rows-missing')"></Fragment>) : null}
         </div>
       </div>
       <div class="five-jobs-rows-text">
