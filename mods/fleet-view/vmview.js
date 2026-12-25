@@ -128,9 +128,10 @@ export function machineScope(allProjects, m) {
 }
 
 export function vmView(ws, t, v, cx) {
-  const m = ws.machines.find((x) => x.name === v.name);
+  const m = machinesNow(ws.machines).find((x) => x.name === v.name); // as it is now (task P30.SS1.SH1.T37)
   if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
-  const st = vmStats()[m.name];
+  const st = m.unheard ? undefined : vmStats()[m.name]; // what was measured before it fell silent says nothing of now
+  const lost = m.unheard ? `Not connected · ${m.state}` : null;
   const { attachable, projects, agents } = machineScope(ws.projects, m);
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
@@ -157,7 +158,7 @@ export function vmView(ws, t, v, cx) {
     return v_flex().gap(16)
       .when(herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "Connection"))
         .child(div().px(12).pb(12).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
-          .child(m.local ? "This computer. Fleet-View reads its stats directly; there is no SSH login to manage."
+          .child(lost ? `${m.name}: ${lost}. It stays on the list until fleetctl sector rm takes it off.` : m.local ? "This computer. Fleet-View reads its stats directly; there is no SSH login to manage."
             : `${m.name} is connected through Herdr (hc machine), not through Fleet-View's SSH list, so SSH key, password and sudo settings do not apply here. Manage it in Herdr's Settings → Machines, or add it with Add Machine to use them.`))))
       .when(!herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "SSH & sudo"))
         .child(v_flex().px(12).pb(12).gap(12)
@@ -203,8 +204,8 @@ export function vmView(ws, t, v, cx) {
 
   // overview
   const connText = m.here ? "This machine: the terminal core runs here"
-    : m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}` : null;
-  const showDesc = Boolean(m.desc) && m.desc !== connText;
+    : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
+  const showDesc = Boolean(m.desc) && m.desc !== connText && !lost;
   return v_flex().gap(16)
     .child(strip(ws, t, "mp-vm-og", [metric(ws, t, "mp-vm-o-cpu", "cpu", t.accent, "CPU", pct(st?.cpu), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
       metric(ws, t, "mp-vm-o-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} / ${fmtBytes(st.memTotal)}` : "", st?.ram),
@@ -217,7 +218,7 @@ export function vmView(ws, t, v, cx) {
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
           .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
           .child(ws.metaRow(t, "Address", machineAddress(m)))
-          .child(connText ? ws.metaRow(t, "Connection", connText) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
+          .child(connText ? ws.metaRow(t, "Connection", connText, lost ? BAD : undefined) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
           .when(showDesc, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))

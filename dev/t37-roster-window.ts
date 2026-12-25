@@ -7,7 +7,7 @@
 //   3. It is back: connected again, and one notice.
 //   4. The window and the watcher start again: no second notice, and nothing woke the First Mate.
 //   5. The store is away: still ten rows.
-// The pictures are of Machines, Dashboard and Topology in both layouts, and the Ship's Log.
+// The pictures are of Machines, Dashboard, Topology and the ROG's and the Mac's own pages in both layouts, and the Ship's Log.
 // A return is told after two minutes away. To finish sooner the watcher is stopped while the ROG is away, its kept "since"
 // is moved back 40 minutes, and it is started again; the look, the return and the notice are the real ones.
 //   bun dev/t37-roster-window.ts <out folder>
@@ -218,16 +218,16 @@ const openWindow = async () => {
     await sleep(500);
   }
 };
-/** Pictures of the three pages. */
+/** Pictures of the pages. */
 const quick = process.argv.includes("--quick");
 const pages = async (step: string, layout: string) => {
   if (quick) return;
-  const all = ["machines", "dashboard", "topology"];
+  const all = ["machines", "dashboard", "topology", "vm:rog", "vm:mac"];
   if (layout === "fleet-view" && step !== "3") all.push("decisions");
   for (const page of all) {
     go(page);
     await sleep(3500);
-    shot(`${step}-${page}-${layout}`);
+    shot(`${step}-${page.replace(":", "-")}-${layout}`);
   }
 };
 /** Another layout, in a window opened anew: after a switch in a running window its live store stands still (seen on 24 Dec). */

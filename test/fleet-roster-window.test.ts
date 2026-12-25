@@ -18,7 +18,11 @@ import {
   memberNames,
   notJoined,
 } from "../src/livestore-members.ts";
-import { notifyCalls, sharedStore } from "./herdr-mod-mock.ts";
+import {
+  notifyCalls,
+  setRecordElements,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const roster: any = await import("../mods/fleet-view/fleetroster.js");
@@ -36,6 +40,8 @@ const sel: any = await import("../mods/fleet-view/fleetsel.js");
 const dash: any = await import("../mods/fleet-view/dashboard.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const status: any = await import("../mods/fleet-view/status.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const vm: any = await import("../mods/fleet-view/vmview.js");
 
 const tmp = mkdtempSync(join(tmpdir(), "fc-roster-window-"));
 const g = globalThis as any;
@@ -219,6 +225,61 @@ describe("ten machines, one that never wrote to the live store", () => {
       g.__fvLive.silent = null;
       expect(said()).toEqual([want, want, want]);
     });
+
+  test("a machine's own page, open while it goes: Not connected with its time, and no old figures", async () => {
+    joined();
+    lib.setFleetRoster(files());
+    sharedStore.set("mp.vmstats", {
+      rog: { ok: true, cpu: 37, ram: 41, disk: 43, os: "Windows", uptime: 60 },
+      mac: { ok: true, cpu: 37, ram: 41, disk: 43, os: "macOS", uptime: 60 },
+    });
+    const ws = {
+      machines: await lib.loadMachines(),
+      projects: [],
+      contentW: () => 1200,
+      width: 1200,
+      metaRow: (_t: any, k: string, v: string) => `${k}: ${v}`,
+    };
+    const page = (name: string, tab?: string) => {
+      setRecordElements(true);
+      try {
+        const words: string[] = [];
+        const seen = new Set();
+        const walk = (e: any) => {
+          if (typeof e === "string") words.push(e);
+          if (!e || typeof e === "string" || seen.has(e)) return;
+          seen.add(e);
+          for (const [n, a] of e.__ops ?? [])
+            if (n === "child") walk(a[0]);
+            else if (n === "children") a[0].forEach(walk);
+        };
+        walk(vm.vmView(ws, {}, { kind: "vm", name, tab }, {}));
+        return words.join("|");
+      } finally {
+        setRecordElements(false);
+      }
+    };
+    expect(page("rog")).toContain(
+      "Connection: Terminal core machine · connected · not joined to the live store",
+    );
+    expect(page("rog")).toContain("37%");
+
+    lib.setFleetRoster(files({ down: ["rog"] }));
+    g.__fvLive.rosterKey = null;
+    g.__fvLive.silent = null;
+    expect(page("rog")).toMatch(
+      /Connection: Not connected · not heard from since .*\d\d:\d\d/,
+    );
+    for (const tab of [undefined, "metrics"])
+      expect(page("rog", tab)).not.toMatch(/37%|41%|43%/);
+    expect(page("rog", "access")).toContain("Not connected · not heard from");
+    expect(page("rog", "access")).not.toContain("is connected through");
+    expect(page("mac")).toContain(
+      "Connection: Terminal core machine · connected",
+    );
+    expect(page("mac")).toContain("37%");
+    sharedStore.delete("mp.vmstats");
+  });
 
   test("the newest look at the core counts: one from before it went does not keep it connected", () => {
     joined();
