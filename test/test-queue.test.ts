@@ -72,6 +72,7 @@ function waiter(
     alive: () => true,
     pollMs: 5,
     settleMs: 0,
+    steadyMs: 0,
     env: {},
     // Not this folder: a berth's own Task and priority must not reach the test.
     cwd: `/elsewhere/${name}`,
@@ -414,6 +415,33 @@ describe("waiting for a test run", () => {
     expect(lines[0]).toContain("the machine is measured 0 s after a start");
     (await second)();
     expect(measured).toBe(1);
+    first();
+  });
+
+  // Seen on the PC on 25 Dec: one suite used 11 to 16 of 16 cores, its load dipped for a moment
+  // between two groups, and a second suite started beside it.
+  test("room for a moment starts nothing: the machine must have room at every look for a while", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    let looks = 0;
+    let dips = true;
+    const lines: string[] = [];
+    const first = await waiter(path, "first", went, { pid: 75, most: 2 });
+    const second = waiter(path, "second", went, {
+      pid: 76,
+      most: 2,
+      steadyMs: 80,
+      // Busy, with room at every third look only.
+      machine: () => (!dips || ++looks % 3 === 0 ? idle : busy),
+      log: (l) => lines.push(l),
+    });
+    await wait(400);
+    expect(looks).toBeGreaterThan(9);
+    expect(went).toEqual(["first"]);
+    expect(lines[0]).toContain("the machine is busy");
+    dips = false;
+    (await second)();
+    expect(went).toEqual(["first", "second"]);
     first();
   });
 
