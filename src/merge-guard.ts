@@ -661,6 +661,9 @@ export type CheckOutcome =
       code: number;
       output: string;
       timedOut?: boolean;
+      /** The machine could not run the check at all; the tree was never judged. */
+      machine?: boolean;
+      cancelled?: boolean;
     };
 
 /** Default per-step time limit for `runRepoCheck` (30 minutes). */
@@ -674,6 +677,38 @@ export interface RunCheckOptions {
   timeoutMs?: number;
   /** The owner's home folder for the install folders on the step's PATH; default os.homedir(). */
   home?: string;
+  /** Stop after this step; a check that does not have it runs nothing. */
+  until?: string;
+}
+
+/**
+ * The command that installs exactly what a tree's own lockfile names (task P30.SS1.SH1.T49), or
+ * undefined for a tree with no lockfile beside its package.json. The first lockfile found wins.
+ */
+export function installStep(
+  files: readonly string[],
+  yarnLock: () => string = () => "",
+): string | undefined {
+  const has = (f: string) => files.includes(f);
+  if (!has("package.json")) return undefined;
+  if (has("bun.lock") || has("bun.lockb"))
+    return "bun install --frozen-lockfile";
+  if (has("pnpm-lock.yaml")) return "pnpm install --frozen-lockfile";
+  if (has("yarn.lock"))
+    // Yarn 2 and later mark their lockfile, and name the flag differently.
+    return /^__metadata:/m.test(yarnLock())
+      ? "yarn install --immutable"
+      : "yarn install --frozen-lockfile";
+  if (has("package-lock.json") || has("npm-shrinkwrap.json")) return "npm ci";
+  return undefined;
+}
+
+/** The environment of the install: no prompts, development packages in, no git hooks set up. */
+function installEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  // A worktree shares the repository's git config, so a hook installer would change the main folder.
+  const out: NodeJS.ProcessEnv = { ...env, CI: "true", HUSKY: "0" };
+  delete out.NODE_ENV;
+  return out;
 }
 
 /** Split a script on `&&` outside quotes, so each step can be named when it fails. */
@@ -990,9 +1025,13 @@ function runStep(
  * `<root>/.fleet/merge-check/<task>~<unique>`, one `&&` step at a time through Bun's shell (so a step
  * reads the same in PowerShell, Git Bash and zsh). The check is the charter's `verify.check`
  * when given (`charterCheck`), so a fleet can pick a faster one; otherwise the `check` script
- * of the tree's package.json. The worktree sits inside the repository, never in the system
- * temp folder or the profile, so its packages are found in the repository's own node_modules
- * by the usual walk up the folders. A tree with neither runs nothing.
+ * of the tree's package.json. A tree with neither runs nothing. The worktree sits inside the
+ * repository, never in the system temp folder or the profile.
+ *
+ * The packages are the tree's own (task P30.SS1.SH1.T49): a tree with a lockfile gets it installed,
+ * frozen, into the worktree before the first step, so what the main folder has installed does not
+ * matter and is not changed. Only a tree with no lockfile finds the repository's own node_modules,
+ * by the usual walk up the folders.
  *
  * Before starting any process, package.json scripts reachable from the check are searched for
  * cycles (e.g. `a -> b -> a`); a cycle is refused immediately. Each step runs under a time
@@ -1037,7 +1076,12 @@ export async function runRepoCheck(
   }
   if (typeof script !== "string" || script.trim() === "") return { ran: false };
 
-  const steps = checkSteps(script);
+  let steps = checkSteps(script);
+  const tree = git(root, ["ls-tree", "--name-only", "-z", commit]);
+  const install = installStep(
+    tree.out.split("\0"),
+    () => git(root, ["show", `${commit}:yarn.lock`]).out,
+  );
   const entryName = fromPackageCheck ? "check" : undefined;
   for (const step of steps) {
     const cycle = scriptCycle(step, pkgScripts, entryName);
@@ -1060,6 +1104,13 @@ export async function runRepoCheck(
         code: 1,
         output: `package.json scripts run each other in a cycle: ${hookCycle.join(" -> ")}`,
       };
+  }
+
+  if (opts.until !== undefined && opts.until === install) steps = [];
+  else if (opts.until !== undefined) {
+    const last = steps.indexOf(opts.until);
+    if (last < 0) return { ran: false };
+    steps = steps.slice(0, last + 1);
   }
 
   const timeoutMs =
@@ -1086,6 +1137,7 @@ export async function runRepoCheck(
       step: "make the check worktree",
       code: add.status,
       output: add.err,
+      machine: true,
     };
   }
   // One full suite at a time on a machine (task P10.SS1.SH1.T235): the landing check takes the
@@ -1098,6 +1150,7 @@ export async function runRepoCheck(
     step: "cancelled",
     code: 1,
     output: CHECK_CANCELLED,
+    cancelled: true,
   };
   let release: (() => void) | undefined;
   let outcome: CheckOutcome;
@@ -1112,13 +1165,19 @@ export async function runRepoCheck(
         step: "wait for the machine's test lock",
         code: 1,
         output: (e as Error).message,
+        machine: true,
       };
     }
     const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
     const held = testLockPath();
     if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
-    outcome = await runSteps(steps, dir, env, timeoutMs, watch);
+    outcome =
+      install === undefined
+        ? { ran: true, ok: true, steps: [] }
+        : await runSteps([install], dir, installEnv(env), timeoutMs, watch);
+    if (outcome.ran && outcome.ok)
+      outcome = await runSteps(steps, dir, env, timeoutMs, watch);
   } finally {
     wasCancelled = watch.close();
     release?.();
@@ -1145,6 +1204,7 @@ async function runSteps(
         step,
         code: 1,
         output: `could not start bun: ${r.error}`,
+        machine: true,
       };
     if (r.timedOut) {
       const partial = failureOutput(`${r.stdout}\n${r.stderr}`).trim();
