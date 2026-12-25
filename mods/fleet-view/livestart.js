@@ -291,7 +291,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
             for (let changed = false; ;) {
               const plan = pages.plan();
               const first = !pages.ready() || !pages.chatsReady();
-              const r = await client.pollOne(plan.reads);
+              const r = await client.pollOne(plan.reads, plan.urgent);
               if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
               await plan.done();
               changed ||= r.changed || first; // a page that turned out to hold nothing must stop saying "reading"

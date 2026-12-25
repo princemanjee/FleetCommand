@@ -1499,6 +1499,12 @@ export function setLivePending(on) { LIVE.pending = Boolean(on); }
 /** Task P10.SS1.SH1.T231: poll the live store now (a click). livestart.js lends the poller's own. */
 export function setLivePoll(f) { LIVE.poll = typeof f === "function" ? f : null; }
 export function livePollNow() { try { LIVE.poll?.(); } catch {} }
+// Task P10.SS1.SH1.T230: a Planet the owner opens has its tasks read next, even while the rest of the plan is read: the page
+// is told, and the poll that runs takes it ahead (livestore.js `urgent`), or a poll starts now.
+export function livePrioritizePlanet(project, id) {
+  try { LIVE.pages?.prioritize?.(project, id); } catch {}
+  livePollNow();
+}
 /**
  * Task P10.SS1.SH1.T222: the window has not yet read join.json and live/last.json, so it does not know whether the pages draw
  * from memory. Tasks, the Map, Spacedocks and the workspace's own load wait (a few tens of ms) instead of starting today's

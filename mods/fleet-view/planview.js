@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -121,7 +121,11 @@ function treeView(host, t, p, s) {
     const isItem = item.level === "item";
     const click = (_e, cx) => {
       if (isTask || isItem) selectTask(p, s, item.id); else { s.scope = s.scope === item.id ? null : item.id; }
-      if (hasKids) { open ? s.open.delete(item.id) : s.open.add(item.id); }
+      // A Planet opened: its tasks are read ahead of the rest of the plan (T230), so they show within the 3 s.
+      if (hasKids) {
+        if (open) s.open.delete(item.id);
+        else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(p.name, item.id); }
+      }
       cx.notify();
     };
     return h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
@@ -392,7 +396,10 @@ export function planTab(host, t, p, cx) {
   }
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
   const pc = takePlanCommand();
-  if (pc && s.model.byId.has(pc)) selectTask(p, s, pc);
+  if (pc && s.model.byId.has(pc)) {
+    // A Planet opened from the palette is expanded as its row's click would, and its tasks are read ahead (T230).
+    if (s.model.byId.get(pc).level === "epic") { s.open.add(pc); livePrioritizePlanet(p.name, pc); } else selectTask(p, s, pc);
+  }
   planDrawn(p, s, reading);
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
