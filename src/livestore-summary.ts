@@ -50,6 +50,7 @@ const TASK_FIELDS = [
   "agent",
   "assignee",
   "priority",
+  "order",
   "created",
   "started",
   "completed",
