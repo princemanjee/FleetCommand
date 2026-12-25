@@ -458,13 +458,34 @@ describe("the tab", () => {
       state: "done",
     });
     answer = [row("a"), row("b"), row("c")];
-    const host = await opened({ tab: "comments" });
-    shown(host);
-    await settle();
-    expect(shown(host)).toContain("Comments (3)");
-    // Left, it shows the row's number again; this row, from an older build, has none.
-    host.planStates["local:D"].tab = "detail";
-    expect(shown(host)).not.toContain("Comments (");
+    const was = p.planItems;
+    const rowSays = (comments?: number) => {
+      p.planItems = items.map((x) => (x.id === "T1" ? { ...x, comments } : x));
+    };
+    try {
+      rowSays(2);
+      const host = await opened({ tab: "comments" });
+      shown(host);
+      await settle();
+      expect(shown(host)).toContain("Comments (3)");
+      // The window reads the store every 5 minutes or on a click: the tab, left, was read later than its row.
+      host.planStates["local:D"].tab = "detail";
+      expect(shown(host)).toContain("Comments (3)");
+      // The row moved since: it is the later one, up or down.
+      for (const n of [4, 1]) {
+        rowSays(n);
+        shown(host);
+        await settle();
+        expect(shown(host)).toContain(`Comments (${n})`);
+      }
+      // A row from an older build has no number, and neither has its card.
+      rowSays();
+      shown(host);
+      await settle();
+      expect(shown(host)).not.toContain("Comments (");
+    } finally {
+      p.planItems = was;
+    }
   });
 
   test("a comment, a delete and a change on another machine reach the card through the live copy, with no program", async () => {

@@ -240,12 +240,14 @@ function delegateRow(host, t, p, s, x) {
 export const COMMENTS_MS = 5000;
 const KIND_COLOR = { owner: "#6f9fd0", agent: OK, system: "#9aa3ad" };
 // The card's number travels with the Task's row, in the live copy as in `plan ls` (`comments`, src/livestore-keys.ts
-// taskValue), so no program is started for it. While the card's tab is open it is the rows shown there. A row from an
-// older fleetctl has none: null, and the card shows no number.
+// taskValue), so no program is started for it. While the card's tab is open it is the rows shown there, and those stand
+// after it until the row's number moves: the window reads the store every 5 minutes or on a click, so the row may be the
+// older one. A row from an older fleetctl has none: null, and the card shows no number.
 function commentCount(s, x) {
   if (demo()) return noteComments(x).length;
-  const open = s.sel === x.id && s.tab === "comments" ? s.comments?.[x.id]?.rows : null;
-  return open ? open.length : typeof x.comments === "number" ? x.comments : null;
+  const c = s.comments?.[x.id], open = s.sel === x.id && s.tab === "comments";
+  if (c?.rows && (open || (typeof x.comments === "number" && x.comments === c.rowSaid))) return c.rows.length;
+  return typeof x.comments === "number" ? x.comments : null;
 }
 // The card's way to its comments: a click opens the panel on them.
 function commentsLink(t, p, s, x) {
@@ -258,7 +260,7 @@ async function loadComments(p, s, x) {
   const r = await fc(p, commentsCall(x.id, rootOf(p)));
   let list = null;
   try { list = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { list = null; }
-  if (Array.isArray(list)) { c.rows = list; c.error = null; } else c.error = r.err || "fleetctl gave no comments";
+  if (Array.isArray(list)) { c.rows = list; c.rowSaid = x.comments; c.error = null; } else c.error = r.err || "fleetctl gave no comments";
   c.at = Date.now();
 }
 // Read when the tab is drawn and its last read is old; one timer wakes the next read, and none runs once the tab is left.
