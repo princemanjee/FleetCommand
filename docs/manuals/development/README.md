@@ -238,6 +238,27 @@ A test that replaces `process.env` with a plain object (as `install-ui` does) is
 A test that changes the clock with `setSystemTime` must give it back with `setSystemTime()` in `afterAll`.
 A frozen clock makes every later file that waits on real time hang.
 
+### A fixed date must not expire
+
+A test that writes a fixed date, and runs code that compares it with the clock, gives that code a fixed `now`
+(or builds the date from the current time). Otherwise it starts to fail on every machine on the day the date
+gets too old, and blocks every merge.
+
+To find such a test before that day, run the suite with the clock the tests see moved ahead:
+
+```sh
+FLEET_TEST_CLOCK_DAYS=60 bun run check
+```
+
+In PowerShell: `$env:FLEET_TEST_CLOCK_DAYS=60; bun run check`.
+
+The preload `test/shifted-clock.ts` does this; the machine's clock is never set.
+
+- `Date.now()`, `new Date()` and `Date()` are ahead by that many days, in the tests and in the Bun processes they start.
+- File times move with the clock, so a file just written still looks new.
+- A clock frozen with `setSystemTime` is not moved.
+- git reads the machine's clock. A test whose code compares a commit's time with now sets `GIT_COMMITTER_DATE` to `new Date().toISOString()` for that commit.
+
 ## 7. Tests that must not depend on machine speed
 
 The rule (plan task 151): a test waits for the event it needs, or polls with a generous hang guard. It never asserts how long something took.
