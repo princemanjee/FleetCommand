@@ -70,6 +70,7 @@ import {
 import { readJoin } from "./livestore-health.ts";
 import { sshTargetProblem } from "./ssh-target.ts";
 import { withTimeLimit } from "./time-limit.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const ROSTER_FILE = "fleet-members.json";
 
@@ -1065,6 +1066,7 @@ export function writeRoster(roster: Roster, fleetHome?: string): Roster {
   mkdirSync(getFleetHome({ fleetHome }), { recursive: true });
   const merged = mergeRosters(readRoster(fleetHome), roster);
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   const fd = openSync(tmp, "w");
   try {
     writeSync(fd, `${JSON.stringify(merged, null, 2)}\n`);
@@ -1117,6 +1119,7 @@ export function writeAddFailures(
     }
     mkdirSync(getFleetHome({ fleetHome }), { recursive: true });
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    refuseRealWrite(tmp, "the real fleet home");
     writeFileSync(tmp, `${JSON.stringify(failures, null, 2)}\n`);
     renameSync(tmp, file);
   } catch {}

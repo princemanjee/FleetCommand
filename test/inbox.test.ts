@@ -513,7 +513,8 @@ describe("fleetctl inbox (command line)", () => {
     expect(await main(["inbox", "nudge", "42"])).toBe(1);
     expect(await main(["inbox", "send", "42"])).toBe(1);
     expect(await main(["inbox", "send", "42", "x", "y"])).toBe(1);
-    expect(await main(["inbox", "ack", "42"])).toBe(1);
+    // In a project of its own: run from an agent's isolated copy, this acknowledged that agent's real message.
+    expect(await main(["inbox", "ack", "42", "--root", sampleRepo()])).toBe(1);
   });
 });
 

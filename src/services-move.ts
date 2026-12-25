@@ -14,6 +14,7 @@ import {
   servicesPath,
 } from "./mac-services.ts";
 import { hostOf } from "./services.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** Run a program on a machine (by Sector name). The CLI wires this to the machine itself or to its core. */
 export type ExecOn = (
@@ -73,6 +74,7 @@ function recordHost(fleetHome: string, name: string, host: string): void {
   if (!s) return;
   s.host = host;
   const tmp = `${f}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(v, null, 2)}\n`);
   renameSync(tmp, f);
 }

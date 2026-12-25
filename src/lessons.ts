@@ -43,6 +43,7 @@ import {
 } from "./memory-remote.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { holdsSecret } from "./secrets-check.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const LESSON_SCOPES = ["fleet", "project", "task"] as const;
 export type LessonScope = (typeof LESSON_SCOPES)[number];
@@ -349,6 +350,7 @@ async function appendFleetLessonRecord(
   );
   await withLedgerLock(file, o, () => {
     mkdirSync(joinPath(native(), file, ".."), { recursive: true });
+    refuseRealWrite(file, "the real fleet home");
     appendFileSync(file, `${JSON.stringify(record)}\n`, "utf8");
   });
   return record;
