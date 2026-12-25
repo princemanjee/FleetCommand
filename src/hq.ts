@@ -519,9 +519,19 @@ export async function runHqCommand(
         const l = await launchAgent(client, cls, {
           cwd: dir,
           name: FIRST_MATE_NAME,
-          model: lim.model,
-          ...(o.harness === undefined ? {} : { program: o.harness.program }),
-          extraArgs: [...(o.harness?.args ?? []), ...lim.extraArgs],
+          // A stand-in program's own arguments come first, so the model follows them.
+          ...(o.harness === undefined
+            ? { model: lim.model, extraArgs: lim.extraArgs }
+            : {
+                program: o.harness.program,
+                extraArgs: [
+                  ...o.harness.args,
+                  ...(lim.model === undefined
+                    ? []
+                    : [cls.modelFlag, lim.model]),
+                  ...lim.extraArgs,
+                ],
+              }),
           env: lim.env({}),
           message: contractMessage(),
           labels: firstMateLabels(),

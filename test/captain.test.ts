@@ -613,9 +613,18 @@ describe.skipIf(findHc() === undefined)(
         "2",
         "--json",
       ]);
-      expect(started.err).toEqual([]);
+      // The throwaway home has no plugins, so the start says which of the captain template's
+      // skills it began without (task P28.SS2.SH1.T1); nothing else is said.
+      expect(
+        started.err.filter((l) => !l.includes("template captain: started")),
+      ).toEqual([]);
       expect(started.code).toBe(0);
       const info = JSON.parse(started.out.join("\n"));
+      expect(info.template).toMatchObject({
+        template: "captain",
+        model: "sonnet",
+        effort: "medium",
+      });
       const found = await captains();
       expect(found).toHaveLength(1);
       expect(found[0]?.address).toBe(info.address);

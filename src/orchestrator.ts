@@ -228,16 +228,24 @@ export async function startOrchestrator(
       ? undefined
       : levelLaunch(input.shipClass, input.build);
   const model = lim?.model ?? input.model;
-  const extraArgs = [...(input.harness?.args ?? []), ...(lim?.extraArgs ?? [])];
+  // A stand-in program's own arguments come first, so the model follows them.
+  const extraArgs = [
+    ...(input.harness?.args ?? []),
+    ...(input.harness === undefined || model === undefined
+      ? []
+      : [input.shipClass.modelFlag, model]),
+    ...(lim?.extraArgs ?? []),
+  ];
   const l = await launchAgent(
     client,
     input.shipClass,
     {
       cwd: input.folder,
       name: ORCHESTRATOR_NAME,
-      ...(model === undefined ? {} : { model }),
       ...(input.harness === undefined
-        ? {}
+        ? model === undefined
+          ? {}
+          : { model }
         : { program: input.harness.program }),
       ...(extraArgs.length === 0 ? {} : { extraArgs }),
       ...(lim === undefined ? {} : { env: lim.env({}) }),
