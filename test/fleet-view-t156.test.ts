@@ -129,7 +129,7 @@ describe("new task in an epic (t156)", () => {
 
   it("an engine epic with no tasks is not told to run hp epic plan", () => {
     expect(src("taskpanel.js")).toContain(
-      'isEngineProject(p) ? "No tasks yet: Add task puts one in this epic." :',
+      "isEngineProject(p) ? `No tasks yet: Add task puts one in this ${word}.` :",
     );
   });
 });

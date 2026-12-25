@@ -110,7 +110,7 @@ function ordered(key, parent, list, now) {
   const ids = mine.map((x) => x.id), known = new Set(ids);
   const want = o.ids.filter((id) => known.has(id)), was = o.was.filter((id) => known.has(id));
   const old = ids.filter((id) => want.includes(id));
-  if (o.saved && (same(old, want) || !same(old, was) || now - o.saved > HOLD_MS)) { E.orders.delete(at(key, parent ?? "")); return mine; }
+  if (o.saved && (!same(old, was) || now - o.saved > HOLD_MS)) { E.orders.delete(at(key, parent ?? "")); return mine; }
   const place = new Map(want.map((id, i) => [id, i]));
   return mine.map((x, i) => [x, place.get(x.id) ?? want.length + i]).sort((a, b) => a[1] - b[1]).map(([x]) => x);
 }
@@ -269,7 +269,7 @@ export function whyNot(err, where = "") {
 
 /** One change to a project's plan at a time, in the order they were made. */
 function inTurn(key, work) {
-  const run = (E.queues.get(key) ?? Promise.resolve()).then(work, work);
+  const run = (E.queues.get(key) ?? Promise.resolve()).then(work);
   E.queues.set(key, run.catch(() => {}));
   return run;
 }
