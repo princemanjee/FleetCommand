@@ -274,6 +274,8 @@ The home page's sample fleet is a clickable plan, agent map and Task view (repor
 
 ## Publishing the Pages site (task P8.SS1.SH1.T78)
 
+A commit or built site that holds the private question set, or a picture under `docs/manuals` that is not on the list of made-up ones, is refused before anything is staged (`scripts/private-files.ts`, task P24.SS3.SH1.T5).
+
 GitHub Actions is never used, so GitHub never builds the site. `bun run pages:publish` (`scripts/pages-publish.ts`, the same pattern as princerehman.com's `npm run deploy`) builds it here and pushes only the built files to the `gh-pages` branch:
 
 1. It refuses a working tree with uncommitted changes (`--allow-dirty` overrides; only `HEAD` is built either way) and runs the `docs:pages` site check.
