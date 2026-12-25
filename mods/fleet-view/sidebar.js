@@ -19,7 +19,7 @@ import {
   everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote, planNumber } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote, liveProjectsNow, liveUsable, planNumber } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
@@ -318,6 +318,9 @@ export class Sidebar {
     setShared("mp.expanded", [...this.expanded]);
     if (cx && this.expanded.has(slug)) this.reload(cx);
   }
+  /** Its list was read before the store's projects were in: empty is then not "none" (task P30.SS1.SH1.T60). */
+  listLate(sec) { return sec === "projects" && !this.projects.length && liveUsable() && liveProjectsNow().length > 0; }
+  countOf(sec, n) { return n || (this.listsRead && everyPageRead() && !this.listLate(sec)) ? String(n) : "…"; }
   addOf(sec) {
     return { projects: ["Commission spacedock", () => openForm("project-new")], vms: engineHas("vm", "add") ? ["Add machine", () => openForm("vm-add", {})] : null, agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
   }
@@ -868,7 +871,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(group.count || (this.listsRead && everyPageRead()) ? String(group.count) : "…"))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(this.countOf(sec, group.count)))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -888,7 +891,7 @@ export class Sidebar {
 
     const body = v_flex().pb(T.sp.md).children(flat.map((n) => this.row(t, n)))
       .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`Nothing matches "${this.q}"`)))
-      .when(flat.length === 0 && !this.q && Boolean(add), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
+      .when(flat.length === 0 && !this.q && Boolean(add) && this.countOf(sec, 0) !== "…", (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
         .text_size(T.text.sm).text_color(t.accent).hover((s) => s.opacity(0.8)).on_click(() => add[1]()).child(iconEl("plus", t.accent, 12)).child(add[0])));
     const explorer = v_flex().id("mp-explorer").flex_1().min_w(0).h_full().bg(t.chrome)
       .when(Boolean(K(this).fh), (el) => el.track_focus(K(this).fh)).key_context("HvSide").on_key_down((e, cx) => this.kbKey(e, cx))

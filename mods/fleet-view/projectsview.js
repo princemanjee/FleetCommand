@@ -118,12 +118,14 @@ async function dockOf(c, ix, rest) {
   // No plan file anywhere: the copy's snapshot, when it has a plan, still counts.
   const items = (plan?.missing ? snapPlan : null) ?? plan?.items ?? snapPlan;
   const unread = !items;
+  // Its rows are the copy's own: from its summary they leave out most finished Tasks, and the summary's numbers count (T60).
+  const own = !plan || plan.missing ? planHolds(full) : null;
   return {
     ...base,
     plan: items ?? [],
-    counts: plan?.counts ?? null,
+    counts: plan?.counts ?? (own === "open" ? full?.counts ?? null : null),
     planOld: planOld(full), // the last whole plan, while a store started again is filled: the card says how old it is
-    part: plan?.missing ? planHolds(full) === null : Boolean(plan?.part), // a part of its plan only (lib.js planHolds): not counted
+    part: !plan || plan.missing ? own === null : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
     live: full ? await liveOn(full, ix, rest) : [],
     planAt: plan?.at ?? full?.planAt ?? null,

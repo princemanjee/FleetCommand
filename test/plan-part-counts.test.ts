@@ -478,6 +478,55 @@ describe("the other screens", () => {
     expect(drawnText(() => pv.projectsView({}, t, cx))).toContain("1 of 3");
   });
 
+  // The pictures of 25 Dec: "610 of 649 done" of a project drawn from its summary, 0.2 s before "1413 of 1452".
+  test("a Projects card drawn from the summary is never counted from the summary's few rows, not even at first", async () => {
+    mock.setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
+    mock.sharedStore.set("mp.view", { kind: "projects-page" });
+    values.set("fleet", "mac._.machine", { version: "1", reachable: true }, 1);
+    values.set("spacedocks", "mac.Alpha.listing", { name: "Alpha", planAt: 5 });
+    values.set("spacedocks", "mac.Alpha.summary", {
+      counts: { "task:todo": 1, "task:done": 40 },
+      tasks: [item("P1.T9", "task"), item("P1.T1", "task", "done")],
+      agents: {},
+      open: [],
+      recent: [],
+    });
+    await build();
+    const pv = await import(mod("projectsview.js"));
+    const P = pv.projectsPage();
+    for (const m of Object.values(P.data)) if (m instanceof Map) m.clear();
+    Object.assign(P, { rows: null, busy: 0, slowBusy: 0, at: 0 });
+    const seen = new Set<string>();
+    const look = () => {
+      const r = P.rows?.find((x: Any) => x.name === "Alpha");
+      if (r && !r.pending && !r.part)
+        seen.add(`${r.progress.done}/${r.progress.total}`);
+    };
+    void pv.loadProjectsPage(look).catch(() => {});
+    for (let i = 0; i < 50; i++) {
+      await sleep(10);
+      look();
+    }
+    expect([...seen]).toEqual(["40/41"]);
+  });
+
+  test("the side list says '…', not 0, while its list is older than the store's projects", async () => {
+    await partOnScreen();
+    const { Sidebar } = await import(mod("sidebar.js"));
+    const sb = new Sidebar();
+    sb.projects = [];
+    sb.listsRead = true;
+    expect(sb.countOf("projects", 0)).toBe("…");
+    sb.projects = [newest()];
+    expect(sb.countOf("projects", 1)).toBe("1");
+    LIVE.values = new LiveValues();
+    LIVE.values.set("fleet", "mac._.machine", { reachable: true }, 1);
+    LIVE.proj = undefined;
+    await build();
+    sb.projects = [];
+    expect(sb.countOf("projects", 0)).toBe("0"); // the store has no project
+  });
+
   test("the Dashboard's tiles of a part are 'at least'", async () => {
     await partOnScreen();
     const ws = { contentW: () => 1400 };
