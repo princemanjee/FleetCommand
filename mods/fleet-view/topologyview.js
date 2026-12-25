@@ -9,8 +9,11 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, everyPageRead } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, topologyWithCrew, terminalsKnown, crewNow, everyPageRead } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
+import { AGENT_WORDS, agentWord } from "./crew.js";
+// What an agent does, in the one table of words (task P30.SS1.SH1.T63).
+const does = (a) => a.say ?? AGENT_WORDS[a.word ?? agentWord(a.state, a.task_status)];
 
 // State word (src/adapters.ts agentState) to colour.
 export const STATE_COLOR = { working: OK, blocked: WARN, error: BAD, idle: INFO, starting: "#9aa3ad", exited: "#6b6b80", unknown: "#6b6b80" };
@@ -66,12 +69,12 @@ export function topologyRows(fleets) {
     // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
     if (f.reachable && f.orchestrator) {
       const o = f.orchestrator;
-      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${o.address}`, address: o.address, name: o.name ?? o.address, fleet: f.name, color: stateColor(o.state), text: `Orchestrator ${o.name ?? o.address}`, note: o.status ?? o.state });
+      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${o.address}`, address: o.address, name: o.name ?? o.address, fleet: f.name, color: stateColor(o.state), text: `Orchestrator ${o.name ?? o.address}`, note: does(o) });
     }
     // Each fleet's own First Mate (decision D18): with one on each machine, both show, one under each fleet.
     if (f.reachable && f.first_mate) {
       const m = f.first_mate;
-      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${m.address}`, address: m.address, name: m.name ?? m.address, fleet: f.name, color: stateColor(m.state), text: `First Mate ${m.name ?? m.address}`, note: m.status ?? m.state });
+      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${m.address}`, address: m.address, name: m.name ?? m.address, fleet: f.name, color: stateColor(m.state), text: `First Mate ${m.name ?? m.address}`, note: does(m) });
     } else if (f.reachable && f.first_mate === null) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "none running" });
     else if (f.reachable && f.local === false && f.first_mate === undefined) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "not reported (that fleet's fleetctl is older)" });
     for (const d of arr(f.spacedocks)) {
@@ -81,7 +84,7 @@ export function topologyRows(fleets) {
       rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note, stray: strays.length > 0 });
       const agent = (a, depth, role) => rows.push({
         kind: "agent", depth, key: `a:${f.name}:${a.address}`, address: a.address, name: a.name ?? a.address, fleet: f.name, color: stateColor(a.state),
-        text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
+        text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: does(a),
       });
       for (const a of arr(d.admirals)) agent(a, 2, `Admiral${a.planet ? ` of ${a.planet}` : ""}`);
       for (const s of arr(d.ships)) {
@@ -143,9 +146,13 @@ export function openTopologyAgent(r) {
 
 export function topologyView(ws, t, cx) {
   if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
-  const rows = topologyRows(topologyFleets(S.fleets, selectedFleet()));
+  // The agents in it are the crew's at this draw (task P30.SS1.SH1.T63); the tree itself is read every 8 s.
+  const rows = topologyRows(topologyFleets(topologyWithCrew(S.fleets), selectedFleet()));
+  const working = S.at && terminalsKnown() ? crewNow().working.length : null;
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
-    div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"),
+    h_flex().gap(T.sp.md).items_baseline()
+      .child(div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"))
+      .when(working !== null, (e) => e.child(div().id("mp-topology-working").text_size(T.text.sm).text_color(t.dim).child(`${working} agent${working === 1 ? "" : "s"} working`))),
   ).child(fleetBar(t, cx, "mp-topo-fleet"));
   if (S.error) root.child(div().id("mp-topology-err").text_size(T.text.sm).text_color(BAD).child(S.error));
   if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Loading…"));

@@ -114,11 +114,11 @@ describe("an agent waiting in one repo does not mark its namesake in another", (
     sharedStore.set("mp.waiting", waiting);
     const a = { name: NAME, commander: true, task: ID };
     const tasks = [{ id: ID, title: "Set up", status: "doing" }];
-    expect(lib.shipState({ slug: "prmllm", tasks }, a, live).state).toBe(
-      "waiting",
+    expect(lib.shipState({ slug: "prmllm", tasks }, a, live).why).toContain(
+      "question",
     );
-    expect(lib.shipState({ slug: "gambit", tasks }, a, live).state).toBe(
-      "review",
+    expect(lib.shipState({ slug: "gambit", tasks }, a, live).why).not.toContain(
+      "question",
     );
   });
 });

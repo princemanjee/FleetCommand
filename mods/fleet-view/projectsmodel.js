@@ -121,12 +121,20 @@ export function projectSummary(dock, now = Date.now()) {
       other.push({ kind: o.state === "paused" ? "paused" : "asked", id, title, text: `${REPORT_WORDS[o.state] ?? "The Commander waits"}: ${str(o.line)}`, at: o.at ?? null });
       continue;
     }
+    // It runs and does not work: no page counts it among the working ones (task P30.SS1.SH1.T63).
+    if (c && c.state && c.state !== "working" && t.status !== "blocked") {
+      other.push({ kind: "idle", id, title, text: idleText(c) });
+      continue;
+    }
     if (c && t.status !== "blocked") { working.push({ id, title, who: str(c.name) }); continue; }
     if (t.status !== "doing" || decided.has(id)) continue;
     const last = lastOf(id);
     const said = last?.line ? ` Last it said: ${str(last.line)}` : "";
-    if (inUse.has(id)) other.push({ kind: "stopped", id, title, text: `The Commander stopped responding.${said}` });
-    else other.push({ kind: "unstaffed", id, title, text: "In progress, but no Commander is on it." });
+    // Its machine is not heard from: nothing says whether the Commander works (task P30.SS1.SH1.T63).
+    const lost = arr(dock?.unheard).find((x) => str(x?.task) === id);
+    if (lost) other.push({ kind: "unheard", id, title, text: `${unheardText(lost)}${said}` });
+    else if (inUse.has(id)) other.push({ kind: "stopped", id, title, text: `Its Commander has ended.${said}` });
+    else other.push({ kind: "unstaffed", id, title, text: UNSTAFFED });
   }
 
   // What is next: the first Task ready to start, in the order the Director picks them (planedit.js pickPlaces).
@@ -193,6 +201,41 @@ export function projectSummary(dock, now = Date.now()) {
 
 // One machine's row on a card: its name, whether it is a test container, and whether its reports are in.
 const machineRow = (c) => ({ machine: str(c?.machine), hosted: Boolean(c?.hosted), reach: c?.reach ? str(c.reach) : null, why: str(c?.why) });
+
+const UNSTAFFED = "In progress, but no Commander is on it.";
+const idleText = (c) => `Its Commander ${doesText(c.word ?? agentWord(c.state))}.`;
+const unheardText = (x) => `${str(x.text)}: whether its Commander works is not known.`;
+/**
+ * A card as the crew has it at this draw (task P30.SS1.SH1.T63). Cards are worked out in slices, and on a busy computer one said
+ * "Working on" a Task seconds after its machine was cut off. `on`: { live, unheard } as projectSummary takes them; `away(machine)`
+ * says since when a machine is not heard from, else "". The same card comes back when nothing differs.
+ */
+export function cardNow(row, on, away = () => "") {
+  if (!row || row.pending) return row;
+  const live = new Map(), lost = new Map();
+  for (const c of arr(on?.live)) if (!live.has(str(c.task))) live.set(str(c.task), c);
+  for (const c of arr(on?.unheard)) lost.set(str(c.task), c);
+  const works = (id) => { const c = live.get(str(id)); return c && (!c.state || c.state === "working") ? c : null; };
+  const gone = arr(row.working).filter((w) => !works(w.id));
+  const back = arr(row.other).filter((o) => ["idle", "unstaffed", "unheard", "stopped"].includes(o.kind) && works(o.id));
+  // One that was idle when its machine went, or whose machine is back: the reason moves too.
+  const why = ({ id, title }) => {
+    const c = live.get(str(id)), l = lost.get(str(id));
+    return c ? { kind: "idle", id, title, text: idleText(c) } : l ? { kind: "unheard", id, title, text: unheardText(l) } : { kind: "unstaffed", id, title, text: UNSTAFFED };
+  };
+  const moved = arr(row.other).filter((o) => !back.includes(o) && ((o.kind === "idle" && !live.has(str(o.id))) || (o.kind === "unheard" && !lost.has(str(o.id)))));
+  const off = arr(row.machines).some((m) => m.reach !== "offline" && away(m.machine));
+  if (!gone.length && !back.length && !moved.length && !off) return row;
+  const working = [...arr(row.working).filter((w) => !gone.includes(w)), ...back.map((o) => ({ id: o.id, title: o.title, who: str(works(o.id).name) }))];
+  const other = [...gone.map(why), ...arr(row.other).filter((o) => !back.includes(o)).map((o) => (moved.includes(o) ? why(o) : o))];
+  const state = arr(row.admiral).length ? "admiral" : working.length ? "working" : other.length ? "waiting" : "idle";
+  return {
+    ...row, working, other, state,
+    stateWords: STATE_WORDS[state],
+    headline: headline(state, { admiral: arr(row.admiral), working, other, next: row.next }),
+    machines: arr(row.machines).map((m) => (m.reach !== "offline" && away(m.machine) ? { ...m, reach: "offline", why: away(m.machine) } : m)),
+  };
+}
 
 /** The badge and sentence for a project's `planGate`, whose line starts in lower case (it follows "plan: " in doctor). */
 export function planGateText(gate) {
@@ -265,6 +308,7 @@ export function foldCopies(docks, home = null) {
     out.push({
       ...owner,
       live: [...arr(owner.live), ...real.flatMap((x) => arr(x.live))],
+      unheard: [...arr(owner.unheard), ...real.flatMap((x) => arr(x.unheard))],
       berths: [...arr(owner.berths), ...real.flatMap((x) => arr(x.berths))],
       status: owner.status || real.some((x) => x.status) ? { ...(owner.status ?? {}), inFlight } : owner.status,
       copies: folded.map((x) => ({ machine: x.machine ? str(x.machine) : fleetOf(x), hosted: Boolean(x.hosted), reach: x.reach ?? null, why: x.why ?? "" })),
@@ -337,5 +381,6 @@ export function ago(iso, now = Date.now()) {
 import * as SELF_MOD from "./projectsmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
 import { planView, pickPlaces, priorityOf } from "./planedit.js";
+import { agentWord, doesText } from "./crew.js";
 import { registerMod } from "./modreg.js";
 registerMod("projectsmodel", SELF_MOD);

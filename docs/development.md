@@ -870,6 +870,42 @@ To verify the mod:
 
 The command exits 0 when the mod loads cleanly. On Windows, `<path-to-herdr-app>` is `herdr-app.exe` (installed at `%LOCALAPPDATA%/Programs/herdr-app/herdr-app.exe`); on macOS, it is `/Applications/herdr-app.app/Contents/MacOS/herdr-app`.
 
+### Who works: one list for every place (task P30.SS1.SH1.T63)
+
+`mods/fleet-view/crew.js` says which agents run, work or sleep. Every place that names or counts agents asks it, through `crewNow()` in `lib.js`: the LCARS panel and bottom line, the Agents explorer, the status bar, Dashboard, Agent map, Topology, Machines, Tasks, Projects, a project's Agents tab, the chat strip and the lists that say how many agents a project has. A new place asks it too, and never counts rows of its own. A page that keeps what it read corrects it against the crew each time it draws (`machinesNow()` for machines, `cardNow()` for a Projects card), so a machine that is cut off is not shown as working until the next read.
+
+- **Running** is what `fleetctl agent ls` lists: a live terminal with a `fleet.class` label, in the terminal core's own list, which the window holds live for each connected machine. An agent started by hand is not in it; the explorer shows those under "Started by hand" and counts none of them.
+- **Asleep** holds the agents that sleep, in a group that starts closed. "N asleep" counts these alone.
+- **Ended** is a second closed group, for agents that ended or stopped responding. It has no number, because they are in no count. "Ended since" is said only when this window saw the agent end; otherwise the row gives its last word.
+- **Not heard from** is a machine the core cannot reach. Its agents are in no count and are not called ended, because nobody knows. `awayText()` says since when, and the Tasks page names those agents.
+- **Last seen.** An agent on a machine this core does not list, or any agent before the terminal list is read, is known from the live store alone. It runs only while the store's last pass of that machine's watcher is under 60 s old (`SIGN_MS`). After that every list still names it, as "last seen working 3 min ago", and no count has it. The window reads the store every few minutes, so such an agent may be counted for a minute and then not until the next read.
+- **One agent** is its machine, project and name (`agentKey`): two projects may each have the same Task on one machine. The supervisor is one agent, whichever project lists it.
+- **A Task in progress** says "working" on the Tasks page only while an agent works on it. Otherwise it says "started, no agent", or what its agent does.
+
+An agent's state has one word everywhere, from one table: `AGENT_WORDS` and `agentWord()` in `crew.js` for the window, and the same in `src/agent-words.ts` for `fleetctl agent ls`. `test/p30-t63-words.test.ts` holds the two together.
+
+| Word | When |
+|---|---|
+| working | Its terminal works now, whatever it last reported. |
+| waiting for orders | It is idle at its prompt. |
+| asks a question | It stopped at a question, a prompt or an approval. |
+| stopped on an error | Its terminal reports an error. |
+| starting | It was just launched and has said nothing yet. |
+| stopped responding | Its terminal is there without a sign of life: only a shell is left in it, or its state is unknown. |
+| finished | It runs, does not work, and it reported its Task done (the Task may still wait for the owner). A turn that ended is not enough. This replaces the rule of plan task 159, which docked an idle agent on the map as finished. |
+| asleep | The watcher put it to sleep. |
+| ended | Its terminal is closed. |
+
+No word stands for two of these, and only "working" is in a number of working agents. A Task that is blocked is a separate matter: the map says "Task blocked, waits on you" under the agent's name, in its bar and in the header.
+
+Machine figures have one source too: `vmStats()`, which the status bar fills as each machine answers and every page reads.
+
+`fleetctl agent ls --json` keeps the terminal's own `state` word (`idle`, `blocked`), as programs read it.
+
+Check it with `bun test test/p30-t63-one-crew.test.ts`, which holds each place's number and names against the real `fleetctl agent ls`, and `bun test test/p30-t63-every-list.test.ts`, which holds the pages and lists beside them.
+
+`bun dev/p30-t63-crew-window.ts <folder> fleet-view` (or `fleet-view-lcars`) opens the real window, hidden, on a throwaway fleet of two machines with made-up names. It has working, idle, sleeping and ended agents, one that asks a question and a blocked Task. It starts one, ends one, cuts one machine off and takes the pictures. It reads each picture with the Mac's own text recognition (`dev/read-picture.swift`, so it needs `swiftc`) and takes it again until the page has loaded and says the right numbers. It takes about 90 seconds; the first run on a computer can take some minutes more, while macOS prepares the text recognition.
+
 ## Terminal operations
 
 `src/herdr/terminal.ts` wraps the `terminal.*` methods of the typed client: `run`, `send`, `read`, `wait`, `keys`, `kill`, `remove` (`terminal.rm`) and `label`, built with `createTerminalOps(client)` over any object that has the client's `call`. A program is always started from an argument list: `run(argv, options)` sends `argv` and never the core's `line` parameter, which would run text through that machine's shell. A string, an empty list, a non-string item or a `line` option is refused with `HcArgvError` before anything is sent. Note that the core treats an `argv[0]` that names a template as a template run. `wait` defaults to a 5 second check-in (`ended: false`, `reason: timeout`, the terminal keeps running); the session's request timeout must be longer than the wait you ask for.
@@ -928,7 +964,7 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, turn and folder. `--all` includes finished ones. |
+| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, last report, turn and folder. STATE is what the terminal does now, in the words of "Who works" above; REPORT is what the agent last said and how long ago. `--all` includes ended ones. |
 | `fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT]` | Start the class and wait until it is idle; send the message if one is given. |
 | `fleetctl agent close <terminal>` | End the program and remove its terminal. |
 
@@ -1304,7 +1340,7 @@ Checks: `bun test test/t93-same-on-every-machine.test.ts` (the fleet listing, th
 | `status` | The agent is seen `working` and then `idle`. |
 | `inbox` | A steering message reaches the agent (its turn advances) and is listed after send, gone after ack, and a second ack changes nothing. |
 | `report` | The agent reports `done` from its isolated copy. |
-| `ready` | `fleetctl task list` and `fleetctl agent ls` show the task `ready for you` (the plan status `review`), not done. |
+| `ready` | `fleetctl task list` shows the task `ready for you` (the plan status `review`), not done, and `fleetctl agent ls` shows its agent `finished`. |
 | `restart` | `fleetctl recover --json` shows the task `running`; the private core is restarted (`hc server stop`, `hc server start` on its own state), and `fleetctl recover` then names it `stopped responding`, the only task, and, because the gate has committed in the isolated copy, advises `git log`, `fleetctl task accept`, `fleetctl ship merge` and `fleetctl teardown`, in that order; the next steps follow that advice. |
 | `accept` | `fleetctl task accept` is refused from the isolated copy and records the owner's words from the repository, and `task show` shows them. |
 | `merge` | The commit in the isolated copy is merged into the default branch with no Sprint launched (`fleetctl ship merge`), and a second merge changes nothing. |
