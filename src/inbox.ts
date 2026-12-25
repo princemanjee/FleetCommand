@@ -272,7 +272,8 @@ export async function sendInbox(
     {
       kind: INBOX_ACCEPTED,
       actor: o.from ?? "supervisor",
-      data: { task, num: r.num, request },
+      // The words too (task P30.SS1.SH1.T26): the live store's log then holds them for every machine's chat.
+      data: { task, num: r.num, request, text: line },
     },
     o,
   );

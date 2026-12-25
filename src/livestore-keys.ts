@@ -322,6 +322,7 @@ export const RECORD_KINDS: Record<string, Bucket[]> = {
   "inbox.accepted": ["log"],
   "inbox.completed": ["log"],
   "inbox.moved": ["log"],
+  "inbox.cancelled": ["log"],
 };
 
 /** Every record of any kind also counts in its spacedock's activity (the Dashboard's 30-day chart). */

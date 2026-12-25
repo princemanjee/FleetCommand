@@ -1318,6 +1318,14 @@ export function projectInView() {
   const slug = currentSlug();
   return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
 }
+/** The name of the project whose Task is open in the side panel (its chat is read too, task P30.SS1.SH1.T26), or null. */
+export function panelProject() {
+  const slug = shared("mp.taskPanel")?.slug;
+  return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
+}
+// Whether the chat of the project `name` comes from the local copy, and whether its lines are in it yet.
+const chatFromCopy = (name) => liveUsable() && livePaged() && Boolean(name) && (projectInView() === name || panelProject() === name);
+const chatHere = (name) => Boolean(LIVE.pages?.chatReady?.(name));
 /**
  * The project in view and the machine whose copy of it the page shows: a project's own page, the copy that was opened;
  * every other page, the plan home's copy where it lists the project (tasksmodel.js oneRepoPerProject), else the opened one.
@@ -3427,10 +3435,11 @@ export async function loadEvents(slug, { brief = false } = {}) {
   const failed = (why = "failed") => { EVENTS_UNREAD.set(slug, why); const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
   // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
   // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
-  if (liveUsable() && livePaged() && projectInView() === sd.name) {
+  // Task P30.SS1.SH1.T26: the open Task's project too, whose chat is in the side panel.
+  if (chatFromCopy(sd.name)) {
     // Task P30.SS1.SH1.T19: its cache is going in right now; asked once and given up, Activity said "Reading…" for good.
-    for (let n = 0; n < 100 && !LIVE.pages.chatReady?.() && LIVE.pages.opening?.(); n++) await pause(20);
-    if (!LIVE.pages.chatReady?.()) return failed(LIVE.state?.phase === "down" ? "down" : "reading");
+    for (let n = 0; n < 100 && !chatHere(sd.name) && LIVE.pages.opening?.(); n++) await pause(20);
+    if (!chatHere(sd.name)) return failed(LIVE.state?.phase === "down" ? "down" : "reading");
     return kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)));
   }
   if (isLocalFleet(sd.fleet)) {
@@ -3461,6 +3470,55 @@ export function chatUnread(slug) {
   return why === "reading" ? `Reading the messages of ${where}…`
     : why === "down" ? `The messages of ${where} could not be read: the live store cannot be reached, and this machine has not read them before.`
       : `The messages of ${where} could not be read. FleetView tries again by itself.`;
+}
+/**
+ * What was sent to a Task's inbox, from the local copy (task P30.SS1.SH1.T26; livepages.js liveInbox), or null when the copy
+ * does not hold that project's log. `here` on a row: it is in this machine's own inbox.
+ */
+export function liveInboxNow(name, task) {
+  if (!chatFromCopy(name) || !chatHere(name)) return null;
+  return liveMemo(`inbox\0${name}\0${task}`, () => livePages.liveInbox(LIVE.values, name, task).map((r) => ({ ...r, here: r.machine === LIVE.here })));
+}
+// A watcher writes its machine's state every few seconds; this much older than the newest value here, nothing comes from it.
+const QUIET_MS = 3 * 60 * 1000;
+/**
+ * Why nothing new comes from the machine `fleet`, or null while its lines come in (and for this machine): { why, at }, `at` when
+ * it last wrote to the store (ms, or null). `why`: "link" (this computer's own link to it is down), "store" (the live store
+ * does not answer) or "quiet" (the store answers, that machine writes nothing to it).
+ */
+export function machineCut(fleet) {
+  if (demo() || isLocalFleet(fleet)) return null;
+  const name = String(fleet), key = liveToken(name);
+  const passed = Date.parse(String(LIVE.values.get("fleet", `${key}._.machine`)?.watcher?.lastPassAt ?? ""));
+  const newest = LIVE.values.asOf ?? null;
+  const at = Number.isFinite(passed) ? passed : newest;
+  let link = null; // as Herdr has it now: the first to know of a cut
+  try { link = arr(herdrMachineStates()).find((m) => m?.name && liveToken(String(m.name)) === key) ?? null; } catch {}
+  if (link?.layout === "unavailable" || /^herdr-core: /.test(String(FM.sync?.[name]?.err ?? ""))) return { why: "link", at };
+  if (!liveJoined()) return null;
+  if (LIVE.state?.phase === "down") return { why: "store", at };
+  return Number.isFinite(passed) && newest != null && newest - passed > QUIET_MS ? { why: "quiet", at } : null;
+}
+/**
+ * Task P30.SS1.SH1.T26: what the chat says when the lines of the copies `slugs` are not the newest: a machine that cannot be
+ * reached, or a read that failed; null when every one was read. `lines`: whether any line is on screen.
+ */
+export function chatNote(slugs, lines = true, now = new Date()) {
+  const said = new Set(), out = [];
+  for (const slug of slugs) {
+    const { fleet, name } = parseSpacedockSlug(slug) ?? {};
+    const cut = fleet == null ? null : machineCut(fleet), why = EVENTS_UNREAD.get(slug);
+    if (cut) {
+      if (said.has(fleet)) continue;
+      said.add(fleet);
+      const at = cut.at ? asOfText(cut.at, now) : "as of earlier";
+      const what = cut.why === "quiet" ? `Nothing new comes from ${fleet}` : `Cannot reach ${fleet}${cut.why === "store" ? ": the live store does not answer" : ""}`;
+      out.push(`${what}. ${lines ? `These are its last lines, ${at}.` : `No message of it is kept here, ${at}.`}`);
+    } else if (why && why !== "reading") {
+      out.push(lines ? `The messages of ${name}${isLocalFleet(fleet) ? "" : ` on ${fleet}`} could not be read just now. These are the last lines read.` : chatUnread(slug));
+    }
+  }
+  return out.length ? out.join(" ") : null;
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
@@ -3493,7 +3551,9 @@ export async function loadChatEvents(slug) {
   if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
   const sd = cachedSpacedock(slug);
   if (!sd?.path || !isLocalFleet(sd.fleet)) return loadEvents(slug);
-  return (await readChatFile(sd.path)) ?? loadEvents(slug);
+  const own = await readChatFile(sd.path);
+  if (own) EVENTS_UNREAD.delete(slug); // read now: an earlier failure is over
+  return own ?? loadEvents(slug);
 }
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
