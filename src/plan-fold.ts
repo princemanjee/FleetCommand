@@ -208,7 +208,12 @@ export function foldPlan(
       y.hold = { ...y.hold, origin: map.get(y.hold.origin) ?? y.hold.origin };
   }
 
+  // Keys this fleetctl does not know are kept (task P30.SS1.SH1.T73): the home's, then any only the other has.
+  const { conflicts: _hc, ...homeRest } = home;
+  const { conflicts: _oc, ...otherRest } = other as SharedPlan;
   const plan: SharedPlan = {
+    ...otherRest,
+    ...homeRest,
     title: home.title,
     project: home.project,
     labels: home.labels,

@@ -27,6 +27,7 @@ import {
   sectorPlace,
   sshGitUrl,
 } from "../src/docs-publish-run.ts";
+import { findSh } from "./find-sh.ts";
 
 /** Runs a program for real without echoing its output. */
 const quiet: Run = async (cmd, args, opts) => {
@@ -238,10 +239,14 @@ describe("where the publish may run", () => {
     const before = g("status", "--porcelain");
 
     const run = (commit: string) =>
-      spawnSync("sh", ["-c", publishSteps(commit, true, true).join(" && ")], {
-        cwd: repo,
-        encoding: "utf8",
-      });
+      spawnSync(
+        findSh(),
+        ["-c", publishSteps(commit, true, true).join(" && ")],
+        {
+          cwd: repo,
+          encoding: "utf8",
+        },
+      );
     const r = run(sent);
     // sh prints the path with forward slashes on Windows; compare both sides in that form.
     expect(r.stdout.replaceAll("\\", "/")).toContain(
