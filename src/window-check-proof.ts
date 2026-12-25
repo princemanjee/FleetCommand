@@ -35,7 +35,7 @@ export type Truth = Record<string, number | string>;
 export interface Known {
   /** Texts the driver wrote itself: ids, titles, names, dates, folders. A number inside one is accounted for. */
   texts: string[];
-  /** When the run began, in milliseconds: nothing on a page can be older. */
+  /** The time of the oldest thing the made-up fleet holds, in milliseconds: nothing on a page can be older. */
   began?: number;
 }
 
@@ -87,13 +87,17 @@ export function isLoading(word: string): boolean {
 
 /** A field's own hint ("Filter…", "Message the team… (@ to ask one agent)"): its dots are part of the text. */
 const HINT =
-  /^(Filter|Search|Find|Type|Message|Ask|Name|Add|Reply|Say|Write|Describe|Paste|Pick|Choose)\b[^…]*…( \(.*)?$/;
+  /^(Filter|Search|Find|Type|Message|Ask|Name|Add|Reply|Say|Write|Describe|Paste|Pick|Choose)\b[^….]*(…|\.{3})( \(.*)?$/;
+
+/** A word and then an ellipsis: three dots and no more. A run of bars and dots ("II...") is a small chart read as text. */
+const CUT =
+  /(?:^|[\s(#"])(?![Il|!1.]+(?:…|\.{3}))[^\s…]*[A-Za-z0-9](…|\.{3})(?!\.)/;
 
 /** A text that was cut short: it ends in an ellipsis, or has one in its middle, and is no loading line and no hint. */
 export function isCutOff(word: string): boolean {
   const w = word.trim();
   if (!/…|\.\.\./.test(w) || isLoading(w) || HINT.test(w)) return false;
-  return /[^\s.…](…|\.\.\.)/.test(w);
+  return CUT.test(w);
 }
 
 const BARE = /^[~≈]?[$€£]?\d[\d.,]*[%kKMB]?(\/\d[\d.,]*)?$/;
@@ -183,17 +187,37 @@ export function proveNumbers(
     if (o.skip?.some((s) => s.test(word))) return;
     // A figure standing alone is the value of the label drawn before it.
     if (isFigure(word)) {
-      let label = "";
-      for (let j = i - 1; j >= 0 && j >= i - 3 && label === ""; j--) {
-        const b = (part.words[j] ?? "").trim();
-        if (!isFigure(b) && !/^[–—-]$/.test(b) && b !== "") label = b;
-      }
-      // A figure with no label before it (a badge on an icon) is named by its place: "#1", "#2".
-      if (label === "") label = `#${++bare}`;
-      const key =
+      // The label is the word right before the figure. A second figure after one label has no label of its own.
+      const before = (part.words[i - 1] ?? "").trim();
+      let label =
+        i > 0 && !isFigure(before) && !/^[–—-]$/.test(before) ? before : "";
+      // The figures a part begins with (the badges on the icons of the side strip) are named by their place.
+      if (label === "" && part.words.slice(0, i).every((w) => isFigure(w)))
+        label = `#${++bare}`;
+      const named =
         o.under[`${part.part}:${label}`] ??
         o.under[`${role}:${label}`] ??
         o.under[label];
+      // A percentage after a label that counts things ("Online" on a machine's card, then its load) is not that count.
+      const key =
+        word.endsWith("%") &&
+        named !== undefined &&
+        !/^range:|^seen$/.test(named)
+          ? undefined
+          : named;
+      // Compared by an older rule of the page already: accounted for, and not said twice.
+      if (key === "seen") return;
+      // A figure of this computer itself (its load, its disk) has no fixed true value: it is held to a range.
+      const range = /^range:(-?[\d.]+)\.\.(-?[\d.]+)$/.exec(key ?? "");
+      if (range) {
+        const v = Number(figure(word).replace(/[%kKMB]$/, ""));
+        if (v >= Number(range[1]) && v <= Number(range[2])) out.right++;
+        else
+          out.wrong.push(
+            `${label}: the window says ${word}, which is not between ${range[1]} and ${range[2]}`,
+          );
+        return;
+      }
       if (key !== undefined) {
         const [a, b] = word.split("/");
         const [ka, kb] = key.split("/");
@@ -220,6 +244,17 @@ export function proveNumbers(
       });
     }
     for (const t of texts) rest = rest.split(t).join(" ");
+    // A text the product shortened itself ("cmd-p1…t3"): its two ends are those of a text the driver wrote. It is
+    // said as cut off elsewhere; its digits are not numbers of their own.
+    rest = rest.replace(/(\S+)(?:…|\.{3})(\S*)/g, (all, head, tail) =>
+      texts.some(
+        (t) =>
+          t.toLowerCase().startsWith(String(head).toLowerCase()) &&
+          t.toLowerCase().endsWith(String(tail).toLowerCase()),
+      )
+        ? " "
+        : all,
+    );
     for (const f of o.fixed)
       rest = rest.replace(
         new RegExp(f.source, f.flags.includes("g") ? f.flags : `${f.flags}g`),
@@ -239,12 +274,15 @@ export function proveNumbers(
           : (o.clock - o.known.began) / 1000 + 120;
       if (age < -90 || age > most) {
         out.wrong.push(
-          `the time ${all} in "${word}" is ${age < 0 ? "after the picture was taken" : "from before the run began"}`,
+          `the time ${all} in "${word}" is ${age < 0 ? "after the picture was taken" : "older than anything in the made-up fleet"}`,
         );
       }
       return " ";
     });
+    // An age: a word that is nothing else ("3m"), or one that says "ago". "7d" inside a label is a period, not an age.
+    const anAge = /^\d+\s?(s|sec|m|min|h|d)( ago)?$/.test(word);
     rest = rest.replace(AGE, (all, n, unit) => {
+      if (!anAge && !/ ago$/.test(all)) return all;
       if (o.clock === undefined || o.known?.began === undefined) return all;
       const age = Number(n) * (UNIT[unit as string] ?? 1);
       const most = (o.clock - o.known.began) / 1000 + 120;
@@ -289,11 +327,41 @@ export function staleBesideLive(
   return out;
 }
 
+/** Letters of other alphabets that look like Latin ones: the reader now and then gives "М" for "M". */
+const LOOKS: Record<string, string> = {
+  а: "a",
+  в: "b",
+  е: "e",
+  к: "k",
+  м: "m",
+  н: "h",
+  о: "o",
+  р: "p",
+  с: "c",
+  т: "t",
+  у: "y",
+  х: "x",
+};
 const plain = (s: string) =>
   s
     .toLowerCase()
+    .replace(/[авекмнорстух]/g, (c) => LOOKS[c] ?? c)
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+
+/** Whether `needle` is in `hay` with at most one letter read wrongly for every six ("settinqs" for "settings"). */
+export function nearIn(hay: string, needle: string): boolean {
+  if (needle === "" || hay.includes(needle)) return true;
+  const most = Math.floor(needle.length / 6);
+  if (most === 0) return false;
+  for (let at = 0; at + needle.length <= hay.length; at++) {
+    let off = 0;
+    for (let i = 0; i < needle.length && off <= most; i++)
+      if (hay[at + i] !== needle[i]) off++;
+    if (off <= most) return true;
+  }
+  return false;
+}
 
 export interface PictureProof {
   wrong: string[];
@@ -332,7 +400,7 @@ export function provePicture(
       .map((l) => l.text)
       .join(" "),
   );
-  if (!top.includes(plain(o.head)))
+  if (!nearIn(top, plain(o.head)))
     out.wrong.push(
       `the picture's header does not say "${o.head}": the picture is of another page`,
     );
@@ -343,7 +411,7 @@ export function provePicture(
       o.words.map(plain).filter((w) => w.length >= 5 && w.length <= 40),
     ),
   ];
-  const found = own.filter((w) => text.includes(w)).length;
+  const found = own.filter((w) => nearIn(text, w)).length;
   if (own.length >= 3 && found / own.length < 0.6)
     out.wrong.push(
       `the picture shows ${found} of the page's ${own.length} texts: it is not a picture of the words that were read`,
@@ -375,7 +443,7 @@ export function provePicture(
   const all = o.all.map(plain);
   const cut = lines
     .map((l) => l.text.trim())
-    .filter((t) => /[^\s.…](…|\.{3})/.test(t) && !isLoading(t) && !HINT.test(t))
+    .filter((t) => CUT.test(t) && !isLoading(t) && !HINT.test(t))
     .filter((t) => {
       const lead = plain(t.split(/…|\.{3}/)[0] as string);
       // a hint of a field whose text the picture shows in full

@@ -148,6 +148,8 @@ export interface Finding {
   text: string;
   /** "unproven": nothing wrong was seen, but it could not be proven right. Left out: wrong (red). */
   level?: "unproven";
+  /** The Task that will fix it, when the known-faults file lists this fault: it stays red and does not fail the run. */
+  known?: string;
 }
 
 export type Verdict = "red" | "not proven" | "green";
@@ -286,6 +288,78 @@ export const READINGS: Reading[] = [
     find: /^~\$([\d.,]+) TODAY · ~\$([\d.,]+) THIS WEEK · ~\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE [A-Z]{3} \d{4}$/,
     truth: ["spendToday", "spendWeek", "spendMonth", "spendAll"],
   },
+  // ---- the same facts on the pages: wherever one is shown it is held against the made-up fleet
+  {
+    what: "spend today, under its tile",
+    find: /^~\$([\d.,]+) from session logs, outside StarFleet Command\b/,
+    truth: ["spendToday"],
+  },
+  {
+    what: "spend this week, under its tile",
+    find: /^~\$([\d.,]+) from session logs, last 7 days\b/,
+    truth: ["spendWeek"],
+  },
+  {
+    what: "spend this month, under its tile",
+    find: /^~\$([\d.,]+) from session logs, this month\b/,
+    truth: ["spendMonth"],
+  },
+  {
+    what: "spend since the first day, under its heading",
+    find: /^~\$([\d.,]+) · estimate at API list price/,
+    truth: ["spendAll"],
+  },
+  {
+    what: "working agents of the open project, in the header",
+    in: "header",
+    find: /^(\d+) working$/,
+    truth: ["workingShop"],
+  },
+  {
+    what: "projects, in the header",
+    in: "header",
+    find: /^(\d+) projects:/,
+    truth: ["projects"],
+  },
+  {
+    what: "working agents, in the Map's header",
+    in: "header",
+    find: /^(\d+) working ·/,
+    truth: ["working"],
+  },
+  {
+    what: "machines and those online",
+    find: /^(\d+) machines? · (\d+) online\b/,
+    truth: ["machines", "online"],
+  },
+  {
+    what: "decisions waiting, on the Mailbox",
+    find: /^(\d+) decisions? waits? for your answer\b/,
+    truth: ["decisions"],
+  },
+  {
+    what: "open and reported bugs, in the header",
+    in: "header",
+    find: /^(\d+) open · (\d+) reported$/,
+    truth: ["bugsOpen", "bugs"],
+  },
+  {
+    what: "running agents under Agents working",
+    in: "view dashboard",
+    find: /^of (\d+) running\b/,
+    truth: ["agents"],
+  },
+  {
+    what: "decisions under Needs you",
+    in: "view dashboard",
+    find: /^(\d+) decisions? · /,
+    truth: ["decisions"],
+  },
+  {
+    what: "requests through the router today",
+    find: /\b(\d+) requests through StarFleet Command\b/,
+    truth: ["routerRequests"],
+  },
 ];
 
 /** The true value's name for a figure drawn after a label, on every page. */
@@ -293,6 +367,33 @@ export const UNDER: Record<string, string> = {
   // The two badges on the icons of the side strip: the mailbox, then the decisions.
   "sidebar:#1": "needYou",
   "sidebar:#2": "decisions",
+  "sidebar:SPACEDOCKS": "projects",
+  "sidebar:MACHINES": "machines",
+  "sidebar:AGENTS": "agents",
+  "Spent today": "spendToday",
+  "Spend today": "spendToday",
+  "Spent this week": "spendWeek",
+  "Spent this month": "spendMonth",
+  "Agents working": "working",
+  "Needs you": "needYou",
+  "Machines online": "online/machines",
+  "view dashboard:Working": "working",
+  "view decisions:All spacedocks": "decisions",
+  "view decisions:Decisions": "decisions",
+  "view bugs:All projects": "bugs",
+  "view bugs:All": "bugs",
+  "view bugs:Open": "bugsOpen",
+  "view map:All": "agents",
+  "view machines:All": "machines",
+  "view machines:Online": "online",
+  "view project/machines:Machines": "machines",
+  // Figures of this computer itself: held to a range.
+  CPU: "range:0..100",
+  RAM: "range:0..100",
+  Disk: "range:0..100",
+  Memory: "range:0..100",
+  "Avg CPU": "range:0..100",
+  "Avg RAM": "range:0..100",
 };
 
 /** Texts of the product itself that hold a digit, on every page; and what is a figure of this computer, held to a range. */
@@ -301,6 +402,13 @@ export const FIXED: RegExp[] = [
   /\bF6\b/,
   /^STARDATE \d{7}\.\d$/,
   /^(CPU|RAM|Disk) (100|\d{1,2})%$/,
+  // Periods the product names in its labels.
+  /\b(7d|7 days|30 days|24h)\b/,
+  /\bflag above 10%/,
+  // Names of models and tools the product lists.
+  /\bgpt-5\.5\b/,
+  /\bgemini-3-pro\b/,
+  /\bcontext7\b/,
 ];
 
 /**
@@ -684,7 +792,18 @@ export function provePage(
         ...(known ? { known } : {}),
         ...(c.clock === undefined ? {} : { clock: c.clock }),
         readings: [...READINGS, ...(spec.readings ?? [])],
-        under: { ...UNDER, ...(spec.under ?? {}) },
+        under: {
+          ...UNDER,
+          ...(spec.under ?? {}),
+          ...Object.fromEntries(
+            (spec.expect ?? [])
+              .filter((e) => e.under !== undefined)
+              .map((e) => [
+                `${p.part.startsWith(e.in ?? "view") ? p.part : "-"}:${e.under}`,
+                "seen",
+              ]),
+          ),
+        },
         // What the older rules above already compare is accounted for here.
         fixed: [
           ...FIXED,
@@ -862,11 +981,77 @@ export interface Report {
   pages: PageResult[];
   /** Lines about the run itself: what was started and closed. */
   notes?: string[];
+  /** What the known-faults file did in this run. */
+  held?: Held;
 }
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (s: string) => esc(s).replace(/"/g, "&quot;");
+
+/** One line of the known-faults file: a fault that is known, on which page, and the Task that will fix it. */
+export interface KnownFault {
+  /** A page's id ("dashboard"), or "frame" for the frame around every page. */
+  page: string;
+  /** A regular expression the finding's text must match. */
+  fault: string;
+  /** The Task that fixes it. A line without one is refused. */
+  task: string;
+}
+export interface Held {
+  /** Findings no line of the file lists: each fails the run. */
+  fresh: { page: string; text: string }[];
+  /** Lines whose fault was not seen in this run: each must be taken out of the file, and fails the run until then. */
+  gone: KnownFault[];
+  /** Lines of the file that cannot be used (no Task, no page, a broken expression): each fails the run. */
+  bad: string[];
+  /** Lines that excused something in this run, with how many findings each. */
+  used: { line: KnownFault; findings: number }[];
+}
+
+/**
+ * Hold a run against the known-faults file. A listed fault stays red and is marked with its Task; it does not fail
+ * the run. A finding no line lists fails it, and so does a line whose fault is gone. `pages` names the pages that were
+ * visited: a line for a page that was not visited (a run with --page) is neither used nor gone.
+ */
+export function holdKnown(rows: PageResult[], list: KnownFault[]): Held {
+  const out: Held = { fresh: [], gone: [], bad: [], used: [] };
+  const lines: { line: KnownFault; re: RegExp; n: number }[] = [];
+  for (const line of list) {
+    const said = JSON.stringify(line);
+    if (!line?.page || !line?.fault || !/\S/.test(String(line?.task ?? ""))) {
+      out.bad.push(`${said}: a line needs a page, a fault and a Task`);
+      continue;
+    }
+    try {
+      lines.push({ line, re: new RegExp(line.fault), n: 0 });
+    } catch {
+      out.bad.push(`${said}: the fault is not a regular expression`);
+    }
+  }
+  const seen = new Set(rows.map((r) => r.spec.id));
+  for (const r of rows)
+    for (const f of r.findings) {
+      // A fault of the run itself (a picture not taken, a true value not read) is never excused.
+      const hit =
+        f.part === "run"
+          ? undefined
+          : lines.find((l) => l.line.page === r.spec.id && l.re.test(f.text));
+      if (hit) {
+        hit.n++;
+        f.known = hit.line.task;
+      } else out.fresh.push({ page: r.spec.id, text: f.text });
+    }
+  for (const l of lines) {
+    if (l.n > 0) out.used.push({ line: l.line, findings: l.n });
+    else if (seen.has(l.line.page)) out.gone.push(l.line);
+  }
+  return out;
+}
+
+/** Whether the known-faults file lets the run pass: nothing new, nothing gone, no bad line. */
+export const heldPasses = (h: Held): boolean =>
+  h.fresh.length === 0 && h.gone.length === 0 && h.bad.length === 0;
 
 /** How many rows are red, not proven and green, and the one line that says so. */
 export function countRows(rows: PageResult[]): {
@@ -899,7 +1084,7 @@ export function renderReport(r: Report): string {
           ? `<ul class="findings ${kind}">${fs
               .map(
                 (f) =>
-                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}</li>`,
+                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}${f.known ? ` <i class="known">known fault, ${esc(f.known)}: it does not fail the run</i>` : ""}</li>`,
               )
               .join("")}</ul>`
           : "";
@@ -970,6 +1155,31 @@ table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;
 <p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 <p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
+${
+  r.held
+    ? `<section class="held"><h2>Known faults</h2><p class="sum">${
+        heldPasses(r.held)
+          ? "Every fault and every unproven thing in this run is listed in the known-faults file with its Task: the run passes. The rows stay red or NOT PROVEN."
+          : `<b>The run fails:</b> ${r.held.fresh.length} finding${r.held.fresh.length === 1 ? "" : "s"} not in the known-faults file, ${r.held.gone.length} line${r.held.gone.length === 1 ? "" : "s"} of the file whose fault is gone, ${r.held.bad.length} line${r.held.bad.length === 1 ? "" : "s"} that cannot be used.`
+      }</p>${
+        r.held.used.length
+          ? `<p class="head">Excused in this run (still red or NOT PROVEN in its row):</p><table class="words">${r.held.used.map((u) => `<tr><th>${esc(u.line.page)}</th><td>${esc(u.line.task)}: <code>${esc(u.line.fault)}</code> (${u.findings} finding${u.findings === 1 ? "" : "s"})</td></tr>`).join("")}</table>`
+          : `<p class="sum">No page is excused.</p>`
+      }${
+        r.held.gone.length
+          ? `<p class="head">Listed, and not seen in this run: take the line out of the file.</p><ul class="findings wrong">${r.held.gone.map((g) => `<li>${esc(g.page)}, ${esc(g.task)}: <code>${esc(g.fault)}</code></li>`).join("")}</ul>`
+          : ""
+      }${
+        r.held.bad.length
+          ? `<p class="head">Lines that cannot be used:</p><ul class="findings wrong">${r.held.bad.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
+          : ""
+      }${
+        r.held.fresh.length
+          ? `<p class="head">New: not in the file.</p><ul class="findings wrong">${r.held.fresh.map((f) => `<li><a href="#page-${attr(f.page)}">${esc(f.page)}</a>: ${esc(f.text)}</li>`).join("")}</ul>`
+          : ""
+      }</section>`
+    : ""
+}
 ${r.notes?.length ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
 <nav class="index">${index}</nav>
 ${rows}

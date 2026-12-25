@@ -149,7 +149,7 @@ describe("window check proofs: every number has an expected value", () => {
       k,
     );
     expect(bad.wrong).toEqual([
-      'the time 09:12 in "You → team 09:12" is from before the run began',
+      'the time 09:12 in "You → team 09:12" is older than anything in the made-up fleet',
       'the age 4h ago in "4h ago" is longer than the made-up fleet has been there',
     ]);
     // with no clock nothing about a time is proven
