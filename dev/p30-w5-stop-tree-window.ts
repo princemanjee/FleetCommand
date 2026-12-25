@@ -75,6 +75,9 @@ let env: Record<string, string | undefined> = {
   FLEET_HOME: home,
   FLEET_OWNER_INPUTS_COPY_DIR: join(tree, "second-machine"),
 };
+// This program may itself run in an agent's terminal; the window it opens is the owner's, and is no agent.
+for (const k of ["HC_TERMINAL_ID", "FLEET_COMMANDER_TASK", "FLEET_AGENT"])
+  delete env[k];
 process.env.FLEET_OWNER_INPUTS_COPY_DIR = env.FLEET_OWNER_INPUTS_COPY_DIR;
 
 const fc = (a: string[]) => {
@@ -401,10 +404,12 @@ try {
     }
     await sleep(100);
   }
-  await sleep(Math.max(0, 4000 - (Date.now() - pressed)));
-  shot("3-builder-one-after-stop");
-  go("click-agents");
+  // Nothing is pressed here: where the window is now, it went by itself once the stop was confirmed.
+  await sleep(2500);
+  shot("3-after-stop-the-window-left-the-agents-page");
   await sleep(Math.max(0, 10_000 - (Date.now() - pressed)));
+  go("click-agents");
+  await sleep(3000);
   shot("4-agents-page-ten-seconds-after-stop");
   // Past the 10 seconds it is a failure; how long it did take is still written down.
   let late: number | undefined;
@@ -436,6 +441,16 @@ try {
   say(`fleetctl agent ls now shows as running: ${still.join(", ") || "none"}`);
   const errors = run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0];
   say(`the window reports ${errors}`);
+  // Why this machine's row says what it says, for whoever reads the pictures.
+  try {
+    const fleets = JSON.parse(fc(["fleet", "ls", "--json"])) as {
+      fleets?: { name: string; degraded?: string }[];
+    };
+    for (const f of fleets.fleets ?? [])
+      say(`fleet ls: ${f.name}${f.degraded ? ` degraded: ${f.degraded}` : ""}`);
+  } catch {
+    say("fleet ls: not read");
+  }
   ok =
     leftTwo === N &&
     still.includes("builder-two") &&
