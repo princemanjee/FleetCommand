@@ -467,7 +467,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | The step `bun install --frozen-lockfile` (or `npm ci`, `pnpm install`, `yarn install`) | The branch's lockfile does not match its `package.json` | Run the install in the isolated copy and commit the lockfile. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
-The check runs in a new folder each time, `<repo>/.fleet/merge-check/<task>~<unique>`, never the system temp folder, and that folder is removed afterwards. The merged tree's own lockfile is installed there first, so the packages in the main folder do not matter. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.
+The check runs in a new folder each time, `<repo>/.fleet/merge-check/<task>+<unique>`, never the system temp folder, and that folder is removed afterwards. The merged tree's own lockfile is installed there first, so the packages in the main folder do not matter. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.
 
 **Skipping it.** Only on the owner's explicit word: `fleetctl ship merge <task> --skip-check "<the owner's words>"`. The words are printed as a warning and kept on the merge record.
 
