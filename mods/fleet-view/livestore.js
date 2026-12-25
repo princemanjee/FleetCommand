@@ -799,10 +799,10 @@ export function createLiveClient(o) {
       try { sock?.close(); } catch {}
       if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
       const error = plainError(e, { host, user, pass });
-      // Task P10.SS1.SH1.T227: one failed poll on a slow machine says nothing: the phase stays until DOWN_AFTER in a row
-      // (a sign-in that cannot work is said at once).
+      // Task P10.SS1.SH1.T227: the sentence is set at the first failed poll (the status bar says it), but the phase, and
+      // with it the link and the values, stays until DOWN_AFTER in a row (a sign-in that cannot work is down at once).
       const down = ++missed >= DOWN_AFTER || e instanceof AuthError || Boolean(e?.noPassword);
-      setState({ ...(down ? { phase: "down", error } : {}), polling: false, polls: state.polls + 1 });
+      setState({ ...(down ? { phase: "down" } : {}), error, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
     } finally { over = true; }
   }
