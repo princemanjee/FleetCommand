@@ -1,6 +1,6 @@
 # One supervisor: the First Mate takes in cloudroom's Director
 
-Status: accepted. Decided for plan Task P10.SS1.SH1.T128 (the cloudroom integration plan) on 2026-12-18, after the owner asked that morning for the best of the director skill and the First Mate in one tool, FleetCommand. Spec: `.scratch/cloudroom-integration/spec.md`.
+Status: accepted. Decided for plan Task P10.SS1.SH1.T128 (the cloudroom integration plan) on 2026-12-18, on the owner's words that morning: "I want the director skill to be the highest priority, in some ways it competes with first mate so i want to integrate the best of both tools into FleetCommand." Spec: `.scratch/cloudroom-integration/spec.md`.
 
 ## What was the choice
 

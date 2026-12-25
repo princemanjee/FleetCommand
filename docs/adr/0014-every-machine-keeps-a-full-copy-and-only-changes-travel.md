@@ -2,7 +2,7 @@
 
 Status: proposed. Built in Task P30.SS1.SH1.T15 on 2026-12-23. It replaces ADR 0012 once it is proven in the owner's window; until then both run.
 
-The owner asked on 22 December 2026 that data is kept on each machine and in the main Docker container, that the two are matched when the connection is there, and that only the changes travel.
+The owner's words on 22 December 2026: "make sure that data is stored locally and remotely and synchronizes with the primary docker container hosting the data once the connection is established". And: "if the only data that needs to be transported is the deltas.. you're talking BYTES not even KILOBYTES" (spelling corrected).
 
 ## Decision
 

@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { deflateSync } from "node:zlib";
 import {
   checkPublic,
   findPrivate,
@@ -12,6 +13,7 @@ import {
   isPublic,
   listPictures,
   namesHere,
+  notChecked,
   privateNames,
   readList,
   siteExcludes,
@@ -20,6 +22,8 @@ import {
 } from "../scripts/public-names.ts";
 
 const addr = (...n: number[]) => n.join(".");
+/** An account's home folder, put together here too, so the test holds no such path. */
+const homeOf = (root: string, name: string) => `/${root}/${name}`;
 const names = privateNames({
   projects: [
     { name: "TidePool", path: "Q:\\Works\\Repos\\TidePool" },
@@ -193,6 +197,97 @@ describe("private text", () => {
       "the owner's own words",
     ]);
     expect(said("the tide table is blue", typed)).toEqual([]);
+  });
+});
+
+describe("the review's gaps", () => {
+  const said = (text: string, file = "docs/a.md") =>
+    findPrivateText(file, text).map((f) => f.what);
+  const id = ["4b1c22d0", "91aa", "4c3e", "8f10", "0a1b2c3d4e5f"].join("-");
+  const folder = ["folder of a real computer"];
+
+  test("where the owner's words are recorded they stand, also with a machine's name in them; elsewhere they do not", () => {
+    const text =
+      'The owner said: "put it on den-desktop tonight please".\nHis answers, quoted exactly:\n\n- D1: "on den-desktop in the cellar"\n';
+    for (const f of [
+      "docs/decisions.md",
+      "docs/development.md",
+      "docs/adr/0001-x.md",
+    ]) {
+      expect(said(text, f)).toEqual([]);
+      expect(findPrivate(f, text, names)).toEqual([]);
+      expect(findPrivate(f, "it runs on den-desktop", names).length).toBe(1);
+      expect(said("kept in ~/letters/a", f)).toEqual(folder);
+    }
+    expect(said(text).length).toBe(2);
+    expect(findPrivate("docs/a.md", text, names).length).toBe(2);
+  });
+
+  test("a path with a space or an accented letter, and a named account's home folder, are refused", () => {
+    for (const p of [
+      "~/Code Letters/a.txt",
+      "~/\u00c9tudes/a.txt",
+      "C:\\Code\\Mes \u00c9tudes\\a",
+      `${homeOf("Users", "marigold")}/Notes`,
+      `at ${homeOf("home", "marigold")}/x`,
+      homeOf("Users", "zo\u00eb"),
+    ])
+      expect(said(p)).toEqual(folder);
+    expect(
+      said(
+        `/Users/<name>/x /home/<user> ${homeOf("Users", "Shared")}/demo ${homeOf("Users", "me")}/x assets/img/home/a.png ~/Code/FleetCommand on the Mac`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("an accented name counts however its letters are stored, in text and in a file name", () => {
+    const n = privateNames({
+      projects: [{ name: "Caf\u00e9 Plan", path: "/srv/code/Caf\u00e9 Plan" }],
+      machines: [],
+    });
+    expect(findPrivate("docs/a.md", "the Cafe\u0301 Plan", n).length).toBe(1);
+    const d = repo({ "docs/Cafe\u0301 Plan.md": "x", "docs/my page.md": "x" });
+    expect(checkPublic(d, n).map((f) => f.what)).toEqual([
+      "real project name in the file name",
+    ]);
+  });
+
+  test("an e-mail address is refused; an example's is not", () => {
+    expect(said("write to zo\u00eb.marigold@den.io")).toEqual([
+      "e-mail address",
+    ]);
+    expect(
+      said("a@example.com me@my-mac.local git@github.com:x/y logo@2x.png"),
+    ).toEqual([]);
+  });
+
+  test("a UUID is refused only as a session's; plain example folders may stand", () => {
+    expect(said(`the request ${id} was sent`)).toEqual([]);
+    expect(said(`claude --resume ${id}`)).toEqual(["session file or id"]);
+    expect(said("~/projects/demo D:\\work C:/work/app")).toEqual([]);
+    expect(said("~/projects/letters")).toEqual(folder);
+  });
+
+  test("a bmp and a pdf must be listed, and a pdf's text is read", () => {
+    const d = repo({ "assets/a.bmp": "x", "assets/b.pdf": "x" });
+    expect(checkPublic(d, names).map((f) => f.file)).toEqual([
+      "assets/a.bmp",
+      "assets/b.pdf",
+    ]);
+    const pdf = Buffer.concat([
+      Buffer.from("%PDF-1.4\nstream\n"),
+      deflateSync(Buffer.from("(from TidePool) Tj")),
+      Buffer.from("\nendstream"),
+    ]);
+    expect(textLayer("b.pdf", pdf)).toContain("from TidePool");
+  });
+
+  test("with no project in the fleet home it says that their names were not checked", () => {
+    expect(notChecked(repo({}))).toMatch(/could not be checked/);
+    expect(notChecked(repo({ "spacedocks.json": "[]" }))).toMatch(/could not/);
+    expect(
+      notChecked(repo({ "spacedocks.json": '[{"name":"TidePool"}]' })),
+    ).toBeNull();
   });
 });
 

@@ -2,7 +2,7 @@
 
 Status: proposed. Planned in Task P10.SS1.SH1.T166 on 2026-12-19. The owner answered D1 to D10 that day. Spec: `.scratch/live-store/spec.md`.
 
-The owner suggested that day a messaging server or a central database, so that the information is live and a screen change draws faster.
+The owner's words that day: "if it iwqas in a messaging servewr or a central database repository the information could be real time and easily managed and displayedf cutrting down on rendering times in these windows when a screen change occurs."
 
 His answers, quoted exactly:
 
@@ -11,7 +11,7 @@ His answers, quoted exactly:
 - D3: "The window connects to the store itself over WebSocket"
 - D4: "Draw the last values only, marked 'as of <time>', until the store is back"
 - D5: "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage"
-- D6: "On the Mac in Docker, one copy restarted by Docker; the PC and laptop reach it over the network they already use"
+- D6: "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use"
 - D7: "Decisions and Dashboard first, then the rest page by page"
 - D8: "Yes: the window shows its own change at once; nothing else moves until the store is back"
 - D9: "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret"
