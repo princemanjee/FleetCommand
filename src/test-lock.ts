@@ -54,6 +54,7 @@ import {
   type RunPriority,
   repoOfFolder,
   runIdentity,
+  taskOfFolder,
   ticketWords,
   whyNotOneMore,
 } from "./test-queue.ts";
@@ -270,6 +271,39 @@ export function testQueueNow(
     running: runningSuites(path, o.alive),
     waiting: waitingRuns(path, o),
   };
+}
+
+/**
+ * What a Task's test run does in the machine's queue just now, in words, or undefined when it has
+ * none: the idle sleep leaves such an agent alone (task P30.SS1.SH1.T71; seven Mac agents lost their
+ * place on 25 Dec when the watcher closed them after 30 idle minutes). A run is the Task's when its
+ * folder is that Task's berth or landing check in the repository `root`, or, for a run started
+ * elsewhere, when it names the Task.
+ */
+export function taskTestRun(
+  path: string | null,
+  root: string,
+  task: string,
+  o: { alive?: (pid: number) => boolean; staleMs?: number } = {},
+): string | undefined {
+  if (path === null) return undefined;
+  const fold = (s: string) => s.replaceAll("\\", "/").toLowerCase();
+  const mine = (r: { cwd: string; task?: string }): boolean => {
+    const folder = taskOfFolder(r.cwd);
+    const repo = repoOfFolder(r.cwd);
+    if (folder !== undefined && repo !== undefined)
+      return (
+        fold(folder.task) === fold(task) &&
+        fold(repo) === fold(root).replace(/\/+$/, "")
+      );
+    return r.task !== undefined && fold(r.task) === fold(task);
+  };
+  const q = testQueueNow(path, o);
+  if (q.running.some(mine)) return "its test run is going";
+  const at = q.waiting.findIndex(mine);
+  return at < 0
+    ? undefined
+    : `its test run waits in the machine's queue, place ${at + 1} of ${q.waiting.length}`;
 }
 
 function tryCreate(path: string, holder: TestLockHolder): boolean {
