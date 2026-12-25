@@ -661,6 +661,9 @@ export type CheckOutcome =
       code: number;
       output: string;
       timedOut?: boolean;
+      /** The machine could not run the check at all; the tree was never judged. */
+      machine?: boolean;
+      cancelled?: boolean;
     };
 
 /** Default per-step time limit for `runRepoCheck` (30 minutes). */
@@ -674,6 +677,38 @@ export interface RunCheckOptions {
   timeoutMs?: number;
   /** The owner's home folder for the install folders on the step's PATH; default os.homedir(). */
   home?: string;
+  /** Stop after this step; a check that does not have it runs nothing. */
+  until?: string;
+}
+
+/**
+ * The command that installs exactly what a tree's own lockfile names (task P30.SS1.SH1.T49), or
+ * undefined for a tree with no lockfile beside its package.json. The first lockfile found wins.
+ */
+export function installStep(
+  files: readonly string[],
+  yarnLock: () => string = () => "",
+): string | undefined {
+  const has = (f: string) => files.includes(f);
+  if (!has("package.json")) return undefined;
+  if (has("bun.lock") || has("bun.lockb"))
+    return "bun install --frozen-lockfile";
+  if (has("pnpm-lock.yaml")) return "pnpm install --frozen-lockfile";
+  if (has("yarn.lock"))
+    // Yarn 2 and later mark their lockfile, and name the flag differently.
+    return /^__metadata:/m.test(yarnLock())
+      ? "yarn install --immutable"
+      : "yarn install --frozen-lockfile";
+  if (has("package-lock.json") || has("npm-shrinkwrap.json")) return "npm ci";
+  return undefined;
+}
+
+/** The environment of the install: no prompts, development packages in, no git hooks set up. */
+function installEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  // A worktree shares the repository's git config, so a hook installer would change the main folder.
+  const out: NodeJS.ProcessEnv = { ...env, CI: "true", HUSKY: "0" };
+  delete out.NODE_ENV;
+  return out;
 }
 
 /** Split a script on `&&` outside quotes, so each step can be named when it fails. */
@@ -733,8 +768,14 @@ export function testFailures(text: string): string[] {
   let file: string | undefined;
   let lastError: string | undefined;
   let unhandled = false;
+  const seen = new Set<string>();
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
+    // Bun lists the failures again at its end, under the last file's header: the same test and time.
+    if (/^\(fail\).*\[[\d.]+m?s\]$/.test(line)) {
+      if (seen.has(line)) continue;
+      seen.add(line);
+    }
     const header = raw.match(FILE_HEADER);
     if (header) {
       file = (header[1] as string).replaceAll("\\", "/");
@@ -769,20 +810,57 @@ export function testFailures(text: string): string[] {
   return [...new Set(out)];
 }
 
+/** A line Bun prints for a test that did not fail; its name can hold any word, "error" too. */
+const NOT_FAILED = /^\s*\((?:pass|skip|todo)\)/;
+
+/** How many failing tests are shown with their own output, and how many lines of each. */
+const MAX_SHOWN_FAILURES = 5;
+
+/**
+ * What each failing test printed itself: Bun puts a test's output and its error above its `(fail)`
+ * line, so it is the lines since the test or file before it. The last `n` lines of each.
+ */
+function failingTestOutput(text: string, n: number): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let own: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^\(fail\)/.test(line)) {
+      const said = own.join("\n").replace(/^\s*\n/, "");
+      if (said.trim() !== "" && !seen.has(line))
+        out.push(`${line}\n${tail(said, n)}`);
+      seen.add(line);
+      own = [];
+    } else if (NOT_FAILED.test(line) || FILE_HEADER.test(raw)) own = [];
+    else own.push(raw);
+  }
+  return out;
+}
+
 /**
  * What a failed step printed, for the refusal: the failing tests, each named with its file and,
  * for a hook or file-level failure, its error (these can sit far above the end of a long test
- * run), first, then the last lines of the output.
+ * run), then what those tests printed themselves, then the last lines of the output. With no failing
+ * test, the lines that name an error come first. Lines of tests that passed are not among them.
  */
 export function failureOutput(text: string, n = 30): string {
   const fails = testFailures(text);
-  const end = tail(text, n);
-  const errors = errorLines(text).filter(
-    (l) => !end.includes(l) && !fails.some((f) => f.includes(l)),
-  );
+  const rest = text.split(/\r?\n/).filter((l) => !NOT_FAILED.test(l));
+  const end = tail(fails.length > 0 ? rest.join("\n") : text, n);
   const blocks: string[] = [];
-  if (fails.length > 0) blocks.push(`failing tests:\n${fails.join("\n")}`);
-  if (errors.length > 0) blocks.push(`error lines:\n${errors.join("\n")}`);
+  if (fails.length > 0) {
+    blocks.push(`failing tests:\n${fails.join("\n")}`);
+    const own = failingTestOutput(text, n);
+    blocks.push(...own.slice(0, MAX_SHOWN_FAILURES));
+    if (own.length > MAX_SHOWN_FAILURES)
+      blocks.push(
+        `(the output of ${own.length - MAX_SHOWN_FAILURES} more failing tests is not shown)`,
+      );
+  } else {
+    const errors = errorLines(rest.join("\n")).filter((l) => !end.includes(l));
+    if (errors.length > 0) blocks.push(`error lines:\n${errors.join("\n")}`);
+  }
   if (blocks.length === 0) return end;
   blocks.push(end);
   return blocks.join("\n\n");
@@ -823,11 +901,13 @@ function bunProgram(env: NodeJS.ProcessEnv): string {
 
 /**
  * A new folder for one run of a Task's check worktree, under the repository's own `.fleet/`:
- * `<task>~<unique>`, never one used before, so a leftover that cannot be removed is in nobody's way.
+ * `<task>+<unique>`, never one used before, so a leftover that cannot be removed is in nobody's way.
+ * No task name holds a `+`, and a file URL keeps it as it is; Bun 1.5 writes a `~` there as `%7E`,
+ * which broke a test that read its own folder from `import.meta.url` (task P30.SS1.SH1.T49).
  */
 export function checkDir(root: string, task: string): string {
   const unique = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  return join(root, ".fleet", "merge-check", `${task}~${unique}`);
+  return join(root, ".fleet", "merge-check", `${task}+${unique}`);
 }
 
 /**
@@ -861,7 +941,9 @@ function dropLeftovers(root: string, task: string): void {
     return;
   }
   for (const name of names) {
-    if (name !== task && !name.startsWith(`${task}~`)) continue;
+    // `<task>` and `<task>~<unique>` are the names of older versions.
+    if (![`${task}+`, `${task}~`].some((p) => name.startsWith(p)))
+      if (name !== task) continue;
     if (name.includes(".procs.json") || name.endsWith(".cancel")) continue;
     const dir = join(home, name);
     if (!inUse.has(dir)) dropWorktree(root, dir);
@@ -987,12 +1069,16 @@ function runStep(
 
 /**
  * Run the repository's check on `commit`'s tree in a worktree at
- * `<root>/.fleet/merge-check/<task>~<unique>`, one `&&` step at a time through Bun's shell (so a step
+ * `<root>/.fleet/merge-check/<task>+<unique>`, one `&&` step at a time through Bun's shell (so a step
  * reads the same in PowerShell, Git Bash and zsh). The check is the charter's `verify.check`
  * when given (`charterCheck`), so a fleet can pick a faster one; otherwise the `check` script
- * of the tree's package.json. The worktree sits inside the repository, never in the system
- * temp folder or the profile, so its packages are found in the repository's own node_modules
- * by the usual walk up the folders. A tree with neither runs nothing.
+ * of the tree's package.json. A tree with neither runs nothing. The worktree sits inside the
+ * repository, never in the system temp folder or the profile.
+ *
+ * The packages are the tree's own (task P30.SS1.SH1.T49): a tree with a lockfile gets it installed,
+ * frozen, into the worktree before the first step, so what the main folder has installed does not
+ * matter and is not changed. Only a tree with no lockfile finds the repository's own node_modules,
+ * by the usual walk up the folders.
  *
  * Before starting any process, package.json scripts reachable from the check are searched for
  * cycles (e.g. `a -> b -> a`); a cycle is refused immediately. Each step runs under a time
@@ -1037,7 +1123,12 @@ export async function runRepoCheck(
   }
   if (typeof script !== "string" || script.trim() === "") return { ran: false };
 
-  const steps = checkSteps(script);
+  let steps = checkSteps(script);
+  const tree = git(root, ["ls-tree", "--name-only", "-z", commit]);
+  const install = installStep(
+    tree.out.split("\0"),
+    () => git(root, ["show", `${commit}:yarn.lock`]).out,
+  );
   const entryName = fromPackageCheck ? "check" : undefined;
   for (const step of steps) {
     const cycle = scriptCycle(step, pkgScripts, entryName);
@@ -1060,6 +1151,13 @@ export async function runRepoCheck(
         code: 1,
         output: `package.json scripts run each other in a cycle: ${hookCycle.join(" -> ")}`,
       };
+  }
+
+  if (opts.until !== undefined && opts.until === install) steps = [];
+  else if (opts.until !== undefined) {
+    const last = steps.indexOf(opts.until);
+    if (last < 0) return { ran: false };
+    steps = steps.slice(0, last + 1);
   }
 
   const timeoutMs =
@@ -1086,6 +1184,7 @@ export async function runRepoCheck(
       step: "make the check worktree",
       code: add.status,
       output: add.err,
+      machine: true,
     };
   }
   // One full suite at a time on a machine (task P10.SS1.SH1.T235): the landing check takes the
@@ -1098,6 +1197,7 @@ export async function runRepoCheck(
     step: "cancelled",
     code: 1,
     output: CHECK_CANCELLED,
+    cancelled: true,
   };
   let release: (() => void) | undefined;
   let outcome: CheckOutcome;
@@ -1112,13 +1212,19 @@ export async function runRepoCheck(
         step: "wait for the machine's test lock",
         code: 1,
         output: (e as Error).message,
+        machine: true,
       };
     }
     const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
     const held = testLockPath();
     if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
-    outcome = await runSteps(steps, dir, env, timeoutMs, watch);
+    outcome =
+      install === undefined
+        ? { ran: true, ok: true, steps: [] }
+        : await runSteps([install], dir, installEnv(env), timeoutMs, watch);
+    if (outcome.ran && outcome.ok)
+      outcome = await runSteps(steps, dir, env, timeoutMs, watch);
   } finally {
     wasCancelled = watch.close();
     release?.();
@@ -1145,6 +1251,7 @@ async function runSteps(
         step,
         code: 1,
         output: `could not start bun: ${r.error}`,
+        machine: true,
       };
     if (r.timedOut) {
       const partial = failureOutput(`${r.stdout}\n${r.stderr}`).trim();
