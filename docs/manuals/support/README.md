@@ -462,9 +462,12 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | --- | --- | --- |
 | A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `pyproject.toml` or `setup.cfg` (tool sections), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
 | A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed, hit a `package.json` script cycle, or timed out (exit 124) on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing. |
+| `main itself (...) fails the check at the same step` | The check fails without the branch too, so main or this machine is at fault. No catch-up worker is sent | Mend main or the machine, then run `fleetctl land retry <task>` (or the merge again). |
+| `this machine could not run the repository's check` | The check never started: no check folder, no test lock or no bun | Mend the machine, then run `fleetctl land retry <task>` (or the merge again). |
+| The step `bun install --frozen-lockfile` (or `npm ci`, `pnpm install`, `yarn install`) | The branch's lockfile does not match its `package.json` | Run the install in the isolated copy and commit the lockfile. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
-The check runs in a new folder each time, `<repo>/.fleet/merge-check/<task>~<unique>`, never the system temp folder, and that folder is removed afterwards. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.
+The check runs in a new folder each time, `<repo>/.fleet/merge-check/<task>~<unique>`, never the system temp folder, and that folder is removed afterwards. The merged tree's own lockfile is installed there first, so the packages in the main folder do not matter. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.
 
 **Skipping it.** Only on the owner's explicit word: `fleetctl ship merge <task> --skip-check "<the owner's words>"`. The words are printed as a warning and kept on the merge record.
 
