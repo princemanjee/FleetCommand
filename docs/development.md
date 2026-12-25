@@ -2783,6 +2783,23 @@ On 24 Dec Tasks, opened as the first page of a new window, said "No agent is run
 
 Checks: `bun test test/first-page.test.ts`. In the real window: `bun dev/t19-first-page-window.ts <out folder>` opens each of the 21 pages as the first page of its own hidden window (LCARS, a terminal open), with a fleet home of its own whose store address answers nothing, and pictures it at 1 s and about 4 s. `--part 1/3`, `2/3` and `3/3` run side by side. The live store is only read, to fill the caches. The pictures hold real values: never commit them.
 
+### What the window says is what it shows (task P30.SS2.SH4.T5)
+
+Nine faults read in one picture of the owner's own window on 25 Dec 2026. Each has one rule:
+
+- **A sent line's draft goes once the line is kept.** `clearDraft(key, words)` clears a draft only when it still is those words, so it must be given the words as typed. A line sent with a file is longer (it names the file): `sendFirstMate` and `sayNow` in `chat.js` take the typed words as `typed`. A line already waiting for the supervisor's turn clears its draft too.
+- **No `setTimeout` in the window.** It is there and throws. The send to the supervisor waited on it when no copy of the project was known yet, and stopped before the line was kept. Use `pause` or `later` from `lib.js`.
+- **A terminal on show is named.** `terminalOnShow` in `lib.js` gives the space, tab and address of the terminal the centre shows, or null for a page. The header draws `terminalCrumbs`, and the explorer marks only the row whose `addr` is that terminal (`rowShowsTerminal`).
+- **An agent's short id in full.** `shortAgentName` gives `P28.1.1 T2` for `cmd-p28.ss1.sh1.t2`, as the chat strip's `shortLabel` does.
+- **A limit figure says what it is.** `limitstext.js`: `limitWindows` drops a window that ended since it was read (it was shown as 100% left), and `limitFigure` gives the status bar's words: the window, "left", and the reading's age once it is over 30 minutes. No command reads the limits in this version (`engineHas("limits")` is false), so the values in `mp.limits` are the last ones saved; the tooltip says so.
+- **The chat strip.** `sideAgents` gives no icon to an agent that is off the roster and whose Task is done.
+- **One name in the chat header.** `chatHeads` in `chat.js`: the supervisor's pill alone while its conversation is on show; the pill shrinks before it runs over what follows.
+- **The supervisor's history.** A page that keeps no conversation (`fmKeptElsewhere`: no project, a loose agent, a plain Herdr space such as the supervisor's own) reads the lines from FleetCommand's project (`readFirstMateEvents`, kept in `fmEvents`), and a new line is kept there.
+- **One group per project.** `agentGroups` in `sidebar.js` joins copies by name or by remote, and names the group as this computer's copy does.
+- **Who waits.** `waitWords` in `counts.js`: the status bar says how many agents are idle (they run and do not work) and how many need the owner. A task's agent whose turn ended reports to the supervisor and is idle, not waiting for orders.
+
+Checks: `bun test test/p30-sh4-t5-window-faults.test.ts`. In the real hidden window, on a home of its own: `bun dev/p30-sh4-t5-window.ts <out folder> [fleet-view | fleet-view-lcars]` (about 4 minutes; pictures and `checks-<look>.txt` in the folder). The palette command `first-mate-terminal` shows the supervisor's terminal as the header's button does.
+
 ### Every agent's chat from the local copy (task P30.SS1.SH1.T26)
 
 - **Which chats.** The chat reads the log lines of the project in view and of the open Task's project (`chats` in `pagecache.js`, `panelProject` and `chatFromCopy` in `lib.js`), each in its own `chat--<project>` cache. This machine's own copies are still read from their `chat.jsonl` and their inbox here.

@@ -55,6 +55,8 @@ export const ACTIONS = [
   { cmd: "zone-next", title: "Focus next zone", icon: "compass", words: "f6 focus part region", go: () => runNav("zone-next") },
   // The header's First Mate button, by name (the column opens at once: a command has no view to animate in).
   { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => modOf("toolbar", () => import("./toolbar.js")).then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
+  // The header's First Mate terminal button, without the pointer (task P30.SS2.SH4.T5: a check shows a terminal over a page).
+  { cmd: "first-mate-terminal", title: "Show the First Mate's terminal", icon: "terminal", words: "first mate fm terminal show supervisor", go: () => modOf("lib", () => import("./lib.js")).then((m) => m.showFirstMate()) },
   { cmd: "focus-chat", title: "Focus chat composer", icon: "messages", words: "chat message type", go: () => runNav("focus-chat") },
   { cmd: "shortcuts", title: "Keyboard shortcuts", icon: "list", words: "keys hotkeys help ? cheat sheet", inline: "keys", go: () => openPaletteWith({ mode: "keys" }) },
   { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => modOf("tour", () => import("./tour.js")).then((m) => m.startTour()) },

@@ -15,7 +15,7 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath, sayArgv,
+  readChatFile, localSpacedockPath, sayArgv, pause,
   chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
@@ -809,7 +809,10 @@ export class Chat {
       // a lookup of at most 1.5 s.
       let slug = typeof this.firstMateSlugNow === "function" ? this.firstMateSlugNow() : null;
       if (!slug && typeof this.firstMateSlug === "function")
-        slug = await Promise.race([this.firstMateSlug().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+        // Task P30.SS2.SH4.T5: the wait is lib's `pause`. It was setTimeout, which the window does not have (it throws
+        // there): with no copy found yet the send stopped here, before the line was kept, so it stood on "Waiting"
+        // for good, was never typed, and its saved draft came back at the next start.
+        slug = await Promise.race([this.firstMateSlug().catch(() => null), pause(1500).then(() => null)]);
       // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed; a line that cannot be kept is not
       // sent. One that is not delivered is sent again through the ledger (`say first-mate`, which the watcher types
       // into the First Mate's terminal) until it lands, when it fits a ledger line.

@@ -393,7 +393,7 @@ export class Header {
 
     // Task P30.SS2.SH4.T5: a terminal on show is what the header names, never the page under it.
     const term = terminalOnShow();
-    if (term) return this.frame(t, crumbs(terminalCrumbs(term)), null, seg, "A terminal is on show. Workspace (Ctrl+`) goes back to the page.");
+    if (term) return this.frame(t, crumbs(terminalCrumbs(term)), null, seg, "Ctrl+`: back");
     if (v.kind === "project") {
       const p = this.project;
       if (!p) return this.frame(t, crumbs([["Spacedocks", reveal("projects")]]), null, seg, null);

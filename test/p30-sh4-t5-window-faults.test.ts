@@ -202,6 +202,37 @@ describe("1. a sent line's saved draft is cleared (P30.SS2.SH4.T5)", () => {
     );
     expect(s).toContain('clearDraft("chat:team", typed ?? text)');
   });
+
+  it("the send waits with lib's pause: the window has no setTimeout, and the send stopped there before the line was kept", () => {
+    const code = src("chat.js")
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("//"))
+      .join("\n");
+    expect(code).not.toContain("setTimeout(");
+    expect(code).toContain("pause(1500).then(() => null)");
+  });
+
+  it("with no copy known yet the line is still kept and its draft cleared, where setTimeout throws", async () => {
+    mateRuns();
+    const { store } = memoryDrafts({ "chat:first-mate": WORDS });
+    await store.load();
+    drafts.setDraftsForTest(store);
+    const { cx, settle } = context();
+    const chat = fmChat({ firstMateSlug: async () => null });
+    const real = globalThis.setTimeout;
+    // As in the window: it is there, and throws.
+    (globalThis as Any).setTimeout = () => {
+      throw new Error("`setTimeout` is not available in the shell");
+    };
+    try {
+      chat.sendFirstMate(cx, WORDS);
+      for (let i = 0; i < 50; i++) await Promise.resolve();
+    } finally {
+      globalThis.setTimeout = real;
+    }
+    await settle();
+    expect(store.get("chat:first-mate")).toBe("");
+  });
 });
 
 describe("2. header, explorer and body name the same thing (P30.SS2.SH4.T5)", () => {
