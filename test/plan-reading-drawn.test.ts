@@ -306,11 +306,11 @@ describe("the reads of a Plan page", () => {
     expect(p.planReading()).toBe(true);
     const r = p.plan();
     await clientOf(s, values, cursors).pollOne(r.reads, r.urgent);
-    // Before the first Planet's tasks; with P4 whole and P1 not; and before the page's decisions.
+    // Before the first Planet's tasks; with P4 whole and P1 not; and before what every page shares and the decisions.
     expect(news).toHaveLength(3);
     expect(news[0]).toBe("tasks 1,0");
     expect(news[1]).toMatch(/^tasks [1-6],7$/);
-    expect(news[2]).toBe("decisions 7,7");
+    expect(news[2]).toBe("fleet 7,7");
     expect(p.planReading()).toBe(false);
   });
 
