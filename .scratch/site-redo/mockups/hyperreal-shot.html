@@ -20,7 +20,7 @@
   N.engine.set({ mode: q.get("mode") || "dark", ...(q.get("hue") ? { hue: Number(q.get("hue")) } : {}) });
   ReactDOM.createRoot(document.getElementById("root")).render(
     h(N.Panel, { title: "FleetView, the desktop app", actions: h(N.Badge, { tone: "primary" }, "macOS · Windows · Linux") },
-      h("img", { src: "../../../docs/manuals/user/img/mac-agent-map.png", alt: "FleetView agent map" })));
+      h("img", { src: "../../../assets/img/home/shot-map.webp", alt: "FleetView agent map" })));
 </script>
 </body>
 </html>

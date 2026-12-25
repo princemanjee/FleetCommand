@@ -76,7 +76,7 @@ flowchart TB
   watcher -- wakes --> agents
 ```
 
-This is the FleetView window on a Mac, with real data.
+This is the FleetView window on a Mac, with a made-up fleet.
 The left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.
 
@@ -642,7 +642,7 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 
 ## 15. On Windows (PC)
 
-This is the Fleet topology panel on the PC, with real data.
+This is the Fleet topology panel on the PC, with a made-up fleet.
 "This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
 
 ![The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders](img/pc-topology.png)
