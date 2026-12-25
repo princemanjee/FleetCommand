@@ -58,7 +58,10 @@ const pc = shot("pc", "fleet-view-lcars", DARK, [4096, 2112], 1.8);
 const plain = shot("pc", "fleet-view", LIGHT, [1280, 820]);
 
 const shop = "go:project:HarborShop";
-const agent = "go-agent:local:HarborShop|cmd-p1.ss1.sh1.t3";
+// A Task only that project has: the plans page opens its project's plan, the branch open down to it.
+const SHOP_TASK = "P1.SS2.SH1.T3";
+const RECIPE_TASK = "P2.SS1.SH3.T3";
+const agent = "go-agent:local:HarborShop|cmd-p1.ss2.sh1.t3";
 
 export const SHOTS: Shot[] = [
   // The Mac's pictures.
@@ -66,7 +69,7 @@ export const SHOTS: Shot[] = [
     crop: [764, 149, 262, 529],
   }),
   mac("faq/img/machines.png", ["go:machines"]),
-  mac("how-to/img/mac-plan-tree.png", ["plan-tree"]),
+  mac("how-to/img/mac-plan-tree.png", ["artifacts", `plan-open:${SHOP_TASK}`]),
   mac("how-to/img/mac-spacedock-overview.png", [`${shop}@overview`]),
   mac("how-to/img/mac-spacedock-tasks.png", [`${shop}@tasks`]),
   mac("how-to/img/mac-spend.png", ["spend"]),
@@ -91,7 +94,12 @@ export const SHOTS: Shot[] = [
   }),
   mac("user/img/mac-activity.png", [`${shop}@activity`]),
   mac("user/img/mac-agent-map.png", ["map"]),
-  mac("user/img/mac-agents.png", [agent]),
+  mac("user/img/mac-agents.png", [
+    agent,
+    // The page adds its agent to the chat's narrow header, where it runs over the column of agents.
+    "wait:3",
+    "chat-pick:all",
+  ]),
   mac("user/img/mac-artifacts.png", ["plan-map:HarborShop"]),
   mac("user/img/mac-chat.png", [`${shop}@overview`, "focus-chat"], {
     crop: [372, 784, 1143, 4],
@@ -122,7 +130,11 @@ export const SHOTS: Shot[] = [
   home("assets/img/home/shot-decisions.webp", ["decisions"]),
   home("assets/img/home/shot-spend.webp", ["spend"]),
   home("assets/img/home/shot-map.webp", ["map"]),
-  home("assets/img/home/shot-agents.webp", ["map", "peek:{cmd-p1.ss1.sh1.t3}"]),
+  home("assets/img/home/shot-agents.webp", [
+    // Not over the Map: it counts the terminal the peek opens as one more agent.
+    "tasks-page",
+    "peek:{cmd-p1.ss1.sh1.t3}",
+  ]),
   // The PC's pictures.
   plain("user/img/pc-bugs-list.png", ["bugs"]),
   plain("user/img/pc-bugs-form.png", ["bugs", "report-bug"]),
@@ -132,7 +144,7 @@ export const SHOTS: Shot[] = [
   pc("technical/img/pc-topology.png", ["topology"]),
   pc("user/img/pc-agent-map.png", ["map"]),
   pc("user/img/pc-map-borg.png", ["map"], { crop: [1033, 782, 1764, 1180] }),
-  pc("user/img/pc-artifacts.png", ["artifacts"]),
+  pc("user/img/pc-artifacts.png", ["artifacts", `plan-open:${RECIPE_TASK}`]),
   pc("user/img/pc-assimilations.png", ["assimilations"]),
   pc("user/img/pc-assimilation-species.png", [
     "assim:local:RecipeBox:offline-list-sync@species:reminders-mac",
@@ -146,7 +158,7 @@ export const SHOTS: Shot[] = [
   pc("user/img/pc-clipboard.png", ["clipboard"]),
   pc("user/img/pc-dashboard.png", ["dashboard"]),
   pc("user/img/pc-dollars-wasted.png", ["dashboard"], {
-    crop: [2840, 979, 1210, 702],
+    crop: [3530, 1217, 517, 697],
   }),
   pc("user/img/pc-decisions.png", ["decisions"]),
   pc("user/img/pc-explorer-agents.png", ["explorer-agents", "first-mate"]),

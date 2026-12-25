@@ -10,6 +10,7 @@
 // list them: bun scripts/public-names.ts --list scripts/manual-pictures.ts <picture>...
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   linkSync,
@@ -33,6 +34,7 @@ import {
   buildProject,
   CLIPS,
   FAILURES,
+  FINDINGS,
   FIRST_MATE_SCREEN,
   MAC,
   PC,
@@ -191,17 +193,13 @@ function machine(home: string, s: Side, name: string, gateway: string) {
       for (const sp of a.species)
         put(
           join(repo, "docs", "assimilations", a.id, `findings-${sp.name}.md`),
-          `# Findings: ${sp.name}\n\n${a.understand}\n\n1. The text is saved two seconds after the last key.\n2. The draft lies beside the document, under the same name.\n3. After a crash the program opens the draft and says so in one line.\n`,
+          `# Findings: ${sp.name}\n\n${a.understand}\n\n${(FINDINGS[sp.name] ?? []).map((l, i) => `${i + 1}. ${l}`).join("\n")}\n`,
         );
-    for (const r of b.running)
-      git(
-        "worktree",
-        "add",
-        "-q",
-        "-b",
-        `fleet/cmd/${r.task}`,
-        join(repo, ".fleet", "spacedock", `cmd-${r.task}`),
-      );
+    for (const r of b.running) {
+      const berth = join(repo, ".fleet", "spacedock", `cmd-${r.task}`);
+      if (r.agent.plainFolder) mkdirSync(berth, { recursive: true });
+      else git("worktree", "add", "-q", "-b", `fleet/cmd/${r.task}`, berth);
+    }
   }
   const file = join(fleetHome, "settings.json");
   const old = existsSync(file)
@@ -229,7 +227,16 @@ function machine(home: string, s: Side, name: string, gateway: string) {
   // The core's own environment: programs it starts for the window (fleetctl through `hc exec`) must see the made-up home.
   const saved = { ...process.env };
   Object.assign(process.env, manual);
-  process.env.PATH = `${dirname(bin)}${win ? ";" : ":"}${process.env.PATH}`;
+  const first = [dirname(bin)];
+  if (!win && s === "pc") {
+    // The window measures a machine with its own shell line. On a Mac the made-up PC's shell would tell this Mac's
+    // figures; a uname that names Windows makes the window ask the made-up fleetctl, as it does for a real PC.
+    const own = join(home, "bin-pc");
+    put(join(own, "uname"), "#!/bin/sh\necho MINGW64_NT-10.0-26100\n");
+    chmodSync(join(own, "uname"), 0o755);
+    first.unshift(own);
+  }
+  process.env.PATH = [...first, process.env.PATH].join(win ? ";" : ":");
   const core = startCore(hc, fleetHome);
   const path = process.env.PATH;
   for (const k of Object.keys(process.env))
@@ -531,6 +538,11 @@ try {
       throw new Error(
         `${want} does not answer with the made-up fleetctl: ${said.stdout}${said.stderr}`,
       );
+    if (!win && on.length) {
+      const os = run(hc, ["exec", ...on, "--", "sh", "-c", "uname"], near.env);
+      if (!os.stdout.startsWith("MINGW"))
+        throw new Error(`${want} would show this computer's own figures`);
+    }
     // Pages that ask the core show its error in the picture when fleetctl cannot reach it.
     must(
       `fleetctl reaches the core of ${want}`,

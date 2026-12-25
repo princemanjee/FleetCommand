@@ -18,6 +18,11 @@ export interface SampleAgent {
   state: "working" | "blocked";
   /** The lines its terminal shows. */
   screen: string[];
+  /**
+   * Its folder is no git worktree. FleetView gives a Task whose worktree is in use to "Commander", not to its agent
+   * (mods/fleet-view/lib.js), so that agent's own page says "No task in progress" beside "Working".
+   */
+  plainFolder?: boolean;
   /** A Fighter it started. */
   fighter?: { name: string; model: string };
 }
@@ -192,29 +197,7 @@ export const PROJECTS: ProjectSpec[] = [
                     report:
                       "The courier's date shows on the order page, with a plain line when there is none.",
                   },
-                  {
-                    title: "Text the customer when the parcel leaves",
-                    status: "backlog",
-                    priority: "normal",
-                    ask: {
-                      q: "Should customers get a text message, an email, or both when the parcel leaves?",
-                      why: "Email costs nothing extra and every order already has an address.",
-                      options: [
-                        [
-                          "Email only",
-                          "Every order has an email address, and it costs nothing extra.",
-                        ],
-                        [
-                          "Both",
-                          "The message is seen sooner, but each text costs a little.",
-                        ],
-                        [
-                          "Text only",
-                          "Seen soonest, but some customers give no phone number.",
-                        ],
-                      ],
-                    },
-                  },
+                  later("Email the customer when the parcel leaves"),
                 ],
               },
             ],
@@ -250,6 +233,7 @@ export const PROJECTS: ProjectSpec[] = [
                       class: "claude-code",
                       model: "sonnet",
                       state: "working",
+                      plainFolder: true,
                       screen: screen("Filter by price", [
                         "* The list already filters by colour, so price joins the same filter.",
                         "",
@@ -287,25 +271,7 @@ export const PROJECTS: ProjectSpec[] = [
                     100,
                     "A copy is made at two in the morning and read back.",
                   ),
-                  {
-                    title: "Warn when an item is nearly sold out",
-                    status: "backlog",
-                    priority: "high",
-                    ask: {
-                      q: "At how many left should the shop warn that an item is nearly sold out?",
-                      why: "Most items are restocked within a week and sell about five in that time.",
-                      options: [
-                        [
-                          "Five left",
-                          "About a week of sales, which is how long a restock takes.",
-                        ],
-                        [
-                          "Ten left",
-                          "Safer for busy weeks, but warns about slow items too early.",
-                        ],
-                      ],
-                    },
-                  },
+                  later("Warn when an item is nearly sold out", "high"),
                   later("Send a summary of the day's orders"),
                 ],
               },
@@ -372,7 +338,43 @@ export const PROJECTS: ProjectSpec[] = [
                     report:
                       "A note can be pinned to a place and found from the map.",
                   },
-                  later("Share a note as a link"),
+                  {
+                    title: "Share a note as a link",
+                    status: "backlog",
+                    ask: {
+                      q: "Who may open a shared note: anyone with the link, or only people the walker names?",
+                      why: "A note can say where somebody is, so a named list is the safer start.",
+                      options: [
+                        [
+                          "Only people the walker names",
+                          "Nobody else can read where the walker is.",
+                        ],
+                        [
+                          "Anyone with the link",
+                          "Quicker to share, but a link can be passed on.",
+                        ],
+                      ],
+                    },
+                  },
+                  later("Read a note aloud", "low"),
+                  {
+                    title: "Add photos to a note",
+                    status: "backlog",
+                    ask: {
+                      q: "Should photos be kept at full size, or made smaller to save space?",
+                      why: "A smaller photo still fills the screen and uses a tenth of the space.",
+                      options: [
+                        [
+                          "Make them smaller",
+                          "A note with ten photos still syncs on a slow connection.",
+                        ],
+                        [
+                          "Keep full size",
+                          "Best for printing, but the phone fills up sooner.",
+                        ],
+                      ],
+                    },
+                  },
                 ],
               },
             ],
@@ -434,24 +436,7 @@ export const PROJECTS: ProjectSpec[] = [
                       ]),
                     },
                   },
-                  {
-                    title: "Convert cups to grams",
-                    status: "backlog",
-                    ask: {
-                      q: "Should recipes show grams, cups, or the unit each reader picks?",
-                      why: "The reader's own unit needs one setting and suits everyone.",
-                      options: [
-                        [
-                          "The unit each reader picks",
-                          "One setting, and every reader sees what they know.",
-                        ],
-                        [
-                          "Grams only",
-                          "The most exact, but some readers have no scale.",
-                        ],
-                      ],
-                    },
-                  },
+                  later("Convert cups to grams"),
                   later("Sort the list by shop aisle"),
                 ],
               },
@@ -514,6 +499,24 @@ export const PROJECTS: ProjectSpec[] = [
                     },
                   },
                   later("Show how busy a park is"),
+                  {
+                    title: "Warn before a park closes",
+                    status: "backlog",
+                    ask: {
+                      q: "How long before closing should the map warn a visitor?",
+                      why: "Half an hour is enough to walk out of the largest park.",
+                      options: [
+                        [
+                          "Half an hour",
+                          "Enough time to walk out of the largest park.",
+                        ],
+                        [
+                          "A quarter of an hour",
+                          "Fewer warnings, but too late in the large parks.",
+                        ],
+                      ],
+                    },
+                  },
                 ],
               },
             ],
@@ -883,6 +886,12 @@ export function buildProject(
   if (assim) planets.push(assim.planet);
   const bugs: BugRecord[] = [];
   const bugSpecs = BUGS[spec.name] ?? [];
+  // Numbered through the whole fleet, so no two bugs on the Bugs page share a number.
+  const firstBug =
+    1 +
+    Object.entries(BUGS)
+      .slice(0, Object.keys(BUGS).indexOf(spec.name))
+      .reduce((n, [, list]) => n + list.length, 0);
   if (bugSpecs.length)
     planets.push({
       title: "Bugs",
@@ -957,7 +966,8 @@ export function buildProject(
               (it as unknown as Record<string, unknown>)[k] = v;
           if (t.pr) it.pr = `https://example.com/${spec.name}/pull/${t.pr}`;
           const name = `cmd-${id.toLowerCase()}`;
-          const actor = `cmd-${id}`;
+          // The window finds a running agent by its terminal's name.
+          const actor = t.agent ? name : `cmd-${id}`;
           if (
             t.status === "doing" ||
             t.status === "review" ||
@@ -966,6 +976,8 @@ export function buildProject(
             const model = t.agent?.model ?? "sonnet";
             const start = t.status === "done" ? ago + 1.5 : ago;
             it.started = iso(now, start);
+            // An agent's page finds its task by the name the task is given to.
+            if (t.agent) it.assignee = name;
             it.detail = {
               agent: name,
               models: [model],
@@ -991,7 +1003,7 @@ export function buildProject(
               });
             if (t.report)
               say(
-                t.status === "done" ? ago + 0.2 : ago * 0.4,
+                t.status === "done" ? ago + 0.2 : t.agent ? 0.02 : ago * 0.4,
                 "ship.report",
                 actor,
                 {
@@ -1048,7 +1060,7 @@ export function buildProject(
             const b = bugSpecs[bug];
             if (b)
               bugs.push({
-                id: `B${bug + 1}`,
+                id: `B${firstBug + bug}`,
                 project: spec.name,
                 title: b[0],
                 happens: b[1],
@@ -1121,7 +1133,7 @@ export function buildProject(
         0.6,
         "first-mate",
         "admiral",
-        "Two questions wait for you on the Decisions page: how to tell customers a parcel has left, and when to warn about low stock.",
+        "Three questions wait for you on the Decisions page: two about shared notes and photos in TrailNotes, and one about closing time in ParkMap.",
       ],
       [
         0.2,
@@ -1132,14 +1144,15 @@ export function buildProject(
     ];
     for (const [ago, from, to, text] of talk)
       say(ago, "message.say", from, { from, to, text, thread: "first-mate" });
-    say(0.5, "approval.ask", "cmd-P1.SS1.SH1.T3", {
-      from: "cmd-P1.SS1.SH1.T3",
+    // A question, not an approval: an approval would be one more decision in this plan.
+    say(0.5, "message.say", "cmd-p1.ss1.sh1.t3", {
+      from: "cmd-p1.ss1.sh1.t3",
       to: "admiral",
-      prompt: "May I send one test receipt to the shop's own mailbox?",
+      text: "May I send one test receipt to the shop's own mailbox?",
       task: "P1.SS1.SH1.T3",
     });
-    say(0.3, "message.say", "cmd-P1.SS1.SH1.T4", {
-      from: "cmd-P1.SS1.SH1.T4",
+    say(0.3, "message.say", "cmd-p1.ss1.sh1.t4", {
+      from: "cmd-p1.ss1.sh1.t4",
       to: "admiral",
       text: "Gift cards can be used in part. The rest stays on the card for the next order.",
       task: "P1.SS1.SH1.T4",
@@ -1184,6 +1197,25 @@ export const FIRST_MATE_SCREEN = [
   "  stops an agent today.",
   "",
 ];
+
+/** What each Scan found, by the program it read. */
+export const FINDINGS: Record<string, string[]> = {
+  "notes-mac": [
+    "The text is saved two seconds after the last key.",
+    "The draft lies beside the note, under the same name.",
+    "After a crash the program opens the draft and says so in one line.",
+  ],
+  "notepad-pc": [
+    "Unsaved text is kept in a folder of the program's own.",
+    "It is written when the window loses the focus and when it closes.",
+    "After a restart every tab comes back, with no question asked.",
+  ],
+  "reminders-mac": [
+    "Changes made offline wait in a queue, in the order they were made.",
+    "The queue is sent when the connection is back, oldest change first.",
+    "When two devices change the same item, the newest change wins.",
+  ],
+};
 
 /** Two terminals of a first setup on the made-up PC, as fleetctl prints them there. */
 const PS = "\x1b[90mPS C:\\fleet-demo>\x1b[0m ";

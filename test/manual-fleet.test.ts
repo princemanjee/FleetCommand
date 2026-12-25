@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildProject, PROJECTS } from "../scripts/manual-fleet.ts";
+import { buildProject, FINDINGS, PROJECTS } from "../scripts/manual-fleet.ts";
 import { cropFilter, SHOTS } from "../scripts/manual-shots.ts";
 import { validatePlan } from "../src/plan-store.ts";
 
@@ -18,6 +18,28 @@ describe("the made-up fleet", () => {
     expect(PROJECTS.length).toBeGreaterThan(2);
     for (const p of PROJECTS)
       expect(validatePlan(buildProject(p, p.side).plan)).toEqual([]);
+  });
+
+  test("it agrees with itself: a bug and a decision have one number, and a running task its agent", () => {
+    const built = PROJECTS.map((p) => buildProject(p, p.side));
+    const once = (l: string[]) => expect(new Set(l).size).toBe(l.length);
+    once(built.flatMap((b) => b.bugs.map((x) => x.id)));
+    const held = built.flatMap((b) =>
+      b.plan.items.filter((i) => i.hold).map((i) => ({ b, id: i.id })),
+    );
+    expect(held.length).toBe(3);
+    // The Decisions page names one by its last two parts.
+    once(held.map((h) => h.id.split(".").slice(-2).join(".")));
+    // Some pages count a decision as a task, so the projects whose plans are shown have none.
+    for (const h of held)
+      expect(["HarborShop", "RecipeBox"]).not.toContain(h.b.spec.name);
+    for (const b of built)
+      for (const r of b.running)
+        expect(b.plan.items.find((i) => i.id === r.task)?.assignee).toBe(
+          r.name,
+        );
+    for (const a of built.flatMap((b) => b.assimilations))
+      for (const s of a.species) expect(FINDINGS[s.name]?.length).toBe(3);
   });
 
   test("the made-up fleetctl refuses to run outside the made-up fleet", () => {
