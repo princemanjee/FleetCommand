@@ -27,6 +27,11 @@ const MINIFIED = /\.min\.(js|css)$/i;
 /** The About and Creator pages, as written and as built: the owner's public name as author stays on them. */
 const AUTHOR_PAGE = /^(about|creator)(\.md|\.html|\/index\.html)$/;
 const AUTHOR = /Prince Rehman Manjee/g;
+/** The owner's quoted words are never changed, so these quotes pass as they are, as written and as built. */
+const OWNER_WORDS = [
+  "on this compute ri only see the mac on the mac i can se all the docker containers and the ROG laptop. when i add a machine to the fleet it shuld replicate to every othe rmachine on the fleet.",
+  "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use",
+];
 
 const PRIVATE_TEXT: [RegExp, string][] = [
   // A range such as 100.64.0.0/10 names no machine.
@@ -79,7 +84,8 @@ function privateLines(file: string, read: () => Buffer): string[] {
     .toString("utf8")
     .split("\n")
     .flatMap((line, i) => {
-      const s = AUTHOR_PAGE.test(file) ? line.replace(AUTHOR, "") : line;
+      let s = AUTHOR_PAGE.test(file) ? line.replace(AUTHOR, "") : line;
+      for (const words of OWNER_WORDS) s = s.replaceAll(words, "");
       const hit = PRIVATE_TEXT.find(([re]) => re.test(s));
       return hit ? [`${file}:${i + 1}: ${hit[1]}`] : [];
     });
