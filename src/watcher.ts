@@ -74,6 +74,7 @@ import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
 import { createHcClient, type HcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
+import { readPaint } from "./herdr/paint.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -694,6 +695,7 @@ async function inboxDeliverPass(
         // A Commander at its prompt behind a background shell gets its messages (task P10.SS1.SH1.T162).
         {
           readScreen: async (address) => (await ops.read(address)).text,
+          readPaint: (address) => readPaint(address, o.connect ?? {}),
         },
       );
       for (const n of r.delivered)
