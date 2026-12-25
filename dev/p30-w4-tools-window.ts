@@ -5,6 +5,7 @@
 //   bun dev/p30-w4-tools-window.ts <out folder> [--wait <s>]
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -70,26 +71,64 @@ const must = (...a: string[]) => {
     throw new Error(`fleetctl ${a.join(" ")}: ${r.stdout}${r.stderr}`);
   return r.stdout.trim();
 };
-// `claude` and `agy` on this PATH are the stand-in harness, compiled so that every system finds it as a program. A
-// core's terminal on Windows does not keep this PATH, so the real program starts there: every model address and proxy
-// is therefore a dead one, and the run fails if a model reply was recorded for the throwaway fleet.
+// Every class's program is the stand-in harness, named by its full path. A PATH entry is not enough: a core's terminal
+// on Windows does not keep it, and the real program started there. There is no class setting for a program, so the
+// window's fleetctl (and this script's probe of it) is run with a preload that sets every class. The dead model and
+// proxy addresses are a second guard, and the run fails if a model reply was recorded for the throwaway fleet.
+const standIn = join(tree, win ? "stand-in.exe" : "stand-in");
+const built = spawnSync(
+  process.execPath,
+  [
+    "build",
+    "--compile",
+    resolve(import.meta.dir, "..", "test", "fixtures", "fake-harness.mjs"),
+    "--outfile",
+    standIn,
+  ],
+  { encoding: "utf8" },
+);
+if (built.status !== 0) throw new Error(`stand-in: ${built.stderr}`);
+// The same under each name on PATH, for what fleetctl itself runs by name (PATH holds outside the core's terminals).
 const bin = join(tree, "bin");
 mkdirSync(bin);
-for (const name of ["claude", "agy"]) {
-  const built = spawnSync(
-    process.execPath,
-    [
-      "build",
-      "--compile",
-      resolve(import.meta.dir, "..", "test", "fixtures", "fake-harness.mjs"),
-      "--outfile",
-      join(bin, win ? `${name}.exe` : name),
-    ],
-    { encoding: "utf8" },
-  );
-  if (built.status !== 0) throw new Error(`stand-in: ${built.stderr}`);
-}
+for (const name of ["claude", "codex", "agy", "opencode", "gemini"])
+  copyFileSync(standIn, join(bin, win ? `${name}.exe` : name));
 process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+const adapters = JSON.stringify(
+  resolve(import.meta.dir, "..", "src", "adapters.ts"),
+);
+const preload = join(tree, "stand-in-classes.ts");
+writeFileSync(
+  preload,
+  `const a = await import(${adapters});
+for (const c of [...a.SHIP_CLASSES, ...a.ACP_SHIP_CLASSES])
+  Object.assign(c, { program: ${JSON.stringify(standIn)}, acp: undefined });
+`,
+);
+const probe = join(tree, "stand-in-probe.ts");
+writeFileSync(
+  probe,
+  `const a = await import(${adapters});
+for (const c of [...a.SHIP_CLASSES, ...a.ACP_SHIP_CLASSES])
+  console.log(JSON.stringify([c.name, a.buildArgv(c)[0], c.acp === undefined]));
+`,
+);
+// Run as the installed mod runs fleetctl: stops unless what every class would start is the stand-in.
+const onlyStandIns = (mod: { command: string; args: string[] }) => {
+  const r = spawnSync(mod.command, [...mod.args.slice(0, -1), probe], {
+    encoding: "utf8",
+  });
+  const classes = r.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as [string, string, boolean]);
+  const real = classes.filter(([, p, plain]) => p !== standIn || !plain);
+  if (r.status !== 0 || classes.length === 0 || real.length > 0)
+    throw new Error(
+      `a real program could start: ${real.map((c) => c[0]).join(", ") || r.stderr}`,
+    );
+  return classes.length;
+};
 for (const name of ["ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"])
   process.env[name] = "http://127.0.0.1:9";
 process.env.NO_PROXY = "localhost,127.0.0.1";
@@ -158,6 +197,17 @@ try {
     ask: () => false,
   });
   if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
+  // Every installed mod starts fleetctl with the preload; checked before a window opens.
+  const mods = join(appHome, "mods");
+  for (const name of readdirSync(mods)) {
+    const file = join(mods, name, "fleetctl.json");
+    if (!existsSync(file)) continue;
+    const was = JSON.parse(readFileSync(file, "utf8"));
+    const mod = { ...was, args: ["--preload", preload, ...was.args] };
+    writeFileSync(file, JSON.stringify(mod));
+    log.push(`${name}: ${onlyStandIns(mod)} classes start the stand-in`);
+  }
+  if (log.length === 0) throw new Error("no mod names a fleetctl to check");
   writeFileSync(
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
