@@ -148,6 +148,19 @@ export function taskPreflight(
   );
 }
 
+/** Whether the dispatch ran on a local model server: only a new dispatch makes its tunnel and settings again. */
+export function ranOnLocalRoute(
+  last: NonNullable<ReturnType<typeof lastDispatch>>,
+): boolean {
+  const d = last.dispatch.data ?? {};
+  return (
+    (typeof d.route === "string" && d.route !== "") ||
+    last.after.some(
+      (r) => r.kind === LOCAL_RUN_EVENT && r.data?.address === d.terminal,
+    )
+  );
+}
+
 /** Inbox messages typed into the Commander and not known to be completed (last receipt `delivered`). */
 export function uncertainMessages(
   root: string,
@@ -397,12 +410,7 @@ export async function resumeTask(
       `${task}'s isolated copy ${berth ?? "(not recorded)"} is gone: tear it down and dispatch it again`,
     );
   // A run on a local model server needs its tunnel and settings made again: dispatch does that.
-  if (
-    str(d.route) !== null ||
-    last.after.some(
-      (r) => r.kind === LOCAL_RUN_EVENT && r.data?.address === d.terminal,
-    )
-  )
+  if (ranOnLocalRoute(last))
     throw new ResumeError(
       "local_route",
       `${task} ran on a local model route, which resume does not start again: tear it down and dispatch it again`,
