@@ -315,7 +315,7 @@ process.stdout.write(
     first,
     countedAfterMs: at,
     last: d,
-    redraw: draw(),
+    redraws: Array.from({ length: 5 }, () => draw()),
     calls: calls.map((a) => a.join(" ")),
     hcCalls: hcCalls.map((a) => a.join(" ")),
     saved: hostShared.get("mp.projectsLast") ?? null,
