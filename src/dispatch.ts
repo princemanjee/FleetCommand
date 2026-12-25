@@ -96,6 +96,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import {
+  globalInstructionsOff,
   type HarnessLimits,
   type LimitsLaunch,
   withLimitsEnv,
@@ -217,6 +218,7 @@ import {
   reaStartProblems,
   reaStatus,
 } from "./rea.ts";
+import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
 import type { SecretOptions } from "./secret-store.ts";
 import {
   defaultSitrepFetch,
@@ -452,6 +454,8 @@ export interface DispatchDeps {
   now?: () => number;
   /** Fetches the Subspace Sitrep for the brief; defaults to Memory Alpha's hub. */
   sitrep?: SitrepFetch;
+  /** Finds the rule card a launch gets (src/rule-cards.ts); default: this machine's fleet home. */
+  ruleCard?: RuleCardSource;
   /**
    * Asked before anything is changed whether the Commander's model route can be used now
    * (a local model whose server is away may hold the Ship). A hold refuses the dispatch.
@@ -726,6 +730,8 @@ export async function dispatchTask(
   const space = spacedock;
   const tab = herdrTabOf(spacedock, item.id);
   let message: string | undefined;
+  // The Commander's rule card, when the brief carries one: only then are the global instructions off.
+  let cardLines: string[] | null = null;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
   // A fork onto a copied conversation types nothing: the owner speaks to it first.
   if (input.fork?.prepare !== undefined) message = undefined;
@@ -738,7 +744,16 @@ export async function dispatchTask(
     );
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
+    cardLines = (
+      deps.ruleCard ??
+      ((rank) =>
+        launchRuleCard(
+          rank,
+          deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
+        ))
+    )("commander");
     message = renderBrief({
+      ...(cardLines === null ? {} : { card: cardLines }),
       kind,
       plan,
       item,
@@ -1088,6 +1103,7 @@ export async function dispatchTask(
         // The harness reads its own settings from the account's home (or CODEX_HOME), never
         // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
+        ruleCard: cardLines !== null,
         given: givenServers(input.shipClass, reaArgs.length > 0),
       });
       writeLimitsFiles(limits);
@@ -1095,7 +1111,14 @@ export async function dispatchTask(
       return fail("limits", e);
     }
   }
-  const limitsArgs = limits?.extraArgs ?? [];
+  // The owner's global instructions go off only when the brief carries the Commander's rule card
+  // (task P29.SS5.SH1.T1); with no card the launch is as it was, and they stay.
+  const launchLimits =
+    limits ??
+    (cardLines === null
+      ? undefined
+      : globalInstructionsOff(input.shipClass.name, { platform }));
+  const limitsArgs = launchLimits?.extraArgs ?? [];
 
   // A fork's arguments, from the conversation copied in for this Berth.
   let forkArgs: string[] = [];
@@ -1189,7 +1212,7 @@ export async function dispatchTask(
             ...routed?.env,
             ...localModel?.env,
           },
-          limits,
+          launchLimits,
         ),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
@@ -1202,7 +1225,7 @@ export async function dispatchTask(
                   [COMMANDER_ENV]: item.id,
                   ...local.options.env,
                 },
-                limits,
+                launchLimits,
               ),
             }),
         ...(local === undefined
@@ -1371,6 +1394,8 @@ export async function dispatchTask(
             ? {}
             : { limits: recordedLimits(input.limits) }),
           ...(reaArgs.length === 0 ? {} : { rea: true }),
+          // Only that it had one: a resume starts it the same way. The card's text is never recorded.
+          ...(cardLines === null ? {} : { rule_card: true }),
           ...(mode === null ? {} : { permission_mode: mode }),
           machine: deps.machine ?? thisSector(),
         },

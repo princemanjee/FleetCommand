@@ -22,6 +22,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { reaOfferLines } from "./rea-tool.ts";
+import { launchRuleCard } from "./rule-cards.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
@@ -66,7 +67,8 @@ export const BRIEF_TEMPLATES = {
   done: {
     build: [
       "The task's description says what done means for this task; meet it.",
-      "The work is committed on the berth's branch and the project's check passes.",
+      "The work is committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass.",
+      "A run of more than 5 test files waits its turn in the machine's test queue. Do not run the project's whole check yourself: the landing runs it once, on your branch combined with the default branch.",
       "Report done with a line that says what you delivered.",
     ],
     scout: [
@@ -122,6 +124,11 @@ export interface BriefInput {
   built?: string[];
   /** The Fighter templates this Commander may start with `fleetctl fighter launch --agent` (src/dispatch-template.ts). */
   fighters?: string[];
+  /**
+   * The Commander's rule card as brief lines (src/rule-cards.ts; task P29.SS5.SH1.T1); placed before
+   * the Rules. Absent: the brief says nothing about cards, and the launch keeps the global instructions.
+   */
+  card?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -204,7 +211,7 @@ function reaRunLines(findings: string): string[] {
 
 function scanDone(findings: string): string[] {
   return [
-    `The findings report is written at ${findings} and committed on the berth's branch, and the project's check passes.`,
+    `The findings report is written at ${findings} and committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass. The landing runs the project's whole check, not you.`,
     "Report done with a line that says what you found. If you cannot or will not do the study, report failed in your own words.",
   ];
 }
@@ -239,7 +246,7 @@ function grillDone(): string[] {
 function reaDone(id: string): string[] {
   return [
     `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
-    "The implementation and the stage files are committed on the berth's branch, and the project's check passes.",
+    "The implementation and the stage files are committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass. The landing runs the project's whole check, not you.",
     "Report done with a line that says what you found and built, plus the retro's findings, once the retro has run.",
   ];
 }
@@ -283,6 +290,10 @@ export function renderBrief(input: BriefInput): string {
     lines.push("", ...input.built);
   if (input.fighters !== undefined && input.fighters.length > 0)
     lines.push("", ...input.fighters);
+  // The owner's standing rules for a Commander, in place of the whole rule pack: such a launch has
+  // the global instructions off (task P29.SS5.SH1.T1).
+  if (input.card !== undefined && input.card.length > 0)
+    lines.push("", ...input.card);
   lines.push(
     "",
     "Rules",
@@ -401,12 +412,19 @@ export async function runBriefCommand(
     )(plan, item, spacedock);
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       o.err(`fleetctl brief render: no Subspace Sitrep: ${sitrep.skipped}`);
+    // The card a launch on this machine would get for a Commander. Nothing is written here: a card that
+    // would be made again is made in memory only.
+    const card = launchRuleCard("commander", {
+      write: false,
+      ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+    });
     const text = renderBrief({
       kind,
       plan,
       item,
       charter,
       ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+      ...(card === null ? {} : { card }),
     });
     await recordSitrep(repo, item.id, sitrep, o.ledger ?? opts);
     for (const l of text.replace(/\n$/, "").split("\n")) o.out(l);
