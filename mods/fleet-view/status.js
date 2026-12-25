@@ -120,6 +120,23 @@ export function fleetctlTip() {
   return `\nfleetctl: ${r.perMinute} started in the last minute (${r.total} in all) · ${r.alive} running · ${r.waiting} waiting${by ? `\n${by}` : ""}`;
 }
 
+/**
+ * The status bar's live-store entry from the shared "mp.live": { level: "ok" | "warn" | "bad", text, tip }. `at(ms)` words a
+ * time. Task P10.SS1.SH1.T227 (review): a poll that failed is said at once, while the link and the values are still kept.
+ */
+export function liveEntry(lv, at) {
+  const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
+  const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
+  const down = lv.phase === "down";
+  const missed = !down && Boolean(lv.error);
+  const ok = lv.phase === "live" && !missed;
+  const text = ok ? `Live · ${lv.keys} values${asOf}`
+    : missed ? `Live store not answering${lv.asOf ? `, last values as of ${at(lv.asOf)}` : ""}`
+    : down && lv.error ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
+  const tip = `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`;
+  return { level: ok ? "ok" : down ? "bad" : "warn", text, tip };
+}
+
 export class Status {
   init(cx) {
     this.s = null;
@@ -275,14 +292,9 @@ export class Status {
     // plain sentence (livestore.js plainError), never the password.
     const lv = shared("mp.live");
     if (lv && lv.phase && lv.phase !== "off" && lv.phase !== "stopped") {
-      const ok = lv.phase === "live";
       // Task P10.SS1.SH1.T231: a poll every couple of minutes, and one at once on Enter or a click here.
-      const at = (ms) => fmtTime(new Date(ms).toISOString());
-      const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
-      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
-      const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
-      out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
-        tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
+      const { level, text, tip } = liveEntry(lv, (ms) => fmtTime(new Date(ms).toISOString()));
+      out.push({ id: "live", side: "l", dot: { ok: OK, warn: WARN, bad: BAD }[level], color: level === "bad" ? BAD : undefined, text, tip, go: () => livePollNow() });
     }
     out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders${old ? ` ${old}` : ""}` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });

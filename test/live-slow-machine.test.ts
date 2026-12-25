@@ -6,6 +6,9 @@ import { FakeStore } from "./fake-live-store.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");
+await import("./herdr-mod-mock.ts");
+// @ts-expect-error plain JS module of the FleetView mod
+const status: any = await import("../mods/fleet-view/status.js");
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const reads = [{ bucket: "tasks", filter: "mac.Alpha.>" }];
@@ -129,6 +132,32 @@ describe("a slow machine", () => {
     expect(client.state().phase).toBe("live");
     away = true;
     expect(await fail()).toBe("live");
+  });
+
+  test("the first failed poll is said at once: link and values kept, the status bar says not answering", async () => {
+    const s = seeded();
+    let away = false;
+    const { client, values } = clientWith(async () => {
+      if (away) throw new Error("connect ECONNREFUSED");
+      return s.connect();
+    });
+    await client.pollOne(reads);
+    const at = () => "09:15";
+    const entry = () =>
+      status.liveEntry({ ...client.state(), keys: 6, asOf: values.asOf }, at);
+    expect(entry().text).toBe("Live · 6 values · as of 09:15");
+    away = true;
+    await client.pollOne(reads);
+    expect(client.state().phase).toBe("live");
+    expect(client.state().error).toContain("cannot be reached");
+    expect(entry().text).toBe(
+      "Live store not answering, last values as of 09:15",
+    );
+    expect(entry().level).toBe("warn");
+    away = false;
+    await client.pollOne(reads);
+    expect(client.state().error).toBeNull();
+    expect(entry().level).toBe("ok");
   });
 
   test("a missing password is said at once", async () => {
