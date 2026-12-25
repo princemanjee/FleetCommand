@@ -320,7 +320,7 @@ test("join on the Mac writes the users file,tells the running server to reload a
   expect(conf).toContain('user: "pc-feed"');
   expect(
     r.calls.some(
-      (c) => c.args.join(" ") === "kill --signal=HUP fleet-live-store",
+      (c) => c.args.join(" ") === "exec fleet-live-store kill -HUP 1",
     ),
   ).toBe(true);
   const feedPw = await readSecret("livestore-feed", r.o.secrets);
@@ -592,10 +592,10 @@ test.skipIf(!useDocker)(
     expect(start.status).toBe(0);
     try {
       const reload = (cmd: string, args: string[]) => {
-        // the Mac's `docker kill --signal=HUP fleet-live-store`, aimed at the throwaway container
+        // the Mac's `docker exec fleet-live-store kill -HUP 1`, aimed at the throwaway container
         const r = spawnSync(
           cmd,
-          args[0] === "kill" ? ["kill", "--signal=HUP", name] : args,
+          args.map((a) => (a === "fleet-live-store" ? name : a)),
           {
             encoding: "utf8",
           },
