@@ -425,7 +425,8 @@ function row(t, r, i) {
     .child(hoverAction(t, `${k}-x`, "Cancel", () => { S.replyId = null; }, "Esc")));
 }
 function tabs(t, G) {
-  const all = GROUPS.map(([g, label]) => [g, label, groupCount(g, G[g])]);
+  const least = plansPart(S.projects) ? "+" : ""; // as the tiles, for the two counted from the plans
+  const all = GROUPS.map(([g, label]) => [g, label, `${groupCount(g, G[g])}${g === "ready" || g === "done" ? least : ""}`]);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
     .children(all.map(([g, label, n]) => {
       const on = S.filter === g;
@@ -689,7 +690,7 @@ function tiles(t, G, X, cw, cx) {
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: `${blocked}${least}`, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || (least ? "not every plan is read" : "nothing blocked"), values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
-    { label: "Tasks done · 7d", value: d7, sub: [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
+    { label: "Tasks done · 7d", value: `${d7}${least}`, sub: least ? "not every plan is read" : [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
     { label: "Open tasks", value: `${TSd.open}${least}`, sub: aged(`${least ? "not every plan is read · " : ""}${blocked}${least} blocked · ${review}${least} in review · ${TSd.open - TSd.board}${least} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
@@ -759,10 +760,10 @@ function tokensPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-tokc", cols, { h, xEvery: 7 }));
 }
 function throughputPanel(t, X, h) {
-  const total = sum(X.done);
+  const total = sum(X.done), least = plansPart(S.projects) ? "+" : ""; // as the tiles
   const cols = X.labels.map((l, i) => ({ label: l, segs: [], tip: `${l} · ${X.done[i]} done · ${X.created[i]} created` }));
   return panel(t, "mp-dk-thr").flex_1()
-    .child(chartHead(t, "Tasks throughput", `${total} done · ${(total / N).toFixed(1)}/day`, [["Done", OK], ["Created", "#9aa3ad"]]))
+    .child(chartHead(t, "Tasks throughput", `${total}${least} done · ${(total / N).toFixed(1)}${least}/day`, [["Done", OK], ["Created", "#9aa3ad"]]))
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];

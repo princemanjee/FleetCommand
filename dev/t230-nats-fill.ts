@@ -8,7 +8,7 @@
 // store. It writes the keys the watcher
 // writes (src/livestore-keys.ts: the listing, the plan and this machine's presence), then keeps the presence fresh every
 // 5 s for --keep-seconds, as the watcher does. Nothing is read from the live store.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -22,6 +22,7 @@ import {
   kvDelete,
   kvPut,
 } from "../src/livestore-nats.ts";
+import { Summaries } from "../src/livestore-summary.ts";
 import { getVersion } from "../src/version.ts";
 
 const args = process.argv.slice(2);
@@ -123,9 +124,19 @@ try {
         path: p.path,
         portable: `~/${p.name}`,
         remote: "",
+        // As the watcher: a listing without it says the project has no plan file.
+        planAt: statSync(p.file).mtimeMs,
       }),
     );
-    const items = await apply(planChanges(w, null, plan));
+    const changes = planChanges(w, null, plan);
+    const items = await apply(changes);
+    // The summary the watcher puts after the plan; --no-summary leaves it out, as a watcher older than it does.
+    if (!args.includes("--no-summary")) {
+      const summaries = new Summaries();
+      for (const ch of changes)
+        if (ch.op === "put") summaries.note(ch.bucket, ch.key, ch.value);
+      await apply(summaries.changes());
+    }
     console.log(
       `  ${p.name}: ${dock} listing, ${items} plan keys (${plan.items?.length ?? 0} items)`,
     );

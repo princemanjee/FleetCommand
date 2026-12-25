@@ -608,7 +608,7 @@ export class Workspace {
       .child(div().text_size(T.text.xs).text_color(t.muted).child(`${planNumber(p, n)} ${KIND[k][0].toLowerCase()}`))));
     return card(t, "mp-today")
       .child(cardHeader(t, "Today", counts.length ? legend : null))
-      .when(items.length === 0, (el) => el.child(div().pb(T.sp.sm).child(emptyLine(t, "mp-today-empty", "Nothing yet today.", ["New task", () => openForm("task-add", { project: p.slug })]))))
+      .when(items.length === 0, (el) => el.child(div().pb(T.sp.sm).child(emptyLine(t, "mp-today-empty", planHolds(p) === null ? planPartText(p.planItems?.length ?? 0) : "Nothing yet today.", ["New task", () => openForm("task-add", { project: p.slug })]))))
       .child(v_flex().px(8).pb(8)
         .children(items.slice(0, MAX).map((it, i) => h_flex().id(`mp-today-${i}`).h(32).px(8).gap(8).items_center().rounded(T.r.panel)
           .when(Boolean(it.go), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { it.go(); cx.notify(); }))
