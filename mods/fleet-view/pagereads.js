@@ -58,6 +58,14 @@ export function planReadsOf(c, values) {
     () => planetIds(values, base).map((id) => ({ bucket: "tasks", filter: `${base}.${id}.>`, ...plan })),
   ];
 }
+// One Planet's own tasks (its Space Stations, Ships and their tasks), read ahead of the rest when the owner opens it
+// (task P10.SS1.SH1.T230: "a Planet he opens has its tasks within 3 s, even while the rest is read").
+export function planetReadsOf(c, id) {
+  if (!c.project || !id) return [];
+  const plan = { plan: c.project, machine: c.machine ?? null };
+  const base = c.machine ? `${token(c.machine)}.${token(c.project)}` : `*.${token(c.project)}`;
+  return [{ bucket: "tasks", filter: `${base}.${id}.>`, ...plan }];
+}
 // The ids of the Planets (level "epic") of `base` ("machine.project") that the values hold.
 const planetIds = (values, base) => {
   const out = [];

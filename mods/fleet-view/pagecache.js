@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, planReadsOf, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, planReadsOf, planetReadsOf, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -88,6 +88,9 @@ export function createPages({ values, cursors, view, project, panel = () => null
   // The plans whose store read ended since the window started, or that a saved copy complete with it brought (T230): a page's
   // own records read from this machine (ownRead) says nothing about the store's plan, so it does not count here.
   const planRead = new Set();
+  // Task P10.SS1.SH1.T230: Planets the owner has opened (or expanded) while a plan is read, as `project NUL id`; their tasks
+  // are read ahead of the rest (`urgent` in plan()).
+  const wantedPlanets = new Set();
   const chatsRead = new Set(); // the chats the store was read for since the window started: a cache may be older than an agent
   const dirty = new Set(); // names whose values moved since their last save
   let saves = 0, baseSavedAt = -Infinity, opening = 0;
@@ -291,6 +294,17 @@ export function createPages({ values, cursors, view, project, panel = () => null
       reading = name;
       return {
         name,
+        // The Planets opened since the last read (of this plan): their tasks run next, ahead of the rest.
+        urgent() {
+          if (!planned) return null;
+          const got = [];
+          for (const k of [...wantedPlanets]) {
+            if (!k.startsWith(`${p.project}\u0000`)) continue;
+            wantedPlanets.delete(k);
+            got.push(...planetReadsOf(p, k.slice(p.project.length + 1)));
+          }
+          return got.length ? got : null;
+        },
         reads: [...listing, ...planRs.slice(0, 1), ...(planetsRead ? [planetsRead] : []), ...rest, () => openReads(decisionsNamed(values)),
           () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
@@ -340,6 +354,10 @@ export function createPages({ values, cursors, view, project, panel = () => null
     chatRead: (name) => chatsRead.has(chatCache({ project: name })),
     /** Whether the page on screen's plan is in: read from the store, or a saved copy complete with it (T230). */
     planRead: () => planRead.has(current()),
+    /** A Planet was opened or expanded: its tasks are read next, ahead of the rest of the plan. */
+    prioritize(project, id) {
+      if (project && id) wantedPlanets.add(`${project}\u0000${id}`);
+    },
     /** Whether those of every chat on screen are. */
     chatsReady: () => chats().every((x) => ready.has(chatCache(x))),
     saves: () => saves,

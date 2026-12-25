@@ -459,7 +459,7 @@ export function createLiveClient(o) {
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
 
-  async function pollOnce(reads = null) {
+  async function pollOnce(reads = null, urgent = null) {
     if (pass == null) {
       const r = await o.password();
       if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); e.noPassword = true; throw e; }
@@ -718,13 +718,19 @@ export function createLiveClient(o) {
         // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
         // after the reads before it are in: it is the one that names the Planets' own reads. One read at a time: the window's
         // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
-        for (const x of reads)
+        // `urgent()` is asked before each read: reads it returns (an opened Planet's tasks) run next, ahead of the rest.
+        const queue = [...reads];
+        while (queue.length) {
+          const jump = urgent?.();
+          if (jump?.length) queue.unshift(...jump);
+          const x = queue.shift();
           for (const r of typeof x === "function" ? x() : [x]) {
             if (r.tail) await readLog();
             else if (r.last) await readLogOf(r);
             else if (r.keys) await readKeys(r, streams);
             else await readScoped(r, streams);
           }
+        }
       } else {
         for (const b of buckets) await readBucket(b);
         if (logTail > 0) await readLog();
@@ -739,11 +745,11 @@ export function createLiveClient(o) {
 
   // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
   // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
-  async function pollOne(reads = null) {
+  async function pollOne(reads = null, urgent = null) {
     setState({ polling: true, nextPollAt: null });
     try {
       const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
-      const changed = await Promise.race([pollOnce(reads), t]);
+      const changed = await Promise.race([pollOnce(reads, urgent), t]);
       values.complete = true;
       values.asOf = now();
       setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
