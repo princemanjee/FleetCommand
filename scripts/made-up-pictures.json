@@ -272,6 +272,236 @@
       "why": "an empty fleet: no machine name, project or spend shows"
     },
     {
+      "file": ".scratch/proof/T63/lcars/1-dashboard-fleet-view-lcars.jpg",
+      "sha256": "f305f1103ff3cc454adcae9e221bcc7e8125c11aa8aa1d258518b06bcbf93f72",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-explorer-fleet-view-lcars.jpg",
+      "sha256": "fc34ad9e14667773cf8c5990ab2d4ca3bfbe697cf039f37758dcdfd6a4adfca0",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-machines-fleet-view-lcars.jpg",
+      "sha256": "4d010172e8c0fb2a978cbfbdff37e88646232c50e3ed8f08b90c4e0b7cf75a57",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-map-fleet-view-lcars.jpg",
+      "sha256": "a3e76f67ae2e42339e74dea8cec2d39a7f761580f3883db5a6fa3989726f12c4",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-project-agents-fleet-view-lcars.jpg",
+      "sha256": "4783cfa9a22b90c00e250d6e1c15cc755afc7f712897c8f538e79a32c3283b11",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-projects-page-fleet-view-lcars.jpg",
+      "sha256": "f7b1f4caf860d600cc75c60174925c293a12b70e14737d21733839e600897a72",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-shipslog-fleet-view-lcars.jpg",
+      "sha256": "4a6cb258bf72a9daf3a5feb2a46f70459c143898224689b327d36268f061db96",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-tasks-page-fleet-view-lcars.jpg",
+      "sha256": "78116fa6f0fbcc9d9987d3a594e0a68890cedad2356fd2b3c09e934055289ac5",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/1-topology-fleet-view-lcars.jpg",
+      "sha256": "b1e0b5df1f97a56f9cdbf9f33dc0e11316897f471311d298658080b45dc1558b",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/2-dashboard-fleet-view-lcars.jpg",
+      "sha256": "78fea5fe7997855b8b2d1551d48db33bf3be797747061406f1f9d102af3cd329",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/2-explorer-fleet-view-lcars.jpg",
+      "sha256": "860e6c560536ff2d7728a21b976a04180894d94cb030997e58ea18f5d2bb902c",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/2-map-fleet-view-lcars.jpg",
+      "sha256": "aa30a752e6d538e9a1d72f23c67f10e0381972dceabeece037989a05bb5f50fc",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/2-project-agents-fleet-view-lcars.jpg",
+      "sha256": "5ce8c5148e0962f2b9238ec68446793bde3fae0c1e0ac6270c5b8b9143171875",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/2-tasks-page-fleet-view-lcars.jpg",
+      "sha256": "0b65afdf74f0fecf584c2ef8f3c5512c0b9954f8ae06ba9a772b73a907b668b8",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-dashboard-fleet-view-lcars.jpg",
+      "sha256": "9fb0f1167650c0ca9c0ec01f2ae8cc11508ae4c6c2e8aa97d325456848b81a99",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-explorer-fleet-view-lcars.jpg",
+      "sha256": "0b2088d3795a963c66e8a542dc9c1c0d6ca344b9f012ca0dc4a8fe2e6ff294f2",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-machines-fleet-view-lcars.jpg",
+      "sha256": "dab3425ec7e3a6e10311f32978ca8881e36e9516255e99a4d7f0274585fd2667",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-map-fleet-view-lcars.jpg",
+      "sha256": "0c84db9e745724aad39266a0f0ff7ab1a464491071007fefef51725d8f4f149b",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-project-agents-fleet-view-lcars.jpg",
+      "sha256": "a62b8f7f85732660dd4120828e6b6de179d086ad4dfd0bc5515688a5f7aef30e",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-projects-page-fleet-view-lcars.jpg",
+      "sha256": "f644266d8cd93d048863aee6d0664125189cd62befc906f43cd13c2184568e20",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-shipslog-fleet-view-lcars.jpg",
+      "sha256": "b9b405d52c538a647bc1664d518400d60a2b52aadda72906af8d9c22cf957a67",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-tasks-page-fleet-view-lcars.jpg",
+      "sha256": "82f6706729212258ebbaafc9f870d19ac91cbd5760c5d2d7d63d0832dead474e",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/lcars/3-topology-fleet-view-lcars.jpg",
+      "sha256": "7eeadac1b7421a6fe24dd877f0c25cd77779f65f6c0961f4cc8a82628f7faa33",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-dashboard-fleet-view.jpg",
+      "sha256": "47f5090f4a4ac458846c558c592da37b349b51040d0f6f9809e5c49d752116df",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-explorer-fleet-view.jpg",
+      "sha256": "054463adc82c497273152ad4b93a08eaca472a740f30b42e0ef15602bb7efc1b",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-machines-fleet-view.jpg",
+      "sha256": "fdb7adb8c7543d1f9ff83cc55a5af7ff28326647fe0e4115c3b54aad9c041b28",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-map-fleet-view.jpg",
+      "sha256": "096a22c3201ee942f0c1c3218588c9b52f0081107c6ad11a02915ea9c85ce018",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-project-agents-fleet-view.jpg",
+      "sha256": "9ed2e01e45a028edb0288f7ec4cf5b05a0d10d5809f9cb42ac40d3ab01e30945",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-projects-page-fleet-view.jpg",
+      "sha256": "1cf547487495f64d34b9927fc35a0afde3b60202f861c72326ab428eef159017",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-shipslog-fleet-view.jpg",
+      "sha256": "c3c6d1d064c64c64194598596d6b06777e42fd2bd7ad8daf2633a90598e4ded5",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-tasks-page-fleet-view.jpg",
+      "sha256": "b9107ba23b2bddc2a748f50b7566ed521b2247752b3cd6c6f3b8edc9fa01266a",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/1-topology-fleet-view.jpg",
+      "sha256": "e64b901fde2207e8aa5c76a9adcce83116f25726f1a7004fb4217ca07e974fbd",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/2-dashboard-fleet-view.jpg",
+      "sha256": "3cee68907e3b92a0bc3664f510b889ec6acb3ab24a3eac18f1c751e71db5424e",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/2-explorer-fleet-view.jpg",
+      "sha256": "013bacf17cef9161f4db51e7192b0602d7b998d2c5cafaa81848b07a2c0687aa",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/2-map-fleet-view.jpg",
+      "sha256": "85666ad08c58ebe924e9559d5e19594558bc495d9fb4c9670349df81fb4d945c",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/2-project-agents-fleet-view.jpg",
+      "sha256": "7bae5a25f84c3950e8ce6b4927acd0226bc8e595bdfc9b5661a976d3ecba9f5a",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/2-tasks-page-fleet-view.jpg",
+      "sha256": "1b09e1c37c1c080b01216087bc60d774516b7cd83495dea5dbad0a07f6f46c6b",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-dashboard-fleet-view.jpg",
+      "sha256": "1db44401a65bee8702923763e64b2cb4aad1e6c8af974b8bde38981669428e7b",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-explorer-fleet-view.jpg",
+      "sha256": "7b198aee5caefd6f2ad106aa97c916214bc8952b4e5667d0cb495711304dbfa1",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-machines-fleet-view.jpg",
+      "sha256": "15bb00fe2375b837b00ff5ded6d01fd816ce74d0c204c2124379796eb14c7f28",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-map-fleet-view.jpg",
+      "sha256": "d2d22450dff90129f02ce8329724668a2c1f4196002ba2059d5c722d106aa78f",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-project-agents-fleet-view.jpg",
+      "sha256": "2ee082c4ae340bbe844e8df3414d5d781b2e5bde2430c20889fdf3ef388bba36",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-projects-page-fleet-view.jpg",
+      "sha256": "7e1a109f75762af322949697f8da4e9cf030318be89439a94997e9c714e8f4a6",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-shipslog-fleet-view.jpg",
+      "sha256": "082217586b170ced5cc4aa224f8daf375b79a26c268cb39e14e38fd151c92f0e",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-tasks-page-fleet-view.jpg",
+      "sha256": "85819c460aa5871830ffb39953f4b295b0a95b45d1946a2becf94baf94135408",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
+      "file": ".scratch/proof/T63/standard/3-topology-fleet-view.jpg",
+      "sha256": "229ea68b9a5c957cbb660bb3534dcc99f0257b1be9d88e9a9afc7980de944b58",
+      "why": "a throwaway fleet of two made-up machines, lighthouse and anchorage (P30.SS1.SH1.T63)"
+    },
+    {
       "file": ".scratch/settings-agents/mockups/1-placement.svg",
       "sha256": "7370133f66915a217319763fcbccc660b1b68de3b716f3a149efa3364bd056a3",
       "why": "a drawing"
