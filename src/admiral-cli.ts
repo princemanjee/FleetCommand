@@ -19,7 +19,7 @@ import {
   stopAdmiral,
 } from "./admiral.ts";
 import { agentsInWindow } from "./agent-window.ts";
-import { CharterError, loadCharter } from "./charter.ts";
+import { CharterError } from "./charter.ts";
 import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
@@ -29,6 +29,14 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import { makeRouting } from "./launch-route.ts";
+import {
+  type LevelBuild,
+  LevelTemplateError,
+  levelBuiltLines,
+  levelReportLines,
+  loadLevelTemplate,
+} from "./level-template.ts";
+import type { PluginInstaller } from "./template-skills.ts";
 import {
   findItem,
   findRepoRoot,
@@ -40,7 +48,9 @@ export const ADMIRAL_USAGE = `Usage: fleetctl admiral start <planet-id> [--class
        fleetctl admiral stop <planet-id> [--repo DIR] [--json]
        fleetctl admiral send <planet-id> <line> [--to admiral|first-mate] [--repo DIR]
        fleetctl admiral ack <planet-id> <number> [--as admiral|first-mate] [--repo DIR]
-       fleetctl admiral brief <planet-id> [--repo DIR]`;
+       fleetctl admiral brief <planet-id> [--class C] [--model M] [--repo DIR]
+  start: the Admiral is built from the admiral agent template (fleetctl agent template show admiral;
+  the project's copy wins). --class and --model change this run only.`;
 
 export interface AdmiralCommandOptions {
   out: (line: string) => void;
@@ -51,6 +61,8 @@ export interface AdmiralCommandOptions {
   connectOptions?: ConnectOptions;
   /** Names the Admiral's tab in the Herdr window; null leaves the window's own names. */
   window?: WindowNamer | null;
+  /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
+  install?: PluginInstaller | false;
 }
 
 const VALUE_FLAGS = new Set([
@@ -64,6 +76,8 @@ const VALUE_FLAGS = new Set([
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof AdmiralError) return { kind: e.kind, message: e.message };
+  if (e instanceof LevelTemplateError)
+    return { kind: e.kind, message: e.message };
   if (e instanceof HcCoreNotRunningError)
     return { kind: "core_not_running", message: e.message };
   if (e instanceof AdapterError) return { kind: e.kind, message: e.message };
@@ -124,11 +138,19 @@ export async function runAdmiralCommand(
     }
   }
   const allowed: Record<string, string[]> = {
-    start: ["class", "model", "repo", "ready-timeout", "json"],
+    start: [
+      "class",
+      "model",
+      "repo",
+      "ready-timeout",
+      "json",
+      "show",
+      "headless",
+    ],
     stop: ["repo", "json"],
     send: ["to", "repo"],
     ack: ["as", "repo"],
-    brief: ["repo"],
+    brief: ["class", "model", "repo"],
   };
   const want = verb === "send" || verb === "ack" ? 2 : 1;
   if (
@@ -148,6 +170,19 @@ export async function runAdmiralCommand(
   const planet = positional[0] as string;
 
   try {
+    // The Admiral's agent template (the project's copy wins): its class and model unless named
+    // here for this run, and its effort, skills and tools on the launch.
+    let build: LevelBuild | undefined;
+    if (verb === "start" || verb === "brief")
+      build = loadLevelTemplate("admiral", {
+        repoRoot: findRepoRoot(repo, { home: o.home }),
+        ...(str("class") === undefined ? {} : { class: str("class") }),
+        ...(str("model") === undefined ? {} : { model: str("model") }),
+        classes: o.classes ?? SHIP_CLASSES,
+        ...(o.home === undefined ? {} : { home: o.home }),
+        // Reading the brief installs nothing.
+        install: verb === "brief" ? false : o.install,
+      });
     if (verb === "brief") {
       const root = findRepoRoot(repo, { home: o.home });
       const plan = requirePlan(root, { home: o.home });
@@ -157,7 +192,15 @@ export async function runAdmiralCommand(
           "usage",
           `${planet} is a ${item.level}, not a Planet (epic)`,
         );
-      o.out(renderAdmiralBrief({ plan, planet: item }).trimEnd());
+      o.out(
+        renderAdmiralBrief({
+          plan,
+          planet: item,
+          ...(build === undefined
+            ? {}
+            : { built: levelBuiltLines(build, `${item.id} ${item.title}`) }),
+        }).trimEnd(),
+      );
       return 0;
     }
     if (verb === "send") {
@@ -191,16 +234,10 @@ export async function runAdmiralCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${ready}"`,
       );
-    let className = str("class");
-    if (verb === "start" && className === undefined) {
-      const root = findRepoRoot(repo, { home: o.home });
-      className = loadCharter(root, { home: o.home }).charter.ship
-        .default_class;
-    }
     const shipClass =
-      className === undefined
+      build === undefined
         ? undefined
-        : findShipClass(className, o.classes ?? SHIP_CLASSES);
+        : findShipClass(build.className, o.classes ?? SHIP_CLASSES);
     let session: HcSession | undefined;
     try {
       session = await (o.connect ?? connectHc)(o.connectOptions);
@@ -224,7 +261,8 @@ export async function runAdmiralCommand(
           planet,
           repo,
           shipClass: shipClass as ShipClass,
-          model: str("model"),
+          model: build?.model,
+          ...(build === undefined ? {} : { build }),
           ...(ready === undefined
             ? {}
             : { readyTimeoutMs: Number(ready) * 1000 }),
@@ -249,6 +287,7 @@ export async function runAdmiralCommand(
           ? JSON.stringify(r, null, 2)
           : `started the Admiral of ${r.planet} as ${r.address} (${r.class})`,
       );
+      if (!json) for (const line of levelReportLines(r.template)) o.out(line);
       return 0;
     } finally {
       session?.close();

@@ -1,20 +1,20 @@
 slug = "captain"
-title = "Captain agent"
+title = "Captain agent (sprint agent)"
 rank = "captain"
-role = "Captain agent: plans and directs the Commanders working on {task}; edits no code."
+role = "Captain agent: the sprint agent of {task}; plans its Tasks and directs the Commanders working on them; edits no code."
 class = "claude-code"
-model = "opus"
-effort = "high"
+model = "sonnet"
+effort = "medium"
 skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
 machines = []
 
 [tools]
-allow = ["Read", "Grep", "Glob", "Bash(fleetctl plan:*)", "Bash(fleetctl dispatch:*)"]
+allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
 mcp = []
 read_only = false
 
 [done]
-checked_by = "the First Mate"
+checked_by = "its Commodore"
 steps = "The plan written, its Tasks dispatched and their reports read, with each Task's Try it steps stated."
 
 [brief]

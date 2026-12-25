@@ -1,6 +1,9 @@
-// `fleetctl captain start|stop|send|ack` (plan task 59) from the command line. `start` and `stop`
-// reach the core the way `fleetctl fighter` does (directly or through `hc connect`, session from
-// HC_SESSION) and never start one; `send` and `ack` only touch the inbox and the ledger.
+// `fleetctl captain start|stop|send|ack|brief` (plan task 59) from the command line. `start` and
+// `stop` reach the core the way `fleetctl fighter` does (directly or through `hc connect`, session
+// from HC_SESSION) and never start one; `send` and `ack` only touch the inbox and the ledger;
+// `brief` prints the brief a Captain is given. A start loads the `captain` agent template (task
+// P28.SS2.SH1.T1): its class, model, effort, skills and tools, unless `--class` or `--model` says
+// otherwise for this run.
 // Standard library only.
 
 import {
@@ -10,9 +13,9 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import { agentsInWindow } from "./agent-window.ts";
-import { readBridgeLog } from "./bridge-log.ts";
 import {
   ackCaptainMessage,
+  captainBrief,
   CAPTAIN_TO_ADMIRAL,
   CAPTAIN_TO_FIRST_MATE,
   CaptainError,
@@ -22,7 +25,7 @@ import {
   startCaptain,
   stopCaptain,
 } from "./captain.ts";
-import { CharterError, loadCharter } from "./charter.ts";
+import { CharterError } from "./charter.ts";
 import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
@@ -32,12 +35,23 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import { makeRouting } from "./launch-route.ts";
+import {
+  type LevelBuild,
+  LevelTemplateError,
+  levelReportLines,
+  loadLevelTemplate,
+} from "./level-template.ts";
 import { findRepoRoot } from "./plan-store.ts";
+import type { PluginInstaller } from "./template-skills.ts";
 
 export const CAPTAIN_USAGE = `Usage: fleetctl captain start <sprint-id> [--class C] [--model M] [--limit N] [--repo DIR] [--ready-timeout SECONDS] [--show | --headless] [--json]
        fleetctl captain stop <sprint-id> [--repo DIR] [--json]
        fleetctl captain send <sprint-id> <line> [--to captain|admiral|first-mate] [--repo DIR]
-       fleetctl captain ack <sprint-id> <number> [--as captain|admiral|first-mate] [--repo DIR]`;
+       fleetctl captain ack <sprint-id> <number> [--as captain|admiral|first-mate] [--repo DIR]
+       fleetctl captain brief <sprint-id> [--class C] [--model M] [--repo DIR]
+  start: the Captain is built from the captain agent template (fleetctl agent template show captain;
+  the project's copy wins). --class and --model change this run only.
+  brief: the brief a Captain of the Ship is given, with its "How you are built" block.`;
 
 export interface CaptainCommandOptions {
   out: (line: string) => void;
@@ -52,6 +66,8 @@ export interface CaptainCommandOptions {
    * line, when there is one; null leaves the window's own names.
    */
   window?: WindowNamer | null;
+  /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
+  install?: PluginInstaller | false;
 }
 
 const VALUE_FLAGS = new Set([
@@ -67,6 +83,8 @@ const SWITCHES = new Set(["json", "show", "headless"]);
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof CaptainError) return { kind: e.kind, message: e.message };
+  if (e instanceof LevelTemplateError)
+    return { kind: e.kind, message: e.message };
   if (e instanceof HcCoreNotRunningError)
     return { kind: "core_not_running", message: e.message };
   if (e instanceof AdapterError) return { kind: e.kind, message: e.message };
@@ -123,7 +141,7 @@ export async function runCaptainCommand(
   const parsed = parse(args.slice(1));
   if (
     typeof parsed === "string" ||
-    !["start", "stop", "send", "ack"].includes(verb ?? "")
+    !["start", "stop", "send", "ack", "brief"].includes(verb ?? "")
   ) {
     if (typeof parsed === "string") o.err(parsed);
     o.err(CAPTAIN_USAGE);
@@ -136,9 +154,19 @@ export async function runCaptainCommand(
   };
   const json = flags.has("json");
   const repo = str("repo") ?? ".";
-  const want = verb === "start" || verb === "stop" ? 1 : 2;
+  const want = verb === "send" || verb === "ack" ? 2 : 1;
   const allowed: Record<string, string[]> = {
-    start: ["class", "model", "limit", "repo", "ready-timeout", "json"],
+    start: [
+      "class",
+      "model",
+      "limit",
+      "repo",
+      "ready-timeout",
+      "json",
+      "show",
+      "headless",
+    ],
+    brief: ["class", "model", "repo"],
     stop: ["repo", "json"],
     send: ["to", "repo"],
     ack: ["as", "repo"],
@@ -198,18 +226,27 @@ export async function runCaptainCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${ready}"`,
       );
-    // Ship Class: the one named, else the Ship's own (its bridge log), else the charter's.
-    let className = str("class");
-    if (verb === "start" && className === undefined) {
-      const root = findRepoRoot(repo, { home: o.home });
-      className =
-        readBridgeLog(root, sprint, { home: o.home })?.ship_class ??
-        loadCharter(root, { home: o.home }).charter.ship.default_class;
+    // The Captain's agent template (the project's copy wins): its class and model unless named
+    // here for this run, and its effort, skills and tools on the launch.
+    let build: LevelBuild | undefined;
+    if (verb === "start" || verb === "brief")
+      build = loadLevelTemplate("captain", {
+        repoRoot: findRepoRoot(repo, { home: o.home }),
+        ...(str("class") === undefined ? {} : { class: str("class") }),
+        ...(str("model") === undefined ? {} : { model: str("model") }),
+        classes: o.classes ?? SHIP_CLASSES,
+        ...(o.home === undefined ? {} : { home: o.home }),
+        // Reading the brief installs nothing.
+        install: verb === "brief" ? false : o.install,
+      });
+    if (verb === "brief") {
+      o.out(captainBrief({ sprint, repo, build }, { home: o.home }).trimEnd());
+      return 0;
     }
     const shipClass =
-      className === undefined
+      build === undefined
         ? undefined
-        : findShipClass(className, o.classes ?? SHIP_CLASSES);
+        : findShipClass(build.className, o.classes ?? SHIP_CLASSES);
     let session: HcSession | undefined;
     try {
       session = await (o.connect ?? connectHc)(o.connectOptions);
@@ -233,7 +270,8 @@ export async function runCaptainCommand(
           sprint,
           repo,
           shipClass: shipClass as ShipClass,
-          model: str("model"),
+          model: build?.model,
+          ...(build === undefined ? {} : { build }),
           ...(limit === undefined ? {} : { limit: Number(limit) }),
           ...(ready === undefined
             ? {}
@@ -259,6 +297,7 @@ export async function runCaptainCommand(
           ? JSON.stringify(r, null, 2)
           : `started the Captain of ${r.ship} as ${r.address} (${r.class}); it may have ${r.dispatchLimit} Commanders active at once`,
       );
+      if (!json) for (const line of levelReportLines(r.template)) o.out(line);
       return 0;
     } finally {
       session?.close();

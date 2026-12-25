@@ -28,7 +28,7 @@ import {
   LABEL_HERDR_TAB,
   type WindowNamer,
 } from "./dispatch.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { fleetCommandRepo, getFleetHome } from "./fleet-home.ts";
 import {
   createHcClient,
   type HcClient,
@@ -43,6 +43,15 @@ import {
 } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
 import {
+  builtBlockSection,
+  type LevelReport,
+  LevelTemplateError,
+  levelBuiltLines,
+  levelLaunch,
+  levelReportLines,
+  loadLevelTemplate,
+} from "./level-template.ts";
+import {
   fsIsFile,
   joinPath,
   type Platform,
@@ -50,12 +59,15 @@ import {
   stripBom,
 } from "./paths.ts";
 import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
+import type { PluginInstaller } from "./template-skills.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 import { startWatcherTerminal } from "./watch-cli.ts";
 
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
   Starts the First Mate in Herdr in its own folder with its contract loaded and one watcher
-  running, or, when a First Mate terminal already exists, focuses it.
+  running, or, when a First Mate terminal already exists, focuses it. A new First Mate is built
+  from the machine agent template (fleetctl agent template show machine; FleetCommand's own copy
+  wins). --class and --model change this run only.
   --cwd DIR  the folder the First Mate starts in: the fleet home or outside every repo (default: the fleet home's first-mate/)`;
 
 /** The terminal's name: `first-mate`. */
@@ -95,7 +107,14 @@ export interface HqOptions {
   contractFile?: string;
   /** The charter the owner's standing orders are read from (tests); default: the fleet home's repo charter. */
   charterFile?: string;
+  /** The home the template's skills are looked up in (tests); default: the user's. */
+  home?: string;
+  /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
+  install?: PluginInstaller | false;
 }
+
+/** What the First Mate of a machine holds, in place of `{task}` in its template's role. */
+export const FIRST_MATE_SUBJECT = "this machine";
 
 /** The instruction that loads the contract. */
 export function contractMessage(): string {
@@ -373,6 +392,8 @@ export function prepareFirstMateFolder(
   dir: string,
   contractFile?: string,
   ownerOrders: readonly string[] = [],
+  /** The "How you are built" block of the First Mate's template: the contract's last section. */
+  built: readonly string[] = [],
 ): string | undefined {
   const p = { platform: process.platform as Platform };
   if (contractFile !== undefined && !existsSync(contractFile))
@@ -384,7 +405,12 @@ export function prepareFirstMateFolder(
   if (outOfBounds(dir))
     return `${dir} is inside a repo, and the First Mate starts only in the fleet home or outside every repo (default: the fleet home); pass --cwd with such a folder`;
   mkdirSync(dir, { recursive: true });
-  const orders = ownerOrdersSection(ownerOrders);
+  const orders = [
+    ownerOrdersSection(ownerOrders),
+    built.length === 0 ? "" : builtBlockSection(built),
+  ]
+    .filter((s) => s !== "")
+    .join("\n");
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
     `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md and the charter's [owner_orders] on every start of the First Mate; edit those, not this copy. -->\n\n${contract}${orders === "" ? "" : `${contract.endsWith("\n") ? "" : "\n"}\n${orders}`}`,
@@ -430,7 +456,8 @@ export async function runHqCommand(
     o.out(parsed.json ? JSON.stringify(value) : text);
   let session: HcSession | undefined;
   try {
-    const cls = findShipClass(parsed.cls ?? "claude-code");
+    // An unknown --class is said before the core is reached.
+    if (parsed.cls !== undefined) findShipClass(parsed.cls);
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
     await client.hello();
@@ -451,7 +478,19 @@ export async function runHqCommand(
 
     let mate = await listMate();
     let launched = false;
+    let built: LevelReport | undefined;
+    const warnings: string[] = [];
     if (mate === undefined) {
+      // The First Mate's agent template (FleetCommand's own copy wins): its class and model
+      // unless named here for this run, and its effort, skills and tools on the launch.
+      const build = loadLevelTemplate("machine", {
+        repoRoot: fleetCommandRepo(getFleetHome()) ?? undefined,
+        ...(parsed.cls === undefined ? {} : { class: parsed.cls }),
+        ...(parsed.model === undefined ? {} : { model: parsed.model }),
+        ...(o.home === undefined ? {} : { home: o.home }),
+        install: o.install,
+      });
+      const cls = findShipClass(build.className);
       // Its own folder under the fleet home, away from the fleet home's files (secrets.json).
       const dir =
         parsed.cwd ??
@@ -465,31 +504,38 @@ export async function runHqCommand(
         o.err(`fleetctl hq: ${owner.problem}`);
         return 1;
       }
-      const problem = prepareFirstMateFolder(dir, o.contractFile, owner.orders);
+      const problem = prepareFirstMateFolder(
+        dir,
+        o.contractFile,
+        owner.orders,
+        levelBuiltLines(build, FIRST_MATE_SUBJECT),
+      );
       if (problem !== undefined) {
         o.err(`fleetctl hq: ${problem}`);
         return 1;
       }
       try {
+        const lim = levelLaunch(cls, build);
         const l = await launchAgent(client, cls, {
           cwd: dir,
           name: FIRST_MATE_NAME,
-          model: parsed.model,
-          ...(o.harness === undefined
-            ? {}
-            : { program: o.harness.program, extraArgs: o.harness.args }),
+          model: lim.model,
+          ...(o.harness === undefined ? {} : { program: o.harness.program }),
+          extraArgs: [...(o.harness?.args ?? []), ...lim.extraArgs],
+          env: lim.env({}),
           message: contractMessage(),
           labels: firstMateLabels(),
         });
         mate = l.terminal;
         launched = true;
+        built = lim.report;
+        warnings.push(...build.warnings);
       } catch (e) {
         // A run that started at the same moment may have won: attach to it.
         mate = await listMate();
         if (mate === undefined) throw e;
       }
     }
-    const warnings: string[] = [];
     if (
       !launched &&
       mate.labels?.[CLASS_LABEL] === "claude-code" &&
@@ -545,6 +591,7 @@ export async function runHqCommand(
         tab: tab ?? null,
         placed: launched || place.placed,
         warnings,
+        ...(built === undefined ? {} : { template: built }),
       },
       launched
         ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
@@ -552,6 +599,7 @@ export async function runHqCommand(
           ? `attached to the First Mate at ${mate.address} and gave it its place in the Herdr window (space ${space}, tab ${tab}) without restarting it`
           : `attached to the First Mate at ${mate.address}`,
     );
+    if (!parsed.json) for (const line of levelReportLines(built)) o.out(line);
     for (const x of warnings) o.err(`fleetctl hq: ${x}`);
     return warnings.some((x) => x.startsWith("watcher:")) ? 1 : 0;
   } catch (e) {
@@ -560,7 +608,7 @@ export async function runHqCommand(
       o.err(`fleetctl hq: core_not_running: ${e.message}`);
     else if (e instanceof HcRpcError)
       o.err(`fleetctl hq: ${e.kind ?? "rpc_error"}: ${e.message}`);
-    else if (e instanceof AdapterError)
+    else if (e instanceof AdapterError || e instanceof LevelTemplateError)
       o.err(`fleetctl hq: ${e.kind}: ${e.message}`);
     else if (e instanceof HcError) o.err(`fleetctl hq: hc_error: ${e.message}`);
     else throw e;

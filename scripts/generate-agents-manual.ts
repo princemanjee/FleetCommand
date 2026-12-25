@@ -13,7 +13,16 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const TEMPLATES_DIR = join(root, "agents", "templates");
 export const MANUAL_PATH = join(root, "docs", "manuals", "agents", "README.md");
 
-const RANK_ORDER = ["first-mate", "captain", "commander", "lieutenant"];
+const RANK_ORDER = [
+  "orchestrator",
+  "machine",
+  "first-mate",
+  "admiral",
+  "commodore",
+  "captain",
+  "commander",
+  "lieutenant",
+];
 
 function strs(v: unknown): string[] {
   return Array.isArray(v) ? v.map(String) : [];
