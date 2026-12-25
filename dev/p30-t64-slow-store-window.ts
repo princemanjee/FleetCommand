@@ -295,14 +295,20 @@ let win: ProofWindow | undefined;
 let core: ReturnType<typeof startCore> | undefined;
 let feeding: ReturnType<typeof setInterval> | undefined;
 let busy: ChildProcess[] = [];
+// macOS runs an app that is not in view at its lowest priority (4; one in view has 46, an ordinary program 31), so beside
+// ordinary busy programs a hidden window gets no turn at all, which no window in view ever meets. There the busy programs run
+// at that same lowest priority: the window has as good a claim as each of them, and a window in view has a better one.
 const load = (n: number) => {
   for (const p of busy) p.kill();
+  const spin = [
+    process.execPath,
+    "-e",
+    "const e=Date.now()+1800000;while(Date.now()<e);",
+  ];
+  const [program = "", ...rest] =
+    process.platform === "darwin" ? ["taskpolicy", "-b", ...spin] : spin;
   busy = Array.from({ length: n }, () =>
-    spawn(
-      process.execPath,
-      ["-e", "const e=Date.now()+1800000;while(Date.now()<e);"],
-      { stdio: "ignore", windowsHide: true },
-    ),
+    spawn(program, rest, { stdio: "ignore", windowsHide: true }),
   );
 };
 const openWindow = async (n: number) => {
