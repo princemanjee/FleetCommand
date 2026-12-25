@@ -2,7 +2,7 @@
 
 Status: accepted. Decided for plan Task P10.SS1.SH1.T156 on 2026-12-19. Spec: `.scratch/cloudroom-integration/spec-remaining.md`.
 
-The owner asked that day that a new tool which overlaps an old one comes with a plan to move the old one's features and data into it.
+The owner's words that day: "If there is an overlapping tool, plan a migration of features and data from the existing displays and fields in the existing display, view, tool, function etc, to the new version of the tool."
 
 ## What was the choice
 

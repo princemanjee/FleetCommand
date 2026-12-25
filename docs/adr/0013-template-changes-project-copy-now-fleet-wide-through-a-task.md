@@ -2,9 +2,9 @@
 
 Status: accepted. Decided for plan Task P10.SS1.SH1.T170 on 2026-12-19. Spec: `.scratch/settings-agents/spec.md`. Numbered 0013 because ADR 0012 (the live store) is on branch `fleet/cmd/P10.SS1.SH1.T166` and not yet on main.
 
-The owner asked that day for a settings page for agents and an agent builder with tools and skills to choose from. The answer to decision P10.SS1.SH1.T170.D4 was:
+The owner asked that day for "a config page for agents" and "an agent builder so that someone can build an agent with preconfigured tools or skilols etc". He answered decision P10.SS1.SH1.T170.D4, quoted exactly:
 
-- D4: the scope is picked per save. 'This project' writes the project's own copy in its repo now; 'every project' opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade.
+- D4: "You pick per save: 'this project' writes the project's own copy in its repo now; 'every project' opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade"
 
 ## What was the choice
 

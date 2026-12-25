@@ -1,6 +1,6 @@
 # Cloudroom's ideas are re-implemented on the owner's own resources, never run on its service
 
-Status: accepted. Decided for plan Task P10.SS1.SH1.T128 on 2026-12-18. The owner's words that day: implement cloudroom's ideas in FleetCommand on his own resources (OmniRoute, Hindsight, MemPalace, his skills, his machines), never cloudroom's paid service; all 22 of them, in the review's order. Spec: `.scratch/cloudroom-integration/spec.md`.
+Status: accepted. Decided for plan Task P10.SS1.SH1.T128 on 2026-12-18. The owner's words that day: implement cloudroom's ideas in FleetCommand on his own resources (OmniRoute, Hindsight, MemPalace, his skills, his machines), never cloudroom's paid service; "All 22, in the review's order". Spec: `.scratch/cloudroom-integration/spec.md`.
 
 ## What was the choice
 

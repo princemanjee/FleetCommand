@@ -7,7 +7,9 @@
 //   - the name of a real machine of this fleet, this computer's host name and this user's account name,
 //   - a private network address (the examples are 192.0.2.x, 198.51.100.x and 203.0.113.x, RFC 5737); a whole range
 //     (`/12`) names no machine and may stand,
-//   - words the owner typed: a quotation said to be the owner's, and any line of the owner's own input files here,
+//   - an e-mail address that is no example, and the home folder of a named account (/Users/<name>, /home/<name>),
+//   - words the owner typed: a quotation said to be the owner's, and any line of the owner's own input files here;
+//     in QUOTE_FILES they may stand, since the owner's words are recorded there exactly,
 //   - the file name of a session's transcript, and a MemPalace drawer's id,
 //   - a folder of this fleet's computers that is not one FleetCommand itself makes or documents (KNOWN_FOLDERS).
 // A path of a file in this repository (test/<name>.test.ts) may hold a machine's name: it is the file's own name.
@@ -32,6 +34,7 @@ import {
 } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { inflateSync } from "node:zlib";
 import { getFleetHome } from "../src/fleet-home.ts";
 
 export const PICTURE_LIST = "scripts/public-pictures.json";
@@ -57,7 +60,10 @@ const GENERIC_MACHINES =
 /** docs/, assets/, the site's own pages and the repository's front page. */
 const PUBLIC =
   /^(docs\/|assets\/|_data\/|_includes\/|_layouts\/|_config\.yml$|README\.md$|[^/]+\.(md|html)$)/;
-const PICTURE = /\.(png|jpe?g|webp|gif|avif|ico|svg|mp4|webm)$/i;
+const PICTURE =
+  /\.(png|jpe?g|webp|gif|avif|ico|svg|mp4|webm|mov|bmp|tiff?|heic|pdf)$/i;
+/** Where the owner's decisions are recorded in the owner's own words (docs/supervisor-contract.md orders it). */
+const QUOTE_FILES = /^docs\/(decisions\.md|development\.md|adr\/[^/]+\.md)$/;
 const FONT = /\.(ttf|otf|woff2?)$/i;
 
 /** The entries `_config.yml` keeps off the site, or none when it has no such list. */
@@ -100,9 +106,21 @@ export interface Finding {
 const PRIVATE_ADDRESS =
   /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)(?!\/\d)/g;
 
-/** A session's transcript, as Claude Code and Codex name it, and the id alone. An id of one repeated digit is an example. */
-const SESSION =
-  /\brollout-\d{4}-\d{2}-\d{2}T[\w-]+|\b(?!([0-9a-f])\1{7}-)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
+/** An e-mail address; the example domains, the made-up machines and a code host's own "git@" may stand. */
+const EMAIL =
+  /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
+const EXAMPLE_EMAIL =
+  /^git@|@(?:[\w-]+\.)*(?:example(?:\.(?:com|org|net))?|test|invalid)$|@my-(?:mac|pc|laptop)(?:\.local)?$|\.(?:png|jpe?g|webp|svg|gif)$/i;
+
+/**
+ * A session's transcript, as Claude Code and Codex name it, or an id a line says is a session's. Any other UUID may
+ * stand; an id of one repeated digit is an example.
+ */
+const UUID = "(?!([0-9a-f])\\1{7}-)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+const SESSION = new RegExp(
+  `\\brollout-\\d{4}-\\d{2}-\\d{2}T[\\w-]+|\\b${UUID}(?=\\.jsonl)|(?<=(?:session|transcript|conversation|resume)[^.;|]{0,40})\\b${UUID.replace("\\1", "\\2")}\\b`,
+  "gi",
+);
 /** A MemPalace drawer's id ends in a long hash; an example's (drawer_example_notes_0001) does not. */
 const DRAWER = /\bdrawer_\w*?[0-9a-f]{16,}\b/gi;
 
@@ -114,6 +132,7 @@ export const KNOWN_FOLDERS = [
   "C:/fleet-demo",
   "C:/fleetctl-release",
   "C:/Program",
+  "C:/Program Files",
   "C:/ProgramData",
   "C:/Users/<",
   "C:/Windows",
@@ -134,8 +153,15 @@ export const KNOWN_FOLDERS = [
   "~/fleetctl-release",
   "~/Library",
 ];
+/** Folder names that say nothing about whose computer it is: a path made only of these is an example. */
+const PLAIN_FOLDER =
+  /^(projects?|work|code|src|repos?|dev|demo|examples?|(my-)?(app|project|repo)|build|data|notes|te?mp)$/;
+/** A drive's or the home folder's path. A space belongs to it when a capital follows and the path goes on after. */
 const FOLDER =
-  /(?<![\w/:.])(?:[A-Za-z]:(?:\\{1,2}|\/)|~\/)[A-Za-z][^\s`"'|*?,;:()\]]*/g;
+  /(?<![\w/:.])(?:[A-Za-z]:(?:\\{1,2}|\/)|~\/)\p{L}[^\s`"'|*?,;:()\]]*(?: [\p{Lu}\p{N}][^\s`"'|*?,;:()\]\\/]*(?=[ \\/])(?:[\\/][^\s`"'|*?,;:()\]]*)?)*/gu;
+/** The home folder of a named account; the placeholders and the shared folder may stand. */
+const HOME_FOLDER =
+  /(?<![\p{L}\p{N}_.~}/-])\/(?:Users|home)\/(?!(?:me|you|user|name|username|owner|fleet|Shared)(?![\p{L}\p{N}_-]))[\p{L}\p{N}_][\p{L}\p{N}._-]*/gu;
 const placeOf = (s: string) =>
   s
     .replace(/\\+/g, "/")
@@ -144,6 +170,13 @@ const placeOf = (s: string) =>
 /** Known: under one of KNOWN_FOLDERS, or a folder on the way to one. */
 export function knownFolder(path: string): boolean {
   const p = placeOf(path);
+  if (
+    p
+      .split("/")
+      .slice(1)
+      .every((s) => PLAIN_FOLDER.test(s))
+  )
+    return true;
   return KNOWN_FOLDERS.some((k) => {
     const known = k.toLowerCase();
     if (/[<.]$/.test(known))
@@ -169,6 +202,25 @@ export function ownerQuotes(l: string): string[] {
     return OWNER.test(l.slice(Math.max(0, at - 80), at));
   });
 }
+/**
+ * The owner's quotations in a text, line by line: those a line gives as the owner's, and the block quotation or list
+ * right after a line that brings them in ("... words, quoted exactly:").
+ */
+function quotesByLine(text: string): string[][] {
+  let block = false;
+  return text.split("\n").map((l) => {
+    const quotes = ownerQuotes(l);
+    if (/^\s*>\s*\S/.test(l)) {
+      if (block) quotes.push(l.replace(/^\s*>\s*/, ""));
+    } else if (block && /^\s*[-*]\s/.test(l)) {
+      for (const q of quotesIn(l)) if (!quotes.includes(q)) quotes.push(q);
+    } else if (l.trim() && !/^\s*>/.test(l))
+      block =
+        /\bquoted exactly\b.*:\s*$/i.test(l) ||
+        (OWNER.test(l) && /\b(?:words|quoted|said|wrote)\b.*:\s*$/i.test(l));
+    return quotes;
+  });
+}
 const plainWords = (s: string) =>
   s
     .toLowerCase()
@@ -183,8 +235,8 @@ export function findPrivateText(
 ): Finding[] {
   const out: Finding[] = [];
   const said = typed.map(plainWords);
-  // A block quotation right after a line that names the owner's words ("... words, quoted exactly:").
-  let block = false;
+  const theirs = quotesByLine(text);
+  const mayQuote = QUOTE_FILES.test(file);
   text.split("\n").forEach((l, i) => {
     const say = (what: string, t: string) =>
       out.push({ file, line: i + 1, what, text: t });
@@ -192,12 +244,12 @@ export function findPrivateText(
     for (const m of l.matchAll(DRAWER)) say("memory drawer id", m[0]);
     for (const m of l.matchAll(FOLDER))
       if (!knownFolder(m[0])) say("folder of a real computer", m[0]);
-    const quotes = ownerQuotes(l);
-    if (/^\s*>\s*\S/.test(l)) {
-      if (block) quotes.push(l.replace(/^\s*>\s*/, ""));
-    } else if (l.trim() && !/^\s*>/.test(l))
-      block =
-        OWNER.test(l) && /\b(?:words|quoted|said|wrote)\b.*:\s*$/i.test(l);
+    for (const m of l.matchAll(HOME_FOLDER))
+      say("folder of a real computer", m[0]);
+    for (const m of l.matchAll(EMAIL))
+      if (!EXAMPLE_EMAIL.test(m[0])) say("e-mail address", m[0]);
+    if (mayQuote) return;
+    const quotes = theirs[i] ?? [];
     for (const q of quotes) say("the owner's own words", q);
     if (said.length && !quotes.length) {
       const p = ` ${plainWords(l)} `;
@@ -233,14 +285,14 @@ const quoted = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * way; one with a capital inside, a digit or a mark ("HarbourShop", "harbour-pc") counts in any case.
  */
 export function matcher(n: PrivateName): RegExp {
-  const slashes = quoted(n.name.replace(/\\/g, "/")).replace(
+  const slashes = quoted(n.name.normalize("NFC").replace(/\\/g, "/")).replace(
     /\//g,
     "[\\\\/]{1,2}",
   );
   const plain = /^[A-Za-z]?[a-z]+( [A-Za-z]?[a-z]+)*$/.test(n.name);
   return new RegExp(
-    `(?<![A-Za-z0-9])${slashes}(?![A-Za-z0-9])`,
-    plain && n.kind === "project name" ? "g" : "gi",
+    `(?<![\\p{L}\\p{N}])${slashes}(?![\\p{L}\\p{N}])`,
+    plain && n.kind === "project name" ? "gu" : "giu",
   );
 }
 
@@ -255,8 +307,16 @@ export function findPrivate(
 ): Finding[] {
   const out: Finding[] = [];
   const res = names.map((n) => ({ kind: n.kind, re: matcher(n) }));
+  const theirs = QUOTE_FILES.test(file) ? quotesByLine(text) : [];
   text.split("\n").forEach((whole, i) => {
-    const l = whole.replace(REPO_PATH, (p) => (inRepo(p) ? "" : p));
+    const l = whole
+      .normalize("NFC")
+      .replace(REPO_PATH, (p) => (inRepo(p) ? "" : p));
+    // The owner's words stay as typed, a machine's name in them too.
+    const own = (theirs[i] ?? []).reduce(
+      (s, q) => s.replace(q.normalize("NFC"), ""),
+      l,
+    );
     for (const m of l.matchAll(PRIVATE_ADDRESS))
       out.push({
         file,
@@ -265,7 +325,7 @@ export function findPrivate(
         text: m[0],
       });
     for (const { kind, re } of res)
-      for (const m of l.matchAll(re))
+      for (const m of own.matchAll(re))
         out.push({ file, line: i + 1, what: `real ${kind}`, text: m[0] });
   });
   return out;
@@ -341,6 +401,14 @@ export function namesHere(home: string): PrivateName[] {
   });
 }
 
+/** What this machine cannot check, in plain words: with no registered project known, their names pass unseen. */
+export function notChecked(home: string): string | null {
+  const list = readJson(join(home, "spacedocks.json"));
+  return Array.isArray(list) && list.length
+    ? null
+    : "The project names could not be checked: this machine's fleet home lists no project. Run it on a machine that has them.";
+}
+
 /** The names every machine this one reaches knows (`--fleet`): its registered projects and host name. */
 function namesOfFleet(): PrivateName[] {
   const ask = (a: string[]) => {
@@ -378,7 +446,17 @@ export function textLayer(file: string, bytes: Buffer): string {
   if (ext === ".svg")
     return bytes.toString("utf8").replace(/<\/?[a-z][^>]*>/gi, " ");
   const out: string[] = [];
-  if (ext === ".png") {
+  if (ext === ".pdf") {
+    const raw = bytes.toString("latin1");
+    out.push(raw);
+    for (const m of raw.matchAll(/stream\r?\n/g)) {
+      const from = m.index + m[0].length;
+      const to = raw.indexOf("endstream", from);
+      try {
+        out.push(inflateSync(bytes.subarray(from, to)).toString("latin1"));
+      } catch {} // an image, or a stream packed another way
+    }
+  } else if (ext === ".png") {
     for (let at = 8; at + 12 <= bytes.length; ) {
       const n = bytes.readUInt32BE(at);
       const type = bytes.toString("latin1", at + 4, at + 8);
@@ -509,7 +587,10 @@ export function checkPublic(
   const pictures: { file: string; sha256: string }[] = [];
   for (const file of publicFiles(root)) {
     out.push(
-      ...findPrivate(file, file, names).map((f) => ({
+      ...[
+        ...findPrivate(file, file, names),
+        ...findPrivateText(file, file),
+      ].map((f) => ({
         ...f,
         line: 0,
         what: `${f.what} in the file name`,
@@ -605,6 +686,8 @@ if (import.meta.main) {
           names,
         )
       : checkPublic(root, names, typedHere(getFleetHome()));
+  const unseen = notChecked(getFleetHome());
+  if (unseen) console.error(unseen);
   if (bad.length) {
     console.error(
       `Public pages check failed: ${bad.length} place(s) hold private text or an unlisted picture:`,
