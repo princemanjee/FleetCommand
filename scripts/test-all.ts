@@ -335,13 +335,12 @@ export async function runCommandGroup(
   },
 ): Promise<GroupResult> {
   const proc = Bun.spawn(argv, {
-    // The environment as it is now, by name: on Windows a variable set on process.env after the
-    // start (the place this run holds, FLEET_TEST_LOCK_HELD) does not reach a child that is given
-    // none, and the group then waited in the queue behind its own run (task P30.SS1.SH1.T71).
-    env: { ...process.env },
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
+    // Passed on purpose: without it Bun hands on the environment this process started with, so the
+    // groups never saw that the lock is held and waited on it (task P10.SS1.SH1.T238).
+    env: process.env,
   });
   const started = Date.now();
   let timedOut = false;
