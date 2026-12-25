@@ -1214,7 +1214,15 @@ export async function runPlanCommand(
           parent,
         });
         if (p.flags.get("json") === true) {
-          o.out(JSON.stringify(withTokenDetail(rows, root, so), null, 2));
+          // The FleetView plan page's read: each row's number of comments too, so the page needs no program of its own
+          // for the counts (task P21.SS2.SH1.T2). Only a Task has comments; the others say 0.
+          const { commentCounts } = await import("./task-comments.ts");
+          const counts = commentCounts(root, plan.items, so);
+          const withCounts = withTokenDetail(rows, root, so).map((r) => ({
+            ...r,
+            comments: counts[r.id] ?? 0,
+          }));
+          o.out(JSON.stringify(withCounts, null, 2));
           return 0;
         }
         for (const l of pad(
