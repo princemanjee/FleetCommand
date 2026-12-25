@@ -24,9 +24,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { planPath, readPlan, serializePlan } from "../src/plan-store.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -204,10 +205,35 @@ for (const a of [
     "--from",
     ENDED,
   ],
-  ["plan", "done", "P1.SS1.SH1.T1"],
 ]) {
   const r = fc(a);
   note(`${a.slice(0, 2).join(" ")}: ${r.ok ? "ok" : r.out.split("\n").pop()}`);
+}
+// The made-up plan is test data: its first Task is written as done into the plan file itself, before any window
+// starts, the way the tests do (test/bugs.test.ts). Never through `fleetctl plan done` or `--status done`, which an
+// agent is rightly refused, and only in the throwaway folder made above: anywhere else this stops.
+{
+  const file = planPath(repo);
+  const inside = (p: string) =>
+    resolve(p)
+      .toLowerCase()
+      .startsWith(`${resolve(tree).toLowerCase()}${sep}`);
+  if (!inside(file) || !inside(repo) || !/fc-p30t5-/.test(resolve(tree)))
+    throw new Error(`refused: ${file} is not inside the proof's own folder`);
+  const plan = readPlan(repo);
+  if (plan === undefined) throw new Error("the proof's plan was not made");
+  writeFileSync(
+    file,
+    serializePlan({
+      ...plan,
+      items: plan.items.map((i) =>
+        i.id === "P1.SS1.SH1.T1"
+          ? { ...i, status: "done", completed: new Date().toISOString() }
+          : i,
+      ),
+    }),
+  );
+  note("the made-up plan's first Task is written as done (test data)");
 }
 // The First Mate's history, as the ledger keeps it: what the owner wrote to it and what it answered.
 for (const [to, text, from] of [
