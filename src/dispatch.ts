@@ -95,6 +95,7 @@ import {
 } from "./fleet-home.ts";
 import {
   type HarnessLimits,
+  globalInstructionsOff,
   type LimitsLaunch,
   withLimitsEnv,
   writeLimitsFiles,
@@ -1058,7 +1059,11 @@ export async function dispatchTask(
       return fail("limits", e);
     }
   }
-  const limitsArgs = limits?.extraArgs ?? [];
+  // With no template the owner's global instructions are still off (task P29.SS5.SH1.T1): the brief
+  // carries the Commander's rule card in place of the whole rule pack.
+  const launchLimits =
+    limits ?? globalInstructionsOff(input.shipClass.name, { platform });
+  const limitsArgs = launchLimits.extraArgs;
 
   // A fork's arguments, from the conversation copied in for this Berth.
   let forkArgs: string[] = [];
@@ -1152,7 +1157,7 @@ export async function dispatchTask(
             ...routed?.env,
             ...localModel?.env,
           },
-          limits,
+          launchLimits,
         ),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
@@ -1165,7 +1170,7 @@ export async function dispatchTask(
                   [COMMANDER_ENV]: item.id,
                   ...local.options.env,
                 },
-                limits,
+                launchLimits,
               ),
             }),
         ...(local === undefined

@@ -55,6 +55,7 @@ import {
 import { FLEET_HOME_ENV, getFleetHome, thisSector } from "./fleet-home.ts";
 import {
   type HarnessLimits,
+  globalInstructionsOff,
   type LimitsLaunch,
   withLimitsEnv,
   writeLimitsFiles,
@@ -476,6 +477,8 @@ export async function resumeTask(
       `${task}'s limits could not be set up again: ${problem(e)}`,
     );
   }
+  // With no limits the owner's global instructions are still off, as at dispatch (task P29.SS5.SH1.T1).
+  const launchLimits = limits ?? globalInstructionsOff(cls.name, { platform });
   const askModel = limits?.model ?? model;
 
   // The same permission mode as the dispatch, from its record or, for an older one, the session file.
@@ -506,7 +509,7 @@ export async function resumeTask(
   const sameArgs = [
     ...modeArgs,
     ...(rea ? (cls.mcpServer?.(REA_MCP_SERVER) ?? []) : []),
-    ...(limits?.extraArgs ?? []),
+    ...launchLimits.extraArgs,
   ];
 
   // The same route and key as the dispatch: the route's key is the Ship's and rank's, or the Task's own.
@@ -559,7 +562,7 @@ export async function resumeTask(
         [COMMANDER_ENV]: task,
         ...routed?.env,
       },
-      limits,
+      launchLimits,
     ),
     // The ask tool, as at dispatch: the limits turn off every server not given on the launch.
     mcpServers: [askMcpServer()],

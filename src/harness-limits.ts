@@ -182,13 +182,15 @@ function namedServers(
  */
 export function claudeKeptSettings(
   ctx: LimitsContext,
+  o: { permissions?: boolean } = {},
 ): Record<string, unknown> {
-  const kept: Record<string, unknown> = {
+  const coAuthor = {
     // Never a Claude co-author line, on any machine (rule pack section 3), whether or not the
     // owner's file says so.
     attribution: { commit: "", pr: "" },
     includeCoAuthoredBy: false,
   };
+  const kept: Record<string, unknown> = { ...coAuthor };
   const text = readOr(
     ctx,
     joinPath(
@@ -201,6 +203,10 @@ export function claudeKeptSettings(
   if (text !== null) {
     try {
       const user = JSON.parse(text) as Record<string, unknown>;
+      // A launch with no template has no tool allow list of its own, so the owner's permission rules come
+      // back too (task P29.SS5.SH1.T1). His `env` never does: its values would sit on a command line.
+      if (o.permissions === true && isObject(user.permissions))
+        kept.permissions = user.permissions;
       if (user.hooks !== undefined && typeof user.hooks === "object")
         kept.hooks = user.hooks;
     } catch {
@@ -208,6 +214,39 @@ export function claudeKeptSettings(
     }
   }
   return kept;
+}
+
+/** OpenCode reads `~/.claude/CLAUDE.md` as global instructions unless this is `1`. */
+export const OPENCODE_NO_GLOBAL_ENV = "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT";
+
+/**
+ * A launch with the owner's global instructions off and nothing else changed (task
+ * P29.SS5.SH1.T1): a Task agent or a work item agent started with no template gets its level's
+ * rule card in the brief, not the whole rule pack. Claude Code and Perplexity leave the user
+ * scope out (`--setting-sources project,local`; `local` stays for the Berth's guard hooks) and
+ * get his hooks and permission rules back through `--settings`. OpenCode is told not to read
+ * `~/.claude/CLAUDE.md`. Every other class has no such option (ADR 0002's table says so) and
+ * gets nothing. A templated launch already has this from its limits.
+ */
+export function globalInstructionsOff(
+  className: string,
+  ctx: LimitsContext = {},
+): LimitsLaunch {
+  const r = empty();
+  if (className === "claude-code" || className === "perplexity") {
+    r.extraArgs.push("--setting-sources", "project,local");
+    r.extraArgs.push(
+      "--settings",
+      JSON.stringify(claudeKeptSettings(ctx, { permissions: true })),
+    );
+    r.applied.push(
+      "global instructions off; the owner's hooks and permission rules passed back (--setting-sources, --settings)",
+    );
+  } else if (className === "opencode") {
+    r.env[OPENCODE_NO_GLOBAL_ENV] = "1";
+    r.applied.push(`global instructions off (${OPENCODE_NO_GLOBAL_ENV}=1)`);
+  }
+  return r;
 }
 
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
@@ -686,6 +725,9 @@ export function opencodeLimits(
       );
   }
   if (Object.keys(config).length > 0) r.opencodeConfig = config;
+  // The owner's global instructions stay out of a worker (task P29.SS5.SH1.T1).
+  r.env[OPENCODE_NO_GLOBAL_ENV] = "1";
+  r.applied.push(`global instructions off (${OPENCODE_NO_GLOBAL_ENV}=1)`);
   return r;
 }
 
