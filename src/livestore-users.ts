@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const MACHINE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -119,6 +120,7 @@ export function readGrants(fleetHome: string): Grant[] {
 
 function writeWhole(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, text);
   renameSync(tmp, path);
 }

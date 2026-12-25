@@ -76,11 +76,8 @@ flowchart TB
   watcher -- wakes --> agents
 ```
 
-This is the FleetView window on a Mac, with real data.
-The left rail lists the spacedocks of this fleet and of the second machine, the PC.
+In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.
-
-![The FleetView window on a Mac: spend, open tasks, today's activity and the running agents](img/mac-fleetview-overview.png)
 
 ## 2. herdr-core
 
@@ -611,8 +608,6 @@ flowchart LR
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked "also on This fleet". `fleetctl shipslog --all` reads the Ship's Log of every spacedock in one call; `--root <path>` names one.
 
-![The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's](img/mac-two-fleets-rail.png)
-
 ### Sectors
 
 A Sector is named by its herdr-core machine name (`fleetctl sector ls` shows the names; [ADR 0003](../../adr/0003-sectors-past-two-machines.md)).
@@ -643,10 +638,7 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 
 ## 15. On Windows (PC)
 
-This is the Fleet topology panel on the PC, with real data.
-"This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
-
-![The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders](img/pc-topology.png)
+On the PC's Fleet topology panel, "This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
 
 ### Paths on the PC
 

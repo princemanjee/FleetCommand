@@ -11,10 +11,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot, toPortable } from "./portable-path.ts";
 import { isSectorName, localSectorName, sectorOf } from "./sector-names.ts";
+import { isInTempFolder, refuseRealWrite } from "./test-guard.ts";
+
+export { isInTempFolder, systemTempRoots } from "./test-guard.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
 
@@ -529,6 +532,7 @@ export function writeFleetSettings(
   homeDir: string,
   settings: FleetSettings,
 ): void {
+  refuseRealWrite(homeDir, "the real fleet home's settings");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "settings.json");
@@ -588,6 +592,7 @@ export function writeSpacedockRegistry(
   homeDir: string,
   entries: SpacedockEntry[],
 ): void {
+  refuseRealWrite(homeDir, "the real project registry");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "spacedocks.json");
@@ -617,18 +622,6 @@ export function repoName(root: string, platform?: Platform): string {
   });
   const parts = norm.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? "spacedock";
-}
-
-export function systemTempRoots(): string[] {
-  const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp"];
-  for (const r of [...roots]) {
-    try {
-      roots.push(realpathSync(r));
-    } catch {
-      // not there on this machine
-    }
-  }
-  return roots;
 }
 
 /**
@@ -666,17 +659,6 @@ function sameFolder(a: string, b: string, opts: FleetHomeOptions): boolean {
     home: opts.home ?? homedir(),
   };
   return registryKey(normalizePath(a, p), p) === registryKey(b, p);
-}
-
-/** True when `path` is the system's temporary folder or lies inside it (any spelling of it). */
-export function isInTempFolder(path: string, tempRoots?: string[]): boolean {
-  const norm = (s: string): string =>
-    s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
-  const target = norm(path);
-  return (tempRoots ?? systemTempRoots()).some((r) => {
-    const root = norm(r);
-    return root !== "" && (target === root || target.startsWith(`${root}/`));
-  });
 }
 
 /**
