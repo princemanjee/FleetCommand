@@ -365,13 +365,14 @@ describe("live/last.json", () => {
     calls = 0;
     expect(() => renameOver("a", "b", busy("ENOENT", 5))).toThrow("ENOENT");
     expect(calls).toBe(1);
-    // and a file held for good gives up after the limit
+    // and a file held for good gives up after the limit: each try waits longer than the one before (1, 2, 4 ... 50 ms), so
+    // 100 ms hold at most 8 tries, and fewer on a slow machine; the default limit would hold over 40
     calls = 0;
-    const t0 = Date.now();
     expect(() => renameOver("a", "b", busy("EACCES", 1e9), 100)).toThrow(
       "EACCES",
     );
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(calls).toBeGreaterThan(1);
+    expect(calls).toBeLessThanOrEqual(10);
   });
 
   test("fleetctl screen live-save takes only the window's own new file in the fleet home", () => {
