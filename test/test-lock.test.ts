@@ -148,7 +148,7 @@ describe("the machine's test lock", () => {
     const path = lockFile();
     const sleeper = spawn(process.execPath, [
       "-e",
-      "setTimeout(() => {}, 1500)",
+      "setTimeout(() => {}, 6000)",
     ]);
     writeFileSync(
       path,
@@ -165,9 +165,10 @@ describe("the machine's test lock", () => {
     try {
       const started = Date.now();
       const r = await runRepoCheck(repo, commit, "T1", undefined, {
-        timeoutMs: 1000, // shorter than the wait: the wait must not count
+        // Shorter than the wait: the wait must not count. The step itself starts real programs, so it is given seconds.
+        timeoutMs: 5000,
       });
-      expect(Date.now() - started).toBeGreaterThan(1000);
+      expect(Date.now() - started).toBeGreaterThan(5000);
       expect(r).toMatchObject({ ran: true, ok: true });
       expect(readFileSync(seen, "utf8")).toBe(path);
       expect(existsSync(path)).toBe(false);
@@ -207,7 +208,9 @@ describe("the machine's test lock", () => {
       out += d;
     });
     const ended = new Promise<number | null>((r) => child.on("close", r));
-    await new Promise((r) => setTimeout(r, 1500));
+    // Until it says so, however long the machine takes to start it; the test's own limit ends a hang.
+    while (!out.includes("waiting for the test suite already running"))
+      await new Promise((r) => setTimeout(r, 20));
     expect(out).toContain("waiting for the test suite already running");
     expect(out).not.toContain("=== group");
     holder();
