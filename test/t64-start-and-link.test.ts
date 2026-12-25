@@ -22,6 +22,7 @@ const planview: Any = await import(mod("planview.js"));
 const planlast: Any = await import(mod("planlast.js"));
 const pace: Any = await import(mod("drawpace.js"));
 const start: Any = await import(mod("livestart.js"));
+const views: Any = await import(mod("views.js"));
 
 const png = (w: number, h: number, red: (x: number, y: number) => boolean) => {
   const raw = Buffer.alloc((w * 3 + 1) * h, 250);
@@ -298,15 +299,115 @@ describe("what a page says of values that are not in, or old", () => {
   });
 });
 
+const words = (el: Any): string =>
+  typeof el === "string"
+    ? el
+    : (el?.__ops ?? [])
+        .filter(([n]: Any) => n === "child" || n === "children")
+        .flatMap(([, a]: Any) => a.flat())
+        .map(words)
+        .join(" ");
+
+describe("a short draw", () => {
+  const G = globalThis as Any;
+  let opened: number;
+  beforeEach(() => {
+    opened = G.__fvOpenedAt;
+  });
+  afterEach(() => {
+    G.__fvOpenedAt = opened;
+  });
+  test("is what a window that has just opened makes, and one whose draws are cut off again and again", () => {
+    const now = 1_000_000_000;
+    expect(pace.lightLeft({}, now, now - 1000)).toBe(pace.LIGHT_OPEN_MS - 1000);
+    const v: Any = {};
+    const left = (at: number) => pace.lightLeft(v, at, 0);
+    pace.wasCut(v, now);
+    expect(left(now)).toBe(0); // one cut is chance
+    pace.wasCut(v, now + 100);
+    expect(left(now + 100)).toBe(pace.LIGHT_MS);
+    pace.wasCut(v, now + 200);
+    expect(left(now + 200)).toBe(2 * pace.LIGHT_MS);
+    expect(left(now + 201 + 2 * pace.LIGHT_MS)).toBe(0);
+  });
+  test("is told to the part, and all of it is drawn when that time is over", () => {
+    G.__fvOpenedAt = Date.now();
+    const timers: { ms: number; f: (c: Any) => void }[] = [];
+    let asked = 0;
+    const cx: Any = {
+      timer: { after: (ms: number, f: Any) => timers.push({ ms, f }) },
+      notify: () => asked++,
+    };
+    const v = new views.default();
+    v.roleName = "header";
+    const light: boolean[] = [];
+    v.part = {
+      render() {
+        light.push(this.light);
+      },
+    };
+    v.render(cx);
+    v.render(cx);
+    const full = timers.filter((x) => x.ms > 5000);
+    expect(full).toHaveLength(1);
+    G.__fvOpenedAt = 0;
+    full[0]?.f(cx);
+    expect(asked).toBe(1);
+    v.render(cx);
+    expect(light).toEqual([true, true, false]);
+  });
+  test("of a plan of 2,400 items has fewer rows and cards, and even a full draw has not all of them", async () => {
+    mock.setRecordElements(true);
+    const planItems: Any[] = Array.from({ length: 200 }, (_, i) => ({
+      id: `P${i + 1}`,
+      level: "epic",
+      parent: null,
+      title: `Planet no ${i + 1}.`,
+      status: "backlog",
+    }));
+    for (let i = 0; i < 2200; i++)
+      planItems.push({
+        id: `P1.SS1.SH1.T${i + 1}`,
+        level: "task",
+        parent: "P1",
+        title: `Card no ${i + 1}.`,
+        status: "backlog",
+      });
+    const p: Any = { slug: "local:Big", name: "Big", path: "/b", planItems };
+    const host: Any = {};
+    const cx: Any = {
+      notify() {},
+      timer: { after() {} },
+      spawn: (f: Any) => f(cx),
+    };
+    mock.setExecHandler(noAnswer);
+    lib.setLiveState({ phase: "off", error: null });
+    planview.planTab(host, {}, p, cx);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    host.planStates["local:Big"].open = new Set();
+    const count = (light: boolean) => {
+      host.light = light;
+      const text = words(planview.planTab(host, {}, p, cx));
+      return [
+        text.match(/Planet no /g)?.length,
+        text.match(/Card no /g)?.length,
+      ];
+    };
+    expect(count(true)).toEqual([planview.TREE_LIGHT, planview.CARDS_LIGHT]);
+    expect(count(false)).toEqual([planview.TREE_ROWS, planview.CARDS]);
+  });
+  test("of the chat has its newest lines, and Earlier goes on from them", () => {
+    const list = Array.from({ length: 200 }, (_, i) => i);
+    const page = chat.chatPage(list, 0, chat.PAGE_LIGHT);
+    expect(page.lines.at(-1)).toBe(199);
+    expect(page.lines).toHaveLength(chat.PAGE_LIGHT);
+    expect(chat.chatPage(list, page.lines.length).lines.at(-1)).toBe(
+      page.lines[0] - 1,
+    );
+  });
+});
+
 describe("the Plan tab's last rows", () => {
-  const words = (el: Any): string =>
-    typeof el === "string"
-      ? el
-      : (el?.__ops ?? [])
-          .filter(([n]: Any) => n === "child" || n === "children")
-          .flatMap(([, a]: Any) => a.flat())
-          .map(words)
-          .join(" ");
   const rows = Array.from({ length: 70 }, (_, i) => ({
     item: { id: `P${i}`, level: "epic", title: `Planet ${i}`, status: "todo" },
     depth: 0,

@@ -49,6 +49,8 @@ const MINUTES = Number(flag("minutes") ?? 0);
 const LATE = Number(flag("late") ?? 15_000);
 // Half the processors for the ten minutes, since others work on the machine too; all of them for the short restarts.
 const LOAD = Number(flag("load") ?? Math.ceil(availableParallelism() / 2));
+// The Tasks of the plan on screen: with its Planets, Stations and Ships 2,400 items.
+const ITEMS = Number(flag("tasks") ?? 1930);
 const STEPS = (flag("steps") ?? "1,2,3,4").split(",");
 const root = resolve(import.meta.dir, "..");
 const srcDir = resolve(flag("src") ?? join(root, "src"));
@@ -411,11 +413,11 @@ const pictures = async (prefix: string) => {
 const drawn = async (what: string) => {
   let d = shared()["mp.drawCuts"];
   const from = Date.now();
-  // The window says its counts every 5 s, and waits some seconds itself between two tries under a load.
+  // The window says its counts every 5 s. A part still cut off then fails: a repair is not waited for.
   do {
     await frames(5500);
     d = shared()["mp.drawCuts"];
-  } while (d?.left?.length && Date.now() - from < 25_000);
+  } while (d === undefined && Date.now() - from < 25_000);
   const n = Object.values((d?.cut ?? {}) as Record<string, number>).reduce(
     (sum, x) => sum + x,
     0,
@@ -447,7 +449,7 @@ try {
     { cwd: repo, windowsHide: true },
   );
   fc(["commission", "."]);
-  writeMadeUpProject(repo, madeUpPlan(DOCK, 1492));
+  writeMadeUpProject(repo, madeUpPlan(DOCK, ITEMS));
   for (let i = 1; i <= 6; i++)
     fc(["say", "admiral", `T64 chat line ${i}`, "--from", "first-mate"]);
   core = startCore(hc, home);

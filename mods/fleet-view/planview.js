@@ -117,7 +117,10 @@ const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TA
 
 // ---------------------------------------------------------------- tree
 function treeView(host, t, p, s) {
-  const rows = treeRows(s.model, s.open);
+  const all = treeRows(s.model, s.open);
+  // The chosen item is always among them.
+  const sel = s.sel || s.scope, at = sel ? all.findIndex((r) => r.item.id === sel) : -1;
+  const most = Math.max(host.light ? TREE_LIGHT : s.treeRows ?? TREE_ROWS, at + 5), rows = all.slice(0, most);
   return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
     // A task opens to its work items and shows its detail; a work item shows its detail (task P10.SS1.SH1.T84).
     const isTask = item.level === "task";
@@ -141,7 +144,8 @@ function treeView(host, t, p, s) {
       .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
         .child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))
         .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
-  }));
+  })).when(all.length > rows.length, (el) => el.child(button(t, "mp-plan-tree-more", `${all.length - rows.length} more`,
+    (_e, cx) => { s.treeRows = (s.treeRows ?? TREE_ROWS) + TREE_ROWS; cx.notify(); }, { small: true, ghost: true })));
 }
 
 // ---------------------------------------------------------------- workflow runs
@@ -168,12 +172,20 @@ function workflowsCard(t, s) {
 
 // ---------------------------------------------------------------- board
 /** How many cards a column shows, and how many more a click brings. */
-export const CARDS = 20;
+export const CARDS = 8;
+/**
+ * Task P30.SS1.SH1.T64: the tree's rows of one draw; the rest a click away. A plan of 2,400 items has 180 rows with only its
+ * Planets open, and with the board under them a draw took about 50 ms, all the runtime gives it.
+ */
+export const TREE_ROWS = 60;
+/** While draws must be short (drawpace.js) the tree has the rows that fill a window, and each column of the board two cards. */
+export const TREE_LIGHT = 30;
+export const CARDS_LIGHT = 2;
 function board(host, t, p, s) {
   // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
   if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
-  const cols = s.cols, most = (st) => s.cards?.[st] ?? CARDS;
+  const cols = s.cols, most = (st) => (host.light ? CARDS_LIGHT : s.cards?.[st] ?? CARDS);
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
@@ -190,7 +202,7 @@ function board(host, t, p, s) {
         .child(delegateRow(host, t, p, s, x));
     }))
     .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
-      (_e, cx) => { (s.cards ??= {})[c.status] = most(c.status) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
+      (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
 }
 
 // ---------------------------------------------------------------- delegate (task P21.SS2.SH1.T1)

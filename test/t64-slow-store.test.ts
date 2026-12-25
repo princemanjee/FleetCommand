@@ -267,9 +267,9 @@ describe("a view whose draw the runtime cut off", () => {
         return null;
       }
     };
-    /** Runs the timers set so far; how long each waited. */
+    /** Runs the timers set so far, but the one that ends short draws (t64-start-and-link); how long each waited. */
     const tick = () => {
-      const due = timers.splice(0);
+      const due = timers.splice(0).filter((t) => t.ms < 5000);
       for (const t of due) t.f(cx);
       return due.map((t) => t.ms);
     };
