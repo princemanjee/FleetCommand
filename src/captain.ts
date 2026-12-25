@@ -265,7 +265,7 @@ export function renderCaptainBrief(a: {
     "  - The budget shield is used up, a credential or login is wanted, or anything is destructive, irreversible or security-sensitive.",
     "  - The ask of a Task is unclear or has to change.",
     "  Ask with one line, evidence first, then the options and your recommendation:",
-    `  fleetctl captain send ${ship.id} "<line>" --to ${upFlag}`,
+    `  fleetctl captain send ${ship.id} '<line>' --to ${upFlag}`,
     "",
     "Messages",
     `  ${planet === undefined ? "The First Mate writes" : "Your Admiral and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
@@ -274,7 +274,7 @@ export function renderCaptainBrief(a: {
     "",
     "Definition of done",
     "  Every Task of the Ship is done and its work is on the Ship's branch.",
-    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} "<what the Ship delivered>" --to ${upFlag}`,
+    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} '<what the Ship delivered>' --to ${upFlag}`,
   );
   return `${lines.join("\n")}\n`;
 }

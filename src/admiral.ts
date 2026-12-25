@@ -180,7 +180,7 @@ export function renderAdmiralBrief(a: {
   if (ships.length === 0) lines.push("  This Planet has no Ships yet.");
   for (const s of ships)
     lines.push(
-      `  ${s.id}  ${s.title}  [${s.status}]: fleetctl captain send ${s.id} "<order>" --to captain`,
+      `  ${s.id}  ${s.title}  [${s.status}]: fleetctl captain send ${s.id} '<order>' --to captain`,
     );
   lines.push(
     "  A Ship that has no Captain yet is launched and given one by the First Mate; ask for it.",
@@ -190,7 +190,7 @@ export function renderAdmiralBrief(a: {
     "  - A Captain reports needs-decision, blocked or failed and the answer is not in the epic's brief.",
     "  - Anything needs the Fleet Admiral's word: a merge, a credential, money, or anything destructive or irreversible.",
     "  Ask with one line, evidence first, then the options and your recommendation:",
-    `  fleetctl admiral send ${planet.id} "<line>" --to first-mate`,
+    `  fleetctl admiral send ${planet.id} '<line>' --to first-mate`,
     "",
     "Messages",
     `  The First Mate and your Captains write to your inbox (a Captain's line starts "Captain of <ship>:"). Read it with: fleetctl inbox list ${admiralInbox(planet.id)}`,
@@ -198,7 +198,7 @@ export function renderAdmiralBrief(a: {
     "",
     "Reporting",
     "  Report one line to the First Mate when a Ship is done, when a Captain is stuck, and when the Planet is done.",
-    `  fleetctl admiral send ${planet.id} "<what changed>" --to first-mate`,
+    `  fleetctl admiral send ${planet.id} '<what changed>' --to first-mate`,
   );
   return `${lines.join("\n")}\n`;
 }

@@ -38,7 +38,7 @@ import { CHAIN_RANKS } from "../src/chain.ts";
 import { commission } from "../src/commission.ts";
 import { claudeLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { bashPatterns } from "../src/level-bash.ts";
+import { bashPatterns, checkLevelCommand } from "../src/level-bash.ts";
 import { firstMateLaunchOptions, prepareFirstMateFolder } from "../src/hq.ts";
 import {
   builtBlockSection,
@@ -46,6 +46,7 @@ import {
   LevelTemplateError,
   levelBuiltLines,
   levelHookSettings,
+  SHELL_FORM_LINES,
   levelLaunch,
   levelReportLines,
   loadLevelTemplate,
@@ -482,14 +483,17 @@ describe("a level's template for one run", () => {
       ?.text as string;
     const wide = builtin
       .replace('effort = "high"', 'effort = "low"')
-      .replace('  "Bash(cat:*)",', '  "Bash(cat:*)",\n  "Bash(rm:*)",');
+      .replace(
+        '  "Bash(ls:*)",',
+        '  "Bash(ls:*)",\n  "Bash(fleetctl chain:*)",',
+      );
     expect(wide).not.toBe(builtin);
     const dir = join(repo, ".fleet", "agents");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "captain.toml"), wide);
     const before = loadLevelTemplate("captain", { ...LOAD, repoRoot: repo });
     expect(before.template.effort).toBe("high");
-    expect(before.template.tools.allow).not.toContain("Bash(rm:*)");
+    expect(before.template.tools.allow).not.toContain("Bash(fleetctl chain:*)");
     // On another branch it still does not count.
     git(repo, "checkout", "-q", "-b", "other");
     git(repo, "add", "-f", ".fleet/agents/captain.toml");
@@ -510,7 +514,7 @@ describe("a level's template for one run", () => {
     git(repo, "merge", "-q", "other");
     const after = loadLevelTemplate("captain", { ...LOAD, repoRoot: repo });
     expect(after.template.effort).toBe("low");
-    expect(after.template.tools.allow).toContain("Bash(rm:*)");
+    expect(after.template.tools.allow).toContain("Bash(fleetctl chain:*)");
   });
 
   test("--class and --model change one run only, as dispatch does; the template stays as it is", () => {
@@ -1094,5 +1098,72 @@ describe("each orchestrator's brief has the block naming its template", () => {
     expect(contract.indexOf("## How you are built")).toBeGreaterThan(
       contract.indexOf("## Owner's standing orders"),
     );
+  });
+
+  // Review 0018: a level is told the form its shell takes, and every command its brief shows
+  // must itself be in that form and be one of its template's commands.
+  test("every command in the Captain's and the Admiral's brief fits the plain form and the template; the Commodore's template lines hold none", async () => {
+    const repo = await sampleRepo();
+    const io = { home: base, classes: CLASSES, install: false as const };
+    const captain = await cli(
+      (a, o) => runCaptainCommand(a, { ...o, ...io, window: null }),
+      ["brief", "ship", "--repo", repo],
+    );
+    const admiral = await cli(
+      (a, o) => runAdmiralCommand(a, { ...o, ...io }),
+      ["brief", "P1", "--repo", repo],
+    );
+    expect(captain.code).toBe(0);
+    expect(admiral.code).toBe(0);
+    /** The commands a brief shows: each run of words from `fleetctl` or `git` on. */
+    const commandsIn = (brief: string): string[] =>
+      [
+        ...brief.matchAll(
+          /(?<![A-Za-z])(?:fleetctl|git)(?: (?:'[^'\n]*'|<[^>\n]*>|[A-Za-z0-9_.\/:=,@%+|&-]+))+/g,
+        ),
+      ]
+        .map((m) => m[0].replace(/[.,:]+$/, ""))
+        // A placeholder stands for a plain word the Captain fills in.
+        .map((c) => c.replace(/<[^>]*>/g, "x"));
+    for (const [level, brief] of [
+      ["captain", captain.out],
+      ["admiral", admiral.out],
+    ] as const) {
+      const patterns = bashPatterns(
+        loadLevelTemplate(level, { ...LOAD, repoRoot: repo }).template.tools
+          .allow,
+      );
+      const commands = commandsIn(brief);
+      expect(commands.length).toBeGreaterThanOrEqual(4);
+      for (const c of commands) {
+        const v = checkLevelCommand(c, patterns);
+        expect(`${level}: ${c}: ${v.reason ?? "allowed"}`).toBe(
+          `${level}: ${c}: allowed`,
+        );
+      }
+      // No command is shown in double quotes, which the form does not take.
+      expect(brief).not.toMatch(/fleetctl [^\n]*"</);
+      // The brief says what form the shell takes, and how to write a message.
+      for (const line of SHELL_FORM_LINES) expect(brief).toContain(line);
+      expect(brief).toContain("Write a message without an apostrophe");
+    }
+    expect(commandsIn(captain.out)).toContain(
+      "fleetctl captain send ship 'x' --to admiral",
+    );
+    expect(commandsIn(captain.out)).toContain("git log --oneline | head -5");
+    // The First Mate and the Orchestrator are not held to the form, so they are not told it.
+    const mate = levelBuiltLines(
+      loadLevelTemplate("machine", { ...LOAD }),
+      "this machine",
+    ).join("\n");
+    expect(mate).not.toContain("one plain form only");
+    // The Commodore has no brief of its own until ticket 04; its template's own lines show no command.
+    const commodore = builtinTemplates().find((t) => t.slug === "commodore")
+      ?.text as string;
+    expect(
+      commandsIn(
+        commodore.replace(/^#.*$/gm, "").replace(/Bash\([^)]*\)/g, ""),
+      ),
+    ).toEqual([]);
   });
 });

@@ -120,6 +120,13 @@ export const SHELL_HELD_CLASSES: readonly string[] = [
   "perplexity",
 ];
 
+/** What a level below the First Mate is told about its shell, in its brief. */
+export const SHELL_FORM_LINES: readonly string[] = [
+  "  Your shell takes one plain form only: one line; words of letters, digits and _ . / : = , @ % + -; any other text as one piece inside single quotes; commands joined by && or | only.",
+  "  Write a message without an apostrophe and without a backslash: do not, never the short form. A dollar sign is fine inside the single quotes.",
+  "  Your shell reads no files: read with the Read, Grep and Glob tools. head, tail, grep and wc only narrow what another command prints (git log --oneline | head -5).",
+];
+
 /** The tools the level hook is run before. */
 export const LEVEL_HOOK_TOOLS = "Bash|Read|Grep";
 
@@ -256,9 +263,14 @@ export function levelBuiltLines(
       title: subject,
       missingSkills: b.missingSkills,
     }),
-    OWNER_FACING_LEVELS.includes(b.level)
-      ? "  The tools in field 5 are approved without a prompt. Your other built-in tools, your skills and your own MCP servers stay on."
-      : `  The tools in field 5 are approved without a prompt. Your other built-in tools and your skills stay on; ${LOWER_LEVEL_OFF.join(", ")} are turned off, and a shell command outside field 5 is refused.`,
+    ...(OWNER_FACING_LEVELS.includes(b.level)
+      ? [
+          "  The tools in field 5 are approved without a prompt. Your other built-in tools, your skills and your own MCP servers stay on.",
+        ]
+      : [
+          `  The tools in field 5 are approved without a prompt. Your other built-in tools and your skills stay on; ${LOWER_LEVEL_OFF.join(", ")} are turned off, and a shell command outside field 5 is refused.`,
+          ...SHELL_FORM_LINES,
+        ]),
   ];
 }
 
