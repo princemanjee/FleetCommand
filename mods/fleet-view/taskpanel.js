@@ -108,6 +108,9 @@ function sendChat(host, cx) {
   });
 }
 
+// A plan without one task is more likely a plan whose file is away than a task that was removed (task P30.SS1.SH1.T62).
+export const NO_TASKS = "This task cannot be shown: its plan reads as empty now, its file may be away. It shows again when the plan is back.";
+
 // host: the Chat view (keeps tpProject, tpEvents and the panel's UI state).
 export function taskPanel(host, t, tp) {
   const p = host.tpProject;
@@ -123,7 +126,7 @@ export function taskPanel(host, t, tp) {
     .child(iconButton(t, "mp-tp-close", "x", () => closeTaskPanel(), "Close"));
   if (!x) {
     return shell(v_flex().size_full().child(top(null))
-      .child(p && p.slug === tp.slug ? div().px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).child("This task no longer exists.") : div().pt(T.sp.md).child(skeleton(t, 5, { avatar: false }))));
+      .child(p && p.slug === tp.slug ? div().px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(p.tasks.length ? "This task no longer exists." : NO_TASKS) : div().pt(T.sp.md).child(skeleton(t, 5, { avatar: false }))));
   }
   const key = `${p.slug}/${x.id}`;
   host.tpCtx = { p, x };

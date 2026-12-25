@@ -421,6 +421,20 @@ describe("the form", () => {
     expect(p.part("form")).toBeUndefined();
   });
 
+  test("the task panel says a plan that reads as empty is away, not that the task is gone", async () => {
+    const url = join(import.meta.dir, "../mods/fleet-view/taskpanel.js");
+    const { taskPanel, NO_TASKS } = await import(pathToFileURL(url).href);
+    const said = (tasks: { id: string }[]) =>
+      texts(
+        taskPanel({ tpProject: { slug: "x", name: "X", tasks } }, t, {
+          slug: "x",
+          id: "T1",
+        }),
+      );
+    expect(said([])).toContain(NO_TASKS);
+    expect(said([{ id: "T2" }])).toContain("This task no longer exists.");
+  });
+
   test("only the open item's row has the outline", () => {
     const p = page();
     click(p.row("P2"));
