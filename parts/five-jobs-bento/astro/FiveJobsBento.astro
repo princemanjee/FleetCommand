@@ -118,12 +118,23 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
   background: var(--art-fill, var(--surface-2));
 }
 .five-jobs-bento-picture img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: var(--art-fit, cover);
 }
-/* An item with no picture shows its icon large. */
+/* The item's icon, large, on a panel. It gives way to the picture and its own fill colour only when the picture has
+   loaded, so an item with no picture, or one that is late or missing, shows this and never an empty dark box. */
+.five-jobs-bento-loaded {
+  --art-fill: var(--picture-fill, var(--surface-2));
+}
+.five-jobs-bento-loaded .five-jobs-bento-picture-ph {
+  display: none;
+}
+.five-jobs-bento-missing img {
+  opacity: 0;
+}
 .five-jobs-bento-picture-ph {
   position: absolute;
   inset: 0;
@@ -339,8 +350,9 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
     {items.map((item, index) => (<Fragment>
     <article class={`five-jobs-bento-item${index === 0 ? ` five-jobs-bento-item--feature` : ``}`} aria-labelledby={`${id ? `${id ?? ""}` : `five-jobs-bento`}-${item.id ?? ""}`}>
       <div class="five-jobs-bento-art">
-        <div class="five-jobs-bento-picture" style={item.fill ? `--art-fill: ${item.fill ?? ""}; --art-fit: contain` : undefined}>
-          {item.image ? (<Fragment><img src={`${item.image ?? ""}`} alt={`${item.alt ?? ""}`} loading="lazy" decoding="async"></Fragment>) : (<Fragment><div class="five-jobs-bento-picture-ph" aria-hidden="true"><svg class="five-jobs-bento-svg" viewBox="0 0 24 24"><use href={`#five-jobs-bento-i-${item.icon ?? ""}`}></use></svg></div></Fragment>)}
+        <div class="five-jobs-bento-picture" style={item.fill ? `--picture-fill: ${item.fill ?? ""}; --art-fit: contain` : undefined}>
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><svg class="five-jobs-bento-svg" viewBox="0 0 24 24"><use href={`#five-jobs-bento-i-${item.icon ?? ""}`}></use></svg></div>
+          {item.image ? (<Fragment><img src={`${item.image ?? ""}`} alt={`${item.alt ?? ""}`} loading="lazy" decoding="async" onload="this.parentNode.classList.add('five-jobs-bento-loaded')" onerror="this.parentNode.classList.add('five-jobs-bento-missing')"></Fragment>) : null}
         </div>
       </div>
       <div class="five-jobs-bento-text">

@@ -102,12 +102,23 @@
   background: var(--art-fill, var(--surface-2));
 }
 .five-jobs-rows-picture img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: var(--art-fit, cover);
 }
-/* An item with no picture shows its icon large. */
+/* The item's icon, large, on a panel. It gives way to the picture and its own fill colour only when the picture has
+   loaded, so an item with no picture, or one that is late or missing, shows this and never an empty dark box. */
+.five-jobs-rows-loaded {
+  --art-fill: var(--picture-fill, var(--surface-2));
+}
+.five-jobs-rows-loaded .five-jobs-rows-picture-ph {
+  display: none;
+}
+.five-jobs-rows-missing img {
+  opacity: 0;
+}
 .five-jobs-rows-picture-ph {
   position: absolute;
   inset: 0;
@@ -273,8 +284,9 @@
     {% for part_item in include.items %}
     <article class="five-jobs-rows-item{% if forloop.first %} five-jobs-rows-item--feature{% endif %}" aria-labelledby="{% if include.id and include.id != "" %}{{ include.id | escape }}{% else %}five-jobs-rows{% endif %}-{{ part_item.id | escape }}">
       <div class="five-jobs-rows-art">
-        <div class="five-jobs-rows-picture"{% if part_item.fill and part_item.fill != "" %} style="--art-fill: {{ part_item.fill | escape }}; --art-fit: contain"{% endif %}>
-          {% if part_item.image and part_item.image != "" %}<img src="{{ part_item.image | escape }}" alt="{{ part_item.alt | escape }}" loading="lazy" decoding="async">{% else %}<div class="five-jobs-rows-picture-ph" aria-hidden="true"><svg class="five-jobs-rows-svg" viewBox="0 0 24 24"><use href="#five-jobs-rows-i-{{ part_item.icon | escape }}"></use></svg></div>{% endif %}
+        <div class="five-jobs-rows-picture"{% if part_item.fill and part_item.fill != "" %} style="--picture-fill: {{ part_item.fill | escape }}; --art-fit: contain"{% endif %}>
+          <div class="five-jobs-rows-picture-ph" aria-hidden="true"><svg class="five-jobs-rows-svg" viewBox="0 0 24 24"><use href="#five-jobs-rows-i-{{ part_item.icon | escape }}"></use></svg></div>
+          {% if part_item.image and part_item.image != "" %}<img src="{{ part_item.image | escape }}" alt="{{ part_item.alt | escape }}" loading="lazy" decoding="async" onload="this.parentNode.classList.add('five-jobs-rows-loaded')" onerror="this.parentNode.classList.add('five-jobs-rows-missing')">{% endif %}
         </div>
       </div>
       <div class="five-jobs-rows-text">

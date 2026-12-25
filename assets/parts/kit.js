@@ -444,7 +444,7 @@ ${part.layout.trim()}
       },
       html: {
         label: "HTML",
-        steps: "Paste this where the section goes, and change the words in it. It needs nothing else.",
+        steps: "Paste this where the section goes, and change the words in it.",
         code: "",
       },
       handlebars: {
@@ -557,7 +557,7 @@ ${astro}
     return (c ^ 0xffffffff) >>> 0;
   }
 
-  /** The files as an uncompressed .zip, each path under `folder`. */
+  /** The files (text, or bytes for a picture) as an uncompressed .zip, each path under `folder`. */
   function zip(folder, all) {
     const utf8 = new TextEncoder();
     const chunks = [];
@@ -577,7 +577,7 @@ ${astro}
     };
     for (const [path, text] of Object.entries(all)) {
       const name = utf8.encode(folder + path);
-      const body = utf8.encode(text);
+      const body = typeof text === "string" ? utf8.encode(text) : text;
       const start = at;
       // Version, the UTF-8 names flag, no compression, 1 Jan 1980, checksum, sizes, name length.
       const common = (o) => [

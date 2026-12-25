@@ -59,6 +59,15 @@ for (const kind of ["jekyll", "astro"])
   cpSync(join(fixtures, kind), join(work, kind), { recursive: true });
 
 for (const p of parts) {
+  const img = join(root, "parts", p.name, "html", "img");
+  if (existsSync(img))
+    for (const d of [
+      dirs.jekyll,
+      join(dirs.astro, "public"),
+      dirs.html,
+      dirs.handlebars,
+    ])
+      cpSync(img, join(d, "img"), { recursive: true });
   const at = kit.paths(p.name);
   // The files as they stand in parts/, not made afresh: what a person copies is what is checked.
   const file = (kind: string) =>
@@ -111,7 +120,7 @@ let wrong = 0;
 for (const p of parts) {
   const built: Record<string, string> = {
     jekyll: join(dirs.jekyll, "_site", `${p.name}.html`),
-    astro: join(dirs.astro, "dist", p.name, "index.html"),
+    astro: join(dirs.astro, "dist", `${p.name}.html`),
     handlebars: join(dirs.handlebars, `${p.name}.html`),
   };
   const html = normalise(

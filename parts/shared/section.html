@@ -8,8 +8,9 @@
     {{#each items}}
     <article class="{{part}}-item{{#if @first}} {{part}}-item--feature{{/if}}" aria-labelledby="{{#if id}}{{id}}{{else}}{{part}}{{/if}}-{{item.id}}">
       <div class="{{part}}-art">
-        <div class="{{part}}-picture"{{#if item.fill}} style="--art-fill: {{item.fill}}; --art-fit: contain"{{/if}}>
-          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="async">{{else}}<div class="{{part}}-picture-ph" aria-hidden="true"><svg class="{{part}}-svg" viewBox="0 0 24 24"><use href="#{{part}}-i-{{item.icon}}"></use></svg></div>{{/if}}
+        <div class="{{part}}-picture"{{#if item.fill}} style="--picture-fill: {{item.fill}}; --art-fit: contain"{{/if}}>
+          <div class="{{part}}-picture-ph" aria-hidden="true"><svg class="{{part}}-svg" viewBox="0 0 24 24"><use href="#{{part}}-i-{{item.icon}}"></use></svg></div>
+          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="async" onload="this.parentNode.classList.add('{{part}}-loaded')" onerror="this.parentNode.classList.add('{{part}}-missing')">{{/if}}
         </div>
       </div>
       <div class="{{part}}-text">

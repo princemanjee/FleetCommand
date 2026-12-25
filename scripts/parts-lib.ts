@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -40,16 +41,18 @@ export type Part = {
   theme: string;
   icons: Record<string, string>;
 };
-/** A set of files, each by its path. */
-export type Files = Record<string, string>;
+/** A set of text files, each by its path. */
+export type Texts = Record<string, string>;
+/** A set of files, pictures among them, each by its path. */
+export type Files = Record<string, string | Uint8Array>;
 export type Kit = {
   checkName(name: string): string;
   checkOptions(o: object): Options;
   fromLook(css: string, look: string): string;
   layoutSettings(layout: string): Record<string, string>;
   css(part: Part): string;
-  exports(part: Part): Files;
-  files(part: Part): Files;
+  exports(part: Part): Texts;
+  files(part: Part): Texts;
   paths(name: string): Record<string, string>;
   usage(
     name: string,
@@ -63,6 +66,8 @@ export const kit = (globalThis as unknown as { FleetParts: Kit }).FleetParts;
 
 /** The gallery page's data, every part's sources. */
 export const DATA_FILE = "assets/parts/parts.data.js";
+/** The gallery page's copy of each part's pictures, one folder per part. */
+export const GALLERY_PICTURES = "assets/parts/img";
 
 const text = (f: string) => readFileSync(f, "utf8").replace(/\r\n/g, "\n");
 
@@ -117,13 +122,40 @@ export function loadPart(root: string, name: string): Part {
   };
 }
 
+/**
+ * The pictures a part's content names as img/<file>, by file name. They sit in the part's html/img folder, beside its
+ * HTML; a shipped part's part.json says where its originals are instead (`pictures`).
+ */
+export function pictures(root: string, part: Part): Record<string, Buffer> {
+  const dir = join(root, "parts", part.name);
+  const j = JSON.parse(text(join(dir, "part.json")));
+  const from = join(dir, j.pictures ?? "html/img");
+  const out: Record<string, Buffer> = {};
+  for (const i of part.content.items) {
+    const file = /^img\/([\w.-]+)$/.exec(i.image ?? "")?.[1];
+    if (!file) continue;
+    if (!existsSync(join(from, file)))
+      throw new Error(
+        `${part.name}: the content names the picture img/${file}, which is not in ${from}`,
+      );
+    out[file] = readFileSync(join(from, file));
+  }
+  return out;
+}
+
 /** Everything `parts:build` writes, by path from the repository root. */
 export function outputs(root: string): Files {
   const out: Files = {};
   const parts = partNames(root).map((n) => loadPart(root, n));
-  for (const p of parts)
+  for (const p of parts) {
     for (const [f, body] of Object.entries(kit.exports(p)))
       out[`parts/${p.name}/${f}`] = body;
+    for (const [f, body] of Object.entries(pictures(root, p))) {
+      out[`parts/${p.name}/html/img/${f}`] = body;
+      // The site leaves parts/ out, so the gallery page has its own copy.
+      out[`${GALLERY_PICTURES}/${p.name}/${f}`] = body;
+    }
+  }
   const data = {
     theme: parts[0]?.theme ?? "",
     icons: parts[0]?.icons ?? {},
@@ -136,11 +168,24 @@ export function outputs(root: string): Files {
 
 /** The outputs that are missing or not what the sources make now. */
 export function staleOutputs(root: string): string[] {
+  const same = (f: string, body: string | Uint8Array) =>
+    existsSync(join(root, f)) &&
+    (typeof body === "string"
+      ? text(join(root, f)) === body
+      : readFileSync(join(root, f)).equals(body));
   return Object.entries(outputs(root))
-    .filter(
-      ([f, body]) => !existsSync(join(root, f)) || text(join(root, f)) !== body,
-    )
-    .map(([f]) => f);
+    .filter(([f, body]) => !same(f, body))
+    .map(([f]) => f)
+    .concat(leftPictures(root));
+}
+
+/** The gallery's picture folders of parts that are gone. */
+function leftPictures(root: string): string[] {
+  const dir = join(root, GALLERY_PICTURES);
+  const names = partNames(root);
+  return (existsSync(dir) ? readdirSync(dir) : [])
+    .filter((n) => !names.includes(n))
+    .map((n) => `${GALLERY_PICTURES}/${n}`);
 }
 
 export function writeFiles(root: string, files: Files): void {
@@ -155,6 +200,8 @@ export function writeFiles(root: string, files: Files): void {
 export function buildParts(root: string): string[] {
   const out = outputs(root);
   writeFiles(root, out);
+  for (const d of leftPictures(root))
+    rmSync(join(root, d), { recursive: true, force: true });
   return Object.keys(out);
 }
 
