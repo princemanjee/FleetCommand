@@ -24,6 +24,7 @@ import {
 } from "./adapters.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
 import { listBerths } from "./berth.ts";
+import type { ChainRank } from "./chain.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -35,7 +36,11 @@ import {
 } from "./dispatch.ts";
 import { builtBlockLines } from "./dispatch-template.ts";
 import { repoName } from "./fleet-home.ts";
-import { type LimitsLaunch, mergeOpencodeConfig } from "./harness-limits.ts";
+import {
+  globalInstructionsOff,
+  type LimitsLaunch,
+  mergeOpencodeConfig,
+} from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
@@ -57,6 +62,7 @@ import {
   release,
   reserve,
 } from "./reservations.ts";
+import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
 
 export const FIGHTER_LAUNCH_EVENT = "fighter.launch";
 export const FIGHTER_ACCEPT_EVENT = "fighter.accept";
@@ -86,11 +92,15 @@ export interface FighterDeps {
   routing?: RoutingResolver;
   platform?: Platform;
   home?: string;
+  /** The fleet home whose rule cards a launch takes; default: this machine's (`getFleetHome`). */
+  fleetHome?: string;
   ledger?: LedgerOptions;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   /** Reads the harness's help to learn which flags its version takes; default: probeProgram. */
   probe?: (argv: string[]) => string | null;
+  /** Finds the rule card a launch gets (src/rule-cards.ts); default: this machine's fleet home. */
+  ruleCard?: RuleCardSource;
 }
 
 /**
@@ -164,6 +174,8 @@ export function renderLieutenantBrief(a: {
   parent: string;
   /** The "How you are built" lines for a Fighter started from a template. */
   built?: string[];
+  /** The Fighter's rule card as brief lines (src/rule-cards.ts). Absent: the brief says nothing about cards. */
+  card?: string[];
 }): string {
   const lines = [
     `Lieutenant's brief: ${a.item.id}`,
@@ -180,6 +192,8 @@ export function renderLieutenantBrief(a: {
     ...a.files.map((f) => `  ${f}`),
     "  Edit only these files. Another Fighter may hold the files around them.",
     ...(a.built === undefined || a.built.length === 0 ? [] : ["", ...a.built]),
+    // The owner's standing rules for a Fighter, in place of the whole rule pack (task P29.SS5.SH1.T1).
+    ...(a.card === undefined || a.card.length === 0 ? [] : ["", ...a.card]),
     "",
     "Rules",
     "  You are a Lieutenant, flown by the Commander who started you, in the Commander's berth.",
@@ -444,6 +458,15 @@ export async function launchFighter(
 
   let address: string;
   let limits: LimitsLaunch | undefined;
+  // The Fighter's rule card, when this machine has one: only then are the global instructions off.
+  const cardLines = (
+    deps.ruleCard ??
+    ((rank: ChainRank) =>
+      launchRuleCard(
+        rank,
+        deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
+      ))
+  )("fighter");
   try {
     // The template's effort, tools and MCP servers, as dispatch gives them (same arguments).
     if (input.template !== undefined) {
@@ -460,6 +483,7 @@ export async function launchFighter(
           berth: berth.path,
           platform: p.platform,
           probe: deps.probe ?? probeProgram,
+          ruleCard: cardLines !== null,
         },
       );
       for (const f of limits.files) {
@@ -467,7 +491,16 @@ export async function launchFighter(
         writeFileSync(f.path, f.content);
       }
     }
-    const limitsArgs = limits?.extraArgs ?? [];
+    // The global instructions go off only when the brief carries the Fighter's rule card (task
+    // P29.SS5.SH1.T1); with no card the launch is as it was.
+    const off =
+      limits ??
+      (cardLines === null
+        ? undefined
+        : globalInstructionsOff(input.shipClass.name, {
+            platform: p.platform,
+          }));
+    const limitsArgs = off?.extraArgs ?? [];
     const routed =
       deps.routing === undefined
         ? undefined
@@ -492,10 +525,11 @@ export async function launchFighter(
           : { extraArgs: [...(routed?.extraArgs ?? []), ...limitsArgs] }),
         env: (() => {
           const env: Record<string, string> = {
+            ...off?.userEnv,
             FLEET_TARGET: item.id,
             FLEET_PARENT: input.parent,
             ...routed?.env,
-            ...limits?.env,
+            ...off?.env,
           };
           if (limits?.opencodeConfig !== undefined)
             env.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
@@ -511,6 +545,7 @@ export async function launchFighter(
           task,
           files: patterns,
           parent: input.parent,
+          ...(cardLines === null ? {} : { card: cardLines }),
           ...(input.template === undefined
             ? {}
             : {
