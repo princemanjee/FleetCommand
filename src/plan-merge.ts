@@ -19,6 +19,18 @@
 //   * With no common base (the migration), every item of each side is kept, and items of the same level and title
 //     under different ids are listed as possible duplicates (the FleetCommand docs work is P3 on one machine and
 //     P12 on the other).
+//   * A side an older FleetCommand wrote last has no such records (src/plan-seal.ts tells). What it changed counts and
+//     is listed; what it only wrote over, from an old copy, is put back and listed (`caughtUp`).
+import {
+  covers,
+  isSealed,
+  joinSeals,
+  meet,
+  sealOf,
+  sealRecord,
+  type Version,
+  versionOf,
+} from "./plan-seal.ts";
 import type {
   HoldState,
   Plan,
@@ -33,7 +45,14 @@ export interface PlanConflict {
   at: string;
   /** The machine that merged. */
   on: string;
-  kind: "field" | "renumbered" | "removed" | "duplicate" | "restored" | "gone";
+  kind:
+    | "field"
+    | "renumbered"
+    | "removed"
+    | "duplicate"
+    | "restored"
+    | "gone"
+    | "seal";
   /** The item (its id after the merge). */
   id: string;
   /** The field, for kind "field". */
@@ -70,10 +89,11 @@ export function conflictKey(c: PlanConflict): string {
 type GoneField = "status" | "accepted" | "hold";
 const GONE_FIELDS: GoneField[] = ["status", "accepted", "hold"];
 
-const goneKey = (id: string, field?: string) => `${id}\u0000${field ?? ""}`;
+export const goneKey = (id: string, field?: string) =>
+  `${id}\u0000${field ?? ""}`;
 
 /** The "gone" records of a list, by item and field; the newest of each. */
-function goneRecords(
+export function goneRecords(
   list: PlanConflict[] | undefined,
 ): Map<string, PlanConflict> {
   const out = new Map<string, PlanConflict>();
@@ -127,7 +147,12 @@ export function recordGone(
   before: Plan | undefined,
   after: Plan,
   conflicts: PlanConflict[],
-  o: { machine: string; now?: string },
+  o: {
+    machine: string;
+    now?: string;
+    /** What not to record (a change that has its record, an item that moved). */
+    skip?: (item: PlanItem, field?: GoneField) => boolean;
+  },
 ): PlanConflict[] {
   if (before === undefined) return conflicts;
   const now = new Map(after.items.map((i) => [i.id, i]));
@@ -135,6 +160,7 @@ export function recordGone(
   const fresh = new Map<string, PlanConflict>();
   const stamp = o.now ?? new Date().toISOString();
   const note = (item: PlanItem, field: GoneField | undefined, what: string) => {
+    if (o.skip?.(item, field) === true) return;
     const k = goneKey(item.id, field);
     const last = had.get(k)?.at;
     fresh.set(k, {
@@ -313,6 +339,72 @@ export interface MergeOptions {
   /** Names for the two sides in conflict lines; default "this side" and "merged in". */
   oursName?: string;
   theirsName?: string;
+  /** The newest sealed copy kept that a plan at version `v` has seen all of (src/plan-seal.ts). */
+  ancestor?: (v: Version) => SharedPlan | undefined;
+}
+
+/** What a person wrote in an item, which an old copy can write over unseen. */
+const TEXT_FIELDS = ["title", "desc", "priority"] as const;
+
+/** How a side of a merge was written: by this build, by an older one, or by either from an old copy. */
+interface Seen {
+  plan: SharedPlan;
+  /** This build wrote it last, so all it took away has a record. */
+  sealed: boolean;
+  /** It lacks something the base has seen, and no kept copy tells what it was made from. */
+  behind: boolean;
+  /** What had been written over and is put back. */
+  put: Omit<PlanConflict, "at" | "on">[];
+}
+
+/**
+ * `side` as a side of a merge from `base`. An old copy written over a newer one is first merged with the base from
+ * the copy it was made from: what that machine changed stays, what it only wrote over comes back and is listed.
+ */
+export function caughtUp(
+  base: SharedPlan | undefined,
+  side: SharedPlan,
+  opts: MergeOptions,
+): Seen {
+  if (base === undefined)
+    return { plan: side, sealed: true, behind: false, put: [] };
+  const sealed = isSealed(side);
+  const vb = versionOf(base);
+  const vs = versionOf(side);
+  if (covers(vs, vb)) return { plan: side, sealed, behind: false, put: [] };
+  const from = opts.ancestor?.(meet(vb, vs));
+  // Two sealed copies that had not met are an ordinary merge: nothing was written over.
+  const old = !sealed || covers(vb, vs);
+  if (from === undefined) return { plan: side, sealed, behind: old, put: [] };
+  const plan = mergePlans(from, base, side, opts).plan;
+  const put: Seen["put"] = [];
+  if (old) {
+    const was = new Map(side.items.map((i) => [i.id, i]));
+    const is = new Map(plan.items.map((i) => [i.id, i]));
+    const moves = movesOf(side.conflicts);
+    for (const b of base.items) {
+      const y = is.get(b.id);
+      if (y === undefined) continue;
+      const x = was.get(b.id);
+      if (x === undefined && wentTo(b, moves, was) !== undefined) continue;
+      const lost =
+        x === undefined
+          ? []
+          : [...TEXT_FIELDS, ...GONE_FIELDS].filter(
+              (f) => !same(x[f], b[f]) && same(y[f], b[f]),
+            );
+      if (x !== undefined && lost.length === 0) continue;
+      const names = lost.map((f) =>
+        f === "desc" ? "description" : f === "hold" ? "decision" : f,
+      );
+      put.push({
+        kind: "restored",
+        id: b.id,
+        line: `${b.id} "${short(b.title)}": ${x === undefined ? "it" : `its ${names.join(", ")}`} had gone: an old copy was written over the plan; put back`,
+      });
+    }
+  }
+  return { plan, sealed: true, behind: false, put };
 }
 
 export interface MergeResult {
@@ -791,6 +883,7 @@ function mergeConflicts(
   // What was taken away on purpose is never cleared by a side that lacks it; the newest record of each stays.
   const gone = goneRecords([...b, ...o, ...t]);
   for (const c of [...o, ...t, ...b.filter((x) => x.kind === "gone")]) {
+    if (c.kind === "seal") continue; // the merge writes its own
     if (c.kind === "gone") {
       const k = goneKey(c.id, c.field);
       const newest = gone.get(k) as PlanConflict;
@@ -813,6 +906,70 @@ function pick<T>(b: T | undefined, o: T, t: T): T {
 }
 
 /**
+ * One Task under two ids becomes one again (task P30.SS1.SH1.T76): an older FleetCommand, or a stopped save, moved it
+ * where the other side had moved it elsewhere. Only the same level, title and creation time, only when a merge listed
+ * a move to one of the ids (an import can make two alike), and only a copy nothing hangs under is dropped.
+ */
+function joinDoubles(items: PlanItem[], sides: SharedPlan[], ctx: Ctx): void {
+  const movedTo = new Set(
+    [...sides.flatMap((s) => s.conflicts ?? []), ...ctx.added]
+      .filter((c) => c.kind === "renumbered")
+      .map((c) => c.id),
+  );
+  if (movedTo.size === 0) return;
+  const groups = new Map<string, PlanItem[]>();
+  for (const i of items) {
+    if (i.level !== "task" || i.created === undefined) continue;
+    const k = `${i.parent}\u0000${selfKey(i)}`;
+    groups.set(k, [...(groups.get(k) ?? []), i]);
+  }
+  const number = (i: PlanItem) => Number(/(\d+)$/.exec(i.id)?.[1] ?? 0);
+  for (const g of groups.values()) {
+    if (g.length < 2 || !g.some((i) => movedTo.has(i.id))) continue;
+    const needed = (i: PlanItem) =>
+      items.some((x) => x.parent === i.id || x.hold?.origin === i.id);
+    g.sort(
+      (a, b) =>
+        Number(needed(b)) - Number(needed(a)) ||
+        STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
+        number(a) - number(b),
+    );
+    const keep = g[0] as PlanItem;
+    for (const drop of g.slice(1)) {
+      if (needed(drop)) continue;
+      const at = items.findIndex((i) => i.id === keep.id);
+      items[at] = mergeItem(
+        undefined,
+        items[at] as PlanItem,
+        { ...drop, id: keep.id, ref: keep.ref },
+        ctx,
+      );
+      items.splice(items.indexOf(drop), 1);
+      for (const i of items)
+        if (i.after?.includes(drop.id))
+          i.after = [
+            ...new Set(i.after.map((a) => (a === drop.id ? keep.id : a))),
+          ].filter((a) => a !== i.id);
+      conflict(ctx, {
+        kind: "duplicate",
+        id: keep.id,
+        other: drop.id,
+        line: `${drop.id} "${short(drop.title)}" was ${keep.id} under a second id (two merges each moved it); it is one Task again`,
+      });
+      ctx.added.push({
+        at: ctx.now,
+        on: ctx.machine,
+        kind: "gone",
+        id: drop.id,
+        other: drop.created,
+        line: `${drop.id} "${short(drop.title)}": joined to ${keep.id}`,
+        acknowledged: true,
+      });
+    }
+  }
+}
+
+/**
  * Merge two plans that share the base `given` (undefined: they share nothing yet, the migration). `mine` is the side
  * doing the merge ("ours" below); its values win a tie. The result keeps the conflicts both sides had listed, less any one side cleared, plus
  * those this merge found.
@@ -831,11 +988,22 @@ export function mergePlans(
     added: [],
   };
   const renamed: MergeResult["renamed"] = [];
-  // First the ids a merge that reached one side only has given the other side's items.
-  const one = followMoves(given, mine, yours, "ours", ctx, renamed);
-  const two = followMoves(one.base, yours, one.mine, "theirs", ctx, renamed);
-  const ours = one.mine;
-  const theirs = two.mine;
+  // An old copy written over a newer one is brought up to date first (task P30.SS1.SH1.T76).
+  const seenO = caughtUp(given, mine, opts);
+  const seenT = caughtUp(given, yours, opts);
+  for (const c of [...seenO.put, ...seenT.put]) conflict(ctx, c);
+  // Then the ids a merge that reached one side only has given the other side's items.
+  const one = followMoves(given, seenO.plan, seenT.plan, "ours", ctx, renamed);
+  const two = followMoves(
+    one.base,
+    seenT.plan,
+    one.mine,
+    "theirs",
+    ctx,
+    renamed,
+  );
+  let ours = one.mine;
+  let theirs = two.mine;
   const base = two.base as SharedPlan | undefined;
   const sides = separate(base, ours, theirs, ctx, renamed);
   const o = sides.ours;
@@ -846,6 +1014,47 @@ export function mergePlans(
 
   // Task P30.SS1.SH1.T76: what each side took away itself, and where a side is an old copy written over a newer one.
   const goneB = goneRecords(base?.conflicts);
+  // An older build records nothing it takes away. What it changed counts, and is recorded for it here and listed:
+  // undoing it showed a rejected Task as accepted again. An item missing from an old copy is still kept.
+  const oldSteps: { was: PlanItem; field?: GoneField }[] = [];
+  const recorded = (
+    side: SharedPlan,
+    seen: Seen,
+    has: Map<string, PlanItem>,
+  ): SharedPlan => {
+    if (base === undefined || seen.sealed) return side;
+    const before = sideOf(goneB, side.conflicts);
+    const moves = movesOf(side.conflicts);
+    const conflicts = recordGone(
+      base,
+      { ...side, items: [...has.values()] },
+      side.conflicts ?? [],
+      {
+        machine: "an older FleetCommand",
+        now: ctx.now,
+        skip: (was, field) => {
+          if (before.took(was, field)) return true;
+          if (before.behind(was.id, field) !== undefined) return true;
+          // An acceptance or answer from before the one it replaces was not given now: it is old, and does not count.
+          const is = has.get(was.id);
+          if (field !== undefined && field !== "status" && is !== undefined) {
+            const set = setAt(is, field);
+            if (set !== "" && set < setAt(was, field)) return true;
+          }
+          if (
+            field === undefined &&
+            (seen.behind || wentTo(was, moves, has) !== undefined)
+          )
+            return true;
+          oldSteps.push({ was, ...(field === undefined ? {} : { field }) });
+          return false;
+        },
+      },
+    );
+    return conflicts.length === 0 ? side : { ...side, conflicts };
+  };
+  ours = recorded(ours, seenO, om);
+  theirs = recorded(theirs, seenT, tm);
   const sideO = sideOf(goneB, ours.conflicts);
   const sideT = sideOf(goneB, theirs.conflicts);
 
@@ -859,7 +1068,9 @@ export function mergePlans(
   ) => {
     const bi = bm.get(it.id);
     if (bi === undefined) {
-      if (base === undefined || it.created === undefined) return emit(it);
+      if (it.created === undefined) return emit(it);
+      // A recorded removal wins even where the text both last agreed on was lost.
+      if (base === undefined) return lacks.side.took(it) ? undefined : emit(it);
       // The very item both sides agreed was removed, back from an old copy: it stays removed.
       const agreed = goneB.get(goneKey(it.id));
       if (agreed?.other === it.created && has.side.behind(it.id) !== undefined)
@@ -913,6 +1124,7 @@ export function mergePlans(
   }
   for (const ti of t.items) if (!om.has(ti.id)) onlyOne(ti, O_, T_);
 
+  joinDoubles(items, [ours, theirs], ctx);
   // Bring back what one side removed and the other still needs: a parent, an `after` task, a decision's task.
   for (let guard = 0; guard < 1000; guard++) {
     const have = new Set(items.map((i) => i.id));
@@ -989,6 +1201,61 @@ export function mergePlans(
           : (O[k] ?? T[k]);
     if (v !== undefined) (plan as unknown as Record<string, unknown>)[k] = v;
   }
+  // What an older build changed with no record, and stands.
+  const final = new Map(items.map((i) => [i.id, i]));
+  const open = new Set(
+    [...(ours.conflicts ?? []), ...(theirs.conflicts ?? [])]
+      .filter((c) => c.acknowledged !== true)
+      .map((c) => c.line),
+  );
+  const list = (c: Omit<PlanConflict, "at" | "on">) => {
+    if (open.has(c.line)) return;
+    open.add(c.line);
+    conflict(ctx, c);
+  };
+  for (const { was, field } of oldSteps) {
+    const is = final.get(was.id);
+    const name = `${was.id} "${short(was.title)}"`;
+    const by =
+      "by an older FleetCommand, which keeps no record of it; taken as meant";
+    if (field === undefined) {
+      if (is === undefined)
+        list({ kind: "removed", id: was.id, line: `${name}: removed ${by}` });
+    } else if (is !== undefined && wentBack(was, is, field))
+      list({
+        kind: "field",
+        id: was.id,
+        field,
+        ...(is[field] === undefined ? {} : { kept: is[field] }),
+        other: was[field],
+        line: `${name}: ${
+          field === "status"
+            ? `set back from ${was.status} to ${is.status}`
+            : field === "accepted"
+              ? "its acceptance was cleared"
+              : "its decision was reopened"
+        } ${by}`,
+      });
+  }
+  // An old copy, and nothing kept that tells what it was made from: an older text may stand for a newer one.
+  for (const seen of [seenO, seenT])
+    if (seen.behind)
+      for (const x of seen.plan.items) {
+        const b = bm.get(x.id);
+        const is = final.get(x.id);
+        if (b === undefined || is === undefined) continue;
+        for (const f of TEXT_FIELDS)
+          if (!same(b[f], x[f]) && same(is[f], x[f]))
+            list({
+              kind: "field",
+              id: x.id,
+              field: f,
+              kept: x[f],
+              other: b[f],
+              line: `${x.id} "${short(b.title)}": its ${f === "desc" ? "description" : f} was taken from a copy made before the newest one; the other text was: ${short(String(b[f] ?? "(none)"))}`,
+            });
+      }
+
   const conflicts = [
     // An item that is in the plan is not removed: its record goes.
     ...mergeConflicts(base?.conflicts, ours.conflicts, theirs.conflicts).filter(
@@ -996,6 +1263,12 @@ export function mergePlans(
     ),
     ...ctx.added,
   ];
+  // The merge has seen what both sides had.
+  const seals = [ours, theirs]
+    .map((p) => sealOf(p))
+    .filter((s) => s !== undefined);
+  if (seals.length > 0)
+    conflicts.push(sealRecord(seals.reduce((a, b) => joinSeals(a, b))));
   if (conflicts.length > 0) plan.conflicts = conflicts;
   return { plan, added: ctx.added, renamed };
 }

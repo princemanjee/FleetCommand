@@ -101,9 +101,16 @@ export function clearUnreadable(root: string, where: string): void {
 /**
  * A record of a sync that did not get through (task P30.SS1.SH1.T76): `home-busy` for the plan home, `busy:<machine>`
  * for another machine. Both copies read fine; one changed at every try, or that machine's FleetCommand is too old.
+ * `home-away`: the plan home could not be reached or written. `share-late`: a save is in this machine's plan and not
+ * in its shared copy yet.
  */
 function isBusy(where: string): boolean {
-  return where === "home-busy" || where.startsWith("busy:");
+  return (
+    where === "home-busy" ||
+    where === "home-away" ||
+    where === "share-late" ||
+    where.startsWith("busy:")
+  );
 }
 
 /** The reason git gives a file it stopped a merge on (src/decision-files.ts). */

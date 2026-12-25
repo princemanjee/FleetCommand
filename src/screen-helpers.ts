@@ -29,7 +29,6 @@ import {
   readdirSync,
   readFileSync,
   readSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -46,6 +45,7 @@ import {
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { isReservedWindowsName, type Platform, stripBom } from "./paths.ts";
+import { RENAME_TRIES_MS, renameOver } from "./rename-over.ts";
 import { claudeLogDir, codexLogDir } from "./session-logs.ts";
 
 interface Known {
@@ -342,34 +342,7 @@ const LIVE_PART_TMP = /^live-last\.[A-Za-z0-9_-]+(\.\d+)?\.tmp$/;
 const LIVE_PAGE = /^[A-Za-z0-9_-]{1,120}$/;
 const LIVE_PART = /^part\.[A-Za-z0-9_-]+\.\d+\.json$/;
 
-/** Errors Windows gives for a rename over a file another process has open at that moment. */
-const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
-export const RENAME_TRIES_MS = 2000;
-
-/**
- * Rename `from` over `to`. On Windows a reader holding `to` open makes the rename fail (EPERM, EBUSY or EACCES) for as
- * long as it reads; this tries again every few milliseconds for up to two seconds, then gives up with the error.
- */
-export function renameOver(
-  from: string,
-  to: string,
-  rename: (a: string, b: string) => void = renameSync,
-  limitMs = RENAME_TRIES_MS,
-): void {
-  const until = Date.now() + limitMs;
-  let wait = 1;
-  for (;;) {
-    try {
-      rename(from, to);
-      return;
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code ?? "";
-      if (!BUSY.has(code) || Date.now() >= until) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
-      wait = Math.min(wait * 2, 50);
-    }
-  }
-}
+export { RENAME_TRIES_MS, renameOver };
 
 /**
  * `screen live-save <tmp>`: FleetView wrote its live values to `<fleet home>/live-last.<id>.tmp`; move that file over
