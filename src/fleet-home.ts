@@ -268,6 +268,12 @@ export interface FleetSettings {
    */
   skills_dir?: string;
   /**
+   * The owner's rule pack, a markdown file (task P29.SS5.SH1.T1): `bun scripts/rule-cards.ts`
+   * reads it and writes one rule card per level of the chain. Unset: the script must be given
+   * the file.
+   */
+  rule_pack?: string;
+  /**
    * Minimum free disk space in GB required on the Berth's volume before dispatch (default 20;
    * task P17.SS2.SH1.T1, src/disk-guard.ts).
    */
@@ -442,6 +448,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(typeof parsed.skills_dir === "string" &&
       parsed.skills_dir.trim() !== ""
         ? { skills_dir: parsed.skills_dir }
+        : {}),
+      ...(typeof parsed.rule_pack === "string" && parsed.rule_pack.trim() !== ""
+        ? { rule_pack: parsed.rule_pack }
         : {}),
       ...(typeof parsed.min_free_disk_gb === "number" &&
       Number.isFinite(parsed.min_free_disk_gb) &&

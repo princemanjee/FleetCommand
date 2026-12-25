@@ -22,6 +22,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { reaOfferLines } from "./rea-tool.ts";
+import { ruleCardLines } from "./rule-cards.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
@@ -122,6 +123,11 @@ export interface BriefInput {
   built?: string[];
   /** The Fighter templates this Commander may start with `fleetctl fighter launch --agent` (src/dispatch-template.ts). */
   fighters?: string[];
+  /**
+   * The Commander's rule card as brief lines (src/rule-cards.ts; task P29.SS5.SH1.T1); placed before
+   * the Rules. Default: the card inside the program.
+   */
+  card?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -283,6 +289,9 @@ export function renderBrief(input: BriefInput): string {
     lines.push("", ...input.built);
   if (input.fighters !== undefined && input.fighters.length > 0)
     lines.push("", ...input.fighters);
+  // The owner's standing rules for a Commander, in place of the whole rule pack: the launch has
+  // the global instructions off (task P29.SS5.SH1.T1).
+  lines.push("", ...(input.card ?? ruleCardLines("commander")));
   lines.push(
     "",
     "Rules",
