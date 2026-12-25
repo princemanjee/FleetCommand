@@ -1,6 +1,6 @@
 # Quick Start: Windows (PC) notes
 
-The Windows steps for the Quick Start, in PowerShell 7. Pictures: `docs/manuals/installation/img/pc-install-ui.png` and `docs/manuals/user/img/pc-dashboard.png`.
+The Windows steps for the Quick Start, in PowerShell 7.
 
 1. **Put the repos in the fleet root.** On the PC that is `W:\Code\Github`. FleetCommand itself lives at `W:\Code\Github\FleetCommand`.
 2. **Install Herdr.** The installer puts `herdr-app.exe` in `%LOCALAPPDATA%\Programs\herdr-app\` and `hc.exe` in `%LOCALAPPDATA%\Programs\herdr-core\`. Check both:

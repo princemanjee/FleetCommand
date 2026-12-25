@@ -91,7 +91,7 @@ describe("the site in this repository", () => {
     try {
       const src = join(docs, "manuals");
       buildSite({ src, out, mermaidJs: mermaidPath(), copyPictures: false });
-      const page = join(out, "user");
+      const page = join(out, "instructions");
       const html = readFileSync(join(page, "index.html"), "utf8");
       const pictures = [...html.matchAll(/<img src="([^"]+)"/g)];
       expect(pictures.length).toBeGreaterThan(0);
