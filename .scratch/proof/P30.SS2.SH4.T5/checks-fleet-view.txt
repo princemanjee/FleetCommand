@@ -1,0 +1,44 @@
+commission: mirrored the charter to the fleet home
+say: said b934703a in thread b934703a
+say: said fa7ea1b3 in thread fa7ea1b3
+say: said 7f2735cd in thread 7f2735cd
+---- 1. a line sent to the First Mate (fleet-view)
+PASS the First Mate's conversation is open (1 ms)
+frame: 1-first-mate-chat-history-fleet-view.png 
+PASS the typed line is saved as the box's draft (1011 ms)
+frame: 2-typed-with-a-file-fleet-view.png 
+PASS the sent line is in the window's backup (1052 ms)
+PASS the line went with its file
+PASS the sent line's saved draft is cleared (756 ms)
+frame: 3-sent-fleet-view.png 
+window closed
+PASS after the restart no draft is saved for the box
+frame: 4-after-restart-box-empty-line-in-chat-fleet-view.png 
+PASS an unsent line is saved as the box's draft (1032 ms)
+window closed
+PASS after the restart the unsent line is still saved
+frame: 5-after-restart-unsent-line-back-fleet-view.png 
+---- 3. the Agents explorer
+---- 2. Templates, then a terminal
+PASS the Templates page is open
+frame: 6-templates-page-fleet-view.png 
+spaces: { "spaces": [ { "id": "sp5100cf95e225ed98506dfed025fb97e6", "name": "fleet-hq", "folder": "W:\\Code\\Github\\FleetCommand\\.fleet\\spacedock\\cmd-P30.SS2.SH4.T5", "machine": null, "active": true, "tabs": [ { "id": "tbeea0114e59405e8b38b773938e9d68ba", "name": "first-mate", "active": true, "settled": false, "terminals": [ { "terminal": "t4", "pane": "p6b81bb55316aa31f4ddcc2c78024d322", "status": nu
+PASS a terminal is on show
+PASS the page under it is still Templates
+frame: 7-terminal-over-templates-fleet-view.png 
+
+window status: {
+  "zoom": 1.2,
+  "font_size": 15.6,
+  "ui_font_size": 15.6,
+  "space": "sp5100cf95e225ed98506dfed025fb97e6",
+  "tab": "tbeea0114e59405e8b38b773938e9d68ba",
+  "focused_pane": "p6b81bb55316aa31f4ddcc2c78024d322",
+  "layout": "fleet-view",
+  "agent": null,
+  "floats": {},
+  "overlays": [],
+  "errors": []
+}
+
+all checks passed
