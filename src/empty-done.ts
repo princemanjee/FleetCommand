@@ -189,6 +189,45 @@ export function lastDispatch(
 }
 
 /**
+ * Whether a branch with no changes left against `base` is work that is already on it (task P30.SS1.SH1.T47), not a
+ * branch nothing was built on: its tip is in `base`, and since the latest dispatch fleetctl merged the Task or the
+ * branch got a commit of its own (its reflog; a plain update from `base` is no commit).
+ */
+export function alreadyOnBase(
+  top: string,
+  task: string,
+  base: string,
+  records: readonly LedgerRecord[],
+): boolean {
+  if (git(top, ["merge-base", "--is-ancestor", "HEAD", base]) === undefined)
+    return false;
+  const sent = Date.parse(lastDispatch(records, task)?.ts ?? "") || 0;
+  if (
+    records.some(
+      (r) =>
+        r.kind === "ship.merge" &&
+        r.data?.task === task &&
+        Date.parse(r.ts) >= sent,
+    )
+  )
+    return true;
+  const log =
+    git(top, [
+      "reflog",
+      "show",
+      "--date=unix",
+      "--format=%gd %gs",
+      `refs/heads/fleet/cmd/${task}`,
+      "--",
+    ]) ?? "";
+  // git keeps whole seconds
+  return log.split("\n").some((l) => {
+    const m = /@\{(\d+)\} (?:commit|cherry-pick)\b/.exec(l);
+    return m !== null && Number(m[1]) >= Math.floor(sent / 1000);
+  });
+}
+
+/**
  * Whether a Task is build work: its latest dispatch was not a scout, and it is neither a REA task nor a grilling
  * Task (those finish with a written report, checked on their own). A Task with no dispatch record is build work.
  */

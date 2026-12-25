@@ -1,6 +1,6 @@
 // The one way the watcher's own checks run git: no console window (windowsHide), longpaths on.
 // Every start is counted so a check can report how many processes it began.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 
 let starts = 0;
 
@@ -35,4 +35,49 @@ export function runGitHidden(
     err: (r.stderr ?? "").trim() || (r.error?.message ?? ""),
     ...(timedOut ? { timedOut } : {}),
   };
+}
+
+/**
+ * The same git, without holding up the caller's process while it runs (task P30.SS1.SH1.T44): the watcher asks git of
+ * every isolated copy, and pushes, and while it waited for those its heartbeat stood still.
+ */
+export function runGitFree(
+  cwd: string,
+  args: string[],
+  timeoutMs?: number,
+  env?: Record<string, string>,
+): Promise<{ code: number; out: string; err: string; timedOut?: boolean }> {
+  starts += 1;
+  return new Promise((res) => {
+    const child = execFile(
+      "git",
+      ["-c", "core.longpaths=true", ...args],
+      {
+        cwd,
+        encoding: "utf8",
+        windowsHide: true,
+        env: { ...process.env, ...env },
+        maxBuffer: 256 * 1024 * 1024,
+        ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+      },
+      (e, stdout, stderr) => {
+        const timedOut = e?.killed === true && timeoutMs !== undefined;
+        const code =
+          e === null
+            ? 0
+            : timedOut
+              ? 124
+              : typeof e.code === "number"
+                ? e.code
+                : 127;
+        res({
+          code,
+          out: stdout.trim(),
+          err: stderr.trim() || (code === 127 ? (e?.message ?? "") : ""),
+          ...(timedOut ? { timedOut } : {}),
+        });
+      },
+    );
+    child.stdin?.end();
+  });
 }

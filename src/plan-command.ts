@@ -2,6 +2,7 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { agentCaller, refuseAgent } from "./agent-guard.ts";
 import {
   type BackfillRow,
   backfillPlan,
@@ -11,10 +12,7 @@ import {
   writeBackfillMarker,
 } from "./agent-suggest.ts";
 import { BerthError, listBerths } from "./berth.ts";
-import { LABEL_ROLE } from "./dispatch.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
-import { createHcClient } from "./herdr/client.ts";
-import { connectHc } from "./herdr/transport.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
 import {
   autoLandOn,
@@ -138,26 +136,6 @@ export interface PlanCommandOptions {
 /** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
 const NO_HOME_PULL = ["sync", "home", "merge-driver", "init", "import", "fold"];
 
-/** The roles of agents' terminals; the owner's own terminals carry none of them. */
-const AGENT_ROLES = ["commander", "fighter", "captain"];
-
-/** The role label of the terminal named by HC_TERMINAL_ID, asked of herdr-core. */
-async function terminalRole(
-  env: Record<string, string | undefined>,
-): Promise<string | undefined> {
-  const id = (env.HC_TERMINAL_ID ?? "").trim();
-  if (id === "") return undefined;
-  const session = await connectHc();
-  try {
-    const client = createHcClient(session);
-    await client.hello();
-    const t = await client.call("terminal.get", { terminal: id });
-    return t.labels?.[LABEL_ROLE];
-  } finally {
-    session.close();
-  }
-}
-
 /**
  * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
  * (a linked worktree) and in a terminal labelled with its role; where either cannot be told,
@@ -177,29 +155,32 @@ export async function assertNotAgent(
         : action === "add loops"
           ? "adds loops"
           : "starts, resumes or stops workflows";
-  let berth: string | undefined;
   try {
-    berth = resolveSpacedock(cwd, platform, o.home).berth;
+    resolveSpacedock(cwd, platform, o.home);
   } catch (e) {
     throw new PlanError(
       `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner or the supervisor ${verb}, so run it from the repository itself`,
     );
   }
-  if (berth !== undefined)
+  const caller = { ...o, cwd, platform };
+  // Accepting is how work is finished, so its refusal names what an agent does instead.
+  if (action === "accept") return refuseAgent(verb, caller);
+  const agent = await agentCaller(caller);
+  if (agent !== undefined)
     throw new PlanError(
-      `this is an agent's isolated copy (${berth}), and only the owner or the supervisor ${verb}; run it from the repository itself`,
+      `${agent.why}, and only the owner or the supervisor ${verb}; run it from ${agent.from}`,
     );
-  let role: string | undefined;
-  try {
-    role = await (o.callerRole ?? (() => terminalRole(o.env ?? process.env)))();
-  } catch {
-    // No core, or no such terminal: not an agent's terminal herdr-core knows.
-    role = undefined;
-  }
-  if (role !== undefined && AGENT_ROLES.includes(role))
-    throw new PlanError(
-      `this runs in an agent's terminal (${role}), and only the owner or the supervisor ${verb}; run it from your own terminal`,
-    );
+}
+
+/** Only the owner or the supervisor sets a Task done; an agent still closes its Task's work items. */
+async function refuseAgentDone(
+  root: string,
+  id: string,
+  so: { platform: Platform; home?: string },
+  o: PlanCommandOptions,
+): Promise<void> {
+  if (findItem(requirePlan(root, so), id).level === "task")
+    await refuseAgent("sets a Task done", o);
 }
 
 /**
@@ -1280,6 +1261,7 @@ export async function runPlanCommand(
           throw new PlanError("set needs at least one option to change");
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
+        if (changes.status === "done") await refuseAgentDone(root, id, so, o);
         const r = await setItem(root, id, changes, so);
         o.out(
           r.changed.length === 0
@@ -1465,6 +1447,7 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
+        if (verb === "done") await refuseAgentDone(root, id, so, o);
         const r = await moveItem(root, id, verb as StatusVerb, {
           ...so,
           reason: verb === "block" ? str(p, "reason") : undefined,

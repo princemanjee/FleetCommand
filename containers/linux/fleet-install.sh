@@ -242,14 +242,28 @@ join_store() {
   else
     rm -f "$state/livestore-last"
   fi
-  # The watcher is what feeds the store, and a `docker restart` ends it (nothing else starts one here). One watcher
-  # runs at a time, so starting it when one runs reports that one and exits 0.
-  "$HOME/.local/bin/fleetctl" watch --background >/dev/null 2>&1 || true
+}
+
+# Keep a watcher running: a container has no systemd user session, so the timer that starts an ended one on other
+# machines (`fleetctl watch autostart`) is not there. It looks every FLEET_WATCHER_EVERY seconds (default 30, as that
+# timer does), beside the loop below and not in it: there an ended watcher waited for up to a whole round, an install
+# and the live store join included, over 2 minutes on 25 Dec (task P30.SS1.SH1.T44). One stopped by hand stays stopped.
+keep_watcher() {
+  while kill -0 $$ 2>/dev/null; do # $$ is the keeper itself, also in here
+    if [ -x "$HOME/.local/bin/fleetctl" ]; then
+      case "$("$HOME/.local/bin/fleetctl" watch status 2>/dev/null)" in
+        "running pid"* | *"stopped by hand"*) ;;
+        *) "$HOME/.local/bin/fleetctl" watch --background >/dev/null 2>&1 || true ;;
+      esac
+    fi
+    sleep "${FLEET_WATCHER_EVERY:-30}"
+  done
 }
 
 case "${1:-}" in
   --watch)
     every="${2:-300}"
+    keep_watcher &
     while :; do
       once quiet watch || true
       join_store

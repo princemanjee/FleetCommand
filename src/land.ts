@@ -63,6 +63,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { withoutAgent } from "./agent-guard.ts";
 import { defaultBase, isClean } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { cancelChecks } from "./check-procs.ts";
@@ -1865,6 +1866,8 @@ export function startLandRun(root: string): boolean {
   try {
     const child = spawn(cmd, [...pre, "land", "run", "--root", root], {
       cwd: root,
+      // The landing is the queue's own, also when an agent's report starts it (task P30.SS1.SH1.T47).
+      env: withoutAgent(process.env),
       detached: true,
       stdio: ["ignore", log, log],
       windowsHide: true,
@@ -1901,6 +1904,28 @@ export async function catchupReported(
   const after = waits(task);
   if (after?.state === "queued") await (o.start ?? startLandRun)(root);
   return after?.state;
+}
+
+/**
+ * A `done` report from `task` whose branch is already in the default branch (task P30.SS1.SH1.T47): its
+ * open landing goes on now, also a stuck one, and finds nothing left to merge. Resolves with the
+ * landing's state afterwards, or undefined when none was open.
+ */
+export async function landingOnMain(
+  root: string,
+  task: string,
+  o: CatchupReportOptions = {},
+): Promise<LandState | undefined> {
+  const state = () =>
+    readLandQueue(root).find((e) => e.task === task && e.state !== "landed")
+      ?.state;
+  if (state() === "catching-up") return catchupReported(root, task, o);
+  if (!autoLandOn(root, o)) return undefined;
+  if (state() === "stuck") {
+    await enqueueLanding(root, task, o);
+    await (o.start ?? startLandRun)(root);
+  }
+  return state();
 }
 
 export interface LandRun {

@@ -128,7 +128,8 @@ function writeSamplePlan(repo: string): void {
   writeFileSync(planPath(repo), `${JSON.stringify(plan, null, 1)}\n`);
 }
 
-function spawnFleetctl(args: string[], cwd?: string) {
+/** Runs outside any repository unless told where: the owner answers, never an agent's isolated copy (P30.SS1.SH1.T47). */
+function spawnFleetctl(args: string[], cwd: string = base) {
   const env: NodeJS.ProcessEnv = { ...process.env, FLEET_HOME: fleetHome };
   delete env.FLEET_AGENT;
   const child = spawn(process.execPath, [cliPath, ...args], {

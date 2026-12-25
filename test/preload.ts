@@ -25,7 +25,13 @@
 // re-applied before every test, and whatever FLEET_HOME the replaced object already names is
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
 import { afterAll, afterEach, beforeEach } from "bun:test";
+import { standInDiskReader } from "../src/disk-guard.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
+import { standInDisk } from "./disk-standin.ts";
+
+// No test reads the machine's real free disk space (task P30.SS1.SH1.T52): on a machine below the
+// 20 GB floor every dispatch in the run was refused. A test about the floor passes its own reading.
+standInDiskReader(standInDisk);
 
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
 //    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.
@@ -101,6 +107,11 @@ process.env.FLEETCTL_NO_SECRET_SYNC ??= "1";
 delete process.env.HC_SOCKET;
 delete process.env.HC_TERMINAL_SOCKET;
 process.env.HC_SESSION = `fc-test-none-${process.pid}`;
+// 7. The suite acts as the owner, also when an agent runs it in its own isolated copy (task P30.SS1.SH1.T47):
+//    a command only the owner or the supervisor runs would refuse there. A test of that rule names its own caller.
+delete process.env.FLEET_COMMANDER_TASK;
+delete process.env.HC_TERMINAL_ID;
+callerDefaults.cwd = tmpdir();
 
 import { spawnSync } from "node:child_process";
 import {
@@ -115,6 +126,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { callerDefaults } from "../src/agent-guard.ts";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { processEnd } from "../src/proc.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
