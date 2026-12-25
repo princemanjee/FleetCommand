@@ -183,7 +183,7 @@ Only the owner or the First Mate accepts work. An agent never accepts its own.</
 <li>Commit at each step; every report pushes your branch.</li>
 <li>Never change a guarded file (the list is in the Technical Manual, section 9; it includes <code>biome.json</code>, <code>tsconfig.json</code> and <code>package.json</code> scripts) unless your Task names it; the merge guard refuses it.</li>
 </ul>
-<p><img src="../../development/img/mac-agents-in-berths.png" alt="Commanders at work in their berths, one per Task, on the Mac's FleetView Overview" /></p>
+
 <h2 id="5-tests-with-a-throwaway-fleet_home"><a href="#5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway <code>FLEET_HOME</code></a></h2>
 <p>No test may touch the real fleet home.
 The <code>FLEET_HOME</code> variable moves the fleet home anywhere. Every test that writes state points it at a new temporary folder.</p>
@@ -475,7 +475,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 </ul>
 <h2 id="16-on-windows-pc"><a href="#16-on-windows-pc">16. On Windows (PC)</a></h2>
 <p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code>fleetctl board --json</code> with real data.</p>
-<p><img src="../../development/img/pc-project-board.png" alt="The Board tab on the PC: Planets, Ships and Targets read from the plan store" /></p>
+
 <h3 id="set-up-on-the-pc"><a href="#set-up-on-the-pc">Set up on the PC</a></h3>
 <ul>
 <li>The checkout is <code>W:\Code\Github\FleetCommand</code>. Commanders work in <code>W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code>, each a git worktree on <code>fleet/cmd/&lt;task&gt;</code>.</li>
