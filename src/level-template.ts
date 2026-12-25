@@ -103,10 +103,26 @@ export const OWNER_FACING_LEVELS: readonly TemplateLevel[] = [
 /** The tools turned off below the owner-facing levels: those that edit files, and the second shell. */
 export const LOWER_LEVEL_OFF: readonly string[] = [...EDIT_TOOLS, "PowerShell"];
 
-/** The quoting of one word of a hook's command line. */
-function word(s: string): string {
+/**
+ * One word of a hook's command line, quoted when it has a space; slashes forward, so the shell
+ * that runs the hook eats none of a Windows path (as `word` in src/command-guard-hook.ts does).
+ * With backslashes left in, bash could not find the program, the hook ended with 127 and every
+ * command passed (review 0008, finding 1).
+ */
+export function hookWord(w: string): string {
+  const s = w.replace(/\\/g, "/");
   return /[\s"'$`&|;()<>]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
 }
+
+/** The classes whose launch can carry the shell hook: Claude Code's own hooks. */
+export const SHELL_HELD_CLASSES: readonly string[] = [
+  "claude-code",
+  "perplexity",
+];
+
+/** What the agent reads when the hook itself could not run: no shell command runs without it. */
+export const HOOK_DID_NOT_RUN =
+  "Refused: the guard that holds your shell to your template's commands did not run (an older fleetctl has no `guard level`, or fleetctl could not be started). No shell command runs without it. Do not try another way: tell the rank above you in one line that fleetctl on this machine needs upgrading.";
 
 /**
  * The settings that hold a launch's shell to its template (`fleetctl guard level`, run by
@@ -117,7 +133,7 @@ export function levelHookSettings(
   repoRoot: string | undefined,
   program: string[] = selfCommand(),
 ): string {
-  const command = [
+  const guard = [
     ...program,
     "guard",
     "level",
@@ -125,8 +141,12 @@ export function levelHookSettings(
     level,
     ...(repoRoot === undefined ? [] : ["--repo", repoRoot]),
   ]
-    .map(word)
+    .map(hookWord)
     .join(" ");
+  // Fails closed in the shell itself (review 0009, finding 4): only exit 0 lets a command run.
+  // The guard's own refusal is exit 2 with its words; any other end (an older fleetctl that has
+  // no `guard level`, a program that is not found) is turned into a refusal that says why.
+  const command = `${guard}; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo "${HOOK_DID_NOT_RUN.replace(/`/g, "'")}" >&2; exit 2`;
   return JSON.stringify({
     hooks: {
       PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }],
@@ -167,6 +187,14 @@ export function loadLevelTemplate(
       },
       (name) => findShipClass(name, classes),
     );
+    if (
+      BASH_LIMITED_RANKS.includes(level) &&
+      !SHELL_HELD_CLASSES.includes(run.className)
+    )
+      throw new LevelTemplateError(
+        "shell_not_held",
+        `the ${LEVEL_TITLES[level]} on ${run.className} cannot be held to its template's commands (only ${SHELL_HELD_CLASSES.join(" and ")} take the hook), so it would start with the full shell; nothing was started. Run it with --class claude-code`,
+      );
     const missing = missingSkillsWarning(template.slug, skills);
     return {
       level,
@@ -286,7 +314,7 @@ export function levelLaunch(
   writeLimitsFiles(limits);
   // Below the First Mate the shell is held to the template's commands (review finding 5).
   if (BASH_LIMITED_RANKS.includes(b.level)) {
-    if (cls.name === "claude-code" && cls.limits !== undefined) {
+    if (SHELL_HELD_CLASSES.includes(cls.name)) {
       limits.extraArgs.push(
         "--settings",
         levelHookSettings(b.level, b.repoRoot, ctx.program),
@@ -295,8 +323,9 @@ export function levelLaunch(
         "shell: only the template's commands run (fleetctl guard level, a hook before each)",
       );
     } else
-      limits.notSupported.push(
-        `shell limit: ${cls.name} is not given the hook that holds a ${b.level} to its template's commands`,
+      throw new LevelTemplateError(
+        "shell_not_held",
+        `the ${LEVEL_TITLES[b.level]} on ${cls.name} cannot be held to its template's commands; nothing was started. Run it with --class claude-code`,
       );
   }
   const model = limits.model ?? b.model;

@@ -44,6 +44,7 @@ import {
 import type { Terminal } from "./herdr/types.ts";
 import {
   builtBlockSection,
+  type LevelLaunch,
   type LevelReport,
   LevelTemplateError,
   levelBuiltLines,
@@ -111,6 +112,31 @@ export interface HqOptions {
   home?: string;
   /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
   install?: PluginInstaller | false;
+}
+
+/**
+ * The model, program and arguments of the First Mate's launch: its template's model and the
+ * template's launch arguments. A stand-in program's own arguments come first, so with one the
+ * model follows them as an argument and is not left to the launch to place.
+ */
+export function firstMateLaunchOptions(
+  modelFlag: string,
+  lim: Pick<LevelLaunch, "model" | "extraArgs">,
+  harness?: { program: string; args: string[] },
+): { model?: string; program?: string; extraArgs: string[] } {
+  if (harness === undefined)
+    return {
+      ...(lim.model === undefined ? {} : { model: lim.model }),
+      extraArgs: lim.extraArgs,
+    };
+  return {
+    program: harness.program,
+    extraArgs: [
+      ...harness.args,
+      ...(lim.model === undefined ? [] : [modelFlag, lim.model]),
+      ...lim.extraArgs,
+    ],
+  };
 }
 
 /** What the First Mate of a machine holds, in place of `{task}` in its template's role. */
@@ -519,19 +545,7 @@ export async function runHqCommand(
         const l = await launchAgent(client, cls, {
           cwd: dir,
           name: FIRST_MATE_NAME,
-          // A stand-in program's own arguments come first, so the model follows them.
-          ...(o.harness === undefined
-            ? { model: lim.model, extraArgs: lim.extraArgs }
-            : {
-                program: o.harness.program,
-                extraArgs: [
-                  ...o.harness.args,
-                  ...(lim.model === undefined
-                    ? []
-                    : [cls.modelFlag, lim.model]),
-                  ...lim.extraArgs,
-                ],
-              }),
+          ...firstMateLaunchOptions(cls.modelFlag, lim, o.harness),
           env: lim.env({}),
           message: contractMessage(),
           labels: firstMateLabels(),

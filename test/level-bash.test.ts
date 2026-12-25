@@ -4,7 +4,9 @@
 // runs. These tests run the rule and the hook as the harness calls it; no core and no model.
 // The same command on macOS and Windows: bun test test/level-bash.test.ts
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -15,6 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { builtinTemplates, toAgentTemplate } from "../src/agent-templates.ts";
 import { runGuardCommand } from "../src/command-guard-cli.ts";
+import { HOOK_DID_NOT_RUN, levelHookSettings } from "../src/level-template.ts";
+import { selfCommand } from "../src/self-command.ts";
 import {
   bashPatterns,
   checkLevelCommand,
@@ -255,8 +259,186 @@ describe("the hook Claude Code runs before each shell command (fleetctl guard le
     const no = await run(level, call("fleetctl teardown T1"));
     expect(no.code).toBe(2);
     expect(no.err).toContain("Refused: fleetctl teardown");
-    const usage = await run(["level"], call("git log"));
-    expect(usage.code).toBe(1);
-    expect(usage.err).toContain("fleetctl guard level --level");
+  });
+
+  // Review 0009, finding 4: Claude Code lets a command through on any exit but 2, so the hook's
+  // own mistakes must end in 2 too, with words that say why and how to go on.
+  test("it fails closed on its own mistakes: no --level, a level with no value, an error while judging", async () => {
+    const run = async (args: string[], stdin: () => Promise<string>) => {
+      const err: string[] = [];
+      const code = await runGuardCommand(args, {
+        out: () => {},
+        err: (l) => err.push(l),
+        stdin,
+      });
+      return { code, err: err.join("\n") };
+    };
+    const ok = async () => call("git log");
+    for (const args of [
+      ["level"],
+      ["level", "--level"],
+      ["level", "--level", "--repo"],
+    ]) {
+      const r = await run(args, ok);
+      expect(r.code).toBe(2);
+      expect(r.err).toStartWith(
+        "Refused: the guard was started without --level",
+      );
+      expect(r.err).toContain(
+        "fleetctl guard level --level <admiral|commodore|captain>",
+      );
+      expect(r.err).toContain("ask the rank above you");
+    }
+    const broken = await run(["level", "--level", "captain"], async () => {
+      throw new Error("standard input closed");
+    });
+    expect(broken.code).toBe(2);
+    expect(broken.err).toContain(
+      "Refused: the guard failed (standard input closed)",
+    );
   });
 });
+
+// Review 0009, finding 5: ordinary reading was refused for a Captain.
+describe("ordinary reading", () => {
+  test("pipes between read-only commands, a folder change, git -C, agent ls", () => {
+    for (const c of [
+      "git log --oneline | head -5",
+      "git log --oneline | head",
+      "fleetctl plan list | grep T1",
+      "fleetctl task list | grep -c done",
+      "fleetctl status | tail -20",
+      "cat docs/development.md | grep -n captain | head -3",
+      "git diff --stat | wc -l",
+      "cd docs && git status",
+      "cd docs && ls | head",
+      "pwd",
+      "git -C docs status",
+      "git -C 'my docs' log -1",
+      "git --no-pager log -3",
+      "git -C docs --no-pager diff",
+      "fleetctl agent ls",
+      "fleetctl agent ls --json",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: true`);
+  });
+
+  test("and still nothing that writes, by the same routes", () => {
+    for (const c of [
+      "git log | tee out.txt",
+      "git log --output=out.txt",
+      "git diff --output out.txt",
+      "cd docs && rm a",
+      "git -C docs push",
+      "git -C docs commit -am x",
+      "git -c alias.x=!rm x",
+      "git -C docs -c core.pager=rm log",
+      "fleetctl plan list | xargs fleetctl teardown",
+      "fleetctl agent kill T1",
+      "grep -r x . > out.txt",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
+    expect(why("git log --output=out.txt")).toContain("--output writes a file");
+  });
+
+  test("marks inside a quoted message: text in single quotes or escaped, refused with how to go on when the shell would run them", () => {
+    expect(
+      ok("fleetctl inbox send T1 'run `bun test` before you report'"),
+    ).toBe(true);
+    expect(
+      ok('fleetctl inbox send T1 "run \\`bun test\\` before you report"'),
+    ).toBe(true);
+    // In double quotes the shell runs what is between the marks, so this is not text.
+    const run = 'fleetctl inbox send T1 "run `bun test` before you report"';
+    expect(ok(run)).toBe(false);
+    expect(why(run)).toContain("put the words in single quotes");
+  });
+});
+
+// Review 0008, finding 1: the generated hook line never ran on Windows. This runs the real line,
+// with this machine's real program path, through bash, the way Claude Code runs a hook.
+const BASH = (() => {
+  if (process.platform !== "win32") return Bun.which("bash") ?? undefined;
+  for (const p of [
+    "C:\\Program Files\\Git\\bin\\bash.exe",
+    "C:\\Program Files\\Git\\usr\\bin\\bash.exe",
+  ])
+    if (existsSync(p)) return p;
+  return undefined;
+})();
+
+describe.skipIf(BASH === undefined)(
+  "the generated hook line, run through bash",
+  () => {
+    const hookLine = (program: string[], repo?: string): string =>
+      JSON.parse(levelHookSettings("captain", repo, program)).hooks
+        .PreToolUse[0].hooks[0].command as string;
+    const through = (line: string, command: string) => {
+      const r = spawnSync(BASH as string, ["-c", line], {
+        input: call(command),
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      return { code: r.status, err: r.stderr };
+    };
+
+    test("this machine's own fleetctl: a refused command ends in 2 with the guard's words, an allowed one in 0", () => {
+      const line = hookLine(selfCommand(), base);
+      expect(line).not.toContain("\\");
+      const no = through(line, "fleetctl ship merge T1");
+      expect(no.code).toBe(2);
+      expect(no.err).toContain(
+        "Refused: fleetctl ship merge is run only by the First Mate or the owner",
+      );
+      expect(no.err).not.toContain("did not run");
+      const rm = through(line, "rm -rf src");
+      expect(rm.code).toBe(2);
+      expect(rm.err).toContain(
+        "is not one of the commands your template allows",
+      );
+      const yes = through(line, "fleetctl status && git log -1 | head");
+      expect(yes).toEqual({ code: 0, err: "" });
+    });
+
+    test.skipIf(process.platform !== "win32")(
+      "a Windows path with backslashes and a space still runs",
+      () => {
+        // A copy of the entry point's folder name with a space would need a whole checkout, so the
+        // repo path carries the space and the backslashes; the program path carries backslashes.
+        const repo = join(base, "my repo");
+        mkdirSync(repo, { recursive: true });
+        expect(repo).toContain("\\");
+        expect(selfCommand().join(" ")).toContain("\\");
+        const line = hookLine(selfCommand(), repo);
+        expect(through(line, "fleetctl teardown T1").code).toBe(2);
+        expect(through(line, "git status").code).toBe(0);
+      },
+    );
+
+    // Review 0009, finding 4: the guard not running at all must refuse, never pass.
+    test("a program that is not there, an older fleetctl with no guard level, and a crash all end in 2 with words", () => {
+      for (const program of [
+        [join(base, "no-such-folder", "fleetctl.exe")],
+        // An older fleetctl prints its usage and ends with 1 for a verb it does not know.
+        [
+          process.execPath,
+          "-e",
+          "console.error('Usage: fleetctl guard [on|off]'); process.exit(1)",
+        ],
+        [process.execPath, "-e", "process.exit(7)"],
+      ]) {
+        const r = through(hookLine(program), "git status");
+        expect(r.code).toBe(2);
+        expect(r.err).toContain(
+          "Refused: the guard that holds your shell to your template's commands did not run",
+        );
+        expect(r.err).toContain(
+          "tell the rank above you in one line that fleetctl on this machine needs upgrading",
+        );
+      }
+      expect(HOOK_DID_NOT_RUN).toContain(
+        "an older fleetctl has no `guard level`",
+      );
+    });
+  },
+);
