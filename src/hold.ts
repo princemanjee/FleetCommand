@@ -69,6 +69,7 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { landStatus, waitingLine } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
+import { ago } from "./origin-read.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { expirePermissions } from "./permission.ts";
@@ -1622,6 +1623,16 @@ export async function runBearingsCommand(
               o.err(`${d.name}: ${t} is merged already: marked done`);
             for (const t of r.accepted)
               o.err(`${d.name}: ${t} accepted automatically (standing order)`);
+            for (const u of r.unproven)
+              o.err(`${d.name}: ${u.task} is not marked done: ${u.why}`);
+            // Bearings never asks origin itself: it says how old the watcher's reading is.
+            if (
+              r.originRead !== undefined &&
+              r.closed.length + r.unproven.length > 0
+            )
+              o.err(
+                `${d.name}: origin as the watcher read it ${ago(Date.now() - Date.parse(r.originRead))} ago`,
+              );
           })
           .catch((e: unknown) => {
             o.err(
