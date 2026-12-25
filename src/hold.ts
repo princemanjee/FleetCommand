@@ -1289,6 +1289,13 @@ async function decisionFilesCommand(
       c.line,
     );
     if (c.line.startsWith("not committed")) {
+      // A plan or decision file in conflict or unreadable: the First Mate is told, once (task P30.SS1.SH1.T73).
+      if (c.blocked === true) {
+        const { tellFirstMateOfUnreadable } = await import(
+          "./plan-unreadable.ts"
+        );
+        await tellFirstMateOfUnreadable(root);
+      }
       // Kept for the warnings: nothing else reads a background commit's output (task P4.SS1.SH1.T9).
       recordPush(root, false, c.line);
       return 1;
