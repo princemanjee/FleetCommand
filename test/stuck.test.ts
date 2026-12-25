@@ -10,14 +10,16 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { launchAgent, type ShipClass } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
@@ -215,11 +217,20 @@ describe("what counts as progress on the screen", () => {
 });
 
 describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
+  const empty = join(base, "empty");
+  mkdirSync(empty, { recursive: true });
+  /** Two looks a moment apart, as two passes: what the second one says. */
+  const twice = async (c: ChildProcess) => {
+    const first = look(c);
+    await sleep(700);
+    return look(c, { before: first.cpu });
+  };
   const look = (c: ChildProcess, over: Partial<LookInput> = {}) =>
     lookAtStuck({
       pid: c.pid as number,
       screen: "",
-      berth: base,
+      berth: empty,
+      since: 0,
       now: Date.now(),
       ...over,
     }) as StuckLook;
@@ -251,23 +262,88 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
     expect(processAlive(c.pid as number)).toBe(true);
   });
 
-  test("output that goes to a file is seen by the file's time; CPU use alone is not output", async () => {
+  test("output that goes to a file is seen by the file's time", async () => {
     const out = join(base, "out.log");
     const c = agentWith(`echo hi; exec sleep 304 > ${out}`);
-    const busy = agentWith("while :; do :; done");
     await sleep(500);
     const old = new Date(Date.now() - 3_600_000);
     utimesSync(out, old, old);
-    const berth = join(base, "nothing");
-    const was = look(c, { berth }).outputAt as number;
+    const was = look(c).outputAt as number;
     expect(Math.abs(was - old.getTime())).toBeLessThan(2000);
     appendFileSync(out, "more\n");
-    expect(look(c, { berth }).outputAt as number).toBeGreaterThan(
-      Date.now() - 10_000,
-    );
-    expect(look(busy, { berth }).outputAt).toBeNull();
-    processTreeEnd(busy.pid as number);
+    expect(look(c).outputAt as number).toBeGreaterThan(Date.now() - 10_000);
   });
+
+  test("CPU use alone is no output, but it is told apart from a hang", async () => {
+    const busy = agentWith("while :; do :; done");
+    const hung = agentWith("sleep 306");
+    await sleep(400);
+    const [b, h] = await Promise.all([twice(busy), twice(hung)]);
+    processTreeEnd(busy.pid as number);
+    expect([b.outputAt, b.busy, b.unseen]).toEqual([null, true, undefined]);
+    expect([h.outputAt, h.busy, h.unseen]).toEqual([null, false, undefined]);
+  });
+
+  test("output into a pipe is progress while its processes work, and not when they hang", async () => {
+    const works = agentWith("while :; do echo x; done | cat");
+    const hangs = agentWith("sleep 307 | cat");
+    await sleep(400);
+    const [w, h] = await Promise.all([twice(works), twice(hangs)]);
+    processTreeEnd(works.pid as number);
+    expect(w.outputAt as number).toBeGreaterThan(Date.now() - 10_000);
+    expect(h.outputAt).toBeNull();
+  });
+
+  test("a suite waiting for the machine's test lock is not stuck; one that runs something is judged by that", async () => {
+    const dir = join(base, "suite");
+    mkdirSync(dir, { recursive: true });
+    const script = join(dir, "test-all.ts");
+    writeFileSync(
+      script,
+      `if (process.argv[2]) Bun.spawn(["sleep", "308"]); setInterval(() => {}, 1000);`,
+    );
+    const waiter = agentWith(`${process.execPath} ${script}; true`);
+    const runs = agentWith(`${process.execPath} ${script} go; true`);
+    await sleep(1200);
+    const now = Date.now();
+    expect(look(waiter, { now }).outputAt).toBe(now);
+    expect(look(runs, { now }).outputAt).toBeNull();
+  });
+
+  test("a file written in an ignored folder of the isolated copy is output", async () => {
+    const berth = join(base, "built");
+    mkdirSync(join(berth, "dist"), { recursive: true });
+    mkdirSync(join(berth, ".git"), { recursive: true });
+    writeFileSync(join(berth, ".gitignore"), "dist\n");
+    writeFileSync(join(berth, "dist", "a.js"), "x");
+    writeFileSync(join(berth, ".git", "index"), "x");
+    const c = agentWith("sleep 309");
+    await sleep(300);
+    const past = Date.now() - 60_000;
+    expect(look(c, { berth, since: past }).outputAt).not.toBeNull();
+    rmSync(join(berth, "dist"), { recursive: true });
+    rmSync(join(berth, ".gitignore"));
+    expect(look(c, { berth, since: past }).outputAt).toBeNull();
+  });
+
+  test.skipIf(process.platform !== "darwin")(
+    "an lsof that fails or lists nothing means not known, never no output",
+    async () => {
+      const c = agentWith("sleep 310");
+      await sleep(300);
+      expect(look(c).unseen).toBeUndefined();
+      const path = process.env.PATH;
+      const bin = join(base, "bin");
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, "lsof"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      try {
+        process.env.PATH = `${bin}:${path}`;
+        expect(look(c).unseen).toContain("could not be read");
+      } finally {
+        process.env.PATH = path;
+      }
+    },
+  );
 
   test("a command's own limit is read from the agent's record of the call and from its screen", async () => {
     const c = agentWith("sleep 305");
@@ -573,19 +649,194 @@ describe("the rule", () => {
     expect(off.log).toEqual(["asked"]);
   });
 
-  test("work that cannot be saved, or an agent that cannot be restarted, is never ended: straight to the Decisions page", async () => {
+  const saves = (home: string): string[] => {
+    const root = join(home, "stuck-work");
+    return existsSync(root)
+      ? (readdirSync(root, { recursive: true }) as string[])
+          .map((f) => f.split(sep).slice(3).join("/"))
+          .filter((f) => f !== "")
+      : [];
+  };
+
+  for (const visibility of ["public", "unknown"])
+    test(`a repository that is ${visibility}: nothing is committed, an untracked .env and the changes go to the fleet home`, async () => {
+      const r = await rig();
+      writeFileSync(join(r.berth, "README.md"), "changed\n");
+      writeFileSync(join(r.berth, "pic.bin"), Buffer.from([0, 1, 2, 255]));
+      git(r.berth, "add", "pic.bin");
+      writeFileSync(join(r.berth, ".env"), "KEY=x\n");
+      const head = git(r.berth, "rev-parse", "HEAD");
+      const status = git(r.berth, "status", "--porcelain");
+      const was = process.env.FLEETCTL_REPO_VISIBILITY;
+      process.env.FLEETCTL_REPO_VISIBILITY = visibility;
+      try {
+        await r.stuckFrom(0);
+      } finally {
+        process.env.FLEETCTL_REPO_VISIBILITY = was;
+      }
+      expect(git(r.repo, "rev-parse", `fleet/cmd/${T}`)).toBe(head);
+      expect(git(r.berth, "status", "--porcelain")).toBe(status);
+      expect(saves(r.home)).toContain("untracked/.env");
+      const folder = /a copy of it is in (.*?)\. If a/.exec(
+        r.started[0]?.message ?? "",
+      )?.[1] as string;
+      // The patch gives the changes back, the binary file included.
+      const fresh = join(base, `fresh-${visibility}`);
+      git(r.repo, "worktree", "add", "-q", "--detach", fresh, head);
+      git(fresh, "apply", join(folder, "changes.patch"));
+      expect(readFileSync(join(fresh, "README.md"), "utf8")).toBe("changed\n");
+      expect([...readFileSync(join(fresh, "pic.bin"))]).toEqual([0, 1, 2, 255]);
+      if (posix) expect(statSync(folder).mode & 0o077).toBe(0);
+      expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
+    });
+
+  test("a public repository whose copy cannot be written: the agent is not ended, the owner is asked", async () => {
     const r = await rig();
-    writeFileSync(join(r.berth, "half.ts"), "half\n");
-    git(r.berth, "checkout", "-q", "--detach");
-    await r.stuckFrom(0);
+    writeFileSync(join(r.berth, ".env"), "KEY=x\n");
+    writeFileSync(join(r.home, "stuck-work"), "a file in the way");
+    const was = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    try {
+      await r.stuckFrom(0);
+    } finally {
+      process.env.FLEETCTL_REPO_VISIBILITY = was;
+    }
     expect(r.log).toEqual(["asked"]);
     expect(holds(r.repo)[0]?.hold?.reasons).toContain("could not be saved");
-    expect(existsSync(join(r.berth, "half.ts"))).toBe(true);
+    expect(existsSync(join(r.berth, ".env"))).toBe(true);
+  });
 
+  test.skipIf(!posix)(
+    "a commit hook that refuses half-done work: it goes to the fleet home and the restart still happens",
+    async () => {
+      const r = await rig();
+      writeFileSync(join(r.berth, "half.ts"), "half\n");
+      const hooks = join(r.home, "hooks");
+      mkdirSync(hooks, { recursive: true });
+      writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", {
+        mode: 0o755,
+      });
+      git(r.repo, "config", "core.hooksPath", hooks);
+      git(r.berth, "config", "core.hooksPath", hooks);
+      await r.stuckFrom(0);
+      expect(saves(r.home)).toContain("untracked/half.ts");
+      expect(existsSync(join(r.berth, "half.ts"))).toBe(true);
+      expect(r.log).toContain("restarted");
+    },
+  );
+
+  test("during an unfinished merge nothing is saved or ended", async () => {
+    const r = await rig();
+    writeFileSync(join(r.repo, "README.md"), "theirs\n");
+    git(r.repo, "commit", "-qam", "theirs");
+    writeFileSync(join(r.berth, "README.md"), "ours\n");
+    git(r.berth, "commit", "-qam", "ours");
+    const head = git(r.berth, "rev-parse", "HEAD");
+    expect(() => git(r.berth, "merge", "-q", "main")).toThrow();
+    await r.stuckFrom(0);
+    expect(r.log).toEqual(["asked"]);
+    expect(saves(r.home)).toEqual([]);
+    expect(git(r.berth, "rev-parse", "HEAD")).toBe(head);
+    expect(git(r.berth, "rev-parse", "MERGE_HEAD")).toBe(
+      git(r.repo, "rev-parse", "main"),
+    );
+    expect(holds(r.repo)[0]?.hold?.reasons).toContain("merge is not finished");
+  });
+
+  test("an agent that would not be restarted is never ended: straight to the Decisions page", async () => {
     const local = await rig({ dispatch: { route: "local" } });
     await local.stuckFrom(0);
     expect(local.log).toEqual(["asked"]);
     expect(holds(local.repo)).toHaveLength(1);
+
+    const done = await rig();
+    await appendEvent(
+      done.repo,
+      {
+        kind: REPORT_KIND,
+        actor: `cmd-${T}`,
+        data: { state: "done", line: "built", task: T },
+      },
+      done.mirror,
+    );
+    await appendEvent(
+      done.repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: {
+          task: T,
+          spacedock: done.dock,
+          class: "claude-code",
+          kind: "build",
+          berth: done.berth,
+        },
+      },
+      done.mirror,
+    );
+    await done.stuckFrom(0);
+    expect(done.log).toEqual(["asked"]);
+    expect(holds(done.repo)[0]?.hold?.reasons).toContain(
+      "reported done before",
+    );
+  });
+
+  test("what cannot be seen is left alone, its files too, and the owner is asked", async () => {
+    const none = { commands: [HUNG], all: [HUNG], outputAt: null };
+    for (const o of [
+      { dispatch: { class: "codex" } },
+      { dispatch: { class: "antigravity" } },
+      { look: () => ({ ...none, limitUntil: null, unseen: "lsof failed" }) },
+      { look: () => undefined },
+    ]) {
+      const r = await rig(o);
+      writeFileSync(join(r.berth, "half.ts"), "half\n");
+      await r.stuckFrom(0);
+      expect(r.log).toEqual(["asked"]);
+      expect(stages(r.repo)).toEqual(["asked", "escalated", "decision"]);
+      expect(git(r.berth, "status", "--porcelain")).toBe("?? half.ts");
+      expect(holds(r.repo)).toHaveLength(1);
+    }
+  });
+
+  test("one failed look among good ones asks nobody: the next pass looks again", async () => {
+    let fail = false;
+    const r = await rig({
+      look: () => ({
+        commands: [HUNG],
+        all: [HUNG],
+        outputAt: null,
+        limitUntil: null,
+        ...(fail ? { unseen: "lsof failed" } : {}),
+      }),
+    });
+    await r.pass(0);
+    await r.pass(STUCK_MS);
+    await r.pass(STUCK_MS + STUCK_TELL_MS);
+    const end = STUCK_MS + STUCK_TELL_MS + STUCK_END_MS;
+    await r.pass(end - 30_000);
+    fail = true;
+    await r.pass(end);
+    expect(holds(r.repo)).toEqual([]);
+    fail = false;
+    await r.pass(end + 30_000);
+    expect(r.log).toContain("restarted");
+  });
+
+  test("an agent that only uses the processor is not ended: the owner is asked, and advised to leave it", async () => {
+    const r = await rig({
+      look: () => ({
+        commands: [HUNG],
+        all: [HUNG],
+        outputAt: null,
+        limitUntil: null,
+        busy: true,
+      }),
+    });
+    await r.stuckFrom(0);
+    expect(r.log).toEqual(["asked"]);
+    expect(holds(r.repo)[0]?.hold?.reasons).toContain(
+      "Recommended: Leave it running",
+    );
   });
 
   test("while the provider's limit is nearly used the agent is not ended: it could not be restarted", async () => {

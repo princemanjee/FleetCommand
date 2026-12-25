@@ -50,7 +50,6 @@ import {
   tabLabel,
 } from "./agent-window.ts";
 import { getBerth, listBerths } from "./berth.ts";
-import { autocommitBerth } from "./berth-push.ts";
 import {
   type BerthBoundary,
   berthBoundary,
@@ -107,11 +106,14 @@ import { type RosterAgent, readRoster } from "./roster.ts";
 import { dispatchSession, type PreflightDeps } from "./session-preflight.ts";
 import {
   ASK_WORDS,
+  type CpuSample,
   endStuck,
   lookAtStuck,
   restartNote,
+  type Saved,
   type StuckLook,
   SUPERVISOR_STUCK_KIND,
+  saveWork,
   screenProgress,
   screenTokens,
   showsQuestion,
@@ -316,6 +318,10 @@ interface StuckState {
   tokens?: { text: string; ts: number };
   /** It was noted that its command is inside its own longer limit. */
   leftRunning?: boolean;
+  /** When its processes were last seen in full. */
+  seenAt?: number;
+  /** When its processes last used the processor with nothing to show for it. */
+  busyAt?: number;
 }
 
 export interface SupervisorRuntime {
@@ -331,6 +337,8 @@ export interface SupervisorRuntime {
   readyNudged: Map<string, { sig: string; ts: number }>;
   activity: Map<string, { sig: string; ts: number }>;
   stuck: Map<string, StuckState>;
+  /** The processor times of a quiet agent's processes at the last look. */
+  cpu: Map<string, CpuSample>;
   leaseSeen: Map<string, string>;
   ownerNudgedAt: Map<string, number>;
   chatNudgedAt: Map<string, number>;
@@ -477,6 +485,7 @@ export function createSupervisorRuntime(
     readyNudged: new Map(),
     activity: new Map(),
     stuck: new Map(),
+    cpu: new Map(),
     leaseSeen: new Map(),
     ownerNudgedAt: new Map(),
     chatNudgedAt: new Map(),
@@ -1106,6 +1115,8 @@ export async function runSupervisorPass(
       berth: string;
       sig: string;
       off: boolean;
+      /** The latest report of the Task over all its dispatches is done, so Rule B never starts it again. */
+      doneBefore: boolean;
     }): Promise<boolean> => {
       const task = a.task.id;
       const step = async (
@@ -1149,52 +1160,93 @@ export async function runSupervisorPass(
       }
       const { ended: again, endFailed } = stuckHistory(records, task);
       const last = lastDispatch(records, task, PLAT.platform);
-      const notEnded = again
-        ? undefined
-        : endFailed !== null
-          ? endFailed
-          : a.look === undefined
-            ? "its processes could not be read"
+      // It may be working, or nobody can say: it is left alone, its files too, and the owner is asked.
+      const unseen =
+        a.look === undefined
+          ? "its processes could not be read"
+          : (a.look.unseen ??
+            (a.className === "claude-code"
+              ? undefined
+              : `what an agent on ${a.className} does cannot be seen well enough`));
+      // One failed look says nothing: only when none worked for the whole wait.
+      if (
+        (a.look === undefined || a.look.unseen !== undefined) &&
+        now - Math.max(a.sk.seenAt ?? 0, a.sk.told ?? 0) < t.stuckEndMs
+      )
+        return false;
+      const busy =
+        a.sk.busyAt !== undefined && now - a.sk.busyAt < t.stuckEndMs;
+      const alone =
+        unseen ??
+        (busy
+          ? "it writes nothing but still uses the processor, so it may be working"
+          : undefined);
+      const notEnded =
+        alone ??
+        (again
+          ? undefined
+          : endFailed !== null
+            ? endFailed
             : a.off
               ? "its automatic restart is turned off"
               : last === null || !existsSync(a.berth)
                 ? "its isolated copy is gone"
-                : ranOnLocalRoute(last)
-                  ? "it ran on a local model, which only a new dispatch starts again"
-                  : undefined;
+                : a.doneBefore
+                  ? "the Task reported done before, so it would not be restarted"
+                  : ranOnLocalRoute(last)
+                    ? "it ran on a local model, which only a new dispatch starts again"
+                    : undefined);
       if (!again && notEnded === undefined) {
         // It could not be restarted now, so it is not ended now.
-        const left = o.getProviderLeftPct?.(
-          a.className === "codex" ? "codex" : "claude",
-        );
+        const left = o.getProviderLeftPct?.("claude");
         if (left != null && left < t.limitMinPct) return false;
       }
 
-      // The owner's order: its work goes on its branch first, in a public repository too.
-      const saved = await autocommitBerth(a.berth, task, () => "private").catch(
-        (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }),
-      );
-      const sha = "sha" in saved ? saved.sha : null;
-      const notSaved =
-        "error" in saved && saved.error !== "nothing to commit"
-          ? saved.error
-          : undefined;
-      if (notSaved !== undefined)
-        await step(
-          "save_failed",
-          `could not save ${task}'s work on its branch: ${notSaved}`,
+      let saved: Saved | undefined;
+      if (alone === undefined) {
+        saved = await saveWork({
+          berth: a.berth,
+          task,
+          dir: joinPath(
+            PLAT,
+            fleetHome,
+            "stuck-work",
+            safeSegment(dock.name),
+            safeSegment(task),
+            isoNow.replace(/[:.]/g, "-"),
+          ),
+        }).catch(
+          (e: unknown): Saved => ({
+            how: "failed",
+            why: e instanceof Error ? e.message : String(e),
+          }),
         );
-      else
-        await step(
-          "saved",
-          "sha" in saved
-            ? `saved ${task}'s uncommitted work (${saved.files.length} file${saved.files.length === 1 ? "" : "s"}) on ${saved.branch}`
-            : `${task} had no uncommitted work to save`,
-          "stuck_saved",
-          sha === null ? {} : { sha },
-        );
+        if (saved.how === "failed")
+          await step(
+            "save_failed",
+            `could not save ${task}'s work: ${saved.why}`,
+          );
+        else
+          await step(
+            "saved",
+            saved.how === "none"
+              ? `${task} had no uncommitted work to save`
+              : `saved ${task}'s uncommitted work (${saved.files} file${saved.files === 1 ? "" : "s"}) ${saved.how === "commit" ? `on ${saved.branch}` : `in ${saved.dir}`}`,
+            "stuck_saved",
+            saved.how === "commit"
+              ? { sha: saved.sha }
+              : saved.how === "folder"
+                ? { folder: saved.dir }
+                : {},
+          );
+      }
 
-      if (!again && notEnded === undefined && notSaved === undefined) {
+      if (
+        !again &&
+        notEnded === undefined &&
+        saved !== undefined &&
+        saved.how !== "failed"
+      ) {
         // Saving took a moment: look once more before anything is ended.
         const look = a.lookNow();
         const text = await ops
@@ -1203,11 +1255,12 @@ export async function runSupervisorPass(
           .catch(() => "");
         if (
           look === undefined ||
+          look.unseen !== undefined ||
           (look.outputAt ?? 0) > now ||
           !a.sig.startsWith(`${screenProgress(text)}|`)
         )
           return false;
-        const note = restartNote({ what, minutes: a.mins, sha });
+        const note = restartNote({ what, minutes: a.mins, saved });
         try {
           (o.stuckDeps?.end ?? endStuck)(look);
           await closeAgent(client, a.address);
@@ -1234,7 +1287,8 @@ export async function runSupervisorPass(
             minutes: a.mins,
             again,
             ...(notEnded === undefined ? {} : { notEnded }),
-            ...(notSaved === undefined ? {} : { notSaved }),
+            ...(saved === undefined ? {} : { saved }),
+            busy: unseen === undefined && busy,
           }),
           noAuto: true,
           source,
@@ -1355,29 +1409,44 @@ export async function runSupervisorPass(
         typeof history?.dispatch?.data?.berth === "string"
           ? history.dispatch.data.berth
           : live.cwd;
-      const lookNow = (): StuckLook | undefined =>
+      const lookNow = (
+        since: number,
+        before?: CpuSample,
+      ): StuckLook | undefined =>
         live.pid == null
           ? undefined
           : (o.stuckDeps?.look ?? lookAtStuck)({
               pid: live.pid,
               screen,
               berth: berthOf(),
+              since,
+              ...(before === undefined ? {} : { before }),
               now,
               ...transcriptOf(records, taskId as string, berthOf()),
             });
       let look: StuckLook | undefined;
+      let firstLook = false;
       if (
         own &&
         prevAct !== undefined &&
         prevAct.sig === actSig &&
         now - prevAct.ts >= t.stuckMs
       ) {
-        look = lookNow();
+        const before = runtime.cpu.get(key);
+        look = lookNow(prevAct.ts, before);
+        // Whether it uses the processor shows from the second look on, so nothing is said before that.
+        firstLook = look?.cpu !== undefined && before === undefined;
+        if (look?.cpu !== undefined) runtime.cpu.set(key, look.cpu);
         if (look?.outputAt != null && look.outputAt > prevAct.ts) {
           // Its command writes to a file: that is progress too.
           prevAct = { sig: actSig, ts: Math.min(now, look.outputAt) };
           runtime.activity.set(key, prevAct);
           runtime.stuck.delete(key);
+        }
+        const state = runtime.stuck.get(key);
+        if (state !== undefined && look !== undefined) {
+          if (look.unseen === undefined) state.seenAt = now;
+          if (look.busy === true) state.busyAt = now;
         }
       }
       if (prevAct === undefined || prevAct.sig !== actSig || st !== "working") {
@@ -1392,7 +1461,7 @@ export async function runSupervisorPass(
         runtime.stuck.set(key, sk);
         const tokens = screenTokens(screen);
         if (sk.tokens?.text !== tokens) sk.tokens = { text: tokens, ts: now };
-        if (quiet >= t.stuckMs && sk.asked === undefined) {
+        if (quiet >= t.stuckMs && sk.asked === undefined && !firstLook) {
           sk.asked = now;
           const mins = Math.max(1, Math.round(quiet / 60_000));
           const msg = `${ASK_WORDS} for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
@@ -1483,7 +1552,7 @@ export async function runSupervisorPass(
             mins: Math.max(1, Math.round(quiet / 60_000)),
             sk,
             look,
-            lookNow,
+            lookNow: () => lookNow(now),
             address: live.address,
             className:
               typeof history?.dispatch?.data?.class === "string"
@@ -1494,6 +1563,7 @@ export async function runSupervisorPass(
             off:
               rosterByName.get(taskId)?.autorestart === false ||
               Boolean(control.manualStops[key]),
+            doneBefore: lastStatusEver(records, taskId) === "done",
           });
           if (ended) {
             // Rule B starts it again below, with the note.

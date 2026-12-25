@@ -3,29 +3,42 @@
 // the command it runs, when that command last wrote anything, and the limit the command was given;
 // it ends the process tree; and it words the restart note and the one Decisions item.
 //
-// Progress is output: the screen, a file the command holds open for writing, or a change in the
-// isolated copy. CPU use alone is not. Output into a pipe (`bun test | tail`) cannot be seen.
+// Progress is output: the screen, a file the command holds open for writing, or any file written in the
+// isolated copy, ignored folders included. Output into a pipe cannot be read, so there the CPU use of
+// the processes stands for it. CPU use with no pipe is not progress (the owner's order), but such an
+// agent is not ended either: the owner is asked. So is he about anything that cannot be seen.
 // Standard library only.
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   closeSync,
+  cpSync,
   fstatSync,
   lstatSync,
+  mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   readSync,
+  rmSync,
   statSync,
+  utimesSync,
+  writeFileSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { autocommitBerth } from "./berth-push.ts";
 import { processStarted } from "./check-procs.ts";
 import type { DecisionOption } from "./decision-options.ts";
 import { readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
-import { processTreeEnd } from "./proc.ts";
+import { processAlive, processTreeEnd } from "./proc.ts";
 import { descendantsOf, sampleParents } from "./process-tree.ts";
+import { repoVisibility, type Visibility } from "./repo-visibility.ts";
 
 /** The supervisor's ledger record of each step taken on a stuck agent; `stage` names the step. */
 export const SUPERVISOR_STUCK_KIND = "supervisor.stuck";
@@ -35,6 +48,8 @@ const SOURCE_PREFIX = "stuck:";
 const HELPER_START_MS = 30_000;
 /** How much of the end of an agent's session file is read for the call it is waiting on. */
 const TRANSCRIPT_TAIL = 1024 * 1024;
+/** Processes that use at least this share of one core between two looks are busy. */
+const BUSY_SHARE = 0.01;
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -109,6 +124,14 @@ export interface Proc {
   started: number;
   /** Its command line; empty on Windows, where it is not read. */
   command: string;
+  /** Processor time used so far, in ms; absent on Windows. */
+  cpu?: number;
+}
+
+/** The processor time each process had used at one look, by pid and start. */
+export interface CpuSample {
+  at: number;
+  used: Map<string, number>;
 }
 
 export interface StuckLook {
@@ -122,6 +145,12 @@ export interface StuckLook {
   outputAt: number | null;
   /** Until when a command may run by the limit it was given; null when it was given none. */
   limitUntil: number | null;
+  /** The processes used the processor since the last look, and none writes into a pipe. */
+  busy?: boolean;
+  /** Why it cannot be known whether it still works; absent when everything was seen. */
+  unseen?: string;
+  /** For the next look's `before`. */
+  cpu?: CpuSample;
 }
 
 export interface LookInput {
@@ -131,31 +160,43 @@ export interface LookInput {
   berth: string;
   /** The agent's session file, when its program keeps one. */
   transcript?: string;
+  /** Files written after this count as output of the isolated copy. */
+  since: number;
+  /** The last look's processor times. */
+  before?: CpuSample;
   now: number;
 }
 
 function listMac(): Proc[] | undefined {
-  const r = spawnSync("ps", ["-axww", "-o", "pid=,ppid=,lstart=,command="], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C" },
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: 10_000,
-    windowsHide: true,
-  });
+  const r = spawnSync(
+    "ps",
+    ["-axww", "-o", "pid=,ppid=,lstart=,time=,command="],
+    {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 10_000,
+      windowsHide: true,
+    },
+  );
   if (r.error !== undefined || r.status !== 0) return undefined;
   const out: Proc[] = [];
   for (const line of r.stdout.split("\n")) {
     const m =
-      /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(
+      /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+([\d:.]+)\s+(.*)$/.exec(
         line,
       );
     // `<defunct>`: it has ended, and only its parent has not taken note.
-    if (m === null || m[4] === "<defunct>") continue;
+    if (m === null || m[5] === "<defunct>") continue;
     out.push({
       pid: Number(m[1]),
       ppid: Number(m[2]),
       started: Date.parse((m[3] as string).replace(/\s+/g, " ")),
-      command: m[4] as string,
+      // `minutes:seconds.hundredths`
+      cpu: (m[4] as string)
+        .split(":")
+        .reduce((sum, part) => sum * 60 + Number(part) * 1000, 0),
+      command: m[5] as string,
     });
   }
   return out;
@@ -170,9 +211,15 @@ function listLinux(): Proc[] | undefined {
     const ticks = processStarted(pid);
     if (ticks === undefined) continue;
     try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const f = stat
+        .slice(stat.lastIndexOf(")") + 1)
+        .trim()
+        .split(/\s+/);
       out.push({
         pid,
         ppid,
+        cpu: (Number(f[11]) + Number(f[12])) * 10,
         started: Number(boot) * 1000 + Number(ticks) * 10, // 100 ticks a second
         command: readFileSync(`/proc/${pid}/cmdline`, "utf8")
           .replace(/\0+$/, "")
@@ -241,57 +288,114 @@ function isCommand(p: Proc, agent: Proc): boolean {
     : p.started - agent.started > HELPER_START_MS;
 }
 
-/** The files a process has open for writing. */
-function written(pids: number[]): string[] {
-  if (process.platform === "win32" || pids.length === 0) return [];
+/** The files the processes have open for writing, and whether one's output goes into a pipe; undefined when unknown. */
+function written(
+  pids: number[],
+): { files: string[]; piped: boolean } | undefined {
+  const files: string[] = [];
+  let piped = false;
+  if (pids.length === 0) return { files, piped };
   if (process.platform === "linux") {
-    const out: string[] = [];
     for (const pid of pids) {
       const dir = `/proc/${pid}/fd`;
       try {
-        // The link's own mode says how the file was opened.
-        for (const fd of readdirSync(dir))
+        for (const fd of readdirSync(dir)) {
+          // The link's own mode says how the file was opened.
           if ((lstatSync(`${dir}/${fd}`).mode & 0o200) !== 0)
-            out.push(`${dir}/${fd}`);
+            files.push(`${dir}/${fd}`);
+          if (
+            (fd === "1" || fd === "2") &&
+            /^(?:pipe|socket):/.test(readlinkSync(`${dir}/${fd}`))
+          )
+            piped = true;
+        }
       } catch {
-        // it ended meanwhile
+        if (processAlive(pid)) return undefined;
       }
     }
-    return out;
+    return { files, piped };
   }
   const r = spawnSync(
     "lsof",
-    ["-nP", "-w", "-p", pids.join(","), "-F", "fatn"],
-    { encoding: "utf8", timeout: 10_000, windowsHide: true },
+    ["-nP", "-w", "-p", pids.join(","), "-F", "pfatn"],
+    {
+      encoding: "utf8",
+      env: process.env,
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 10_000,
+      windowsHide: true,
+    },
   );
-  const out: string[] = [];
+  if (r.error !== undefined || r.status === null) return undefined;
+  const seen = new Set<number>();
+  let fd = "";
   let access = "";
   let type = "";
-  for (const line of (r.stdout ?? "").split("\n")) {
+  for (const line of r.stdout.split("\n")) {
     const v = line.slice(1);
-    if (line[0] === "f") access = type = "";
-    else if (line[0] === "a") access = v;
-    else if (line[0] === "t") type = v;
-    else if (line[0] === "n" && type === "REG" && /[wu]/.test(access))
-      out.push(v);
+    if (line[0] === "p") seen.add(Number(v));
+    else if (line[0] === "f") {
+      fd = v;
+      access = type = "";
+    } else if (line[0] === "a") access = v;
+    else if (line[0] === "t") {
+      type = v;
+      if ((fd === "1" || fd === "2") && /^(?:PIPE|FIFO|unix)$/.test(v))
+        piped = true;
+    } else if (line[0] === "n" && type === "REG" && /[wu]/.test(access))
+      files.push(v);
   }
-  return out;
+  // lsof also exits 1 when a process ended meanwhile; one it did not list and that still runs is unknown.
+  return pids.some((p) => !seen.has(p) && processAlive(p))
+    ? undefined
+    : { files, piped };
 }
 
-/** The changed files of the isolated copy that git does not ignore. */
-function changedFiles(berth: string): string[] {
-  const r = runGitHidden(
-    berth,
-    ["status", "--porcelain", "-z", "--untracked-files=all"],
-    15_000,
-    { GIT_OPTIONAL_LOCKS: "0" },
+/** A file in the isolated copy written after `since`, ignored folders (a build) included; undefined when unknown. */
+function writtenIn(berth: string, since: number): string[] | undefined {
+  const dir = mkdtempSync(join(tmpdir(), "fc-since-"));
+  try {
+    const ref = join(dir, "ref");
+    writeFileSync(ref, "");
+    utimesSync(ref, new Date(since), new Date(since));
+    const r = spawnSync(
+      "find",
+      [
+        ...[berth, "-name", ".git", "-prune", "-o"],
+        ...["-type", "f", "-newer", ref, "-print", "-quit"],
+      ],
+      { encoding: "utf8", timeout: 10_000, windowsHide: true },
+    );
+    const hits = (r.stdout ?? "").split("\n").filter((l) => l !== "");
+    if (hits.length > 0) return hits;
+    return r.error === undefined && r.status === 0 ? [] : undefined;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Whether the processes used the processor since the last look. */
+function wasBusy(work: Proc[], now: CpuSample, before?: CpuSample): boolean {
+  if (before === undefined || now.at <= before.at) return false;
+  let used = 0;
+  for (const p of work) {
+    const k = `${p.pid}:${p.started}`;
+    used += Math.max(0, (now.used.get(k) ?? 0) - (before.used.get(k) ?? 0));
+  }
+  return used >= (now.at - before.at) * BUSY_SHARE;
+}
+
+/**
+ * Whether one of them waits for the machine's one test suite (src/test-lock.ts): the suite's runner
+ * starts its first process only once it holds the lock. It gives up by itself after its own limit.
+ */
+function waitsForTestLock(work: Proc[]): boolean {
+  return work.some(
+    (p) =>
+      /^bun\b/.test(program(p.command)) &&
+      /\btest-all\.ts\b/.test(p.command) &&
+      !work.some((c) => c.ppid === p.pid),
   );
-  if (r.code !== 0) return [];
-  return r.out
-    .split("\0")
-    .map((e) => e.replace(/^.{1,2} /, ""))
-    .filter((f) => f !== "")
-    .map((f) => join(berth, f));
 }
 
 function newest(files: string[]): number | null {
@@ -411,10 +515,27 @@ export function lookAtStuck(o: LookInput): StuckLook | undefined {
     ),
   );
   const commands = marked.filter((p) => !under.has(p.pid));
+  const cpu: CpuSample = {
+    at: o.now,
+    used: new Map(work.map((p) => [`${p.pid}:${p.started}`, p.cpu ?? 0])),
+  };
+  const windows = process.platform === "win32";
+  const open = windows ? undefined : written(work.map((p) => p.pid));
+  const inCopy = windows ? undefined : writtenIn(o.berth, o.since);
+  const busy = wasBusy(work, cpu, o.before);
   const outputs = [
-    newest(written(work.map((p) => p.pid))),
-    newest(changedFiles(o.berth)),
+    newest(open?.files ?? []),
+    newest(inCopy ?? []),
+    // Written into a pipe, which nothing can read along: only its work shows.
+    (busy && open?.piped === true) || waitsForTestLock(work) ? o.now : null,
   ].filter((x): x is number => x !== null);
+  const unseen = windows
+    ? "what a command writes cannot be seen on Windows"
+    : open === undefined
+      ? "the files its commands write to could not be read"
+      : inCopy === undefined
+        ? "its isolated copy could not be searched"
+        : undefined;
   const limit = Math.max(
     work.length === 0 ? 0 : screenLimit(o.screen, o.now),
     work.length === 0 || o.transcript === undefined
@@ -433,6 +554,9 @@ export function lookAtStuck(o: LookInput): StuckLook | undefined {
     all,
     outputAt: outputs.length === 0 ? null : Math.max(...outputs),
     limitUntil: limit === 0 ? null : limit,
+    busy: busy && open?.piped !== true,
+    ...(unseen === undefined ? {} : { unseen }),
+    cpu,
   };
 }
 
@@ -447,6 +571,112 @@ export function endStuck(look: StuckLook): void {
         processTreeEnd(p.pid);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Saving its work
+
+export type Saved =
+  | { how: "commit"; sha: string; branch: string; files: number }
+  | { how: "folder"; dir: string; files: number }
+  | { how: "none" }
+  | { how: "failed"; why: string };
+
+const UNFINISHED: Array<[string, string]> = [
+  ["MERGE_HEAD", "merge"],
+  ["rebase-merge", "rebase"],
+  ["rebase-apply", "rebase"],
+  ["CHERRY_PICK_HEAD", "cherry-pick"],
+  ["REVERT_HEAD", "revert"],
+];
+
+const exists = (file: string): boolean => {
+  try {
+    lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Save an agent's uncommitted work: a commit on its Task branch in a repository known to be private;
+ * anywhere else, or when that commit is refused, a copy in `dir` (the fleet home, never git), with the
+ * isolated copy left as it is. Nothing is saved, and so nothing may be ended, during an unfinished merge.
+ */
+export async function saveWork(o: {
+  berth: string;
+  task: string;
+  dir: string;
+  visibility?: (root: string) => Visibility;
+}): Promise<Saved> {
+  const git = (...args: string[]) =>
+    runGitHidden(o.berth, args, 60_000, { GIT_OPTIONAL_LOCKS: "0" });
+  const failed = (why: string): Saved => ({ how: "failed", why });
+  const gitDir = git("rev-parse", "--absolute-git-dir");
+  if (gitDir.code !== 0) return failed(gitDir.err);
+  const open = UNFINISHED.find(([f]) => exists(join(gitDir.out, f)));
+  if (open !== undefined) return failed(`a ${open[1]} is not finished in it`);
+  const unmerged = git("ls-files", "--unmerged");
+  if (unmerged.code !== 0) return failed(unmerged.err);
+  if (unmerged.out !== "") return failed("it has unresolved conflicts");
+
+  const visibility = (o.visibility ?? repoVisibility)(o.berth);
+  if (visibility === "private") {
+    const c = await autocommitBerth(o.berth, o.task, () => visibility);
+    if ("sha" in c)
+      return {
+        how: "commit",
+        sha: c.sha,
+        branch: c.branch,
+        files: c.files.length,
+      };
+    if (c.error === "nothing to commit") return { how: "none" };
+  }
+
+  const changed = git("diff", "--name-only", "-z", "HEAD");
+  const others = git("ls-files", "--others", "--exclude-standard", "-z");
+  if (changed.code !== 0) return failed(changed.err);
+  if (others.code !== 0) return failed(others.err);
+  const list = (out: string) => out.split("\0").filter((f) => f !== "");
+  const untracked = list(others.out);
+  const files = list(changed.out).length + untracked.length;
+  if (files === 0) return { how: "none" };
+  try {
+    // It may hold secrets: only this user reads it.
+    mkdirSync(dirname(o.dir), { recursive: true });
+    mkdirSync(o.dir, { mode: 0o700 });
+  } catch (e) {
+    return failed(e instanceof Error ? e.message : String(e));
+  }
+  try {
+    chmodSync(o.dir, 0o700);
+    const patch = git(
+      ...["diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv"],
+      ...[`--output=${join(o.dir, "changes.patch")}`, "HEAD"],
+    );
+    if (patch.code !== 0) throw new Error(patch.err);
+    for (const f of untracked)
+      cpSync(join(o.berth, f), join(o.dir, "untracked", f), {
+        recursive: true,
+        verbatimSymlinks: true,
+        preserveTimestamps: true,
+      });
+    return { how: "folder", dir: o.dir, files };
+  } catch (e) {
+    rmSync(o.dir, { recursive: true, force: true });
+    return failed(e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Where the work is, in words for the owner. */
+export function savedWords(s: Saved): string {
+  if (s.how === "commit")
+    return `Its work is saved on its branch, in commit ${s.sha.slice(0, 10)}.`;
+  if (s.how === "folder")
+    return `A copy of its uncommitted work is in ${s.dir}; the work itself is still in its isolated copy.`;
+  if (s.how === "none") return "It had no uncommitted work.";
+  return `Its uncommitted work could not be saved (${oneLine(s.why, 200)}); it is still in its isolated copy, so save it before anything is removed.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -517,9 +747,16 @@ export function whatIsStuck(look: StuckLook | undefined): string {
 export function restartNote(o: {
   what: string;
   minutes: number;
-  sha: string | null;
+  saved: Saved;
 }): string {
-  return `You were stuck: ${o.what} showed no progress for ${o.minutes} min and you did not answer when asked, so it was ended and you were restarted.${o.sha === null ? "" : ` Your uncommitted work was saved in commit ${o.sha.slice(0, 10)} on your branch.`} If a command hung, do not run it again the same way: find out why it hangs, give it a time limit, or report blocked. If you get stuck again you are not restarted; the owner is asked.`;
+  const s = o.saved;
+  const where =
+    s.how === "commit"
+      ? ` Your uncommitted work was saved in commit ${s.sha.slice(0, 10)} on your branch.`
+      : s.how === "folder"
+        ? ` Your uncommitted work is still in your isolated copy, and a copy of it is in ${s.dir}.`
+        : "";
+  return `You were stuck: ${o.what} showed no progress for ${o.minutes} min and you did not answer when asked, so it was ended and you were restarted.${where} If a command hung, do not run it again the same way: find out why it hangs, give it a time limit, or report blocked. If you get stuck again you are not restarted; the owner is asked.`;
 }
 
 /** The one Decisions item of a stuck Task. */
@@ -531,16 +768,18 @@ export function stuckDecision(o: {
   again: boolean;
   /** Why it was not ended and restarted this first time. */
   notEnded?: string;
-  /** Why its uncommitted work is not on its branch. */
-  notSaved?: string;
+  /** How its work was saved; absent when it was left alone. */
+  saved?: Saved;
+  /** It may still be working: leaving it is the advice. */
+  busy?: boolean;
 }): { prompt: string; options: DecisionOption[]; reasons: string } {
   const options: DecisionOption[] = [
     {
       text: "Stop it and start the Task again with a new agent",
-      recommended: true,
+      recommended: o.busy !== true,
       reason: o.again
         ? "The same agent got stuck twice, so a new one with a fresh start is the likelier way forward."
-        : "It has done nothing for a long time, and a new agent carries on from the work on the branch.",
+        : "It has shown nothing for a long time, and a new agent carries on from the work so far.",
     },
     {
       text: "Stop it and set the Task aside",
@@ -550,8 +789,11 @@ export function stuckDecision(o: {
     },
     {
       text: "Leave it running",
-      recommended: false,
-      reason: "Right only if you know this step is slow and not stuck.",
+      recommended: o.busy === true,
+      reason:
+        o.busy === true
+          ? "It still uses the processor, so it may be a slow step and not a stuck one."
+          : "Right only if you know this step is slow and not stuck.",
     },
   ];
   const tried = [
@@ -562,12 +804,13 @@ export function stuckDecision(o: {
       : []),
   ].join(", ");
   const saved =
-    o.notSaved === undefined
-      ? "Its work is saved on its branch."
-      : `Its uncommitted work could not be saved on its branch (${oneLine(o.notSaved, 200)}); it is still in its isolated copy, so save it before anything is removed.`;
+    o.saved === undefined
+      ? "Its uncommitted work, if any, is still in its isolated copy."
+      : savedWords(o.saved);
+  const advice = options.find((x) => x.recommended);
   return {
     prompt: `${o.task.id} (${oneLine(o.task.title, 120)}) is stuck${o.again ? " again" : ""}. What should happen to it?`,
     options,
-    reasons: `Stuck: ${o.what}, with no progress for ${o.minutes} min. Tried: ${tried}. ${o.notEnded === undefined ? "" : `Not ended or restarted: ${oneLine(o.notEnded, 200)}. `}${saved} Nothing more is done to it until you answer. Recommended: ${options[0]?.text}. ${options[0]?.reason}`,
+    reasons: `Stuck: ${o.what}, with no progress for ${o.minutes} min. Tried: ${tried}. ${o.notEnded === undefined ? "" : `Not ended or restarted: ${oneLine(o.notEnded, 200)}. `}${saved} Nothing more is done to it until you answer. Recommended: ${advice?.text}. ${advice?.reason}`,
   };
 }
