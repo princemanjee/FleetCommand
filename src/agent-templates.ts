@@ -16,6 +16,7 @@ import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
+import { levelBashProblems } from "./level-bash.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
 import { addItem } from "./plan-store.ts";
@@ -392,6 +393,9 @@ export function validateTemplateTable(
             `orchestrator-level template (rank ${rank}) allows ${name} on its tool list (${entry}): an orchestrator edits no code, so take ${name} off tools.allow`,
           );
       }
+    // Below the First Mate the shell is held to named commands, or the rule above guards nothing.
+    if (allow !== undefined && rank !== undefined)
+      out.push(...levelBashProblems(rank, allow));
   }
   // [done]
   const done = table.done;

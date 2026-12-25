@@ -50,7 +50,7 @@ export const GUARD_REFUSED_EVENT = "guard.refused";
 /** Set in every Commander's environment: a Commander may not change the guard setting. */
 export const COMMANDER_ENV = "FLEET_COMMANDER_TASK";
 export const GUARD_USAGE =
-  "Usage: fleetctl guard [on|off] [--json] | fleetctl guard check <command...> | fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]";
+  "Usage: fleetctl guard [on|off] [--json] | fleetctl guard check <command...> | fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode] | fleetctl guard level --level <admiral|commodore|captain> [--repo <path>]";
 
 export type GuardSetting = "on" | "off";
 

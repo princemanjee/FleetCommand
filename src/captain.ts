@@ -182,6 +182,25 @@ export function inboxNameOf(
 }
 
 /**
+ * Who a Captain reports to and is checked by, in the brief's words: its Space Station's
+ * Commodore when there is one, else the next rank up, the Admiral of its Planet, else the First
+ * Mate. A Commodore stands once `fleetctl commodore start` exists (task P28.SS3.SH1.T1), which
+ * also moves the Captain's reports to it; until then no caller names one, and the brief and the
+ * template's block both say the next rank up.
+ */
+export function captainSuperior(
+  plan: Plan,
+  sprint: string,
+  commodore?: { station: string },
+): string {
+  if (commodore !== undefined) return `the Commodore of ${commodore.station}`;
+  const planet = planetOf(plan, sprint);
+  return planet === undefined
+    ? "the First Mate"
+    : `the Admiral of ${planet.id}`;
+}
+
+/**
  * The Captain's brief. Pure: the same input gives the same text on every system, and it names no
  * path of the running machine. It says what the Captain owns, which Tasks it may dispatch and how
  * many Commanders at once, and when it must ask the First Mate.
@@ -198,8 +217,7 @@ export function renderCaptainBrief(a: {
 }): string {
   const { ship, tasks, charter, log, limit } = a;
   const planet = planetOf(a.plan, ship.id);
-  const up =
-    planet === undefined ? "the First Mate" : `the Admiral of ${planet.id}`;
+  const up = captainSuperior(a.plan, ship.id);
   const upFlag = planet === undefined ? "first-mate" : "admiral";
   const budget =
     log.budget === undefined ? "none" : `${log.budget.shield_usd} USD`;
@@ -414,7 +432,11 @@ export async function startCaptain(
     ...(input.build === undefined
       ? {}
       : {
-          built: levelBuiltLines(input.build, `${f.ship.id} ${f.ship.title}`),
+          built: levelBuiltLines(
+            input.build,
+            `${f.ship.id} ${f.ship.title}`,
+            captainSuperior(f.plan, f.ship.id),
+          ),
         }),
   });
   warnings.push(...(input.build?.warnings ?? []));
@@ -598,7 +620,11 @@ export function captainBrief(
     ...(input.build === undefined
       ? {}
       : {
-          built: levelBuiltLines(input.build, `${f.ship.id} ${f.ship.title}`),
+          built: levelBuiltLines(
+            input.build,
+            `${f.ship.id} ${f.ship.title}`,
+            captainSuperior(f.plan, f.ship.id),
+          ),
         }),
   });
 }

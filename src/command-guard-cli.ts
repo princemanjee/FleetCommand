@@ -3,6 +3,8 @@
 //   fleetctl guard [on|off] [--json]
 //   fleetctl guard check [--shell posix|powershell|cmd|any] <command...>
 //   fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]
+//   fleetctl guard level --level <admiral|commodore|captain> [--repo <path>]
+//     the hook of an orchestrator below the First Mate (task P28.SS2.SH1.T1, src/level-bash.ts)
 import { checkCommand, type GuardShell } from "./command-guard.ts";
 import {
   GUARD_USAGE,
@@ -13,6 +15,7 @@ import {
 } from "./command-guard-hook.ts";
 import type { FleetHomeOptions } from "./fleet-home.ts";
 import { checkHeredocWrite } from "./heredoc-guard.ts";
+import { runLevelHook } from "./level-bash.ts";
 import { fileGuardRefusal } from "./memory-filing.ts";
 
 export interface GuardCommandOptions extends FleetHomeOptions {
@@ -66,6 +69,21 @@ export async function runGuardCommand(
       );
       return 0;
     }
+    if (r.message !== undefined) o.err(r.message);
+    return r.code;
+  }
+  if (args[0] === "level") {
+    const level = flag(args, "--level");
+    if (level === undefined) {
+      o.err(GUARD_USAGE);
+      return 1;
+    }
+    const repoRoot = flag(args, "--repo");
+    const r = runLevelHook(await (o.stdin ?? readStdin)(), {
+      level,
+      ...(repoRoot === undefined ? {} : { repoRoot }),
+      ...(o.home === undefined ? {} : { home: o.home }),
+    });
     if (r.message !== undefined) o.err(r.message);
     return r.code;
   }

@@ -30,17 +30,19 @@ import {
   toAgentTemplate,
   validateTemplateTable,
 } from "../src/agent-templates.ts";
-import { startCaptain } from "../src/captain.ts";
+import { captainSuperior, startCaptain } from "../src/captain.ts";
 import { runCaptainCommand } from "../src/captain-cli.ts";
 import { CHAIN_RANKS } from "../src/chain.ts";
 import { commission } from "../src/commission.ts";
 import { claudeLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { bashPatterns } from "../src/level-bash.ts";
 import { prepareFirstMateFolder } from "../src/hq.ts";
 import {
   builtBlockSection,
   LevelTemplateError,
   levelBuiltLines,
+  levelHookSettings,
   levelLaunch,
   levelReportLines,
   loadLevelTemplate,
@@ -50,7 +52,7 @@ import {
   prepareOrchestratorFolder,
   startOrchestrator,
 } from "../src/orchestrator.ts";
-import { addItem } from "../src/plan-store.ts";
+import { addItem, type Plan, readPlan } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 import { parseToml, type TomlTable } from "../src/toml.ts";
 
@@ -262,30 +264,64 @@ describe("the built-in library has a template for every orchestrator level", () 
     }
   });
 
-  test("Opus and high effort for levels 1 to 4, Sonnet and medium for 5 and 6 (spec section 2)", () => {
-    const of = (slug: string) => {
-      const t = toAgentTemplate(byslug.get(slug) as never);
-      return `${t.class} ${t.model} ${t.effort}`;
-    };
-    expect(of("orchestrator")).toBe("claude-code opus high");
-    expect(of("machine")).toBe("claude-code opus high");
-    expect(of("admiral")).toBe("claude-code opus high");
-    expect(of("commodore")).toBe("claude-code sonnet medium");
-    expect(of("captain")).toBe("claude-code sonnet medium");
+  // Rule pack section 13 wins over the spec's first cost line (review finding 2).
+  test("every orchestrator level runs on Opus at high effort", () => {
+    for (const level of TEMPLATE_LEVELS) {
+      const t = toAgentTemplate(byslug.get(level) as never);
+      expect(`${level}: ${t.class} ${t.model} ${t.effort}`).toBe(
+        `${level}: claude-code opus high`,
+      );
+    }
   });
 
   test("each has the six fields and none allows a tool that edits files", () => {
     for (const level of TEMPLATE_LEVELS) {
       const t = toAgentTemplate(byslug.get(level) as never);
       expect(t.role).toContain("{task}");
-      expect(t.role).toContain("edits no code");
+      // The First Mate writes its own memory; what it never edits is a project.
+      expect(t.role).toContain(
+        level === "machine" ? "never edits a project" : "edits no code",
+      );
       expect(t.skills.length).toBeGreaterThan(0);
       expect(t.done.steps).not.toBe("");
       for (const entry of t.tools.allow)
         expect(EDIT_TOOLS).not.toContain(entry.split("(")[0]);
       // An orchestrator talks to the fleet through fleetctl.
-      expect(t.tools.allow.some((e) => e.startsWith("Bash"))).toBe(true);
+      expect(t.tools.allow.some((e) => e.startsWith("Bash(fleetctl"))).toBe(
+        true,
+      );
     }
+  });
+
+  // Review message 0004: the First Mate's skills are the owner's three (rule pack section 13),
+  // and its template says in words that it never edits a project.
+  test("the First Mate's template names prm-rules, decide-as-prm and write-as-prm", () => {
+    const t = toAgentTemplate(byslug.get("machine") as never);
+    expect(t.skills).toEqual(["prm-rules", "decide-as-prm", "write-as-prm"]);
+    expect(t.brief.lines.join("\n")).toContain("You never edit a project");
+    expect(t.brief.lines.join("\n")).toContain(
+      "your memory, your notes and the failure log",
+    );
+  });
+
+  // Review finding 4: what a Captain may and may not run.
+  test("a Captain's shell commands are fleetctl plan, task, dispatch, inbox, report and status, its own reports, and commands that only read", () => {
+    const t = toAgentTemplate(byslug.get("captain") as never);
+    const p = bashPatterns(t.tools.allow);
+    for (const verb of [
+      "plan",
+      "task",
+      "dispatch",
+      "inbox",
+      "report",
+      "status",
+    ])
+      expect(p).toContain(`fleetctl ${verb}`);
+    for (const own of ["captain send", "captain ack", "ship show"])
+      expect(p).toContain(`fleetctl ${own}`);
+    expect(p).not.toContain("fleetctl");
+    for (const never of ["secret", "teardown", "ship merge", "ship", "accept"])
+      expect(p).not.toContain(`fleetctl ${never}`);
   });
 
   test("fleetctl agent template list shows one for every level, and show commodore its six fields", async () => {
@@ -295,16 +331,10 @@ describe("the built-in library has a template for every orchestrator level", () 
       join(base, "no-such-repo"),
     ]);
     expect(list.code).toBe(0);
-    for (const [slug, model, effort] of [
-      ["orchestrator", "opus", "high"],
-      ["machine", "opus", "high"],
-      ["admiral", "opus", "high"],
-      ["commodore", "sonnet", "medium"],
-      ["captain", "sonnet", "medium"],
-    ])
+    for (const slug of TEMPLATE_LEVELS)
       expect(list.out).toMatch(
         new RegExp(
-          `${slug}\\s+${slug}\\s+claude-code\\s+${model}\\s+${effort}\\s+built-in`,
+          `${slug}\\s+${slug}\\s+claude-code\\s+opus\\s+high\\s+built-in`,
         ),
       );
     const show = await cli(runTemplateCommand, [
@@ -318,8 +348,8 @@ describe("the built-in library has a template for every orchestrator level", () 
       'rank = "commodore"',
       "role = ",
       'class = "claude-code"',
-      'model = "sonnet"',
-      'effort = "medium"',
+      'model = "opus"',
+      'effort = "high"',
       "skills = [",
       "[tools]",
       "[done]",
@@ -354,14 +384,43 @@ describe("the template check refuses an orchestrator-level template that edits f
       expect(validateTemplateTable(table(slug), slug)).toEqual([]);
     const g = table("captain");
     g.rank = "commander";
-    (g.tools as TomlTable).allow = ["Read", "Edit", "Write"];
+    (g.tools as TomlTable).allow = ["Read", "Edit", "Write", "Bash"];
     expect(validateTemplateTable(g, "captain")).toEqual([]);
+  });
+
+  // Review finding 5: refusing Edit by name is no guard while any shell command runs.
+  test("below the First Mate a bare Bash, and a pattern for a command that is never theirs, are refused", () => {
+    for (const rank of ["admiral", "commodore", "captain"]) {
+      const g = table("captain");
+      g.rank = rank;
+      (g.tools as TomlTable).allow = [
+        "Read",
+        "Bash",
+        "Bash(fleetctl ship merge:*)",
+        "Bash(fleetctl secret get:*)",
+        "Bash(fleetctl plan:*)",
+      ];
+      const p = validateTemplateTable(g, "captain");
+      expect(p).toHaveLength(3);
+      expect(p[0]).toContain(
+        `orchestrator-level template (rank ${rank}) allows any shell command (Bash)`,
+      );
+      expect(p[1]).toContain("allows fleetctl ship merge");
+      expect(p[2]).toContain("allows fleetctl secret");
+    }
+    // The First Mate and the Orchestrator are not held to this.
+    for (const rank of ["machine", "first-mate", "orchestrator"]) {
+      const g = table("captain");
+      g.rank = rank;
+      (g.tools as TomlTable).allow = ["Read", "Bash"];
+      expect(validateTemplateTable(g, "captain")).toEqual([]);
+    }
   });
 
   test("fleetctl agent template check refuses the project's commodore copy that allows Edit", async () => {
     const root = join(base, "check-repo");
     projectCopy(root, "commodore", (t) =>
-      t.replace('allow = ["Read",', 'allow = ["Edit", "Read",'),
+      t.replace('"Read",', '"Edit",\n  "Read",'),
     );
     const r = await cli(runTemplateCommand, [
       "check",
@@ -381,17 +440,18 @@ describe("a level's template for one run", () => {
   test("the project's copy wins over the built-in one", async () => {
     const repo = join(base, "copy-repo");
     expect(loadLevelTemplate("captain", { ...LOAD }).template.effort).toBe(
-      "medium",
+      "high",
     );
     projectCopy(repo, "captain", (t) =>
       t
-        .replace('effort = "medium"', 'effort = "low"')
-        .replace('model = "sonnet"', 'model = "haiku"'),
+        .replace('effort = "high"', 'effort = "low"')
+        .replace('model = "opus"', 'model = "haiku"'),
     );
     const b = loadLevelTemplate("captain", { ...LOAD, repoRoot: repo });
     expect(b.template.effort).toBe("low");
     expect(b.model).toBe("haiku");
     expect(b.className).toBe("claude-code");
+    expect(b.repoRoot).toBe(repo);
   });
 
   test("--class and --model change one run only, as dispatch does; the template stays as it is", () => {
@@ -450,7 +510,7 @@ describe("a level's template for one run", () => {
 
     const repo2 = join(base, "edit-repo");
     projectCopy(repo2, "captain", (t) =>
-      t.replace('allow = ["Read",', 'allow = ["Write", "Read",'),
+      t.replace('"Read",', '"Write",\n  "Read",'),
     );
     const e = bad(() =>
       loadLevelTemplate("captain", { ...LOAD, repoRoot: repo2 }),
@@ -477,56 +537,47 @@ describe("a level's template for one run", () => {
     expect(lines[1]).toBe("  template: commodore");
     expect(lines[2]).toContain("1. rank and role: commodore.");
     expect(lines[2]).toContain("the feature agent of SS1 Cart");
-    expect(lines[3]).toBe("  2. provider and model: claude-code, sonnet");
-    expect(lines[4]).toBe("  3. effort: medium");
+    expect(lines[3]).toBe("  2. provider and model: claude-code, opus");
+    expect(lines[4]).toBe("  3. effort: high");
     expect(lines[5]).toContain("4. skills: mattpocock-skills:domain-modeling");
     // A skill this machine lacks is said, not hidden.
     expect(lines[5]).toContain("not on this machine, so you start without");
     expect(lines[6]).toContain(
-      "5. tools and MCP: tools Read, Grep, Glob, Bash(fleetctl:*); MCP servers none",
+      "5. tools and MCP: tools Read, Grep, Glob, Bash(fleetctl plan:*)",
     );
+    expect(lines[6]).toContain("MCP servers none");
     expect(lines[7]).toContain("6. done means:");
+    expect(lines[7]).toContain("Accepted by its Admiral.");
     // `--model` for one run shows in the block.
-    const opus = loadLevelTemplate("commodore", { ...LOAD, model: "opus" });
-    expect(levelBuiltLines(opus, "SS1 Cart")[3]).toBe(
-      "  2. provider and model: claude-code, opus",
+    const sonnet = loadLevelTemplate("commodore", { ...LOAD, model: "sonnet" });
+    expect(levelBuiltLines(sonnet, "SS1 Cart")[3]).toBe(
+      "  2. provider and model: claude-code, sonnet",
+    );
+    // The brief may know who checks better than the template's words.
+    expect(levelBuiltLines(b, "x", "the Admiral of P1")[7]).toContain(
+      "Accepted by the Admiral of P1.",
     );
     // As a section of a Markdown contract.
     const md = builtBlockSection(lines);
     expect(md).toStartWith("## How you are built\n\n- template: commodore\n");
-    expect(md).toContain("- 3. effort: medium\n");
+    expect(md).toContain("- 3. effort: high\n");
   });
 
-  // Review finding 1 (message 0003): `--tools` and `--strict-mcp-config` on `fleetctl hq` took
+  // Review finding 1 and message 0004: `--tools` and `--strict-mcp-config` on `fleetctl hq` took
   // Agent, Skill, ToolSearch, AskUserQuestion, Monitor, Write and nearly every MCP server away
-  // from the First Mate.
-  test("the First Mate and the Orchestrator lose no built-in tool and no MCP server at launch", () => {
+  // from the First Mate. Its start keeps every tool, skill and MCP server it has. This test is
+  // on the exact launch arguments: it fails when one is added that could take a tool away.
+  test("the First Mate's and the Orchestrator's exact launch arguments: model, effort and an approved list, nothing else", () => {
     for (const level of ["machine", "orchestrator"] as const) {
       const b = loadLevelTemplate(level, { ...LOAD });
       const l = levelLaunch(CLAUDE, b, { probe: () => null });
-      const args = l.extraArgs;
-      // The model and effort are the template's; its tool list is approved, nothing more.
       expect(l.model).toBe("opus");
-      expect(args.slice(0, 2)).toEqual(["--effort", "high"]);
-      expect(args).toContain(
-        `--allowedTools=${b.template.tools.allow.join(",")}`,
-      );
-      expect(args).toHaveLength(3);
-      // Nothing that removes a tool, a setting, a skill or an MCP server.
-      for (const cut of [
-        "--tools",
-        "--disallowedTools",
-        "--strict-mcp-config",
-        "--mcp-config",
-        "--no-chrome",
-        "--chrome",
-        "--setting-sources",
-        "--settings",
-        "--disable-slash-commands",
-      ])
-        expect(args.some((a) => a === cut || a.startsWith(`${cut}=`))).toBe(
-          false,
-        );
+      expect(l.extraArgs).toEqual([
+        "--effort",
+        "high",
+        "--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)",
+      ]);
+      expect(l.env({ A: "1" })).toEqual({ A: "1" });
       expect(l.report.applied.join("\n")).toContain("the built-in tools stay");
       const block = levelBuiltLines(b, "x").join("\n");
       expect(block).toContain(
@@ -536,49 +587,83 @@ describe("a level's template for one run", () => {
     }
   });
 
-  test("an Admiral, a Commodore and a Captain keep their built-in tools; only the tools that edit files are off", () => {
-    for (const level of ["admiral", "commodore", "captain"] as const) {
-      const b = loadLevelTemplate(level, { ...LOAD });
-      const args = levelLaunch(CLAUDE, b, { probe: () => null }).extraArgs;
-      expect(args.some((a) => a.startsWith("--tools"))).toBe(false);
-      expect(args).toContain(
-        "--disallowedTools=Edit,Write,MultiEdit,NotebookEdit",
-      );
-      expect(args).toContain("--strict-mcp-config");
-      expect(levelBuiltLines(b, "x").join("\n")).toContain(
-        "Your other built-in tools and your skills stay on; Edit, Write, MultiEdit, NotebookEdit are turned off.",
-      );
+  test("no orchestrator level's launch carries an argument that cuts a built-in tool, a setting or a skill", () => {
+    for (const level of TEMPLATE_LEVELS) {
+      const args = levelLaunch(CLAUDE, loadLevelTemplate(level, { ...LOAD }), {
+        probe: () => null,
+      }).extraArgs;
+      for (const cut of [
+        "--tools",
+        "--setting-sources",
+        "--disable-slash-commands",
+        "--bare",
+      ])
+        expect(args.some((a) => a === cut || a.startsWith(`${cut}=`))).toBe(
+          false,
+        );
     }
   });
 
-  test("the launch carries the effort, the tools and the MCP servers, and keeps the user's own settings", () => {
+  test("an Admiral, a Commodore and a Captain: edit tools and PowerShell off, the template's MCP servers only, and the shell hook", () => {
+    for (const level of ["admiral", "commodore", "captain"] as const) {
+      const b = loadLevelTemplate(level, { ...LOAD, repoRoot: "/work/repo" });
+      const l = levelLaunch(CLAUDE, b, {
+        probe: () => null,
+        program: ["fleetctl"],
+      });
+      const args = l.extraArgs;
+      expect(args.slice(0, 2)).toEqual(["--effort", "high"]);
+      expect(args[2]).toBe(
+        `--allowedTools=${b.template.tools.allow.join(",")}`,
+      );
+      expect(args[3]).toBe(
+        "--disallowedTools=Edit,Write,MultiEdit,NotebookEdit,PowerShell",
+      );
+      expect(args.slice(4, 6)).toEqual(["--strict-mcp-config", "--no-chrome"]);
+      expect(args[6]).toBe("--settings");
+      expect(JSON.parse(args[7] as string)).toEqual({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [
+                {
+                  type: "command",
+                  command: `fleetctl guard level --level ${level} --repo /work/repo`,
+                },
+              ],
+            },
+          ],
+        },
+      });
+      expect(args).toHaveLength(8);
+      expect(levelBuiltLines(b, "x").join("\n")).toContain(
+        "Edit, Write, MultiEdit, NotebookEdit, PowerShell are turned off, and a shell command outside field 5 is refused.",
+      );
+      expect(l.report.notSupported).toEqual([]);
+    }
+    expect(
+      levelHookSettings("captain", undefined, ["bun", "C:\\a b\\cli.ts"]),
+    ).toContain('bun \\"C:\\\\a b\\\\cli.ts\\" guard level --level captain');
+  });
+
+  test("a class that takes no limits says so and still starts; a worker's launch is still strict", () => {
     const b = loadLevelTemplate("captain", { ...LOAD });
+    const c = levelLaunch(CODEX, b, { probe: () => null });
+    expect(c.extraArgs).toEqual([]);
+    const said = c.report.notSupported.join("\n");
+    expect(said).toContain("codex has no effort setting");
+    expect(said).toContain("shell limit: codex is not given the hook");
     const l = levelLaunch(CLAUDE, b, { probe: () => null });
-    expect(l.model).toBe("sonnet");
-    const args = l.extraArgs.join(" ");
-    expect(args).toContain("--effort medium");
-    expect(args).not.toContain("--tools=");
-    expect(args).toContain("--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)");
-    expect(args).toContain("--strict-mcp-config");
-    // Its skills come from the user's plugins, so the launch is not a worker's strict one.
-    expect(args).not.toContain("--setting-sources");
-    expect(args).not.toContain("--disable-slash-commands");
     expect(l.report).toMatchObject({
       template: "captain",
-      model: "sonnet",
-      effort: "medium",
+      model: "opus",
+      effort: "high",
       notSupported: [],
     });
     expect(levelReportLines(l.report)[0]).toBe(
-      "template captain: model sonnet, effort medium",
+      "template captain: model opus, effort high",
     );
-    // A class that takes no limits says so and still starts.
-    const c = levelLaunch(CODEX, b, { probe: () => null });
-    expect(c.extraArgs).toEqual([]);
-    expect(c.report.notSupported.join("\n")).toContain(
-      "codex has no effort setting",
-    );
-    // A worker's launch is still the strict one: this rule is for orchestrator levels only.
     const worker = claudeLimits(
       { effort: "medium", tools: ["Read", "Edit"], mcp: [] },
       { readText: () => null },
@@ -592,7 +677,11 @@ describe("each orchestrator's brief has the block naming its template", () => {
   test("a Captain: launched with its template's model, effort and tools, and its brief says so", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
-    const build = loadLevelTemplate("captain", { ...LOAD, classes: CLASSES });
+    const build = loadLevelTemplate("captain", {
+      ...LOAD,
+      classes: CLASSES,
+      repoRoot: repo,
+    });
     const r = await startCaptain(
       core.client,
       { sprint: "ship", repo, shipClass: CLAUDE, model: build.model, build },
@@ -600,26 +689,51 @@ describe("each orchestrator's brief has the block naming its template", () => {
     );
     expect(r.template).toMatchObject({
       template: "captain",
-      model: "sonnet",
-      effort: "medium",
+      model: "opus",
+      effort: "high",
     });
     const argv = core.run().argv.join(" ");
-    expect(argv).toContain("--model sonnet");
-    expect(argv).toContain("--effort medium");
-    expect(argv).toContain("--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)");
+    expect(argv).toContain("--model opus");
+    expect(argv).toContain("--effort high");
+    expect(argv).toContain(
+      "--allowedTools=Read,Grep,Glob,Bash(fleetctl plan:*)",
+    );
+    expect(argv).toContain("guard level --level captain --repo");
     const brief = core.sent();
     expect(brief).toContain("Captain's brief: ship");
     expect(brief).toContain("How you are built\n  template: captain\n");
     expect(brief).toContain("the sprint agent of ship Totals");
-    expect(brief).toContain("2. provider and model: claude-code, sonnet");
-    expect(brief).toContain("3. effort: medium");
+    expect(brief).toContain("2. provider and model: claude-code, opus");
+    expect(brief).toContain("3. effort: high");
+    // Review finding 3: the block and the brief name the same rank above. The Space Station has
+    // no Commodore, so it is the next rank up, the Planet's Admiral.
+    expect(brief).toContain("Accepted by the Admiral of P1.");
+    expect(brief).toContain("When you must ask the Admiral of P1");
+    expect(brief).not.toContain("Commodore when");
     // The start says which skills it began without.
     expect(r.warnings.join("\n")).toContain(
       "template captain: started without",
     );
   });
 
-  test("fleetctl captain start --model opus --headless changes that run only; captain brief shows the block", async () => {
+  test("who a Captain answers to: its Commodore when there is one, else the next rank up", async () => {
+    const repo = await sampleRepo();
+    const plan = readPlan(repo, OPTS) as Plan;
+    expect(captainSuperior(plan, "ship")).toBe("the Admiral of P1");
+    expect(captainSuperior(plan, "ship", { station: "SS1" })).toBe(
+      "the Commodore of SS1",
+    );
+    // A Ship under no Planet answers to the First Mate.
+    const noPlanet: Plan = {
+      ...plan,
+      items: plan.items
+        .filter((i) => i.id !== "P1")
+        .map((i) => (i.id === "SS1" ? { ...i, parent: null } : i)),
+    };
+    expect(captainSuperior(noPlanet, "ship")).toBe("the First Mate");
+  });
+
+  test("fleetctl captain start --model sonnet --headless changes that run only; captain brief shows the block", async () => {
     const repo = await sampleRepo();
     const captain = (args: string[]) =>
       cli(
@@ -636,17 +750,17 @@ describe("each orchestrator's brief has the block naming its template", () => {
     const brief = await captain(["brief", "ship", "--repo", repo]);
     expect(brief.code).toBe(0);
     expect(brief.out).toContain("How you are built\n  template: captain\n");
-    expect(brief.out).toContain("2. provider and model: claude-code, sonnet");
-    expect(brief.out).toContain("3. effort: medium");
-    const opus = await captain([
+    expect(brief.out).toContain("2. provider and model: claude-code, opus");
+    expect(brief.out).toContain("3. effort: high");
+    const sonnet = await captain([
       "brief",
       "ship",
       "--repo",
       repo,
       "--model",
-      "opus",
+      "sonnet",
     ]);
-    expect(opus.out).toContain("2. provider and model: claude-code, opus");
+    expect(sonnet.out).toContain("2. provider and model: claude-code, sonnet");
     // The flag wrote nothing: the next brief is the template's own again.
     expect((await captain(["brief", "ship", "--repo", repo])).out).toBe(
       brief.out,
@@ -663,7 +777,7 @@ describe("each orchestrator's brief has the block naming its template", () => {
     expect(bad.err).toContain("model_not_allowed");
     // The project's copy wins.
     projectCopy(repo, "captain", (t) =>
-      t.replace('effort = "medium"', 'effort = "low"'),
+      t.replace('effort = "high"', 'effort = "low"'),
     );
     expect((await captain(["brief", "ship", "--repo", repo])).out).toContain(
       "3. effort: low",
@@ -730,9 +844,14 @@ describe("each orchestrator's brief has the block naming its template", () => {
       model: "opus",
       effort: "high",
     });
-    const argv = core.run().argv.join(" ");
-    expect(argv).toContain("--model opus");
-    expect(argv).toContain("--effort high");
+    // The exact arguments after the stand-in's own: nothing that takes a tool away.
+    expect(core.run().argv.slice(2)).toEqual([
+      "--model",
+      "opus",
+      "--effort",
+      "high",
+      "--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)",
+    ]);
     const contract = readFileSync(join(folder, "AGENTS.md"), "utf8");
     expect(contract).toContain("# The Orchestrator");
     expect(contract).toContain(
@@ -767,6 +886,11 @@ describe("each orchestrator's brief has the block naming its template", () => {
     expect(contract).toContain("the machine agent of this machine");
     expect(contract).toContain("- 2. provider and model: claude-code, opus");
     expect(contract).toContain("- 3. effort: high");
+    expect(contract).toContain(
+      "- 4. skills: prm-rules, decide-as-prm, write-as-prm",
+    );
+    expect(contract).toContain("You never edit a project");
+    expect(contract).toContain("your own MCP servers stay on");
     expect(contract.indexOf("## How you are built")).toBeGreaterThan(
       contract.indexOf("## Owner's standing orders"),
     );

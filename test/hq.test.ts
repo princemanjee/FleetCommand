@@ -393,6 +393,17 @@ describe.skipIf(hc === undefined)(
           ).terminals;
         expect(await labelled()).toHaveLength(1);
         const address = (await labelled())[0]?.address as string;
+        // The exact launch arguments after the stand-in's own (task P28.SS2.SH1.T1, review
+        // message 0004): the machine template's model and effort and its approved list, and
+        // nothing that takes a tool, a skill or an MCP server away from the First Mate. An
+        // argument added here (--tools, --strict-mcp-config, --disallowedTools) fails this.
+        expect((await labelled())[0]?.argv.slice(2)).toEqual([
+          "--model",
+          "opus",
+          "--effort",
+          "high",
+          "--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)",
+        ]);
         // It runs in its own folder under the fleet home, away from the fleet home's own
         // files (secrets.json among them), and that folder holds the supervisor contract as
         // AGENTS.md and a CLAUDE.md that loads it.

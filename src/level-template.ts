@@ -24,6 +24,8 @@ import {
   withLimitsEnv,
   writeLimitsFiles,
 } from "./harness-limits.ts";
+import { BASH_LIMITED_RANKS } from "./level-bash.ts";
+import { selfCommand } from "./self-command.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
 import {
   missingSkillsWarning,
@@ -69,6 +71,8 @@ export interface LevelBuild {
   missingSkills: string[];
   /** What to say to whoever started it (a missing skill, an installed plugin). */
   warnings: string[];
+  /** The project the template was read for: the shell hook reads the same copy. */
+  repoRoot?: string;
 }
 
 export interface LevelTemplateOptions extends SkillsLibraryOptions {
@@ -95,6 +99,40 @@ export const OWNER_FACING_LEVELS: readonly TemplateLevel[] = [
   "orchestrator",
   "machine",
 ];
+
+/** The tools turned off below the owner-facing levels: those that edit files, and the second shell. */
+export const LOWER_LEVEL_OFF: readonly string[] = [...EDIT_TOOLS, "PowerShell"];
+
+/** The quoting of one word of a hook's command line. */
+function word(s: string): string {
+  return /[\s"'$`&|;()<>]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
+}
+
+/**
+ * The settings that hold a launch's shell to its template (`fleetctl guard level`, run by
+ * Claude Code before each shell command; src/level-bash.ts), as the JSON `--settings` takes.
+ */
+export function levelHookSettings(
+  level: TemplateLevel,
+  repoRoot: string | undefined,
+  program: string[] = selfCommand(),
+): string {
+  const command = [
+    ...program,
+    "guard",
+    "level",
+    "--level",
+    level,
+    ...(repoRoot === undefined ? [] : ["--repo", repoRoot]),
+  ]
+    .map(word)
+    .join(" ");
+  return JSON.stringify({
+    hooks: {
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }],
+    },
+  });
+}
 
 /** Whether a template's rank is the level's own (`first-mate` is the older name of `machine`). */
 function rankFits(level: TemplateLevel, rank: string): boolean {
@@ -136,6 +174,7 @@ export function loadLevelTemplate(
       className: run.className,
       model: run.model,
       missingSkills: skills.missing.map((m) => m.name),
+      ...(o.repoRoot === undefined ? {} : { repoRoot: o.repoRoot }),
       warnings: [
         ...skills.installed.map(
           (p) => `template ${template.slug}: installed plugin ${p}`,
@@ -154,10 +193,21 @@ export function loadLevelTemplate(
  * The six fields as lines of the level's brief (`builtBlockLines`). `subject` is what the level
  * holds, in place of `{task}` in the role: a Ship, a Planet, this machine, the whole mesh.
  */
-export function levelBuiltLines(b: LevelBuild, subject: string): string[] {
+export function levelBuiltLines(
+  b: LevelBuild,
+  subject: string,
+  /** Who checks this agent's work, when the brief knows better than the template's words. */
+  checkedBy?: string,
+): string[] {
   return [
     ...builtBlockLines({
-      template: b.template,
+      template:
+        checkedBy === undefined
+          ? b.template
+          : {
+              ...b.template,
+              done: { ...b.template.done, checked_by: checkedBy },
+            },
       source: "level",
       className: b.className,
       model: b.model,
@@ -166,7 +216,7 @@ export function levelBuiltLines(b: LevelBuild, subject: string): string[] {
     }),
     OWNER_FACING_LEVELS.includes(b.level)
       ? "  The tools in field 5 are approved without a prompt. Your other built-in tools, your skills and your own MCP servers stay on."
-      : `  The tools in field 5 are approved without a prompt. Your other built-in tools and your skills stay on; ${EDIT_TOOLS.join(", ")} are turned off.`,
+      : `  The tools in field 5 are approved without a prompt. Your other built-in tools and your skills stay on; ${LOWER_LEVEL_OFF.join(", ")} are turned off, and a shell command outside field 5 is refused.`,
   ];
 }
 
@@ -211,7 +261,11 @@ export interface LevelReport {
 export function levelLaunch(
   cls: ShipClass,
   b: LevelBuild,
-  ctx: { probe?: (argv: string[]) => string | null } = {},
+  ctx: {
+    probe?: (argv: string[]) => string | null;
+    /** The command that runs fleetctl, for the hook (tests); default: this program. */
+    program?: string[];
+  } = {},
 ): LevelLaunch {
   const t = b.template;
   const ownerFacing = OWNER_FACING_LEVELS.includes(b.level);
@@ -220,7 +274,7 @@ export function levelLaunch(
     {
       effort: t.effort,
       tools: t.tools.allow,
-      ...(ownerFacing ? {} : { mcp: t.tools.mcp, denyTools: EDIT_TOOLS }),
+      ...(ownerFacing ? {} : { mcp: t.tools.mcp, denyTools: LOWER_LEVEL_OFF }),
       readOnly: t.tools.read_only,
       keepUserSettings: true,
     },
@@ -230,6 +284,21 @@ export function levelLaunch(
     },
   );
   writeLimitsFiles(limits);
+  // Below the First Mate the shell is held to the template's commands (review finding 5).
+  if (BASH_LIMITED_RANKS.includes(b.level)) {
+    if (cls.name === "claude-code" && cls.limits !== undefined) {
+      limits.extraArgs.push(
+        "--settings",
+        levelHookSettings(b.level, b.repoRoot, ctx.program),
+      );
+      limits.applied.push(
+        "shell: only the template's commands run (fleetctl guard level, a hook before each)",
+      );
+    } else
+      limits.notSupported.push(
+        `shell limit: ${cls.name} is not given the hook that holds a ${b.level} to its template's commands`,
+      );
+  }
   const model = limits.model ?? b.model;
   return {
     model,
