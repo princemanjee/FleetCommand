@@ -27,12 +27,16 @@ import { runGitHidden } from "./git-run.ts";
 import { type HcClient, HcRpcError } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
-import { ensureMergeDriver } from "./plan-share.ts";
+import { ensureMergeDriver, planTextHash } from "./plan-share.ts";
 import {
   clearUnreadable,
   tellFirstMateOfUnreadable,
 } from "./plan-unreadable.ts";
-import { type OtherSide, shareWithOther } from "./private-share.ts";
+import {
+  type OtherSide,
+  SwapUnavailable,
+  shareWithOther,
+} from "./private-share.ts";
 import {
   hasGitHubOrigin,
   keepOutOfGit,
@@ -246,6 +250,46 @@ export function sectorSide(client: HcClient, remote: Remote): OtherSide {
       await writeSectorFile(client, remoteFile(remote.path, rel), text, {
         on: remote.name,
       });
+    },
+    // The check and the write are one step under the plan's lock there, by that machine's own fleetctl (task
+    // P30.SS1.SH1.T76): herdr-core's file.write has no "only if it is still this", and a check from here is late.
+    swap: async (_rel, seen, text) => {
+      const program = await fleetctlOn(
+        client,
+        remote.name,
+        remoteProgram(process.env),
+      );
+      const r = await execOnSector(
+        client,
+        [
+          program,
+          "plan",
+          "swap",
+          "--expect",
+          planTextHash(seen),
+          "--root",
+          remote.path,
+        ],
+        {
+          on: remote.name,
+          timeout: REMOTE_TIMEOUT,
+          input: Buffer.from(text, "utf8"),
+        },
+      );
+      const said = Buffer.from(r.stdout).toString("utf8");
+      const m = /^plan-swap: (written|changed)\s*$/m.exec(said);
+      if (r.code === 0 && m) return m[1] as "written" | "changed";
+      const all = `${said}${Buffer.from(r.stderr).toString("utf8")}`.trim();
+      // An older fleetctl does not know the verb and prints its usage; nothing was written.
+      if (!r.timedOut && /^Usage: fleetctl plan /m.test(all))
+        throw new SwapUnavailable(
+          `${remote.name}'s FleetCommand is older than this one and cannot check its plan before it is written: upgrade FleetCommand there (fleetctl upgrade)`,
+        );
+      throw new Error(
+        r.timedOut
+          ? `${remote.name} did not finish writing the plan in time; the next sync looks again`
+          : `${remote.name} did not write the plan (exit ${r.code}): ${all.split(/\r?\n/).pop() ?? ""}`,
+      );
     },
     list: async (rel) => {
       const r = await remoteRun(

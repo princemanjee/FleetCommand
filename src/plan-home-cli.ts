@@ -261,7 +261,8 @@ export async function runHomeSync(
     say(r.line, { plan: r.plan });
     // A copy that could not be read and was left alone: the First Mate is told, once (task P30.SS1.SH1.T73).
     await tellFirstMateOfUnreadable(root);
-    return 0;
+    // Not merged: a command that pulled before its read says it goes on with this machine's copy.
+    return r.plan === "busy" ? 1 : 0;
   };
   if (o.homeSide !== undefined) return run(await o.homeSide(home, dock));
   const so: SyncOptions = {

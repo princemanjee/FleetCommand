@@ -37,17 +37,18 @@ import {
   thisSector,
   writeFleetSettings,
 } from "./fleet-home.ts";
-import { withLedgerLock } from "./ledger.ts";
 import { stripBom } from "./paths.ts";
 import { foldPlan } from "./plan-fold.ts";
 import {
   PLAN_DIR,
   parseShared,
+  planTextHash,
   planTextProblem,
   SHARED_PLAN_FILE,
   serializeShared,
   sharedPlanPath,
   stripConflicts,
+  swapShared,
 } from "./plan-share.ts";
 import { type Plan, validatePlan } from "./plan-store.ts";
 import {
@@ -55,7 +56,13 @@ import {
   noteUnreadable,
   unreadableAdvice,
 } from "./plan-unreadable.ts";
-import { mergePlanTexts, type OtherSide } from "./private-share.ts";
+import {
+  mergePlanTexts,
+  type OtherSide,
+  pauseBeforeRetry,
+  SwapUnavailable,
+  SYNC_TRIES,
+} from "./private-share.ts";
 import { isSectorName } from "./sector-names.ts";
 
 /** The plan home named in the fleet settings, or undefined when none is set. */
@@ -128,7 +135,8 @@ function readText(file: string): string | undefined {
 export interface HomeSyncResult {
   /**
    * none: no plan on either side; same: nothing to do; sent: the home had none; folded: first meeting; merged;
-   * busy: this machine's plan changed during every try, so nothing was written here (the next sync takes it);
+   * busy: no merge got through: a plan changed at every try, or the home's FleetCommand is too old to check its
+   * plan before a write (task P30.SS1.SH1.T76); both copies are kept and the First Mate is told;
    * unreadable: a copy exists but could not be read, so neither was changed (task P30.SS1.SH1.T73).
    */
   plan: "none" | "same" | "sent" | "folded" | "merged" | "busy" | "unreadable";
@@ -139,13 +147,15 @@ export interface HomeSyncResult {
   line: string;
 }
 
-/** How many times a sync starts again when this machine's plan changed while the home was being reached. */
-export const HOME_SYNC_TRIES = 5;
+/** How many times a sync starts again when the home's plan or this machine's changed after it was read. */
+export const HOME_SYNC_TRIES = SYNC_TRIES;
 
 /** This machine's plan as a sync sees it: the shared file (or the local plan when none), and a key of both files. */
 interface HereSnapshot {
   text: string | undefined;
   key: string;
+  /** The shared file alone, as `swapShared` names it. */
+  shared: string;
 }
 
 function snapshotHere(root: string): HereSnapshot {
@@ -154,6 +164,7 @@ function snapshotHere(root: string): HereSnapshot {
   return {
     text: shared ?? local,
     key: JSON.stringify([shared ?? null, local ?? null]),
+    shared: planTextHash(shared),
   };
 }
 
@@ -186,14 +197,14 @@ async function writeHereIfUnchanged(
 ): Promise<boolean> {
   // A folder fleetctl has not commissioned keeps no copy (and taking the lock would make a silo there).
   if (!existsSync(join(root, ".fleet"))) return true;
-  return withLedgerLock(join(root, ".fleet", "ledger", "plan.json"), {}, () => {
-    if (snapshotHere(root).key !== seen.key) return false;
-    if (readText(sharedPlanPath(root)) !== text)
-      writeAtomic(sharedPlanPath(root), text);
-    if (readText(homeBasePath(root)) !== text)
-      writeAtomic(homeBasePath(root), text);
-    return true;
+  const wrote = await swapShared(root, seen.shared, text, {
+    still: () => snapshotHere(root).key === seen.key,
+    also: () => {
+      if (readText(homeBasePath(root)) !== text)
+        writeAtomic(homeBasePath(root), text);
+    },
   });
+  return wrote === "written";
 }
 
 /**
@@ -210,17 +221,33 @@ export async function syncWithHome(
   home: OtherSide,
   o: { machine: string; homeName: string; now?: string },
 ): Promise<HomeSyncResult> {
-  for (let i = 1; i <= HOME_SYNC_TRIES; i++) {
-    const r = await syncWithHomeOnce(root, home, o);
-    if (r !== undefined) return r;
+  let why = `it or this machine's plan changed at each of ${HOME_SYNC_TRIES} tries`;
+  try {
+    for (let i = 1; i <= HOME_SYNC_TRIES; i++) {
+      if (i > 1) await pauseBeforeRetry(i);
+      const r = await syncWithHomeOnce(root, home, o);
+      if (r === undefined) continue;
+      if (r.plan !== "unreadable") clearUnreadable(root, "home-busy");
+      return r;
+    }
+  } catch (e) {
+    if (!(e instanceof SwapUnavailable)) throw e;
+    why = e.message;
   }
+  // Both copies stay as they are, and it is recorded for doctor and the First Mate until a sync gets through.
+  noteUnreadable(root, {
+    where: "home-busy",
+    file: `the plan home ${o.homeName}'s ${PLAN_DIR}/${SHARED_PLAN_FILE}`,
+    why,
+    ...(o.now === undefined ? {} : { now: o.now }),
+  });
   return {
     plan: "busy",
-    line: `this machine's plan changed during each of ${HOME_SYNC_TRIES} tries; nothing was written here, and the next sync with ${o.homeName} takes the changes`,
+    line: `not merged with the plan home ${o.homeName}: ${why}; both copies are kept, and the next sync takes the changes`,
   };
 }
 
-/** One try; undefined when this machine's plan changed while the home was being reached. */
+/** One try; undefined when the home's plan or this machine's changed after it was read. */
 async function syncWithHomeOnce(
   root: string,
   home: OtherSide,
@@ -235,6 +262,10 @@ async function syncWithHomeOnce(
   // An empty file holds nothing to keep: it is no plan.
   const thereText = thereRead?.trim() === "" ? undefined : thereRead;
   const writeHere = (text: string) => writeHereIfUnchanged(root, seen, text);
+  // Task P30.SS1.SH1.T76: the home is written only while it still holds what was read; two machines that synced at
+  // once each wrote the whole file, and the first one's Task was gone.
+  const writeHome = async (text: string) =>
+    (await home.swap(rel, thereRead, text)) === "written";
   // Task P30.SS1.SH1.T73: a copy that exists and cannot be read (a newer fleetctl's, a damaged file, a read that
   // failed) is not "no plan". Both copies stay as they are, this plan's sync stops here, and it is recorded for
   // doctor and the First Mate. It used to be overwritten with the other side's copy.
@@ -280,7 +311,7 @@ async function syncWithHomeOnce(
     if (p === undefined)
       return { plan: "none", line: "this machine's plan could not be read" };
     const text = serializeShared(stripConflicts(p), p.conflicts ?? []);
-    await home.write(rel, text);
+    if (!(await writeHome(text))) return undefined;
     if (!(await writeHere(text))) return undefined;
     return {
       plan: "sent",
@@ -313,7 +344,7 @@ async function syncWithHomeOnce(
         line: `the folded plan would be invalid (${problems[0]}); nothing changed`,
       };
     const text = serializeShared(plain, r.plan.conflicts ?? []);
-    if (text !== thereText) await home.write(rel, text);
+    if (text !== thereText && !(await writeHome(text))) return undefined;
     if (!(await writeHere(text))) return undefined;
     return {
       plan: "folded",
@@ -337,7 +368,7 @@ async function syncWithHomeOnce(
     if (!(await writeHere(merged))) return undefined;
     return { plan: "same", line: `the plan matches ${o.homeName}'s` };
   }
-  if (merged !== thereText) await home.write(rel, merged);
+  if (merged !== thereText && !(await writeHome(merged))) return undefined;
   if (!(await writeHere(merged))) return undefined;
   return { plan: "merged", line: `merged with ${o.homeName}'s plan` };
 }

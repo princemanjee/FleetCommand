@@ -20,7 +20,7 @@
 // Off when FLEETCTL_NO_SHARED_PLAN is set (the test preload sets it); a folder with no `.fleet/` silo (an agent's
 // isolated copy) never reads or writes the shared plan.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -48,9 +48,11 @@ import { withLedgerLock } from "./ledger.ts";
 import { stripBom } from "./paths.ts";
 import {
   conflictKey,
+  dropsAnything,
   type MergeResult,
   mergePlans,
   type PlanConflict,
+  recordGone,
   type SharedPlan,
   stable,
 } from "./plan-merge.ts";
@@ -174,6 +176,43 @@ function writeAtomic(file: string, text: string): void {
   }
 }
 
+/** What names one copy of the shared plan: its text's hash, or `none` when there is no plan there (no file, or an empty one). */
+export function planTextHash(text: string | undefined): string {
+  const t = text === undefined ? "" : stripBom(text).trimEnd();
+  return t === "" ? "none" : createHash("sha256").update(t).digest("hex");
+}
+
+/**
+ * Write `text` as the shared plan of the checkout at `root` only when that file is still the copy `expect` names
+ * ({@link planTextHash}), checked and written in one step under the plan's lock (task P30.SS1.SH1.T76). "changed":
+ * another write landed since that copy was read, and nothing was written. Every write of a merge goes through here,
+ * on this machine and, as `fleetctl plan swap`, on the plan home for another machine. `also` runs under the same
+ * lock after the write; `still` can refuse it.
+ */
+export async function swapShared(
+  root: string,
+  expect: string,
+  text: string,
+  o: { still?: () => boolean; also?: () => void } = {},
+): Promise<"written" | "changed"> {
+  const why =
+    text.trim() === "" ? "it is empty" : planTextProblem(stripBom(text));
+  if (why !== undefined)
+    throw new PlanError(`not written over the shared plan: ${why}`);
+  const file = sharedPlanPath(root);
+  // The plan's own lock; a folder that is not commissioned gets no silo from a lock.
+  const lock = existsSync(join(root, SILO_DIR))
+    ? ledgerFile(root, "plan.json")
+    : file;
+  return withLedgerLock(lock, {}, () => {
+    const now = readText(file);
+    if (planTextHash(now) !== expect || o.still?.() === false) return "changed";
+    if (now !== text) writeAtomic(file, text);
+    o.also?.();
+    return "written";
+  });
+}
+
 function statKey(file: string): string | undefined {
   try {
     const s = statSync(file);
@@ -216,6 +255,8 @@ export interface Incoming {
   first: boolean;
   /** Ids moved by this merge or by the merge that made the incoming file (git's merge driver on any machine). */
   renamed: MergeResult["renamed"];
+  /** The shared file's text this was made from: it is written over only while it is still that. */
+  from: string | undefined;
 }
 
 /** The ids the incoming file's merges moved: its "renumbered" conflicts that the base did not list yet. */
@@ -273,13 +314,21 @@ export function incoming(
       conflicts: shared.conflicts ?? [],
       first: false,
       renamed,
+      from: text,
     };
-  if (base !== undefined && stable(stripConflicts(base)) === stable(local))
+  // Taken as it is only when nothing this machine holds is gone from it: a gap is a removal only when it was
+  // recorded, which the merge below looks at (task P30.SS1.SH1.T76).
+  if (
+    base !== undefined &&
+    stable(stripConflicts(base)) === stable(local) &&
+    !dropsAnything(local, shared)
+  )
     return {
       plan: stripConflicts(shared),
       conflicts: shared.conflicts ?? [],
       first: false,
       renamed,
+      from: text,
     };
   if (base === undefined && stable(stripConflicts(shared)) === stable(local))
     return {
@@ -287,10 +336,16 @@ export function incoming(
       conflicts: shared.conflicts ?? [],
       first: true,
       renamed: [],
+      from: text,
     };
+  // This machine's plan changes only by its own writes, so what it lacks of the base it took away itself.
+  const own = recordGone(base, local, base?.conflicts ?? [], {
+    machine: o.machine ?? thisMachine(),
+    now: o.now,
+  });
   const merge = mergePlans(
     base,
-    { ...local, ...(base?.conflicts ? { conflicts: base.conflicts } : {}) },
+    { ...local, ...(own.length > 0 ? { conflicts: own } : {}) },
     shared,
     {
       machine: o.machine ?? thisMachine(),
@@ -312,6 +367,7 @@ export function incoming(
     merge,
     first: base === undefined,
     renamed: [...renamed, ...merge.renamed],
+    from: text,
   };
 }
 
@@ -369,12 +425,17 @@ export function ensureMergeDriver(root: string): void {
  * Task P30.SS1.SH1.T73: a shared file that exists and cannot be read as a plan (a newer fleetctl's, a damaged one,
  * one git left half merged) is never written over: it and the base stay, the plan just stored locally stays, and
  * the file is recorded for doctor and the First Mate. The next read that can read it merges the two.
+ *
+ * Task P30.SS1.SH1.T76: nor is one that another write replaced since this machine took it in ("moved"): only the
+ * copy this machine last wrote or took, or `from` (the copy `plan` was merged with), is written over. The caller
+ * takes the new copy in; the base stays, so that merge sees what this machine changed.
  */
 export function writeShared(
   root: string,
   plan: Plan,
   conflicts: PlanConflict[],
-): boolean {
+  from?: string,
+): "written" | "same" | "unreadable" | "moved" {
   const file = sharedPlanPath(root);
   const text = serializeShared(plan, conflicts);
   ensureMergeDriver(root);
@@ -385,14 +446,15 @@ export function writeShared(
     const why = planTextProblem(had);
     if (why !== undefined) {
       noteUnreadable(root, { where: "here", file, why });
-      return false;
+      return "unreadable";
     }
+    if (had !== from && planTextHash(had) !== "none") return "moved";
   }
   if (changed) writeAtomic(file, text);
   if (readText(basePath(root)) !== text) writeAtomic(basePath(root), text);
   noteSeen(root);
   if (changed) commitSharedSoon(root);
-  return changed;
+  return changed ? "written" : "same";
 }
 
 /** Keep this machine's plan from before its first merge with a shared one. */
@@ -599,12 +661,16 @@ export function acknowledgedConflicts(
   });
 }
 
-/** Clear conflicts from the shared list: the numbers given (1 is the first listed), or all. */
+/**
+ * Clear conflicts from the shared list: the numbers given (1 is the first listed), or all. The records of what was
+ * taken away on purpose stay: without one, the next merge would bring the removed Task back.
+ */
 export function clearedConflicts(
   list: PlanConflict[],
   which: number[] | "all",
 ): PlanConflict[] {
-  if (which === "all") return [];
-  const drop = new Set(which.map((n) => n - 1));
-  return list.filter((_, i) => !drop.has(i));
+  const drop = which === "all" ? undefined : new Set(which.map((n) => n - 1));
+  return list.filter(
+    (c, i) => c.kind === "gone" || (drop !== undefined && !drop.has(i)),
+  );
 }
