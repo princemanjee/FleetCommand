@@ -200,7 +200,8 @@ export const CARDS = 20;
 function board(o, host, t, p, s) {
   // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
-  if (s.colsOf !== s.view || s.colsScope !== s.scope) { s.cols = boardColumns(s.view, s.scope); s.colsOf = s.view; s.colsScope = s.scope; }
+  const under = s.scope && s.view.byId.has(s.scope) ? s.scope : null; // one taken out of the plan holds no Task: every Task then
+  if (s.colsOf !== s.view || s.colsScope !== under) { s.cols = boardColumns(s.view, under); s.colsOf = s.view; s.colsScope = under; }
   const cols = s.cols, most = (st) => s.cards?.[st] ?? CARDS;
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)

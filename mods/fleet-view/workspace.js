@@ -1154,7 +1154,7 @@ export class Workspace {
         .when(list.length > 0, (el) => el.child(head))
         .children(list.map(row)));
   }
-  // Tasks: one quiet line pointing to the Epics view ("3 epics in progress →").
+  // Tasks: one quiet line pointing to the Epics view ("3 Planets open →").
   epicHint(t, p) {
     const open = p.tasks.filter((x) => { if (!isEpic(x) || x.status === "done") return false; const k = epicKids(p, x); return !(k.length && k.every((y) => y.status === "done")); }).length;
     if (!open) return null;
@@ -1162,7 +1162,7 @@ export class Workspace {
       .hover((s) => s.text_color(t.foreground)).tooltip("Open the Epics view (Alt+4)")
       .on_click(() => setShared("mp.view", { kind: "project", slug: p.slug, tab: "epics" }))
       .child(div().flex_none().w(3).h(12).rounded(2).bg(OK))
-      .child(`${open} ${plural(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, open)} in progress`).child(iconEl("chevron-right", t.dim, 10));
+      .child(`${open} ${plural(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, open)} open`).child(iconEl("chevron-right", t.dim, 10));
   }
   tasksTab(t, p) {
     this.agentPickState();
