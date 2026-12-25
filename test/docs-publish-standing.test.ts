@@ -21,7 +21,7 @@ import {
   setStandingAnswer,
   syncDocs,
 } from "../src/docs-publish-auto.ts";
-import { answerHold } from "../src/hold.ts";
+import { answerHold, runHoldCommand } from "../src/hold.ts";
 import { type PlanItem, requirePlan } from "../src/plan-store.ts";
 
 setDefaultTimeout(120_000);
@@ -192,6 +192,24 @@ describe("the docs question is asked once", () => {
     commit(dir, "docs/b.md");
     await syncDocs(dir, { autoStart: s.start });
     expect(open(dir)).toHaveLength(1);
+  });
+
+  test("`hold docs-answer` shows and changes it, and is refused to an agent", async () => {
+    const dir = repo();
+    const lines: string[] = [];
+    const run = (role: string | undefined, ...args: string[]) =>
+      runHoldCommand(["docs-answer", ...args], {
+        out: (l) => lines.push(l),
+        err: (l) => lines.push(l),
+        cwd: dir,
+        env: {},
+        callerRole: async () => role,
+      });
+    expect(await run(undefined, "sometimes")).toBe(1);
+    expect(await run("commander", "publish")).toBe(1);
+    expect(await run(undefined, "not-now")).toBe(0);
+    expect(await run(undefined)).toBe(0);
+    expect(lines.at(-1)).toBe("not-now");
   });
 
   test("the owner changes the answer: publish, ask, or not now", async () => {
