@@ -15,10 +15,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseCharter } from "../src/charter.ts";
 import {
+  clearGonePlace,
+  processBorn,
   runningSuites,
   runPlacePath,
+  stillRuns,
   type TestLockOptions,
   takeTestLock,
   testLockHolder,
@@ -27,7 +29,7 @@ import {
   waitingRuns,
 } from "../src/test-lock.ts";
 import {
-  charterTestRuns,
+  machineTestRuns,
   DEFAULT_MOST_RUNS,
   type MachineNow,
   mostRuns,
@@ -35,11 +37,13 @@ import {
   priorityFromItems,
   type QueueTicket,
   queueOrder,
+  queueTurn,
   RUN_NEEDS_CORES,
   RUN_NEEDS_GB,
   repoOfFolder,
   runIdentity,
   taskOfFolder,
+  WAIT_RAISES_MS,
   whyNotOneMore,
 } from "../src/test-queue.ts";
 import { runTestsCommand } from "../src/test-queue-cli.ts";
@@ -84,40 +88,95 @@ function waiter(
 }
 
 describe("the order of the queue", () => {
-  test("landings first, the most urgent first among landings and among agents, then the longest waiting", () => {
-    const order = queueOrder([
-      ticket({ pid: 1, priority: "low", since: "2026-12-25T08:00:00.000Z" }),
-      ticket({ pid: 2, priority: "high", since: "2026-12-25T09:10:00.000Z" }),
-      ticket({ pid: 3, priority: "urgent", since: "2026-12-25T09:30:00.000Z" }),
-      ticket({
-        pid: 4,
-        priority: "high",
-        kind: "landing",
-        since: "2026-12-25T09:20:00.000Z",
-      }),
-      ticket({ pid: 5, priority: "high", since: "2026-12-25T09:05:00.000Z" }),
-      ticket({ pid: 6, priority: "normal" }),
-      ticket({
-        pid: 7,
-        priority: "low",
-        kind: "landing",
-        since: "2026-12-25T09:00:00.000Z",
-      }),
-      ticket({
-        pid: 8,
-        priority: "urgent",
-        kind: "landing",
-        since: "2026-12-25T09:40:00.000Z",
-      }),
-      ticket({
-        pid: 9,
-        priority: "high",
-        kind: "landing",
-        since: "2026-12-25T09:15:00.000Z",
-      }),
-    ]).map((t) => t.pid);
+  test("landings first, the most urgent first among landings and among agents, then the longest waiting (all came within half an hour)", () => {
+    const order = queueOrder(
+      [
+        ticket({ pid: 1, priority: "low", since: "2026-12-25T09:16:00.000Z" }),
+        ticket({ pid: 2, priority: "high", since: "2026-12-25T09:25:00.000Z" }),
+        ticket({
+          pid: 3,
+          priority: "urgent",
+          since: "2026-12-25T09:30:00.000Z",
+        }),
+        ticket({
+          pid: 4,
+          priority: "high",
+          kind: "landing",
+          since: "2026-12-25T09:20:00.000Z",
+        }),
+        ticket({ pid: 5, priority: "high", since: "2026-12-25T09:18:00.000Z" }),
+        ticket({
+          pid: 6,
+          priority: "normal",
+          since: "2026-12-25T09:30:00.000Z",
+        }),
+        ticket({
+          pid: 7,
+          priority: "low",
+          kind: "landing",
+          since: "2026-12-25T09:16:30.000Z",
+        }),
+        ticket({
+          pid: 8,
+          priority: "urgent",
+          kind: "landing",
+          since: "2026-12-25T09:40:00.000Z",
+        }),
+        ticket({
+          pid: 9,
+          priority: "high",
+          kind: "landing",
+          since: "2026-12-25T09:17:00.000Z",
+        }),
+      ],
+      Date.parse("2026-12-25T09:45:00.000Z"),
+    ).map((t) => t.pid);
     // The landings 8, 9, 4, 7 by priority then wait; then the agents' own runs the same way.
     expect(order).toEqual([8, 9, 4, 7, 3, 5, 2, 6, 1]);
+  });
+
+  // The review of 25 Dec, point 6: normal work could wait 180 minutes behind more urgent runs
+  // that kept coming, and then fail.
+  test("waiting raises a run's turn: one priority for each half hour, past urgent and past a landing", () => {
+    const at = Date.parse("2026-12-25T12:00:00.000Z");
+    const waited = (minutes: number) =>
+      new Date(at - minutes * 60_000).toISOString();
+    expect(WAIT_RAISES_MS).toBe(30 * 60_000);
+    const turn = (o: Partial<QueueTicket>, minutes: number) =>
+      queueTurn(ticket({ pid: 1, ...o, since: waited(minutes) }), at);
+    expect(turn({ priority: "urgent", kind: "landing" }, 0)).toBe(0);
+    expect(turn({ priority: "low", kind: "landing" }, 29)).toBe(3);
+    expect(turn({ priority: "urgent" }, 0)).toBe(4);
+    expect(turn({ priority: "normal" }, 0)).toBe(6);
+    expect(turn({ priority: "normal" }, 30)).toBe(5);
+    expect(turn({ priority: "normal" }, 185)).toBe(0);
+    expect(turn({ priority: "low" }, 600)).toBe(-13);
+    // A ticket whose time cannot be read has just come; one dated ahead has waited nothing.
+    expect(queueTurn(ticket({ pid: 1, since: "?" }), at)).toBe(6);
+    expect(turn({ priority: "normal" }, -90)).toBe(6);
+
+    const order = (tickets: QueueTicket[]) =>
+      queueOrder(tickets, at).map((t) => t.pid);
+    // A normal run that has waited an hour goes before a high one that has just come.
+    expect(
+      order([
+        ticket({ pid: 1, priority: "high", since: waited(1) }),
+        ticket({ pid: 2, priority: "normal", since: waited(61) }),
+      ]),
+    ).toEqual([2, 1]);
+    // And, after three and a half hours, before an urgent landing that has just come.
+    expect(
+      order([
+        ticket({
+          pid: 1,
+          priority: "urgent",
+          kind: "landing",
+          since: waited(1),
+        }),
+        ticket({ pid: 2, priority: "normal", since: waited(211) }),
+        ticket({ pid: 3, priority: "urgent", since: waited(5) }),
+      ]),
+    ).toEqual([2, 1, 3]);
   });
 
   test("a Task's priority is its own, else its nearest ancestor's", () => {
@@ -216,33 +275,60 @@ describe("how many runs a machine carries", () => {
     expect(whyNotOneMore(1, 2, idle)).toBeUndefined();
   });
 
-  test("the most at once is the charter's [verify] test_runs; FLEET_TEST_RUNS wins; else the built-in number", () => {
-    const root = join(base, `repo${n++}`);
-    mkdirSync(join(root, ".fleet"), { recursive: true });
-    expect(mostRuns({}, root)).toBe(DEFAULT_MOST_RUNS);
+  // The review of 25 Dec, point 8: the number was read from each copy's charter, so two waiting
+  // runs could each count with another most.
+  test("the most at once is the machine's test_runs, the same from every copy; FLEET_TEST_RUNS wins; else the built-in number", () => {
+    const home = join(base, `home${n++}`);
+    mkdirSync(home, { recursive: true });
+    expect(mostRuns({}, home)).toBe(DEFAULT_MOST_RUNS);
     writeFileSync(
-      join(root, ".fleet", "ops.toml"),
-      'schema_version = 1\n\n[merge]\ntest_runs = 7\n\n[verify]\ncheck = "bun run check"\ntest_runs = 3 # the Mac carries three\n',
+      join(home, "settings.json"),
+      JSON.stringify({ fleet_name: "f", test_runs: 3 }),
     );
-    expect(charterTestRuns(root)).toBe(3);
-    expect(mostRuns({}, root)).toBe(3);
-    expect(mostRuns({ FLEET_TEST_RUNS: "1" }, root)).toBe(1);
-    expect(mostRuns({ FLEET_TEST_RUNS: "0" }, root)).toBe(3);
-    expect(mostRuns({ FLEET_TEST_RUNS: "many" }, root)).toBe(3);
+    expect(machineTestRuns({}, home)).toBe(3);
+    expect(mostRuns({}, home)).toBe(3);
+    // The fleet home named by the environment is the machine's, whatever folder a run is in.
+    expect(mostRuns({ FLEET_HOME: home })).toBe(3);
+    expect(mostRuns({ FLEET_TEST_RUNS: "1" }, home)).toBe(1);
+    expect(mostRuns({ FLEET_TEST_RUNS: "0" }, home)).toBe(3);
+    expect(mostRuns({ FLEET_TEST_RUNS: "many" }, home)).toBe(3);
+    for (const bad of [0, 9, 1.5, "2", null]) {
+      writeFileSync(
+        join(home, "settings.json"),
+        JSON.stringify({ test_runs: bad }),
+      );
+      expect(machineTestRuns({}, home)).toBeUndefined();
+    }
+    writeFileSync(join(home, "settings.json"), "not json");
+    expect(mostRuns({}, home)).toBe(DEFAULT_MOST_RUNS);
   });
 
-  test("the charter takes test_runs as a whole number from 1 to 8 and refuses anything else", () => {
-    expect(
-      parseCharter("schema_version = 1\n[verify]\ntest_runs = 3\n").verify
-        .test_runs,
-    ).toBe(3);
-    expect(
-      parseCharter("schema_version = 1\n").verify.test_runs,
-    ).toBeUndefined();
-    for (const bad of ["0", "9", "1.5", '"2"'])
-      expect(() =>
-        parseCharter(`schema_version = 1\n[verify]\ntest_runs = ${bad}\n`),
-      ).toThrow();
+  test("a copy's charter does not set it: two runs from two copies count with one number", async () => {
+    const home = join(base, `home${n++}`);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "settings.json"), '{ "test_runs": 1 }');
+    // A copy whose charter asks for three, as the first build of this task read it.
+    const copy = join(base, `copy${n++}`);
+    mkdirSync(join(copy, ".fleet"), { recursive: true });
+    writeFileSync(
+      join(copy, ".fleet", "ops.toml"),
+      "schema_version = 1\n\n[verify]\ntest_runs = 3\n",
+    );
+    const path = lockFile();
+    const went: string[] = [];
+    const env = { FLEET_HOME: home };
+    const first = await waiter(path, "first", went, { pid: 70, env });
+    const second = waiter(path, "second", went, {
+      pid: 71,
+      env,
+      cwd: copy,
+      root: copy,
+      machine: () => idle,
+    });
+    await wait(80);
+    expect(went).toEqual(["first"]);
+    first();
+    (await second)();
   });
 });
 
@@ -345,26 +431,240 @@ describe("waiting for a test run", () => {
     release();
   });
 
-  test("a waiter that stopped looking is passed over, even while its process lives", async () => {
+  // The review of 25 Dec, point 4: a waiter was judged by its file's age on the clock, so after
+  // the machine slept, or the clock was set, a live urgent run lost its place.
+  test("a live waiter keeps its place whatever the clock says: an old file alone removes nobody", async () => {
     const path = lockFile();
     mkdirSync(testQueueDir(path), { recursive: true });
-    const stuck = join(testQueueDir(path), "40.json");
+    const urgent = join(testQueueDir(path), "40.json");
+    writeFileSync(
+      urgent,
+      JSON.stringify(
+        ticket({
+          pid: 40,
+          priority: "urgent",
+          since: new Date().toISOString(),
+        }),
+      ),
+    );
+    // As after ten minutes of sleep: the file's time is long past.
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(urgent, old, old);
+    expect(waitingRuns(path, { alive: () => true }).map((t) => t.pid)).toEqual([
+      40,
+    ]);
+    const went: string[] = [];
+    const low = waiter(path, "low", went, {
+      pid: 41,
+      priority: "low",
+      most: 1,
+    });
+    await wait(120);
+    expect(went).toEqual([]);
+    expect(existsSync(urgent)).toBe(true);
+    expect(
+      waitingRuns(path, { alive: () => true, clear: true }).map((t) => t.pid),
+    ).toEqual([40, 41]);
+    // The urgent run takes its place and ends; then the low one goes.
+    rmSync(urgent);
+    (await low)();
+    expect(went).toEqual(["low"]);
+  });
+
+  test("a waiter that lives but stopped looking is passed over by one that watched its file stand still; it keeps its file", async () => {
+    const path = lockFile();
+    mkdirSync(testQueueDir(path), { recursive: true });
+    const stuck = join(testQueueDir(path), "42.json");
     writeFileSync(
       stuck,
-      JSON.stringify(ticket({ pid: 40, priority: "urgent" })),
+      JSON.stringify(
+        ticket({
+          pid: 42,
+          priority: "urgent",
+          since: new Date().toISOString(),
+        }),
+      ),
     );
-    const old = new Date(Date.now() - 10 * 60_000);
-    utimesSync(stuck, old, old);
+    const began = Date.now();
     const release = await takeTestLock({
       path,
-      pid: 41,
+      pid: 43,
       priority: "low",
       most: 1,
       alive: () => true,
       pollMs: 5,
+      staleMs: 60,
       env: {},
+      cwd: "/elsewhere/low",
     });
-    expect(testLockHolder(path)?.pid).toBe(41);
+    // Not at once: only after it watched for the time given.
+    expect(Date.now() - began).toBeGreaterThanOrEqual(55);
+    expect(testLockHolder(path)?.pid).toBe(43);
+    expect(existsSync(stuck)).toBe(true);
+    release();
+  });
+
+  test("a gap between two looks (the machine slept) passes nobody over", async () => {
+    const path = lockFile();
+    mkdirSync(testQueueDir(path), { recursive: true });
+    const other = join(testQueueDir(path), "44.json");
+    writeFileSync(
+      other,
+      JSON.stringify(
+        ticket({
+          pid: 44,
+          priority: "urgent",
+          since: new Date(0).toISOString(),
+        }),
+      ),
+    );
+    // Each look is an hour after the last, as the clock tells it.
+    let t = 0;
+    let looks = 0;
+    await expect(
+      takeTestLock({
+        path,
+        pid: 45,
+        priority: "low",
+        most: 1,
+        alive: () => true,
+        pollMs: 1_000,
+        staleMs: 60_000,
+        env: { FLEET_TEST_LOCK_WAIT_MINUTES: "600" },
+        cwd: "/elsewhere/low",
+        now: () => t,
+        sleep: async () => {
+          looks++;
+          t += 3600_000;
+        },
+      }),
+    ).rejects.toThrow("nothing was run");
+    // Ten hours by the clock, ten looks: 3 s of watching each at most, far from a minute.
+    expect(looks).toBe(10);
+    expect(existsSync(other)).toBe(true);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  // The review of 25 Dec, point 5: a process number is given out again, and a record of a run
+  // that ended then counted as running for as long as the new process lived.
+  test("a process with the same number that started at another time holds no place and no ticket", async () => {
+    const path = lockFile();
+    const bornOf = (pid: number) =>
+      pid === 60 || pid === 61 ? "B" : undefined;
+    const alive = () => true;
+    writeFileSync(
+      path,
+      JSON.stringify({ pid: 60, cwd: "/gone", started: "x", born: "A" }),
+    );
+    mkdirSync(testQueueDir(path), { recursive: true });
+    writeFileSync(
+      join(testQueueDir(path), "61.json"),
+      JSON.stringify({ ...ticket({ pid: 61, priority: "urgent" }), born: "A" }),
+    );
+    expect(stillRuns({ pid: 60, born: "A" }, alive, bornOf)).toBe(false);
+    expect(stillRuns({ pid: 60, born: "B" }, alive, bornOf)).toBe(true);
+    // A record with no start time, as an older copy writes it, is judged by the number alone.
+    expect(stillRuns({ pid: 60 }, alive, bornOf)).toBe(true);
+    // Where the system cannot say when a live process started, a live run keeps its place.
+    expect(stillRuns({ pid: 62, born: "A" }, alive, bornOf)).toBe(true);
+    expect(stillRuns({ pid: 60, born: "B" }, () => false, bornOf)).toBe(false);
+    expect(runningSuites(path, alive, false, bornOf)).toEqual([]);
+    expect(waitingRuns(path, { alive, bornOf })).toEqual([]);
+    const release = await takeTestLock({
+      path,
+      pid: 63,
+      born: "C",
+      priority: "low",
+      most: 1,
+      alive,
+      bornOf,
+      pollMs: 5,
+      env: {},
+      cwd: "/elsewhere/low",
+    });
+    expect(testLockHolder(path)).toMatchObject({ pid: 63, born: "C" });
+    expect(readdirSync(testQueueDir(path))).toEqual([]);
+    release();
+  });
+
+  test("a real run's records carry when its process started, and it is found running by it", async () => {
+    const path = lockFile();
+    const release = await takeTestLock({
+      path,
+      most: 1,
+      pollMs: 5,
+      env: {},
+      cwd: "/elsewhere/real",
+    });
+    const holder = testLockHolder(path);
+    expect(holder?.pid).toBe(process.pid);
+    expect(holder?.born).toBe(processBorn(process.pid) as string);
+    expect(typeof holder?.born).toBe("string");
+    expect(runningSuites(path).map((r) => r.pid)).toEqual([process.pid]);
+    // The same number with another start: not this run.
+    writeFileSync(path, JSON.stringify({ ...holder, born: "long ago" }));
+    expect(runningSuites(path)).toEqual([]);
+    writeFileSync(path, JSON.stringify(holder));
+    release();
+    expect(existsSync(path)).toBe(false);
+  });
+
+  // The review of 25 Dec, point 3: clearing a holder that is gone was "read, then delete". A run
+  // that took the place between the two had its file deleted, and another run took the place too.
+  test("clearing a place whose holder is gone never removes the file of a run that took it meanwhile", () => {
+    const path = lockFile();
+    const gone = {
+      pid: 999_101,
+      cwd: "/gone",
+      started: "2026-12-25T09:00:00Z",
+    };
+    const live = { pid: 80, cwd: "/live", started: "2026-12-25T09:05:00Z" };
+    // What was read is still there: it is removed.
+    writeFileSync(path, JSON.stringify(gone));
+    clearGonePlace(path, gone);
+    expect(existsSync(path)).toBe(false);
+    // Another run took the place after the read: its file stays, whole.
+    writeFileSync(path, JSON.stringify(live));
+    clearGonePlace(path, gone);
+    expect(testLockHolder(path)).toEqual(live);
+    // A file that could not be read when it was looked at, and holds a run by now: it stays.
+    clearGonePlace(path, undefined);
+    expect(testLockHolder(path)).toEqual(live);
+    // One that still cannot be read is removed.
+    writeFileSync(path, "");
+    clearGonePlace(path, undefined);
+    expect(existsSync(path)).toBe(false);
+    // Nothing is left beside it, and a place that is not there is no error.
+    clearGonePlace(path, gone);
+    expect(readdirSync(base).filter((f) => f.includes(".gone-"))).toEqual([]);
+  });
+
+  // The review of 25 Dec, point 6: a run failed after 180 minutes of waiting.
+  test("no run fails for having waited: with no limit asked for it waits on, and goes when the place is free", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    const running = await waiter(path, "running", went, { pid: 85, most: 1 });
+    let t = Date.now();
+    let looks = 0;
+    const patient = takeTestLock({
+      path,
+      pid: 86,
+      cwd: "/elsewhere/patient",
+      most: 1,
+      alive: () => true,
+      env: {},
+      now: () => t,
+      sleep: async () => {
+        looks++;
+        t += 60_000;
+        // After 400 minutes of waiting by the clock, the running suite ends.
+        if (looks === 400) running();
+        await wait(0);
+      },
+    });
+    const release = await patient;
+    expect(looks).toBe(400);
+    expect(testLockHolder(path)?.pid).toBe(86);
     release();
   });
 
@@ -536,6 +836,44 @@ describe("waiting for a test run", () => {
       expect(went).toHaveLength(6);
       expect(most).toBe(1);
     }
+  });
+
+  // The review of 25 Dec, point 9 (the check after a place is taken): a run that takes a place
+  // looks once more at who else started since it looked, and only the earliest keeps its place.
+  test("a run that took a place in the same instant as an earlier one gives it back and waits on", async () => {
+    const path = lockFile();
+    const went: string[] = [];
+    const first = await waiter(path, "first", went, { pid: 95, most: 2 });
+    let measured = 0;
+    const late = waiter(path, "late", went, {
+      pid: 97,
+      most: 2,
+      machine: () => {
+        // Between this run's look and its taking a place, another run takes the second place.
+        if (measured++ === 0)
+          writeFileSync(
+            runPlacePath(path, 2),
+            JSON.stringify({
+              pid: 96,
+              cwd: "/elsewhere/quick",
+              started: new Date(Date.now() - 1_000).toISOString(),
+            }),
+          );
+        return idle;
+      },
+    });
+    await wait(80);
+    // Two may run, and two do: the late one did not keep a third place.
+    expect(went).toEqual(["first"]);
+    expect(
+      runningSuites(path, () => true)
+        .map((r) => r.pid)
+        .sort(),
+    ).toEqual([95, 96]);
+    expect(existsSync(runPlacePath(path, 3))).toBe(false);
+    rmSync(runPlacePath(path, 2));
+    (await late)();
+    first();
   });
 
   test("a run that gave up waiting leaves the queue", async () => {

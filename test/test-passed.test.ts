@@ -452,6 +452,91 @@ describe("the suite records only a landing's whole run of a clean tree", () => {
   });
 });
 
+// The review of 25 Dec, point 9.
+describe("what the review asked a test for", () => {
+  test("a folder that changed during the run is not recorded: a test that changes a file git follows", async () => {
+    const marks = join(base, `marks${n++}`);
+    const dir = await repo(marks);
+    const lock = lockFile();
+    writeFileSync(
+      join(dir, "leaves.test.ts"),
+      'import { test } from "bun:test";\nimport { writeFileSync } from "node:fs";\ntest("changes a file", () => writeFileSync("tsconfig.json", "{ }\\n"));\n',
+    );
+    git(dir, "add", "leaves.test.ts");
+    git(dir, "commit", "-q", "-m", "a test that changes a file git follows");
+    // Clean as the run begins.
+    expect(treeOfFolder(dir)?.clean).toBe(true);
+    const r = suite(dir, lock, [], LANDING);
+    if (r.code !== 0) console.log(r.out);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("TOTAL: 2 pass, 0 skip, 0 fail");
+    expect(treeOfFolder(dir)?.clean).toBe(false);
+    expect(r.out).not.toContain("RECORDED:");
+    expect(existsSync(passedDir(lock))).toBe(false);
+  });
+
+  test("a commit made during the run is not recorded either: the tree is another by the end", async () => {
+    const marks = join(base, `marks${n++}`);
+    const dir = await repo(marks);
+    const lock = lockFile();
+    writeFileSync(
+      join(dir, "commits.test.ts"),
+      [
+        'import { test } from "bun:test";',
+        'import { spawnSync } from "node:child_process";',
+        'import { writeFileSync } from "node:fs";',
+        'test("commits", () => {',
+        '  writeFileSync("made.txt", "x\\n");',
+        '  spawnSync("git", ["add", "made.txt"]);',
+        '  spawnSync("git", ["commit", "-q", "-m", "made during the run"]);',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    git(dir, "add", "commits.test.ts");
+    git(dir, "commit", "-q", "-m", "a test that commits");
+    const before = git(dir, "rev-parse", "HEAD^{tree}");
+    const r = suite(dir, lock, [], LANDING);
+    expect(r.code).toBe(0);
+    // Clean again by the end, and another tree.
+    expect(treeOfFolder(dir)?.clean).toBe(true);
+    expect(git(dir, "rev-parse", "HEAD^{tree}")).not.toBe(before);
+    expect(r.out).not.toContain("RECORDED:");
+    expect(existsSync(passedDir(lock))).toBe(false);
+  });
+
+  test("a landing check hands on its own words only: a skip or a mark it was started with never reaches its steps", async () => {
+    const marks = join(base, `marks${n++}`);
+    const dir = await repo(marks);
+    const lock = lockFile();
+    const seen = join(base, `seen${n++}.json`);
+    writeFileSync(
+      join(dir, "says.ts"),
+      `require("node:fs").writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ skip: process.env.${SKIP_PASSED_ENV} ?? null, record: process.env.${RECORD_ENV} ?? null, kind: process.env.FLEET_TEST_KIND ?? null }));\n`,
+    );
+    git(dir, "add", "says.ts");
+    git(dir, "commit", "-q", "-m", "a step that says what it was given");
+    const commit = git(dir, "rev-parse", "HEAD");
+    // As when the landing itself runs inside another landing's suite, or a shell that has them.
+    const r = await withLock(
+      lock,
+      { [SKIP_PASSED_ENV]: "1", [RECORD_ENV]: "someone-elses" },
+      () => runRepoCheck(dir, commit, "t1", "bun says.ts"),
+    );
+    expect(r).toMatchObject({ ran: true, ok: true });
+    const got = JSON.parse(readFileSync(seen, "utf8")) as Record<
+      string,
+      string | null
+    >;
+    // No record of this tree: nothing may be skipped.
+    expect(got.skip).toBeNull();
+    // The mark is this check's own.
+    expect(got.record).toMatch(/^[0-9a-f]{32}$/);
+    expect(got.record).not.toBe("someone-elses");
+    expect(got.kind).toBe("landing");
+  });
+});
+
 describe("a landing whose merged tree already passed", () => {
   test("does not run the tests again, takes no place in the queue, and its report says why", async () => {
     const marks = join(base, `marks${n++}`);
