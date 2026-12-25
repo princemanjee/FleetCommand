@@ -262,7 +262,14 @@ export function proveNumbers(
     const want = o.truth[key];
     if (want === undefined)
       out.open.push(`${what}: "${shown}" (no true value "${key}" was read)`);
-    else if (figure(shown) === figure(want)) out.right++;
+    else if (
+      figure(shown) === figure(want) ||
+      // the same number written with more places: "0.9600" for 0.96
+      (/^\d[\d.]*$/.test(figure(shown)) &&
+        /^\d[\d.]*$/.test(figure(want)) &&
+        Number(figure(shown)) === Number(figure(want)))
+    )
+      out.right++;
     else if (/^range:/.test(String(want))) {
       // A true value that is a bound ("range:1..76"): what the window shows of it has no one right number.
       const m = /^range:(-?[\d.]+)\.\.(-?[\d.]+)$/.exec(String(want));
@@ -310,6 +317,8 @@ export function proveNumbers(
         if (line[j] === "*") return;
         inRow.add(i + j);
         (keys[j] as string[]).forEach((key, n) => {
+          // "{*}" is a place the row does not judge: the time a value was read at.
+          if (key === "*") return;
           compare(
             line.filter((el) => !el.includes("{")).join(", ") ||
               (line[j] as string),
