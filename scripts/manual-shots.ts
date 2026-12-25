@@ -13,8 +13,16 @@ export interface Shot {
   after?: string[];
   /** Extra seconds before the frame. */
   wait?: number;
-  /** ffmpeg's crop: width, height, x, y. */
+  /** The part of the window the picture shows, in the window's own points: width, height, x, y. */
   crop?: [number, number, number, number];
+}
+
+/** ffmpeg's crop for a shot. A frame can have two pixels to a point, so the part is given as shares of the frame. */
+export function cropFilter(s: Pick<Shot, "crop" | "window">): string {
+  if (!s.crop) return "";
+  const [w, h, x, y] = s.crop;
+  const [W, H] = s.window;
+  return `crop=iw*${w}/${W}:ih*${h}/${H}:iw*${x}/${W}:ih*${y}/${H},`;
 }
 
 const LIGHT = "hyper-view-light";
@@ -41,7 +49,9 @@ const agent = "go-agent:local:HarborShop|cmd-p1.ss1.sh1.t3";
 
 export const SHOTS: Shot[] = [
   // The Mac's pictures.
-  mac("development/img/mac-agents-in-berths.png", [`${shop}@overview`]),
+  mac("development/img/mac-agents-in-berths.png", [`${shop}@overview`], {
+    crop: [764, 149, 262, 529],
+  }),
   mac("faq/img/machines.png", ["go:machines"]),
   mac("how-to/img/mac-plan-tree.png", ["plan-tree"]),
   mac("how-to/img/mac-spacedock-overview.png", [`${shop}@overview`]),
@@ -63,17 +73,23 @@ export const SHOTS: Shot[] = [
   mac("support/img/tasks.png", [`${shop}@tasks`]),
   mac("support/img/topology.png", ["topology"]),
   mac("technical/img/mac-fleetview-overview.png", ["dashboard"]),
-  mac("technical/img/mac-two-fleets-rail.png", ["focus-sidebar", "dashboard"]),
+  mac("technical/img/mac-two-fleets-rail.png", [`${shop}@overview`], {
+    crop: [198, 334, 43, 38],
+  }),
   mac("user/img/mac-activity.png", [`${shop}@activity`]),
   mac("user/img/mac-agent-map.png", ["map"]),
   mac("user/img/mac-agents.png", [agent]),
   mac("user/img/mac-artifacts.png", ["plan-map:HarborShop"]),
-  mac("user/img/mac-chat.png", [`${shop}@overview`, "focus-chat"]),
+  mac("user/img/mac-chat.png", [`${shop}@overview`, "focus-chat"], {
+    crop: [372, 784, 1143, 4],
+  }),
   mac("user/img/mac-clipboard.png", ["clipboard"]),
   mac("user/img/mac-dashboard.png", ["dashboard"]),
   mac("user/img/mac-decisions.png", ["decisions"]),
-  mac("user/img/mac-epics.png", [`${shop}@epics`]),
-  mac("user/img/mac-first-mate-button.png", [`${shop}@overview`]),
+  mac("user/img/mac-epics.png", [`${shop}@epics`], { wait: 4 }),
+  mac("user/img/mac-first-mate-button.png", [`${shop}@overview`], {
+    crop: [490, 40, 666, 0],
+  }),
   mac("user/img/mac-machines.png", [`go:vm:${MAC}`]),
   mac("user/img/mac-mailbox.png", ["mailbox"]),
   mac("user/img/mac-plan.png", [`${shop}@plan`]),
@@ -85,7 +101,7 @@ export const SHOTS: Shot[] = [
   mac("user/img/mac-tokens-access.png", ["tokens"]),
   mac("user/img/mac-topology.png", ["topology"]),
   mac("user/img/mac-settings.png", ["bridge-settings"]),
-  mac("user/img/mac-editor.png", ["editor"], { wait: 4 }),
+  mac("user/img/mac-editor.png", [`go:vm:${MAC}@editor`], { wait: 8 }),
   mac("user/img/mac-herdr-settings.png", ["dashboard", "settings"]),
   // The home page's product shots.
   home("assets/img/home/shot-dashboard.webp", ["dashboard"]),
@@ -93,8 +109,20 @@ export const SHOTS: Shot[] = [
   home("assets/img/home/shot-decisions.webp", ["decisions"]),
   home("assets/img/home/shot-spend.webp", ["spend"]),
   home("assets/img/home/shot-map.webp", ["map"]),
-  home("assets/img/home/shot-agents.webp", ["map", "peek:cmd-p1.ss1.sh1.t3"]),
+  home("assets/img/home/shot-agents.webp", ["map", "peek:{cmd-p1.ss1.sh1.t3}"]),
   // The PC's pictures.
+  pc("faq/img/pc-upgrade.png", [
+    "first-mate",
+    "app:pane.focus --terminal {upgrade}",
+  ]),
+  pc("installation/img/pc-upgrade.png", [
+    "first-mate",
+    "app:pane.focus --terminal {upgrade}",
+  ]),
+  pc("installation/img/pc-install-ui.png", [
+    "first-mate",
+    "app:pane.focus --terminal {install}",
+  ]),
   pc("development/img/pc-project-board.png", [`${shop}@board`]),
   pc("support/img/pc-machine-windows.png", [`go:vm:${PC}`]),
   pc("support/img/pc-topology.png", ["topology"]),
