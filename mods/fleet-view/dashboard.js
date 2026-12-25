@@ -134,6 +134,11 @@ export const usageReadDue = (u, sel, now = Date.now()) =>
 // Bug B19: every reachable fleet, whatever the fleet selector says. The Dashboard has no selector, and the choice
 // saved on each machine made Tokens today the PC's alone on the PC and both machines' on the Mac.
 export const usageFleets = (choices) => targetFleets(ALL, choices);
+/** New token numbers: the last charts stay until the new ones are worked out (task P30.SS1.SH1.T64). */
+export function usageIn(reports, sel) {
+  U.days = mergeUsageDays(reports); U.ext = usageHasExt(reports); U.sel = sel; U.at = Date.now();
+  SER = { ...SER, at: -1 };
+}
 function refreshUsage(cx) {
   const sel = ALL;
   if (demo() || !usageReadDue(U, sel)) return;
@@ -146,7 +151,7 @@ function refreshUsage(cx) {
         return r.ok && r.json ? r.json : null;
       }));
       const ok = got.filter(Boolean);
-      if (ok.length) { U.days = mergeUsageDays(ok); U.ext = usageHasExt(ok); U.sel = sel; U.at = Date.now(); SER = { ...SER, at: -1 }; cx.notify(); } // the last charts stay until the new ones are worked out (T64)
+      if (ok.length) { usageIn(ok, sel); cx.notify(); }
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
     } finally { U.busy = 0; }
   });
@@ -550,7 +555,7 @@ const seriesFresh = () => SER.at === S.at && SER.demo === demo() && SER.ext === 
 // with the PC's plans). It ran inside the draw each time a load moved S.at, so a draw that ran out of time never
 // kept its answer and every later draw started it again. The draw now shows the last series (a skeleton before
 // the first) and series() runs in a task of its own, apart from the draw; the draw after it shows the new one.
-function seriesNow(cx) {
+export function seriesNow(cx) {
   if (seriesFresh()) return SER;
   if (!SER_RUN.on) {
     SER_RUN.on = true;

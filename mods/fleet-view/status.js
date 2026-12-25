@@ -128,12 +128,11 @@ export function liveEntry(lv, at) {
   const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
   const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
   const down = lv.phase === "down";
-  const missed = !down && Boolean(lv.error);
+  const missed = !down && Boolean(lv.error || lv.quiet);
   const ok = lv.phase === "live" && !missed;
   const text = ok ? `Live · ${lv.keys} values${asOf}`
-    : missed ? `Live store not answering${lv.asOf ? `, last values as of ${at(lv.asOf)}` : ""}`
-    : down && lv.error ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
-  const tip = `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`;
+    : missed || down ? `Live store not answering${lv.asOf ? `, last values as of ${at(lv.asOf)}` : ""}` : `Live store: reading…${asOf}`;
+  const tip = `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? (missed ? "The live store has sent nothing for a while; the window goes on asking." : "Reading the live store.")}${next}\nEnter: poll now.`;
   return { level: ok ? "ok" : down ? "bad" : "warn", text, tip };
 }
 
@@ -358,8 +357,8 @@ export class Status {
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
       // The status bar spans the window: its width is the window's, which folds the side panels when narrow.
       .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
-      .children(items.filter((x) => x.side === "l").map(cell))
-      .child(div().flex_1().min_w(0))
+      // Too long for the window, the left end is cut, never the right one pushed out of it (task P30.SS1.SH1.T64).
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map(cell)))
       .children(items.filter((x) => x.side === "r").map(cell));
   }
 }

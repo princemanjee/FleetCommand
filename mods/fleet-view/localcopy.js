@@ -196,12 +196,23 @@ function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS, merge = fals
  * redraw waiting longer than LOST_FACTOR periods is given up, and the next request draws.
  */
 export const LOST_FACTOR = 8;
-export function createRedraw({ now, after, every = 250, go }) {
+/** Task P30.SS1.SH1.T64: `every` may be a function (drawpace.js drawPace), and while `busy()` the redraw waits, a second at most. */
+export const BUSY_MAX_MS = 1000;
+export function createRedraw({ now, after, every: pace = 250, busy = () => false, go }) {
+  const at = () => (typeof pace === "function" ? pace() : pace);
   let drawn = -Infinity, waitingSince = null;
-  const fire = () => { waitingSince = null; drawn = now(); try { go(); } catch {} };
+  let heldAt = null;
+  const fire = () => {
+    if (busy() && now() - (heldAt ??= now()) < BUSY_MAX_MS) {
+      waitingSince = now();
+      try { after(50, () => { if (waitingSince != null) fire(); }); return; } catch {}
+    }
+    heldAt = null; waitingSince = null; drawn = now();
+    try { go(); } catch {}
+  };
   return {
     request() {
-      const t = now();
+      const t = now(), every = at();
       if (waitingSince != null && t - waitingSince < every * LOST_FACTOR) return;
       const left = drawn + every - t;
       if (left <= 0) { fire(); return; }

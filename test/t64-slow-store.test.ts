@@ -142,7 +142,7 @@ describe("the start on a slow PC", () => {
     startLiveStore(cx);
     expect(mock.sharedStore.get("mp.live")).toMatchObject({
       phase: "loading",
-      asOf: 1,
+      asOf: null, // the time of the values drawn, known once they are in
     });
     for (let i = 0; i < 60 && mock.wsUrls.length === 0; i++)
       await new Promise((r) => setTimeout(r, 50));
@@ -285,7 +285,7 @@ describe("a view whose draw the runtime cut off", () => {
       waits.push(...w.tick());
       expect(w.asked()).toBe(i);
     }
-    expect(waits[0]).toBeLessThanOrEqual(500);
+    expect(waits[0]).toBeLessThanOrEqual(20); // at once: the broken view's words never stay
     expect(waits.at(-1)).toBeGreaterThan(waits[0] as number);
     expect(Math.max(...waits)).toBeLessThanOrEqual(10_000);
     ok = true;

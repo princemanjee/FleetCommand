@@ -48,7 +48,8 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab } from "./planview.js";
+import { planTab, planLastView } from "./planview.js";
+import { noteLater } from "./drawpace.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
@@ -327,7 +328,7 @@ export class Workspace {
     // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
     if (!wait && !globalThis.__fvFirstDraw) {
       globalThis.__fvFirstDraw = { page: tabKey, ms: Date.now() - OPENED_AT };
-      cx.timer.after(1, () => { try { setShared("mp.firstDraw", globalThis.__fvFirstDraw); } catch {} });
+      cx.timer.after(1, () => { noteLater("mp.firstDraw", globalThis.__fvFirstDraw); });
     }
     if (wait) {
       this.waited = tabKey;
@@ -337,7 +338,10 @@ export class Workspace {
       this.waited = null;
       if (same) this.reload(cx); // what the page read before its data was here was empty
     }
-    if (wait) body = wait === "down"
+    // Task P30.SS1.SH1.T64: the Plan tab's last rows, as fast as the chat's last lines.
+    const last = wait && v.kind === "project" && v.tab === "plan" ? planLastView(t, v.slug) : null;
+    if (last) body = last;
+    else if (wait) body = wait === "down"
       ? emptyLine(t, "mp-page-down", "The live store cannot be reached, and this page has not been read on this machine yet.")
       : v_flex().gap(T.sp.md).child(div().id("mp-page-reading").text_size(T.text.sm).text_color(t.dim).child("Reading this page…")).child(skeleton(t, 6));
     else if (v.kind === "vm") body = vmView(this, t, v, cx);

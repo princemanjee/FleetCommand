@@ -1572,7 +1572,7 @@ export function liveDown() {
 }
 /** The note over every page while the store is down or not read yet: { kind, text } or null (livestore-read.js downNote). */
 export function liveDownNote(now = new Date()) {
-  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf,
+  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, quiet: Boolean(LIVE.state?.quiet), held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf,
     own: LIVE.own ? { at: ownCurrent(now.getTime()) ? LIVE.own.at : null, error: LIVE.own.error } : null }, (at) => asOfText(at, now));
 }
 // A program that reaches other machines: `--fleet <another>`, or one of the fleet-wide reads.
@@ -5057,8 +5057,7 @@ export function fleetctlBanner(t) {
 }
 // Task P26.SS5.SH1.T1 (D4): the header of every page while the live store is down: "as of <time>" over the last values, or
 // the plain sentence when there are none to show. Gone as soon as the connection is live again.
-export function liveDownBanner(t) {
-  const n = liveDownNote();
+export function liveDownBanner(t, n = liveDownNote()) {
   if (!n) return null;
   return h_flex().id("mp-live-asof").gap(10).items_center().px(T.pad.card).py(6).rounded(T.r.panel)
     .bg(t.surface).border_1().border_color(n.kind === "reading" ? t.border : n.kind === "last" ? WARN : BAD)

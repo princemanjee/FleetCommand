@@ -7,7 +7,9 @@
 //   2. The store is stopped: every page and the chat keep their values with their time. It is started: live in seconds.
 //   3. The processor is loaded and the window opened again, with late answers, with no store, and with a password that
 //      takes longer than the window waits for it: the chat and Plans show at once, and no page is cut off.
-//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
+//   4. Five restarts with every processor busy, pictured at 1, 3, 8, 15 and 30 s.
+// Any picture in which a part of the window says it could not be drawn fails the run.
+//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3,4] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
 // `--src` runs the same steps on another build's window, for example main's, to see what they find there.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
@@ -28,6 +30,7 @@ import { Summaries } from "../src/livestore-summary.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
+import { brokenViews } from "./broken-view.ts";
 import { startCore } from "./dev-gate.ts";
 import { madeUpPlan, writeMadeUpProject } from "./made-up-fleet.ts";
 import {
@@ -46,7 +49,7 @@ const MINUTES = Number(flag("minutes") ?? 0);
 const LATE = Number(flag("late") ?? 15_000);
 // Half the processors for the ten minutes, since others work on the machine too; all of them for the short restarts.
 const LOAD = Number(flag("load") ?? Math.ceil(availableParallelism() / 2));
-const STEPS = (flag("steps") ?? "1,2,3").split(",");
+const STEPS = (flag("steps") ?? "1,2,3,4").split(",");
 const root = resolve(import.meta.dir, "..");
 const srcDir = resolve(flag("src") ?? join(root, "src"));
 const platform = process.platform as Platform;
@@ -105,10 +108,19 @@ const run = (a: string[]) =>
     timeout: 60_000,
     windowsHide: true,
   });
+let pictured = 0;
 const go = (to: string) => run(["do", `fleet-view.${to}`]);
 const shot = (name: string) => {
   const r = run(["shot", join(out, `${name}.png`)]);
-  if (r.status !== 0) check(false, `picture ${name}: ${r.stderr}`);
+  if (r.status !== 0) return check(false, `picture ${name}: ${r.stderr}`);
+  // The host's "could not be re-rendered" in any part fails the run by itself.
+  const broken = brokenViews(readFileSync(join(out, `${name}.png`)));
+  pictured++;
+  if (broken.length)
+    check(
+      false,
+      `picture ${name}: a part says it could not be drawn, at ${broken.map((b) => `${b.x},${b.y} (${b.w} wide)`).join("; ")}`,
+    );
 };
 // macOS puts a hidden app to sleep some 30 s after its last frame (priority 46 falls to 4, and under a load it then gets
 // no processor time at all), which it does not do to a window in view: a wait takes a frame every second.
@@ -300,6 +312,15 @@ const listening = setInterval(() => {
   note(`  the link: ${s}`);
 }, 250);
 
+const joinNow = () => ({
+  machine: HERE,
+  hub: AWAY,
+  host: "127.0.0.1",
+  tcpPort: 1,
+  wsPort: port,
+  joinedAt: new Date().toISOString(),
+});
+
 let win: ProofWindow | undefined;
 let core: ReturnType<typeof startCore> | undefined;
 let feeding: ReturnType<typeof setInterval> | undefined;
@@ -416,14 +437,7 @@ try {
   mkdirSync(join(home, "live-store"), { recursive: true });
   mkdirSync(repo);
   start();
-  writeJoin(home, {
-    machine: HERE,
-    hub: AWAY,
-    host: "127.0.0.1",
-    tcpPort: 1,
-    wsPort: port,
-    joinedAt: new Date().toISOString(),
-  });
+  writeJoin(home, joinNow());
   spawnSync("git", ["init", "-q"], { cwd: repo, windowsHide: true });
   spawnSync(
     "git",
@@ -561,6 +575,79 @@ if (a.includes("secret") && a.includes("get")) {
     await pictures("2-back");
   }
 
+  if (STEPS.includes("2")) {
+    note("---- 2b. an idle window, and the store stopped, silent, or moved");
+    const says = () => shared()["mp.live"]?.note as string | null | undefined;
+    await until(() => phase() === "live" && !says(), 60_000, "live and idle");
+    await sleep(20_000); // nothing is asked
+    stopStore();
+    await until(() => Boolean(says()), 30_000, "idle: the stop is noticed");
+    note(`  it says: ${says()}`);
+    await frames(1500);
+    shot("2b-idle-stopped");
+    start();
+    await until(
+      () => phase() === "live" && !says(),
+      30_000,
+      "idle: live again by itself",
+    );
+    // A store that takes the connection and says nothing more.
+    late = 600_000;
+    go("go:tasks-page");
+    await until(() => Boolean(says()), 20_000, "silent: told");
+    note(`  it says: ${says()}`);
+    await frames(1500);
+    shot("2b-silent");
+    late = 0;
+    // The store comes back at another address; only join.json says so.
+    stopStore();
+    port = 0;
+    start();
+    writeJoin(home, joinNow());
+    await until(
+      () => phase() === "live" && !says(),
+      60_000,
+      "moved: found at its new address",
+    );
+  }
+
+  if (STEPS.includes("4")) {
+    const n = availableParallelism();
+    note(`---- 4. five restarts with ${n} busy programs on ${n} processors`);
+    load(n);
+    for (let i = 1; i <= 5; i++) {
+      // Every other one with no store at all; else its answers are late.
+      const away = i % 2 === 0;
+      go(`go:project:local:${DOCK}@plan`);
+      await sleep(6000);
+      win?.close();
+      await sleep(1500);
+      late = LATE;
+      if (away) stopStore();
+      const at = await openWindow(10 + i);
+      for (const s of [1, 3, 8, 15, 30]) {
+        await frames(s * 1000 - (Date.now() - at));
+        const l = shared()["mp.live"];
+        const name = `4-restart-${i}-${s}s`;
+        shot(name);
+        note(
+          `${name} (${away ? "no store" : "late store"}) at ${Date.now() - at} ms: ${l?.phase}; ${l?.note ?? "no note"}`,
+        );
+        // The page's words, or before the copy is in the saved plan's own.
+        if (l?.phase !== "live" && s >= 3)
+          check(
+            /as of|are as of/.test(l?.note ?? ""),
+            `${name}: the age is said`,
+          );
+      }
+      await drawn(`4-restart-${i}`);
+      if (away) start();
+      late = 0;
+      await until(() => phase() === "live", 90_000, `restart ${i}: live`);
+    }
+    load(0);
+  }
+
   if (STEPS.includes("3")) {
     note(
       `---- 3. ${availableParallelism()} busy programs (load average ${loadavg()[0]?.toFixed(0)} before them), the window again, answers late`,
@@ -623,6 +710,7 @@ if (a.includes("secret") && a.includes("get")) {
   } catch {}
   const errors = run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0];
   check(errors === '"errors": []', `the window reports ${errors}`);
+  note(`${pictured} pictures looked at for a part that could not be drawn`);
 } catch (e) {
   failed++;
   note(`ERROR ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
