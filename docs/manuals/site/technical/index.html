@@ -300,7 +300,7 @@ Running it twice changes nothing.</p>
 <tr><td><code>.fleet/ledger/plan.json</code></td><td>The plan store</td></tr>
 <tr><td><code>.fleet/ledger/inbox/&lt;task&gt;/</code></td><td>Messages to one agent</td></tr>
 <tr><td><code>.fleet/ledger/bugs.json</code></td><td>The project's bugs (<code>fleetctl bug</code>), each linked to its fix Task</td></tr>
-<tr><td><code>.fleet/merge-check/&lt;task&gt;~&lt;unique&gt;/</code></td><td>A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards, with its <code>.procs.json</code> record of the processes the check started</td></tr>
+<tr><td><code>.fleet/merge-check/&lt;task&gt;+&lt;unique&gt;/</code></td><td>A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards, with its <code>.procs.json</code> record of the processes the check started</td></tr>
 <tr><td><code>.fleet/spacedock/cmd-&lt;task&gt;/</code></td><td>Berths (git worktrees)</td></tr>
 <tr><td><code>.fleet/ships/</code></td><td>Each Ship's bridge log, <code>sprint-&lt;id&gt;.toml</code></td></tr>
 <tr><td><code>.fleet/palace/</code></td><td>Only a pointer to Memory Alpha</td></tr>

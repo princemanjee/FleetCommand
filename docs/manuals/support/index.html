@@ -733,6 +733,21 @@ bun run upgrade
       <td>Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing.</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">main itself (...) fails the check at the same step</code></td>
+      <td>The check fails without the branch too, so main or this machine is at fault. No catch-up worker is sent</td>
+      <td>Mend main or the machine, then run <code class="language-plaintext highlighter-rouge">fleetctl land retry &lt;task&gt;</code> (or the merge again).</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">this machine could not run the repository's check</code></td>
+      <td>The check never started: no check folder, no test lock or no bun</td>
+      <td>Mend the machine, then run <code class="language-plaintext highlighter-rouge">fleetctl land retry &lt;task&gt;</code> (or the merge again).</td>
+    </tr>
+    <tr>
+      <td>The step <code class="language-plaintext highlighter-rouge">bun install --frozen-lockfile</code> (or <code class="language-plaintext highlighter-rouge">npm ci</code>, <code class="language-plaintext highlighter-rouge">pnpm install</code>, <code class="language-plaintext highlighter-rouge">yarn install</code>)</td>
+      <td>The branch’s lockfile does not match its <code class="language-plaintext highlighter-rouge">package.json</code></td>
+      <td>Run the install in the isolated copy and commit the lockfile.</td>
+    </tr>
+    <tr>
       <td>A conflict and its files</td>
       <td>The branch and its target changed the same lines</td>
       <td>Rebase or merge the target into the task branch in its isolated copy.</td>
@@ -740,7 +755,7 @@ bun run upgrade
   </tbody>
 </table>
 
-<p>The check runs in a new folder each time, <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;~&lt;unique&gt;</code>, never the system temp folder, and that folder is removed afterwards. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.</p>
+<p>The check runs in a new folder each time, <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;+&lt;unique&gt;</code>, never the system temp folder, and that folder is removed afterwards. The merged tree’s own lockfile is installed there first, so the packages in the main folder do not matter. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.</p>
 
 <p><strong>Skipping it.</strong> Only on the owner’s explicit word: <code class="language-plaintext highlighter-rouge">fleetctl ship merge &lt;task&gt; --skip-check "&lt;the owner's words&gt;"</code>. The words are printed as a warning and kept on the merge record.</p>
 
@@ -876,6 +891,10 @@ bun run upgrade
     <tr>
       <td>What the watcher saw</td>
       <td><code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/</code>: <code class="language-plaintext highlighter-rouge">records.jsonl</code>, <code class="language-plaintext highlighter-rouge">core-events.jsonl</code>, <code class="language-plaintext highlighter-rouge">position.json</code></td>
+    </tr>
+    <tr>
+      <td>When and why each watcher ended</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl watch status</code> for the last one, <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/ends.jsonl</code> for all</td>
     </tr>
     <tr>
       <td>Wakes waiting for the First Mate</td>
