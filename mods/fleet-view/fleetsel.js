@@ -219,7 +219,7 @@ export const fleetChoicesNow = () => L.choices;
 export function useLiveChoices(listing, here = null) {
   const next = fleetChoices(listing, null, here);
   // A listing a fleet-wide read gave (richer: hosts, routes) stays while it names the same fleets alike.
-  const key = (list) => list.map((c) => `${c.value}:${c.reachable}`).sort().join("|");
+  const key = (list) => list.map((c) => `${c.value}:${c.reachable}${c.reason === NOT_JOINED ? ":connected" : ""}`).sort().join("|");
   if (key(next) !== key(L.choices)) keepChoices(next);
   L.at = Date.now();
   return L.choices;
