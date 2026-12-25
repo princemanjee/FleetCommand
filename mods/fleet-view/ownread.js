@@ -39,7 +39,7 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, id = `
   let seen = new Set(); // what the answers since the last full one gave
   const mine = new Map(); // "<bucket> <key>" -> the last value given (kept only for the joined ones)
   const views = new Set(); // the projects given whole since the last start
-  const st = { at: null, error: null, view: null, machines: null, reads: 0, changed: 0 };
+  const st = { at: null, error: null, view: null, terminals: false, machines: null, reads: 0, changed: 0 };
 
   function put(bucket, key, value) {
     const had = values.get(bucket, key);
@@ -86,6 +86,7 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, id = `
       rev = head.rev;
       more = head.more === true;
       st.machines = head.machines ?? null;
+      st.terminals = head.terminals === true;
     }
     st.view = want;
     if (want) views.add(want);
