@@ -7,6 +7,7 @@
 import { hostname } from "node:os";
 import { terminalRole } from "./agent-guard.ts";
 import { originUnreached } from "./origin-base.ts";
+import { ownerSign } from "./owner-hand.ts";
 import type { Platform } from "./paths.ts";
 import {
   assertNotAgent,
@@ -17,6 +18,7 @@ import { findRepoRoot, PlanError } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import {
+  AGENT_TERMINAL_ROLES,
   type CallerContext,
   notOwner,
   parsePages,
@@ -39,7 +41,7 @@ export interface GateIo {
   callerRole?: () => Promise<string | undefined>;
 }
 
-/** Who is calling: the environment, the terminal's role and the berth it runs in. */
+/** Who is calling: the environment, the terminal's role, the berth it runs in and the sign of the owner's hand. */
 export async function callerContext(o: GateIo): Promise<CallerContext> {
   const env = o.env ?? process.env;
   let role: string | undefined;
@@ -58,7 +60,8 @@ export async function callerContext(o: GateIo): Promise<CallerContext> {
   } catch {
     berth = undefined;
   }
-  return { env, role, berth };
+  const unsigned = await ownerSign.read(env, AGENT_TERMINAL_ROLES);
+  return { env, role, berth, unsigned };
 }
 
 /** Take `--name <value>` out of `args`; the value and the rest. */

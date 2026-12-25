@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread } from "./counts.js";
+import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread, provedForOwner } from "./counts.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
@@ -180,7 +180,7 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   const projs = [];
   for (const p0 of projects) {
     const full = fromLive ? p0 : await loadProject(p0.slug);
-    projs.push({ ...p0, tasks: full?.tasks ?? [], planAt: full?.planAt ?? null });
+    projs.push({ ...p0, tasks: full?.tasks ?? [], planAt: full?.planAt ?? null, proofs: full?.proofs ?? {} });
   }
   // Task P10.SS1.SH1.T91: a project held on several machines is one conversation, read from every real copy, so every
   // machine lists the same items under the same ids (the project's key, not the slug this machine calls a copy by).
@@ -204,6 +204,7 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   // the Mac's older copy and done in the PC's was an item on both machines while the PC's tiles counted it done.
   for (const { x, p: proj } of taskCopies(projs).values()) {
     if (x.status !== "blocked" && x.status !== "review") continue;
+    if (x.status === "review" && !demo() && !provedForOwner(proj.proofs?.[x.id])) continue; // the First Mate's (task P29.SS2.SH1.T1)
     if (isPlanet(x)) continue; // a Planet is not a task: its blocked Task is the item (plan task 156)
     const slug = proj.slug;
     const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;

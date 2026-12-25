@@ -3,6 +3,7 @@
 // merges of the default branch on top. Anything newer needs a new proof and a new accept.
 import { defaultBase } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
+import { ledgerPath, readLedger } from "./ledger.ts";
 import { readMergeTree } from "./merge-tree.ts";
 import { originBase } from "./origin-base.ts";
 
@@ -55,6 +56,26 @@ function changedByHand(
   return d.out.split(/\r?\n/).filter((f) => f !== "" && !conflicted.has(f));
 }
 
+/** The commit of a Task's branch this machine's ledger last saw pushed at or before `at`. */
+function pushedBefore(
+  root: string,
+  task: string,
+  at: string,
+): string | undefined {
+  const until = Date.parse(at);
+  const sha = readLedger(ledgerPath(root))
+    .records.filter(
+      (r) =>
+        r.kind === "berth.push" &&
+        r.data?.task === task &&
+        Date.parse(r.ts) <= until,
+    )
+    .at(-1)?.data?.sha;
+  return typeof sha === "string" && /^[0-9a-f]{40,64}$/.test(sha)
+    ? sha
+    : undefined;
+}
+
 /**
  * Why `head` holds work an accept does not cover, or undefined when it is the accepted commit, alone or with
  * merges of the default branch on top. A merge may settle a file that conflicted; a change to any other file is work.
@@ -65,33 +86,32 @@ export function newerThanAccepted(
   accept: { at: string; commit?: string },
   head: string,
 ): string | undefined {
-  // An accept with no commit (from an older fleetctl, or given before the branch was here) goes by its time.
-  const accepted = accept.commit;
-  const since = Math.floor(Date.parse(accept.at) / 1000);
-  if (head === accepted) return undefined;
   const again = `it needs a new proof and a new accept: fleetctl proof run and fleetctl report done --proof in its isolated copy, then fleetctl task accept ${task} "<words>"`;
+  // An accept with no commit (from an older fleetctl, or given before the branch was here) is for what was pushed last
+  // before it. A commit's own date says nothing: whoever makes the commit writes it.
+  const accepted = accept.commit ?? pushedBefore(root, task, accept.at);
+  if (accepted === undefined)
+    return `the accept of ${task} on ${accept.at} names no commit, and no push before it is on record here, so nobody can say what was accepted; ${again}`;
+  if (head === accepted) return undefined;
   if (
-    accepted !== undefined &&
     runGitHidden(root, ["merge-base", "--is-ancestor", accepted, head]).code !==
-      0
+    0
   )
     return `the branch of ${task} is on ${short(head)}, which does not hold the accepted commit ${short(accepted)}; ${again}`;
-  const on = accepted === undefined ? accept.at : short(accepted);
+  const on = short(accepted);
   const newer = runGitHidden(root, [
     "rev-list",
-    "--timestamp",
     "--parents",
     "--reverse",
     head,
-    ...(accepted === undefined ? [] : [`^${accepted}`]),
+    `^${accepted}`,
     ...mains(root).map((m) => `^${m}`),
   ]);
   if (newer.code !== 0)
     return `git could not say what is newer than the accept of ${task} on ${on} (${newer.err}); ${again}`;
   // A parent that is not in this list is in the accepted commit or in the default branch, as the list leaves those out.
   for (const line of newer.out.split(/\r?\n/).filter(Boolean)) {
-    const [made = "", commit = "", ...parents] = line.split(" ");
-    if (accepted === undefined && Number(made) <= since) continue;
+    const [commit = "", ...parents] = line.split(" ");
     const by =
       parents.length === 2 ? changedByHand(root, commit, parents) : undefined;
     if (by?.length === 0) continue;

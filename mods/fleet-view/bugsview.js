@@ -19,7 +19,7 @@ export const SEVERITIES = [["critical", "Critical"], ["high", "High"], ["normal"
 export const STATES = [["open", "Open"], ["fixing", "Fixing"], ["closed", "Closed"]];
 const SEV_COLOR = { critical: BAD, high: WARN, normal: INFO, low: "#8a8f98" };
 const STATE_COLOR = { open: WARN, fixing: INFO, closed: OK };
-const TASK_WORDS = { backlog: "Backlog", todo: "To Do", doing: "In progress", review: "Ready for you", blocked: "Blocked", done: "Done", missing: "Task gone" };
+const TASK_WORDS = { backlog: "Backlog", todo: "To Do", doing: "In progress", review: "In review", blocked: "Blocked", done: "Done", missing: "Task gone" };
 
 // One machine's `bug list --json` answer as rows that name the machine (fleet) they came from.
 export function rowsOf(doc, fleet, label) {

@@ -114,6 +114,7 @@ process.env.HC_SESSION = `fc-test-none-${process.pid}`;
 delete process.env.FLEET_COMMANDER_TASK;
 delete process.env.HC_TERMINAL_ID;
 callerDefaults.cwd = tmpdir();
+ownerSign.read = async () => undefined;
 
 import { spawnSync } from "node:child_process";
 import {
@@ -130,6 +131,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callerDefaults } from "../src/agent-guard.ts";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
+import { ownerSign } from "../src/owner-hand.ts";
 import { processEnd } from "../src/proc.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 import { closeAllHerdrApps } from "./ui-app.ts";

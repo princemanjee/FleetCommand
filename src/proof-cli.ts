@@ -1,10 +1,11 @@
-// `fleetctl proof run [--task <id>] [--command "<command>"]...` and `fleetctl proof check <task>`, and the check every
+// `fleetctl proof run [--task <id>] [--refactor] [--command "<command>"]...` and `fleetctl proof check <task>`, and the check every
 // accept makes first (`acceptProof`, task P29.SS2.SH1.T1). The proof itself is src/proof.ts.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { branchHead } from "./branch-head.ts";
 import { isBuildTask, lastDispatch, quietLoopRun } from "./empty-done.ts";
+import { runGitHidden } from "./git-run.ts";
 import { worktreeOf } from "./land-worker.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
@@ -15,6 +16,7 @@ import {
   isTestCommand,
   NOTHING_SHOWN,
   type NotRun,
+  OTHER_PROOFS,
   PROOF_ENV,
   PROOF_RUN_EVENT,
   type Proof,
@@ -23,10 +25,12 @@ import {
   proofFault,
   proofFile,
   proofHelp,
+  proofShows,
   prove,
   readProof,
   recordedProof,
   runCommands,
+  type Shows,
   staleProof,
   TIMED_OUT,
   tryItCommands,
@@ -37,7 +41,7 @@ import { REPORT_KIND, ReportError, resolveSpacedock } from "./report.ts";
 import { redactSecrets } from "./secrets-check.ts";
 
 export const PROOF_RUN_USAGE = [
-  'Usage: fleetctl proof run [--task <id>] [--command "<command>"]...',
+  'Usage: fleetctl proof run [--task <id>] [--refactor] [--command "<command>"]...',
   "       fleetctl proof check <task>",
 ].join("\n");
 
@@ -101,6 +105,7 @@ async function recordChecked(
     sha256?: string;
     commit: string;
     held: boolean;
+    shows?: Shows;
     why?: string;
     failed?: { command: string; was: number; now: number }[];
   },
@@ -131,6 +136,8 @@ async function rerun(
     const c = now[i] as ProofCommand;
     return c.exit === was.exit ? [] : [{ was, now: c }];
   });
+  const shows = proofShows(proof.commands);
+  if (shows === "text" || shows === "refactor") o.out(`proof: ${KINDS[shows]}`);
   const first = mismatches[0];
   const why =
     first === undefined
@@ -143,6 +150,7 @@ async function rerun(
       sha256,
       commit: at.head,
       held: why === undefined && !at.dirty,
+      ...(shows === undefined ? {} : { shows }),
       ...(why === undefined ? {} : { why }),
       failed: mismatches.map((m) => ({
         command: m.was.command,
@@ -169,21 +177,36 @@ function mismatchLines(proof: Proof, mismatches: Mismatch[]): string[] {
 }
 
 const ranLine = (c: ProofCommand) => `ran \`${c.command}\`: exit ${c.exit}`;
+/** What a proof that is not of the usual kind shows, said wherever it is looked at. */
+const KINDS = {
+  text: "this is a proof of text: the branch changes only documents, and the words are there because of it",
+  refactor:
+    "this is a refactor's proof: tests that cover the change pass before and after it. It shows that nothing changed, not that the refactor is a good one",
+};
 const onMainLine = (c: ProofCommand, main: string) =>
   `on ${main} without this work, \`${c.command}\`: exit ${c.main}, ${
-    c.counts === true
-      ? "so it shows the work"
-      : c.main === 0
-        ? "so it proves nothing of the work"
-        : c.main === TIMED_OUT
-          ? "as it ran out of time, which shows nothing"
-          : "but it is no try-it step and no test file that covers the change, so it does not count"
+    c.shows === "refactor"
+      ? "the same as with it, and it fails when the changed code does nothing, so it covers the refactor"
+      : c.shows === "text"
+        ? "so the text is there because of this work"
+        : c.counts === true
+          ? "so it shows the work"
+          : c.main === 0
+            ? "so it proves nothing of the work"
+            : c.main === TIMED_OUT
+              ? "as it ran out of time, which shows nothing"
+              : "but it is no try-it step and no test file that asserts and covers the change, so it does not count"
   }`;
 
 async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const named: string[] = [];
   let task: string | undefined;
+  let refactor = false;
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--refactor") {
+      refactor = true;
+      continue;
+    }
     const m = /^--(task|command)(?:=([\s\S]*))?$/.exec(args[i] as string);
     const value = m === null ? undefined : (m[2] ?? args[++i]);
     if (m === null || value === undefined || value.trim() === "")
@@ -242,6 +265,7 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
   const ran = await prove(task, berth, head, main, list, {
     each: (c) => o.out(ranLine(c)),
     onMain: (c) => o.out(onMainLine(c, main)),
+    refactor,
   });
   // One too long for a proof says nothing about the work; it stays on the proof as not run.
   for (const { step, command } of ran.filter((c) => c.exit === TIMED_OUT))
@@ -261,7 +285,8 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
   mkdirSync(dirname(join(root, proofFile(task))), { recursive: true });
   copyFileSync(join(berth, proofFile(task)), join(root, proofFile(task)));
   const bad = commands.filter((c) => c.exit !== 0);
-  const shown = commands.some((c) => c.counts === true);
+  const shows = proofShows(commands);
+  const shown = shows !== undefined;
   await appendEvent(
     root,
     {
@@ -273,6 +298,7 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
         commit: proof.commit,
         commands: commands.length,
         passes: bad.length === 0 && shown,
+        ...(shows === undefined ? {} : { shows }),
         ...(bad[0] !== undefined
           ? { why: `\`${bad[0].command}\` ended with exit ${bad[0].exit}` }
           : shown
@@ -292,8 +318,9 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
   }
   if (!shown)
     throw new ProofError(
-      `${NOTHING_SHOWN}. Write a test of the work and name its file: fleetctl proof run --command "bun test <file>". If nothing can show it, run fleetctl report unknown "<what>" --key <slug>`,
+      `${NOTHING_SHOWN}. Write a test of the work and name its file: fleetctl proof run --command "bun test <file>". ${OTHER_PROOFS}. If nothing can show it, run fleetctl report unknown "<what>" --key <slug>`,
     );
+  if (shows === "text" || shows === "refactor") o.out(KINDS[shows]);
   o.out(
     `wrote ${proofFile(task)}:${commands.length} command${commands.length === 1 ? "" : "s"} on ${proof.commit.slice(0, 7)}, all with exit 0`,
   );
@@ -394,6 +421,30 @@ function doneReport(
   };
 }
 
+const onOriginMain = (root: string, commit: string): boolean =>
+  runGitHidden(root, ["merge-base", "--is-ancestor", commit, originBase(root)])
+    .code === 0;
+
+/** The build Tasks among `tasks` that were not reported done with a proof here: the First Mate's to look at. */
+export function withoutProof(
+  root: string,
+  tasks: readonly string[],
+  o: Pick<ProofIo, "platform" | "home"> = {},
+): Set<string> {
+  const popts = { platform: o.platform, home: o.home };
+  const { records } = readLedger(ledgerPath(root, popts));
+  return new Set(
+    tasks.filter((task) => {
+      const done = doneReport(records, task);
+      return (
+        done?.sha256 === undefined &&
+        isBuildTask(root, task, lastDispatch(records, task), popts) &&
+        !(done !== undefined && quietLoopRun(root, task, records, done.line))
+      );
+    }),
+  );
+}
+
 /** What {@link acceptProof} found: whether the accept may go on, and what to say either way. */
 export interface AcceptProof {
   ok: boolean;
@@ -488,6 +539,12 @@ export async function acceptProof(
       return await passOver(
         `${task} is no build work, so it has no proof and nothing was run again`,
       );
+    // Reported done before a proof was asked for, and landed: only the owner or the First Mate puts work on origin's
+    // default branch, so it was accepted then. A done report without a proof cannot be made any more.
+    if (done !== undefined && at !== undefined && onOriginMain(root, at.head))
+      return await passOver(
+        `${task} was reported done before proofs were asked for, and its work is on ${originBase(root)} already`,
+      );
     return await refuse([
       done === undefined
         ? `${task} is a build Task with no done report on this machine, so nothing shows that it works`
@@ -524,6 +581,14 @@ export async function acceptProof(
 
   if (!o.run) {
     if (fault !== undefined) return await refuse([fault]);
+    // Nobody but the agent says that it is a refactor, so somebody looks at it.
+    if (p !== undefined && proofShows(p.proof.commands) === "refactor")
+      return {
+        ok: false,
+        lines: [
+          `its proof is a refactor's, which the First Mate looks at: fleetctl task accept ${task}`,
+        ],
+      };
     const checked = records
       .filter(
         (r) =>

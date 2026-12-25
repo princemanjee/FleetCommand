@@ -18,8 +18,10 @@ export function proofWords(proof) {
   if (!proof?.state) return null;
   const on = proof.commit ? ` on commit ${String(proof.commit).slice(0, 7)}` : "";
   const why = proof.why ? `: ${proof.why}` : "";
-  if (proof.state === "held") return { good: true, text: `Proof held${on}: its commands were run again and ended the same.` };
-  if (proof.state === "made") return { good: null, text: `Proof made${on}. It has not been run again yet.` };
+  const kind = proof.of === "refactor" ? " It is a refactor's proof: the tests pass before and after the change."
+    : proof.of === "text" ? " It is a proof of text: the words are in the documents." : "";
+  if (proof.state === "held") return { good: true, text: `Proof held${on}: its commands were run again and ended the same.${kind}` };
+  if (proof.state === "made") return { good: null, text: `Proof made${on}. It has not been run again yet.${kind}` };
   if (proof.state === "refused") return { good: false, text: `Proof refused${on}${why}` };
   return { good: false, text: `Accepted without a proof that held${on}${why}` };
 }
@@ -40,7 +42,7 @@ export function taskState(item) {
     case "blocked":
       return "waiting on you";
     case "review":
-      return "ready for you";
+      return "in review"; // the First Mate's to look at; only one with a proof reaches the owner (task P29.SS2.SH1.T1)
     default:
       return String(status ?? "unknown");
   }
@@ -103,7 +105,7 @@ const AGENT_WORDS = {
   idle: "waiting",
   working: "working",
   blocked: "waiting on you",
-  review: "ready for you",
+  review: "in review",
   ready: "ready for you",
   error: "stopped with an error",
   exited: "stopped",

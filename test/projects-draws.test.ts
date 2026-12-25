@@ -38,10 +38,11 @@ describe("the Projects page draws (P4.SS1.SH1.T16)", () => {
     expect(text).toContain("Lantern");
     expect(text).toContain("Orchard");
     expect(text).toContain("on b60-mac");
-    // Each has an open decision and a Task ready for sign-off: both wait on the Fleet Admiral.
+    // Each has an open decision, which waits on the Fleet Admiral, and a finished Task with no proof, which does not.
     expect(text).toContain("Waiting on you");
     expect(text).toContain("P9.D1?");
-    expect(text).toContain("Release P1.SS1.SH1.T4 is ready for your sign-off");
+    expect(text).toContain("With the First Mate: no proof on record");
+    expect(text).not.toContain("ready for your sign-off");
     // The progress as a number, and the Ship in hand.
     expect(text).toMatch(/0 of 4 done · 0%/);
     expect(text).toContain("Release P1.SS1.SH1");

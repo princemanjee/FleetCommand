@@ -127,6 +127,7 @@ async function dockOf(c, ix, rest) {
     planAt: plan?.at ?? full?.planAt ?? null,
     planFrom: plan?.from ?? null,
     planGate: full?.planGate ?? base.status?.planGate ?? null,
+    proofs: full?.proofs ?? {},
     // Nothing read of its plan yet, and a read still due: the card shows what was saved, marked "as of".
     pending: unread && !plan?.err && !(got && got.full === null),
     error: unread && plan?.err ? plan.err : unread && got && got.full === null ? "Its plan could not be read; the page tries again shortly." : null,

@@ -26,6 +26,7 @@ import {
   readLandQueue,
   runLandQueue,
 } from "../src/land.ts";
+import { appendEvent } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
   acceptItem,
@@ -205,6 +206,20 @@ describe("this machine's main is behind origin's", () => {
     git(repo, "fetch", "-q", "origin");
     git(repo, "remote", "set-url", "origin", `${repo}-gone.git`);
     expect((await accept(repo)).code).toBe(0);
+  });
+
+  test("with origin out of reach, the pages a merged side branch brings are the branch's own", async () => {
+    const repo = await behind({ "notes.txt": "x\n" });
+    git(repo, "checkout", "-q", "-b", "side", "main");
+    commitFiles(repo, { "mods/fleet-view/spendview.js": "side work\n" });
+    git(repo, "checkout", "-q", "fleet/cmd/T1");
+    git(repo, "merge", "-q", "--no-edit", "side");
+    git(repo, "checkout", "-q", "main");
+    git(repo, "remote", "set-url", "origin", `${repo}-gone.git`);
+    const r = await accept(repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("spendview.js");
+    expect(r.err).toContain("could not be fetched");
   });
 });
 
@@ -546,6 +561,12 @@ describe("every landing path is gated", () => {
   async function doneReportNotQueued() {
     const repo = await repoWithBranch(page);
     await markReady(repo, "T1"); // what a Commander's done report does to its Task
+    // Its proof is not in question here, only its window proof.
+    await appendEvent(repo, {
+      kind: "ship.report",
+      actor: "cmd-T1",
+      data: { state: "done", line: "x", proof: { sha256: "0" } },
+    });
     const r = await settleReviews(repo);
     expect(r.accepted).toEqual([]);
     expect(r.waiting.find((w) => w.task === "T1")?.why).toContain(
@@ -630,4 +651,8 @@ test("notOwner: berths, agent terminals and agent harnesses are not the owner", 
   expect(notOwner({ env: {}, role: "first-mate" })).toContain("first-mate");
   expect(notOwner({ env: {}, berth: "/b" })).toContain("isolated copy");
   expect(notOwner({ env: { FLEET_AGENT: "x" } })).toContain("FLEET_AGENT");
+  // No variable set is not enough: the programs above it say it too (src/owner-hand.ts).
+  expect(notOwner({ env: {}, unsigned: "started by claude" })).toContain(
+    "claude",
+  );
 });

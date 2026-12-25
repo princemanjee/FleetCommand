@@ -71,6 +71,16 @@ export function sampleParentsProc(
  * PowerShell would start the very process the watch looks for).
  */
 function sampleParentsWindows(): Map<number, number> | undefined {
+  const all = sampleProcessesWindows();
+  return all === undefined
+    ? undefined
+    : new Map([...all].map(([pid, p]) => [pid, p.ppid]));
+}
+
+/** Windows: the parent and the program's file name of every process, from the same snapshot. */
+export function sampleProcessesWindows():
+  | Map<number, { ppid: number; name: string }>
+  | undefined {
   try {
     // biome-ignore lint/style/noCommonJs: bun:ffi is loaded only on Windows.
     const { dlopen, FFIType, ptr } =
@@ -92,14 +102,18 @@ function sampleParentsWindows(): Map<number, number> | undefined {
     });
     const snap = k.symbols.CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
     if (snap === null || Number(snap) === -1) return undefined;
-    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32.
+    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32, file name at 44 (260 units).
     const buf = new Uint8Array(568);
     const view = new DataView(buf.buffer);
     view.setUint32(0, 568, true);
-    const parents = new Map<number, number>();
+    const text = new TextDecoder("utf-16le");
+    const parents = new Map<number, { ppid: number; name: string }>();
     let ok = k.symbols.Process32FirstW(snap, ptr(buf));
     while (ok) {
-      parents.set(view.getUint32(8, true), view.getUint32(32, true));
+      parents.set(view.getUint32(8, true), {
+        ppid: view.getUint32(32, true),
+        name: text.decode(buf.subarray(44, 564)).split("\0")[0] ?? "",
+      });
       ok = k.symbols.Process32NextW(snap, ptr(buf));
     }
     k.symbols.CloseHandle(snap);

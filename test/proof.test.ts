@@ -293,6 +293,7 @@ describe("report done on a build Task", () => {
         output: "all ok",
         main: 1,
         counts: true,
+        shows: "work",
       },
     ]);
     expect(git(s.berth, "status", "--porcelain")).not.toContain("copy-");

@@ -152,6 +152,8 @@ export interface ProofValue {
   state: "made" | "held" | "refused" | "passed over";
   commit?: string;
   why?: string;
+  /** Set for a proof that is not of the usual kind: of documents, or of a refactor. */
+  of?: "text" | "refactor";
   at: string;
 }
 
@@ -174,6 +176,7 @@ export function proofValue(r: LedgerRecord): ProofValue | undefined {
             : "held",
     ...(commit === undefined ? {} : { commit }),
     ...(why === undefined ? {} : { why }),
+    ...(d.shows === "text" || d.shows === "refactor" ? { of: d.shows } : {}),
     at: r.ts,
   };
 }

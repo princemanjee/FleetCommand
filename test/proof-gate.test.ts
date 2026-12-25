@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newerThanAccepted } from "../src/accepted-commit.ts";
+import { autoUnblockPass, unprovedLine } from "../src/auto-unblock.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
@@ -25,11 +26,13 @@ import {
   freshenOrigin,
   originUnreached,
 } from "../src/origin-base.ts";
+import { ancestors, ownerSign, unsigned } from "../src/owner-hand.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
   acceptItem,
   addItem,
   findItem,
+  markReady,
   requirePlan,
 } from "../src/plan-store.ts";
 import { type Proof, proofFile, whyNotRun } from "../src/proof.ts";
@@ -187,16 +190,48 @@ describe("a landing takes only what was accepted", () => {
     expect(newer()).toContain("slipped.txt");
   });
 
-  test("an accept that names no commit goes by its time", async () => {
+  test("an accept that names no commit is for the last push before it; a backdated commit does not land", async () => {
     const s = await sample();
-    const head = git(s.berth, "rev-parse", "HEAD");
-    const at = (ms: number) => ({
-      at: new Date(Date.now() + ms).toISOString(),
-    });
-    expect(newerThanAccepted(s.repo, "T1", at(60_000), head)).toBeUndefined();
-    expect(newerThanAccepted(s.repo, "T1", at(-60_000), head)).toContain(
-      "needs a new proof",
+    const head = () => git(s.berth, "rev-parse", "HEAD");
+    const given = { at: new Date(Date.now() + 60_000).toISOString() };
+    // Nothing says what was accepted.
+    expect(newerThanAccepted(s.repo, "T1", given, head())).toContain(
+      "names no commit",
     );
+    await appendEvent(s.repo, {
+      kind: "berth.push",
+      data: { task: "T1", sha: head() },
+    });
+    expect(newerThanAccepted(s.repo, "T1", given, head())).toBeUndefined();
+    // Its dates say it was made long before the accept.
+    writeFileSync(join(s.berth, "late.txt"), "unproven\n");
+    git(s.berth, "add", "late.txt");
+    const old = "2026-01-01T00:00:00Z";
+    const r = spawnSync("git", ["commit", "-q", "-m", "late", "--date", old], {
+      cwd: s.berth,
+      env: { ...process.env, GIT_COMMITTER_DATE: old },
+    });
+    expect(r.status).toBe(0);
+    expect(newerThanAccepted(s.repo, "T1", given, head())).toContain(
+      "came after it",
+    );
+  });
+
+  test("a backdated commit on an accepted Task is not merged either", async () => {
+    const s = await proved();
+    expect((await accept(s.repo)).code).toBe(0);
+    writeFileSync(join(s.berth, "late.txt"), "unproven\n");
+    git(s.berth, "add", "late.txt");
+    const old = "2026-01-01T00:00:00Z";
+    spawnSync("git", ["commit", "-q", "-m", "late", "--date", old], {
+      cwd: s.berth,
+      env: { ...process.env, GIT_COMMITTER_DATE: old },
+    });
+    const main = git(s.repo, "rev-parse", "main");
+    expect(
+      String(await mergeTask(s.repo, "T1").catch((e: Error) => e)),
+    ).toContain("needs a new proof and a new accept");
+    expect(git(s.repo, "rev-parse", "main")).toBe(main);
   });
 });
 
@@ -250,6 +285,23 @@ describe("with the isolated copy closed", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("exit 1");
     expect(accepted(s.repo)).toBeUndefined();
+  });
+
+  test("a later commit that still passes is refused too: the proof is of another commit", async () => {
+    for (const kept of [true, false]) {
+      const s = await proved();
+      const was = git(s.berth, "rev-parse", "--short=7", "HEAD");
+      commit(s.berth, "later.txt", "unproven\n");
+      const now = git(s.berth, "rev-parse", "--short=7", "HEAD");
+      close(s);
+      if (!kept) rmSync(join(s.repo, FILE));
+      const r = await accept(s.repo);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(
+        `the proof is of commit ${was}, and the branch is on ${now}`,
+      );
+      expect(accepted(s.repo)).toBeUndefined();
+    }
   });
 
   test("with no kept proof the try-it steps are run; with none that can run it is refused and says why", async () => {
@@ -321,6 +373,263 @@ describe("a command that passes without the work proves nothing", () => {
     expect(real.out).toContain("so it shows the work");
     const p = JSON.parse(readFileSync(join(s.berth, FILE), "utf8")) as Proof;
     expect(p.commands[0]).toMatchObject({ exit: 0, main: 1, counts: true });
+  });
+
+  test("a test that imports the new file and asserts nothing of it does not count", async () => {
+    const s = await sample("Try it: look.");
+    const head = `import { expect, test } from "bun:test";\nimport { a } from "../src/a.ts";\n`;
+    commit(s.berth, "src/a.ts", "export const a = () => ({ b: 2 });\n");
+    const tests = {
+      "test/calls.test.ts": `test("a", () => { a(); });\n`,
+      "test/trivial.test.ts": `test("a", () => { a(); expect(1).toBe(1); });\n`,
+      "test/reads.test.ts": `// expect(a().b).toBe(2)\ntest("a", () => { const { b } = a(); });\n`,
+    };
+    for (const [f, text] of Object.entries(tests)) {
+      commit(s.berth, f, `${head}${text}`);
+      const r = await proof(s.berth, "run", "--command", `bun test ${f}`);
+      expect(`${f}: ${r.code}`).toBe(`${f}: 1`);
+      expect(r.err).toContain("no command in this proof shows the work");
+    }
+    commit(
+      s.berth,
+      "test/a.test.ts",
+      `${head}test("a", () => { expect(a().b).toBe(2); });\n`,
+    );
+    const real = ["run", "--command", "bun test test/a.test.ts"];
+    expect((await proof(s.berth, ...real)).err).toBe("");
+  });
+});
+
+describe("honest work that cannot fail on main has a proof of its own kind", () => {
+  const kind = (berth: string) =>
+    (
+      JSON.parse(readFileSync(join(berth, FILE), "utf8")) as Proof
+    ).commands.find((c) => c.shows !== undefined)?.shows;
+
+  test("documents: a named grep for the new words; not one for words that were there before", async () => {
+    const s = await sample("Try it: read it.");
+    git(s.berth, "reset", "-q", "--hard", "main");
+    commit(s.berth, "README.md", "r\nThe lamp needs oil.\n");
+    const old = await proof(s.berth, "run", "--command", "grep -q r README.md");
+    expect(old.code).toBe(1);
+    const grep = 'grep -q "needs oil" README.md';
+    const r = await proof(s.berth, "run", "--command", grep);
+    expect(r.err).toBe("");
+    expect(r.out).toContain("this is a proof of text");
+    expect(kind(s.berth)).toBe("text");
+    await done(s.berth, "finished", FILE);
+    const a = await accept(s.repo);
+    expect(a.out).toContain("this is a proof of text");
+    expect(a.code).toBe(0);
+  });
+
+  test("a grep of a document is no proof once the branch changes code", async () => {
+    const s = await sample("Try it: read it.");
+    commit(s.berth, "README.md", "r\nThe lamp needs oil.\n");
+    commit(s.berth, "src/a.ts", "export const a = 1;\n");
+    const grep = 'grep -q "needs oil" README.md';
+    expect((await proof(s.berth, "run", "--command", grep)).code).toBe(1);
+  });
+
+  test("a refactor: covering tests that pass before and after, said to be one; the First Mate looks at it", async () => {
+    const s = await sample("Try it: (1) `bun test test/a.test.ts`.");
+    git(s.berth, "reset", "-q", "--hard", "main");
+    const head = `import { expect, test } from "bun:test";\nimport { a } from "../src/a.ts";\n`;
+    commit(s.repo, "src/a.ts", "export const a = () => 1 + 1;\n");
+    commit(
+      s.repo,
+      "test/a.test.ts",
+      `${head}test("a", () => expect(a()).toBe(2));\n`,
+    );
+    commit(
+      s.repo,
+      "test/idle.test.ts",
+      `${head}test("a", () => { a(); expect(1).toBe(1); });\n`,
+    );
+    git(s.berth, "merge", "-q", "--ff-only", "main");
+    commit(s.berth, "src/a.ts", "export const a = () => 2;\n");
+    // Not said to be a refactor: work that changes nothing one can see is asked about.
+    const plain = await proof(s.berth, "run");
+    expect(plain.code).toBe(1);
+    expect(plain.err).toContain("--refactor");
+    const r = await proof(s.berth, "run", "--refactor");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("this is a refactor's proof");
+    expect(kind(s.berth)).toBe("refactor");
+    await done(s.berth, "finished", FILE);
+    const own = await acceptProof(s.repo, "T1", quietIo);
+    expect(own.ok).toBe(false);
+    expect(own.lines[0]).toContain("which the First Mate looks at");
+    const a = await accept(s.repo);
+    expect(a.out).toContain("this is a refactor's proof");
+    expect(a.code).toBe(0);
+  });
+
+  test("a refactor's test that would pass with the code gone does not count", async () => {
+    const s = await sample("Try it: look.");
+    const idle = `import { expect, test } from "bun:test";\nimport { a } from "../src/a.ts";\ntest("a", () => { a(); expect(1).toBe(1); });\n`;
+    commit(s.repo, "src/a.ts", "export const a = () => 1 + 1;\n");
+    commit(s.repo, "test/idle.test.ts", idle);
+    git(s.berth, "merge", "-q", "--no-edit", "main");
+    commit(s.berth, "src/a.ts", "export const a = () => 2;\n");
+    const c = ["--command", "bun test test/idle.test.ts"];
+    expect((await proof(s.berth, "run", "--refactor", ...c)).code).toBe(1);
+  });
+});
+
+describe("the owner's own hand needs a sign", () => {
+  const chain = (...names: string[]) =>
+    names.map((name, i) => ({ pid: 100 + i, name }));
+  const roles = ["commander"];
+
+  test("shells up to a terminal the owner opened; an agent's program in between, or no terminal, is none", () => {
+    expect(
+      unsigned(chain("bun", "pwsh", "windowsterminal"), undefined, roles),
+    ).toBeUndefined();
+    expect(
+      unsigned(chain("zsh", "login", "terminal"), undefined, roles),
+    ).toBeUndefined();
+    expect(
+      unsigned(chain("bash", "claude", "pwsh", "explorer"), undefined, roles),
+    ).toContain("started by claude");
+    expect(
+      unsigned(chain("bash", "node", "windowsterminal"), undefined, roles),
+    ).toContain("started by node");
+    expect(unsigned(chain("bash", "bash"), undefined, roles)).toContain(
+      "nothing shows",
+    );
+    expect(unsigned(undefined, undefined, roles)).toContain("nothing shows");
+  });
+
+  test("in herdr-core the core must know the terminal, as one above this command and no agent's", () => {
+    const c = chain("pwsh", "herdr-core");
+    expect(unsigned(c, { pid: 100 }, roles)).toBeUndefined();
+    // The variable left out, or naming another terminal.
+    expect(unsigned(c, undefined, roles)).toContain("does not know");
+    expect(unsigned(c, { pid: 7 }, roles)).toContain("does not know");
+    expect(unsigned(c, { pid: 100, role: "commander" }, roles)).toContain(
+      "agent's terminal",
+    );
+    expect(unsigned(c, { pid: 100, parent: "t3" }, roles)).toContain("t3");
+  });
+
+  test("the system's own list: this test was started by something", () => {
+    const up = ancestors() ?? [];
+    expect(up.length).toBeGreaterThan(0);
+    expect(up[0]?.pid).toBe(process.ppid);
+    expect(up.every((a) => a.name !== "" && !/[\\/]/.test(a.name))).toBe(true);
+  });
+
+  test("with no agent variable set and no sign, a Task with no proof is refused, and so is the owner's override", async () => {
+    const s = await sample();
+    const was = ownerSign.read;
+    ownerSign.read = async () => "nothing shows that this is the owner";
+    try {
+      const r = await accept(s.repo, "owner");
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("fleetctl task reject T1");
+      const lines: string[] = [];
+      const code = await runTaskAccept(["T1", "ok", "--owner-override", "go"], {
+        out: () => {},
+        err: (l) => lines.push(l),
+        cwd: s.repo,
+        env: {},
+        land: false,
+        callerRole: async () => undefined,
+      });
+      expect(code).toBe(1);
+      expect(lines.join("\n")).toContain("only the owner passes");
+      expect(accepted(s.repo)).toBeUndefined();
+    } finally {
+      ownerSign.read = was;
+    }
+  });
+});
+
+describe("Tasks from before proofs were asked for", () => {
+  /** T1 in review, reported done by an older fleetctl; its branch is on this machine's main, and `on` origin's. */
+  async function old(on: boolean, reported = true) {
+    const s = await sample();
+    const origin = `${s.repo}-origin.git`;
+    git(base, "init", "-q", "--bare", "-b", "main", origin);
+    git(s.repo, "remote", "add", "origin", origin);
+    git(s.repo, "push", "-q", "origin", "main");
+    git(s.repo, "merge", "-q", "--ff-only", "fleet/cmd/T1");
+    if (on) git(s.repo, "push", "-q", "origin", "main");
+    git(s.repo, "fetch", "-q", "origin");
+    if (reported)
+      await appendEvent(s.repo, {
+        kind: "ship.report",
+        actor: "cmd-T1",
+        data: { state: "done", line: "finished" },
+      });
+    await markReady(s.repo, "T1");
+    return s;
+  }
+  const status = (repo: string) => findItem(requirePlan(repo), "T1").status;
+
+  test("on origin's main it is closed as before, with that in the ledger", async () => {
+    const s = await old(true);
+    const r = await settleReviews(s.repo);
+    expect(r.closed).toEqual(["T1"]);
+    expect(r.unproved).toEqual([]);
+    expect(status(s.repo)).toBe("done");
+    const [kept] = events(s.repo, "task.proof_passed_over");
+    expect(String(kept?.data?.why)).toContain("before proofs were asked for");
+  });
+
+  test("one accepted then is closed too, whatever is on record here", async () => {
+    const s = await old(true, false);
+    await acceptItem(s.repo, "T1", "good");
+    expect((await settleReviews(s.repo)).closed).toEqual(["T1"]);
+  });
+
+  test("only on this machine's main, or with no done report here, it waits", async () => {
+    for (const s of [await old(false), await old(true, false)]) {
+      expect((await settleReviews(s.repo)).closed).toEqual([]);
+      expect(status(s.repo)).toBe("review");
+    }
+  });
+
+  test("one that waits is in the First Mate's one line, holds nothing for the owner, and is told once", async () => {
+    const s = await old(false);
+    const was = process.env.FLEETCTL_NO_AUTO_APPROVE;
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    const lines: string[] = [];
+    const single: string[] = [];
+    const pass = () =>
+      autoUnblockPass(s.repo, {
+        hasBerth: () => false,
+        steer: async () => "none",
+        dispatch: async () => {},
+        firstMate: (t) => single.push(t),
+        unproved: (t) => lines.push(unprovedLine(t)),
+      });
+    try {
+      await pass();
+      await pass();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toStartWith("1 Task in review has no proof on record");
+      expect(lines[0]).toContain("T1");
+      expect(single).toEqual([]);
+      // Another one joins: one new line, with both.
+      await addItem(s.repo, {
+        level: "task",
+        id: "T2",
+        parent: "S1",
+        title: "U",
+      });
+      await markReady(s.repo, "T2");
+      await pass();
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain("2 Tasks in review have no proof");
+      expect(lines[1]).toContain("T1, T2");
+      expect(
+        requirePlan(s.repo).items.filter((i) => i.hold !== undefined),
+      ).toEqual([]);
+    } finally {
+      if (was !== undefined) process.env.FLEETCTL_NO_AUTO_APPROVE = was;
+    }
   });
 });
 
