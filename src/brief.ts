@@ -22,7 +22,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { reaOfferLines } from "./rea-tool.ts";
-import { ruleCardLines } from "./rule-cards.ts";
+import { launchRuleCard } from "./rule-cards.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
@@ -125,7 +125,7 @@ export interface BriefInput {
   fighters?: string[];
   /**
    * The Commander's rule card as brief lines (src/rule-cards.ts; task P29.SS5.SH1.T1); placed before
-   * the Rules. Default: the card inside the program.
+   * the Rules. Absent: the brief says nothing about cards, and the launch keeps the global instructions.
    */
   card?: string[];
 }
@@ -289,9 +289,10 @@ export function renderBrief(input: BriefInput): string {
     lines.push("", ...input.built);
   if (input.fighters !== undefined && input.fighters.length > 0)
     lines.push("", ...input.fighters);
-  // The owner's standing rules for a Commander, in place of the whole rule pack: the launch has
+  // The owner's standing rules for a Commander, in place of the whole rule pack: such a launch has
   // the global instructions off (task P29.SS5.SH1.T1).
-  lines.push("", ...(input.card ?? ruleCardLines("commander")));
+  if (input.card !== undefined && input.card.length > 0)
+    lines.push("", ...input.card);
   lines.push(
     "",
     "Rules",
@@ -410,12 +411,18 @@ export async function runBriefCommand(
     )(plan, item, spacedock);
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       o.err(`fleetctl brief render: no Subspace Sitrep: ${sitrep.skipped}`);
+    // The card this machine's fleet home holds for a Commander, as a launch would get it.
+    const card = launchRuleCard(
+      "commander",
+      o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome },
+    );
     const text = renderBrief({
       kind,
       plan,
       item,
       charter,
       ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+      ...(card === null ? {} : { card }),
     });
     await recordSitrep(repo, item.id, sitrep, o.ledger ?? opts);
     for (const l of text.replace(/\n$/, "").split("\n")) o.out(l);

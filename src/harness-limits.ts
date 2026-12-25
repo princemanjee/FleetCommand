@@ -41,6 +41,11 @@ export interface LimitsContext {
    * perplexity worker is launched with skills turned off, so it lists none.
    */
   skills?: readonly string[];
+  /**
+   * The launch's brief carries its level's rule card (src/rule-cards.ts): the owner's global
+   * instructions are left out where the program can. Absent: they stay.
+   */
+  ruleCard?: boolean;
 }
 
 /** A file written before the launch (absolute path). It never holds a key. */
@@ -58,6 +63,8 @@ export interface LimitsLaunch {
   model?: string;
   /** Settings merged into OpenCode's `OPENCODE_CONFIG_CONTENT`. */
   opencodeConfig?: Record<string, unknown>;
+  /** The `env` of the owner's own settings, placed beneath the rest of the launch's environment. */
+  userEnv?: Record<string, string>;
   /** What was set, in plain words. */
   applied: string[];
   /** What the program cannot take, in plain words: the dispatch result says each. */
@@ -173,16 +180,41 @@ function namedServers(
 }
 
 // ---------------------------------------------------------------- Claude Code (and Perplexity)
+/** The settings of the owner's file a launch with no template gets back, beside his hooks. */
+const CLAUDE_KEPT_KEYS = [
+  "permissions",
+  "autoMode",
+  // What he has refused stays refused: above all the MCP servers he denied.
+  "deniedMcpServers",
+  "allowedMcpServers",
+  "enabledPlugins",
+  "extraKnownMarketplaces",
+] as const;
+
+/** The owner's own global instruction files, as Claude Code is told to skip them. */
+export function claudeGlobalFiles(ctx: LimitsContext): string[] {
+  const home = homeOf(ctx).replace(/\\/g, "/").replace(/\/+$/, "");
+  return [`${home}/.claude/CLAUDE.md`, `${home}/.claude/rules/**`];
+}
 
 /**
  * What a strict worker takes back from the owner's user settings (`~/.claude/settings.json`)
  * when `--setting-sources project,local` leaves that file out (decision D-AT1, strict): the
  * hooks, and the commit and pull request lines. Nothing else comes back: the user's
  * permissions, plugins, MCP servers and model stay off.
+ *
+ * `all` (a launch with no template, task P29.SS5.SH1.T1): his permission rules, auto mode, denied
+ * and allowed MCP servers and plugins come back too. His `env` is not here: it goes into the
+ * launch's environment (`claudeUserEnv`), never onto a command line.
+ *
+ * `noGlobal`: his global instruction files are named in `claudeMdExcludes`. Leaving the user
+ * scope out is not enough for a Berth under the home folder (every one on the Mac): Claude Code
+ * reads `CLAUDE.md` and `.claude/CLAUDE.md` of every folder above the Berth, and the home
+ * folder is one of them (seen on a real launch, 25 Dec 2026).
  */
 export function claudeKeptSettings(
   ctx: LimitsContext,
-  o: { permissions?: boolean } = {},
+  o: { all?: boolean; noGlobal?: boolean } = {},
 ): Record<string, unknown> {
   const coAuthor = {
     // Never a Claude co-author line, on any machine (rule pack section 3), whether or not the
@@ -191,6 +223,22 @@ export function claudeKeptSettings(
     includeCoAuthoredBy: false,
   };
   const kept: Record<string, unknown> = { ...coAuthor };
+  if (o.noGlobal === true) kept.claudeMdExcludes = claudeGlobalFiles(ctx);
+  const user = claudeUserSettings(ctx);
+  if (user !== null) {
+    if (o.all === true)
+      for (const key of CLAUDE_KEPT_KEYS)
+        if (user[key] !== undefined) kept[key] = user[key];
+    if (user.hooks !== undefined && typeof user.hooks === "object")
+      kept.hooks = user.hooks;
+  }
+  return kept;
+}
+
+/** The owner's `~/.claude/settings.json`, or null when it is not there or cannot be read. */
+function claudeUserSettings(
+  ctx: LimitsContext,
+): Record<string, unknown> | null {
   const text = readOr(
     ctx,
     joinPath(
@@ -200,20 +248,24 @@ export function claudeKeptSettings(
       "settings.json",
     ),
   );
-  if (text !== null) {
-    try {
-      const user = JSON.parse(text) as Record<string, unknown>;
-      // A launch with no template has no tool allow list of its own, so the owner's permission rules come
-      // back too (task P29.SS5.SH1.T1). His `env` never does: its values would sit on a command line.
-      if (o.permissions === true && isObject(user.permissions))
-        kept.permissions = user.permissions;
-      if (user.hooks !== undefined && typeof user.hooks === "object")
-        kept.hooks = user.hooks;
-    } catch {
-      // An unreadable settings file gives back the co-author lines only.
-    }
+  if (text === null) return null;
+  try {
+    const user: unknown = JSON.parse(text);
+    return isObject(user) ? user : null;
+  } catch {
+    // An unreadable settings file gives back the co-author lines only.
+    return null;
   }
-  return kept;
+}
+
+/** The `env` of the owner's settings file, for the launch's own environment. */
+export function claudeUserEnv(ctx: LimitsContext): Record<string, string> {
+  const env = claudeUserSettings(ctx)?.env;
+  const out: Record<string, string> = {};
+  if (isObject(env))
+    for (const [k, v] of Object.entries(env))
+      if (typeof v === "string") out[k] = v;
+  return out;
 }
 
 /** OpenCode reads `~/.claude/CLAUDE.md` as global instructions unless this is `1`. */
@@ -221,12 +273,15 @@ export const OPENCODE_NO_GLOBAL_ENV = "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT";
 
 /**
  * A launch with the owner's global instructions off and nothing else changed (task
- * P29.SS5.SH1.T1): a Task agent or a work item agent started with no template gets its level's
- * rule card in the brief, not the whole rule pack. Claude Code and Perplexity leave the user
- * scope out (`--setting-sources project,local`; `local` stays for the Berth's guard hooks) and
- * get his hooks and permission rules back through `--settings`. OpenCode is told not to read
- * `~/.claude/CLAUDE.md`. Every other class has no such option (ADR 0002's table says so) and
- * gets nothing. A templated launch already has this from its limits.
+ * P29.SS5.SH1.T1), for a Task agent or a work item agent started with no template. It is asked
+ * for only when the launch's brief carries its level's rule card (`launchRuleCard` in
+ * src/rule-cards.ts); with no card the launch is left as it was and the global instructions stay.
+ * Claude Code and Perplexity leave the user scope out (`--setting-sources project,local`; `local`
+ * stays for the Berth's guard hooks), skip his global instruction files, and get the rest of his
+ * settings back: hooks, permission rules, auto mode, denied MCP servers and plugins through
+ * `--settings`, and his `env` in the launch's environment. OpenCode is told not to read
+ * `~/.claude/CLAUDE.md`. Every other class has no such option (ADR 0002's table says so) and gets
+ * nothing. A templated launch gets the same from its limits when `ctx.ruleCard` is set.
  */
 export function globalInstructionsOff(
   className: string,
@@ -237,10 +292,11 @@ export function globalInstructionsOff(
     r.extraArgs.push("--setting-sources", "project,local");
     r.extraArgs.push(
       "--settings",
-      JSON.stringify(claudeKeptSettings(ctx, { permissions: true })),
+      JSON.stringify(claudeKeptSettings(ctx, { all: true, noGlobal: true })),
     );
+    r.userEnv = claudeUserEnv(ctx);
     r.applied.push(
-      "global instructions off; the owner's hooks and permission rules passed back (--setting-sources, --settings)",
+      "global instructions off; the rest of the owner's settings passed back (--setting-sources, --settings)",
     );
   } else if (className === "opencode") {
     r.env[OPENCODE_NO_GLOBAL_ENV] = "1";
@@ -310,7 +366,12 @@ export function claudeLimits(
   // Berth's guard and permission hooks are in `.claude/settings.local.json`. What the owner
   // keeps on every session comes back through `--settings`.
   r.extraArgs.push("--setting-sources", "project,local");
-  r.extraArgs.push("--settings", JSON.stringify(claudeKeptSettings(ctx)));
+  r.extraArgs.push(
+    "--settings",
+    JSON.stringify(
+      claudeKeptSettings(ctx, ctx.ruleCard === true ? { noGlobal: true } : {}),
+    ),
+  );
   r.applied.push(
     "settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)",
   );
@@ -724,10 +785,13 @@ export function opencodeLimits(
         `tools ${m.missing.join(", ")}: opencode has no such tool`,
       );
   }
+  // The owner's global instructions stay out of a worker whose brief carries its rule card (task
+  // P29.SS5.SH1.T1); with no card they stay.
+  if (ctx.ruleCard === true) {
+    r.env[OPENCODE_NO_GLOBAL_ENV] = "1";
+    r.applied.push(`global instructions off (${OPENCODE_NO_GLOBAL_ENV}=1)`);
+  }
   if (Object.keys(config).length > 0) r.opencodeConfig = config;
-  // The owner's global instructions stay out of a worker (task P29.SS5.SH1.T1).
-  r.env[OPENCODE_NO_GLOBAL_ENV] = "1";
-  r.applied.push(`global instructions off (${OPENCODE_NO_GLOBAL_ENV}=1)`);
   return r;
 }
 
@@ -768,7 +832,8 @@ export function withLimitsEnv(
   env: Record<string, string>,
   limits: LimitsLaunch | undefined,
 ): Record<string, string> {
-  const extra = { ...env, ...limits?.env };
+  // The owner's own env sits beneath everything: a route's key and address are never replaced by it.
+  const extra = { ...limits?.userEnv, ...env, ...limits?.env };
   if (limits?.opencodeConfig !== undefined)
     extra.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
       extra.OPENCODE_CONFIG_CONTENT,
