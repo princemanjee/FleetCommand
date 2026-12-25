@@ -108,7 +108,7 @@ The owner sees fewer model calls and tokens per day, search results that stop su
 - **Determinism tests** run each B and C path repeatedly and require identical output.
 - **No test touches the real palace or a real provider:** throwaway palaces, fake providers, the same isolation rules FleetCommand's preload enforces.
 - **Prior art:** FleetCommand's route and StarFleet tests (fake core, private servers, throwaway homes); MemPalace's own test suite in the fork for search and knowledge-graph behavior; OmniRoute's unit tests beside its cache dashboard.
-- Pass bars marked "Set by Prince" in the handoff are set by the owner after Phase 0; none are guessed.
+- Pass bars marked "Set by the owner" in the handoff are set by the owner after Phase 0; none are guessed.
 
 ## Out of Scope
 

@@ -38,4 +38,4 @@ On Windows, secret values are kept in Windows Credential Manager. One value can 
 
 ## Reaching the Mac from the PC
 
-See `pc-notes/instructions.md` for the SSH settings. herdr-core's destination for the Mac is `macstudio@MacStudios-Mac-Studio.local`. That `.local` name often fails to resolve from Windows (ssh exits with code 255). So for its tunnel, the local route uses the machine's own name when the PC's SSH config names a host for it.
+See `pc-notes/instructions.md` for the SSH settings. herdr-core's destination for the Mac is `studio-user@studio.local`. That `.local` name often fails to resolve from Windows (ssh exits with code 255). So for its tunnel, the local route uses the machine's own name when the PC's SSH config names a host for it.

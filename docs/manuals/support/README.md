@@ -355,7 +355,7 @@ hc machine add <user>@<mac name>.local --install
 - `ssh` from the PC to the Mac fails with exit code 255: the Mac's `.local` name often does not resolve from Windows. Give the Mac a host block in `%USERPROFILE%\.ssh\config` with `HostName` set to its LAN address and `BatchMode yes` (ssh never asks for a password, so the PC's public key must be in the Mac's `~/.ssh/authorized_keys`). Then check:
 
   ```powershell
-  ssh macstudios-mac-studio "echo ok"
+  ssh studio "echo ok"
   hc machine ls
   ```
 
