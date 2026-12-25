@@ -233,6 +233,35 @@ export function tabsAgainstRows(
   return out;
 }
 
+/**
+ * A line of totals held against the rows listed under it, up to the next line of totals: "4 commanders" above three
+ * rows that begin with "Commander" contradict each other (the reviewer read 7 commanders above 4 listed, on green).
+ */
+export function totalsAgainstRows(words: string[]): string[] {
+  const KINDS: [RegExp, RegExp, string][] = [
+    [/(\d+) commanders?\b/, /^Commander\b/, "Commander"],
+    [/(\d+) captains?\b/, /^Captain\b/, "Captain"],
+    [/(\d+) fighters?\b/, /^Fighter\b/, "Fighter"],
+  ];
+  const isTotals = (w: string) =>
+    w.includes(" · ") && /\d+ commanders?\b/.test(w);
+  const out: string[] = [];
+  words.forEach((w, i) => {
+    if (!isTotals(w)) return;
+    const end = words.findIndex((x, j) => j > i && isTotals(x));
+    const under = words.slice(i + 1, end < 0 ? undefined : end);
+    for (const [total, row, name] of KINDS) {
+      const said = Number(total.exec(w)?.[1] ?? Number.NaN);
+      const rows = under.filter((x) => row.test(x.trim())).length;
+      if (!Number.isNaN(said) && said !== rows)
+        out.push(
+          `"${total.exec(w)?.[0]}" above ${rows} row${rows === 1 ? "" : "s"} that begin${rows === 1 ? "s" : ""} with "${name}"`,
+        );
+    }
+  });
+  return out;
+}
+
 /** The report's name for a part: "view bugs" is "page (bugs)". */
 export function partName(part: string): string {
   const [role = "", ...rest] = part.split(" ");
@@ -1007,7 +1036,10 @@ export function provePage(
       right += n.right;
       for (const w of n.wrong) add("count", c, p.part, w);
       if (atLimit && p.part.startsWith("view"))
-        for (const w of tabsAgainstRows(p.words))
+        for (const w of [
+          ...tabsAgainstRows(p.words),
+          ...totalsAgainstRows(p.words),
+        ])
           add("count", c, p.part, `the ${partName(p.part)} shows ${w}`);
       if (n.open.length)
         open(
@@ -1193,6 +1225,32 @@ export interface Report {
     page: string;
     breaks: { id: string; what: string; red: boolean; said: string }[];
   }[];
+  /** The check tested on itself in the window: each fault put into FleetView's own code, and whether it was seen. */
+  inWindow?: {
+    what: string;
+    page: string;
+    red: boolean;
+    says?: string;
+    picture?: string;
+    no?: string;
+  }[];
+}
+
+/** The report's table of the faults that were put into the window's own code. */
+function inWindowSection(r: Report): string {
+  const all = r.inWindow ?? [];
+  if (all.length === 0) return "";
+  const missed = all.filter((b) => !b.red).length;
+  return `<section class="held"><h2>The check, tested on itself in the window</h2><p class="sum">${all.length} fault${all.length === 1 ? " was" : "s were"} put into the throwaway copy of FleetView's own code, one at a time; the window was opened again and the page visited. The check must turn the page red for the fault, with a finding the page did not have before. ${
+    missed === 0
+      ? `<b>It did, ${all.length} of ${all.length}.</b>`
+      : `<b>It did not for ${missed} of ${all.length}: the run fails.</b>`
+  }</p><table class="self"><tr><th>Fault put in</th><th>Page</th><th>Seen</th><th>What the check said</th><th>Picture</th></tr>${all
+    .map(
+      (b) =>
+        `<tr><td>${esc(b.what)}</td><td>${esc(b.page)}</td><td class="${b.red ? "ok" : "wrong"}">${b.red ? "red" : "NOT SEEN"}</td><td>${esc(b.says ?? b.no ?? "no red finding of the fault's kind that the page did not have before")}</td><td>${b.picture ? `<a href="${esc(b.picture)}">${esc(b.picture)}</a>` : "none"}</td></tr>`,
+    )
+    .join("")}</table></section>`;
 }
 
 const esc = (s: string) =>
@@ -1437,6 +1495,7 @@ table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 <p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
 ${selfSection(r)}
+${inWindowSection(r)}
 ${
   r.held
     ? `<section class="held"><h2>Known faults</h2><p class="sum">${

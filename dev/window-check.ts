@@ -64,6 +64,12 @@ import {
 } from "../src/window-check.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
 import {
+  putFault,
+  sawFault,
+  WINDOW_FAULTS,
+  type WindowFault,
+} from "../src/window-check-faults.ts";
+import {
   type AppPages,
   pagesFor,
   uncovered,
@@ -1340,7 +1346,9 @@ local_allowed = false
       (p) => !only || only.includes(p.id),
     );
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
-    for (const spec of pages) {
+    type PageOf = (typeof pages)[number];
+    /** Open one page and record it at each second. `name` begins the pictures' file names. */
+    const visit = async (spec: PageOf, name = spec.id): Promise<Capture[]> => {
       for (const c of spec.first ?? []) {
         sh(app, ["do", c]);
         await sleep(2000);
@@ -1357,7 +1365,7 @@ local_allowed = false
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
         if (wait > 0) await sleep(wait);
-        const picture = `${spec.id}-${second}s.png`;
+        const picture = `${name}-${second}s.png`;
         const r = sh(app, ["shot", join(out, picture)]);
         const tookAt = Math.round((Date.now() - from) / 100) / 10;
         const taken = r.status === 0 && existsSync(join(out, picture));
@@ -1406,9 +1414,81 @@ local_allowed = false
         });
       }
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
-      results.push({ spec, captures });
+      return captures;
+    };
+    for (const spec of pages) {
+      results.push({ spec, captures: await visit(spec) });
       io.out(`  ${spec.title}`);
     }
+
+    // ---- the check tested on itself, in the window: each fault is put into the throwaway copy of FleetView's code,
+    // one at a time, the window is opened again and the fault's page is visited. Judged below, with the rest.
+    const broken: {
+      fault: WindowFault;
+      spec?: PageOf;
+      captures: Capture[];
+      no?: string;
+    }[] = [];
+    const modDir = join(appHome, "mods", "fleet-view");
+    const openWindow = async () => {
+      pw = openProofWindow({
+        app,
+        env: env1,
+        appHome,
+        name: `fc-wc-${process.pid}`,
+        log: join(out, "window-output.log"),
+      });
+      if (pw.pid !== undefined)
+        writeFileSync(join(tree, "window.pid"), String(pw.pid));
+      for (let i = 0; sh(app, ["status"]).status !== 0; i++) {
+        if (i > 360) throw new Error("the window did not start again");
+        await sleep(500);
+      }
+      await sleep(10_000); // the first read of the store, as after a start
+    };
+    const closeWindow = async () => {
+      if (pw === undefined) return;
+      try {
+        pw.close();
+      } catch {}
+      pw = undefined;
+      for (let i = 0; i < 40 && sh(app, ["status"]).status === 0; i++)
+        await sleep(250);
+    };
+    const faults = WINDOW_FAULTS.filter((f) => !only || only.includes(f.page));
+    for (const fault of faults) {
+      const spec = pages.find((p) => p.id === fault.page);
+      const file = join(modDir, fault.file);
+      const was = readFileSync(file, "utf8");
+      const now = putFault(was, fault);
+      if (spec === undefined || typeof now !== "string") {
+        broken.push({
+          fault,
+          captures: [],
+          no:
+            spec === undefined
+              ? `no row ${fault.page}`
+              : (now as { no: string }).no,
+        });
+        continue;
+      }
+      await closeWindow();
+      writeFileSync(file, now);
+      try {
+        await openWindow();
+        broken.push({
+          fault,
+          spec,
+          captures: await visit(spec, `selftest-${fault.id}`),
+        });
+      } finally {
+        await closeWindow();
+        writeFileSync(file, was);
+      }
+      io.out(`  self-test: ${fault.what}`);
+    }
+    // The window as it was, for what is read from it below.
+    if (faults.length > 0) await openWindow();
 
     // ---- the truth, from fleetctl on each machine of the throwaway fleet. An answer that cannot be read fails the run.
     readingTruth = true;
@@ -1738,7 +1818,7 @@ local_allowed = false
     if ("none" in reader)
       note(`the pictures were not read: ${reader.none}. No page can be green.`);
     else {
-      const last = results.flatMap((r) =>
+      const last = [...results, ...broken].flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
       const read = await reader.read(last.map((c) => join(out, c.picture)));
@@ -1822,6 +1902,54 @@ local_allowed = false
         part: "run",
         text: `the check did not see ${unseen.length} break${unseen.length === 1 ? "" : "s"} put into the record: ${unseen.slice(0, 6).join("; ")}${unseen.length > 6 ? ` and ${unseen.length - 6} more` : ""}`,
       });
+    // The faults that were put into the window's own code: each must have turned its page red, with a finding the
+    // page did not have without the fault.
+    const inWindow = broken.map(
+      (
+        b,
+      ): NonNullable<
+        Parameters<typeof renderReport>[0]["inWindow"]
+      >[number] => {
+        const picture = b.captures.find(
+          (c) => c.second >= LIMITS.complete,
+        )?.picture;
+        const base = {
+          what: b.fault.what,
+          page: b.spec?.title ?? b.fault.page,
+        };
+        if (b.spec === undefined)
+          return { ...base, red: false, ...(b.no ? { no: b.no } : {}) };
+        const id = b.spec.id;
+        const of = (rows: typeof report.rows) =>
+          rows.find((r) => r.spec.id === id)?.findings ?? [];
+        const seen = sawFault(
+          b.fault,
+          of(report.rows),
+          of(
+            judgeRun([{ spec: b.spec, captures: b.captures }], truth, known)
+              .rows,
+          ),
+        );
+        return {
+          ...base,
+          red: seen !== undefined,
+          ...(seen ? { says: seen.text } : {}),
+          ...(picture ? { picture } : {}),
+        };
+      },
+    );
+    const missed = inWindow.filter((b) => !b.red);
+    if (broken.length > 0)
+      note(
+        `the check tested on itself in the window: ${inWindow.length - missed.length} of ${inWindow.length} faults put into FleetView's code were seen`,
+      );
+    if (missed.length > 0)
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: `the check did not see ${missed.length} fault${missed.length === 1 ? "" : "s"} put into the window's own code: ${missed.map((b) => `${b.what} (${b.page})${b.no ? `: ${b.no}` : ""}`).join("; ")}`,
+      });
     // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
     const rowsOf = countRows(report.rows);
     // The known-faults file: a fault it lists stays red and does not fail the run; a new one fails it, and so does a
@@ -1874,6 +2002,7 @@ local_allowed = false
           notes,
           held,
           self,
+          inWindow,
         }),
       ),
     );

@@ -340,7 +340,12 @@ const MUST: Record<string, string[]> = {
   decisions: ["sample-shop", "sample-site"],
   projects: ["sample-shop", "sample-docs", "sample-site"],
   machines: ["sample-mac", "sample-pc"],
-  "project-prs": ["Pull requests"],
+  // The rows, not the heading: a list of pull requests without its rows is not the page.
+  "project-prs": [
+    "Pull requests",
+    "#12",
+    "Show the delivery date on the order page",
+  ],
 };
 
 /**
