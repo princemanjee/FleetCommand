@@ -1524,6 +1524,12 @@ export function liveUsable() {
   if (p === "off") return false;
   return Boolean(LIVE.held) && LIVE.values.size() > 0;
 }
+/**
+ * Task P10.SS1.SH1.T230: the plan in view is still being read from the live store: the page's own reads (its project's
+ * tasks) have not ended. A Plan page then says "Reading the plan" and counts nothing, so a part of the plan is never shown
+ * as all of it. A page drawn from its cache is ready at once (livestart.js), so a cached plan shows at once.
+ */
+export const liveReadingPlans = () => liveUsable() && !livePageReady();
 /** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
 export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
 /**

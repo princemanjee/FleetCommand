@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingPlans } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -362,6 +362,8 @@ function taskPanelView(host, t, p, s, x) {
 
 // ---------------------------------------------------------------- the tab
 export function planTab(host, t, p, cx) {
+  // Task P10.SS1.SH1.T230: until the store's first read has ended, no count is drawn (a part of the plan is not the plan).
+  if (!demo() && liveReadingPlans()) return emptyLine(t, "mp-plan-empty", "Reading the plan…", null);
   const s = state(host, p);
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
