@@ -20,6 +20,7 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 import { MAX_LINE } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const REMEMBER_KIND = "memory.remember";
 export const DECIDE_KIND = "memory.decide";
@@ -160,6 +161,7 @@ function applyRecord(db: Database, r: LedgerRecord): void {
 export function openIndex(root: string, o: TeamMemoryOptions = {}): Database {
   requireCommissioned(root, o);
   const file = indexPath(root, o);
+  refuseRealWrite(file, "a real project's team memory index");
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
   });

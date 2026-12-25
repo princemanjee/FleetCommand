@@ -36,6 +36,7 @@ import {
 } from "./delta-master.ts";
 import type { FeedStore } from "./livestore-feed.ts";
 import { type LogLine, OWNER_NAMES } from "./livestore-keys.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SECRET_DELTA = "delta-sync";
 /** The owner's answer to Q6 (23 Dec 2026): a full check every 5 minutes, plus on demand. */
@@ -76,6 +77,7 @@ export function readDeltaJoin(fleetHome: string): DeltaJoin | null {
 
 function writeWhole(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, text);
   renameOver(tmp, file);
 }
