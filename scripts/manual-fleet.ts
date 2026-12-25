@@ -18,11 +18,6 @@ export interface SampleAgent {
   state: "working" | "blocked";
   /** The lines its terminal shows. */
   screen: string[];
-  /**
-   * Its folder is no git worktree. FleetView gives a Task whose worktree is in use to "Commander", not to its agent
-   * (mods/fleet-view/lib.js), so that agent's own page says "No task in progress" beside "Working".
-   */
-  plainFolder?: boolean;
   /** A Fighter it started. */
   fighter?: { name: string; model: string };
 }
@@ -233,7 +228,6 @@ export const PROJECTS: ProjectSpec[] = [
                       class: "claude-code",
                       model: "sonnet",
                       state: "working",
-                      plainFolder: true,
                       screen: screen("Filter by price", [
                         "* The list already filters by colour, so price joins the same filter.",
                         "",
@@ -1151,9 +1145,10 @@ export function buildProject(
       text: "May I send one test receipt to the shop's own mailbox?",
       task: "P1.SS1.SH1.T3",
     });
+    // To the First Mate: the Ship's Log says "waiting on you" of every line to the owner that has no answer yet.
     say(0.3, "message.say", "cmd-p1.ss1.sh1.t4", {
       from: "cmd-p1.ss1.sh1.t4",
-      to: "admiral",
+      to: "first-mate",
       text: "Gift cards can be used in part. The rest stays on the card for the next order.",
       task: "P1.SS1.SH1.T4",
     });
@@ -1297,20 +1292,31 @@ export const CLIPS = (now = Date.now()) => ({
   ],
 });
 
-/** Secrets by name only: no value exists anywhere. */
-export const SECRETS = (now = Date.now()) =>
-  [
-    ["SHOP_MAIL_KEY", "api-key", ["HarborShop"]],
-    ["COURIER_TOKEN", "token", ["HarborShop"]],
-    ["MAP_TILES_KEY", "api-key", ["ParkMap", "TrailNotes"]],
-  ].map(([name, kind, docks], i) => ({
-    name,
-    kind,
-    owned_by: "fleet",
-    shared_with: [],
-    shared_spacedocks: docks,
-    created_at: iso(now, 200 + i * 30),
-  }));
+/** The secrets of the machine that holds these projects, by name only: no value exists anywhere. */
+export const SECRETS = (here: string[], now = Date.now()) =>
+  (
+    [
+      ["SHOP_MAIL_KEY", "api-key", ["HarborShop"]],
+      ["COURIER_TOKEN", "token", ["HarborShop"]],
+      ["MAP_TILES_KEY", "api-key", ["ParkMap", "TrailNotes"]],
+      ["OPENING_HOURS_KEY", "api-key", ["ParkMap"]],
+      ["LIST_SYNC_TOKEN", "token", ["RecipeBox"]],
+    ] as [string, string, string[]][]
+  )
+    .map(([name, kind, docks]): [string, string, string[]] => [
+      name,
+      kind,
+      docks.filter((d) => here.includes(d)),
+    ])
+    .filter(([, , docks]) => docks.length)
+    .map(([name, kind, docks], i) => ({
+      name,
+      kind,
+      owned_by: "fleet",
+      shared_with: [],
+      shared_spacedocks: docks,
+      created_at: iso(now, 200 + i * 30),
+    }));
 
 export const FAILURES = (now = Date.now()): string => {
   const day = (h: number) => iso(now, h).slice(0, 10);

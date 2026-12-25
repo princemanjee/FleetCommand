@@ -41,7 +41,9 @@ export const cpus = () =>
   }));
 export const loadavg = () => [12 * busy(), 12 * busy(), 12 * busy()];
 export const totalmem = () => 32 * GB;
-export const freemem = () => (isPc() ? 13 : 11) * GB;
+// A little over 66 and 59 percent in use: each window rounds the other machine's figure first, and the average of the
+// two must come out the same on both.
+export const freemem = () => 32 * GB * (isPc() ? 0.408 : 0.338);
 export const uptime = () => (isPc() ? 3.2 : 5.4) * 86_400;
 
 export default {

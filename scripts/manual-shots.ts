@@ -50,7 +50,9 @@ const shot =
     zoom,
     go,
     // The Dashboard's token count holds both machines only after its second read (USAGE_EVERY in manual-pictures.ts).
-    ...(go.includes("dashboard") ? { wait: 20 } : {}),
+    ...(go.includes("dashboard") || go.includes("go:machines")
+      ? { wait: 20 }
+      : {}),
     ...more,
   });
 const mac = shot("mac", "fleet-view", LIGHT, [1515, 812]);
