@@ -20,7 +20,7 @@ describe("Dashboard and status bar fixes (P1.SS2.SH1.T18 batch 3)", () => {
     dash = await import(pathToFileURL(joinPath(p, dir, "dashboard.js")).href);
   });
 
-  it("a Commander at a question or at its prompt waits for orders", () => {
+  it("a Commander at a question asks, one at its prompt waits for orders", () => {
     setTerminalsList([
       {
         address: "t15",
@@ -54,8 +54,12 @@ describe("Dashboard and status bar fixes (P1.SS2.SH1.T18 batch 3)", () => {
       ],
       tasks: [],
     };
-    // Both wait: the one at a question and the idle one, by the one table of words (P30.SS1.SH1.T63).
-    expect(lib.shipCounts([proj])).toMatchObject({ waiting: 2, review: 0 });
+    // Each state has a figure of its own, by the one table of words (P30.SS1.SH1.T63).
+    expect(lib.shipCounts([proj])).toMatchObject({
+      asks: 1,
+      waiting: 1,
+      review: 0,
+    });
   });
 
   it("merges daily token usage across both machines for Dashboard Tokens today and chart", () => {

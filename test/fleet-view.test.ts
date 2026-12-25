@@ -1023,13 +1023,15 @@ describe("fleet-view layout and mod", () => {
     const sc = lib.shipCounts?.([stripped]) as Record<string, number>;
     expect(sc).toEqual({
       working: 0,
-      waiting: 1,
-      // cmd-2 has no terminal, so it is asleep like cmd-1 and cmd-3; its blocked Task is counted with the Tasks.
-      blocked: 0,
+      waiting: 0,
+      asks: 0,
+      error: 0,
+      starting: 1, // cmd-req: asked for, no terminal yet
+      silent: 0,
       review: 0,
-      stopped: 3,
+      // cmd-1, cmd-2, cmd-3 and cmd-recent have no terminal and were not put to sleep: they ended, and are in no count.
+      stopped: 0,
       unheard: 0,
-      gone: 1, // cmd-recent: its work is done and its terminal closed, so it ended
     });
     expect(lib.workingAgents?.([stripped])).toBe(0);
 
