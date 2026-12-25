@@ -199,6 +199,36 @@ Each link is a screenshot. 1440 px pictures are saved at half size and 390 px at
 | `docs/verb-map.html` | [](<shots/acceptance/mac/docs-verb-map-1440.jpg>) | [](<shots/acceptance/mac/docs-verb-map-390.jpg>) | [](<shots/acceptance/pc/docs-verb-map-1440.jpg>) | [](<shots/acceptance/pc/docs-verb-map-390.jpg>) |
 | `docs/what-not-to-commit.html` | [](<shots/acceptance/mac/docs-what-not-to-commit-1440.jpg>) | [](<shots/acceptance/mac/docs-what-not-to-commit-390.jpg>) | [](<shots/acceptance/pc/docs-what-not-to-commit-1440.jpg>) | [](<shots/acceptance/pc/docs-what-not-to-commit-390.jpg>) |
 
+## Private data (supervisor's message 0006, 25 December 2026)
+
+Nothing was published. The earlier screenshots on this page predate these changes.
+
+### Done
+
+- `docs/qpu/p0.8-test-set` is off the site: no page, menu entry, search entry or link. The source file is unchanged.
+- The built site is rewritten by `scripts/site-scrub.ts` before the link check: home network and tailnet addresses, machine and user names, drive folders, eight other project names and the quoted words of the owner. The sources are unchanged. Dry run: 0 link problems.
+
+### What was read, and how
+
+- Text: every unique line of the built site (about 19,000) was searched by pattern, and the matching lines were read. **The pages were not read line by line.** A quote or a name the patterns do not know can still be there.
+- Pictures: the 78 distinct manual pictures and the 15 home and demo pictures were opened one at a time on the Mac. The large PC ones were shown scaled from 4096 to 2576 pixels wide. Not opened: the insignia icons and the demo video.
+- **Not done: the unread pages were not viewed again at 390 and 1440 in both looks.**
+
+### Found in the pictures, not fixed (manual pictures are P24.SS3.SH1.T5)
+
+A script cannot rewrite a picture. Nearly every manual picture that shows a screen of the app has at least one of these; publishing them would show them:
+
+- Folder places with the user name: dashboard, topology and terminal pictures (Mac home folders, Windows profile folders and the work drive), and a home folder listing in `user/img/mac-editor.png`.
+- Machine names and addresses: `prince-desktop`, `MacStudios-Mac-Studio.local`, `PRINCE-Desktop`, `princ@...`, `10.0.0.214`.
+- Other projects and their business: the decisions, tasks, mailbox and map pictures (passive-income list, a product direction with its budget, a game's launch tasks, GitHub links, a web address of the game).
+- The owner's words: chat and ship's-log pictures (a relayed instruction with typos).
+- Money and accounts: spend pictures (totals since 2023, every AI service used and when), and secret names in `user/img/pc-tokens.png` (names only, no values).
+
+### Still in the text or home pictures
+
+- `assets/img/home/shot-plans.webp` or the board picture shows a temporary folder path.
+- `savings-stack.webp`, `hero-cost-per-task.webp` and `typical-week-vs-fleet.webp` carry dollar, count and hour claims (D13, D15).
+
 ## Controls driven
 
 **Mac**: search for "berth" gave 60 hits; filter (Mac sections, PC sections shown): both [11, 11], Mac only [11, 0], PC only [0, 11]; feature tabs by keyboard: By job → By the five areas → By team size; calculator changed with the hours; Prism panel on all three marketing pages, AAA selectable (AAA); replay characters typed over 4 s: [61, 103, 144, 185] with motion, [0, 0, 0, 0] with reduced motion (the whole session shows at once).
