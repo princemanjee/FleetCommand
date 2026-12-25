@@ -11,7 +11,7 @@ import {
   suggestTemplate,
   writeBackfillMarker,
 } from "./agent-suggest.ts";
-import { BerthError, listBerths } from "./berth.ts";
+import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
 import {
@@ -269,6 +269,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   done: [],
   block: ["reason"],
   note: ["by"],
+  comments: [],
   accept: [],
   reject: [],
   assign: ["for"],
@@ -298,6 +299,8 @@ const BOOL_FLAGS: Record<string, string[]> = {
   list: ["json"],
   init: [],
   assign: ["clear"],
+  note: ["no-send"],
+  comments: ["json"],
   sync: ["json", "home"],
   conflicts: ["json", "all"],
   home: ["clear", "json", "here"],
@@ -322,7 +325,8 @@ export const PLAN_USAGE = [
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
-  "       fleetctl task note <id> <line> [--by <agent>]",
+  "       fleetctl task note <id> <line> [--by <agent>] [--no-send]   (a comment on the Task's card; the owner's goes to the Task's running agent through its inbox, unless --no-send; in an agent's isolated copy the author is that agent)",
+  "       fleetctl task comments <id> [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's)",
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
@@ -582,10 +586,26 @@ export function emptyPlan(
   };
 }
 
-/** Who writes a note or hands a task over: `--by`, else `FLEET_AGENT`, else the Fleet Admiral. */
-function author(p: Parsed, o: PlanCommandOptions): string {
+/** Who writes a note or hands a task over: `--by`, else `FLEET_AGENT`, else the agent whose copy this is, else the Fleet Admiral. */
+function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
   const env = ((o.env ?? process.env).FLEET_AGENT ?? "").trim();
-  return str(p, "by") ?? (env !== "" ? env : ADMIRAL);
+  return str(p, "by") ?? (env !== "" ? env : (berth ?? ADMIRAL));
+}
+
+/** The spacedock `dir` belongs to and, inside an agent's isolated copy, that copy's name (`cmd-<task>`). */
+function berthOf(
+  dir: string,
+  platform: Platform,
+  home?: string,
+): { root?: string; berth?: string } {
+  try {
+    const r = resolveSpacedock(dir, platform, home);
+    return r.berth?.startsWith(BERTH_PREFIX) === true
+      ? { root: r.root, berth: r.berth }
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 function requireTask(item: PlanItem, group: Group): void {
@@ -709,6 +729,7 @@ export async function runPlanCommand(
   // note, assign, handoff, accept and reject are about a task's owner and comments: `task` only.
   const TASK_ONLY = [
     "note",
+    "comments",
     "assign",
     "delegate",
     "handoff",
@@ -800,9 +821,15 @@ export async function runPlanCommand(
       str(p, "kind") === "rea" &&
       str(p, "root") === undefined &&
       str(p, "parent") === undefined;
+    // An agent's comment written in its isolated copy goes on the project's card, never into the copy's own plan
+    // (task P21.SS2.SH1.T2).
+    const cardRoot =
+      verb === "note" || verb === "comments"
+        ? berthOf(str(p, "root") ?? cwd, platform, o.home).root
+        : undefined;
     const root = reaHome
       ? ensureReaProject({ platform, home: o.home })
-      : findRepoRoot(str(p, "root") ?? cwd, pathOpts);
+      : (cardRoot ?? findRepoRoot(str(p, "root") ?? cwd, pathOpts));
     const so = { platform, home: o.home };
     // Not the plan home: read the home's plan, not a copy that may lag it (task P10.SS1.SH1.T97).
     if (!NO_HOME_PULL.includes(verb)) {
@@ -1277,6 +1304,19 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
         const item = await acceptItem(root, id, words, so);
+        const { recordVerdict, TASK_ACCEPTED } = await import(
+          "./task-comments.ts"
+        );
+        await recordVerdict(
+          root,
+          TASK_ACCEPTED,
+          {
+            task: id,
+            words: item.accepted?.words ?? words,
+            at: item.accepted?.at,
+          },
+          so,
+        );
         o.out(`accepted ${id}: "${item.accepted?.words}"`);
         if (
           o.land !== false &&
@@ -1304,6 +1344,10 @@ export async function runPlanCommand(
           throw e;
         }
         await rejectItem(root, id, so);
+        const { recordVerdict, TASK_REJECTED } = await import(
+          "./task-comments.ts"
+        );
+        await recordVerdict(root, TASK_REJECTED, { task: id, words }, so);
         // A rejected Task's words are a correction: they become a proposed lesson (P15.SS3.SH1.T1).
         try {
           const { proposeFromRejection } = await import(
@@ -1318,14 +1362,44 @@ export async function runPlanCommand(
       }
       case "note": {
         expectPositional(p, verb, 2);
-        await noteItem(
+        const id = p.positional[0] as string;
+        const { berth } = berthOf(cwd, platform, o.home);
+        const { note } = await noteItem(
           root,
-          p.positional[0] as string,
+          id,
           p.positional[1] as string,
-          author(p, o),
+          author(p, o, berth),
           so,
         );
+        // The owner's comment reaches the Task's agent; an agent's copy never speaks for the owner.
+        let sent: string | undefined;
+        if (berth === undefined && p.flags.get("no-send") !== true) {
+          const { deliverComment } = await import("./task-comments.ts");
+          try {
+            sent = await deliverComment(root, id, note, { ...so, env: o.env });
+          } catch (e) {
+            if (!(e instanceof InboxError || e instanceof LedgerError)) throw e;
+            throw new PlanError(
+              `the comment is on the card of ${id}, but it was not sent to its agent: ${e.message}`,
+            );
+          }
+        }
         o.out("ok");
+        if (sent !== undefined)
+          o.out(`sent to ${id}'s agent as message ${sent}`);
+        return 0;
+      }
+      case "comments": {
+        expectPositional(p, verb, 1);
+        const item = findItem(requirePlan(root, so), p.positional[0] as string);
+        requireTask(item, group);
+        const { commentLine, taskComments } = await import(
+          "./task-comments.ts"
+        );
+        const list = taskComments(root, item, so);
+        if (p.flags.get("json") === true) o.out(JSON.stringify(list, null, 1));
+        else if (list.length === 0) o.out("no comments");
+        else for (const c of list) o.out(commentLine(c));
         return 0;
       }
       case "assign": {
