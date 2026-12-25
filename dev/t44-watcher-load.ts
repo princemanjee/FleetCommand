@@ -354,15 +354,19 @@ async function run(at: string): Promise<void> {
   child.stdout.on("data", (d) => appendFileSync(log, d));
   child.stderr.on("data", (d) => appendFileSync(log, d));
   const pid = child.pid as number; // sandbox-exec becomes the program it starts
+  let gone = false;
+  child.once("exit", () => {
+    gone = true;
+  });
   const rows: Row[] = [];
   const t0 = Date.now();
-  while (Date.now() - t0 < minutes * 60_000 && child.exitCode === null) {
+  while (Date.now() - t0 < minutes * 60_000 && !gone) {
     await new Promise((r) => setTimeout(r, 500));
     const u = usage(pid);
     if (u !== undefined)
       rows.push({ s: (Date.now() - t0) / 1000, rssMb: u[0], cpuS: u[1] });
   }
-  const early = child.exitCode;
+  const early = gone ? (child.exitCode ?? child.signalCode) : null;
   if (early === null) {
     const ended = new Promise((r) => child.once("exit", r));
     child.kill("SIGTERM");
