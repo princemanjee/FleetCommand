@@ -42,6 +42,13 @@ export const POLL_DOWN_MS = 3000;
 export const POLL_LIMIT_MS = 120000;
 /** How long the store has to answer the sign-in, one request, or the next value of a page being read. */
 export const ANSWER_MS = 10000;
+/**
+ * Task P10.SS1.SH1.T227: a wait fails only after this many ANSWER_MS in a row with no byte from the store. On a loaded PC a
+ * timer runs before the data already waiting is read, so one quiet wait says nothing; a late timer still counts once.
+ */
+export const SILENT_WAITS = 3;
+/** Task P10.SS1.SH1.T227: the window says the store is not answering only after this many failed polls in a row. */
+export const DOWN_AFTER = 3;
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
@@ -467,11 +474,24 @@ export function createLiveClient(o) {
       if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); e.noPassword = true; throw e; }
       pass = r.value;
     }
+    let rx = 0; // reads the socket has given: a wait with one in it was not silent
+    // Rejects with `error()` after SILENT_WAITS waits of answerMs in a row with no read; `over()` ends the watch.
+    const silent = async (over, error) => {
+      for (let quiet = 0, seen = rx; quiet < SILENT_WAITS;) {
+        await after(answerMs);
+        if (over()) return new Promise(() => {});
+        quiet = rx === seen ? quiet + 1 : 0;
+        seen = rx;
+      }
+      throw error();
+    };
     const c = Promise.resolve().then(() => o.connect(url));
-    let late = false;
+    let late = false, settled = false;
     try {
-      sock = await Promise.race([c, after(answerMs).then(() => { late = true; throw new Error(`no answer in ${answerMs} ms`); })]);
+      sock = await Promise.race([c, silent(() => settled, () => { late = true; return new Error(`no answer in ${answerMs * SILENT_WAITS} ms`); })]);
+      settled = true;
     } catch (e) {
+      settled = true;
       if (late) c.then((x) => { try { x.close(); } catch {} }, () => {});
       const x = new Error(String(e?.message ?? e)); x.unreachable = true; throw x;
     }
@@ -512,6 +532,7 @@ export function createLiveClient(o) {
         while (!failed) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
+          rx++;
           for (const op of parser.push(data)) {
             if (op.op === "MSG") waiting.get(op.subject)?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
@@ -528,23 +549,17 @@ export function createLiveClient(o) {
       } catch (e) { fail(e); }
     })();
     // One answer, or several messages ending in a status (a batched read): `take(msg)` returns true when done. Fails the
-    // poll when nothing comes for answerMs.
+    // poll when the store stays silent (SILENT_WAITS).
     const ask = (subject, payload, take) => {
       if (failed) return Promise.reject(failed);
       const reply = subject === "PING" ? "PONG" : `${inbox}.${++seq}`;
-      let at = now(), done = null, refuse = null;
+      let done = null, refuse = null;
       const p = new Promise((res, rej) => { done = res; refuse = rej; });
-      waiting.set(reply, { reject: (e) => refuse(e), take(m) { at = now(); try { const r = take(m); if (r !== undefined) { waiting.delete(reply); done(r); } } catch (e) { waiting.delete(reply); refuse(e); } } });
+      waiting.set(reply, { reject: (e) => refuse(e), take(m) { try { const r = take(m); if (r !== undefined) { waiting.delete(reply); done(r); } } catch (e) { waiting.delete(reply); refuse(e); } } });
       if (subject === "PING") send("PING\r\n");
       else send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`);
-      const stall = async () => {
-        for (;;) {
-          await sleep(answerMs);
-          if (!waiting.has(reply) || failed) return new Promise(() => {});
-          if (now() - at >= answerMs) throw new StaleError(`no answer to ${subject} in ${answerMs} ms`);
-        }
-      };
-      return Promise.race([p, stall(), dead()]).finally(() => waiting.delete(reply));
+      const stall = silent(() => !waiting.has(reply) || failed, () => new StaleError(`no answer to ${subject}`));
+      return Promise.race([p, stall, dead()]).finally(() => waiting.delete(reply));
     };
     // One page of a batched direct get: up to `batch` messages, then "204 EOB" (Nats-Num-Pending: how many are left) or
     // "404" (nothing left). Resolves { last, left } or { missing } (no such stream).
@@ -710,10 +725,14 @@ export function createLiveClient(o) {
     }
 
     try {
-      await Promise.race([infoP, after(answerMs).then(() => { throw new StaleError("no INFO from the store"); }), dead()]);
+      let greeted = false;
+      await Promise.race([infoP, silent(() => greeted || failed, () => new StaleError("no INFO from the store")), dead()]);
+      greeted = true;
       const connect = { verbose: false, pedantic: false, tls_required: false, lang: "fleet-view", version: "2", protocol: 1, headers: true, no_responders: true, echo: false, user, pass };
       // Task P10.SS1.SH1.T230: a write the socket never completes fails the poll after answerMs, as a lost reply does.
-      await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), after(answerMs).then(() => { throw new Error(`no answer to CONNECT in ${answerMs} ms`); })]);
+      let written = false;
+      await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), silent(() => written || failed, () => new Error("no answer to CONNECT"))]);
+      written = true;
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
       if (reads) {
         const streams = new Map();
@@ -745,6 +764,7 @@ export function createLiveClient(o) {
     }
   }
 
+  let missed = 0; // failed polls in a row
   // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
   // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
   async function pollOne(reads = null, urgent = null) {
@@ -754,6 +774,7 @@ export function createLiveClient(o) {
       const changed = await Promise.race([pollOnce(reads, urgent), t]);
       values.complete = true;
       values.asOf = now();
+      missed = 0;
       setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
       try { o.onBatch?.(); } catch {}
       try { o.onLive?.(changed); } catch {}
@@ -763,7 +784,10 @@ export function createLiveClient(o) {
       try { sock?.close(); } catch {}
       if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
       const error = plainError(e, { host, user, pass });
-      setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
+      // Task P10.SS1.SH1.T227: one failed poll on a slow machine says nothing: the phase stays until DOWN_AFTER in a row
+      // (a sign-in that cannot work is said at once).
+      const down = ++missed >= DOWN_AFTER || e instanceof AuthError || Boolean(e?.noPassword);
+      setState({ ...(down ? { phase: "down", error } : {}), polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
     }
   }
