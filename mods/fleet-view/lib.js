@@ -4280,6 +4280,9 @@ const STOP_TREE_TIMEOUT = 40000;
 export function stopTree(address) {
   const addr = String(address ?? "");
   if (!addr) return Promise.resolve("no terminal to stop");
+  // An agent known only from the live values, with no terminal named (liveAgent's `live:<name>`): there is nothing
+  // to end from here, and saying "Stopped" would be untrue (seen 25 Dec: "terminal.kill failed" under "Stopped").
+  if (addr.startsWith("live:")) return Promise.resolve("Its terminal is not known to this window, so nothing was stopped. Stop it on its own machine with fleetctl agent stop.");
   const plain = () => {
     if (addr.includes("/")) return hc(["kill", addr]).then((r) => (r.code === 0 ? null : (r.stderr || r.stdout || `hc kill exited ${r.code}`).trim()), (e) => String(e?.message ?? e));
     try { run("terminal.kill", { terminal: addr }); return null; } catch (e) { return String(e?.message ?? e); }
@@ -4287,6 +4290,10 @@ export function stopTree(address) {
   let started;
   try { started = fleetctlUrgent(null, ["agent", "stop", addr], { timeout: STOP_TREE_TIMEOUT }); } catch { return Promise.resolve(plain()); }
   return started.then((r) => (r?.ok ? null : plain()), () => plain());
+}
+// A Stop button that shows no message of its own when it works: a stop that failed is still said.
+export function stopTreeSaid(address, name) {
+  return stopTree(address).then((err) => { if (err) toast(`Could not stop ${name}`, err, "error"); return err; });
 }
 export async function stopAgentTerminal(project, name, live) {
   if (!live?.address) return `${name} is not running.`;

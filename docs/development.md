@@ -881,7 +881,24 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 | --- | --- |
 | `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, turn and folder. `--all` includes finished ones. |
 | `fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT]` | Start the class and wait until it is idle; send the message if one is given. |
-| `fleetctl agent close <terminal>` | End the program and remove its terminal. |
+| `fleetctl agent close <terminal>` | End the program and everything it started, and remove its terminal. |
+| `fleetctl agent stop <terminal> [--json]` | End the program and everything it started; the finished terminal stays. FleetView's Stop, Restart and Remove run this. |
+
+**Closing an agent ends everything it started (task P30.SS2.SH5.T5).** The core's `terminal.kill` ends the terminal's program and what hangs on its terminal. A program started apart from it stays: on the Mac one with its own process group, which is how an agent program starts each command; on Windows one under a shell that ended first. A closed agent's `bun run check` so went on running. `stopTerminal` (`src/agent-tree.ts`) therefore works in three steps:
+
+1. It notes the tree under the terminal's program: every process with the moment it started.
+2. It ends the terminal through the core, as before.
+3. It ends what is left of the noted tree, and what those processes started since, and looks again up to four times.
+
+- **Nothing outside the tree.** A process is ended only while it is the one that was noted: same number, same start. A number the system has given to another program is left alone. On Windows a process keeps its parent's number after the parent ended, so a process counts as a child only when it did not start before its parent, and each process is ended alone, never with `taskkill /T`. The program doing the closing, and what it runs under, is never ended.
+- **Files are not touched.** Work that is not committed stays in the isolated copy, as before.
+- **Who uses it.** `closeAgent` (teardown, idle sleep, rewind, teleport, land, dispatch, the supervisors' restarts) and `fleetctl agent stop`. A caller with a process and no terminal uses `seeTree` and `endTree` from the same file.
+- **Another machine.** For a terminal on another machine (`mac/t7`) the tree is read and ended there through the core's `machine.exec`, with the system's own tools: `ps` and `kill` on macOS and Linux, PowerShell's process list and `taskkill` on Windows. No `fleetctl` is needed on that machine.
+- **When it cannot look.** If the processes cannot be read, the terminal is still ended, and the stop does not fail.
+- **In the tests** no real machine is looked at (`test/preload.ts` sets a stand-in), because a scripted terminal says `pid: 1`. A test about a tree passes its own host. Check: `bun test test/agent-tree.test.ts`; it runs a real tree of four programs beside a neighbour's and ends only the first.
+- **FleetView.** `stopTree` (`mods/fleet-view/lib.js`) is the one way a control ends a terminal. A `fleetctl` without `agent stop` leaves the old way: the terminal alone is ended. A Stop that fails says so (`stopTreeSaid`); an agent known only from the live values, with no terminal named, is not called "Stopped".
+- **What it cannot find.** A program whose starter had already ended before the stop, and that hangs on nothing of the agent's any more (a server that cut itself loose on purpose), is not in the tree and is left running.
+- **In the real window.** `bun dev/p30-w5-stop-tree-window.ts <out folder>` opens the hidden window on a throwaway fleet with two agents, each with six programs under a shell, stops the first with the palette command `agent-stop:<project>/<agent>` and writes `result.txt` and pictures. `--old` ends the terminal the old way for comparison. On the PC on 25 Dec: old way 1 of 6 still running after 10 s; Stop none after 1.3 s, and the other agent's six went on.
 
 The check (`test/adapters.test.ts`) runs the adapter against a scripted client, and in a private core (see Terminal operations) against a fake harness (`test/fixtures/fake-harness.mjs`) that reports `idle`, `working` and `done` the way a real one does; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/adapters.test.ts`. The proof with the real harnesses costs model tokens and is opt-in: `FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts` (or a comma list of class names) launches each installed harness in a private core with its cheapest model and the message "reply with the single word ready", watches `agent ls` go working and then idle, and closes it. Which combinations were proven is recorded in `docs/ship-classes.md`.
 
