@@ -15,7 +15,7 @@
     <text x="36" y="288">captain             captain    opus</text>
     <text x="36" y="312">test-runner         lieutenant haiku</text>
     <text x="36" y="336" fill="#9aa3ad">… 6 more</text>
-    <text x="36" y="372" fill="#7fd1ff">gambit-netcode  (GambitFighters' own)</text>
+    <text x="36" y="372" fill="#7fd1ff">game-netcode  (a project's own)</text>
   </g>
   <text x="36" y="500" fill="#7fd1ff" font-weight="600">+ New agent   (feature 4)</text>
   <rect x="340" y="66" width="620" height="456" rx="6" fill="#1f2229" stroke="#2e323b"/>

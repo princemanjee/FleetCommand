@@ -33,6 +33,7 @@ import {
 import { type Message, say } from "./mailbox.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { ROLE_LABEL } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const ORCHESTRATOR_ROLE = "orchestrator";
 export const ORCHESTRATOR_NAME = "orchestrator";
@@ -123,10 +124,12 @@ export function prepareOrchestratorFolder(
 ): void {
   const p = { platform: process.platform as Platform };
   mkdirSync(dir, { recursive: true });
+  refuseRealWrite(joinPath(p, dir, "AGENTS.md"), "the real fleet home");
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
     `<!-- Written by \`fleetctl orchestrator start\` from FleetCommand's src/orchestrator.ts on every start; edit that, not this copy. -->\n\n${renderOrchestratorContract()}${built.length === 0 ? "" : `\n${builtBlockSection(built)}`}`,
   );
+  refuseRealWrite(joinPath(p, dir, "CLAUDE.md"), "the real fleet home");
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
 }
 

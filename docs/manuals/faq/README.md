@@ -185,7 +185,7 @@ In FleetView, the **Tasks** page shows the same as `fleetctl task list` and `fle
 fleetctl inbox send <task> "Keep to src/auth.ts only."
 ```
 
-The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. It is also typed into the agent's terminal. The agent reads it with `fleetctl inbox list <task>` and acknowledges it with `fleetctl inbox ack <task> <number>`.
+The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. A working agent gets it at its next step, an idle one has it typed into its terminal, and no agent can report `done` before it has read it. `fleetctl inbox list <task>` says whether it was read. The agent acknowledges it with `fleetctl inbox ack <task> <number>`.
 
 Use the inbox. Do not type into an agent's terminal yourself.
 
@@ -314,10 +314,6 @@ fleetctl --fleet <machine> --fleet-cwd <repo folder there> dispatch <task>
 
 `fleetctl fleet ls` lists `local` and every connected machine whose `fleetctl` answers. The command runs on that machine's own `fleetctl`, and you get its exact output and exit code. `fleetctl exec --on <machine> -- <program>` runs any other program there.
 
-![The Machines page with both machines online](img/machines.png)
-
-*The Machines page. Both machines are online; the status bar reads `2/2 online`.*
-
 ### Why is the other machine listed as incompatible?
 
 Its `fleetctl` is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (`git pull` then `bun run upgrade` there), then run `fleetctl fleet ls` again. Two builds of the **same** release work together.
@@ -409,10 +405,6 @@ A browser marks a file it downloads, and the Mac release is ad hoc signed, not n
 where.exe fleetctl
 fleetctl --version
 ```
-
-![fleetctl upgrade in PowerShell on the PC](img/pc-upgrade.png)
-
-*`fleetctl upgrade` on the PC. It says it added the folder to the Windows user path, updates the screens, then `fleetctl --version` answers.*
 
 ### Why does fleetctl not run in a PowerShell window that was open before the upgrade?
 
