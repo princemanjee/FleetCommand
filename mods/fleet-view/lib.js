@@ -2116,7 +2116,7 @@ export async function loadMachines() {
   // Task P26.SS4.SH1.T3: with a store joined the rows come from the machines' state values: no program, no other machine.
   // Task P10.SS1.SH1.T231: only values the window could use (read whole once, or a whole saved copy); a load that stopped
   // part way listed no row for this machine, so it fell to "Offline". Until then the rows come from this machine's own reads.
-  if (liveJoined() && liveUsable()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  if (liveJoined() && liveUsable()) return keptRows(() => liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })));
   const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
   if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);
@@ -2131,7 +2131,29 @@ export async function loadMachines() {
   const mine = hereFleetName(f);
   const rows = [{ ...here, label: mine ?? here.name }, ...others, ...relayedMachines(f?.fleets, [here, ...others])]
     .map((m) => ({ ...m, label: m.label ?? m.name, hostedBox: m.here ? false : Boolean(m.via || m.temporary || hostedFleet(m.name, f)) }));
-  return inFleet(completeRows, rows).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  return keptRows(() => [...inFleet(completeRows, rows)]);
+}
+// Task P30.SS1.SH1.T37: each page keeps the list of its last read, up to a minute old, and one machine gone was 10/10 online
+// on the Dashboard beside 9/10 in the status bar. How a list was made is kept with it, so a draw has it as it is now.
+const MADE = new WeakMap();
+function keptRows(make) {
+  const list = make().sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  MADE.set(list, make);
+  return list;
+}
+/** A list loadMachines gave, as the machines are now; any other list as it is. No read. */
+export function machinesNow(list) {
+  const make = MADE.get(list);
+  return make ? keptRows(make) : list ?? [];
+}
+/**
+ * The one count of machines online, for the status bar and the Dashboard: { list, online, offline }, the rows as they are
+ * now. One not known yet is not said to be offline.
+ */
+export function machineCount(kept, stats) {
+  const list = machinesNow(kept);
+  const isOff = (m) => Boolean(!m.here && silentText(m.name)) || machineOnline(m, stats) === false;
+  return { list, online: list.filter((m) => !isOff(m)), offline: list.filter(isOff) };
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and

@@ -11,7 +11,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, agentTags, tagChips, machineShort,
-  machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
+  machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
 import { shared } from "herdr";
 import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
@@ -281,7 +281,7 @@ export function machinesOverview(ws, t, cx) {
   // InputState cannot be created during render: make it in a task, then draw the field.
   // Workspace.init makes it (plan task 156: made inside cx.spawn it never appeared); a timer task is the fallback.
   if (!ws.msSearch && !ws.msSearchAsked) { ws.msSearchAsked = true; cx.timer.after(1, (cx) => { try { msInput(ws); } catch {} cx.notify(); }); }
-  const machines = MS.at ? MS.list : ws.machines ?? [];
+  const machines = machinesNow(MS.at ? MS.list : ws.machines); // as they are now, as the status bar has them (task P30.SS1.SH1.T37)
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
   const rows = machines.map((m) => {

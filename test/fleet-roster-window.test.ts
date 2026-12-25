@@ -32,6 +32,10 @@ const log: any = await import("../mods/fleet-view/shipslog.js");
 const topo: any = await import("../mods/fleet-view/topologyview.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const sel: any = await import("../mods/fleet-view/fleetsel.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const dash: any = await import("../mods/fleet-view/dashboard.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const status: any = await import("../mods/fleet-view/status.js");
 
 const tmp = mkdtempSync(join(tmpdir(), "fc-roster-window-"));
 const g = globalThis as any;
@@ -173,6 +177,48 @@ describe("ten machines, one that never wrote to the live store", () => {
     expect(beat(MIN)).toBe(true); // it still puts its values: only the link of this machine is cut
     expect(beat(3 * MIN)).toBe(false);
   });
+
+  // The Dashboard said 10/10 beside the status bar's 9/10: each draws from a list it read before the change.
+  for (const [what, down, phase, want] of [
+    ["the ROG stopped", ["rog"], "live", "9/10"],
+    ["the store away", [], "down", "2/10"],
+  ] as const)
+    test(`${what}: the Dashboard's card, the status bar and the Machines rows say ${want}, with no new read`, async () => {
+      joined();
+      lib.setFleetRoster(files());
+      const kept = await lib.loadMachines();
+      const bar = new status.Status();
+      Object.assign(bar, {
+        s: null,
+        machines: kept,
+        machinesRead: true,
+        projects: [],
+        stats: {},
+        history: {},
+        local: { cpu: [], ram: [], disk: [] },
+      });
+      const said = () => [
+        dash.machinesTile(kept, { accent: "" }).value,
+        bar
+          .items({ dim: "", accent: "" })
+          .find((i: any) => i.id === "vms")
+          .text.replace(" online", ""),
+        `${online(lib.machinesNow(kept)).length}/${lib.machinesNow(kept).length}`,
+      ];
+      expect(said()).toEqual(["10/10", "10/10", "10/10"]);
+
+      // This machine's core is connected to the ROG alone, as in the window proof.
+      const f = files({ down: [...down] });
+      if (phase === "down") f.presence.peers.get("mac").connected = false;
+      lib.setFleetRoster(f);
+      if (phase === "down") {
+        lib.setLiveState({ phase, error: "x", liveAt: NOW - 60_000 });
+        g.__fvLive.downAt = NOW - 60_000;
+      }
+      g.__fvLive.rosterKey = null;
+      g.__fvLive.silent = null;
+      expect(said()).toEqual([want, want, want]);
+    });
 
   test("the newest look at the core counts: one from before it went does not keep it connected", () => {
     joined();
