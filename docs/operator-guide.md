@@ -489,7 +489,7 @@ The Decisions page lists what waits on you, by repository. Its behaviour:
 - A decision of another fleet, in a shared group, is recorded on that fleet, not on this one.
 - Open decisions recorded in the repository's `.scratch/` and `docs/adr/` files are held automatically, so they appear with the others. `fleetctl bearings` lists them.
 
-When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. When you choose to publish:
+When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. Your answer holds until you change it: after **Publish the docs update**, later manuals changes publish with no new question; after **Not now**, nothing is published and you are not asked again. To change it, tell the First Mate (`fleetctl hold docs-answer publish|not-now|ask`). A First Mate's own answer does not hold. When you choose to publish:
 
 - `bun run pages:publish` runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.
 - One publish runs at a time. A second one for the same commit says one is running, waits, and ends with the same result.
