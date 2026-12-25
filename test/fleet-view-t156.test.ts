@@ -163,8 +163,11 @@ describe("Plan tab task panel (t156)", () => {
       /function selectTask\(p, s, id\) \{[\s\S]*?InputState\.new\(/,
     );
     expect(pv).not.toContain("s.input ??= InputState.new");
-    // Task P10.SS1.SH1.T84: a work item is selected the same way, to show its detail.
-    expect(pv).toContain("if (isTask || isItem) selectTask(p, s, item.id);");
+    // Task P30.SS1.SH1.T62: a row of any level is selected the same way, by its click (planeditview.js planRow -> pick).
+    expect(pv).toContain("pick: (id) => selectItem(p, s, id),");
+    expect(pv).toMatch(
+      /function selectItem\(p, s, id\) \{\s*selectTask\(p, s, id\);/,
+    );
     expect(pv).toContain("selectTask(p, s, x.id); cx.notify();");
   });
 

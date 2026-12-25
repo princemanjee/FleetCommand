@@ -306,6 +306,7 @@ export class Workspace {
     this.navKeys = null; this.navEsc = null; // list-level keys / Esc of the view being drawn (agents table, activity)
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
+    this.side = null; this.sideW = 0; // an open plan item's panel (takeSide), set by the page as it is drawn
     let body;
     const wait = livePageWait();
     // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
@@ -371,18 +372,29 @@ export class Workspace {
       // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
       .child(v.kind === "map" ? body
         : v.kind === "shipslog" ? v_flex().flex_1().min_h(0).px(24).pt(16).pb(24).child(body)
+        : this.side ? this.withSide(t, body)
         : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
+  }
+  // The page with an item's panel beside it (takeSide).
+  withSide(t, body) {
+    const panel = v_flex().id("mp-view-side").flex_none().w(this.sideW).h_full().min_h(0).bg(t.surface).border_l_1().border_color(t.border)
+      .child(scrollY("mp-view-side-scroll", v_flex().p(T.pad.cardRoomy).pb(T.pad.page).child(this.side)));
+    if (this.sideW >= Math.floor(this.layoutW())) return h_flex().flex_1().min_h(0).child(panel);
+    return h_flex().flex_1().min_h(0).items_start()
+      .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body))))
+      .child(panel);
   }
 
   // ------------------------------------------------------------ keyboard
   // A row of a keyboard list: { key, open, ref?, col? } (col: board column). Marks the selected one.
+  // `move(way, cx)`: Shift+Up, Shift+Down and Shift+Home put the row elsewhere; `down`: what else a press on it does (P30.SS1.SH1.T62).
   navMark(el, item, card = false) {
     (K(this).nav ??= []).push(item);
     K(this).navSel ??= {};
     const t = theme();
     const on = K(this).navSel[this.navView] === item.key;
     return el.when(on, (e) => (card ? e.bg(t.hover).border_color(t.input) : e.bg(t.hover)))
-      .on_mouse_down("left", () => { K(this).navSel[this.navView] = item.key; });
+      .on_mouse_down("left", (e) => { K(this).navSel[this.navView] = item.key; item.down?.(e); });
   }
   onKey(e, cx) {
     const k = e.key, m = e.modifiers ?? {};
@@ -419,6 +431,7 @@ export class Workspace {
     const cur = list[i];
     // Row keys first (Space selects a row in the agents table instead of opening its actions).
     if (cur?.keys?.[k] && !["j", "k", "up", "down", "home", "end", "enter"].includes(k)) { cur.keys[k](cx); stop(); return; }
+    if (m.shift && cur?.move && (k === "up" || k === "down" || k === "home")) { cur.move(k === "home" ? "top" : k, cx); stop(); return; }
     const pick = (x) => { if (x) K(this).navSel[this.navView] = x.key; };
     const board = list.some((x) => x.col != null);
     if (k === "j" || k === "down") pick(list[i < 0 ? 0 : Math.min(list.length - 1, i + 1)]);
@@ -510,8 +523,17 @@ export class Workspace {
 
   // Width available to content inside the scroll area (padding and scrollbar removed).
   // on_size_change reports the view in window pixels (scaled by the app zoom); layout is in app units.
+  /**
+   * Room for an item's own panel beside the page (task P30.SS1.SH1.T62): it scrolls by itself, so it is in sight whatever row was
+   * clicked. A page asks for it before it lays itself out (contentW is then what is left) and hands the panel in as
+   * `this.side`. In a narrow window the panel takes the whole width until it is closed.
+   */
+  takeSide() {
+    const w = Math.floor(this.layoutW());
+    this.sideW = w >= 900 ? Math.min(520, Math.max(380, Math.floor(w * 0.36))) : w;
+  }
   layoutW() { let zm = 1; try { zm = Number(settings()?.zoom) || 1; } catch {} return (this.width ?? 1000) / zm; }
-  contentW() { return Math.max(320, Math.floor(this.layoutW()) - 40 - 1); }
+  contentW() { return Math.max(320, Math.floor(this.layoutW()) - (this.sideW ?? 0) - 40 - 1); }
 
   // ------------------------------------------------------------ agents
   // The Agents tab (sortable table + bulk actions) and Overview's summary live in agentsview.js.

@@ -14,6 +14,8 @@ import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, d
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
+import { planCtx, planView, isShort, fullPlan, editVersion } from "./planedit.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, bindPlanKeys, planSaved } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -83,7 +85,7 @@ export function spacedockPlanEntry(sd, items, one = null) {
   const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
-    title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, ctx: planCtx(sd), body: { text, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
   const out = [];
@@ -153,6 +155,8 @@ async function loadBody(a) {
   return { text, tree: p.tree, labels: p.labels ?? null, project: p.project || a.project, at: Date.now() };
 }
 function ensureBody(a, cx) {
+  // A project's plan came with the list: its newest one is drawn at once, never the one of a minute ago.
+  if (a.spacedock && a.body) return (A.body[a.key] = a.body);
   const b = A.body[a.key];
   if (b && (b.loading || Date.now() - b.at < EVERY)) return b;
   A.body[a.key] = { ...(b ?? { text: "", tree: [] }), loading: true };
@@ -210,27 +214,21 @@ export async function planGo(id, pick) {
   return true;
 }
 
-// The detail of the task or work item picked in a tree (task P10.SS1.SH1.T84): every field of planmodel.detailRows,
-// its value or "not recorded", and where the value came from.
-export function itemDetailCard(t, items, id, ns) {
-  const byId = new Map(items.map((x) => [x.id, x]));
+// The panel of the item picked in a tree (`o`: see planeditview.js): its title, status and full details, with Edit and the
+// moves (task P30.SS1.SH1.T62). A task or work item adds what was recorded of its run (task P10.SS1.SH1.T84): every field
+// of planmodel.detailRows, its value or "not recorded", and where the value came from.
+function itemDetailCard(o, t, id, progress) {
+  const { ns, view: { byId } } = o;
   const x = byId.get(id);
   if (!x) return null;
   const path = [];
   for (let cur = x.parent != null ? byId.get(x.parent) : null, hops = 0; cur && hops < 64; hops++) { path.unshift(cur.title); cur = cur.parent != null ? byId.get(cur.parent) : null; }
-  const close = (_e, cx) => { delete A.pick[ns]; cx.notify(); };
-  return card(t, `mp-pt-${ns}-detail`).w(360).flex_none().p(T.pad.card).gap(T.sp.sm)
-    .child(h_flex().gap(T.sp.sm).items_start()
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(path.join(" › ")))
-        .child(div().text_size(T.text.base).font_semibold().whitespace_normal().child(x.title))
-        .child(div().text_size(T.text.xs).text_color(t.muted).child(`${x.level === "item" ? "Work item" : "Task"} ${x.id} · ${rowStatus(x)[0]}`)))
-      .child(button(t, `mp-pt-${ns}-detail-close`, "Close", close, { small: true, ghost: true })))
-    .children(detailRows({ byId }, x).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
-      .child(h_flex().gap(T.sp.sm).items_center()
-        .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
-        .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
-      .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(cardText(r)))));
+  const run = x.level !== "task" && x.level !== "item" ? null : v_flex().gap(T.sp.sm).children(detailRows({ byId }, x).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
+    .child(h_flex().gap(T.sp.sm).items_center()
+      .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
+      .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
+    .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(cardText(r)))));
+  return itemPanel(o, t, x, { path: path.join(" › "), status: rowStatus(x), progress, extra: run });
 }
 // A description field longer than the card holds is cut at a word, the full text being the item's own (plan detail).
 const CARD_TEXT_MAX = 320;
@@ -242,16 +240,22 @@ export function cardText(r) {
 }
 
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
-// open/closed rows apart. Epics and features start open; click a row to open or close its branch. A Task opens to its
-// work items; clicking a Task or a work item shows its detail beside the tree (task P10.SS1.SH1.T84).
-export function planTree(t, items, ns, labels = null) {
-  items = rollUpStatuses(items);
-  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
+// open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
+// click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
+// changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
+export function planTree(t, items, ns, labels = null, { host = null, ctx = null, why = "", refresh = null } = {}) {
+  const sort = planSort();
+  // Worked out once per plan, change and sort, not on every draw: a plan holds thousands of items.
+  const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
+  A.views ??= {};
+  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rollUpStatuses(items), sort) };
+  const o = { host, ns, ctx, why, sort, view: A.views[ns].view, sel: A.pick[ns] ?? null, names: (l) => labels?.[l] || LEVEL[l]?.[0] || l,
+    pick: (id) => { A.pick[ns] = id; }, close: (cx) => { delete A.pick[ns]; cx.notify(); }, refresh: refresh ?? (() => {}) };
+  items = o.view.items;
+  const name = o.names;
   const plural = (l) => (labels?.[l] ? `${labels[l].toLowerCase()}s` : PLURAL[l]);
   const counted = (n, l) => countedLabel(n, (labels?.[l] || LEVEL[l]?.[0] || l).toLowerCase(), plural(l));
-  const kids = new Map();
-  const ids = new Set(items.map((x) => x.id));
-  for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
+  const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
   const isOpen = (x) => open[x.id] ?? (x.level === "epic");
   const roll = new Map();
@@ -287,39 +291,46 @@ export function planTree(t, items, ns, labels = null) {
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
-    const pickable = x.level === "task" || x.level === "item";
-    return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
-      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover))
-      .hover((s) => s.bg(t.hover)).when(has || pickable, (el) => el.cursor_pointer().on_click((_e, cx) => {
-        if (has) open[x.id] = !isOpen(x);
-        if (pickable) A.pick[ns] = x.id;
-        cx.notify();
-      }))
+    const toggle = has ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null;
+    const mark = rowMark(o, t, x);
+    return planRow(o, t, h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
+      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) })
       .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
-      .child(div().flex_none().w(T.icon.row).child(has ? iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row) : div()))
+      .child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
       .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
       .child(div().flex_1().min_w(0).truncate().text_size(x.level === "epic" ? T.text.base : T.text.sm)
         .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
         .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
+      .when(Boolean(mark), (el) => el.child(mark))
       // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
       .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
       // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
       .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
+      .child(priorityChip(o, t, x))
       .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
         .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
   };
+  const sel = o.sel ? o.view.byId.get(o.sel) : null;
+  const sum = sel ? roll.get(sel.id) : null;
+  const panel = sel ? itemDetailCard(o, t, sel.id, sum && sel.level !== "task" && sel.level !== "item" ? `${sum.d} of ${sum.n} ${sum.n === 1 ? "task" : "tasks"} done` : "") : null;
+  // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
+  const aside = Boolean(panel && host?.takeSide);
+  if (aside) host.side = panel;
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)).join(" · ")))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} ${all.n === 1 ? "task" : "tasks"} done`))
       .child(div().flex_1())
+      .child(sortSwitch(t, ns))
       .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
-      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(A.pick[ns] ? 380 : 0).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)))
-      .when(Boolean(A.pick[ns]), (el) => { const d = itemDetailCard(t, items, A.pick[ns], ns); return d ? el.child(d) : el; }));
+      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
+        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense)))
+      .when(Boolean(panel) && !aside, (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
 
 // ------------------------------------------------------------ the plan as a map
@@ -576,6 +587,11 @@ export function artifactsView(ws, t, cx) {
   }
   const a = list.find((x) => x.key === A.sel) ?? list[0];
   const body = ensureBody(a, cx);
+  // An open item's panel takes its room first; where that leaves too little for the list of plans too, the list waits.
+  const picked = A.tab === "tree" && Boolean(A.pick[`a:${a.key}`]);
+  if (picked) ws.takeSide?.();
+  readDrafts(cx);
+  bindPlanKeys(cx);
   const wide = ws.contentW() >= 900;
   const pick = (x) => (_e, cx) => { A.sel = x.key; A.tab = "plan"; cx.notify(); };
   const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
@@ -587,8 +603,13 @@ export function artifactsView(ws, t, cx) {
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
   const projs = project ? arr(A.fmp).filter((p) => p.fm && base(p) === project) : [];
-  const own = a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
-  const tree = own ? own.tree : arr(body.tree);
+  const own = !a.spacedock && a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
+  // A project the page has only the short rows of (no details, no work items) is read whole from its plan file (P30.SS1.SH1.T62).
+  const short = Boolean(a.ctx) && isShort(arr(body.tree));
+  if (short) wantFull(a.ctx, cx);
+  const tree = own ? own.tree : short ? fullPlan(a.ctx.key)?.items ?? body.tree : arr(body.tree);
+  const edit = { host: ws, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
+    refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const extra = { held: projs.length ? taskSets(projs).held : [],
     readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
@@ -624,9 +645,10 @@ export function artifactsView(ws, t, cx) {
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
     .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, own?.labels ?? body.labels, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
     .when(!body.err && A.tab === "map" && n === 0 && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, own?.labels ?? body.labels)
+    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, own?.labels ?? body.labels, edit)
       : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
+  if (picked && !wide) return detail;
   return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
 }
 

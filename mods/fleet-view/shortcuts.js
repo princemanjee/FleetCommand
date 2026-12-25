@@ -53,6 +53,8 @@ export const SHORTCUTS = [
     ["→", "Actions for the row"],
     ["← →", "Board: column"],
     ["A  E", "Approve (dashboard) · done / edit (mailbox, clipboard)"],
+    ["E  P", "Plan: edit the item · set its priority (then its number)"],
+    ["⇧↑ ⇧↓  ⇧Home", "Plan: move the item up · down · to the top"],
     ["C", "Chat composer"],
     ["G D·M·T·S·C", "Go to Dashboard, Mailbox, Tokens, Settings, Clipboard"],
     ["G P·V·A", "Explorer: Projects, Machines, Agents"],
