@@ -497,13 +497,67 @@ describe("a level's template for one run", () => {
     expect(md).toContain("- 3. effort: medium\n");
   });
 
+  // Review finding 1 (message 0003): `--tools` and `--strict-mcp-config` on `fleetctl hq` took
+  // Agent, Skill, ToolSearch, AskUserQuestion, Monitor, Write and nearly every MCP server away
+  // from the First Mate.
+  test("the First Mate and the Orchestrator lose no built-in tool and no MCP server at launch", () => {
+    for (const level of ["machine", "orchestrator"] as const) {
+      const b = loadLevelTemplate(level, { ...LOAD });
+      const l = levelLaunch(CLAUDE, b, { probe: () => null });
+      const args = l.extraArgs;
+      // The model and effort are the template's; its tool list is approved, nothing more.
+      expect(l.model).toBe("opus");
+      expect(args.slice(0, 2)).toEqual(["--effort", "high"]);
+      expect(args).toContain(
+        `--allowedTools=${b.template.tools.allow.join(",")}`,
+      );
+      expect(args).toHaveLength(3);
+      // Nothing that removes a tool, a setting, a skill or an MCP server.
+      for (const cut of [
+        "--tools",
+        "--disallowedTools",
+        "--strict-mcp-config",
+        "--mcp-config",
+        "--no-chrome",
+        "--chrome",
+        "--setting-sources",
+        "--settings",
+        "--disable-slash-commands",
+      ])
+        expect(args.some((a) => a === cut || a.startsWith(`${cut}=`))).toBe(
+          false,
+        );
+      expect(l.report.applied.join("\n")).toContain("the built-in tools stay");
+      const block = levelBuiltLines(b, "x").join("\n");
+      expect(block).toContain(
+        "Your other built-in tools, your skills and your own MCP servers stay on.",
+      );
+      expect(block).not.toContain("are turned off");
+    }
+  });
+
+  test("an Admiral, a Commodore and a Captain keep their built-in tools; only the tools that edit files are off", () => {
+    for (const level of ["admiral", "commodore", "captain"] as const) {
+      const b = loadLevelTemplate(level, { ...LOAD });
+      const args = levelLaunch(CLAUDE, b, { probe: () => null }).extraArgs;
+      expect(args.some((a) => a.startsWith("--tools"))).toBe(false);
+      expect(args).toContain(
+        "--disallowedTools=Edit,Write,MultiEdit,NotebookEdit",
+      );
+      expect(args).toContain("--strict-mcp-config");
+      expect(levelBuiltLines(b, "x").join("\n")).toContain(
+        "Your other built-in tools and your skills stay on; Edit, Write, MultiEdit, NotebookEdit are turned off.",
+      );
+    }
+  });
+
   test("the launch carries the effort, the tools and the MCP servers, and keeps the user's own settings", () => {
     const b = loadLevelTemplate("captain", { ...LOAD });
     const l = levelLaunch(CLAUDE, b, { probe: () => null });
     expect(l.model).toBe("sonnet");
     const args = l.extraArgs.join(" ");
     expect(args).toContain("--effort medium");
-    expect(args).toContain("--tools=Read,Grep,Glob,Bash");
+    expect(args).not.toContain("--tools=");
     expect(args).toContain("--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)");
     expect(args).toContain("--strict-mcp-config");
     // Its skills come from the user's plugins, so the launch is not a worker's strict one.
@@ -524,12 +578,13 @@ describe("a level's template for one run", () => {
     expect(c.report.notSupported.join("\n")).toContain(
       "codex has no effort setting",
     );
-    // The First Mate keeps its browser.
-    const m = levelLaunch(CLAUDE, loadLevelTemplate("machine", { ...LOAD }), {
-      probe: () => null,
-    });
-    expect(m.extraArgs).toContain("--chrome");
-    expect(m.extraArgs.join(" ")).toContain("--effort high");
+    // A worker's launch is still the strict one: this rule is for orchestrator levels only.
+    const worker = claudeLimits(
+      { effort: "medium", tools: ["Read", "Edit"], mcp: [] },
+      { readText: () => null },
+    ).extraArgs.join(" ");
+    expect(worker).toContain("--tools=Read,Edit");
+    expect(worker).toContain("--setting-sources project,local");
   });
 });
 
