@@ -76,6 +76,17 @@ describe("the shifted clock preload", () => {
     ).toEqual([60, "2026-01-02T03:04:05.000Z"]);
   });
 
+  test("a file time set just after 1970, as a plain order number, is left alone", () => {
+    expect(
+      run(
+        "60",
+        `const fs = require("node:fs"); const f = require("node:os").tmpdir() + "/fc-epoch-" + process.pid;
+          fs.writeFileSync(f, ""); fs.utimesSync(f, 5, 5);
+          console.log(JSON.stringify(fs.statSync(f).mtimeMs)); fs.rmSync(f)`,
+      ),
+    ).toBe(5000);
+  });
+
   test("a clock a test froze is not moved", () => {
     expect(
       run(
