@@ -104,6 +104,9 @@ export function runCommand(c) {
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
+  // "words:<tag>": a check's own window says the words each part drew (words.js; task P30.SS2.SH1.T1). Nothing elsewhere.
+  const wm = /^words:(.+)$/.exec(String(c));
+  if (wm) { modOf("words", () => import("./words.js")).then((m) => m.sayWords(wm[1])).catch(() => {}); return; }
   // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
   const ga = /^go-agent:(.+)\|(.+)$/.exec(String(c));
   if (ga) {
