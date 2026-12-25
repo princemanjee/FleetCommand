@@ -1530,6 +1530,22 @@ export function liveUsable() {
  * plan is never shown as all of it. A cached plan is in at once. This machine's own records (fleetctl) do not count.
  */
 export const liveReadingPlans = () => liveUsable() && LIVE.pages?.planRead?.() === false;
+/**
+ * Task P10.SS1.SH1.T230: while the plan in view is read, how far it has come: { read, of }, where `read` is the items already
+ * in the page and `of` is about the whole (those plus what the store still reports as left in the plan's reads). Null when
+ * the plan is not being read or nothing of it is in yet. The page says "Reading the plan: read of about of", never a total.
+ */
+export function liveReadingCount(p) {
+  if (!liveReadingPlans() || !p) return null;
+  const read = Array.isArray(p.planItems) ? p.planItems.length : 0;
+  if (read === 0) return null;
+  // The machine's own count of the plan's items (its summary, read first) is the total; without one, what the reads still
+  // report as left.
+  const total = Object.values(p.counts ?? {}).reduce((n, c) => n + (Number(c) || 0), 0);
+  let left = 0;
+  for (const g of LIVE.values.progress?.values() ?? []) if (!g.done && g.plan === p.name) left += g.left ?? 0;
+  return { read, of: Math.max(read, total || read + left) };
+}
 /** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
 export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
 /**

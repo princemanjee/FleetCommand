@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingPlans } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -369,9 +369,20 @@ function takePlanCommand(now = Date.now()) {
   setShared("mp.planCmd", null);
   return now - Number(pc.at) < 15000 ? String(pc.id) : null;
 }
+// Task P10.SS1.SH1.T230 (timing): what the Plan tab last drew, for a check to time it: shared "mp.planDraw" with the Planets
+// drawn and whether the plan is still being read. Written only when that changes.
+function planDrawn(p, s, reading) {
+  const planets = s?.model?.levelCount?.epic ?? 0;
+  const sig = `${planets}|${reading}`;
+  if (s) { if (s.drawSig === sig) return; s.drawSig = sig; }
+  setShared("mp.planDraw", { plan: p?.name ?? null, planets, reading, at: Date.now() });
+}
 export function planTab(host, t, p, cx) {
-  // Task P10.SS1.SH1.T230: until the store's first read has ended, no count is drawn (a part of the plan is not the plan).
-  if (!demo() && liveReadingPlans()) return emptyLine(t, "mp-plan-empty", "Reading the plan…", null);
+  // Task P10.SS1.SH1.T230: while the plan is read, the Planets already in are drawn under "Reading the plan: N of about T",
+  // never as a total; before the first one is in, only "Reading the plan…" shows.
+  const reading = !demo() && liveReadingPlans();
+  const count = reading ? liveReadingCount(p) : null;
+  if (reading && !count) { planDrawn(p, null, true); return emptyLine(t, "mp-plan-empty", "Reading the plan…", null); }
   const s = state(host, p);
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
@@ -382,17 +393,19 @@ export function planTab(host, t, p, cx) {
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
   const pc = takePlanCommand();
   if (pc && s.model.byId.has(pc)) selectTask(p, s, pc);
+  planDrawn(p, s, reading);
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
+  const head = reading ? `Reading the plan: ${count.read} of about ${count.of}` : summaryLine(s.model);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(div().text_size(T.text.sm).text_color(t.muted).child(summaryLine(s.model)))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(head))
         .child(div().flex_1())
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "Board: while the plan is read" : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
     .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
