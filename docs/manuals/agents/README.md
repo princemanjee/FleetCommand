@@ -8,7 +8,7 @@ This page lists the built-in agent templates. It is written by a script from the
 
 - [What a template is](#what-a-template-is)
 - [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
-- [The 15 built-in templates](#the-15-built-in-templates)
+- [The 16 built-in templates](#the-16-built-in-templates)
 - [The 8 starter kits](#the-8-starter-kits)
 - [Index](#index)
 
@@ -23,7 +23,7 @@ A template is one small file that describes one kind of agent: its rank, its rol
 - The agent's work is checked by the person named in the template's done section, never by the agent itself.
 - To see the templates in force for a repo, run `fleetctl agent template check`.
 
-## The 15 built-in templates
+## The 16 built-in templates
 
 | Template | Rank | Role | Harness and model | Effort | Skills | Tools | MCP servers | Machines | Done steps |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -36,6 +36,7 @@ A template is one small file that describes one kind of agent: its rank, its rol
 | `front-end` | commander | Front-end agent: builds the screens and components for {task} and checks them in a real browser. | claude-code, sonnet | medium | `pl-frontend-design:ux-ui-developer`<br>`design:design-system`<br>`design:accessibility-review` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | `chrome-devtools` | any | The Task's Try it steps, run in a browser and seen working; bun run check passes. Checked by the First Mate. |
 | `iam` | commander | IAM agent: designs and builds the access, roles and sign-in rules for {task}. | claude-code, opus | medium | `pl-security:cyber-security-specialist`<br>`pl-architecture-infra:it-architect` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | none | any | The Task's Try it steps, run in the berth, including a refused-access case for every rule; bun run check passes. Checked by the First Mate. |
 | `marketing` | commander | Marketing agent: writes the copy, plans and outreach for {task}. | antigravity, Gemini Neon | medium | `pl-marketing-brand:salesperson`<br>`pl-marketing-brand:social-media-manager`<br>`pl-marketing-brand:seo-specialist` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`WebSearch`<br>`WebFetch` | none | any | The Task's Try it steps: the finished copy or plan in the named file, in the owner's voice where it speaks as him. Checked by the First Mate. |
+| `probe` | commander | Builder agent: builds {task} test-first in its own copy of the repo and proves it works. | claude-code, sonnet | medium | `mattpocock-skills:tdd` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | none | any | The Task's Try it steps, run in the berth; bun run check passes. Checked by the First Mate. |
 | `release-devops` | commander | Release and DevOps agent: builds, packages and publishes {task} from local builds. | claude-code, sonnet | medium | `pl-architecture-infra:devops-engineer`<br>`engineering:deploy-checklist` | `Read`<br>`Edit`<br>`Write`<br>`Grep`<br>`Glob`<br>`Bash` | none | any | The Task's Try it steps, run against the built output; bun run check passes. Checked by the First Mate. |
 | `researcher` | commander | Researcher agent: finds out {task} from sources and reports what it found, with links. | antigravity, Gemini Hydrogen | medium | `mattpocock-skills:research` | `Read`<br>`Grep`<br>`Glob`<br>`WebSearch`<br>`WebFetch`<br>read-only | `context7` | any | A written report that answers the question, with a source for every claim. Checked by the First Mate. |
 | `security-review` | commander | Security review agent: reviews {task} for security faults and reports findings; changes nothing. | claude-code, opus | high | `pl-code-review:code-reviewer`<br>`pl-security:cyber-security-specialist`<br>`pl-security:large-language-models-security-specialist` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(git diff:*)`<br>`Bash(git log:*)`<br>read-only | none | any | A findings report ranked by severity, each with file, line and a concrete failure case; no files changed. Checked by the First Mate. |
@@ -66,10 +67,10 @@ To build a new template from a starting template and kits, run `fleetctl agent t
 
 - **agent template** — [What a template is](#what-a-template-is)
 - **Commander** — [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
-- **done steps** — [The 15 built-in templates](#the-15-built-in-templates)
-- **effort** — [The 15 built-in templates](#the-15-built-in-templates)
+- **done steps** — [The 16 built-in templates](#the-16-built-in-templates)
+- **effort** — [The 16 built-in templates](#the-16-built-in-templates)
 - **First Mate** — [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
 - **kit** — [The 8 starter kits](#the-8-starter-kits)
-- **MCP servers** — [The 15 built-in templates](#the-15-built-in-templates)
+- **MCP servers** — [The 16 built-in templates](#the-16-built-in-templates)
 - **repo templates** — [What a template is](#what-a-template-is)
-- **skills** — [The 15 built-in templates](#the-15-built-in-templates)
+- **skills** — [The 16 built-in templates](#the-16-built-in-templates)

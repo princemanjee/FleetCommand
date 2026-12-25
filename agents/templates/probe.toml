@@ -1,0 +1,23 @@
+slug = "probe"
+title = "probe"
+rank = "commander"
+role = "Builder agent: builds {task} test-first in its own copy of the repo and proves it works."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = [ "mattpocock-skills:tdd" ]
+machines = []
+
+[tools]
+allow = [ "Read", "Edit", "Write", "Grep", "Glob", "Bash" ]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps, run in the berth; bun run check passes."
+
+[brief]
+lines = [
+  "Work only in your own copy and on your task branch.",
+]
