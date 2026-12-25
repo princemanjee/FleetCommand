@@ -1,31 +1,34 @@
-// Real-machine proof of a card's comments (plan task P21.SS2.SH1.T2, ticket 15).
+// Real proof of a card's comments in the window (plan task P21.SS2.SH1.T2, ticket 15).
 //
-// The real Herdr window with this checkout's FleetView, on a private herdr-core, a Herdr home, a fleet home and a sample
-// repository of its own in a temporary folder. A real Claude Code Commander on its cheapest model is dispatched on a
-// Task. A comment holding a word the agent has never seen is typed on the Task's card (`plan-comment:<task>|<words>`
-// puts it in the card's box and sends it, as the button does). The watcher delivers it; the agent answers with
-// `fleetctl task note`, then reports. The answer and the report must show on the card, and the comment must carry its
-// receipts. Frames: 0 the board, 1 the comment as sent, 2 the card with the agent's answer. Nothing real is read or changed.
+// The real Herdr window with this checkout's FleetView, hidden (dev/proof-window.ts), on a throwaway Herdr home, fleet
+// home, herdr-core and repository. A second private core, linked to the first as the machine `far`, stands for another
+// machine. A real Claude Code Commander on its cheapest model works on a Task on each. Every comment is put in the card's
+// box and sent as the button sends it (`plan-comment:<task>|<words>`). Pictures, in the out folder:
+//   1-sent                  before the watcher runs: the comment is in the inbox
+//   2-delivered             the watcher typed it to the agent
+//   3-answered              the agent's answer on the card
+//   4-finished-agent        the agent's terminal has ended: saved, not sent
+//   5-other-machine         sent to the agent on `far`
+//   6-other-machine-done    that agent took it and answered, on its own card there (no plan home joins the two here)
+//   7-other-machine-ended   that agent has ended too: not sent, and why
+//   8-error                 the plan file is damaged, so fleetctl fails: the words stay in the box; sent again, they are on the card once
+// The window reads its projects from a stand-in live store on 127.0.0.1, so no real secret, store or home is touched.
 //
-// The two halves can also run apart:
-//   --no-window     the agent's half. The comment is sent with the very call the card makes. The plan and the ledger
-//                   of the run are kept in the out folder.
-//   --from <dir>    the window's half, for a Linux container's virtual display: the card shows the records of that run
-//                   (frame 2), then a comment is typed on it (frame 3) and, no agent running there, must say it was not sent.
+// While the Mac's screen is locked a hidden window is given no frames: it draws only when a picture is asked for, and
+// what a draw starts (a read, a command) shows at the next. So a frame is asked for every second while the proof waits.
 //
-// Usage (from a source checkout): bun dev/p21-comments-proof.ts <out folder> [--model M] [--no-window | --from <dir>]
+// Usage (from a source checkout, on a Mac): bun dev/p21-comments-proof.ts <out folder>
 // Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   mkdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findShipClass, listAgents } from "../src/adapters.ts";
 import { dispatchTask } from "../src/dispatch.ts";
@@ -60,49 +63,98 @@ import {
   showWindowFlag,
 } from "./proof-window.ts";
 
-const PLATFORM = process.platform as Platform;
 const out = resolve(process.argv[2] ?? "p21-comments");
 mkdirSync(out, { recursive: true });
-const cls = findShipClass("claude-code");
-const mi = process.argv.indexOf("--model");
-const model = mi < 0 ? cls.cheapModel : process.argv[mi + 1];
-const noWindow = process.argv.includes("--no-window");
-const fi = process.argv.indexOf("--from");
-const from = fi < 0 ? undefined : resolve(process.argv[fi + 1] as string);
+const FAR_TASK = `${SHIP}.T7`;
 const started = Date.now();
 const say = (l: string): void =>
   console.log(`+${Math.round((Date.now() - started) / 1000)}s ${l}`);
 const word = `lantern${Math.floor(1000 + Math.random() * 9000)}`;
-
-const root = realpathSync(scratchDir("p21cm-"));
-const fleetHome = join(root, "fleet-home");
-const appHome = join(root, "herdr-home");
-const repo = join(root, "dock");
-const bin = join(root, "bin");
-for (const d of [fleetHome, appHome, repo, bin]) mkdirSync(d);
+const cls = findShipClass("claude-code");
 const cli = resolve(import.meta.dir, "..", "src", "cli.ts");
-// The agent's `fleetctl` is this checkout's, not the installed one.
-if (PLATFORM === "win32")
-  writeFileSync(
-    join(bin, "fleetctl.cmd"),
-    `@"${process.execPath}" "${cli}" %*\r\n`,
-  );
-else {
-  writeFileSync(
-    join(bin, "fleetctl"),
-    `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`,
-  );
-  chmodSync(join(bin, "fleetctl"), 0o755);
-}
-process.env.PATH = `${bin}${delimiter}${process.env.PATH ?? ""}`;
-process.env.FLEET_HOME = fleetHome;
+const hc = resolveProgram("hc", {
+  platform: process.platform as Platform,
+  pathEnv: process.env.PATH ?? "",
+  isFile: fsIsFile(process.platform as Platform),
+});
+const root = realpathSync(scratchDir("p21ln-"));
+// Every agent's `fleetctl` is this checkout's, not the installed one.
+const bin = join(root, "bin");
+mkdirSync(bin);
+writeFileSync(
+  join(bin, "fleetctl"),
+  `#!/bin/sh\nexec "${process.execPath}" "${cli}" "$@"\n`,
+);
+chmodSync(join(bin, "fleetctl"), 0o755);
+process.env.PATH = `${bin}:${process.env.PATH}`;
 process.env.FLEETCTL_NO_ICON = "1";
 process.env.FLEETCTL_NO_ROSTER_SYNC = "1";
+for (const k of [
+  "HC_SOCKET",
+  "HC_TERMINAL_SOCKET",
+  "HC_TERMINAL_ID",
+  "HC_SCOPE",
+  "FLEET_COMMANDER_TASK",
+  "FLEET_AGENT",
+])
+  delete process.env[k];
 
-let core: GateCore | undefined;
-let session: Awaited<ReturnType<typeof connectHc>> | undefined;
-let win: ProofWindow | undefined;
-let feeding: ReturnType<typeof setInterval> | undefined;
+interface Machine {
+  core: GateCore;
+  repo: string;
+  run(program: string, ...args: string[]): string;
+  fleetctl(...args: string[]): string;
+}
+const machines: Machine[] = [];
+function machine(name: string): Machine {
+  if (hc === undefined) throw new Error("no hc");
+  const home = join(root, name, "home");
+  const repo = join(root, name, "dock");
+  for (const d of [home, repo]) mkdirSync(d, { recursive: true });
+  const core = startCore(hc, home);
+  const run = (program: string, ...args: string[]): string => {
+    const r = spawnSync(program, args, {
+      cwd: repo,
+      env: core.env,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    if (r.status !== 0)
+      throw new Error(`${args.join(" ")}: ${(r.stderr || r.stdout).trim()}`);
+    return r.stdout.trim();
+  };
+  const m: Machine = {
+    core,
+    repo,
+    run,
+    fleetctl: (...a) => run(process.execPath, cli, ...a),
+  };
+  machines.push(m);
+  run("git", "init", "-q", "-b", "main");
+  run("git", "config", "user.email", "proof@example.invalid");
+  run("git", "config", "user.name", "proof");
+  run("git", "commit", "-q", "--allow-empty", "-m", "init");
+  m.fleetctl("commission", repo);
+  const plan = join(root, name, "plan.json");
+  writeFileSync(plan, JSON.stringify(SAMPLE_PLAN));
+  m.fleetctl("plan", "import", plan);
+  for (const [id, title] of [
+    [TASK, "Answer the owner's comments"],
+    [FAR_TASK, "The same, on another machine"],
+  ] as const)
+    m.fleetctl(
+      ...["task", "add", "--parent", SHIP, "--id", id],
+      ...["--title", title, "--desc"],
+      "This is a proof run. Wait for a message. When a comment on the card comes, do only what it asks, with fleetctl, and change no file. Do not run fleetctl report.",
+    );
+  return m;
+}
+const use = (m: Machine) => {
+  for (const [k, v] of Object.entries(m.core.env))
+    if (v !== undefined) process.env[k] = v;
+};
+const comments = (m: Machine, task: string): TaskComment[] =>
+  JSON.parse(m.fleetctl("task", "comments", task, "--json"));
 
 // The window reads its projects from a live store, as a real one does: a FakeStore on 127.0.0.1 holding this proof's
 // plan (as dev/t230-stand-in-plan-window.ts).
@@ -133,345 +185,353 @@ const serveStore = () =>
     },
   });
 let server: ReturnType<typeof serveStore> | undefined;
-let watching: Promise<unknown> | undefined;
-const stop = new AbortController();
-let ok = false;
-const must = (program: string, args: string[], cwd = repo): string => {
-  const r = spawnSync(program, args, {
-    cwd,
-    env: core?.env ?? process.env,
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 120_000,
-  });
-  if (r.status !== 0)
-    throw new Error(`${args.join(" ")}: ${(r.stderr || r.stdout).trim()}`);
-  return r.stdout.trim();
-};
-const fleetctl = (...a: string[]) => must(process.execPath, [cli, ...a]);
-const comments = (): TaskComment[] =>
-  JSON.parse(fleetctl("task", "comments", TASK, "--json"));
-try {
-  const hc = resolveProgram("hc", {
-    platform: PLATFORM,
-    pathEnv: process.env.PATH ?? "",
-    isFile: fsIsFile(PLATFORM),
-  });
-  const app = findHerdrApp({ includeDefault: true }) ?? "";
-  if (hc === undefined || (!noWindow && app === ""))
-    throw new Error("no hc or no herdr-app");
-  core = startCore(hc, fleetHome);
-  for (const k of [
-    "HC_SOCKET",
-    "HC_TERMINAL_SOCKET",
-    "HC_TERMINAL_ID",
-    "HC_SCOPE",
-    "FLEET_COMMANDER_TASK",
-    "FLEET_AGENT",
-  ])
-    delete process.env[k];
-  for (const [k, v] of Object.entries(core.env))
-    if (v !== undefined) process.env[k] = v;
+let feeding: ReturnType<typeof setInterval> | undefined;
+let win: ProofWindow | undefined;
+const appHome = join(root, "herdr");
+const shared = (): Record<string, unknown> =>
+  JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
+const app = findHerdrApp({ includeDefault: true }) ?? "";
 
-  must("git", ["init", "-q", "-b", "main"]);
-  must("git", ["config", "user.email", "proof@example.invalid"]);
-  must("git", ["config", "user.name", "proof"]);
-  must("git", ["commit", "-q", "--allow-empty", "-m", "init"]);
-  fleetctl("commission", repo);
-  const ledgerDir = join(repo, ".fleet", "ledger");
-  const records = ["plan.json", "events.jsonl"];
-  const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
-  const run = (a: string[]) =>
-    spawnSync(app, a, {
-      env,
-      encoding: "utf8",
-      timeout: 30_000,
-      windowsHide: true,
-    });
-  const shot = (name: string) => {
-    if (noWindow) return;
-    const f = join(out, `${name}.png`);
-    const r = run(["shot", f]);
-    say(`frame ${f} ${r.status === 0 ? "" : r.stderr}`);
+/** Open the window on `m`'s project and wait until it has drawn the plan and measured this computer. */
+async function openWindow(m: Machine) {
+  mkdirSync(appHome);
+  // No update is offered in the pictures, and the running version's notes count as read.
+  const env = {
+    ...m.core.env,
+    HERDR_APP_HOME: appHome,
+    HERDR_APP_PATH: app,
+    HERDR_APP_NO_UPDATE: "1",
   };
-  // A window kept off every screen runs a page's timers only while something drives it, so it is driven while it waits.
-  const drive = async (ms: number) => {
-    if (noWindow) return sleep(ms);
-    for (const end = Date.now() + ms; Date.now() < end; await sleep(1500))
-      run(["do", "fleet-view.go:project:dock@plan"]);
-  };
-  const openWindow = async () => {
-    const il: string[] = [];
-    const ic = runInstallCommand(["ui"], {
-      out: (l) => il.push(l),
-      err: (l) => il.push(l),
-      herdrHome: appHome,
-      env,
-      srcDir: resolve(import.meta.dir, "..", "src"),
-      execPath: process.execPath,
-      ask: () => false,
-    });
-    if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
-    // The window's own fleetctl answers the store's password itself, so no real secret is ever read.
-    const asks = join(bin, "window-fleetctl.ts");
-    writeFileSync(
-      asks,
-      `const a = process.argv.slice(2);
+  const version = /\d+\.\d+\.\d+/.exec(
+    spawnSync(app, ["--version"], { env, encoding: "utf8" }).stdout,
+  )?.[0];
+  const lines: string[] = [];
+  const code = await runInstallCommand(["ui"], {
+    out: (l) => lines.push(l),
+    err: (l) => lines.push(l),
+    herdrHome: appHome,
+    env,
+    srcDir: resolve(import.meta.dir, "..", "src"),
+    execPath: process.execPath,
+    ask: () => false,
+  });
+  if (code !== 0) throw new Error(`install ui: ${lines.join("\n")}`);
+  const json = (f: string, v: unknown) =>
+    writeFileSync(join(appHome, f), JSON.stringify(v));
+  json("update-notes.json", { last_run: version, presented: [version] });
+  json("shared.json", { "frame.welcomed": "finished" });
+  json("window.json", { state: "windowed", bounds: [0, 0, 1900, 1300] });
+  // The window's own fleetctl answers the store's password itself, so no real secret is ever read.
+  const asks = join(bin, "window-fleetctl.ts");
+  writeFileSync(
+    asks,
+    `const a = process.argv.slice(2);
 if (a[0] === "secret" && a[1] === "get") { console.log("proof"); process.exit(0); }
 process.argv = [process.argv[0], ${JSON.stringify(cli)}, ...a];
 const { main } = await import(${JSON.stringify(cli)});
 process.exit(await main(a));
 `,
-    );
-    writeFileSync(
-      join(appHome, "mods", "fleet-view", "fleetctl.json"),
-      JSON.stringify({ command: process.execPath, args: [asks] }),
-    );
-    const s = await connectHc({ env: core?.env });
-    const self = await selfCore(createHcClient(s));
-    s.close();
-    if (self === null) throw new Error("the private core says no name");
-    const here = nameToken(self.name);
-    server = serveStore();
-    writeJoin(fleetHome, {
-      machine: here,
-      hub: "mac",
-      host: "127.0.0.1",
-      tcpPort: 1,
-      wsPort: server.port as number,
-      joinedAt: new Date().toISOString(),
-    });
-    const w = { machine: here, spacedock: "dock" };
-    const apply = (changes: KeyChange[]) => {
-      for (const c of changes)
-        if (c.op === "put") store.put(c.bucket, c.key, c.value);
-        else if (c.op === "delete") store.del(c.bucket, c.key);
-    };
-    let before: unknown = null;
-    // What the watcher puts: this machine is here, and the plan as it stands.
-    const pass = () => {
-      store.put("fleet", `${here}._.machine`, {
-        reachable: true,
-        version: getVersion(),
-        os: PLATFORM === "darwin" ? "macos" : PLATFORM,
-        watcher: { lastPassAt: new Date().toISOString() },
-      });
-      const now = JSON.parse(
-        readFileSync(join(ledgerDir, "plan.json"), "utf8"),
-      );
-      apply(planChanges(w, before, now));
-      before = now;
-    };
-    apply(
-      dockPassChanges(w, {
-        name: "dock",
-        path: repo,
-        portable: repo,
-        remote: "",
-      }),
-    );
-    pass();
-    feeding = setInterval(pass, 3000);
-    writeFileSync(
-      join(appHome, "shared.json"),
-      JSON.stringify({ "frame.welcomed": "finished" }),
-    );
-    writeFileSync(
-      join(appHome, "window.json"),
-      JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1300] }),
-    );
-    win = openProofWindow({
-      app,
-      env,
-      appHome,
-      name: `fc-proof-p21c-${process.pid}`,
-      show: showWindowFlag(),
-    });
-    for (let i = 0; run(["status"]).status !== 0; i++) {
-      if (i > 120) throw new Error("no window");
-      await sleep(500);
-    }
-    run(["do", "layout.switch", "--name", "fleet-view"]);
-    const drawn = () =>
-      readFileSync(join(appHome, "shared.json"), "utf8").includes(
-        '"mp.planDraw"',
-      );
-    for (const end = Date.now() + 40_000; !drawn(); await drive(1000))
-      if (Date.now() > end) {
-        shot("0-no-plan");
-        throw new Error("the window never drew the plan");
-      }
-    say("the window drew the plan");
-    await drive(3000);
+  );
+  json(join("mods", "fleet-view", "fleetctl.json"), {
+    command: process.execPath,
+    args: [asks],
+  });
+  const s = await connectHc({ env: m.core.env });
+  const self = await selfCore(createHcClient(s));
+  s.close();
+  if (self === null) throw new Error("the private core says no name");
+  const here = nameToken(self.name);
+  server = serveStore();
+  writeJoin(m.core.env.FLEET_HOME as string, {
+    machine: here,
+    hub: "mac",
+    host: "127.0.0.1",
+    tcpPort: 1,
+    wsPort: server.port as number,
+    joinedAt: new Date().toISOString(),
+  });
+  const w = { machine: here, spacedock: "dock" };
+  const apply = (changes: KeyChange[]) => {
+    for (const c of changes)
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+      else if (c.op === "delete") store.del(c.bucket, c.key);
   };
-  // The comment as the card's box sends it (commentCall in planmodel.js).
-  const type = async (text: string): Promise<TaskComment> => {
-    if (noWindow) fleetctl("task", "note", TASK, text, "--by", "admiral");
-    else run(["do", `fleet-view.plan-comment:${TASK}|${text}`]);
-    for (let i = 0; i < 40; i++) {
-      const c = comments().find((x) => x.text === text);
-      // The window's half runs no agent, so there the card must say that it was not sent.
-      const settled =
-        from === undefined ? c?.receipt?.state === "accepted" : c?.notSent;
-      if (c?.kind === "owner" && settled) return c;
-      await drive(500);
-    }
-    shot("0-no-comment");
-    throw new Error(
-      "the comment never became the owner's note with what became of it",
-    );
-  };
-  if (from !== undefined) {
-    for (const f of records) copyFileSync(join(from, f), join(ledgerDir, f));
-    await openWindow();
-    run(["do", `fleet-view.plan-comments:${TASK}`]);
-    await drive(8000);
-    shot("2-agent-answered");
-    const c = await type("Thank you. Typed on the card in the window.");
-    say(`the comment typed on the card: ${JSON.stringify(c)}`);
-    await drive(8000);
-    shot("3-comment-typed");
-    ok = true;
-  } else {
-    const plan = join(root, "plan.json");
-    writeFileSync(plan, JSON.stringify(SAMPLE_PLAN));
-    fleetctl("plan", "import", plan);
-    fleetctl(
-      ...["task", "add", "--parent", SHIP, "--id", TASK],
-      ...["--title", "Answer the owner's comments"],
-      "--desc",
-      "This is a proof run. Wait for a message. When a comment on the card comes, do only what it asks, with fleetctl, and change no file.",
-    );
-    // An old note, written before this Task: it must show as it is.
-    fleetctl(
-      "task",
-      "note",
-      TASK,
-      "An older note of an agent",
-      "--by",
-      "alice",
-    );
-
-    session = await connectHc({ env: core.env, timeoutMs: 120_000 });
-    const client = createHcClient(session);
-    await client.hello();
-    const d = await dispatchTask(
-      client,
-      {
-        task: TASK,
-        repo,
-        kind: "scout",
-        shipClass: cls,
-        model,
-        readyTimeoutMs: 180_000,
-      },
-      {},
-    );
-    say(`dispatched ${cls.name} (${model}) at ${d.address}`);
-
-    if (!noWindow) await openWindow();
-    shot("0-board");
-
-    // The comment goes out while no watcher runs, so frame 1 shows it accepted and not yet delivered.
-    const ask = `Please answer this comment on the card with the word ${word}, then run: fleetctl report done "answered the comment"`;
-    // Sent once its first turn is over, so the watcher must type it: an agent still starting reads its inbox itself.
-    for (let i = 0; ; i++) {
-      const row = (await listAgents(client)).find(
-        (x) => x.address === d.address,
-      );
-      if (row?.state === "blocked")
-        await createTerminalOps(client).keys(d.address, ["enter"]);
-      if (row?.state !== "working" && (row?.turn ?? 0) > 0) break;
-      if (i > 120) throw new Error("the agent never finished its first turn");
-      await sleep(500);
-    }
-    say("the agent's first turn is over");
-    say(`the comment is a note: ${JSON.stringify(await type(ask))}`);
-    await drive(8000);
-    shot("1-comment-sent");
-
-    const off = {
-      verifyMs: null,
-      monitorMs: null,
-      tokensMs: null,
-      rosterMs: null,
-      clonesMs: null,
-      providerMs: null,
-      routeMs: null,
-      memoryMs: null,
-      kernelMs: null,
-      macSecurityMs: null,
-      brandMs: null,
-      servicesMs: null,
-      fleetMainMs: null,
-      unblockMs: null,
-      liveFeed: null,
-      deltaSync: null,
-      loopsMs: null,
-      answerMs: null,
-      sleepAfterMs: null,
-      landMs: null,
-    };
-    watching = runWatcher({
-      fleetHome,
-      connect: { env: core.env },
-      signal: stop.signal,
-      log: (l) => say(`  watcher: ${l}`),
-      ...off,
+  let before: unknown = null;
+  // What the watcher puts: this machine is here, and the plan as it stands.
+  const pass = () => {
+    store.put("fleet", `${here}._.machine`, {
+      reachable: true,
+      version: getVersion(),
+      os: "macos",
+      watcher: { lastPassAt: new Date().toISOString() },
     });
-    const find = () => {
-      const all = comments();
-      return {
-        note: all.find(
-          (c) =>
-            c.source === "note" && c.kind === "agent" && c.text.includes(word),
-        ),
-        report: all.find((c) => c.source === "report" && c.state === "done"),
-        receipt: all.find((c) => c.text === ask)?.receipt,
-      };
-    };
-    const deadline = Date.now() + 4 * 60_000;
-    let got = find();
-    let last = "";
-    while (!got.note || !got.report || got.receipt?.state !== "completed") {
-      if (Date.now() > deadline) {
-        shot("2-timed-out");
-        throw new Error(`not all seen in time: ${JSON.stringify(got)}`);
-      }
-      for (const a of await listAgents(client))
-        if (a.state === "blocked") {
-          say("the agent is at a permission prompt; pressing enter");
-          await createTerminalOps(client).keys(a.address, ["enter"]);
-        }
-      if (got.receipt?.state !== last) {
-        last = got.receipt?.state ?? "";
-        say(`the comment's receipt: ${last}`);
-      }
-      await sleep(1500);
-      got = find();
+    let now: unknown;
+    try {
+      now = JSON.parse(readFileSync(planOf(m), "utf8"));
+    } catch {
+      return; // damaged for the error's picture
     }
-    say(`the agent's answer: ${JSON.stringify(got.note)}`);
-    say(`the agent's report: ${JSON.stringify(got.report)}`);
-    say(`the comment's receipts: ${JSON.stringify(got.receipt)}`);
-    // Nothing is pressed: the open card reads its comments again by itself.
-    await drive(9000);
-    shot("2-agent-answered");
-    const all = fleetctl("task", "comments", TASK);
-    writeFileSync(join(out, "comments.txt"), `${all}\n`);
-    console.log(all);
-    for (const f of records) copyFileSync(join(ledgerDir, f), join(out, f));
-    ok = true;
+    apply(planChanges(w, before, now));
+    before = now;
+  };
+  apply(
+    dockPassChanges(w, {
+      name: "dock",
+      path: m.repo,
+      portable: m.repo,
+      remote: "",
+    }),
+  );
+  pass();
+  feeding = setInterval(pass, 3000);
+  const run = (...a: string[]) =>
+    spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-p21c-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  say(`the window is opened (${win.how}), herdr-app ${version}`);
+  await until("the window", 60, () => run("status").status === 0);
+  run("do", "layout.switch", "--name", "fleet-view");
+  draw = () => void run("shot", join(root, "frame.png"));
+  // Opened once: each opening of a page starts its read again.
+  run("do", "fleet-view.go:project:dock@plan");
+  await until("the plan drawn", 60, () => "mp.planDraw" in shared());
+  const measured = () =>
+    Object.values(
+      (shared()["mp.vmstats"] ?? {}) as Record<string, { ok?: boolean }>,
+    ).some((x) => x?.ok);
+  return {
+    measured: () => until("CPU, RAM and Disk measured", 60, measured),
+    do: (c: string) => run("do", `fleet-view.${c}`),
+    errors: () => /"errors": \[[^\]]*\]/.exec(run("status").stdout)?.[0],
+    shot: (name: string) => {
+      const f = join(out, `${name}.png`);
+      const r = run("shot", f);
+      if (r.status !== 0) throw new Error(`${name}: ${r.stderr}`);
+      say(`picture ${name}`);
+    },
+  };
+}
+const planOf = (m: Machine) => join(m.repo, ".fleet", "ledger", "plan.json");
+/** Has the window draw a frame; nothing before it is open. */
+let draw = (): void => {};
+/** Wait `ms` with the window drawing. */
+async function wait(ms: number): Promise<void> {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(700)) draw();
+}
+async function until(
+  what: string,
+  seconds: number,
+  ok: () => boolean | Promise<boolean>,
+): Promise<void> {
+  for (const end = Date.now() + seconds * 1000; !(await ok()); ) {
+    if (Date.now() > end) throw new Error(`not in ${seconds} s: ${what}`);
+    draw();
+    await sleep(500);
   }
+}
+
+const stop = new AbortController();
+let watching: Promise<unknown> | undefined;
+const sessions: Awaited<ReturnType<typeof connectHc>>[] = [];
+let ok = false;
+/** Start a real agent on `task` on `m`. */
+async function agentOn(m: Machine, task: string) {
+  use(m);
+  const session = await connectHc({ env: m.core.env, timeoutMs: 120_000 });
+  sessions.push(session);
+  const client = createHcClient(session);
+  await client.hello();
+  const { address } = await dispatchTask(
+    client,
+    {
+      task,
+      repo: m.repo,
+      kind: "scout",
+      shipClass: cls,
+      model: cls.cheapModel,
+      readyTimeoutMs: 180_000,
+    },
+    {},
+  );
+  const row = async () =>
+    (await listAgents(client)).find((x) => x.address === address);
+  // A permission prompt is answered as the owner would, so the agent goes on.
+  const nudge = async () => {
+    if ((await row())?.state === "blocked")
+      await createTerminalOps(client).keys(address, ["enter"]);
+  };
+  return {
+    address,
+    nudge,
+    firstTurn: () =>
+      until(`the first turn of ${address}`, 90, async () => {
+        await nudge();
+        const r = await row();
+        return r?.state !== "working" && (r?.turn ?? 0) > 0;
+      }),
+    end: async () => {
+      m.run(hc as string, "kill", address);
+      await until(`${address} ended`, 20, async () => {
+        const r = await row();
+        return r === undefined || r.state === "exited";
+      });
+    },
+  };
+}
+try {
+  const near = machine("near");
+  const far = machine("far");
+  const e = far.core.env;
+  near.run(
+    hc as string,
+    ...["machine", "add", "--name", "far", "--session", String(e.HC_SESSION)],
+    ...["--via", `env XDG_STATE_HOME='${e.XDG_STATE_HOME}' sh -c`, "--json"],
+  );
+  say("two private cores run; the first is linked to the second as `far`");
+
+  const farAgent = await agentOn(far, FAR_TASK);
+  const nearAgent = await agentOn(near, TASK);
+  say("a real agent is dispatched on each");
+  // The shared plan names the machine the work runs on, as a dispatch there writes it.
+  near.fleetctl(
+    "plan",
+    "set",
+    FAR_TASK,
+    "--machine",
+    "far",
+    "--status",
+    "doing",
+  );
+  const w = await openWindow(near);
+  await Promise.all([
+    farAgent.firstTurn(),
+    nearAgent.firstTurn(),
+    w.measured(),
+  ]);
+  say("both agents wait; the window has drawn the plan");
+
+  const find = (task: string, text: string) =>
+    comments(near, task).find((c) => c.text === text);
+  /** Type `text` in the card's box and send it, as the button does; resolves once it is on the card. */
+  const type = async (task: string, text: string) => {
+    w.do(`plan-comment:${task}|${text}`);
+    await until(`"${text}" on the card`, 20, () => {
+      const c = find(task, text);
+      return c?.receipt !== undefined || c?.notSent !== undefined;
+    });
+    const c = find(task, text);
+    say(`${task}: ${JSON.stringify(c?.receipt ?? c?.notSent)}`);
+    await wait(1500);
+    return c;
+  };
+  const answered = (m: Machine, task: string) =>
+    comments(m, task).some((c) => c.kind === "agent" && c.text.includes(word));
+  const REREAD = 7000; // the open tab reads again every 5 s
+
+  const ask = `Please run "sleep 15", then answer this comment on the card with the word ${word}`;
+  w.do(`plan-comments:${TASK}`);
+  await wait(2000);
+  await type(TASK, ask);
+  w.shot("1-sent");
+  watching = runWatcher({
+    fleetHome: near.core.env.FLEET_HOME as string,
+    connect: { env: near.core.env },
+    signal: stop.signal,
+    log: (l) => say(`  watcher here: ${l}`),
+    verifyMs: null,
+    monitorMs: null,
+    tokensMs: null,
+    rosterMs: null,
+    clonesMs: null,
+    providerMs: null,
+    routeMs: null,
+    memoryMs: null,
+    kernelMs: null,
+    macSecurityMs: null,
+    brandMs: null,
+    servicesMs: null,
+    fleetMainMs: null,
+    unblockMs: null,
+    liveFeed: null,
+    deltaSync: null,
+    loopsMs: null,
+    answerMs: null,
+    sleepAfterMs: null,
+    landMs: null,
+  });
+  await until("the comment delivered", 60, () =>
+    ["delivered", "completed"].includes(find(TASK, ask)?.receipt?.state ?? ""),
+  );
+  await wait(REREAD);
+  w.shot("2-delivered");
+  await until("the agent's answer and the last receipt", 120, async () => {
+    await nearAgent.nudge();
+    return (
+      answered(near, TASK) && find(TASK, ask)?.receipt?.state === "completed"
+    );
+  });
+  await wait(REREAD);
+  w.shot("3-answered");
+
+  await nearAgent.end();
+  const late = await type(TASK, "One more thing");
+  if (late?.notSent !== "no agent is running on this Task")
+    throw new Error("the ended agent was not said");
+  w.shot("4-finished-agent");
+
+  w.do(`plan-comments:${FAR_TASK}`);
+  await wait(2000);
+  await type(FAR_TASK, ask);
+  w.shot("5-other-machine");
+  await until("the answer on far, and its receipt here", 120, async () => {
+    await farAgent.nudge();
+    return (
+      answered(far, FAR_TASK) &&
+      find(FAR_TASK, ask)?.receipt?.state === "completed"
+    );
+  });
+  say("the agent on far answered on its card there");
+  await wait(REREAD);
+  w.shot("6-other-machine-done");
+  await farAgent.end();
+  await sleep(1000);
+  const gone = await type(FAR_TASK, "And one more");
+  if (!gone?.notSent?.startsWith("its agent was started on far"))
+    throw new Error("the ended agent on far was not said");
+  w.shot("7-other-machine-ended");
+
+  const lost = "Words that must not be lost";
+  const good = readFileSync(planOf(near));
+  writeFileSync(planOf(near), "{ half");
+  w.do(`plan-comment:${FAR_TASK}|${lost}`);
+  await wait(3000);
+  w.shot("8-error");
+  writeFileSync(planOf(near), good);
+  if (find(FAR_TASK, lost)) throw new Error("the send did not fail");
+  await type(FAR_TASK, lost);
+  const n = comments(near, FAR_TASK).filter((c) => c.text === lost).length;
+  if (n !== 1) throw new Error(`sent again, the comment is there ${n} times`);
+  say("sent again after the error, it is on the card once");
+  const errors = w.errors();
+  say(`the window reports ${errors}`);
+  if (errors !== '"errors": []') throw new Error("the window has errors");
+  ok = true;
 } catch (e) {
   say(`FAILED: ${(e as Error).message}`);
 } finally {
   stop.abort();
-  clearInterval(feeding);
   await Promise.race([watching, sleep(5000)]).catch(() => {});
+  draw = () => {};
+  clearInterval(feeding);
   win?.close();
-  session?.close();
+  for (const x of sessions) x.close();
   void server?.stop(true);
-  core?.stop();
+  for (const m of machines) m.core.stop();
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
 console.log(ok ? "RESULT PASS" : "RESULT FAIL");

@@ -92,7 +92,7 @@ test("the toast after a comment says what fleetctl did with it", () => {
     m.commentToast("T1", "ok\nnot sent: no agent is running on this Task"),
   ).toEqual([
     "Comment saved, not sent",
-    "It is on the card of T1, but no agent got it: no agent is running on this Task.",
+    "No agent is running on this Task. It is on the card of T1.",
     "info",
   ]);
   expect(m.commentToast("T1", "ok")[0]).toBe("Comment saved, not sent");
