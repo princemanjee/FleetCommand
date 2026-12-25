@@ -18,6 +18,8 @@
 //   look <layout> [theme] fleet-view or fleet-view-lcars, with a theme of Herdr's (hyper-view-dark)
 //   size <width> <height>  the window closed and opened again at that size
 //   agent <name> <task or -> <role> <state>   (--live) an agent of Harbour: a real process that does nothing and says its state
+//   crowd                 (--live) the store also holds test/big-fleet.ts: 9 more machines, 12 projects, 300 agents, 40 running
+//   draws <word>          how many of the sidebar's draws began, ended and how long they took since the last look at them
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
@@ -35,6 +37,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { bigFleet, machineNames } from "../test/big-fleet.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
 if (process.platform !== "win32")
@@ -187,6 +190,7 @@ let feedLag = 1000;
 let putAgent: ((task: string, name: string) => void) | undefined;
 let macHeardAt: number | null = null; // when it was last heard from, once it is off
 let beatNow: (() => void) | undefined;
+let crowd: (() => void) | undefined;
 let storeOff: (() => void) | undefined;
 let storeOn: (() => void) | undefined;
 async function startStore(): Promise<void> {
@@ -307,8 +311,70 @@ async function startStore(): Promise<void> {
       if (c.op === "put") store.put(c.bucket, c.key, c.value);
     sums.sent();
   };
+  const boxes: string[] = [];
+  crowd = () => {
+    const { projects, terminals } = bigFleet();
+    const runs = new Map(terminals.map((t) => [t.address, t.status]));
+    const at = new Date().toISOString();
+    boxes.push(...machineNames.slice(1));
+    beat();
+    for (const p of projects) {
+      // The two of this machine go to the last one: here the core says who runs, and it has no terminals of theirs.
+      const box = p.fleet === "local" ? (boxes.at(-1) as string) : p.fleet;
+      const of = { machine: box, spacedock: p.name };
+      apply(
+        dockPassChanges(of, {
+          name: p.name,
+          path: p.path,
+          portable: `~/${p.name}`,
+          remote: "",
+        } as Parameters<typeof dockPassChanges>[1]),
+      );
+      const items = [
+        { id: "P1", level: "epic", parent: null, title: `All of ${p.name}` },
+        { id: "P1.SS1", level: "feature", parent: "P1", title: "One part" },
+        { id: "P1.SS1.SH1", level: "sprint", parent: "P1.SS1", title: "First" },
+        ...p.tasks.map((t: { status: string }, i: number) => ({
+          ...t,
+          id: `P1.SS1.SH1.T${i + 1}`,
+          parent: "P1.SS1.SH1",
+          ref: i + 1,
+          after: [],
+          priority: "normal",
+        })),
+      ];
+      apply(
+        planChanges(of, null, {
+          project: p.name,
+          title: p.name,
+          items: items.map((x) => ({ status: "doing", desc: "", ...x })),
+        }),
+      );
+      for (const [i, a] of p.agents.entries()) {
+        const status = runs.get(a.address);
+        const task = `P1.SS1.SH1.T${i + 1}`;
+        const key = `${box}.${p.name}.${task}`;
+        const row = {
+          id: task,
+          task,
+          name: `cmd-${task.toLowerCase()}`,
+          class: "claude-code",
+          role: "commander",
+          rank: "build",
+          at,
+          ...(status ? { live: { status, at } } : {}),
+          ...(a.asleep ? { asleep: true, sleptAt: a.asleepSince } : {}),
+        };
+        store.put("agents", key, row);
+        sums.note("agents", key, row);
+      }
+    }
+    for (const c of sums.changes())
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+    sums.sent();
+  };
   const beat = () => {
-    for (const m of [machine, "mac"])
+    for (const m of [machine, "mac", ...boxes])
       store.put("fleet", `${m}._.machine`, {
         reachable: true,
         version: getVersion(),
@@ -351,7 +417,7 @@ function install(): void {
     err: (l) => said.push(l),
     herdrHome: appHome,
     env,
-    srcDir: join(top, "src"),
+    srcDir: join(process.env.T62_FROM ?? top, "src"),
     execPath: process.execPath,
     ask: () => false,
   });
@@ -373,6 +439,7 @@ function install(): void {
     words = words.replace(from, () => to);
   }
   writeFileSync(lib, words);
+  timeDraws();
   if (!live) return;
   // The stand-in asks for no password: this window's own copy of the mod is given a made-up one, so the owner's is never read.
   const f = join(appHome, "mods", "fleet-view", "livestart.js");
@@ -386,6 +453,64 @@ function install(): void {
       'password: async () => ({ ok: true, value: "made-up" })',
     ),
   );
+}
+
+/** This window's own copy of the sidebar writes down when each of its draws began and how long it took, 20 to a file. */
+function timeDraws(): void {
+  const f = join(appHome, "mods", "fleet-view", "sidebar.js");
+  const text = readFileSync(f, "utf8");
+  const from = "  render(cx) {\n    const t = theme();";
+  if (text.split(from).length !== 2)
+    throw new Error("the sidebar draws in another way now");
+  const to = JSON.stringify(join(appHome, "draws"));
+  writeFileSync(
+    f,
+    `${text.replace(
+      from,
+      () => `  render(cx) {
+    const D = (globalThis.__t62 ??= { began: 0, ms: [], n: 0, parts: {} });
+    D.began++;
+    const at = Date.now();
+    const el = this.renderNow(cx);
+    D.ms.push(Date.now() - at);
+    if (D.ms.length >= 20) { const said = JSON.stringify(D), n = ++D.n; D.began = 0; D.ms = []; D.parts = {}; Promise.resolve().then(() => writeDraws(${to} + "-" + at + "-" + n + ".json", said)).catch(() => {}); }
+    return el;
+  }
+  renderNow(cx) {
+    const t = theme();`,
+    )}
+import { writeTextFile as writeDraws } from "herdr";
+for (const k of ["syncMode", "takeFocus", "activityBar", "build", "row", "addOf"]) {
+  const was = Sidebar.prototype[k];
+  if (was) Sidebar.prototype[k] = function (...a) {
+    const at = Date.now();
+    try { return was.apply(this, a); } finally { const P = globalThis.__t62?.parts; if (P) P[k] = (P[k] ?? 0) + Date.now() - at; }
+  };
+}
+`,
+  );
+}
+const drawsRead = new Set<string>();
+function draws(): string {
+  let began = 0;
+  const ms: number[] = [];
+  const parts: Record<string, number> = {};
+  for (const x of readdirSync(appHome)) {
+    if (!/^draws-.*\.json$/.test(x) || drawsRead.has(x)) continue;
+    drawsRead.add(x);
+    const d = JSON.parse(readFileSync(join(appHome, x), "utf8"));
+    began += d.began;
+    ms.push(...d.ms);
+    for (const [k, v] of Object.entries(d.parts))
+      parts[k] = (parts[k] ?? 0) + (v as number);
+  }
+  ms.sort((a, b) => a - b);
+  const at = (q: number) => ms[Math.min(ms.length - 1, (ms.length * q) | 0)];
+  return `sidebar draws: ${began} began, ${ms.length} ended, ${began - ms.length} cut off; middle ${at(0.5)} ms, 95% ${at(0.95)} ms, worst ${at(1)} ms; of a draw's ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms on average: ${Object.entries(
+    parts,
+  )
+    .map(([k, v]) => `${k} ${(v / ms.length).toFixed(1)}`)
+    .join(", ")}`;
 }
 
 let win: ProofWindow | undefined;
@@ -577,6 +702,11 @@ async function step(line: string): Promise<string> {
       if (task !== "-") putAgent?.(task, name);
       return check(r.status === 0, `${name} ${r.stderr}`.trim());
     }
+    case "crowd":
+      crowd?.();
+      return "";
+    case "draws":
+      return `${rest}: ${draws()}`;
     case "away":
       renameSync(planFile, `${planFile}.away`);
       mkdirSync(planFile); // a folder of its name: neither read nor written

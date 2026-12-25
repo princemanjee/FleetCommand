@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bigFleet, machineNames } from "./big-fleet.ts";
 import {
+  herdrReads,
   setMachinesList,
   setTerminalsList,
   sharedStore,
@@ -111,6 +112,18 @@ describe("P30.SS1.SH1.T62: the crew is worked out once in a draw", () => {
     await nextTurn();
     const work = workOf(() => s.build(theme, view(), "agents"));
     expect(work.crews).toBe(1);
+  });
+
+  it("the activity bar reads the app's key list once, not for each icon", async () => {
+    const s = sidebar();
+    await nextTurn();
+    const was = herdrReads.keys;
+    s.activityBar(theme, view());
+    expect(side.ACTIVITY.length).toBeGreaterThan(10);
+    expect(herdrReads.keys - was).toBe(1);
+    await nextTurn(); // a key bound since then shows at the next draw
+    s.activityBar(theme, view());
+    expect(herdrReads.keys - was).toBe(2);
   });
 
   it("a second draw with nothing changed works nothing out", async () => {
