@@ -38,7 +38,8 @@ export const POLL_EVERY_MS = 300000;
 // Task P10.SS1.SH1.T230: 3 s, not 10 s: a store that came back after a drop was seen 5 to 10 s later, and the plan read
 // after it waited for that.
 export const POLL_DOWN_MS = 3000;
-/** A whole poll ends by this time, whatever happens. */
+/** A poll ends when the store has sent nothing for this long, whatever it waits for; one whose answers come goes on. */
+// Task P10.SS1.SH1.T227 (as T64 found): counted from the last read, not the start: many late answers are no broken link.
 export const POLL_LIMIT_MS = 120000;
 /** How long the store has to answer the sign-in, one request, or the next value of a page being read. */
 export const ANSWER_MS = 10000;
@@ -456,6 +457,7 @@ export function createLiveClient(o) {
   let pass = null;
   let stopped = false;
   let sock = null;
+  let heard = 0; // when the store last sent something, or the poll began (ms)
   let poke = null; // resolves the wait between polls (pollNow)
   // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
@@ -533,6 +535,7 @@ export function createLiveClient(o) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
           rx++;
+          heard = now();
           for (const op of parser.push(data)) {
             if (op.op === "MSG") waiting.get(op.subject)?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
@@ -769,9 +772,17 @@ export function createLiveClient(o) {
   // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
   async function pollOne(reads = null, urgent = null) {
     setState({ polling: true, nextPollAt: null });
+    let over = false;
     try {
-      const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
-      const changed = await Promise.race([pollOnce(reads, urgent), t]);
+      heard = now();
+      const limit = async () => {
+        for (let left = pollLimitMs; left > 0; left = heard + pollLimitMs - now()) {
+          await sleep(left);
+          if (over) return new Promise(() => {});
+        }
+        throw new StaleError(`nothing came for ${pollLimitMs} ms`);
+      };
+      const changed = await Promise.race([pollOnce(reads, urgent), limit()]);
       values.complete = true;
       values.asOf = now();
       missed = 0;
@@ -789,7 +800,7 @@ export function createLiveClient(o) {
       const down = ++missed >= DOWN_AFTER || e instanceof AuthError || Boolean(e?.noPassword);
       setState({ ...(down ? { phase: "down", error } : {}), polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
-    }
+    } finally { over = true; }
   }
 
   async function run() {
@@ -808,6 +819,8 @@ export function createLiveClient(o) {
     run,
     pollOne,
     state: () => ({ ...state }),
+    /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
+    heardAt: () => heard,
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },
     /** Drop the socket of a poll that runs (it fails and the next one follows). */
