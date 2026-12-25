@@ -43,6 +43,42 @@ const ofProject = (c, ...buckets) =>
   (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);
 
 /**
+ * The plan of the project in view, read first (task P10.SS1.SH1.T230): the Planets (keys with one token after the project),
+ * then each Planet's own items, side by side (readScoped runs them together). A Planet's keys are named by `values`, read
+ * from the first. Without a machine the project is read whole, as before. The reads carry `plan` and `machine`, so a page can
+ * tell how far its plan has come (values.progress).
+ */
+export function planReadsOf(c, values) {
+  if (!c.project) return [];
+  const plan = { plan: c.project, machine: c.machine ?? null };
+  if (!c.machine) return [{ bucket: "tasks", filter: `*.${token(c.project)}.>`, ...plan }];
+  const base = `${token(c.machine)}.${token(c.project)}`;
+  return [
+    { bucket: "tasks", filter: `${base}.*`, ...plan },
+    () => planetIds(values, base).map((id) => ({ bucket: "tasks", filter: `${base}.${id}.>`, ...plan })),
+  ];
+}
+// One Planet's own tasks (its Space Stations, Ships and their tasks), read ahead of the rest when the owner opens it
+// (task P10.SS1.SH1.T230: "a Planet he opens has its tasks within 3 s, even while the rest is read").
+export function planetReadsOf(c, id) {
+  if (!c.project || !id) return [];
+  const plan = { plan: c.project, machine: c.machine ?? null };
+  const base = c.machine ? `${token(c.machine)}.${token(c.project)}` : `*.${token(c.project)}`;
+  return [{ bucket: "tasks", filter: `${base}.${id}.>`, ...plan }];
+}
+// The ids of the Planets (level "epic") of `base` ("machine.project") that the values hold.
+const planetIds = (values, base) => {
+  const out = [];
+  for (const k of values.keys("tasks")) {
+    if (!k.startsWith(`${base}.`)) continue;
+    const id = k.slice(base.length + 1);
+    if (!id || id.includes(".")) continue;
+    if (values.get("tasks", k)?.level === "epic") out.push(id);
+  }
+  return out;
+};
+
+/**
  * Each page's own reads. `c`: { project (its name) or null, machine (whose copy of it), recent (keys of the newest answered decisions) }. What the other
  * projects' tasks and agents come to is in their summaries, in BASE, so the Dashboard, Mailbox, Topology and Machines ask
  * for no task and no agent.

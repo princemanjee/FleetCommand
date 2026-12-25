@@ -3,7 +3,13 @@
 // or superseded by a newer question in the same thread. Answered/done questions show their answer and when.
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -18,6 +24,25 @@ const src = (f: string) => readFileSync(joinPath(p, modDir, f), "utf8");
 const mod = async (f: string) =>
   // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JS
   (await import(pathToFileURL(joinPath(p, modDir, f)).href)) as any;
+// A copy of the mod that no earlier test in this file has used. mailbox.js keeps its list for the process, and
+// bun does not load a module again for a query string, so the copy is written to a temp file (its relative
+// imports made absolute), imported once and removed.
+const freshMod = async (f: string) => {
+  const dir = pathToFileURL(modDir.endsWith("/") ? modDir : `${modDir}/`).href;
+  const code = readFileSync(joinPath(p, modDir, f), "utf8").replace(
+    /(\bfrom\s*|\bimport\s*\(?\s*)"\.\//g,
+    (m) => `${m.slice(0, -2)}${dir}`,
+  );
+  const tmp = mkdtempSync(joinPath(p, tmpdir(), "t36-mod-"));
+  const file = joinPath(p, tmp, f);
+  writeFileSync(file, code);
+  try {
+    // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JS
+    return (await import(pathToFileURL(file).href)) as any;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+};
 
 describe("chat question buttons leave when answered, done, or superseded (P30.SS1.SH1.T36)", () => {
   it("shows the chat answer and when once the owner replies in the same thread (even to all)", async () => {
@@ -745,7 +770,10 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
 
   it("mailbox list, tabs and count keep thread, legacy and <slug>:<id> done marks after compactMailbox/restoreMailbox", async () => {
     setRecordElements(true);
-    const mb = await mod("mailbox.js");
+    // Earlier tests in this file may leave mailbox items in the shared store: start from an empty one.
+    const { sharedStore: store } = await import("./herdr-mod-mock.ts");
+    store.clear();
+    const mb = await freshMod("mailbox.js");
     const { needsYouCount } = await mod("counts.js");
     try {
       const proj = { slug: "local:dock", name: "dock", local: true };

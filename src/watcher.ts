@@ -127,6 +127,7 @@ import {
 import { lessonsWakeBlock } from "./lesson-wake.ts";
 import { terminalAgentPass } from "./livestore-agents.ts";
 import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
+import { GUARD_EVERY_MS, guardLiveStore } from "./livestore-guard.ts";
 import { readSpendValues } from "./livestore-spend.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
@@ -208,15 +209,18 @@ import {
 } from "./wake-queue.ts";
 import {
   BEAT_EVERY_MS,
+  clearStopping,
   endOutage,
   markBeat,
   markEnded,
+  markStopping,
   memoryMb,
   type Outage,
   outageWake,
   recordEnd,
   silentEnd,
   type WatcherEnd,
+  wasStopping,
 } from "./watch-outage.ts";
 
 const PLAT = { platform: process.platform as Platform };
@@ -314,12 +318,26 @@ export async function acquireWatcher(
     const booted = now - uptime() * 1000;
     const there =
       left !== undefined && Number(beat) > booted && processAlive(left.pid);
+    // A stop by fleetctl that has not put the end on record yet: this watcher does it (task P30.SS1.SH1.T58).
+    const asked =
+      left !== undefined &&
+      beat !== undefined &&
+      !there &&
+      wasStopping(paths.dir, left.token, beat);
+    clearStopping(paths.dir);
     if (left !== undefined && beat !== undefined)
-      recordEnd(
-        paths.dir,
-        silentEnd(paths.dir, left, beat, there, now, booted),
-      );
-    const outage = endOutage(paths.dir, beat, now, booted, there);
+      recordEnd(paths.dir, {
+        ...silentEnd(paths.dir, left, beat, there, now, booted),
+        ...(asked ? FORCED_END : {}),
+      });
+    if (asked) markEnded(paths.dir, beat);
+    const outage = endOutage(
+      paths.dir,
+      asked ? undefined : beat,
+      now,
+      booted,
+      there,
+    );
     const token = randomUUID();
     const body: PidBody = {
       pid: process.pid,
@@ -344,6 +362,12 @@ function lastBeat(paths: WatcherPaths): number | undefined {
 function ownsLock(paths: WatcherPaths, token: string): boolean {
   return readPid(paths.pid)?.token === token;
 }
+
+/** The end of a watcher that `stopWatcher` ended by force. */
+const FORCED_END: Pick<WatcherEnd, "by" | "why"> = {
+  by: "fleetctl watch stop",
+  why: "stopped or restarted with fleetctl; it was ended by force, for it did not end when asked",
+};
 
 /** Give the lock back and put the end on record; `failed`: it ended on an error. */
 function releaseWatcher(
@@ -498,6 +522,14 @@ export interface WatchOptions {
   kernelMs?: number | null;
   /** How often the Mac's `security` service is probed, and the owner told when it stops answering (task P10.SS1.SH1.T117); `null` never. Mac only. Default 5 min. */
   macSecurityMs?: number | null;
+  /**
+   * How often the live store's container is looked at and, when it is down and `fleetctl livestore down` was not given,
+   * started again (task P30.SS1.SH1.T54, src/livestore-guard.ts); `null` never. Only on the Mac, in a fleet home where
+   * `fleetctl livestore up` has run. Default 15 s (GUARD_EVERY_MS).
+   */
+  liveStoreMs?: number | null;
+  /** The container it looks at; a test names its own. Default: the live store's. */
+  liveStoreContainer?: string;
   /**
    * How often Herdr's name and icon are checked and, when a Herdr update put its own back, applied
    * again with Herdr open (task P4.SS1.SH1.T2); `null` never. Default 2 min (BRAND_EVERY_MS). Off
@@ -1307,6 +1339,29 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     },
     Math.max(50, o.beatMs ?? 2000),
   );
+  // Beside the loop too, so a long pass does not leave the live store down past its minute (task P30.SS1.SH1.T54).
+  let guarding = false;
+  const guard =
+    o.liveStoreMs === null || process.platform !== "darwin"
+      ? undefined
+      : setInterval(async () => {
+          if (guarding || stop.signal.aborted) return;
+          guarding = true;
+          try {
+            await guardLiveStore({
+              fleetHome: o.fleetHome ?? getFleetHome(),
+              wakes,
+              container: o.liveStoreContainer,
+              log: o.log,
+            });
+          } catch (e) {
+            o.log?.(
+              `live store: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          } finally {
+            guarding = false;
+          }
+        }, o.liveStoreMs ?? GUARD_EVERY_MS);
   let failure: unknown;
   let lastDeliver = 0;
   let lastScan = Date.now();
@@ -2167,6 +2222,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
     clearInterval(beating);
+    clearInterval(guard);
     const reason = o.signal?.reason;
     releaseWatcher(paths, token, {
       by: "itself",
@@ -2199,6 +2255,8 @@ export async function stopWatcher(
   const paths = watcherPaths(fleetHome);
   const holder = runningWatcher(paths);
   if (holder === undefined) return false;
+  // Before the kill: the next watcher can find the lock before this stop is done with it (task P30.SS1.SH1.T58).
+  markStopping(paths.dir, holder);
   try {
     process.kill(holder.pid, "SIGTERM");
   } catch {
@@ -2212,11 +2270,11 @@ export async function stopWatcher(
     while (processAlive(holder.pid) && Date.now() < end) await sleep(50);
   }
   // A killed watcher cannot remove its lock; its process is gone, so the lock is stale.
-  if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
-    releaseWatcher(paths, holder.token, {
-      by: "fleetctl watch stop",
-      why: "stopped or restarted with fleetctl; it was ended by force, for it did not end when asked",
-    });
+  // Under the lock's own lock, as a watcher that starts takes it: one of the two puts the end on record, never both.
+  await withLedgerLock(paths.pid, {}, () => {
+    releaseWatcher(paths, holder.token, FORCED_END);
+    clearStopping(paths.dir, holder.token);
+  });
   return true;
 }
 
