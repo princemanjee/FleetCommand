@@ -17,7 +17,11 @@ import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { branchHome } from "../src/land-branch.ts";
 import { appendEvent, type LedgerRecord } from "../src/ledger.ts";
-import { lastReportedCommit, mergedProof } from "../src/merged-proof.ts";
+import {
+  lastReportedCommit,
+  mergedProof,
+  ownChangedFiles,
+} from "../src/merged-proof.ts";
 import {
   type Plan,
   planPath,
@@ -417,6 +421,83 @@ describe("a branch with no commit of its own", () => {
     expect(r.closed).toEqual([]);
     expect(r.unproven.map((u) => u.task)).toEqual([T]);
     expect(status(rog)).toBe("review");
+  });
+
+  // Review of a99ec6c5: the report counted changed files against the machine's own main, which trails origin,
+  // so a branch that only took origin's main in reported a changed file and that was read as proof.
+  test("that only took origin's main in reports no changed file, while this machine's main trails origin", async () => {
+    for (const how of ["--ff-only", "--no-ff"]) {
+      const { origin, builder, rog } = dispatched();
+      // Another machine moves origin's main; the builder's own main stays where it was.
+      const other = join(base, `other${n}`);
+      git(base, "clone", "-q", origin, other);
+      ident(other);
+      mainMoves(other);
+      git(builder, "checkout", "-q", BRANCH);
+      git(builder, "fetch", "-q", "origin", "main");
+      git(builder, "merge", "-q", how, "-m", "take main in", "FETCH_HEAD");
+      git(builder, "push", "-q", "origin", BRANCH);
+      const tip = git(builder, "rev-parse", "HEAD");
+      expect(git(builder, "diff", "--name-only", "main", "HEAD")).toBe(
+        "other.txt",
+      );
+      expect(ownChangedFiles(builder)).toBe(0);
+      // The machine that reads the report: nothing in it is a sign of work.
+      git(rog, "fetch", "-q", "origin");
+      git(rog, "branch", BRANCH, `origin/${BRANCH}`);
+      const records = [
+        rec(
+          "ship.report",
+          SINCE,
+          { sha: tip, changed: ownChangedFiles(builder) },
+          `cmd-${T}`,
+        ),
+      ];
+      const p = mergedProof(rog, T, { since, records });
+      expect(p).toMatchObject({ merged: false, unknown: true });
+      // Moved up to main it has no commit of its own; with a merge commit, its own commits hold no change.
+      expect(p.why).toMatch(/commit of its own|hold no change/);
+      await appendEvent(rog, {
+        kind: "ship.report",
+        actor: `cmd-${T}`,
+        data: { state: "done", line: "built", sha: tip, changed: 0 },
+      });
+      const r = await settleReviews(rog);
+      expect(r.closed).toEqual([]);
+      expect(status(rog)).toBe("review");
+    }
+  });
+
+  test("counts only the branch's own commits: its files, not the ones a merge of main brought", () => {
+    const { origin, builder } = dispatched();
+    const other = join(base, `other${n}`);
+    git(base, "clone", "-q", origin, other);
+    ident(other);
+    mainMoves(other);
+    build(builder);
+    git(builder, "checkout", "-q", BRANCH);
+    expect(ownChangedFiles(builder)).toBe(1);
+    git(builder, "fetch", "-q", "origin", "main");
+    git(builder, "merge", "-q", "--no-ff", "-m", "take main in", "FETCH_HEAD");
+    expect(ownChangedFiles(builder)).toBe(1);
+    // A commit and its revert leave nothing; an empty commit is none.
+    git(builder, "revert", "--no-edit", "HEAD^");
+    git(builder, "commit", "-q", "--allow-empty", "-m", "nothing");
+    expect(ownChangedFiles(builder)).toBe(0);
+  });
+
+  test("cannot be counted when origin's main cannot be fetched: the report says nothing of changed files", () => {
+    const { builder } = dispatched();
+    build(builder);
+    git(builder, "checkout", "-q", BRANCH);
+    git(
+      builder,
+      "remote",
+      "set-url",
+      "origin",
+      join(base, "no-such-origin.git"),
+    );
+    expect(ownChangedFiles(builder)).toBeUndefined();
   });
 
   test("moved up to main, it is not merged because another Task's commit mentions it", async () => {

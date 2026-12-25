@@ -38,6 +38,7 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
+import { ownChangedFiles } from "./merged-proof.ts";
 import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   isAbsolutePath,
@@ -416,11 +417,12 @@ export async function report(
     );
     if (at !== undefined && /^[0-9a-f]{40,64}$/.test(at.trim())) {
       data.sha = at.trim();
-      // How many files the branch changes against the default branch it left (plan.json left out): a report
-      // from a branch with none is no sign of work.
+      // How many files the branch's own commits change (no merges, against origin's default branch fetched
+      // now, plan.json left out): a report from a branch with none is no sign of work. Left out when origin
+      // cannot be reached: this machine cannot know, and the commit alone is recorded.
       try {
-        const c = branchChanges(workFolder(o), root);
-        if (c !== undefined) data.changed = c.files.length;
+        const c = ownChangedFiles(workFolder(o));
+        if (c !== undefined) data.changed = c;
       } catch {
         // the default branch cannot be found: the commit alone is recorded
       }
