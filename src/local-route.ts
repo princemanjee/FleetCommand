@@ -483,6 +483,7 @@ export async function openTunnel(
       "ConnectTimeout=15",
       "-L",
       `127.0.0.1:${port}:127.0.0.1:${remotePort}`,
+      "--",
       target,
     ],
     labels: {

@@ -11,17 +11,7 @@
 // ssh.exe never exits when its stderr is a pipe of this process: it printed its answer, then sat
 // there, and `sector add` hung with no further output. Captured output now goes to temp files, which
 // ssh.exe closes normally, and every ssh run and every herdr-core call has a time limit that ends it
-// with a message saying what did not answer.
-import { spawn } from "node:child_process";
-import {
-  closeSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join as joinPath } from "node:path";
+// with a message saying what did not answer (the runner is in run-captured.ts).
 import pcInstaller from "../scripts/install.ps1" with { type: "text" };
 // The installers travel inside fleetctl, so the copy sent is the one this fleetctl was built with.
 import macInstaller from "../scripts/install.sh" with { type: "text" };
@@ -30,14 +20,18 @@ import { FLEETCTL_INSTALL_PATHS } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import { type Platform, realThrowawayReason } from "./install-scope.ts";
+import { runCaptured, type SshResult } from "./run-captured.ts";
 import {
   listSectors,
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
 import { type MembersOptions, shareChange } from "./sector-members.ts";
+import { sshDestinationProblem } from "./ssh-target.ts";
 import { seconds, withTimeLimit } from "./time-limit.ts";
 import { PATH_REFRESH } from "./windows-path.ts";
+
+export { runCaptured, type SshResult };
 
 export const SECTOR_ADD_USAGE =
   "Usage: fleetctl sector add <user@host> [--name <name>]";
@@ -52,15 +46,6 @@ export interface SshCall {
   stream?: boolean;
   /** Stop ssh after this long (default: PROBE_TIMEOUT_MS, or INSTALL_TIMEOUT_MS when streaming). */
   timeoutMs?: number;
-}
-
-export interface SshResult {
-  /** ssh's exit code: the remote program's, 255 when ssh itself could not connect, 124 when it ran out of time. */
-  code: number;
-  stdout: string;
-  stderr: string;
-  /** ssh was stopped because it ran past its time limit. */
-  timedOut?: boolean;
 }
 
 /** One short command over ssh (uname, ver, id): far longer than a working one takes. */
@@ -81,78 +66,6 @@ const SSH_OPTIONS = [
   "-o",
   "StrictHostKeyChecking=accept-new",
 ];
-
-/**
- * Run `program argv` with `input` on its standard input and wait for it, at most `timeoutMs`.
- * Captured output is written to temp files rather than pipes (B42: ssh.exe in a console-less
- * session never exits while its stderr is a pipe); `stream` passes this process's own output on.
- */
-export function runCaptured(
-  program: string,
-  argv: string[],
-  o: { input?: string; stream?: boolean; timeoutMs: number },
-): Promise<SshResult> {
-  return new Promise((resolve) => {
-    const dir = o.stream
-      ? undefined
-      : mkdtempSync(joinPath(tmpdir(), "fc-ssh-"));
-    const outFile = dir === undefined ? undefined : joinPath(dir, "out");
-    const errFile = dir === undefined ? undefined : joinPath(dir, "err");
-    const fds =
-      outFile === undefined || errFile === undefined
-        ? undefined
-        : [openSync(outFile, "w"), openSync(errFile, "w")];
-    let settled = false;
-    let timedOut = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = (f: string | undefined) => {
-      try {
-        return f === undefined ? "" : readFileSync(f, "utf8");
-      } catch {
-        return "";
-      }
-    };
-    const finish = (code: number, extra = "") => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      for (const fd of fds ?? []) closeSync(fd);
-      const stdout = read(outFile);
-      const stderr = `${read(errFile)}${extra}`;
-      if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
-      resolve({ code, stdout, stderr, ...(timedOut ? { timedOut } : {}) });
-    };
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(program, argv, {
-        stdio: [
-          "pipe",
-          fds === undefined ? "inherit" : (fds[0] as number),
-          fds === undefined ? "inherit" : (fds[1] as number),
-        ],
-        windowsHide: true,
-      });
-    } catch (e) {
-      for (const fd of fds ?? []) closeSync(fd);
-      if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
-      resolve({
-        code: 255,
-        stdout: "",
-        stderr: e instanceof Error ? e.message : String(e),
-      });
-      return;
-    }
-    timer = setTimeout(() => {
-      timedOut = true;
-      child.kill();
-      finish(124, `\nstopped after ${seconds(o.timeoutMs)} with no end`);
-    }, o.timeoutMs);
-    child.on("error", (e) => finish(255, e.message));
-    child.on("close", (code) => finish(code ?? 255));
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(o.input ?? "");
-  });
-}
 
 /** The real ssh, started from an argument list. */
 export const runSsh: SshRunner = (c) =>
@@ -395,9 +308,17 @@ export async function runSectorAdd(
     return 1;
   };
   const { dest, port } = sshDestination(target);
+  // Never an option to ssh: refused here, and `--` goes before it below (review of task P30.SS1.SH1.T69).
+  const problem = sshDestinationProblem(dest);
+  if (problem !== undefined)
+    return fail(
+      "bad_target",
+      `${JSON.stringify(dest)} cannot be used as an ssh destination: ${problem}. Give it as user@host or user@host:port. Nothing was run.`,
+    );
   const sshArgv = (remote: string[]) => [
     ...SSH_OPTIONS,
     ...(port === undefined ? [] : ["-p", port]),
+    "--",
     dest,
     ...remote,
   ];
