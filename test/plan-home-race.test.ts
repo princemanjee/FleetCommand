@@ -123,10 +123,11 @@ function slowHome(
       await sleep(o.delay?.() ?? 0);
       return real.read(rel);
     },
-    write: async (rel: string, text: string) => {
+    write: real.write,
+    swap: async (rel: string, seen: string | undefined, text: string) => {
       await lockFree();
       await sleep(o.delay?.() ?? 0);
-      return real.write(rel, text);
+      return real.swap(rel, seen, text);
     },
     list: (rel: string) => real.list(rel),
   };
@@ -275,6 +276,9 @@ describe("a plan change made during a plan-home sync is kept (P10.SS1.SH1.T174)"
         throw new Error("the plan home did not answer");
       },
       write: async () => {
+        throw new Error("the plan home did not answer");
+      },
+      swap: async () => {
         throw new Error("the plan home did not answer");
       },
       list: async () => [],

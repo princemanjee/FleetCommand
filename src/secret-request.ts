@@ -25,6 +25,7 @@ import {
   SecretError,
   type SecretOptions,
 } from "./secret-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const REQUESTS_DIR = "secret-requests";
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -57,6 +58,7 @@ function fileOf(o: SecretOptions, id: string): string {
 
 function save(o: SecretOptions, r: SecretRequest): void {
   mkdirSync(dirOf(o), { recursive: true });
+  refuseRealWrite(fileOf(o, r.id), "the real fleet home");
   writeFileSync(fileOf(o, r.id), `${JSON.stringify(r, null, 2)}\n`);
 }
 
@@ -87,6 +89,7 @@ export function ensureEnvIgnored(berth: string): void {
     throw new SecretError("cannot find the Berth's git exclude file");
   mkdirSync(join(file, ".."), { recursive: true });
   const cur = existsSync(file) ? readFileSync(file, "utf8") : "";
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(
     file,
     `${cur}${cur === "" || cur.endsWith("\n") ? "" : "\n"}.env\n`,

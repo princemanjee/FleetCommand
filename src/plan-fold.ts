@@ -18,9 +18,12 @@
 // shows them to the supervisor.
 import {
   freeIdBeside,
+  goneKey,
+  goneRecords,
   type PlanConflict,
   type SharedPlan,
 } from "./plan-merge.ts";
+import { joinSeals, sealOf, sealRecord } from "./plan-seal.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
 
 export interface FoldOptions {
@@ -76,6 +79,37 @@ function underMoved(id: string, map: Map<string, string>): string | undefined {
   return undefined;
 }
 
+/**
+ * The ids of `items` that the other side removed by its own record (`gone`) and no longer has. One that something
+ * kept here still needs (a child, its decision) stays.
+ */
+function removedBy(
+  gone: Map<string, PlanConflict>,
+  items: PlanItem[],
+  others: PlanItem[],
+): Set<string> {
+  const there = new Set(others.map((i) => i.id));
+  const out = new Set(
+    items
+      .filter(
+        (i) =>
+          i.created !== undefined &&
+          !there.has(i.id) &&
+          gone.get(goneKey(i.id))?.other === i.created,
+      )
+      .map((i) => i.id),
+  );
+  for (let again = out.size > 0; again; ) {
+    again = false;
+    for (const i of items) {
+      if (out.has(i.id)) continue;
+      for (const id of [i.parent, i.hold?.origin])
+        if (typeof id === "string" && out.delete(id)) again = true;
+    }
+  }
+  return out;
+}
+
 /** Fold `other` (a plan from machine `o.from`) into `home`, the project's one plan. */
 export function foldPlan(
   home: SharedPlan,
@@ -83,7 +117,23 @@ export function foldPlan(
   o: FoldOptions,
 ): FoldResult {
   const now = o.now ?? new Date().toISOString();
-  const items: PlanItem[] = home.items.map((i) => ({ ...i }));
+  // A machine that lost the text both last agreed on folds again: a removal either side recorded still wins (task
+  // P30.SS1.SH1.T76).
+  const theirGone = goneRecords((other as SharedPlan).conflicts);
+  const outOther = removedBy(
+    goneRecords(home.conflicts),
+    other.items,
+    home.items,
+  );
+  const outHome = removedBy(theirGone, home.items, other.items);
+  const items: PlanItem[] = home.items
+    .filter((i) => !outHome.has(i.id))
+    .map((i) => ({
+      ...i,
+      ...(i.after?.some((a) => outHome.has(a))
+        ? { after: i.after.filter((a) => !outHome.has(a)) }
+        : {}),
+    }));
   const byId = new Map(items.map((i) => [i.id, i]));
   const taken = new Set(items.map((i) => i.id));
   const byKey = new Map<string, PlanItem[]>();
@@ -114,6 +164,7 @@ export function foldPlan(
 
   let ref = Math.max(0, ...items.map((i) => i.ref ?? 0));
   const order = other.items
+    .filter((i) => !outOther.has(i.id))
     .map((i, n) => ({ i, n }))
     .sort((a, b) => depth(a.i.id) - depth(b.i.id) || a.n - b.n)
     .map((x) => x.i);
@@ -219,7 +270,18 @@ export function foldPlan(
     labels: home.labels,
     items,
   };
-  const conflicts = [...(home.conflicts ?? []), ...added];
+  const conflicts = [
+    ...(home.conflicts ?? []),
+    ...[...outHome].map((id) => theirGone.get(goneKey(id)) as PlanConflict),
+    ...added,
+  ];
+  // It has seen what both plans had.
+  const mine = sealOf(home);
+  const theirs = sealOf(other as SharedPlan);
+  if (theirs !== undefined)
+    conflicts.push(
+      sealRecord(mine === undefined ? theirs : joinSeals(mine, theirs)),
+    );
   if (conflicts.length > 0) plan.conflicts = conflicts;
   return { plan, joined, moved, kept, added, map };
 }

@@ -6,16 +6,12 @@
 // library only.
 
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
   existsSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   statSync,
-  unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { berthRootOf } from "./berth.ts";
 import { formatBlockReason, impliedReason } from "./blocked-review.ts";
@@ -37,18 +33,24 @@ import {
 } from "./paths.ts";
 import { type FoldResult, foldPlan } from "./plan-fold.ts";
 import { syncHomeSoon } from "./plan-home.ts";
-import type { PlanConflict } from "./plan-merge.ts";
+import { conflictKey, type PlanConflict, recordGone } from "./plan-merge.ts";
 import {
   type Incoming,
   incoming,
+  isUnshared,
   keepBeforeShared,
+  markUnshared,
   moveDecisionFiles,
+  sharedBase,
   sharedConflicts,
   sharedPlanPath,
   sharingOn,
+  thisMachine,
   writeShared,
 } from "./plan-share.ts";
+import { noteUnreadable } from "./plan-unreadable.ts";
 import { fromPortable } from "./portable-path.ts";
+import { writeAtomic } from "./rename-over.ts";
 import { isSectorName } from "./sector-names.ts";
 import { isValidSkillName } from "./skills.ts";
 
@@ -935,11 +937,85 @@ function readLocal(file: string): Plan | undefined {
  * Store what the shared plan brought in (task P8.SS1.SH1.T90): the local file, the shared file and its base, the
  * plan from before the first merge, and decision files whose id the merge moved. Under the plan's lock.
  */
-function takeIncoming(root: string, file: string, inc: Incoming): void {
-  if (inc.first) keepBeforeShared(root, file);
-  writeAtomic(file, serializePlan(inc.plan));
-  writeShared(root, inc.plan, inc.conflicts);
-  if (inc.renamed.length > 0) moveDecisionFiles(root, inc.plan, inc.renamed);
+function takeIncoming(root: string, file: string, first: Incoming): Incoming {
+  let inc = first;
+  for (let i = 1; ; i++) {
+    if (inc.first) keepBeforeShared(root, file);
+    const { plan, renamed } = inc;
+    const wrote = writeShared(root, plan, inc.conflicts, inc.from, () => {
+      writeAtomic(file, serializePlan(plan));
+      if (renamed.length > 0) moveDecisionFiles(root, plan, renamed);
+    });
+    // Another machine's copy landed since this one was read (task P30.SS1.SH1.T76): it is taken in too, never
+    // written over. After a few, it waits in the shared file for the next read.
+    if (wrote !== "moved" || i >= SHARE_TRIES) return inc;
+    // Nothing was stored: the newer copy is merged with the plan this machine still holds, from the same base.
+    const next = incoming(root, readLocal(file));
+    if (next === undefined) return inc;
+    inc = next;
+  }
+}
+
+/** How often a save takes in a shared plan that keeps changing under it before it leaves that to the next read. */
+const SHARE_TRIES = 5;
+
+/** Share the plan just stored in `file`; a copy that landed in the shared file meanwhile is merged in first. */
+function shareStored(
+  root: string,
+  file: string,
+  plan: Plan,
+  conflicts: PlanConflict[],
+): void {
+  if (writeShared(root, plan, conflicts) !== "moved") return;
+  const inc = incoming(root, plan);
+  if (inc === undefined) return;
+  // What this save listed itself (a fold's joins and moves) is kept beside the merge's list.
+  const have = new Set(inc.conflicts.map(conflictKey));
+  const own = conflicts.filter(
+    (c) => c.kind !== "gone" && c.kind !== "seal" && !have.has(conflictKey(c)),
+  );
+  takeIncoming(root, file, { ...inc, conflicts: [...inc.conflicts, ...own] });
+}
+
+/**
+ * Share a plan that is already stored in `file`. A failure here is no failure of the save (task P30.SS1.SH1.T76): it
+ * is recorded for doctor and the First Mate, and the next read or save shares it.
+ */
+function shareSaved(
+  root: string,
+  file: string,
+  plan: Plan,
+  conflicts: PlanConflict[],
+): void {
+  try {
+    shareStored(root, file, plan, conflicts);
+  } catch (e) {
+    noteUnreadable(root, {
+      where: "share-late",
+      file: sharedPlanPath(root),
+      why: `the change is saved in this machine's plan, and sharing it failed (${(e as Error).message})`,
+    });
+  }
+}
+
+/** Under the lock: take in what another machine shared (the result), or share what a stopped save left. */
+function settleShared(
+  root: string,
+  file: string,
+  local: Plan | undefined,
+): Incoming | undefined {
+  const inc = incoming(root, local);
+  if (inc !== undefined) return takeIncoming(root, file, inc);
+  if (local !== undefined && isUnshared(root) && sharingOn(root))
+    shareSaved(
+      root,
+      file,
+      local,
+      recordGone(sharedBase(root), local, sharedConflicts(root), {
+        machine: thisMachine(),
+      }),
+    );
+  return undefined;
 }
 
 /**
@@ -952,18 +1028,20 @@ export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
   const local = readLocal(file);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   const inc = incoming(r, local);
-  if (inc === undefined) return local;
-  tryWithLedgerLockSync(file, () => {
-    // Read again under the lock: a write may have landed since.
+  if (inc === undefined && !isUnshared(r)) return local;
+  const taken = tryWithLedgerLockSync(file, () => {
+    // Read both files again under the lock: a write to either may have landed since. Only the local one used to be
+    // looked at, so a copy another machine had just sent was written over (task P30.SS1.SH1.T76).
     const now = readLocal(file);
-    const again = stableEq(now, local) ? inc : incoming(r, now);
-    if (again !== undefined) takeIncoming(r, file, again);
+    try {
+      return settleShared(r, file, now)?.plan ?? readLocal(file);
+    } catch (e) {
+      // It could not be stored now (another program holds the file): the read still answers; the next one stores it.
+      if (e instanceof PlanError || inc === undefined) throw e;
+      return inc.plan;
+    }
   });
-  return inc.plan;
-}
-
-function stableEq(a: Plan | undefined, b: Plan | undefined): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return taken?.value ?? inc?.plan ?? local;
 }
 
 /** The conflicts the shared plan lists for the First Mate (task P8.SS1.SH1.T90). */
@@ -972,9 +1050,14 @@ export function planConflicts(
   o: PlanOptions = {},
 ): PlanConflict[] {
   readPlan(root, o); // take in a pulled plan first
-  return sharedConflicts(
-    normalizePath(root, { platform: plat(o), home: o.home }),
+  return unsealed(
+    sharedConflicts(normalizePath(root, { platform: plat(o), home: o.home })),
   );
+}
+
+/** The list as a person sees it: the seal, its last entry, is not a conflict (src/plan-seal.ts). */
+function unsealed(list: PlanConflict[]): PlanConflict[] {
+  return list.filter((c) => c.kind !== "seal");
 }
 
 /**
@@ -990,16 +1073,14 @@ export async function syncPlan(
   const file = planPath(root, o);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const local = readLocal(file);
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
-    const plan = inc?.plan ?? local;
+    const inc = settleShared(r, file, readLocal(file));
+    const plan = inc?.plan ?? readLocal(file);
     let conflicts = inc?.conflicts ?? sharedConflicts(r);
     if (plan !== undefined && sharingOn(r)) {
       if (fn !== undefined) conflicts = fn(conflicts);
-      writeShared(r, plan, conflicts);
+      shareStored(r, file, plan, conflicts);
     }
-    return { plan, conflicts };
+    return { plan, conflicts: unsealed(conflicts) };
   });
 }
 
@@ -1019,10 +1100,8 @@ export async function foldIntoPlan(
   const file = planPath(root, o);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const local = readLocal(file);
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
-    const current = inc?.plan ?? local;
+    const inc = settleShared(r, file, readLocal(file));
+    const current = inc?.plan ?? readLocal(file);
     if (current === undefined) throw new PlanError(NO_PLAN);
     const res = foldPlan(
       { ...current, conflicts: inc?.conflicts ?? sharedConflicts(r) },
@@ -1036,8 +1115,9 @@ export async function foldIntoPlan(
     // A run that changes nothing (the same plan folded again) writes nothing.
     if (res.added.length === 0 && plain.items.length === current.items.length)
       return res;
+    if (sharingOn(r)) markUnshared(r);
     writeAtomic(file, serializePlan(plain));
-    if (sharingOn(r)) writeShared(r, plain, conflicts ?? []);
+    if (sharingOn(r)) shareSaved(r, file, plain, conflicts ?? []);
     return res;
   });
 }
@@ -1055,21 +1135,6 @@ export function requirePlan(root: string, o: PlanOptions = {}): Plan {
 /** The text a plan is stored and exported as: JSON indented by one space, with LF endings. */
 export function serializePlan(plan: Plan): string {
   return `${JSON.stringify(plan, null, 1)}\n`;
-}
-
-function writeAtomic(file: string, text: string): void {
-  const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
-  try {
-    writeFileSync(tmp, text);
-    renameSync(tmp, file);
-  } catch (e) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // nothing to clean up
-    }
-    throw e;
-  }
 }
 
 /**
@@ -1163,11 +1228,11 @@ export async function updatePlan<T>(
   const file = planPath(root, o);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const local = readLocal(file);
     // A plan pulled from another machine comes in before the change (task P8.SS1.SH1.T90).
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
-    const current = inc?.plan ?? local;
+    const inc = settleShared(r, file, readLocal(file));
+    const current = inc?.plan ?? readLocal(file);
+    // An earlier save that could not be shared yet: what it took away is recorded with this one's.
+    const agreed = isUnshared(r) ? (sharedBase(r) ?? current) : current;
     const { plan: changed, result } = fn(current);
     // A Task that becomes done closes its open work items (task P10.SS1.SH1.T84, supervisor 16 Dec).
     const at = (o.planNow?.() ?? new Date()).toISOString();
@@ -1198,9 +1263,19 @@ export async function updatePlan<T>(
       });
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));
+      if (sharingOn(r)) markUnshared(r);
       writeAtomic(file, serializePlan(plan));
       if (sharingOn(r)) {
-        writeShared(r, plan, inc?.conflicts ?? sharedConflicts(r));
+        // With a record of what this change took away on purpose, so no merge takes a lost Task for a removed one.
+        shareSaved(
+          r,
+          file,
+          plan,
+          recordGone(agreed, plan, inc?.conflicts ?? sharedConflicts(r), {
+            machine: thisMachine(),
+            now: at,
+          }),
+        );
         // Not the plan home: the change goes to the one plan soon (task P10.SS1.SH1.T83).
         syncHomeSoon(r);
       }
@@ -1809,7 +1884,7 @@ export async function setItem(
   root: string,
   id: string,
   changes: ItemChanges,
-  o: PlanOptions = {},
+  o: PlanOptions & { byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; changed: string[]; before: PlanItem }> {
   return updatePlan(root, o, (current) => {
     if (current === undefined)
@@ -1830,6 +1905,15 @@ export async function setItem(
           )
         : { ...before };
     const changed: string[] = [];
+    if (
+      changes.status === "blocked" &&
+      o.byHand === true &&
+      next.level === "task" &&
+      next.blocked_reason === undefined
+    ) {
+      next.blocked_reason = HAND_BLOCK;
+      changed.push("blocked_reason");
+    }
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
     if (changes.agent !== undefined) {
@@ -1940,6 +2024,14 @@ export const VERB_STATUS = {
 export type StatusVerb = keyof typeof VERB_STATUS;
 
 /**
+ * The reason recorded when the First Mate or the owner blocks a Task and gives none (task P30.SS1.SH1.T72). A Task
+ * blocked with a reason is never reopened by the automatic Unblock it (src/outside-block.ts); on 25 Dec one the
+ * First Mate had blocked with no reason was, and an agent was started on it again.
+ */
+export const HAND_BLOCK =
+  "Set by hand, no reason given; it stays blocked until it is lifted by hand.";
+
+/**
  * Move an item to the status a verb names. A finished item cannot be started or blocked (set
  * its status to reopen it); doing the same thing twice changes nothing.
  */
@@ -1947,7 +2039,7 @@ export async function moveItem(
   root: string,
   id: string,
   verb: StatusVerb,
-  o: PlanOptions & { reason?: string } = {},
+  o: PlanOptions & { reason?: string; byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
   const status: Status = VERB_STATUS[verb];
   const r = await updatePlan<{
@@ -1964,12 +2056,17 @@ export async function moveItem(
       throw new PlanError("--reason belongs to block only");
     if (before.status === status) {
       // Blocking again with a reason records the reason; anything else changes nothing.
+      const reason =
+        o.reason ??
+        (o.byHand === true && before.blocked_reason === undefined
+          ? HAND_BLOCK
+          : undefined);
       if (
         verb === "block" &&
-        o.reason !== undefined &&
-        before.blocked_reason !== o.reason
+        reason !== undefined &&
+        before.blocked_reason !== reason
       ) {
-        const again: PlanItem = { ...before, blocked_reason: o.reason };
+        const again: PlanItem = { ...before, blocked_reason: reason };
         return {
           plan: {
             ...current,
@@ -2001,6 +2098,7 @@ export async function moveItem(
       const implied = impliedReason(current, next, NO_OUTSIDE_CHECKS);
       if (implied !== undefined)
         next.blocked_reason = formatBlockReason(implied);
+      else if (o.byHand === true) next.blocked_reason = HAND_BLOCK;
     }
     return {
       plan: {
