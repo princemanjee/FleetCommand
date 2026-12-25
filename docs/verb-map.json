@@ -418,10 +418,10 @@
       "hp": "task note",
       "args": "<id> <text>",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task note <id> <line> [--by <agent>]",
-      "output": "text: ok",
+      "fleetctl": "fleetctl task note <id> <line> [--by <agent>] [--no-send]",
+      "output": "text: ok; then `sent to <id>'s agent as message <n>` when the owner's comment went to the agent's inbox",
       "status": "implemented",
-      "note": "appends a comment (time, author, text) to the task in the plan store"
+      "note": "appends a comment (time, author, text) to the task in the plan store; the owner's also goes to the Task's running agent through its inbox, except with --no-send (the Changes tab's line comments, already said to the agent)"
     },
     {
       "hp": "task rm",

@@ -92,6 +92,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { ownerSpeaker } from "./proof-source.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
@@ -1368,7 +1369,8 @@ export async function runPlanCommand(
           root,
           id,
           p.positional[1] as string,
-          author(p, o, berth),
+          // A proof window's words are never recorded as the owner's.
+          ownerSpeaker(author(p, o, berth), root, o.env),
           so,
         );
         // The owner's comment reaches the Task's agent; an agent's copy never speaks for the owner.
@@ -1376,7 +1378,7 @@ export async function runPlanCommand(
         if (berth === undefined && p.flags.get("no-send") !== true) {
           const { deliverComment } = await import("./task-comments.ts");
           try {
-            sent = await deliverComment(root, id, note, { ...so, env: o.env });
+            sent = await deliverComment(root, id, note, so);
           } catch (e) {
             if (!(e instanceof InboxError || e instanceof LedgerError)) throw e;
             throw new PlanError(

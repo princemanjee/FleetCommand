@@ -1,0 +1,202 @@
+// Task P21.SS2.SH1.T2: the Comments tab of a board card. A comment goes out as `task note`, and the owner's notes, the
+// agent's reports and the system's lines come back from `task comments`, with the receipts in words.
+// The same on macOS and Windows: bun test test/fleet-view-card-comments.test.ts
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { commentKind } from "../src/task-comments.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+const mod = (f: string) =>
+  new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
+const mock: Any = await import("./herdr-mod-mock.ts");
+const gpuiBase = "gpui-base"; // the stand-in from herdr-mod-mock.ts; no types for it here
+const base: Any = await import(gpuiBase);
+const m: Any = await import(mod("planmodel.js"));
+const plan: Any = await import(mod("planview.js"));
+const keep: Any = await import(mod("ownerkeep.js"));
+
+describe("the model", () => {
+  test("the calls", () => {
+    expect(m.commentsCall("T1", "/r")).toEqual([
+      ["task", "comments", "T1"],
+      { json: true, root: "/r" },
+    ]);
+    expect(m.commentCall("T1", "hello", "/r")).toEqual([
+      ["task", "note", "T1", "hello"],
+      { by: "admiral", root: "/r" },
+    ]);
+  });
+  test("the kind of a comment is the one fleetctl gives", () => {
+    for (const by of [
+      "admiral",
+      "ty",
+      "Owner",
+      "fleet-admiral",
+      "system",
+      "fleetctl",
+      "watcher",
+      "cmd-T1",
+      "alice",
+      "proof",
+    ])
+      expect(`${by} ${m.commentKind(by)}`).toBe(`${by} ${commentKind(by)}`);
+  });
+  test("an owner's comment says where it has got to, a report its state", () => {
+    const row = (c: object) => m.commentRows([c])[0];
+    const mine = { kind: "owner", by: "ty", text: "x", source: "note" };
+    expect(row(mine)).toMatchObject({
+      who: "Fleet Admiral",
+      foot: "on the card only",
+    });
+    expect(row({ ...mine, receipt: { state: "delivered" } }).foot).toBe(
+      "delivered to the agent",
+    );
+    expect(
+      row({ kind: "agent", by: "cmd-T1", source: "report", state: "done" }),
+    ).toMatchObject({ who: "cmd-T1", foot: "report: done" });
+    expect(row({ kind: "system", by: "system", text: "s" }).foot).toBe("");
+    expect(m.commentRows(null)).toEqual([]);
+  });
+});
+
+describe("the tab", () => {
+  const items = [
+    { id: "P1", level: "epic", title: "Planet" },
+    { id: "F1", level: "feature", parent: "P1", title: "Station" },
+    { id: "S1", level: "sprint", parent: "F1", title: "Ship" },
+    {
+      id: "T1",
+      level: "task",
+      parent: "S1",
+      title: "Card",
+      status: "doing",
+      notes: [{ ts: "2026-12-01T00:00:00Z", by: "ty", text: "old words" }],
+    },
+  ];
+  const calls: string[][] = [];
+  const made = base.InputState.new;
+  let answer: Any[] = [];
+  let failNote = false;
+  beforeEach(() => {
+    calls.length = 0;
+    answer = [];
+    failNote = false;
+    keep.setBackupForTest({ append: async () => {}, read: async () => [] });
+    base.InputState.new = () => {
+      let v = "";
+      return {
+        value: () => v,
+        set_value: (x: string) => {
+          v = x;
+        },
+        on: () => {},
+        focus: () => {},
+      };
+    };
+    mock.setExecHandler(async (_c: string, args: string[] = []) => {
+      const a = [...args];
+      calls.push(a);
+      if (a.includes("first"))
+        return { code: 0, stdout: '{"first":true}', stderr: "" };
+      if (a.includes("note"))
+        return failNote
+          ? { code: 1, stdout: "", stderr: "fleetctl task: no" }
+          : { code: 0, stdout: "ok\nsent to T1's agent as message 0001" };
+      if (a.includes("comments"))
+        return { code: 0, stdout: JSON.stringify(answer), stderr: "" };
+      return { code: 0, stdout: "[]", stderr: "" };
+    });
+  });
+  afterAll(() => {
+    base.InputState.new = made;
+    mock.setRecordElements(false);
+    mock.sharedStore.delete("mp.planCmd");
+  });
+
+  const cx: Any = {
+    notify() {},
+    timer: { after() {} },
+    spawn: (f: Any) => f(cx),
+  };
+  const t = new Proxy({}, { get: () => "#000000" });
+  const p = { slug: "local:D", name: "D", path: "/r", planItems: items };
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+  const words = (el: Any): string =>
+    typeof el === "string"
+      ? el
+      : Array.isArray(el)
+        ? el.map(words).join("\n")
+        : (el?.__ops ?? [])
+            .filter(([n]: Any) => n === "child" || n === "children")
+            .map(([, a]: Any) => words(a[0]))
+            .join("\n");
+  const command = (c: object) =>
+    mock.sharedStore.set("mp.planCmd", { id: "T1", at: Date.now(), ...c });
+  const opened = async (c: object) => {
+    const host: Any = {};
+    plan.planTab(host, t, p, cx);
+    await settle();
+    command(c);
+    plan.planTab(host, t, p, cx);
+    await settle();
+    return host;
+  };
+  const shown = (host: Any) => {
+    mock.setRecordElements(true);
+    try {
+      return words(plan.planTab(host, t, p, cx));
+    } finally {
+      mock.setRecordElements(false);
+    }
+  };
+
+  test("shows what fleetctl answers: the owner's words, the agent's report and the system's line", async () => {
+    answer = [
+      { kind: "system", by: "system", text: "Dispatched", source: "dispatch" },
+      {
+        kind: "owner",
+        by: "ty",
+        text: "blue please",
+        source: "note",
+        receipt: { state: "completed" },
+      },
+      {
+        kind: "agent",
+        by: "cmd-T1",
+        text: "it is blue",
+        source: "report",
+        state: "done",
+      },
+    ];
+    const host = await opened({ tab: "comments" });
+    expect(host.planStates["local:D"].tab).toBe("comments");
+    shown(host); // the draw that asks for the comments
+    await settle();
+    const text = shown(host);
+    for (const w of [
+      "Dispatched",
+      "blue please",
+      "the agent has finished with it",
+      "it is blue",
+      "report: done",
+    ])
+      expect(text).toContain(w);
+  });
+
+  test("a comment is kept, sent as the owner's note, and leaves the box empty", async () => {
+    const host = await opened({ tab: "comments", text: "use blue" });
+    const note = calls.find((a) => a.includes("note")) ?? [];
+    expect(note.join(" ")).toContain("task note T1 use blue");
+    expect(note.join(" ")).toContain("--by admiral");
+    expect(calls.findIndex((a) => a.includes("first"))).toBeLessThan(
+      calls.indexOf(note),
+    );
+    expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("");
+  });
+
+  test("a comment that was refused stays in the box", async () => {
+    failNote = true;
+    const host = await opened({ tab: "comments", text: "use blue" });
+    expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("use blue");
+  });
+});

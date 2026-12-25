@@ -59,6 +59,19 @@ The check is `bun test test/insignia.test.ts test/branding.test.ts test/b48-herd
 
 The check is `bun test test/fleet-view-p22-changes-tiers.test.ts test/git-fs-json.test.ts test/verb-map.test.ts`.
 
+## A card's comments (task P21.SS2.SH1.T2)
+
+A card on the Plan tab's board has a Comments button; it opens the Task's panel on its **Comments** tab. The comments are read by `fleetctl task comments <id> [--json]` (`src/task-comments.ts`), oldest first, from where they already stand. No note is rewritten.
+
+- **Kinds.** A note's kind comes from its `by`: `admiral`, `ty`, `owner` and `fleet-admiral` are the owner; `system`, `fleetctl` and `watcher` are the system; every other name is an agent. The agent's `fleetctl report` lines are agent comments. `ship.dispatch`, `task.accepted` and `task.rejected` records are system comments. `task accept` and `task reject` write the last two since this task. An older acceptance is read from the Task's `accepted`, and an older rejection from the lesson it proposed; a rejection from before lessons left no record that names it, so it does not show.
+- **To the agent.** `fleetctl task note` by the owner also sends the words to the Task's agent through its inbox, when the Task has a dispatch on this machine that was not torn down, and prints `sent to <id>'s agent as message <n>`. The message is one line of at most 500 characters and says how to answer on the card; a longer comment is cut there and stays whole on the card. The `inbox.accepted` record names the note (`note`: its time), so the comment shows accepted, delivered and completed. A comment nobody was sent shows "on the card only".
+- **Not sent twice.** The Changes tab's line comments are said to the agent already, so their note is added with `--no-send`.
+- **From an agent.** In an agent's isolated copy, `task note` and `task comments` use the project's plan, not the copy's, and the author is that agent (`cmd-<task>`) unless `--by` names another. Nothing written there is sent as the owner's.
+- **The tab** reads again every 5 seconds while it is open. Each card has its own box, whose words are kept as every owner input is.
+- **Driving it in a check.** `plan-comments:<task>` opens the tab and `plan-comment:<task>|<words>` also sends the words. `bun dev/p21-comments-proof.ts <out>` runs the real window and a real agent in temporary folders: the comment is typed on the card, and the agent's answer and report show there. Frames: `.fleet/shots/P21.SS2.SH1.T2/`.
+
+The check is `bun test test/task-comments.test.ts test/fleet-view-card-comments.test.ts`.
+
 ## Agent limits: each machine's Settings tab and Agents > Limits (task P27.SS2.SH1.T4)
 
 `mods/fleet-view/limitsview.js` draws both places; `limitsmodel.js` holds the rows and the calls, with no screen code. A machine's page has a **Settings** tab with "Agents on this machine": its place in the spawn order (Earlier and Later), cloud and local at least and at most, the free-memory floor, whether local agents are allowed, degraded with the reason, and how many cloud and local agents run there now. **Agents > Limits** shows the fleet caps per class and per model with how many run now (each with a Set button), the active overrides with their end time (End now, and an Add form), and the main computer.

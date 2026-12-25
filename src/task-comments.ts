@@ -22,7 +22,6 @@ import {
 import { LESSON_PROPOSED_KIND } from "./lessons.ts";
 import type { Platform } from "./paths.ts";
 import type { PlanItem, TaskNote } from "./plan-store.ts";
-import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
 import { taskHistory } from "./teardown.ts";
 
@@ -196,16 +195,15 @@ export async function deliverComment(
   root: string,
   task: string,
   note: TaskNote,
-  o: InboxOptions & { env?: Record<string, string | undefined> } = {},
+  o: InboxOptions = {},
 ): Promise<string | undefined> {
   if (commentKind(note.by) !== "owner") return undefined;
   const platform = o.platform ?? (process.platform as Platform);
   const h = taskHistory(records(root, o), task, platform);
   if (h.dispatch === null || h.tornDown) return undefined;
-  const { env, ...io } = o;
   const { num } = await sendInbox(root, task, commentMessage(task, note.text), {
-    ...io,
-    from: ownerSpeaker(note.by, root, env),
+    ...o,
+    from: note.by,
     note: note.ts,
   });
   return formatNumber(num);
