@@ -697,11 +697,38 @@ async function copyWork(
   const until = Date.now() + COPY_MS;
   const leftOut: string[] = [];
   let bytes = 0;
+  let sizes: Map<string, number> | undefined;
+  /** How big a tracked file was in the last commit; 0 when it was not in it. */
+  const sizeBefore = async (f: string): Promise<number> => {
+    if (sizes === undefined) {
+      const r = await git("ls-tree", "-r", "-l", "-z", "--full-tree", "HEAD");
+      if (r.code !== 0) throw new Error(r.err);
+      sizes = new Map();
+      // `<mode> <type> <sha> <size>\t<path>`; the size of a submodule is `-`.
+      for (const line of r.out.split("\0")) {
+        const tab = line.indexOf("\t");
+        const size = Number(line.slice(0, tab).split(/\s+/)[3]);
+        if (size > 0) sizes.set(line.slice(tab + 1), size);
+      }
+    }
+    return sizes.get(f) ?? 0;
+  };
   /** Why a file stays out of the copy; undefined when it goes in. */
-  const refused = async (f: string): Promise<string | undefined> => {
+  const refused = async (
+    f: string,
+    tracked = false,
+  ): Promise<string | undefined> => {
     if (isSecretFile(f)) return "it may hold a secret";
     const st = await lstat(join(berth, f)).catch(() => undefined);
-    if (st === undefined || !st.isFile()) return undefined;
+    if (st === undefined || !st.isFile()) {
+      // The patch holds the whole of a tracked file that is gone.
+      const size = tracked ? await sizeBefore(f) : 0;
+      if (size > COPY_FILE_BYTES)
+        return `it was deleted, and was ${Math.round(size / 1024 / 1024)} MB`;
+      if (bytes + size > COPY_TOTAL_BYTES) return "the copy is full";
+      bytes += size;
+      return undefined;
+    }
     if (st.size > COPY_FILE_BYTES)
       return `it is ${Math.round(st.size / 1024 / 1024)} MB`;
     if (bytes + st.size > COPY_TOTAL_BYTES) return "the copy is full";
@@ -719,7 +746,7 @@ async function copyWork(
 
   const without: string[] = [];
   for (const f of changed) {
-    const why = await refused(f);
+    const why = await refused(f, true);
     if (why === undefined) continue;
     leftOut.push(`${f} (${why})`);
     without.push(`:(exclude,top,literal)${f}`);
@@ -730,7 +757,7 @@ async function copyWork(
     ...["--no-renames", `--output=${file}`, "HEAD", "--", ":(top)", ...without],
   );
   if (patch.code !== 0) throw new Error(patch.err);
-  // The old side of a big file that was deleted or shortened is in it too.
+  // The old side of a big file that was shortened is in it too.
   if ((await lstat(file)).size > 2 * COPY_TOTAL_BYTES)
     throw new Error("its changes are too big to copy");
 
@@ -837,6 +864,33 @@ function leftOutWords(s: Saved): string {
     .join(", ")}${more}.`;
 }
 
+/** How long the owner is advised to keep the saved copies. */
+const KEEP_DAYS = 30;
+
+/** Every saved copy of a Task's work: the folder they are in, and how many. */
+export interface SavedCopies {
+  dir: string;
+  count: number;
+}
+
+/** The copies in a Task's folder of saved work; undefined when there is none. */
+export function savedCopies(dir: string): SavedCopies | undefined {
+  try {
+    const count = readdirSync(dir, { withFileTypes: true }).filter((e) =>
+      e.isDirectory(),
+    ).length;
+    return count === 0 ? undefined : { dir, count };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where the copies stay and how long to keep them, in words for the owner: none is ever deleted here. */
+function copiesWords(c: SavedCopies): string {
+  const many = c.count > 1;
+  return `${c.count} saved ${many ? "copies" : "copy"} of its work ${many ? "are" : "is"} in ${c.dir}. Nothing deletes ${many ? "them" : "it"}; proposed: keep that folder until ${KEEP_DAYS} days after the Task is accepted, then delete it by hand.`;
+}
+
 /** Where the work is, in words for the owner. */
 export function savedWords(s: Saved): string {
   if (s.how === "commit")
@@ -899,13 +953,16 @@ const oneLine = (s: string, max: number): string => {
   return one.length > max ? `${one.slice(0, max - 3)}...` : one;
 };
 
-/** A command line without the secrets given on it: it goes into the ledger, a note and a Decisions item. */
-function withoutSecrets(text: string): string {
+/**
+ * A command line, or a screen that shows some, without the secrets given on it: it goes into the ledger,
+ * a note, a Decisions item and the saved screen text.
+ */
+export function withoutSecrets(text: string): string {
   return redactSecrets(
     text
       .replace(/(:\/\/[^\s/:@]*):[^\s/@]+@/g, "$1:[secret removed]@")
       .replace(
-        /((?:^|[\s'"])(?:-{1,2}[\w-]*|\w*)(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?)[\w-]*(?:=|\s+(?!-)))(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
+        /((?:^|[\s'"])(?:-{1,2}[\w-]*|\w*)(?:token|secret|passw(?:or)?d|api[_-]?key|credentials?|key(?![a-z]))[\w-]*(?:=|\s+(?!-)))(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
         (all, lead: string) =>
           // A plain word before another one (`test token parser`) is no assignment.
           lead.endsWith("=") || /^[\s'"]*-/.test(lead)
@@ -914,6 +971,16 @@ function withoutSecrets(text: string): string {
       )
       .replace(/(\s-u\s+['"]?[^\s:'"]+):[^\s'"]+/g, "$1:[secret removed]")
       .replace(/(\bsshpass\s+-p\s*)\S+/g, "$1[secret removed]")
+      // `mysql -pX`: only joined to it, since `mysql -p shop` asks for the password and names a database.
+      .replace(
+        /(\b(?:mysql|mariadb)(?:\\\r?\n|[^\n])*?\s-p)(?:"[^"]*"|'[^']*'|[^\s'"]+)/g,
+        "$1[secret removed]",
+      )
+      // `docker login -p X`, and the same of podman, helm and others.
+      .replace(
+        /(\blogin\b(?:\\\r?\n|[^\n])*?\s-p[\s=]*)(?:"[^"]*"|'[^']*'|[^\s'"]+)/g,
+        "$1[secret removed]",
+      )
       .replace(
         /(authorization:\s*(?:\w+\s+)?)[^\s'"]+/gi,
         "$1[secret removed]",
@@ -967,6 +1034,8 @@ export function stuckDecision(o: {
   notEnded?: string;
   /** How its work was saved; absent when it was left alone. */
   saved?: Saved;
+  /** The copies of its work in the fleet home, those of earlier times too. */
+  copies?: SavedCopies;
   /** It may still be working: leaving it is the advice. */
   busy?: boolean;
 }): { prompt: string; options: DecisionOption[]; reasons: string } {
@@ -1008,6 +1077,6 @@ export function stuckDecision(o: {
   return {
     prompt: `${o.task.id} (${oneLine(o.task.title, 120)}) is stuck${o.again ? " again" : ""}. What should happen to it?`,
     options,
-    reasons: `Stuck: ${o.what}, with no progress for ${o.minutes} min. Tried: ${tried}. ${o.notEnded === undefined ? "" : `Not ended or restarted: ${oneLine(o.notEnded, 200)}. `}${saved} Nothing more is done to it until you answer. Recommended: ${advice?.text}. ${advice?.reason}`,
+    reasons: `Stuck: ${o.what}, with no progress for ${o.minutes} min. Tried: ${tried}. ${o.notEnded === undefined ? "" : `Not ended or restarted: ${oneLine(o.notEnded, 200)}. `}${saved}${o.copies === undefined ? "" : ` ${copiesWords(o.copies)}`} Nothing more is done to it until you answer. Recommended: ${advice?.text}. ${advice?.reason}`,
   };
 }
