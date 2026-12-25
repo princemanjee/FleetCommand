@@ -4,6 +4,8 @@
 // path. Both replay a session's whole transcript through `nextDelta` and append only the turns
 // the ledger does not hold yet, so running either again writes nothing new. Dollars are not
 // here: OmniRoute spend and shields stay the source of dollars.
+import { statSync } from "node:fs";
+import { setImmediate as breathe } from "node:timers/promises";
 import {
   appendEvent,
   type LedgerOptions,
@@ -20,12 +22,13 @@ import {
 import { isZero, NEW_COUNTER, nextDelta, type Tokens } from "./token-count.ts";
 import {
   claudeIds,
+  countedLines,
   findTranscript,
   readClaude,
   readerFor,
-  readTranscript,
   sourceOfClass,
   type TokenSource,
+  type Transcript,
   type TurnReading,
 } from "./token-readings.ts";
 
@@ -103,7 +106,7 @@ export interface Turn {
 export function turnsOf(
   ref: Pick<SessionRef, "restored">,
   source: TokenSource,
-  text: string,
+  text: Transcript,
   skipIds: ReadonlySet<string> = new Set(),
 ): Turn[] {
   const readings =
@@ -168,6 +171,27 @@ function readerTotal(source: TokenSource, file: string): number | null {
   );
 }
 
+/**
+ * What the watcher last read of a session: the transcript, its size and time before that read, and the last turn the
+ * ledger held after it. While all of it stands there is nothing new to count (task P30.SS1.SH1.T44).
+ */
+interface Mark {
+  file: string;
+  size: number;
+  mtimeMs: number;
+  turn: number;
+}
+const marks = new Map<string, Mark>();
+
+function fileMark(file: string): Omit<Mark, "turn"> | undefined {
+  try {
+    const { size, mtimeMs } = statSync(file);
+    return { file, size, mtimeMs };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Write the `usage.tokens` records one spacedock's ledger is missing. */
 export async function writeTokenRecords(
   root: string,
@@ -203,23 +227,47 @@ export async function writeTokenRecords(
       result.skipped++;
       continue;
     }
+    const key = JSON.stringify([root, o.home, ref.task, ref.session]);
+    const had = o.mode === "watch" ? marks.get(key) : undefined;
+    if (had !== undefined && done >= had.turn) {
+      const is = fileMark(had.file);
+      if (is?.size === had.size && is.mtimeMs === had.mtimeMs) {
+        result.skipped++;
+        continue;
+      }
+    }
+    marks.delete(key);
     const file = findTranscript(source, ref.session, {
       home: o.home,
       berth: ref.berth,
     });
-    const text = file === undefined ? undefined : readTranscript(file);
-    if (file === undefined || text === undefined) {
+    const mark = file === undefined ? undefined : fileMark(file);
+    if (file === undefined || mark === undefined) {
       result.missing++;
       continue;
     }
+    // A transcript can be 100 MB: the caller's timers run between two of them.
+    await breathe();
     const skip = new Set<string>();
     if (source === "claude-code" && ref.restored)
       for (const e of ref.earlier) {
         const f = findTranscript(source, e, { home: o.home });
-        const t = f === undefined ? undefined : readTranscript(f);
-        if (t !== undefined) for (const id of claudeIds(t)) skip.add(id);
+        if (f === undefined) continue;
+        try {
+          for (const id of claudeIds(countedLines(source, f))) skip.add(id);
+        } catch {
+          // gone since it was found
+        }
       }
-    for (const { reading, delta } of turnsOf(ref, source, text, skip)) {
+    let turns: Turn[];
+    try {
+      turns = turnsOf(ref, source, countedLines(source, file), skip);
+    } catch {
+      result.missing++;
+      continue;
+    }
+    let last = done;
+    for (const { reading, delta } of turns) {
       taskNew.set(ref.task, (taskNew.get(ref.task) ?? 0) + total(delta));
       if (reading.turn <= done || isZero(delta)) continue;
       await appendEvent(
@@ -242,7 +290,9 @@ export async function writeTokenRecords(
         o.ledger,
       );
       result.written++;
+      last = reading.turn;
     }
+    if (o.mode === "watch") marks.set(key, { ...mark, turn: last });
     if (o.mode === "backfill") {
       const b = readerTotal(source, file);
       const prev = taskBefore.get(ref.task);

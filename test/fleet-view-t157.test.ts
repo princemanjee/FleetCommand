@@ -283,6 +283,9 @@ async function fakeExec(command: string, args: string[] = []) {
 // ------------------------------------------------------------ the app
 const ROLES = ["status", "sidebar", "view", "chat", "header", "tabs", "lights"];
 let Main: Mod;
+const MAIN = pathToFileURL(
+  join(import.meta.dir, "..", "mods", "fleet-view", "main.js"),
+).href;
 let lib: Mod;
 let views: Mod[] = [];
 function startApp() {
@@ -428,13 +431,9 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
       pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js"))
         .href
     );
-    Main = (
-      await import(
-        pathToFileURL(
-          join(import.meta.dir, "..", "mods", "fleet-view", "main.js"),
-        ).href
-      )
-    ).default;
+    // Under an address of its own (Herdr too loads main.js?v=N): Bun kept this file's main.js for the next test file,
+    // whose views then read this file's mock and not their own (task P30.SS1.SH1.T44).
+    Main = (await import(`${MAIN}?t157`)).default;
     // Once the mod is loaded (on the real clock) and before anything of it runs.
     putBack = keepModState();
     setHomes({ home: base, appHome });
