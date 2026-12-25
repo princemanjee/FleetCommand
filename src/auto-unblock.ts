@@ -44,6 +44,8 @@ export interface AutoUnblockDeps {
   firstMate: (task: string, title: string, why: string) => void;
   /** All Tasks in review with no proof, when one joined them. */
   unproved?: (tasks: string[]) => void;
+  /** The other machine that holds a Task's done report, when one does. */
+  reportedOn?: (task: string) => Promise<string | undefined>;
   log?: (line: string) => void;
 }
 
@@ -98,7 +100,7 @@ export async function autoUnblockPass(
   if (readPlan(root) === undefined) return;
   await syncDecisions(root);
 
-  const settled = await settleReviews(root);
+  const settled = await settleReviews(root, { reportedOn: d.reportedOn });
   for (const w of settled.waiting) {
     const t = readPlan(root)?.items.find((i) => i.id === w.task);
     d.firstMate(w.task, t?.title ?? "", w.why);

@@ -6,6 +6,7 @@
 // is the owner, and runs the gate before `task accept` (src/plan-command.ts) and `ship merge`.
 import { hostname } from "node:os";
 import { terminalRole } from "./agent-guard.ts";
+import { NO_BRANCH } from "./branch-head.ts";
 import { originUnreached } from "./origin-base.ts";
 import { ownerSign } from "./owner-hand.ts";
 import type { Platform } from "./paths.ts";
@@ -164,6 +165,7 @@ export async function runTaskAccept(
     const { value: rootArg } = takeFlag(rest, "root");
     const task = rest.find((a) => !a.startsWith("--"));
     let commit: string | undefined;
+    let kind: string | undefined;
     if (task !== undefined) {
       const root = findRepoRoot(rootArg ?? o.cwd ?? ".", {
         platform: o.platform,
@@ -198,11 +200,14 @@ export async function runTaskAccept(
           return 1;
         }
         commit = p.commit;
+        kind = p.kind;
       }
     }
     return await runPlanCommand("task", ["accept", ...rest], {
       ...o,
-      acceptedCommit: commit,
+      // Always written: an accept that names none is from an older fleetctl, and lands by the older rule.
+      acceptedCommit: commit ?? NO_BRANCH,
+      acceptedKind: kind,
     });
   } catch (e) {
     if (e instanceof WindowProofError || e instanceof PlanError) {

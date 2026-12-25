@@ -134,6 +134,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
         skipCheck: skip,
       });
       for (const w of r.warnings) io.err(`fleetctl ship: ${w}`);
+      if (r.older !== undefined) io.out(`note: ${r.older}`);
       if (r.outcome === "conflict") {
         io.err(
           `fleetctl ship: ${r.task} conflicts with ${r.branch} in: ${r.files.join(", ")}; ${r.branch} was not moved`,

@@ -125,6 +125,7 @@ async function runBerthMerge(
       skipCheck: p.skipCheck,
     });
     if (!p.json) for (const w of r.warnings) err(`fleetctl berth: ${w}`);
+    if (!p.json && r.older !== undefined) out(`note: ${r.older}`);
     if (r.outcome === "conflict") {
       const message = `${r.task} conflicts with ${r.branch} in: ${r.files.join(", ")}; ${r.branch} was not moved`;
       if (p.json)

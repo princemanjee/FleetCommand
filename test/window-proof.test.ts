@@ -213,7 +213,15 @@ describe("this machine's main is behind origin's", () => {
     git(repo, "checkout", "-q", "-b", "side", "main");
     commitFiles(repo, { "mods/fleet-view/spendview.js": "side work\n" });
     git(repo, "checkout", "-q", "fleet/cmd/T1");
-    git(repo, "merge", "-q", "--no-edit", "side");
+    // Whoever makes the merge writes its message: this one says that it is main's.
+    git(
+      repo,
+      "merge",
+      "-q",
+      "-m",
+      "Merge remote-tracking branch 'origin/main' into fleet/cmd/T1",
+      "side",
+    );
     git(repo, "checkout", "-q", "main");
     git(repo, "remote", "set-url", "origin", `${repo}-gone.git`);
     const r = await accept(repo);

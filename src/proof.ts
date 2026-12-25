@@ -660,6 +660,74 @@ function emptied(
   return out;
 }
 
+/** Strings a language or its library asks for by name, which name nothing of the program's own. */
+const LANGUAGE_WORDS = new Set(
+  "string number boolean object function undefined symbol bigint utf8 utf-8 hex base64 default use strict".split(
+    " ",
+  ),
+);
+
+/** What a code file names to the outside: exports, options, and one-word strings (a command, a page, a route, an id). */
+function namesOf(file: string, text: string): Map<string, string> {
+  const code = text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/\s\/\/ .*$/gm, "");
+  const out = new Map<string, string>();
+  const add = (kind: string, name: string) =>
+    out.set(`${kind} ${name}`, `the ${kind} \`${name}\``);
+  for (const n of exportsOf(file, text)) add("exported name", n);
+  for (const m of code.matchAll(/\bexport\s*\*[^"'\n]*["']([^"']+)/g))
+    add("exported name", `* from ${m[1]}`);
+  for (const m of code.matchAll(/\bexports\.([A-Za-z_$][\w$]*)\s*=[^=]/g))
+    add("exported name", m[1] as string);
+  for (const m of code.matchAll(/(?<![\w-])--[a-z][\w-]*/g))
+    add("option", m[0]);
+  const strings = code.replace(
+    /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'][^"']+["']/g,
+    "",
+  );
+  for (const m of strings.matchAll(/(["'`])([a-z/][\w:/.-]*)\1/gi))
+    if (!LANGUAGE_WORDS.has(m[2] as string))
+      add("command, page or other name", m[2] as string);
+  // A table of commands or pages: a name with a function as its value.
+  for (const m of strings.matchAll(
+    /(?:^|[{,])\s*([A-Za-z_$][\w$]*)\s*:\s*(?:async\b|function\b|\([^()]*\)\s*(?::[^=\n]+)?=>|[A-Za-z_$][\w$]*\s*=>)/gm,
+  ))
+    add("command, page or other name", m[1] as string);
+  return out;
+}
+
+/**
+ * Why a change is no refactor, or undefined: it adds something one can ask for, an exported name, a command, an option
+ * or a page. A name that only moved to another changed file is not new. A file that cannot be read for names (another
+ * language, a page, settings) may add one, so it is no refactor either.
+ */
+function notRefactor(
+  dir: string,
+  fork: string,
+  commit: string,
+  files: readonly string[],
+): string | undefined {
+  const before = new Map<string, string>();
+  const after = new Map<string, string>();
+  for (const f of files) {
+    if (inTests(f) || DOCUMENT.test(f)) continue;
+    if (!SCRIPT.test(f))
+      return `it changes ${f}, which cannot be read for new commands, options or pages`;
+    for (const [at, into] of [
+      [fork, before],
+      [commit, after],
+    ] as const)
+      for (const [k, words] of namesOf(f, fileAt(dir, at, f) ?? ""))
+        into.set(k, words);
+  }
+  const added = [...after].filter(([k]) => !before.has(k)).map(([, w]) => w);
+  return added.length === 0
+    ? undefined
+    : `it adds ${added.slice(0, 3).join(", ")}${added.length > 3 ? ` and ${added.length - 3} more` : ""}`;
+}
+
 const DOCUMENT = /\.(?:md|mdx|markdown|rst|adoc)$/i;
 
 /** Whether a command does nothing but look for words in documents, one of `files` among them. */
@@ -717,10 +785,6 @@ export async function prove(
     refactor?: boolean;
   } = {},
 ): Promise<ProofCommand[]> {
-  const ran = await runCommands(task, dir, list, { each: o.each, commit });
-  if (ran.some((c) => c.exit !== 0 && c.exit !== TIMED_OUT)) return ran;
-  const good = ran.filter((c) => c.exit === 0);
-  if (good.length === 0) return ran;
   const fork = gitIn(dir, ["merge-base", base, commit]);
   const names = (filter: string) =>
     gitIn(dir, [
@@ -736,6 +800,17 @@ export async function prove(
       .filter(Boolean);
   const changed = names("--diff-filter=d");
   const every = names("--diff-filter=ACDMT");
+  if (o.refactor === true) {
+    const why = notRefactor(dir, fork, commit, every);
+    if (why !== undefined)
+      throw new ProofError(
+        `this is no refactor: ${why}. Write a test of what is new and run fleetctl proof run --command "bun test <file>" without --refactor`,
+      );
+  }
+  const ran = await runCommands(task, dir, list, { each: o.each, commit });
+  if (ran.some((c) => c.exit !== 0 && c.exit !== TIMED_OUT)) return ran;
+  const good = ran.filter((c) => c.exit === 0);
+  if (good.length === 0) return ran;
   const code = every.some((f) => !inTests(f) && !DOCUMENT.test(f));
   const documents = every.length > 0 && every.every((f) => DOCUMENT.test(f));
   const overlay = { from: commit, files: code ? changed.filter(inTests) : [] };
@@ -926,11 +1001,15 @@ export function proofSummary(p: { proof: Proof; sha256: string }): {
   commands: number;
   commit: string;
   sha256: string;
+  /** Set for a proof that is not of the usual kind. */
+  shows?: Shows;
 } {
+  const shows = proofShows(p.proof.commands);
   return {
     file: proofFile(p.proof.task),
     commands: p.proof.commands.length,
     commit: p.proof.commit,
     sha256: p.sha256,
+    ...(shows === "text" || shows === "refactor" ? { shows } : {}),
   };
 }

@@ -1222,6 +1222,7 @@ async function landOne(
         return { kind: "stuck", step: "merge", reason: m };
       }
       warnings.push(...r.warnings);
+      if (r.older !== undefined) warnings.push(r.older);
       await done(
         "merge",
         r.outcome === "up-to-date"

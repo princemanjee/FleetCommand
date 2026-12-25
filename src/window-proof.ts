@@ -540,71 +540,22 @@ function covers(proof: WindowProof, pages: readonly string[]): string[] {
  * Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. The
  * change is what the branch adds to origin's default branch. An old copy of that only adds other Tasks' files, so a
  * fetch is made only before a refusal, and a page that asks for many Tasks waits on no network. When that fetch fails,
- * files that only came in with a merge are not held against the branch: they are other Tasks' for all anyone here knows.
+ * only commits already known here to be origin's are left out. What any other merge brought in needs proof, whatever its
+ * message says of where it came from: whoever makes the merge writes the message.
  */
 export function windowGate(root: string, task: string): GateResult {
   const g = gateAsKnown(root, task);
   if (g.state !== "refused") return g;
   if (freshenOrigin(root)) return gateAsKnown(root, task);
   const unreached = originUnreached(root);
-  if (unreached === undefined) return g;
-  const own = gateAsKnown(root, task, true);
-  return own.state === "refused"
-    ? { ...own, message: `${own.message} (${unreached})` }
-    : own;
+  return unreached === undefined
+    ? g
+    : { ...g, message: `${g.message} (${unreached})` };
 }
 
-/**
- * The files the branch's commits change, and those a merge on it settles by hand. Only what a merge of the default
- * branch itself brought in is left out: git's own words for that merge, of a commit that comes after the default branch
- * as it is known here. What any other merge brought in, a side branch's work, is the branch's to show.
- */
-function ownFiles(root: string, change: BranchChange): Set<string> | undefined {
-  const base = originBase(root);
-  const name = base.replace(/^origin\//, "");
-  const ofMain = new RegExp(
-    `^Merge (?:remote-tracking )?branch '(?:origin/)?${RegExp.escape(name)}'(?: of .+?)?(?: into \\S+)?$`,
-  );
-  const merges = git(root, [
-    "log",
-    "--first-parent",
-    "--merges",
-    "--format=%P%x09%s",
-    `${base}..${change.head}`,
-  ]);
-  if (!merges.ok) return undefined;
-  const mains = merges.out.split(/\r?\n/).flatMap((l) => {
-    const [parents = "", words = ""] = l.split("\t");
-    const from = parents.split(" ");
-    const other = from[1];
-    return from.length === 2 &&
-      other !== undefined &&
-      ofMain.test(words) &&
-      git(root, ["merge-base", "--is-ancestor", base, other]).ok
-      ? [`^${other}`]
-      : [];
-  });
-  const r = git(root, [
-    "-c",
-    "core.quotePath=false",
-    "log",
-    "--diff-merges=dense-combined",
-    "--name-only",
-    "--no-renames",
-    "--format=",
-    change.head,
-    `^${base}`,
-    ...mains,
-  ]);
-  return r.ok ? new Set(r.out.split(/\r?\n/).filter(Boolean)) : undefined;
-}
-
-function gateAsKnown(root: string, task: string, ownOnly = false): GateResult {
+function gateAsKnown(root: string, task: string): GateResult {
   const change = branchChange(root, task);
-  const own = ownOnly ? ownFiles(root, change) : undefined;
-  const gated = gatedFiles(
-    own === undefined ? change.files : change.files.filter((f) => own.has(f)),
-  );
+  const gated = gatedFiles(change.files);
   if (gated.length === 0) return { state: "not-gated", head: change.head };
   const pages = requiredPages(gated);
   const rec = readProofs(root, task);

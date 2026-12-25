@@ -400,7 +400,9 @@ export async function runProofCommand(
 function doneReport(
   records: Records,
   task: string,
-): { line: string; sha256?: string; commit?: string } | undefined {
+):
+  | { line: string; sha256?: string; commit?: string; shows?: unknown }
+  | undefined {
   const all = records.filter(
     (r) =>
       r.kind === REPORT_KIND &&
@@ -408,14 +410,17 @@ function doneReport(
       r.data?.state === "done",
   );
   const proofOf = (r: Records[number]) =>
-    r.data?.proof as { sha256?: unknown; commit?: unknown } | undefined;
+    r.data?.proof as
+      | { sha256?: unknown; commit?: unknown; shows?: unknown }
+      | undefined;
   const last =
     all.filter((r) => typeof proofOf(r)?.sha256 === "string").at(-1) ??
     all.at(-1);
   if (last === undefined) return undefined;
-  const { sha256, commit } = proofOf(last) ?? {};
+  const { sha256, commit, shows } = proofOf(last) ?? {};
   return {
     line: String(last.data?.line ?? ""),
+    shows,
     ...(typeof sha256 === "string" ? { sha256 } : {}),
     ...(typeof commit === "string" ? { commit } : {}),
   };
@@ -451,6 +456,27 @@ export interface AcceptProof {
   lines: string[];
   /** The commit that was looked at: what the accept is given for. */
   commit?: string;
+  /** Said in the accept's own line: the proof is not of the usual kind. */
+  kind?: string;
+}
+
+/** A proof's kind in a few words, or undefined for the usual one. */
+function kindWords(shows: unknown): string | undefined {
+  return shows === "refactor"
+    ? "on a refactor's proof: its tests pass before and after, so nothing shows new work"
+    : shows === "text"
+      ? "on a proof of text: the words are in the documents"
+      : undefined;
+}
+
+/** The kind of the proof `task` was last reported done with here, in a few words; undefined for the usual one. */
+export function doneKind(
+  root: string,
+  task: string,
+  o: Pick<ProofIo, "platform" | "home"> = {},
+): string | undefined {
+  const { records } = readLedger(ledgerPath(root, o));
+  return kindWords(doneReport(records, task)?.shows);
 }
 
 /**
@@ -468,7 +494,13 @@ export interface AcceptProof {
 export async function acceptProof(
   root: string,
   task: string,
-  o: ProofIo & { run: boolean; override?: string; owner?: boolean },
+  o: ProofIo & {
+    run: boolean;
+    override?: string;
+    owner?: boolean;
+    /** Another machine that holds the Task's done report. */
+    reportedOn?: string;
+  },
 ): Promise<AcceptProof> {
   const popts = { platform: o.platform, home: o.home };
   const records = recordsOf(root, o);
@@ -545,6 +577,14 @@ export async function acceptProof(
       return await passOver(
         `${task} was reported done before proofs were asked for, and its work is on ${originBase(root)} already`,
       );
+    if (
+      o.reportedOn !== undefined &&
+      at !== undefined &&
+      onOriginMain(root, at.head)
+    )
+      return await passOver(
+        `${task} was reported done on ${o.reportedOn}, and its work is on ${originBase(root)} already`,
+      );
     return await refuse([
       done === undefined
         ? `${task} is a build Task with no done report on this machine, so nothing shows that it works`
@@ -616,8 +656,15 @@ export async function acceptProof(
       o.out(
         "proof: none of the try-it steps could be run; the agent named these commands itself",
       );
-    if (mismatches.length === 0 && fault === undefined)
-      return { ok: true, lines: [], ...given };
+    if (mismatches.length === 0 && fault === undefined) {
+      const kind = kindWords(proofShows(p.proof.commands));
+      return {
+        ok: true,
+        lines: [],
+        ...given,
+        ...(kind === undefined ? {} : { kind }),
+      };
+    }
     return await refuse(
       [
         ...mismatchLines(p.proof, mismatches),
