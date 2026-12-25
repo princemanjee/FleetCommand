@@ -16,6 +16,7 @@ import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { Platform } from "./paths.ts";
 import {
   clearHomeSyncPending,
+  homeAway,
   isPlanHome,
   planHome,
   setPlanHome,
@@ -262,33 +263,46 @@ export async function runHomeSync(
     // A copy that could not be read and was left alone: the First Mate is told, once (task P30.SS1.SH1.T73).
     await tellFirstMateOfUnreadable(root);
     // Not merged: a command that pulled before its read says it goes on with this machine's copy.
-    return r.plan === "busy" ? 1 : 0;
+    return r.plan === "busy" || r.plan === "away" ? 1 : 0;
+  };
+  // The home never answered: the same record and word as when it answers and cannot be written.
+  const away = async (why: string): Promise<number> => {
+    const r = homeAway(root, why, { homeName: home });
+    say(r.line, { plan: r.plan });
+    await tellFirstMateOfUnreadable(root);
+    return 1;
   };
   if (o.homeSide !== undefined) return run(await o.homeSide(home, dock));
+  const said: string[] = [];
+  let reached = false;
   const so: SyncOptions = {
     out: o.out,
-    err: o.err,
+    err: (line) => said.push(line),
     ...(o.env === undefined ? {} : { env: o.env }),
     ...fo,
   };
-  return withClient(
+  const code = await withClient(
     so,
-    flags.json,
+    false,
     async (client) => {
       let remote: Remote;
       try {
         remote = await findRemote(client, so, { on: home, dock });
       } catch (e) {
         if (e instanceof SyncStop) {
-          o.err(`fleetctl plan sync --home: ${e.message}`);
+          said.push(e.message);
           return 1;
         }
         throw e;
       }
+      reached = true;
       return run(sectorSide(client, remote));
     },
     "plan sync --home",
   );
+  if (!reached) return away(said.join("; ") || "it did not answer");
+  for (const line of said) o.err(line);
+  return code;
 }
 
 /**

@@ -31,6 +31,7 @@ import { runPlanCommand } from "../src/plan-command.ts";
 import { setPlanHome, syncWithHome } from "../src/plan-home.ts";
 import { runHomeSync } from "../src/plan-home-cli.ts";
 import { mergePlans, recordGone, type SharedPlan } from "../src/plan-merge.ts";
+import { withSeal } from "../src/plan-seal.ts";
 import {
   clearedConflicts,
   parseShared,
@@ -181,8 +182,25 @@ function during(dir: string, between: () => Promise<unknown>): OtherSide {
 
 describe("a merge never takes a gap for a removal", () => {
   const accepted = { words: "good", at: "2026-12-25T18:50:58.000Z" };
-  const merge = (b: SharedPlan, home: SharedPlan, mine: SharedPlan) =>
-    mergePlans(b, home, mine, { machine: "mac", now: NOW });
+  // All three written by this build: a gap with no record is a loss (plan-t76-mixed-builds.test.ts has the older one).
+  const sealed = (p: SharedPlan, from?: SharedPlan): SharedPlan => ({
+    ...p,
+    conflicts: withSeal(
+      p,
+      [
+        ...(p.conflicts ?? []).filter((c) => c.kind !== "seal"),
+        ...(from?.conflicts ?? []).filter((c) => c.kind === "seal"),
+      ],
+      "test",
+    ),
+  });
+  const merge = (b0: SharedPlan, home: SharedPlan, mine: SharedPlan) => {
+    const b = sealed(b0);
+    return mergePlans(b, sealed(home, b), sealed(mine, b), {
+      machine: "mac",
+      now: NOW,
+    });
+  };
 
   test("the 25 Dec case: an acceptance the home lost is kept and listed", () => {
     const b = planOf([task(1, { accepted }), task(2)]);
@@ -295,8 +313,11 @@ describe("a merge never takes a gap for a removal", () => {
   test("an older acceptance or answer never takes the place of a newer one", () => {
     const newer = { words: "second", at: NOW };
     const b = planOf([task(1, { accepted: newer })]);
-    const r = merge(b, planOf([task(1, { accepted })]), b);
-    expect(at(r.plan, T1)?.accepted).toEqual(newer);
+    const stale = planOf([task(1, { accepted })]);
+    expect(at(merge(b, stale, b).plan, T1)?.accepted).toEqual(newer);
+    // Nor from an older FleetCommand's copy.
+    const old = mergePlans(b, stale, b, { machine: "mac", now: NOW });
+    expect(at(old.plan, T1)?.accepted).toEqual(newer);
   });
 
   test("clearing the conflict list keeps the records of removals", () => {

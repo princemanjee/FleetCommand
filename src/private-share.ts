@@ -28,13 +28,25 @@ import {
   writeDecisionFile,
 } from "./decision-files.ts";
 import { stripBom } from "./paths.ts";
-import { mergePlans } from "./plan-merge.ts";
+import { mergePlans, type SharedPlan } from "./plan-merge.ts";
+import {
+  covers,
+  HISTORY_REL,
+  keptBefore,
+  meet,
+  parseIndex,
+  pickKept,
+  unpack,
+  type Version,
+  versionOf,
+} from "./plan-seal.ts";
 import {
   PLAN_DIR,
   parseShared,
   planTextHash,
   planTextProblem,
   SHARED_PLAN_FILE,
+  sealedText,
   serializeShared,
   sharedPlanPath,
   stripConflicts,
@@ -46,6 +58,7 @@ import {
   noteUnreadable,
   unreadableAdvice,
 } from "./plan-unreadable.ts";
+import { writeAtomic } from "./rename-over.ts";
 
 const RANK = { open: 0, deferred: 1, answered: 2 } as const;
 
@@ -79,7 +92,13 @@ export function mergePlanTexts(
   base: string | undefined,
   here: string | undefined,
   there: string | undefined,
-  o: { machine?: string; now?: string } = {},
+  o: {
+    machine?: string;
+    now?: string;
+    /** The checkout that writes the result: it seals it (src/plan-seal.ts). */
+    root?: string;
+    ancestor?: (v: Version) => SharedPlan | undefined;
+  } = {},
 ): string | undefined {
   // A side that holds a text which cannot be read as a plan is not "no plan" (task P30.SS1.SH1.T73): taking it
   // for none sent the other side's copy over it. Nothing is merged; the caller says which side and why.
@@ -92,6 +111,7 @@ export function mergePlanTexts(
   const theirs = parseShared(there);
   if (ours === undefined) return theirs === undefined ? undefined : there;
   if (theirs === undefined) return here;
+  if (here === there && (base === undefined || base === here)) return here;
   const b =
     base === undefined || base.trim() === "" ? undefined : parseShared(base);
   const r = mergePlans(b, ours, theirs, {
@@ -99,9 +119,80 @@ export function mergePlanTexts(
     now: o.now,
     oursName: "this machine",
     theirsName: "the other machine",
+    ...(o.ancestor === undefined ? {} : { ancestor: o.ancestor }),
   });
-  if (validatePlan(stripConflicts(r.plan)).length > 0) return undefined;
-  return serializeShared(stripConflicts(r.plan), r.plan.conflicts ?? []);
+  const plan = stripConflicts(r.plan);
+  if (validatePlan(plan).length > 0) return undefined;
+  return o.root === undefined
+    ? serializeShared(plan, r.plan.conflicts ?? [])
+    : sealedText(o.root, plan, r.plan.conflicts, "sync");
+}
+
+/**
+ * The newest copy both sides have seen: `agreed`, the one a sync wrote to both last, or a later one this checkout
+ * kept (task P30.SS1.SH1.T76). A sync that wrote the other side and was then refused here, by a save made meanwhile,
+ * leaves `agreed` behind; merged from that, a text changed twice here looked changed on both sides, and the older
+ * of the two won.
+ */
+export function newestCommon(
+  root: string,
+  agreed: string | undefined,
+  here: string | undefined,
+  there: string | undefined,
+): string | undefined {
+  if (agreed === undefined || here === undefined || there === undefined)
+    return agreed;
+  if (here === there) return agreed;
+  const kept = keptBefore(
+    root,
+    meet(versionOf(parseShared(here)), versionOf(parseShared(there))),
+  );
+  if (kept === undefined) return agreed;
+  const had = versionOf(parseShared(agreed));
+  return covers(kept.version, had) && !covers(had, kept.version)
+    ? serializeShared(stripConflicts(kept.plan), kept.plan.conflicts)
+    : agreed;
+}
+
+/**
+ * Where a merge finds the copy an old copy was made from (task P30.SS1.SH1.T76): this checkout's history, or the
+ * other machine's when that one knows a newer. It is asked only when a side has not seen all of the base.
+ */
+export async function ancestorsFor(
+  root: string,
+  other: OtherSide,
+  base: string | undefined,
+  sides: (string | undefined)[],
+): Promise<(v: Version) => SharedPlan | undefined> {
+  const found: { version: Version; plan: SharedPlan }[] = [];
+  const vb = versionOf(parseShared(base));
+  for (const side of sides) {
+    const v = versionOf(parseShared(side));
+    if (base === undefined || side === undefined || covers(v, vb)) continue;
+    const want = meet(vb, v);
+    const mine = keptBefore(root, want);
+    if (mine !== undefined) {
+      found.push(mine);
+      if (covers(mine.version, want)) continue;
+    }
+    const k = pickKept(
+      parseIndex(await other.read(`${HISTORY_REL}/index.json`)),
+      want,
+    );
+    if (k === undefined || (mine && covers(mine.version, k.version))) continue;
+    const plan = unpack(await other.read(`${HISTORY_REL}/${k.hash}.txt`));
+    if (plan !== undefined) found.push({ version: k.version, plan });
+  }
+  return (v) => {
+    let best: (typeof found)[number] | undefined;
+    for (const f of found)
+      if (
+        covers(v, f.version) &&
+        (best === undefined || covers(f.version, best.version))
+      )
+        best = f;
+    return best?.plan;
+  };
 }
 
 /** The other machine's FleetCommand is too old to check its plan before it is written, so nothing is written there. */
@@ -274,12 +365,18 @@ async function sharePlanOnce(
   }
   if (stopped !== undefined) plan = "unreadable";
   else if (hereText !== undefined || thereText !== undefined) {
-    const merged = mergePlanTexts(
+    const base = newestCommon(
+      root,
       baseFile === undefined ? undefined : readLocal(baseFile),
       hereText,
       thereText,
-      { machine: me, now: o.now },
     );
+    const merged = mergePlanTexts(base, hereText, thereText, {
+      machine: me,
+      now: o.now,
+      root,
+      ancestor: await ancestorsFor(root, other, base, [hereText, thereText]),
+    });
     if (merged !== undefined) {
       plan = merged === hereText && merged === thereText ? "same" : "merged";
       // Each copy is written only while it is still the one that was read (task P30.SS1.SH1.T76).
@@ -294,8 +391,7 @@ async function sharePlanOnce(
           also: () => {
             if (baseFile === undefined || readLocal(baseFile) === merged)
               return;
-            mkdirSync(join(baseFile, ".."), { recursive: true });
-            writeFileSync(baseFile, merged);
+            writeAtomic(baseFile, merged);
           },
         });
         if (here === "changed") return undefined;
