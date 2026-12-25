@@ -1201,6 +1201,8 @@ Checks: `bun test test/screen-check.test.ts` (the comparisons and the command, w
 
 `fleetctl window check [--out <folder>] [--page <id>,<id>] [--keep]` opens the real FleetView window, hidden, on a fleet it makes for the run, visits every page and writes one report page. Nothing appears on the screen and the keyboard is not taken. It is ticket G1 of `.scratch/fleetview-audit/fix-plan.md`: the other tickets of that plan are proved with it.
 
+**Where it runs.** From a source checkout: `bun src/cli.ts window check`. The driver is `dev/window-check.ts`, loaded at run time through `src/window-check-entry.ts` the way the dev commands are; a compiled `fleetctl` holds none of it and says that the check needs a source checkout. The rules and the report are in `src/window-check.ts`, the pages in `src/window-check-pages.ts`.
+
 **What it makes.** One folder (on a Mac in the folder all accounts share, elsewhere in the temp folder) that holds everything: its own home, fleet home, Herdr home, two private herdr-cores and a stand-in live store. The real fleet home, the owner's windows and the system's secret store are not read or written.
 
 - Two machines, `sample-mac` and `sample-pc`. The second is a second private core that the first reaches as a machine (`hc machine add --via`), so every command that goes to another machine really goes there.
@@ -1224,12 +1226,15 @@ A hidden window draws only when a picture is asked for. So each picture is taken
 | count | a count that differs from `fleetctl` run on the throwaway fleet, or from the same count elsewhere in the window |
 | missing | a part of the window that is not drawn |
 | no value | a value shown as a dash after 10 seconds |
+| private | words that hold this computer's name, or the name or home folder of the person using it |
 
 The frame (chat, status bar, bottom line) is the same on every page, so its faults are one row of their own with the pages they were seen on; a page's row holds the faults of the page, its header and its side list. The pages and what each must show are in `src/window-check-pages.ts`.
 
 **The report.** `report.html` in `--out` (default `.fleet/window-check/<time>/`, which git ignores), with the pictures beside it and `report.json` for programs. Exit 0: every row green. Exit 1: at least one red row. The run's folder is removed at the end and both cores, the store and the window are closed; `--keep` leaves the folder for a look.
 
-**Limits.** On Windows the second machine is left out (it is reached with an `sh` line; ticket G6). The status bar's "Claude –" and "Codex –" are not judged: the throwaway fleet has no login. The machine's own CPU, RAM and disk figures are the real computer's.
+**Nothing of this computer in a picture.** This repo is public, and a picture may be shown to anyone. The throwaway fleet's own fleetctl calls this computer by the sample name (`FLEET_WINDOW_CHECK_HOST`, `src/window-check-host.ts`): without it a template's check wrote the real host name on the Templates page. As a net under that, the driver looks through every page's words for this computer's name and the name and home folder of the person using it; a hit deletes that picture, blanks the words and turns the row red with the rule `private`. The report and the window's log are cleaned the same way. Secrets are made-up values in a file of the run's folder (`FLEET_WINDOW_CHECK_SECRETS`); the system's secret store is never opened.
+
+**Limits.** On Windows the second machine is left out (it is reached with an `sh` line; ticket G6). The status bar's "Claude –" and "Codex –" are not judged: the throwaway fleet has no login. The machine's own CPU, RAM, disk, core count and uptime are the real computer's. No watcher runs in the throwaway fleet, so the two services are listed as "not checked". Cut-off draws differ from run to run and rise with the computer's load, which the report states at its top.
 
 ## Every page the same on every machine (task P10.SS1.SH1.T93)
 
