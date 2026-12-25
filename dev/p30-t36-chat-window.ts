@@ -205,7 +205,17 @@ const captureAllPages = async (slug: string, tag: string) => {
   shot(`decisions-${tag}`);
 
   go("mailbox");
-  await sleep(5000);
+  await until(
+    () => {
+      const last = shared()["mp.mailboxLast"] as
+        | { items?: unknown[] }
+        | undefined;
+      return Array.isArray(last?.items) && last.items.length > 0;
+    },
+    25_000,
+    `mailbox list loaded (${tag})`,
+  );
+  await sleep(1500);
   shot(`mailbox-${tag}`);
 
   go(`project:${slug}@tasks`);

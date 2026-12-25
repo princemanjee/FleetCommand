@@ -1,20 +1,22 @@
-[0.7s] seeded thInstall=8a4140f9-5f54-4be8-a9c5-681b62c18707 thSecond=e8c7b85c-7dba-41af-9b32-e9ea63a1c29b thThird=5a5ca7b4-2775-45b7-ae8e-3c313caed485
-[3.6s] PASS window connected to stand-in store (1014 ms)
+[0.7s] seeded thInstall=af44c72e-7a95-4aa7-b2cf-aba3f97a4cdc thSecond=1e803c35-4433-4cd4-821d-1ecad165c687 thThird=bf809242-7724-4149-84da-7aeda408ebc6
+[3.5s] PASS window connected to stand-in store (1018 ms)
 [8.2s] PASS shot 1-try-ask-twice-fleet-view.png
 [9.2s] PASS shot 2-try-answered-1s-fleet-view.png
 [11.8s] PASS shot 2b-try-answered-settled-fleet-view.png
-[20.1s] PASS shot 3-try-marked-done-fleet-view.png
+[20.0s] PASS shot 3-try-marked-done-fleet-view.png
 [27.1s] step4 shared: mailboxN=1 bySlug={"local:demo-dock":1} decisions={"n":0,"level":null} mbSaved=undefined
-[27.3s] PASS shot 4-try-after-reload-fleet-view.png
-[29.9s] PASS shot chat-fleet-view.png
-[32.5s] PASS shot dashboard-fleet-view.png
-[35.1s] PASS shot decisions-fleet-view.png
-[40.2s] PASS shot mailbox-fleet-view.png
-[42.8s] PASS shot tasks-fleet-view.png
-[53.0s] PASS shot chat-lcars.png
-[55.6s] PASS shot dashboard-lcars.png
-[58.2s] PASS shot decisions-lcars.png
-[63.3s] PASS shot mailbox-lcars.png
-[65.9s] PASS shot tasks-lcars.png
-[65.9s] PASS window reports "errors": []
-[66.7s] all checks passed
+[27.2s] PASS shot 4-try-after-reload-fleet-view.png
+[29.8s] PASS shot chat-fleet-view.png
+[32.4s] PASS shot dashboard-fleet-view.png
+[35.0s] PASS shot decisions-fleet-view.png
+[35.1s] PASS mailbox list loaded (fleet-view) (0 ms)
+[36.6s] PASS shot mailbox-fleet-view.png
+[39.2s] PASS shot tasks-fleet-view.png
+[49.5s] PASS shot chat-lcars.png
+[52.1s] PASS shot dashboard-lcars.png
+[54.7s] PASS shot decisions-lcars.png
+[54.7s] PASS mailbox list loaded (lcars) (0 ms)
+[56.3s] PASS shot mailbox-lcars.png
+[58.9s] PASS shot tasks-lcars.png
+[58.9s] PASS window reports "errors": []
+[59.7s] all checks passed
