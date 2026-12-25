@@ -61,7 +61,6 @@ import {
   type OtherSide,
   pauseBeforeRetry,
   SwapUnavailable,
-  SYNC_TRIES,
 } from "./private-share.ts";
 import { isSectorName } from "./sector-names.ts";
 
@@ -148,7 +147,7 @@ export interface HomeSyncResult {
 }
 
 /** How many times a sync starts again when the home's plan or this machine's changed after it was read. */
-export const HOME_SYNC_TRIES = SYNC_TRIES;
+export const HOME_SYNC_TRIES = 5;
 
 /** This machine's plan as a sync sees it: the shared file (or the local plan when none), and a key of both files. */
 interface HereSnapshot {

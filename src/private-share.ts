@@ -144,8 +144,10 @@ export interface OtherSide {
 }
 
 export interface ShareResult {
-  /** unreadable: a copy exists but could not be read; neither copy was changed (task P30.SS1.SH1.T73). */
-  /** busy: no merge got through (a copy changed at every try, or the other FleetCommand is too old). */
+  /**
+   * unreadable: a copy exists but could not be read; neither copy was changed (task P30.SS1.SH1.T73). busy: no merge
+   * got through (a copy changed at every try, or the other FleetCommand is too old; task P30.SS1.SH1.T76).
+   */
   plan: "none" | "same" | "merged" | "unreadable" | "busy";
   /** Decision ids written here and there. */
   here: string[];
