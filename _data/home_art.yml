@@ -27,7 +27,9 @@ slots:
     alt_brief: Left, a cluttered desk with five separate tool windows; right, the same desk with one FleetCommand window.
     alt_alt: Five separate tool windows on one side, a single FleetCommand window on the other.
     use: main
-    file: hero-cost-per-task.webp
+    # Off the page after the review (25 Dec 2026): its "Same work" title sat above a note that this was not a
+    # controlled test, and the value section's chart shows the same costs. The picture stays in assets/img/home.
+    file:
     alt_file:
     label: Measured
     basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the ROG, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."

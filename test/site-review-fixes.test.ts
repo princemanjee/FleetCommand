@@ -1,0 +1,68 @@
+// The independent review's send-back of the site (supervisor's messages 0004 and 0005, P24.SS3.SH1.T3).
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const read = (path: string) =>
+  readFileSync(join(import.meta.dir, "..", path), "utf8");
+
+describe("one true figure each on the home page", () => {
+  const value = read("_includes/home-value.html");
+
+  test("the headline drop is the one the pictures carry: 18 Dec, cut to a whole number (92%)", () => {
+    expect(value).toContain('rows | where: "id", "dec-18" | first');
+    expect(value).toContain("| times: -1 | floor");
+    // 13-15 Dec $472 for 9 tasks against 18 Dec $331 for 85
+    expect(Math.floor(100 - (331 / 85 / (472 / 9)) * 100)).toBe(92);
+  });
+
+  test("the period, the merge count, the job heading, the money claim and the ranks say what is shown", () => {
+    expect(value).not.toContain("last 30 days.");
+    expect(value).toContain("from 13 to 20 December 2026");
+    expect(read("_includes/home-numbers.html")).toContain(
+      "merges by the merge command, on one machine",
+    );
+    expect(read("_includes/home-areas.html")).not.toContain("take five tools");
+    expect(read("_includes/home-savings.html")).not.toContain(
+      "and none is in money",
+    );
+    expect(read("_includes/home-how.html")).toContain(
+      "the diagram below draws every rank",
+    );
+    // the "Same work" picture sat above a note saying this was not a controlled test
+    expect(read("_data/home_art.yml")).not.toContain(
+      "file: hero-cost-per-task.webp",
+    );
+  });
+});
+
+describe("phones, keys and footers", () => {
+  test("on a narrow screen the theme button sits in the page, not over the text", () => {
+    expect(read("assets/css/home.css")).toContain(
+      ".home-prism .hyp-prism-trigger {\n    position: static;",
+    );
+  });
+
+  test("Escape closes the theme panel and the docs menu", () => {
+    expect(read("assets/js/home-theme.js")).toContain('e.key !== "Escape"');
+    expect(read("_layouts/default.html")).toContain('e.key!=="Escape"');
+  });
+
+  test("the docs tables stack on a phone and wrap on a wide screen", () => {
+    expect(read("_layouts/default.html")).toContain('"data-label"');
+    expect(read("assets/css/fleet.css")).toContain("attr(data-label)");
+  });
+
+  test("the manuals site folds its contents on a phone, says how many results it shows, and names Linux", () => {
+    const src = read("scripts/docs-site.ts");
+    expect(src).toContain('<details class="contents" open>');
+    expect(src).toContain("showing the first 60");
+    expect(read("_includes/footer.html")).toContain("macOS, Windows and Linux");
+  });
+
+  test("the old design page has a phone layout and claims no provider count", () => {
+    const html = read("docs/readme.html");
+    expect(html).toContain('name="viewport"');
+    expect(html).not.toContain("375 Providers");
+  });
+});

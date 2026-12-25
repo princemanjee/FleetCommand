@@ -10,7 +10,7 @@
 {%- if home_numbers %}
     <ul class="home-numbers">
       {%- if home_numbers.tasks_done != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.tasks_done }}</span> <span class="hyp-label">tasks done</span></li>{% endif %}
-      {%- if home_numbers.merges != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.merges }}</span> <span class="hyp-label">merges</span></li>{% endif %}
+      {%- if home_numbers.merges != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.merges }}</span> <span class="hyp-label">merges by the merge command, on one machine</span></li>{% endif %}
       {%- if home_numbers.agents_run != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.agents_run }}</span> <span class="hyp-label">agents run</span></li>{% endif %}
       {%- if home_numbers.machines != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.machines }}</span> <span class="hyp-label">machines</span></li>{% endif %}
     </ul>

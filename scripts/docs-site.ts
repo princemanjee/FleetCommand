@@ -427,7 +427,8 @@ mark{background:var(--hit);color:inherit}
 .soon{color:var(--muted)}
 .terms dt{font-weight:700;margin-top:10px}
 .terms dd{margin-left:16px}
-@media (max-width:760px){.wrap{display:block}nav.side{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:16px}}
+nav.side summary{display:none}
+@media (max-width:760px){.wrap{display:block}nav.side{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:8px 16px}nav.side summary{display:list-item;cursor:pointer;padding:4px 0;color:var(--peach)}main{padding:16px}header{position:static;gap:6px;padding:6px 10px;border-bottom-width:3px;border-left-width:10px;border-bottom-left-radius:14px}header .home{font-size:14px}#q{flex-basis:100%;padding:4px 8px}.filter button{padding:2px 8px;font-size:13px}}
 `;
 
 /** The page script: the platform filter and the full-text search over window.SEARCH_INDEX. */
@@ -458,7 +459,7 @@ const SCRIPT = `
       hits.push({e:e,score:score});
     });
     hits.sort(function(a,b){return b.score-a.score});
-    var html="<h1>Search: "+esc(v)+"</h1><p>"+hits.length+" result"+(hits.length===1?"":"s")+"</p>";
+    var html="<h1>Search: "+esc(v)+"</h1><p>"+hits.length+" result"+(hits.length===1?"":"s")+(hits.length>60?", showing the first 60":"")+"</p>";
     hits.slice(0,60).forEach(function(h){
       var e=h.e,t=e.text,at=t.toLowerCase().indexOf(words[0]),from=Math.max(0,at-80),snip=(from>0?"…":"")+t.slice(from,from+220)+(t.length>from+220?"…":"");
       html+='<div class="r"><a href="'+root+e.manual+'/index.html#'+e.anchor+'">'+mark(e.heading,words)+'</a> <small>'+esc(e.manualTitle)+(e.platform?" · "+(e.platform==="mac"?"Mac":"PC"):"")+'</small><br>'+mark(snip,words)+'</div>';
@@ -469,6 +470,9 @@ const SCRIPT = `
   out.addEventListener("click",function(ev){if(ev.target.closest&&ev.target.closest("a")){q.value="";document.body.classList.remove("searching")}});
   document.addEventListener("keydown",function(ev){if(ev.key==="/"&&document.activeElement!==q){ev.preventDefault();q.focus()}if(ev.key==="Escape"){q.value="";search()}});
   setOnly(saved==="mac"||saved==="pc"?saved:"all");
+  var toc=document.querySelector("details.contents");
+  if(toc&&window.matchMedia){var narrow=matchMedia("(max-width:760px)");var fold=function(){toc.open=!narrow.matches};fold();narrow.addEventListener("change",fold);
+    document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&narrow.matches&&toc.open){toc.open=false;toc.querySelector("summary").focus()}})}
   if(window.mermaid){var dark=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches;mermaid.initialize({startOnLoad:true,theme:dark?"dark":"default",securityLevel:"strict"})}
 })();
 `;
@@ -542,8 +546,11 @@ function page(o: {
 </header>
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
+<details class="contents" open>
+<summary>Manuals and contents</summary>
 <h2>Manuals</h2><ul>${list}<li><a href="${o.root}terms.html">Index of terms</a></li></ul>
 ${toc}
+</details>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>

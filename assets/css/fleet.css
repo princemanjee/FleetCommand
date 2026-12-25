@@ -64,6 +64,19 @@ table{border-collapse:collapse;display:block;overflow:auto;margin:16px 0}
 th{background:var(--slate);color:#fff;font-family:Antonio,"Arial Narrow",sans-serif;letter-spacing:.05em;text-transform:uppercase;font-weight:400}
 th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
 blockquote{margin:16px 0;padding:6px 16px;border-left:6px solid var(--lilac);color:var(--muted)}
+/* Wide screens: every column of a table fits the page, long words wrapping inside their cell. */
+@media (min-width:761px){
+  .page:not(.blueprint) table.stack{display:table;width:100%}
+  .page:not(.blueprint) table.stack td,.page:not(.blueprint) table.stack td code{overflow-wrap:anywhere}
+}
+/* Phones: one row is one block and each cell is named by its column, so no column is cut off. */
+@media (max-width:760px){
+  table.stack,table.stack tbody,table.stack tr,table.stack td,table.stack th{display:block;width:auto}
+  table.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  table.stack tr{border-top:3px solid var(--slate);margin:0 0 12px}
+  table.stack td,table.stack tbody th{overflow-wrap:anywhere}
+  table.stack td::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+}
 hr{border:0;border-top:3px solid var(--slate);margin:32px 0}
 
 /* Home page: the original README's blueprint design (docs/readme.html), inside the LCARS frame.

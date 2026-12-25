@@ -19,7 +19,7 @@ const vtt = read("assets/demo/captions.vtt");
 const SECTIONS: [string, string][] = [
   ["hero", "Install on a Mac or Linux"],
   ["story-bug", "One bug, followed from the report to the merged fix"],
-  ["areas", "Five jobs that usually take five tools"],
+  ["areas", "Five jobs, usually spread over many tools"],
   ["value", "Less spent per finished task, more time back"],
   ["features", "Find what FleetCommand does for you"],
   ["savings", "What it saved on a real fleet"],

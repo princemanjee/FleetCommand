@@ -8,6 +8,7 @@
   gtag('js', new Date());
 </script>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand — Starfleet Space Operations &amp; Multi-Agent Orchestration Blueprint</title>
 <style>
 /* tier 3 · Utilitarian (Engineering & Developer Tools Architecture Blueprint - Starfleet Space Hierarchy Edition) · compact answer-first hero · section order: Starfleet hierarchy & Agile taxonomy -> Firstmate + Hyperview cross-OS command bridge (Windows/Mac/Linux & PowerShell/bash/zsh) -> In-Place Spacedock worktree siloing -> OmniRoute & MemPalace Subspace Core -> Phased Build Plan · fonts: Space Grotesk + IBM Plex Sans + Google Sans Code · palette: Dark Terminal Slate (#0F1216) with cyan (#38BDF8) and amber (#FBBF24) accents · image radius: 0px · emphasis moment: 170 tok wake-up · signature element: SVG Starfleet Command & Agile Trajectory Flow · chart types: SVG 4-Tier Starfleet Command Bus + SVG horizontal token efficiency chart */
@@ -281,6 +282,14 @@ ol.clean-list li strong, ul.clean-list li strong {
     grid-template-columns: 1fr;
   }
 }
+/* Phones: one column, nothing wider than the screen; wide diagrams and tables scroll inside themselves. */
+@media (max-width: 600px) {
+  body { overflow-wrap: break-word; }
+  * { min-width: 0; max-width: 100%; }
+  h1 { font-size: 30px !important; }
+  table, pre { display: block; overflow-x: auto; }
+  svg { height: auto; }
+}
 </style>
 </head>
 <body>
@@ -435,7 +444,7 @@ ol.clean-list li strong, ul.clean-list li strong {
       <!-- Tier 4 Nodes -->
       <rect x="24" y="368" width="324" height="52" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
       <text x="186" y="390" fill="#7DD3FC" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle">OmniRoute Subspace Router (:20128 / MCP)</text>
-      <text x="186" y="408" fill="#8D99AE" font-family="Google Sans Code, monospace" font-size="12" text-anchor="middle">375 Providers · Rank Combos · Sprint Budget Shields</text>
+      <text x="186" y="408" fill="#8D99AE" font-family="Google Sans Code, monospace" font-size="12" text-anchor="middle">Many providers · Rank Combos · Sprint Budget Shields</text>
 
       <rect x="372" y="368" width="324" height="52" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
       <text x="534" y="390" fill="#FDE68A" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600" text-anchor="middle">MemPalace Planetary Memory (ChromaDB + SQLite)</text>

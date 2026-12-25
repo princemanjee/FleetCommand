@@ -113,7 +113,7 @@ What still came to a person in this story: filing the bug, and accepting the fix
 
 *Told by five cards, each with its own small demo and a link to its manual section.*
 
-### Five jobs that usually take five tools
+### Five jobs, usually spread over many tools
 
 **Coding**
 Agents build each task in an isolated copy of your repository, so work in progress never touches your main branch.

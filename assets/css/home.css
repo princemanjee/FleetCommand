@@ -577,6 +577,20 @@ body.hyp-env.home {
     margin-inline: auto;
   }
 }
+/* On a phone a floating button covers the text, so the theme button sits at the end of the page instead. */
+@media (max-width: 900px) {
+  .home-prism .hyp-prism-trigger {
+    position: static;
+    margin: var(--space-4) auto;
+  }
+}
+/* One picture left beside the headline takes the row at a readable width. */
+.home-hero-shots:not(:has(.home-art)) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 880px;
+  width: 100%;
+  margin-inline: auto;
+}
 /* A slot with no picture draws nothing: its wrapper takes no room and the words take the full width. */
 .look-cards-art:not(:has(*)),
 .look-bento-art:not(:has(*)),
