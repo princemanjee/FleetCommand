@@ -1634,7 +1634,9 @@ export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveSt
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
 export const liveFleetListingNow = () => liveMemo("listing", () => inFleet(completeListing, livePages.liveFleetListing(pageVals(), liveCtx())));
 /** The machine rows: every member of the fleet, with the live values of those that have some (task P30.SS1.SH1.T37). */
-export const liveMachinesNow = () => liveMemo("machines", () => inFleet(completeRows, livePages.liveMachineRows(pageVals(), liveCtx())));
+// From the values as they are: `pageValues` hands the machines' own on unchanged, and working it out took 40 ms of the 50 a draw
+// has, in whichever view drew first after a change: the status bar, the side list or the Dashboard (task P30.SS1.SH1.T64).
+export const liveMachinesNow = () => liveMemo("machines", () => inFleet(completeRows, livePages.liveMachineRows(LIVE.values, liveCtx())));
 /**
  * Task P30.SS1.SH1.T13: work out what the pages read from the values as they are now, one step at a time with a pause between,
  * so a draw that follows finds it ready. All of it inside one draw ran past the runtime's limit on the Decisions page.

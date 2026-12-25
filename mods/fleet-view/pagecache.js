@@ -272,7 +272,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
     /**
      * One read of the page on screen now: { name, reads, done() }. The page is fixed here, so a page opened while the read
      * runs neither changes what is asked for nor is taken for read. Its own reads are worked out after the shared ones are
-     * in. `done` after a read that went well: the data is here, and what moved is saved.
+     * in. `done` after a read that went well: the data is here at once, and then what moved is saved (not with `save: false`).
      */
     plan() {
       const v = view(), p = inView(), name = cacheName(v, p), talk = chats();
@@ -309,15 +309,16 @@ export function createPages({ values, cursors, view, project, panel = () => null
           () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
           ...talk.flatMap(chatReads)],
-        async done() {
+        async done({ save: keep = true } = {}) {
           const first = !ready.has(name);
           own = planned ? [...ownRest, ...planRs.slice(0, 1), ...planets] : ownRest;
           ready.add(BASE_NAME); ready.add(name); planRead.add(name);
           savedAt.delete(name);
           reading = null;
-          if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
           const toSave = talk.filter((x) => dirty.has(chatCache(x)) || !ready.has(chatCache(x)));
           for (const x of talk) { ready.add(chatCache(x)); chatsRead.add(chatCache(x)); }
+          if (!keep) return; // what moved stays dirty: the next read's save has it
+          if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
           if (own.length && (dirty.has(name) || first)) await saveOwn(name, own);
           for (const x of toSave) await save(chatCache(x), chatReads(x));
         },
@@ -361,6 +362,23 @@ export function createPages({ values, cursors, view, project, panel = () => null
     /** Whether those of every chat on screen are. */
     chatsReady: () => chats().every((x) => ready.has(chatCache(x))),
     saves: () => saves,
+  };
+}
+
+/**
+ * Task P30.SS1.SH1.T64: a save the disk holds up may not hold up the next poll. One hung for 130 s; no poll could start, and
+ * the window said the store did not answer long after it was back. `run(done)` waits SAVE_WAIT_MS at most for the save, and
+ * while one still runs the next is left out; one that ran for SAVE_LOST_MS is taken for lost.
+ */
+export const SAVE_WAIT_MS = 2000;
+export const SAVE_LOST_MS = 120000;
+export function createSaves({ now, sleep, onError = () => {} }) {
+  let since = null;
+  return async function run(done) {
+    if (since != null && now() - since < SAVE_LOST_MS) { await done({ save: false }); return false; }
+    const mine = (since = now());
+    const saved = Promise.resolve(done()).catch(onError).then(() => { if (since === mine) since = null; return true; });
+    return Promise.race([saved, Promise.resolve(sleep(SAVE_WAIT_MS)).then(() => false)]);
   };
 }
 

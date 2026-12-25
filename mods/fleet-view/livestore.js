@@ -853,7 +853,10 @@ export function createLiveClient(o) {
     state: () => ({ ...state }),
     /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
     heardAt: () => heard,
-    /** Whether the store is there: a connection and its first word, nothing asked. True while a poll runs or was just heard. */
+    /**
+     * Whether the store is there: a connection and its first word, nothing asked. True while a poll runs or was just heard.
+     * False too for a store that is back while the window still says it is silent: only a poll ends that.
+     */
     async probe() {
       if (stopped || state.polling || now() - heard < (o.probeEveryMs ?? PROBE_EVERY_MS)) return true;
       let s = null, over = false;
@@ -866,7 +869,7 @@ export function createLiveClient(o) {
       over = true;
       try { s?.close(); } catch {}
       if (!ok && !state.polling && !stopped) setState({ quiet: true });
-      return ok;
+      return ok && !state.quiet;
     },
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },

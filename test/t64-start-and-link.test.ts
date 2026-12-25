@@ -22,6 +22,7 @@ const planview: Any = await import(mod("planview.js"));
 const planlast: Any = await import(mod("planlast.js"));
 const pace: Any = await import(mod("drawpace.js"));
 const start: Any = await import(mod("livestart.js"));
+const cache: Any = await import(mod("pagecache.js"));
 const views: Any = await import(mod("views.js"));
 const sidebar: Any = await import(mod("sidebar.js"));
 
@@ -401,6 +402,26 @@ describe("a short draw", () => {
     expect(count(true)).toEqual([planview.TREE_LIGHT, planview.CARDS_LIGHT]);
     expect(count(false)).toEqual([planview.TREE_ROWS, planview.CARDS]);
   });
+  test("that counts the machines does not work out every page's values for it", () => {
+    const v = lib.liveValues();
+    const entries = v.entries;
+    let walked = 0;
+    try {
+      lib.setLiveWho({ here: "pc", home: null });
+      lib.setLivePages({ current: () => "tasks" });
+      v.set("fleet", "pc._.machine", { reachable: true });
+      v.set("spacedocks", "pc.Alpha.summary", { tasks: [], agents: {} });
+      v.entries = (b: string) => {
+        walked++;
+        return entries.call(v, b);
+      };
+      expect(lib.liveMachinesNow().map((m: Any) => m.name)).toEqual(["pc"]);
+      expect(walked).toBe(0);
+    } finally {
+      v.entries = entries;
+      forgetLive(lib, mock.sharedStore);
+    }
+  });
   test("of the icon rail reads the app's key list once, not once for each icon", () => {
     const before = mock.keyReads.n;
     const side = Object.create(sidebar.Sidebar.prototype);
@@ -573,6 +594,28 @@ describe("the link", () => {
     expect(c.state().host).toBe("new:2");
   });
 
+  test("a save the disk holds up holds up no poll, and the next one leaves its save out until it ends", async () => {
+    let t = 0;
+    let end = () => {};
+    const asked: Any[] = [];
+    const run = cache.createSaves({ now: () => t, sleep: async () => {} });
+    const done = (x?: Any) => {
+      asked.push(x);
+      if (x) return Promise.resolve();
+      return new Promise<void>((r) => {
+        end = r;
+      });
+    };
+    expect(await run(done)).toBe(false);
+    expect(await run(done)).toBe(false);
+    expect(asked).toEqual([undefined, { save: false }]);
+    end();
+    await wait(1);
+    await run(done);
+    t = cache.SAVE_LOST_MS;
+    await run(done); // the one before it is taken for lost
+    expect(asked.slice(2)).toEqual([undefined, undefined]);
+  });
   test("an idle window looks whether the store is there, without a poll", async () => {
     let how: () => Promise<Any> = async () => seeded().connect();
     const c = client({
@@ -591,6 +634,12 @@ describe("the link", () => {
       throw new Error("connection refused");
     };
     expect(await c.probe()).toBe(false);
+    // Back while the window still says it is silent: that asks for a poll, which ends it.
+    how = async () => seeded().connect();
+    expect(await c.probe()).toBe(false);
+    await c.pollOne(reads);
+    await wait(5);
+    expect(await c.probe()).toBe(true);
     expect(store.PROBE_EVERY_MS + store.PROBE_WAIT_MS).toBeLessThan(30_000);
   });
 });
