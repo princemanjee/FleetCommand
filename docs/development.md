@@ -1256,7 +1256,7 @@ A hidden window draws only when a picture is asked for. So each picture is taken
 | updating | "Updating…" anywhere in the window |
 | loading | after 3 seconds: no words (grey bars), or little but a loading line; after 10 seconds: any loading line |
 | none | words that say there is nothing when the throwaway fleet has some |
-| count | a count that differs from `fleetctl` run on the throwaway fleet, or from the same count elsewhere in the window |
+| count | a count that differs from `fleetctl` run on the throwaway fleet, or from the same count elsewhere in the window; a filter that says "Degraded 0" above rows that say "Degraded" |
 | missing | a part of the window that is not drawn |
 | no value | a value shown as a dash after 10 seconds |
 | failed | a part that still says after 10 seconds that something could not be read, or shows a command that exited with a failure |
