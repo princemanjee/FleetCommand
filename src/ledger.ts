@@ -744,6 +744,8 @@ export async function appendEvent(
       ? undefined
       : joinPath(p, normalizePath(mirrorDir, p), LEDGER_FILE);
   const line = Buffer.from(`${JSON.stringify(record)}\n`, "utf8");
+  if (mirror !== undefined)
+    refuseRealWrite(mirror, "a ledger's copy in the real fleet home");
 
   return withLedgerLock(file, o, () => {
     // A crashed writer can leave a torn last line; start ours on a fresh line so it stays whole.

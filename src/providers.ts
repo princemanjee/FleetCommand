@@ -40,6 +40,7 @@ import {
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const PROVIDERS_FILE = "providers.json";
 export const PROVIDER_HEALTH_FILE = "provider-health.jsonl";
@@ -167,6 +168,7 @@ export function readProviders(o: FleetHomeOptions = {}): Provider[] {
 function writeProviders(o: FleetHomeOptions, providers: Provider[]): void {
   const f = file(o);
   mkdirSync(getFleetHome(o), { recursive: true });
+  refuseRealWrite(f, "the real fleet home");
   writeFileSync(f, `${JSON.stringify({ providers }, null, 2)}\n`);
 }
 
@@ -538,6 +540,7 @@ export function recordProviderHealth(
     }
   const changed = statuses.filter((s) => last.get(s.name) !== s.reachable);
   if (changed.length === 0) return [];
+  refuseRealWrite(log, "the real fleet home");
   mkdirSync(dir, { recursive: true });
   for (const s of changed)
     appendFileSync(

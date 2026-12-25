@@ -46,6 +46,7 @@ import {
   startTermBridge,
   type TermBridge,
 } from "./term-bridge.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const TERM_USAGE = `Usage: fleetctl term open <task> [--shell] [--repo DIR] [--json]
        fleetctl term serve [<terminal|task>] [--terminal <address|name>] [--look-only] [--port <n>] [--token <token>] [--json]
@@ -188,6 +189,7 @@ export function readBridgeRecord(file: string): BridgeRecord | undefined {
 
 function writeBridgeRecord(file: string, r: BridgeRecord): void {
   mkdirSync(dirname(file), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(r, null, 2)}\n`, { mode: 0o600 });
 }
 
@@ -754,6 +756,7 @@ async function runServeLocal(a: ServeArgs, given: TermDeps): Promise<number> {
           err: (l) => {
             given.err(l);
             try {
+              refuseRealWrite(log, "the real fleet home");
               appendFileSync(log, `${l}\n`);
             } catch {
               // the log is a help, never a reason to stop

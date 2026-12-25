@@ -107,6 +107,7 @@ import {
   type WakeQueuePaths,
   wakeQueuePaths,
 } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -404,6 +405,7 @@ export function readHandoffText(
 function writeAtomic(file: string, content: string): void {
   mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, content);
   renameSync(tmp, file);
 }
@@ -1062,6 +1064,7 @@ export async function runSupervisorPass(
           runtime.tails.set(key, text);
           const hf = handoffFile(paths, dock.name, agent);
           mkdirSync(joinPath(PLAT, hf, ".."), { recursive: true });
+          refuseRealWrite(hf, "the real fleet home");
           writeFileSync(hf, text);
         }
       } catch {

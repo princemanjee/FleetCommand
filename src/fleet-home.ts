@@ -154,29 +154,8 @@ export function repoFleetHome(opts: FleetHomeOptions = {}): string | null {
  * keeps is outside the repos folder. The old place (`legacyFleetHome`) is used only while it
  * holds a fleet and the repo one does not yet: until `fleetctl fleet move-home` has copied it.
  * With no fleet root found, the old place is the fleet home.
- *
- * In a test process the answer is never this machine's real fleet home (task P30.SS1.SH1.T72): what asks for it
- * writes there next, so it is refused here, for every file in it. This process's own FLEET_HOME names a real folder
- * whatever else the caller passes; with none set, a caller that passes its own environment, home, platform or file
- * system only works out a path and gets it.
  */
 export function getFleetHome(opts: FleetHomeOptions = {}): string {
-  const home = findFleetHome(opts);
-  const ownEnv =
-    opts.fleetHome === undefined &&
-    (opts.env === undefined || opts.env === process.env);
-  const machine =
-    ownEnv &&
-    ((process.env[FLEET_HOME_ENV] ?? "").trim() !== "" ||
-      (opts.exists === undefined &&
-        !namesOwnHome(opts) &&
-        (opts.platform === undefined || opts.platform === process.platform)));
-  if (machine) refuseRealWrite(home, "the real fleet home");
-  return home;
-}
-
-/** The same place, with no refusal: for a caller that only compares or reads it. */
-export function findFleetHome(opts: FleetHomeOptions = {}): string {
   const env = opts.env ?? process.env;
   const override = opts.fleetHome ?? env[FLEET_HOME_ENV];
   if (override !== undefined && override.trim() !== "") {
@@ -534,7 +513,6 @@ export function ensureFleetHome(opts: FleetHomeOptions = {}): {
   settings: FleetSettings;
 } {
   const homeDir = getFleetHome(opts);
-  refuseRealWrite(homeDir, "the real fleet home");
   mkdirSync(homeDir, { recursive: true });
   let settings = readFleetSettings(homeDir);
   if (!settings) {
@@ -631,7 +609,7 @@ export function isScratchInRealHome(
   // the real fleet home: only a throwaway home of the run's own takes a scratch repository.
   if (named !== undefined && named.trim() !== "") {
     const { [FLEET_HOME_ENV]: _unset, ...rest } = env;
-    const realDefault = findFleetHome({
+    const realDefault = getFleetHome({
       ...opts,
       fleetHome: undefined,
       env: rest,

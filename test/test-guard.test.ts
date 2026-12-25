@@ -17,9 +17,12 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  isInTempFolder,
-  realWriteRefusal,
+  bunTestOf,
+  freeForTests,
+  markedTest,
   runningTest,
+  TEST_RUN_ENV,
+  testAbove,
 } from "../src/test-guard.ts";
 
 const checkout = resolve(import.meta.dir, "..");
@@ -54,7 +57,7 @@ function bunTest(file: string, cwd: string, home: string, args: string[] = []) {
     FLEET_HOME: home,
   };
   delete env.NODE_ENV;
-  delete env.FLEET_TEST_FILE;
+  delete env[TEST_RUN_ENV];
   const r = spawnSync(process.execPath, ["test", file, ...args], {
     cwd,
     env,
@@ -65,10 +68,7 @@ function bunTest(file: string, cwd: string, home: string, args: string[] = []) {
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
-// A checkout that itself lies in the temporary folder has no place outside it for the stand-in.
-const placed = !isInTempFolder(realpathSync(checkout));
-
-describe.skipIf(!placed)("a run with no preload", () => {
+describe("a run with no preload", () => {
   test("agent-template-new.test.ts leaves the real plan alone, fails and is named", () => {
     const { repo, home } = standIn("template");
     const r = bunTest(
@@ -78,13 +78,13 @@ describe.skipIf(!placed)("a run with no preload", () => {
       ["-t", "needs a FleetCommand repo when there is none"],
     );
     expect(filesIn(repo)).toEqual([]);
-    expect(r.out).toContain("REFUSED");
-    expect(r.out).toContain("agent-template-new.test.ts");
+    expect(r.out).toMatch(/REFUSED: the test \S*agent-template-new\.test\.ts/);
     expect(r.code).toBe(1);
   }, 120_000);
 
   const src = (file: string) =>
     JSON.stringify(join(checkout, "src", file).replaceAll("\\", "/"));
+  const append = `const { appendEvent } = await import(${src("ledger.ts")}); await appendEvent(process.argv.at(-1), { kind: "note", data: {} });`;
   const cases: [string, string][] = [
     [
       "the plan",
@@ -113,14 +113,9 @@ describe.skipIf(!placed)("a run with no preload", () => {
        writeSpacedockRegistry(process.env.FLEET_HOME, []);`,
     ],
     [
-      "any other fleet home file",
-      `const { getFleetHome } = await import(${src("fleet-home.ts")});
-       writeFileSync(getFleetHome() + "/anything.json", "{}");`,
-    ],
-    [
-      "the fleet home, asked for with a home folder of the test's own",
-      `const { getFleetHome } = await import(${src("fleet-home.ts")});
-       writeFileSync(getFleetHome({ home: TEMP }) + "/anything.json", "{}");`,
+      "another fleet home file",
+      `const { writeJson } = await import(${src("livestore-feed.ts")});
+       writeJson(process.env.FLEET_HOME + "/live-store/x.json", {});`,
     ],
     [
       "the copy of a throwaway project's ledger",
@@ -133,6 +128,12 @@ describe.skipIf(!placed)("a run with no preload", () => {
       `const r = spawnSync(process.execPath, [${src("cli.ts")}, "task", "add", "--root", REPO, "--adhoc", "--title", "x", "--desc", "x"], { encoding: "utf8", windowsHide: true });
        console.log(r.stdout + r.stderr);
        if (r.status !== 0) throw new Error("refused");`,
+    ],
+    [
+      "the ledger, from a program Bun.spawn starts with no env",
+      `const r = Bun.spawnSync([process.execPath, "-e", ${JSON.stringify(append)}, REPO]);
+       console.log(r.stdout.toString() + r.stderr.toString());
+       if (r.exitCode !== 0) throw new Error("refused");`,
     ],
   ];
   for (const [i, [what, body]] of cases.entries())
@@ -154,29 +155,124 @@ ${body}
       );
       const r = bunTest(file, temp, home);
       expect(filesIn(repo)).toEqual([]);
-      expect(r.out).toContain("REFUSED");
-      expect(r.out).toContain(`writes-${i}.test.ts`);
+      expect(r.out).toMatch(
+        new RegExp(`REFUSED: the test \\S*writes-${i}\\.test\\.ts tried`),
+      );
       expect(r.code).toBe(1);
     }, 120_000);
 });
 
 describe("the rule", () => {
-  test("this test is named; a program that is no test is never refused", () => {
+  test("this test is named, and a program it starts is, by the marker and its parents", () => {
     expect(runningTest()).toContain("test-guard.test.ts");
-    expect(realWriteRefusal(outside, "the plan", null)).toBeNull();
+    const tree = new Map([
+      [30, 20],
+      [20, 10],
+      [99, 1],
+    ]);
+    expect(markedTest("10|a.test.ts", 30, () => tree)).toBe("a.test.ts");
+    expect(markedTest("10|a.test.ts", 99, () => tree)).toBeNull();
+    expect(markedTest("10|a.test.ts", 99, () => undefined)).toBe("a.test.ts");
+    expect(markedTest(undefined, 30, () => tree)).toBeNull();
   });
 
-  test("the temporary folder is free, a link out of it is not", () => {
-    const roots = [temp];
-    const free = join(temp, "new", "plan.json");
-    expect(realWriteRefusal(free, "the plan", "a.test.ts", roots)).toBeNull();
-    const scratch = join(checkout, ".fleet", "test-scratch", "x", "plan.json");
-    expect(realWriteRefusal(scratch, "the plan", "a.test.ts")).toBeNull();
-    symlinkSync(outside, join(temp, "link"), "junction");
-    const linked = join(temp, "link", "plan.json");
-    expect(realWriteRefusal(linked, "the plan", "a.test.ts", roots)).toContain(
-      "a.test.ts",
+  // The review of this Task: NODE_ENV=test in a shell or a project's .env stopped every fleetctl there.
+  // It starts from this test, so only the marker is tried on a real program; NODE_ENV alone is the next test's.
+  test("a program with a marker left over from another run writes", () => {
+    const { repo, home } = standIn("no-test");
+    const folder = join(temp, "with-env");
+    mkdirSync(folder);
+    const script = join(folder, "write.ts");
+    writeFileSync(
+      script,
+      `const { appendEvent } = await import(${JSON.stringify(join(checkout, "src", "ledger.ts").replaceAll("\\", "/"))});
+await appendEvent(process.argv.at(-1), { kind: "note", data: {} });
+`,
     );
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      FLEET_HOME: home,
+      // A run that is not this program's parent.
+      [TEST_RUN_ENV]: "999999999|gone.test.ts",
+    };
+    delete env.NODE_ENV;
+    const r = spawnSync(process.execPath, [script, repo], {
+      cwd: folder,
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(existsSync(join(repo, ".fleet", "ledger", "events.jsonl"))).toBe(
+      true,
+    );
+  });
+
+  test("NODE_ENV=test with no bun test among the parents is no test; the nearest run is named", () => {
+    const tree = () =>
+      new Map([
+        [40, 30],
+        [30, 20],
+        [20, 10],
+        [10, 0],
+      ]);
+    const lines = (l: Record<number, string>) => () =>
+      new Map(Object.entries(l).map(([k, v]) => [Number(k), v]));
+    expect(
+      testAbove(40, tree, lines({ 30: "bash", 20: "bun run dev", 10: "init" })),
+    ).toBeNull();
+    expect(
+      testAbove(
+        40,
+        tree,
+        lines({
+          10: "bun test ./outer.test.ts",
+          20: "bun test ./inner.test.ts",
+          30: "node x.js",
+        }),
+      ),
+    ).toBe("./inner.test.ts");
+    expect(testAbove(40, () => undefined)).toBeNull();
+  });
+
+  test("a command line that is a bun test run, and those that are not", () => {
+    expect(bunTestOf('"C:\\x y\\bun.exe" test ./a.test.ts -t "z"')).toBe(
+      "./a.test.ts",
+    );
+    expect(bunTestOf("/opt/bin/bun --smol test")).toBe("(bun test )");
+    expect(bunTestOf("bun run test")).toBeNull();
+    expect(bunTestOf("bun src/cli.ts task add test a.test.ts")).toBeNull();
+    expect(bunTestOf("bash -c bun test a.test.ts")).toBeNull();
+  });
+
+  test("reading the real fleet home is not refused", () => {
+    const { home } = standIn("reads");
+    writeFileSync(join(home, "spacedocks.json"), "[]");
+    const file = join(temp, "reads.test.ts");
+    writeFileSync(
+      file,
+      `import { expect, test } from "bun:test";
+const { getFleetHome, readSpacedockRegistry } = await import(${JSON.stringify(join(checkout, "src", "fleet-home.ts").replaceAll("\\", "/"))});
+test("reads", () => expect(readSpacedockRegistry(getFleetHome())).toEqual([]));
+`,
+    );
+    const r = bunTest(file, temp, home);
+    expect(r.out).not.toContain("REFUSED");
+    expect(r.code).toBe(0);
+  });
+
+  test("the temporary folder is free; a link out of it and the checkout are not, wherever the checkout is", () => {
+    expect(freeForTests(join(temp, "new", "plan.json"))).toBe(true);
+    symlinkSync(outside, join(temp, "link"), "junction");
+    expect(freeForTests(join(temp, "link", "plan.json"))).toBe(false);
+    // The checkout inside the temporary folder: only its scratch folder is free.
+    const roots = [resolve(checkout, "..")];
+    expect(freeForTests(join(checkout, ".fleet", "x.json"), roots)).toBe(false);
+    expect(
+      freeForTests(join(checkout, ".fleet", "test-scratch", "x", "p"), roots),
+    ).toBe(true);
+    expect(freeForTests(join(checkout, "..", "other", "p"), roots)).toBe(true);
   });
 
   test("bun test inside test/ loads the preload too", () => {
