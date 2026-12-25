@@ -338,6 +338,57 @@ describe("dispatch against a fake core", () => {
     expect(r.tab).toBe(`${spacedock}:${TASK}`);
   });
 
+  test("with a rule card the brief carries it, the global instructions are off and the record says so, never its text; with none the launch is as it was (task P29.SS5.SH1.T1)", async () => {
+    const CARD = [
+      "Rule card (Commander: the owner's standing rules for your level)",
+      "  - A made-up rule for a Task agent.",
+    ];
+    const launch = async (ruleCard: () => string[] | null) => {
+      const repo = await sampleRepo();
+      const core = fakeCore();
+      const r = await dispatchTask(
+        core.client,
+        { task: TASK, repo, kind: "build", shipClass: CLASS, model: "haiku" },
+        { home: base, ledger: LEDGER, ruleCard, ...noSleep },
+      );
+      const run = core.method("terminal.run")[0]?.params as Record<
+        string,
+        unknown
+      >;
+      const ledger = readFileSync(
+        join(repo, ".fleet", "ledger", "events.jsonl"),
+        "utf8",
+      );
+      const record = readLedger(
+        join(repo, ".fleet", "ledger", "events.jsonl"),
+      ).records.find((x) => x.id === r.event);
+      return {
+        argv: run.argv as string[],
+        sent: core.method("terminal.send")[0]?.params.text as string,
+        ledger,
+        data: record?.data as Record<string, unknown>,
+      };
+    };
+    const asked: string[] = [];
+    const withCard = await launch(((rank: string) => {
+      asked.push(rank);
+      return CARD;
+    }) as () => string[]);
+    expect(asked).toEqual(["commander"]);
+    expect(withCard.sent).toContain(`\n\n${CARD.join("\n")}\n\nRules\n`);
+    const at = withCard.argv.indexOf("--setting-sources");
+    expect(at).toBeGreaterThan(-1);
+    expect(withCard.argv[at + 1]).toBe("project,local");
+    expect(withCard.data.rule_card).toBe(true);
+    expect(withCard.ledger).not.toContain("A made-up rule");
+
+    const without = await launch(() => null);
+    expect(without.sent).not.toContain("Rule card");
+    expect(without.argv).not.toContain("--setting-sources");
+    expect(without.argv).not.toContain("--settings");
+    expect(without.data.rule_card).toBeUndefined();
+  });
+
   test("takes a berth, starts the harness there with the brief, labels it, records it", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();

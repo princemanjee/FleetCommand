@@ -32,6 +32,7 @@
     "generate:verbs": "bun scripts/generate-verb-map.ts",
     "generate:contract": "bun scripts/generate-supervisor-contract.ts",
     "generate:templates": "bun scripts/embed-agent-templates.ts",
+    "generate:rule-cards": "bun scripts/rule-cards.ts",
     "generate:agents": "bun scripts/generate-agents-manual.ts",
     "check:secrets": "bun src/secrets-check.ts",
     "check:secrets:all": "bun src/secrets-check.ts --all",
