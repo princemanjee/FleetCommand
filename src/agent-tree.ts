@@ -21,7 +21,12 @@
 // reach it through `closeAgent` or `fleetctl agent stop`), and `seeTree` + `endTree` for a
 // caller that ends a tree without a terminal.
 import { spawnSync } from "node:child_process";
-import { processEndExact, processName, processStarted } from "./check-procs.ts";
+import {
+  processEndExact,
+  processJobs,
+  processName,
+  processStarted,
+} from "./check-procs.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -70,6 +75,34 @@ export interface TreeHost {
   now?(): string;
   /** Processes never ended: the program doing the closing and what it runs under. */
   spare?(parents: Map<number, number>): Set<number>;
+  /**
+   * Hold these processes still (SIGSTOP), where the system can: a process held still starts
+   * nothing. `end` afterwards lets them go again (asked: SIGTERM, then SIGCONT) or ends them.
+   */
+  freeze?(pids: number[]): Promise<void>;
+  /** A new `Family` for one ending, where the machine has a way to hold a tree together. */
+  family?(): Family | undefined;
+}
+
+/**
+ * What finds a process of a tree whose parent is gone, for one ending. A child born in the
+ * instant its parent was ended names a dead parent (Windows) or the system's first program
+ * (elsewhere), and a walk by parents never reaches it. The machine's own grouping does:
+ *   - Windows: a job object. Every process of the tree is put in a job of its own at the first
+ *     look, before anything is ended; whatever it starts from then on is in that job.
+ *   - macOS and Linux: the process group, and the session (Linux) or the terminal's tty while
+ *     the terminal stands (macOS, where the session cannot be read). A child inherits them.
+ * Only what was not running when the ending began is taken up this way, so a program the agent
+ * cut loose long before is left alone as before.
+ */
+export interface Family {
+  /**
+   * `tree`: what runs of the tree by its parents, at this look. Returns the running processes
+   * that belong to it and are not in `tree`. The first call is made before anything is ended.
+   */
+  more(tree: readonly Seen[], stands: boolean): Promise<Seen[]>;
+  /** Free what it holds; the ending is over. */
+  close?(): void;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -197,8 +230,10 @@ export async function endTree(
   o: EndTreeOptions = {},
 ): Promise<EndResult> {
   const e = ending(host, seen);
-  if ((await ask(e, o)) === undefined)
+  if ((await ask(e, o)) === undefined) {
+    e.family?.close?.();
     return { ended: [], left: [], looked: false };
+  }
   return force(e, o);
 }
 
@@ -211,14 +246,19 @@ interface Ending {
   from: number;
   /** A moment at which each of these still ran, taken just before it was ended (`TreeHost.now`). */
   endedAt: Map<number, string>;
+  /** What finds a process of the tree whose parent is gone; made at the first look. */
+  family?: Family | null;
+  /** True while the terminal of the tree still stands (its tty is then no other terminal's). */
+  stands: boolean;
 }
 
-const ending = (host: TreeHost, seen: Seen[]): Ending => ({
+const ending = (host: TreeHost, seen: Seen[], stands = false): Ending => ({
   host,
   mine: new Map(seen.map((s) => [s.pid, s.started])),
   told: new Set(),
   from: Date.now(),
   endedAt: new Map(),
+  stands,
 });
 
 /** What of the tree runs now, the spared ones left out; undefined when the machine cannot tell. */
@@ -231,8 +271,25 @@ async function look(e: Ending): Promise<Seen[] | undefined> {
     [...e.mine].map(([pid, started]) => ({ pid, started })),
     e.endedAt,
   );
+  // A child whose parent ended in the instant it was born hangs on no noted process any more.
+  // The machine's own grouping still holds it (see `Family`); it is taken up here, and what it
+  // starts is then found under it like the rest.
+  // The program doing the closing is never held with the tree: what it starts is not the tree's.
   const spare = e.host.spare?.(parents) ?? new Set<number>();
   const left = running.filter((p) => !spare.has(p.pid));
+  try {
+    if (e.family === undefined) e.family = e.host.family?.() ?? null;
+    if (e.family != null) {
+      const have = new Set(running.map((p) => p.pid));
+      for (const p of await e.family.more([...left], e.stands)) {
+        if (have.has(p.pid) || spare.has(p.pid) || p.pid <= 1) continue;
+        have.add(p.pid);
+        left.push(p);
+      }
+    }
+  } catch {
+    // Without it the tree is still followed by its parents.
+  }
   // What was started since is followed on the next look too.
   for (const p of left) e.mine.set(p.pid, p.started);
   return left;
@@ -245,15 +302,40 @@ function stamp(e: Ending, running: readonly Seen[]): void {
   for (const p of running) if (!e.endedAt.has(p.pid)) e.endedAt.set(p.pid, now);
 }
 
-async function tell(e: Ending, left: Seen[], hard: boolean): Promise<void> {
+/**
+ * Tell these to end. Where the machine can hold a process still (`freeze`), they are held first
+ * and looked at again, until a look finds no more of them: a process held still starts nothing,
+ * so none is born while the rest is being ended. `not`: never told (see `ask`).
+ */
+async function tell(
+  e: Ending,
+  left: Seen[],
+  hard: boolean,
+  not: ReadonlySet<number> = new Set(),
+): Promise<void> {
   if (left.length === 0) return;
-  if (hard) stamp(e, left);
+  let all = left;
+  if (e.host.freeze !== undefined) {
+    const held = new Set<number>();
+    for (let round = 0; round < 5; round++) {
+      const fresh = all.filter((p) => !held.has(p.pid));
+      if (fresh.length === 0) break;
+      await e.host.freeze(fresh.map((p) => p.pid));
+      for (const p of fresh) held.add(p.pid);
+      // A look that fails must not leave them held still: they are told all the same.
+      const again = await look(e).catch(() => undefined);
+      if (again === undefined) break;
+      all = again.filter((p) => !not.has(p.pid));
+    }
+    if (all.length === 0) return;
+  }
+  if (hard) stamp(e, all);
   await e.host.end(
-    left.map((p) => p.pid),
+    all.map((p) => p.pid),
     hard,
-    left,
+    all,
   );
-  for (const p of left) e.told.add(p.pid);
+  for (const p of all) e.told.add(p.pid);
 }
 
 /**
@@ -268,7 +350,7 @@ async function ask(
   const others = (l: Seen[] | undefined) => l?.filter((p) => !not.has(p.pid));
   let left = others(await look(e));
   if (left === undefined || left.length === 0) return left;
-  await tell(e, left, false);
+  await tell(e, left, false, not);
   const until = Date.now() + (o.graceMs ?? 3000);
   for (;;) {
     left = others(await look(e));
@@ -282,17 +364,30 @@ async function ask(
 async function force(e: Ending, o: EndTreeOptions): Promise<EndResult> {
   const unknown: EndResult = { ended: [], left: [], looked: false };
   let left = await look(e);
-  if (left === undefined) return unknown;
   const passes = o.passes ?? 4;
   const until = e.from + (o.budgetMs ?? 10_000);
-  for (let pass = 0; pass < passes && left.length > 0; pass++) {
-    // What is left is always forced once; after that only while there is time.
-    if (pass > 0 && Date.now() >= until) break;
-    await tell(e, left, true);
+  // Nothing is called ended on one look: a program born in the instant of the ending shows on
+  // the next. Only two looks in a row that find nothing end this.
+  let quiet = 0;
+  for (let pass = 0; left !== undefined; ) {
+    if (left.length === 0) {
+      if (++quiet >= 2) break;
+    } else {
+      quiet = 0;
+      // What is left is always forced once; after that only while there is time.
+      if (pass >= passes || (pass > 0 && Date.now() >= until)) break;
+      await tell(e, left, true);
+      pass++;
+    }
     await sleep(o.waitMs ?? 250);
     left = await look(e);
-    if (left === undefined) return unknown;
   }
+  try {
+    e.family?.close?.();
+  } catch {
+    // nothing to free
+  }
+  if (left === undefined) return unknown;
   const still = new Set(left.map((p) => p.pid));
   const names =
     left.length > 0 && e.host.names !== undefined
@@ -316,16 +411,21 @@ export function namesOf(left: readonly Left[]): string {
 // ---------------------------------------------------------------------------
 // Reading the system's own listings
 
-interface Listed {
+export interface Listed {
   ppid: number;
   started: string;
   name?: string;
+  /** Its process group, its session (0 where the system does not say) and its terminal, where listed. */
+  pgid?: number;
+  sid?: number;
+  tty?: string;
 }
 
 /** `ps -o lstart=` prints `Fri Dec 25 10:00:01 2026`. */
 const LSTART = String.raw`\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4}`;
 const PS_LINE = new RegExp(
-  String.raw`^\s*(\d+)\s+(\d+)\s+(\S+)\s+(${LSTART})\s*(.*?)\s*$`,
+  // pid parent [group session tty] state start name
+  String.raw`^\s*(\d+)\s+(\d+)\s+(?:(\d+)\s+(\d+)\s+(\S+)\s+)?(\S+)\s+(${LSTART})\s*(.*?)\s*$`,
 );
 
 /** The last part of a program's path, as a name to show. */
@@ -354,16 +454,117 @@ export function parseProcessList(
       continue;
     }
     const m = PS_LINE.exec(line);
-    if (m === null || (m[3] as string).startsWith("Z")) continue;
-    const name = shortName(m[5] ?? "");
+    if (m === null || (m[6] as string).startsWith("Z")) continue;
+    const name = shortName(m[8] ?? "");
     out.set(Number(m[1]), {
       ppid: Number(m[2]),
-      started: (m[4] as string).replace(/\s+/g, " "),
+      started: (m[7] as string).replace(/\s+/g, " "),
       ...(name === "" ? {} : { name }),
+      ...(m[3] === undefined
+        ? {}
+        : { pgid: Number(m[3]), sid: Number(m[4]), tty: m[5] as string }),
     });
   }
   return out;
 }
+
+/** `ps` writes `??` (macOS) or `?` (Linux) for a process with no terminal. */
+const realTty = (tty: string | undefined): string | undefined =>
+  tty === undefined || /^\?+$/.test(tty) || tty === "-" ? undefined : tty;
+
+/**
+ * The `Family` of macOS and Linux, from full listings (`KIN_ARGV`). A process that was not
+ * running at the first listing belongs to the tree when:
+ *   - it is in a process group whose leader is a process of the tree; or
+ *   - it is in the session the tree's first process leads (Linux; macOS does not say); or
+ *   - it is on the first process's terminal, while that terminal stands and the first process
+ *     leads its group (macOS: after the terminal is ended its tty name can be another's).
+ * A group or session number is not given out again while one of its processes runs, so these
+ * cannot be another program's. `started` words the starts the way the host does.
+ */
+export function kinFamily(
+  list: () => Promise<Map<number, Listed> | undefined>,
+  started: (pids: number[]) => Promise<Map<number, string>>,
+): Family {
+  let first: Map<number, string> | undefined;
+  const ever = new Set<number>();
+  const groups = new Set<number>();
+  let session: number | undefined;
+  let tty: string | undefined;
+  return {
+    more: async (tree, stands) => {
+      const now = await list();
+      if (now === undefined) return [];
+      for (const p of tree) ever.add(p.pid);
+      if (first === undefined) {
+        first = new Map([...now].map(([pid, p]) => [pid, p.started]));
+        const root = tree[0] === undefined ? undefined : now.get(tree[0].pid);
+        const rootPid = tree[0]?.pid;
+        if (root !== undefined && root.sid === rootPid) session = rootPid;
+        if (root !== undefined && root.pgid === rootPid)
+          tty = realTty(root.tty);
+      }
+      for (const p of tree) {
+        const g = now.get(p.pid)?.pgid;
+        // Only a group one of the tree's own processes leads: a tree inside a larger group
+        // (a stuck command under its agent) must not take up the rest of that group.
+        if (g !== undefined && g > 1 && ever.has(g)) groups.add(g);
+      }
+      const found: number[] = [];
+      for (const [pid, p] of now) {
+        if (ever.has(pid) || first.get(pid) === p.started) continue;
+        const kin =
+          (p.pgid !== undefined && groups.has(p.pgid)) ||
+          (session !== undefined && p.sid === session) ||
+          (stands && tty !== undefined && p.tty === tty);
+        if (kin) found.push(pid);
+      }
+      if (found.length === 0) return [];
+      const at = await started(found);
+      return found.flatMap((pid) => {
+        const s = at.get(pid);
+        return s === undefined ? [] : [{ pid, started: s }];
+      });
+    },
+  };
+}
+
+/**
+ * The `Family` of a Windows machine that is only listed, not reached (no job object can be made
+ * there). A process that was not running at the first listing belongs to the tree when it names
+ * a process of the tree as its parent, that number is no running process's now, and it did not
+ * start before that parent.
+ */
+export function staleFamily(
+  list: () => Promise<Map<number, Listed> | undefined>,
+): Family {
+  let first: Map<number, string> | undefined;
+  const ever = new Map<number, string>();
+  return {
+    more: async (tree) => {
+      const now = await list();
+      if (now === undefined) return [];
+      for (const p of tree) ever.set(p.pid, p.started);
+      first ??= new Map([...now].map(([pid, p]) => [pid, p.started]));
+      const out: Seen[] = [];
+      for (const [pid, p] of now) {
+        if (ever.has(pid) || first.get(pid) === p.started) continue;
+        const parent = ever.get(p.ppid);
+        if (parent === undefined || now.has(p.ppid)) continue;
+        if (startedAfter(p.started, parent))
+          out.push({ pid, started: p.started });
+      }
+      return out;
+    },
+  };
+}
+
+/** Every process with its parent, group, session, terminal, state, start and name. */
+const KIN_ARGV = [
+  "ps",
+  "-axo",
+  "pid=,ppid=,pgid=,sess=,tty=,stat=,lstart=,comm=",
+];
 
 /** A start as its machine words it, in milliseconds. */
 function startMs(started: string, kind: "filetime" | "date" | "ticks"): number {
@@ -427,7 +628,7 @@ function localNames(pids: number[], direct: boolean): Map<number, string> {
 export function localTreeHost(): TreeHost {
   const windows = process.platform === "win32";
   const linux = process.platform === "linux";
-  return {
+  const host: TreeHost = {
     parentsGoStale: windows,
     parents: async () => sampleParents(),
     started: async (pids) => {
@@ -452,14 +653,29 @@ export function localTreeHost(): TreeHost {
         if (force && windows && started !== undefined) {
           if (!processEndExact(pid, started)) processEnd(pid, { alone: true });
         } else if (force) processEnd(pid, { alone: true });
+        // Asked, and let go again if it was held still: one with no handler ends at once,
+        // before it runs another instruction; one with a handler finishes its work.
         else
-          try {
-            process.kill(pid, "SIGTERM");
-          } catch {
-            // already gone
-          }
+          for (const signal of ["SIGTERM", "SIGCONT"] as const)
+            try {
+              process.kill(pid, signal);
+            } catch {
+              // already gone
+            }
       }
     },
+    ...(windows
+      ? {}
+      : {
+          freeze: async (pids: number[]) => {
+            for (const pid of pids)
+              try {
+                process.kill(pid, "SIGSTOP");
+              } catch {
+                // already gone
+              }
+          },
+        }),
     names: async (pids) => localNames(pids, windows || linux),
     ms: (started) =>
       startMs(started, windows ? "filetime" : linux ? "ticks" : "date"),
@@ -471,6 +687,48 @@ export function localTreeHost(): TreeHost {
             String((BigInt(Date.now()) + 11_644_473_600_000n) * 10_000n),
         }
       : {}),
+  };
+  host.family = windows
+    ? jobFamily
+    : () =>
+        kinFamily(async () => {
+          const all = parseProcessList(
+            local(KIN_ARGV[0] as string, KIN_ARGV.slice(1)),
+            false,
+          );
+          return all.size > 0 ? all : undefined;
+        }, host.started);
+  return host;
+}
+
+/**
+ * The `Family` of this Windows machine: job objects. At each look every process of the tree
+ * that is not in one yet is put in a new job of its own (a new, empty job can always be added
+ * under the jobs a process is in already; one job for all could not, because a program's
+ * runtime keeps its children in a job of its own). A process is put in only while it is the
+ * one noted. Whatever a process starts from then on is in its job, whoever its parent was
+ * and whether that parent still runs. The jobs are made when the ending begins and not when
+ * the agent starts: a job from the start would also hold what the agent once started on purpose
+ * to outlive it (a core, a window), and a stop would end those.
+ */
+function jobFamily(): Family | undefined {
+  const jobs = processJobs();
+  if (jobs === undefined) return undefined;
+  const held = new Set<number>();
+  return {
+    more: async (tree) => {
+      for (const p of tree)
+        if (!held.has(p.pid) && jobs.add(p.pid, p.started)) held.add(p.pid);
+      const inTree = new Set(tree.map((p) => p.pid));
+      const out: Seen[] = [];
+      for (const pid of jobs.members()) {
+        if (inTree.has(pid)) continue;
+        const started = processStarted(pid);
+        if (started !== undefined) out.push({ pid, started });
+      }
+      return out;
+    },
+    close: () => jobs.close(),
   };
 }
 
@@ -493,7 +751,6 @@ export function spareOf(
 
 type ExecClient = Pick<HcClient, "call">;
 
-const PS_ARGV = ["ps", "-axo", "pid=,ppid=,stat=,lstart=,comm="];
 /** Every process as `pid parent start name`, the start in 100 ns steps. */
 const WINDOWS_LIST =
   'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.Name)" } }';
@@ -529,7 +786,7 @@ export function remoteTreeHost(
               "-Command",
               WINDOWS_LIST,
             ]
-          : PS_ARGV,
+          : KIN_ARGV,
       );
       if (r.code !== 0) return undefined;
       last = parseProcessList(r.stdout, windows);
@@ -553,7 +810,18 @@ export function remoteTreeHost(
           ? ["taskkill", ...(force ? ["/F"] : []), ...each]
           : ["kill", force ? "-9" : "-15", ...pids.map(String)],
       );
+      // Asked: let go again what was held still (see `freeze`).
+      if (!windows && !force)
+        await exec(["kill", "-CONT", ...pids.map(String)]);
     },
+    ...(windows
+      ? {}
+      : {
+          freeze: async (pids: number[]) => {
+            if (pids.length > 0)
+              await exec(["kill", "-STOP", ...pids.map(String)]);
+          },
+        }),
     names: async (pids) => {
       const out = new Map<number, string>();
       for (const pid of pids) {
@@ -563,6 +831,20 @@ export function remoteTreeHost(
       return out;
     },
     ms: (started) => startMs(started, windows ? "filetime" : "date"),
+    // From the listing of the same look (`parents` has just read it).
+    family: () =>
+      windows
+        ? staleFamily(async () => last)
+        : kinFamily(
+            async () => last,
+            async (pids) =>
+              new Map(
+                pids.flatMap((pid) => {
+                  const p = last.get(pid);
+                  return p === undefined ? [] : [[pid, p.started] as const];
+                }),
+              ),
+          ),
   };
 }
 
@@ -655,7 +937,7 @@ export async function stopTerminal(
       const host = (o.host ?? hostFor)(client, before);
       const seen = host === undefined ? undefined : await seeTree(host, root);
       if (host !== undefined && seen !== undefined) {
-        e = ending(host, seen);
+        e = ending(host, seen, true);
         // The terminal still stands, so a `git commit` under it can finish and leave no `index.lock`.
         await ask(e, o.end ?? {}, new Set([root]));
         // The core ends the program next: if it still runs now, what it started up to now is its own.
@@ -668,6 +950,8 @@ export async function stopTerminal(
       // The terminal is ended below all the same.
     }
   }
+  // From here its tty may be given to another terminal.
+  if (e !== undefined) e.stands = false;
   const terminal = await createTerminalOps(client).kill(address);
   // One that was not running has nothing left; a running one whose programs were not read is not checked.
   if (before != null && before.state !== "live")

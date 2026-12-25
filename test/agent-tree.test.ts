@@ -15,6 +15,7 @@ import { stopRefusal } from "../src/agent-guard.ts";
 import {
   endTree,
   JOB_AFTER_MS,
+  kinFamily,
   leftJobs,
   localTreeHost,
   parseNames,
@@ -22,6 +23,7 @@ import {
   remoteTreeHost,
   seeTree,
   spareOf,
+  staleFamily,
   stopLine,
   stoppedClean,
   stopTerminal,
@@ -29,6 +31,7 @@ import {
 } from "../src/agent-tree.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { processJobs, processStarted } from "../src/check-procs.ts";
 import { processAlive, processEnd } from "../src/proc.ts";
 import { endStuck, lookAtStuck, type StuckLook } from "../src/stuck.ts";
 
@@ -295,6 +298,65 @@ describe("ending what is left of a noted tree", () => {
     expect(m.forced).toEqual([100]);
   });
 
+  test("nothing is called ended on one look: only two looks in a row that find nothing end it", async () => {
+    const m = machine({
+      100: { ppid: 1, started: "b" },
+      101: { ppid: 100, started: "c" },
+    });
+    // A made-up grouping (a job, a process group): it gives up one more process, late, on the
+    // look after the one that found nothing.
+    let empties = 0;
+    let late = true;
+    m.host.family = () => ({
+      more: async (tree) => {
+        if (tree.length > 0) return [];
+        if (++empties === 1 && late) {
+          late = false;
+          m.table.set(555, { ppid: 1, started: "z", name: "bun" });
+          empties = 0;
+          return [{ pid: 555, started: "z" }];
+        }
+        return [];
+      },
+    });
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, fast);
+    // The late one was found on the look after everything seemed gone, and was ended too.
+    expect(m.forced).toEqual([100, 101, 555]);
+    expect(r).toEqual({ ended: [100, 101, 555], left: [], looked: true });
+    // Two looks in a row found nothing before that was said.
+    expect(empties).toBe(2);
+  });
+
+  test("a process held still first is told only after a look finds no more of them", async () => {
+    const log: string[] = [];
+    const m = machine(
+      {
+        100: { ppid: 1, started: "b" },
+        101: { ppid: 100, started: "c" },
+      },
+      { log },
+    );
+    let born = false;
+    m.host.freeze = async (pids) => {
+      log.push(`hold ${pids.join(",")}`);
+      // Started in the instant before its parent was held still.
+      if (!born) {
+        born = true;
+        m.table.set(102, { ppid: 101, started: "d" });
+      }
+    };
+    const seen = (await seeTree(m.host, 100)) ?? [];
+    const r = await endTree(m.host, seen, { ...fast, passes: 1 });
+    expect(log.slice(0, 3)).toEqual([
+      "hold 100,101",
+      "hold 102",
+      "ask 100,101,102",
+    ]);
+    expect(r.left).toEqual([]);
+    expect(r.ended.sort()).toEqual([100, 101, 102]);
+  });
+
   test("the grace: one that does not end when asked is forced only after it, one that ends is not waited for", async () => {
     const at: { ask?: number; force?: number } = {};
     const m = machine({
@@ -485,14 +547,203 @@ describe("another machine's processes", () => {
     // This made-up machine never ends anything, so both are named as still running.
     const r = await endTree(host, seen, { ...fast, passes: 1 });
     expect(f.calls.every((c) => c.on === "mac")).toBe(true);
+    // Held still first, so none starts another while the rest is told; asked, then let go again.
     expect(f.told()).toEqual([
+      ["kill", "-STOP", "100", "101"],
       ["kill", "-15", "100", "101"],
+      ["kill", "-CONT", "100", "101"],
+      ["kill", "-STOP", "100", "101"],
       ["kill", "-9", "100", "101"],
     ]);
     expect(r.left.map((p) => `${p.name} ${p.pid}`)).toEqual([
       "claude 100",
       "bun 101",
     ]);
+    // The listing asks for the group, the session and the terminal of every process too.
+    expect(f.calls[0]?.argv).toEqual([
+      "ps",
+      "-axo",
+      "pid=,ppid=,pgid=,sess=,tty=,stat=,lstart=,comm=",
+    ]);
+  });
+
+  test("a listing with group, session and terminal is read, as a Mac and a Linux machine print it", () => {
+    const mac =
+      "53136 53132 53136      0 ttys004  Ss   Fri Dec 25 13:50:43 2026     /bin/zsh\n  478     1   478      0 ??       Ss   Thu Dec 17 08:48:50 2026     /usr/libexec/logd\n";
+    expect([...parseProcessList(mac, false)]).toEqual([
+      [
+        53136,
+        {
+          ppid: 53132,
+          started: "Fri Dec 25 13:50:43 2026",
+          name: "zsh",
+          pgid: 53136,
+          sid: 0,
+          tty: "ttys004",
+        },
+      ],
+      [
+        478,
+        {
+          ppid: 1,
+          started: "Thu Dec 17 08:48:50 2026",
+          name: "logd",
+          pgid: 478,
+          sid: 0,
+          tty: "??",
+        },
+      ],
+    ]);
+    const linux =
+      " 4242  4000  4242  4242 pts/3 Ss Fri Dec 25 13:50:43 2026 bash\n";
+    expect(parseProcessList(linux, false).get(4242)).toMatchObject({
+      pgid: 4242,
+      sid: 4242,
+      tty: "pts/3",
+    });
+  });
+
+  describe("a child whose parent is gone (macOS and Linux)", () => {
+    const at = "Fri Dec 25 10:00:0";
+    type L = Parameters<typeof kinFamily>[0] extends () => Promise<infer M>
+      ? NonNullable<M>
+      : never;
+    const row = (
+      ppid: number,
+      started: string,
+      pgid: number,
+      sid: number,
+      tty: string,
+    ) => ({ ppid, started: `${at}${started}`, pgid, sid, tty });
+    function listings(...lists: Record<number, ReturnType<typeof row>>[]) {
+      let i = 0;
+      let now = new Map() as L;
+      const list = async () => {
+        now = new Map(
+          Object.entries(lists[Math.min(i++, lists.length - 1)] ?? {}).map(
+            ([k, v]) => [Number(k), v],
+          ),
+        ) as L;
+        return now;
+      };
+      const started = async (pids: number[]) =>
+        new Map(
+          pids.flatMap((pid) => {
+            const p = now.get(pid);
+            return p === undefined ? [] : [[pid, p.started] as const];
+          }),
+        );
+      return kinFamily(list, started);
+    }
+    const tree = (...pids: number[]) =>
+      pids.map((pid) => ({ pid, started: "x" }));
+
+    test("is found by the process group one of the tree's own processes leads", async () => {
+      const before = {
+        100: row(1, "1", 100, 0, "ttys004"), // the agent: leads its group
+        101: row(100, "2", 100, 0, "ttys004"),
+        300: row(1, "1", 300, 0, "??"), // nothing of the agent's
+      };
+      const f = listings(before, {
+        // 101 was ended; in that instant it had started 102, which now hangs on pid 1.
+        100: before[100],
+        102: row(1, "5", 100, 0, "ttys004"),
+        300: before[300],
+        // Started meanwhile, in a group of its own that no process of the tree leads.
+        301: row(1, "5", 301, 0, "??"),
+      });
+      expect(await f.more(tree(100, 101), false)).toEqual([]);
+      expect(await f.more(tree(100), false)).toEqual([
+        { pid: 102, started: `${at}5` },
+      ]);
+    });
+
+    test("never takes up the rest of a group the tree only sits in", async () => {
+      // A stuck command (201) under its agent (100): the group is the agent's, not the command's.
+      const before = {
+        100: row(1, "1", 100, 100, "pts/3"),
+        201: row(100, "2", 100, 100, "pts/3"),
+      };
+      const f = listings(before, {
+        ...before,
+        // The agent starts its next command meanwhile: same group, same session, same terminal.
+        202: row(100, "6", 100, 100, "pts/3"),
+      });
+      expect(await f.more(tree(201), false)).toEqual([]);
+      expect(await f.more(tree(201), false)).toEqual([]);
+    });
+
+    test("is found by the session the tree's first process leads (Linux)", async () => {
+      const before = { 100: row(1, "1", 100, 100, "pts/3") };
+      const f = listings(before, {
+        ...before,
+        // Started apart, in a group of its own, by a child that is gone already.
+        150: row(1, "4", 150, 100, "pts/3"),
+        // Another session.
+        400: row(1, "4", 400, 400, "pts/9"),
+      });
+      await f.more(tree(100), true);
+      expect((await f.more(tree(100), false)).map((p) => p.pid)).toEqual([150]);
+    });
+
+    test("is found by the terminal only while that terminal stands (macOS)", async () => {
+      const before = { 100: row(1, "1", 100, 0, "ttys004") };
+      const after = {
+        ...before,
+        150: row(1, "4", 150, 0, "ttys004"),
+        // No terminal at all is no terminal in common.
+        151: row(1, "4", 151, 0, "??"),
+      };
+      const standing = listings(before, after);
+      await standing.more(tree(100), true);
+      expect((await standing.more(tree(100), true)).map((p) => p.pid)).toEqual([
+        150,
+      ]);
+      // Once the terminal is ended, its name may be another terminal's: nothing is taken by it.
+      const ended = listings(before, after);
+      await ended.more(tree(100), true);
+      expect(await ended.more(tree(100), false)).toEqual([]);
+    });
+
+    test("leaves alone what was running before the ending began", async () => {
+      // A server the agent cut loose long ago: same group, parent gone, running all along.
+      const all = {
+        100: row(1, "1", 100, 100, "pts/3"),
+        90: row(1, "0", 100, 100, "pts/3"),
+      };
+      const f = listings(all, all);
+      await f.more(tree(100), true);
+      expect(await f.more(tree(100), true)).toEqual([]);
+    });
+  });
+
+  test("a Windows machine that is only listed: a child of an ended process of the tree is found by its parent's number", async () => {
+    type W = Parameters<typeof staleFamily>[0] extends () => Promise<infer M>
+      ? NonNullable<M>
+      : never;
+    const lists = [
+      { 100: { ppid: 4, started: "2000" }, 300: { ppid: 4, started: "1000" } },
+      {
+        // 100 is ended. 105 names it and started after it; 106 names it but started before it.
+        105: { ppid: 100, started: "2900" },
+        106: { ppid: 100, started: "1500" },
+        300: { ppid: 4, started: "1000" },
+        // A child of a program that still runs is found under it, not here.
+        301: { ppid: 300, started: "2950" },
+      },
+    ];
+    let i = 0;
+    const f = staleFamily(
+      async () =>
+        new Map(
+          Object.entries(lists[Math.min(i++, 1)] ?? {}).map(([k, v]) => [
+            Number(k),
+            v,
+          ]),
+        ) as W,
+    );
+    expect(await f.more([{ pid: 100, started: "2000" }], false)).toEqual([]);
+    expect(await f.more([], false)).toEqual([{ pid: 105, started: "2900" }]);
   });
 
   test("a Windows machine is told to end each process alone, never with /T", async () => {
@@ -1106,31 +1357,88 @@ describe("on this machine, with real programs", () => {
     },
   );
 
-  // Elsewhere a child started in the instant between the look and the ending goes to the
-  // system's first program and is not found again; on Windows it keeps its parent's number.
+  // The review's case (25 Dec): a tree that starts a program every 100 ms, each of which starts
+  // one more apart from itself. A child born in the instant its parent ends hangs on nothing
+  // that was noted; a walk by parents alone left five and six of them running.
+  async function everyTree(
+    name: string,
+    hostOf: () => TreeHost,
+    grace: number,
+  ): Promise<void> {
+    const file = join(dir, `${name}.txt`);
+    // Like a terminal's program, it leads its own group where the system has groups.
+    const top = spawn(process.execPath, [fixture, "every", file], {
+      stdio: "ignore",
+      windowsHide: true,
+      detached: !onWindows,
+    });
+    started.push(top.pid as number);
+    expect(await until(() => pidsIn(file).length >= 6)).toBe(true);
+    const host = hostOf();
+    const seen = (await seeTree(host, top.pid as number)) ?? [];
+    const from = Date.now();
+    const r = await endTree(host, seen, { graceMs: grace });
+    const took = Date.now() - from;
+    // Whatever was started in the last instant has had its time to show and to write its number.
+    await new Promise((r2) => setTimeout(r2, 1500));
+    const alive = pidsIn(file).filter(processAlive);
+    // Only what still runs is ended at the end: a number of one that is gone may be another program's by then.
+    started.push(...alive);
+    expect(r.looked).toBe(true);
+    expect(r.left).toEqual([]);
+    expect(alive).toEqual([]);
+    expect(took).toBeLessThan(10_000);
+  }
+
+  test("a tree that starts a program every 100 ms, each starting one more apart, is ended with every one of them", async () => {
+    await everyTree("every", localTreeHost, 500);
+    // And with no time given at all between the first look and the ending.
+    await everyTree("every-at-once", localTreeHost, 0);
+  });
+
   test.skipIf(!onWindows)(
-    "Windows: a program that starts a new one every 100 ms is ended with every one of them, in a few seconds",
+    "Windows: the job objects alone hold such a tree together",
     async () => {
-      const file = join(dir, "every.txt");
+      // Without the present moment, a child is not found by an ended parent's number: what
+      // finds it here is the job its parent was put in before anything was ended.
+      const jobsOnly = (): TreeHost => {
+        const { now: _now, ...host } = localTreeHost();
+        return host;
+      };
+      for (let round = 0; round < 3; round++)
+        await everyTree(`every-jobs-${round}`, jobsOnly, 0);
+    },
+  );
+
+  test.skipIf(!onWindows)(
+    "Windows: a process in a job is found after its parent ended, and closing the job ends nothing",
+    async () => {
+      const file = join(dir, "job.txt");
       const top = spawn(process.execPath, [fixture, "every", file], {
         stdio: "ignore",
         windowsHide: true,
       });
-      started.push(top.pid as number);
-      expect(await until(() => pidsIn(file).length >= 5)).toBe(true);
-      const host = localTreeHost();
-      const seen = (await seeTree(host, top.pid as number)) ?? [];
-      const from = Date.now();
-      const r = await endTree(host, seen, { graceMs: 500 });
-      const took = Date.now() - from;
-      // Whatever was started in the last instant has had its time to show.
-      await new Promise((r2) => setTimeout(r2, 1000));
-      // Only what still runs is ended at the end: a number of one that is gone may be another program's by then.
-      started.push(...pidsIn(file).filter(processAlive));
-      expect(r.looked).toBe(true);
-      expect(r.left).toEqual([]);
-      expect(pidsIn(file).filter(processAlive)).toEqual([]);
-      expect(took).toBeLessThan(10_000);
+      const pid = top.pid as number;
+      started.push(pid);
+      expect(await until(() => processStarted(pid) !== undefined)).toBe(true);
+      const jobs = processJobs() as NonNullable<ReturnType<typeof processJobs>>;
+      // Another program's number (a start that is not this one's) is not put in.
+      expect(jobs.add(pid, "1")).toBe(false);
+      expect(jobs.add(pid, processStarted(pid) as string)).toBe(true);
+      expect(jobs.members()).toContain(pid);
+      // It starts programs from here on; then it is ended, and they name a parent that is gone.
+      expect(await until(() => jobs.members().length >= 4)).toBe(true);
+      processEnd(pid, { alone: true });
+      expect(await until(() => !processAlive(pid))).toBe(true);
+      await new Promise((r) => setTimeout(r, 500));
+      const orphans = jobs.members();
+      started.push(...orphans);
+      expect(orphans).not.toContain(pid);
+      expect(orphans.length).toBeGreaterThanOrEqual(1);
+      expect(orphans.every(processAlive)).toBe(true);
+      jobs.close();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(orphans.every(processAlive)).toBe(true);
     },
   );
 
