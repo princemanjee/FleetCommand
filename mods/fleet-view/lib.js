@@ -1745,7 +1745,7 @@ const okSnap = (j) => (j && typeof j === "object" && !Array.isArray(j) && "plan"
 function liveSnapshotOf(sd) {
   const p = liveProjectsNow().find((x) => x.slug === sd.slug);
   if (!p) return null;
-  return { plan: p.planItems, planAt: p.planAt, health: p.health, berths: p.berths, ships: [], reservations: [], holds: [], agents: [] };
+  return { plan: p.planItems, planAt: p.planAt, planGate: p.planGate, health: p.health, berths: p.berths, ships: [], reservations: [], holds: [], agents: [] };
 }
 // One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
 // the newest answer there is, or null.
@@ -3343,6 +3343,8 @@ export async function loadProject(slug) {
     tasks,
     // When this copy's plan file was last written (bug B19, taskCopies): null from a fleetctl older than that.
     planAt: typeof S?.planAt === "string" ? S.planAt : null,
+    // What it lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40): { held, line }, or null.
+    planGate: S?.planGate ?? null,
     memory: null,
   };
   if (S) ST.built.set(S, { machine: fleet, view });

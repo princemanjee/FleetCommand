@@ -133,6 +133,13 @@ import {
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { installPermissionHook } from "./permission-hook.ts";
 import {
+  GATE_KEYS,
+  isScoutStart,
+  recordStartOverride,
+  type StartHow,
+  startRefusal,
+} from "./plan-gate.ts";
+import {
   findItem,
   findRepoRoot,
   moveItem,
@@ -352,6 +359,11 @@ export interface DispatchInput {
     session?: string;
     prepare?: (berth: string) => string[];
   };
+  /**
+   * The owner's words that this one Task starts without an approved plan (task P30.SS1.SH1.T40). The caller has made
+   * sure they are the owner's (`dispatch --owner-override`); they are recorded only when the plan gate would refuse.
+   */
+  ownerOverride?: string;
 }
 
 /** A dispatch's limits as its ledger record keeps them; `limitsOfRecord` (src/resume.ts) reads them. */
@@ -581,6 +593,26 @@ export async function dispatchTask(
       warnings.push(
         `${item.id} has no try-it steps in its description; a Task started from a named template is refused without them`,
       );
+  }
+  // The plan gate (task P30.SS1.SH1.T40): a new project builds only from a spec the owner approved and a real breakdown.
+  const how: StartHow = {
+    kind: input.kind,
+    ...(input.template === undefined
+      ? {}
+      : { readOnly: input.template.template.tools.read_only }),
+    ...(deps.home === undefined ? {} : { home: deps.home }),
+  };
+  const refusal = startRefusal(repo, plan, item, how);
+  if (refusal !== undefined) {
+    if (input.ownerOverride === undefined)
+      throw new DispatchError("needs_plan", refusal);
+    await recordStartOverride(repo, item.id, input.ownerOverride, refusal, {
+      ...popts,
+      ...deps.ledger,
+    });
+    warnings.push(
+      `started without an approved plan on the owner's word (recorded): "${input.ownerOverride.trim()}"`,
+    );
   }
   // The Berth sandbox, when it is on, or no dispatch: a Commander never starts unbounded
   // because this system has no boundary (task P9.SS2.SH3.T1).
@@ -1341,15 +1373,18 @@ export async function dispatchTask(
     if (current.status !== "done" && current.machine !== here)
       await setItem(repo, item.id, { machine: here }, popts);
     // The run's agent, harness, worktree, branch, model and start, recorded now (task P10.SS1.SH1.T84).
-    if (dispatchRecord !== undefined)
-      await recordDetail(
-        repo,
-        item.id,
-        asRecorded(fromDispatch(dispatchRecord, here)),
-        popts,
-        true,
-        RUN_END_KEYS,
-      );
+    if (dispatchRecord !== undefined) {
+      const found = asRecorded(fromDispatch(dispatchRecord, here));
+      // Accepted research is not accepted build work, so the plan gate has to know which this was.
+      if (isScoutStart(repo, item, how)) {
+        found.values[GATE_KEYS.dispatchKind] = "scout";
+        found.sources[GATE_KEYS.dispatchKind] = "recorded";
+      }
+      await recordDetail(repo, item.id, found, popts, true, [
+        ...RUN_END_KEYS,
+        GATE_KEYS.dispatchKind,
+      ]);
+    }
   } catch (e) {
     warnings.push(
       `the plan does not show ${item.id} as working: ${problem(e)}`,
