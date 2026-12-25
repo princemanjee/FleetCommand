@@ -8,9 +8,9 @@
 // nothing else changes for the route. Standard library only.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { defaultBase } from "./berth.ts";
 import { isGrillTask } from "./brief.ts";
 import type { LedgerRecord } from "./ledger.ts";
+import { freshenOrigin, originBase } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { findItem, PLAN_FILE, readPlan } from "./plan-store.ts";
 
@@ -155,12 +155,13 @@ function git(cwd: string, args: string[]): string | undefined {
 const isPlanFile = (path: string) =>
   (path.split("/").pop() ?? path) === PLAN_FILE;
 
-/** The berth branch's changes against the default branch it left. Undefined when git cannot tell. */
+/** The berth branch's changes against origin's default branch, fetched first. Undefined when git cannot tell. */
 export function branchChanges(
   top: string,
   root: string,
 ): BranchChanges | undefined {
-  const base = defaultBase(root);
+  freshenOrigin(root);
+  const base = originBase(root);
   const fork = git(top, ["merge-base", base, "HEAD"])?.trim();
   if (fork === undefined || fork === "") return undefined;
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);

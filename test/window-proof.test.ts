@@ -161,6 +161,53 @@ async function proof(repo: string, folder: string, pages: string) {
   return { code, out: x.out.join("\n"), err: x.err.join("\n") };
 }
 
+// Task P29.SS2.SH1.T1: on 25 Dec the PC's local main was 41 commits behind origin's, so a branch that had merged
+// origin's main was refused for the FleetView files of other Tasks.
+describe("this machine's main is behind origin's", () => {
+  /** T1's branch writes `files` and has merged a FleetView commit of another Task, which only origin's main has. */
+  async function behind(files: Record<string, string>): Promise<string> {
+    const repo = await repoWithBranch(files);
+    const origin = `${repo}-origin.git`;
+    git(base, "init", "-q", "--bare", "-b", "main", origin);
+    git(repo, "remote", "add", "origin", origin);
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "fetch", "-q", "origin");
+    const other = `${repo}-other`;
+    git(base, "clone", "-q", origin, other);
+    commitFiles(other, { "mods/fleet-view/dashboard.js": "another Task's\n" });
+    git(other, "push", "-q", "origin", "main");
+    git(repo, "checkout", "-q", "fleet/cmd/T1");
+    // By its path, so neither main nor origin/main moves here: both are behind.
+    git(repo, "pull", "-q", "--no-rebase", "--no-edit", origin, "main");
+    git(repo, "checkout", "-q", "main");
+    return repo;
+  }
+
+  test("a branch with no FleetView file of its own is accepted, and local main is not moved", async () => {
+    const repo = await behind({ "notes.txt": "x\n" });
+    const main0 = git(repo, "rev-parse", "main");
+    const r = await accept(repo);
+    expect(r.err).not.toContain("window proof");
+    expect(r.code).toBe(0);
+    expect(git(repo, "rev-parse", "main")).toBe(main0);
+  });
+
+  test("a branch that changes FleetView itself is still refused, for its own file only", async () => {
+    const repo = await behind({ "mods/fleet-view/spendview.js": "x\n" });
+    const r = await accept(repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("spendview.js");
+    expect(r.err).not.toContain("dashboard.js");
+  });
+
+  test("with origin out of reach, what is here of origin's main is used", async () => {
+    const repo = await behind({ "notes.txt": "x\n" });
+    git(repo, "fetch", "-q", "origin");
+    git(repo, "remote", "set-url", "origin", `${repo}-gone.git`);
+    expect((await accept(repo)).code).toBe(0);
+  });
+});
+
 // Task P30.SS1.SH1.T13: a proof was recorded from a run whose window log said a step had been cut off.
 describe("a window whose own log says a step was cut off", () => {
   test("is no proof, whatever its pictures show; the same pictures with a clean log are", async () => {
@@ -295,7 +342,10 @@ describe("task accept", () => {
     const p2 = await proof(repo, pictures(["mailbox.png"]), "mailbox");
     expect(p2.code).toBe(0);
     const r3 = await accept(repo);
-    expect(r3.err).toBe("");
+    // This Task was never reported done with a proof, and the accept says so (task P29.SS2.SH1.T1).
+    expect(r3.err).toBe(
+      "fleetctl task: warning: T1 has no proof on record, so nothing was run again",
+    );
     expect(r3.code).toBe(0);
     expect(r3.out).toContain("window proof: mailbox seen on pc");
     expect(accepted(repo)).toBe(true);
