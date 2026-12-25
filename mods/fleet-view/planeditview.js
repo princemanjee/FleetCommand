@@ -14,7 +14,7 @@ import { LEVELS, STATUSES, labelsFromExport, planLabelsCall } from "./planmodel.
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
-  SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, clashesOf,
+  SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
   fullPlan, readFull, FULL_MS, TITLE_MAX,
 } from "./planedit.js";
 
@@ -65,9 +65,14 @@ export function readDrafts(cx) {
   cx.spawn(async (cx) => { await draftsStore().load(); cx.notify(); });
 }
 const otherOf = (o, id) => (o.ctx ? unpackDraft(draftsStore().get(formKey(o, id) + OTHER_WINDOW)) : null);
-const draftOf = (o, id) => (o.ctx ? unpackDraft(draftsStore().get(formKey(o, id))) ?? otherOf(o, id) : null);
+// This window's own kept words, but none that the plan already says.
+function ownDraft(o, id) {
+  const d = unpackDraft(draftsStore().get(formKey(o, id))), item = o.view.byId.get(id);
+  return d && item && savedAlready(d, item) ? null : d;
+}
+const draftOf = (o, id) => (o.ctx ? ownDraft(o, id) ?? otherOf(o, id) : null);
 /** Whether the item has words typed and not saved. */
-export const unsaved = (o, id) => Boolean(o.ctx && (draftsStore().get(formKey(o, id)) || draftsStore().get(formKey(o, id) + OTHER_WINDOW)));
+export const unsaved = (o, id) => draftOf(o, id) != null;
 
 const typed = (f) => ({ title: String(f.title.value() ?? ""), desc: String(f.desc.value() ?? ""), priority: f.priority, base: f.base });
 function keepDraft(k, f) {
@@ -310,13 +315,18 @@ function choices(o, item) {
   const up = parentOf(o, item);
   return [...PRIORITY_IDS.map((v) => [v, WORD(v), COLOR(v)]), ...(up ? [["", `Same as ${up.id} (${WORD(priorityOf(o.view.byId, up).value)})`, "#00000000"]] : [])];
 }
+const pageW = (o) => o.host?.layoutW?.() ?? 1000;
+/** Whether the rows leave words out so the titles keep their room: beside an open panel, or in a narrow window. */
+export const tight = (o) => Boolean(o.sel) || pageW(o) < 900;
+/** Whether the page is so narrow that a row's level is its colour alone. */
+export const cramped = (o) => pageW(o) < 700;
 const CHIP_W = 98;
 export function priorityChip(o, t, item, where = "row") {
   const id = `mp-pe-${o.ns}-${where}-prio-${item.id}`, open = U.menu === id;
   const p = priorityOf(o.view.byId, item);
   // One it has from above says so on the row: "Urgent, from Planet"; beside an open panel or in a narrow window an arrow stands
   // for the words, so the titles keep their room.
-  const worded = !o.sel && (o.host?.layoutW?.() ?? 1000) >= 900;
+  const worded = !tight(o);
   const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(worded ? CHIP_W + 130 : CHIP_W)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
     .child(div().flex_none().size(T.dot).rounded_full().bg(COLOR(p.value)))
     .child(div().flex_none().text_color(p.from ? t.muted : t.foreground).child(WORD(p.value)))
@@ -372,7 +382,7 @@ function menuKeys(o) {
 export function rowMark(o, t, item) {
   if (!o.ctx) return null;
   const n = saveNote(o.ctx.key, item.id);
-  const mark = (icon, text, color, tip) => h_flex().id(`mp-pe-${o.ns}-mark-${item.id}`).flex_none().gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(color).tooltip(tip).child(iconEl(icon, color, 11)).when(o.sel !== item.id, (el) => el.child(text)); // the open one's panel has the words; its title keeps its room
+  const mark = (icon, text, color, tip) => h_flex().id(`mp-pe-${o.ns}-mark-${item.id}`).flex_none().gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(color).tooltip(tip).child(iconEl(icon, color, 11)).when(o.sel !== item.id && !cramped(o), (el) => el.child(text)); // the open one's panel has the words; its title keeps its room
   if (n?.state === "saving") return mark("loader", "Saving", t.muted, "Being written to the plan");
   if (n?.state === "failed") return mark("alert", "Not saved", BAD, sentence(n.why ?? ""));
   if (unsaved(o, item.id)) return mark("pencil", "Unsaved edit", WARN, "Words typed here are not saved yet. Open it to go on.");
