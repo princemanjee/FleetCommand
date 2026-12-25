@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newerThanAccepted } from "../src/accepted-commit.ts";
-import { autoUnblockPass, unprovedLine } from "../src/auto-unblock.ts";
+import { autoUnblockPass, unprovenLine } from "../src/auto-unblock.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
@@ -29,6 +29,7 @@ import {
   freshenOrigin,
   originUnreached,
 } from "../src/origin-base.ts";
+import { readOrigin } from "../src/origin-read.ts";
 import { ancestors, ownerSign, unsigned } from "../src/owner-hand.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
@@ -43,7 +44,7 @@ import { type Proof, proofFile, whyNotRun } from "../src/proof.ts";
 import { acceptProof, runProofCommand } from "../src/proof-cli.ts";
 import { report } from "../src/report.ts";
 import { reportedElsewhere } from "../src/reported-elsewhere.ts";
-import { settleReviews } from "../src/review-close.ts";
+import { lackingProof, settleReviews } from "../src/review-close.ts";
 import { proofsAt } from "../src/screen-snapshot.ts";
 import { mergeTask } from "../src/ship-merge.ts";
 import { runTaskAccept } from "../src/window-proof-cli.ts";
@@ -103,6 +104,13 @@ async function sample(desc = TRY) {
   const berth = getBerth(repo, "T1").berth.path;
   commit(berth, "check.txt", "all ok\n", "work");
   return { repo, berth };
+}
+
+/** T1 was started an hour ago, so a merge made now is of its work (src/merged-proof.ts). */
+function startedEarlier(repo: string): void {
+  const plan = requirePlan(repo);
+  findItem(plan, "T1").started = new Date(Date.now() - 3_600_000).toISOString();
+  writeFileSync(planPath(repo), `${JSON.stringify(plan, null, 1)}\n`);
 }
 
 async function proof(cwd: string, ...args: string[]) {
@@ -524,14 +532,56 @@ describe("honest work that cannot fail on main has a proof of its own kind", () 
       ],
       ["src/page.html", "<h1>New</h1>\n", "src/page.html"],
     ];
-    for (const [file, text, said] of changes) {
-      git(s.berth, "reset", "-q", "--hard", start);
+    // A new method on what the file exports, however it is put there.
+    const held = `export class Store {\n  list(a: { b: number }): { c: number } {\n    return { c: a.b };\n  }\n}\nclass Own {\n  list() {}\n}\nexport const own = new Own();\nexport const api = { list: 1, deep: { list: 1 } };\n`;
+    commit(s.berth, "src/a.ts", run + held);
+    const withMembers = git(s.berth, "rev-parse", "HEAD");
+    git(s.repo, "merge", "-q", "--ff-only", "fleet/cmd/T1");
+    const wipe =
+      "  async wipe<T>(\n    x: T,\n  ): Promise<T> {\n    return x;\n  }\n";
+    const members: [string, string][] = [
+      [held.replace("export class Store {\n", (m) => m + wipe), "Store.wipe"],
+      [held.replace("class Own {\n", (m) => m + wipe), "Own.wipe"],
+      [
+        held.replace("{ list: 1, deep", "{ list: 1, wipe() {}, deep"),
+        "api.wipe",
+      ],
+      [
+        held.replace("deep: { list: 1 }", "deep: { list: 1, wipe }"),
+        "api.deep.wipe",
+      ],
+      [
+        `${held}Object(Store).prototype;\nStore.prototype.wipe = () => 3;\n`,
+        "Store.wipe",
+      ],
+    ];
+    for (const [file, text, said] of [
+      ...changes,
+      ...members.map(([t, w]) => ["src/a.ts", run + t, `\`${w}\``] as const),
+    ]) {
+      const from = said.includes(".wipe") ? withMembers : start;
+      git(s.berth, "reset", "-q", "--hard", from);
       commit(s.berth, file, text);
       const r = await proof(s.berth, ...args);
       expect(r.code).toBe(1);
       expect(r.err).toContain("this is no refactor");
       expect(r.err).toContain(said);
     }
+    // A one-word string, a method the class keeps to itself and one of a class nothing outside sees name nothing new.
+    git(s.berth, "reset", "-q", "--hard", withMembers);
+    const inside = held.replace(
+      "export class Store {\n",
+      (m) =>
+        `${m}  #word = "fresh";\n  private tidy() {\n    return this.#word;\n  }\n`,
+    );
+    commit(
+      s.berth,
+      "src/a.ts",
+      `${run}${inside}class Hidden {\n  sweep() {\n    return "dust";\n  }\n}\nvoid Hidden;\n`,
+    );
+    const honest = await proof(s.berth, ...args);
+    expect(honest.err).toBe("");
+    expect(kind(s.berth)).toBe("refactor");
     // The command moves to a file of its own under the name it had.
     git(s.berth, "reset", "-q", "--hard", start);
     commit(s.berth, "src/b.ts", run);
@@ -630,7 +680,8 @@ describe("Tasks from before proofs were asked for", () => {
     git(base, "init", "-q", "--bare", "-b", "main", origin);
     git(s.repo, "remote", "add", "origin", origin);
     git(s.repo, "push", "-q", "origin", "main");
-    git(s.repo, "merge", "-q", "--ff-only", "fleet/cmd/T1");
+    startedEarlier(s.repo);
+    git(s.repo, "merge", "-q", "--no-ff", "--no-edit", "fleet/cmd/T1");
     if (on) git(s.repo, "push", "-q", "origin", "main");
     git(s.repo, "fetch", "-q", "origin");
     if (reported)
@@ -640,6 +691,7 @@ describe("Tasks from before proofs were asked for", () => {
         data: { state: "done", line: "finished" },
       });
     await markReady(s.repo, "T1");
+    await readOrigin(s.repo);
     return s;
   }
   const status = (repo: string) => findItem(requirePlan(repo), "T1").status;
@@ -648,7 +700,7 @@ describe("Tasks from before proofs were asked for", () => {
     const s = await old(true);
     const r = await settleReviews(s.repo);
     expect(r.closed).toEqual(["T1"]);
-    expect(r.unproved).toEqual([]);
+    expect(lackingProof(r.unproven)).toEqual([]);
     expect(status(s.repo)).toBe("done");
     const [kept] = events(s.repo, "task.proof_passed_over");
     expect(String(kept?.data?.why)).toContain("before proofs were asked for");
@@ -669,11 +721,11 @@ describe("Tasks from before proofs were asked for", () => {
         reportedOn: async () => undefined,
       });
       expect(none.closed).toEqual([]);
-      expect(none.unproved).toEqual(["T1"]);
+      expect(lackingProof(none.unproven)).toEqual(["T1"]);
       expect(status(s.repo)).toBe("review");
       const r = await settleReviews(s.repo, { reportedOn: async () => "mac" });
       expect(r.closed).toEqual(["T1"]);
-      expect(r.unproved).toEqual([]);
+      expect(lackingProof(r.unproven)).toEqual([]);
       const [kept] = events(s.repo, "task.proof_passed_over");
       expect(String(kept?.data?.why)).toContain("was reported done on mac");
       // Not on origin's main, a report elsewhere closes nothing.
@@ -757,7 +809,7 @@ describe("Tasks from before proofs were asked for", () => {
         steer: async () => "none",
         dispatch: async () => {},
         firstMate: (t) => single.push(t),
-        unproved: (t) => lines.push(unprovedLine(t)),
+        unproven: (t) => lines.push(unprovenLine(t)),
       });
     try {
       await pass();
@@ -854,7 +906,8 @@ describe("the automatic accepts follow the same rule", () => {
 
   test("work already on main with no proof is not closed by itself", async () => {
     const s = await proved();
-    git(s.repo, "merge", "-q", "--ff-only", "fleet/cmd/T1");
+    startedEarlier(s.repo);
+    git(s.repo, "merge", "-q", "--no-ff", "--no-edit", "fleet/cmd/T1");
     const r = await settle(s.repo);
     expect(r.closed).toEqual([]);
     expect(r.waiting[0]?.why).toContain("has not held in a second run");

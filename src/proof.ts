@@ -667,7 +667,129 @@ const LANGUAGE_WORDS = new Set(
   ),
 );
 
-/** What a code file names to the outside: exports, options, and one-word strings (a command, a page, a route, an id). */
+/** `text` at the same length, with what stands in comments, strings and regular expressions as spaces. */
+function blanked(text: string): string {
+  return text.replace(
+    /\/\*[\s\S]*?\*\/|\/\/.*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|\$\{(?:[^{}]|\{[^{}]*\})*\}|[^`\\])*`|(?<=[(,=:[!&|?{};]\s*|\breturn\s+)\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\//g,
+    (m) => m.replace(/[^\n]/g, " "),
+  );
+}
+
+/** Where the bracket opened at `at` closes in blanked code. */
+function closeOf(code: string, at: number): number {
+  let depth = 0;
+  for (let i = at; i < code.length; i++) {
+    if ("([{".includes(code[i] as string)) depth++;
+    else if (")]}".includes(code[i] as string) && --depth === 0) return i;
+  }
+  return code.length;
+}
+
+/** The names a class or an object body (between its braces) gives its members, an object inside one included. */
+function membersIn(
+  text: string,
+  code: string,
+  from: number,
+  to: number,
+  isClass: boolean,
+): string[] {
+  const out: string[] = [];
+  let start = from;
+  const take = (end: number) => {
+    const m =
+      /^\s*(?:@[\w$.]+(?:\([^()]*\))?\s*)*((?:(?:public|private|protected|static|async|override|readonly|abstract|accessor|declare|get|set)\s+(?=[\w$#"'[*]))*)\*?\s*(#?[\w$]+|"[^"\n]+"|'[^'\n]+')/.exec(
+        text.slice(start, end),
+      );
+    // What the class keeps to itself is nothing one can ask for.
+    if (
+      m === null ||
+      /\b(?:private|protected)\b/.test(m[1] as string) ||
+      /^(?:#.*|constructor|static|as|satisfies)$/.test(m[2] as string)
+    )
+      return;
+    const name = (m[2] as string).replace(/["']/g, "");
+    out.push(name);
+    const inner = /^\s*:\s*\{/.exec(code.slice(start + m[0].length, end));
+    if (!isClass && inner !== null) {
+      const open = start + m[0].length + inner[0].length - 1;
+      for (const n of membersIn(
+        text,
+        code,
+        open + 1,
+        closeOf(code, open),
+        false,
+      ))
+        out.push(`${name}.${n}`);
+    }
+  };
+  for (let i = from; i < to; i++) {
+    const c = code[i] as string;
+    if ("([{".includes(c)) {
+      i = closeOf(code, i);
+      if (!(isClass && c === "{")) continue;
+    } else if (c !== (isClass ? ";" : ",")) continue;
+    take(Math.min(i + 1, to));
+    start = i + 1;
+  }
+  take(to);
+  return out;
+}
+
+/** The members of the classes and objects a code file exports, as `Name.member`; private ones are left out. */
+function exportedMembers(file: string, text: string): Set<string> {
+  // Comments go first, so that one before a member does not hide its name.
+  const plain = text.replace(
+    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`)|\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*/gm,
+    (m, kept?: string) => kept ?? m.replace(/[^\n]/g, " "),
+  );
+  const code = blanked(plain);
+  const shown = new Set(exportsOf(file, text));
+  for (const m of code.matchAll(/\bexport\s*\{([^}]*)\}/g))
+    for (const n of (m[1] as string).split(","))
+      shown.add(n.trim().split(/\s+/)[0] as string);
+  for (const m of code.matchAll(/\bexport\s+default\s+([\w$]+)/g))
+    shown.add(m[1] as string);
+  // An exported `new Store()` shows what the class has, exported or not.
+  for (const m of code.matchAll(
+    /\b(?:const|let|var)\s+([\w$]+)[^=;]*=\s*new\s+([\w$]+)/g,
+  ))
+    if (shown.has(m[1] as string)) shown.add(m[2] as string);
+  for (const m of code.matchAll(/\bexport\s+default\s+new\s+([\w$]+)/g))
+    shown.add(m[1] as string);
+  const out = new Set<string>();
+  const add = (name: string, open: number, isClass: boolean) => {
+    for (const n of membersIn(
+      plain,
+      code,
+      open + 1,
+      closeOf(code, open),
+      isClass,
+    ))
+      out.add(`${name}.${n}`);
+  };
+  for (const m of code.matchAll(
+    /(\bexport\s+default\s+)?(?:\babstract\s+)?\bclass\b\s*([\w$]*)[^{]*\{/g,
+  ))
+    if (m[1] !== undefined || shown.has(m[2] as string))
+      add(m[2] || "default", m.index + m[0].length - 1, true);
+  for (const m of code.matchAll(
+    /(?:\b(?:const|let|var)\s+([\w$]+)(?:\s*:(?:=>|[^=;])*)?\s*=|\bexport\s+default)\s*(?:Object\.\w+\s*\(\s*)?\{/g,
+  ))
+    if (m[1] === undefined || shown.has(m[1]))
+      add(m[1] ?? "default", m.index + m[0].length - 1, false);
+  // A member put on from outside: `Store.prototype.wipe = ...`, `api.wipe = ...`.
+  for (const m of code.matchAll(
+    /(?<![\w$.])([\w$]+)(?:\.prototype)?\.([\w$]+)\s*=(?![=>])/g,
+  ))
+    if (shown.has(m[1] as string)) out.add(`${m[1]}.${m[2]}`);
+  return out;
+}
+
+/**
+ * What a code file names to the outside: exports, the members of an exported class or object, options, and words that
+ * stand where a command, a page or a route is named (compared with, a `case`, a table's `name`, a route's call). A
+ * one-word string anywhere else names nothing.
+ */
 function namesOf(file: string, text: string): Map<string, string> {
   const code = text
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -687,9 +809,19 @@ function namesOf(file: string, text: string): Map<string, string> {
     /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'][^"']+["']/g,
     "",
   );
-  for (const m of strings.matchAll(/(["'`])([a-z/][\w:/.-]*)\1/gi))
-    if (!LANGUAGE_WORDS.has(m[2] as string))
-      add("command, page or other name", m[2] as string);
+  for (const n of exportedMembers(file, text)) add("member", n);
+  const word = `(["'\`])([a-z/][\\w:/.-]*)`;
+  for (const named of [
+    `(?:[=!]==?|\\bcase|\\b(?:name|id|command|page|path|route)["']?\\s*:|\\.(?:get|post|put|patch|delete|all|use|route|page|command|includes|has)\\()\\s*${word}\\1`,
+    `${word}\\1\\s*[=!]==?`,
+  ])
+    for (const m of strings.matchAll(new RegExp(named, "gi")))
+      if (!LANGUAGE_WORDS.has(m[2] as string))
+        add("command, page or other name", m[2] as string);
+  // A list that is asked whether it holds a word: ["list", "wipe"].includes(c).
+  for (const m of strings.matchAll(/\[([^[\]]*)\]\s*\)?\.(?:includes|has)\(/g))
+    for (const w of (m[1] as string).matchAll(/(["'`])([a-z/][\w:/.-]*)\1/gi))
+      add("command, page or other name", w[2] as string);
   // A table of commands or pages: a name with a function as its value.
   for (const m of strings.matchAll(
     /(?:^|[{,])\s*([A-Za-z_$][\w$]*)\s*:\s*(?:async\b|function\b|\([^()]*\)\s*(?::[^=\n]+)?=>|[A-Za-z_$][\w$]*\s*=>)/gm,
