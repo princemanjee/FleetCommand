@@ -226,6 +226,11 @@ export function coalesce(changes: KeyChange[]): KeyChange[] {
 export interface Feed {
   /** One pass: send what is new. Never throws; a failure is kept and retried with a back-off. */
   pass(): Promise<void>;
+  /**
+   * Send only the new ledger records and plan changes, at once (task P10.SS1.SH1.T225: called when a file was written). It
+   * does not wait for a pass that is asking the terminal core. Never throws; after a failure it leaves the retry to `pass`.
+   */
+  push(): Promise<void>;
   status(): FeedStatus;
   close(): void;
 }
@@ -395,16 +400,52 @@ class LiveFeed implements Feed {
   }
 
   private async run(): Promise<void> {
+    if (!(await this.step((c) => this.records(c)))) return;
+    // The core can take seconds to answer; a push goes on meanwhile.
+    const agents =
+      this.o.agentPass === undefined
+        ? null
+        : await this.o.agentPass().catch(() => null);
+    const ok = await this.step(async (c) => {
+      await this.state(c, agents);
+      await this.putSummaries(c);
+    });
+    if (!ok) return;
+    if (this.failures > 0) this.o.log?.("live store: feed is back");
+    this.failures = 0;
+    this.lastError = undefined;
+  }
+
+  async push(): Promise<void> {
+    await this.step(async (c) => {
+      await this.records(c);
+      await this.putSummaries(c);
+    });
+  }
+
+  private async records(c: FeedStore): Promise<void> {
+    await this.tail(c);
+    await this.plans(c);
+  }
+
+  private last: Promise<unknown> = Promise.resolve();
+  /**
+   * One step at a time: a push and a pass read and write the same keys and positions. False when it failed, or when the
+   * feed waits after a failure.
+   */
+  private step(fn: (c: FeedStore) => Promise<void>): Promise<boolean> {
+    const mine = this.last.then(() => this.attempt(fn));
+    this.last = mine;
+    return mine;
+  }
+
+  private async attempt(fn: (c: FeedStore) => Promise<void>): Promise<boolean> {
+    if (this.now() < this.retryAt) return false;
     try {
       const c = await this.connection();
       await this.seedSummaries(c);
-      await this.tail(c);
-      await this.plans(c);
-      await this.state(c);
-      await this.putSummaries(c);
-      if (this.failures > 0) this.o.log?.("live store: feed is back");
-      this.failures = 0;
-      this.lastError = undefined;
+      await fn(c);
+      return true;
     } catch (e) {
       this.conn?.close();
       this.conn = undefined;
@@ -418,6 +459,7 @@ class LiveFeed implements Feed {
       this.retryAt =
         this.now() +
         Math.min(max, first * 2 ** Math.min(this.failures - 1, 16));
+      return false;
     }
   }
 
@@ -695,6 +737,12 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- machine and agent state
 
+  /**
+   * Task P10.SS1.SH1.T225: git runs for these, and every project's fell due in the same pass, which held up a write for as
+   * long as git took for all of them. One project's are read again in one pass; the others follow in the next ones.
+   */
+  private berthsDue = true;
+  private gateDue = true;
   private readonly berthsRead = new Map<
     string,
     { at: number; rows: BerthRow[] }
@@ -702,7 +750,9 @@ class LiveFeed implements Feed {
   /** Task P30.SS1.SH1.T13: a task's panel said "No berth yet" of a task that has one: the store held no berths. */
   private berthsOf(path: string): BerthRow[] {
     const had = this.berthsRead.get(path);
-    if (had && this.now() - had.at < BERTHS_EVERY_MS) return had.rows;
+    if (had && (this.now() - had.at < BERTHS_EVERY_MS || !this.berthsDue))
+      return had.rows;
+    if (had) this.berthsDue = false;
     let rows = had?.rows ?? [];
     try {
       rows = (this.o.berths ?? listBerths)(path).map((b) => ({
@@ -728,8 +778,11 @@ class LiveFeed implements Feed {
   ): ReturnType<typeof planGateOf> {
     if (planAt === undefined) return {};
     const had = this.planGateRead.get(path);
-    if (had?.planAt === planAt && this.now() - had.at < BERTHS_EVERY_MS)
-      return had.gate;
+    if (had?.planAt === planAt) {
+      if (this.now() - had.at < BERTHS_EVERY_MS || !this.gateDue)
+        return had.gate;
+      this.gateDue = false;
+    }
     let gate = had?.gate ?? {};
     try {
       gate = planGateOf(path, readPlan(path));
@@ -759,7 +812,12 @@ class LiveFeed implements Feed {
     }
   }
 
-  private async state(c: FeedStore): Promise<void> {
+  private async state(
+    c: FeedStore,
+    passes: { spacedock: string; agents: AgentPass[] }[] | null,
+  ): Promise<void> {
+    this.berthsDue = true;
+    this.gateDue = true;
     const at = new Date(this.now()).toISOString();
     const docks = (
       this.o.spacedocks ??
@@ -808,8 +866,6 @@ class LiveFeed implements Feed {
         ),
       );
     }
-    const passes =
-      this.o.agentPass === undefined ? null : await this.o.agentPass();
     // null: the terminals could not be read this pass, so nothing is known about them and no status is taken off.
     if (passes !== null) {
       // Task P30.SS1.SH1.T13: the agents the last pass saw live are kept in memory only, so after a start the ones the
