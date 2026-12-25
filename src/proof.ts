@@ -1,33 +1,47 @@
 // Proof on done (task P29.SS2.SH1.T1; the owner's D8: a truthful "I don't know" over a guess). `fleetctl proof run`
-// runs the Task's try-it commands in its isolated copy and writes `.fleet/proof/<task>.json` there: each command, its
-// exit code and the end of its output. `fleetctl report done` on a build Task needs that file (src/report.ts), and
-// `fleetctl proof check` and `fleetctl task accept` run the same commands again and compare exit codes
-// (src/proof-cli.ts). An exit code other than 0 is no failure by itself: a try-it step may show a refusal.
+// runs the Task's try-it commands and writes `.fleet/proof/<task>.json` in its isolated copy: each command, its exit
+// code and the end of its output. `fleetctl report done` on a build Task needs that file (src/report.ts), and
+// `fleetctl proof check` and `fleetctl task accept` run the same commands again (src/proof-cli.ts).
+//
+//   * The commands always run in a fresh copy of the commit, never in the isolated copy itself, so one that leaves a
+//     file behind ends the same the second time, and nothing uncommitted can hold a proof up.
+//   * Only commands that read or test are run (`whyNotRun`): a description is text, and an accept runs it.
+//   * Every command must end with exit 0. A step that shows a refusal is written `! <command>`.
+//   * The file's hash is in the ledger (`task.proof_run`), so a file written or changed by hand is no proof.
 //
 // The commands are the backticked ones in the description's "Try it" steps. `<task>` and `<id>` become the Task's id.
-// What is not run (a step in prose, a file name, an unknown placeholder, a command that reports, proves or accepts
-// the Task itself) is kept in the proof with the reason, so nothing is left out unsaid.
+// What is not run is kept in the proof with the reason, so nothing is left out unsaid.
+
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { COMMANDER_ENV } from "./command-guard-hook.ts";
 import { runGitHidden } from "./git-run.ts";
+import type { LedgerRecord } from "./ledger.ts";
 import { type Platform, resolveProgram } from "./paths.ts";
 import { processTreeEnd } from "./proc.ts";
-import { redactSecrets } from "./secrets-check.ts";
+import { holdsSecret, redactSecrets } from "./secrets-check.ts";
 
 export class ProofError extends Error {}
 
 /** How much of the end of a command's output a proof keeps. */
 export const OUTPUT_TAIL = 4000;
-/** A command still running after this is ended and counts as exit 124. A whole `bun run check` fits in it. */
-export const COMMAND_TIMEOUT_MS = 30 * 60_000;
+/** A command still running after this is ended and counts as exit 124. The landing runs the whole check, not a proof. */
+export const COMMAND_TIMEOUT_MS = 5 * 60_000;
+/** The exit code of a command ended at its limit. */
+export const TIMED_OUT = 124;
+/** The ledger kind of a proof `fleetctl proof run` wrote: its hash, its commit and how many commands it holds. */
+export const PROOF_RUN_EVENT = "task.proof_run";
 /** Set to the isolated copy whose proof is being run, so a proof's command cannot report or prove that same Task. */
 export const PROOF_ENV = "FLEETCTL_PROOF_RUN";
 
@@ -50,10 +64,8 @@ export interface Proof {
   schema_version: 1;
   task: string;
   at: string;
-  /** The commit the isolated copy was on. */
+  /** The commit the commands ran on. */
   commit: string;
-  /** True when it also had uncommitted changes. */
-  uncommitted: boolean;
   commands: ProofCommand[];
   not_run: NotRun[];
 }
@@ -95,15 +107,15 @@ function stepsOf(section: string): { step: number; text: string }[] {
   }));
 }
 
-const BUILTINS = new Set(["cd", "test", "echo", "export", "[", "[[", "!"]);
+const BUILTINS = new Set(["cd", "test", "echo", "[", "pwd", "true", "false"]);
 
-/** The word a command line starts, past any `NAME=value` before it. */
+/** The word a command line starts, past a `!` and any `NAME=value` before it. */
 function programOf(command: string): string {
   return (
     command
       .trim()
       .split(/\s+/)
-      .find((w) => !/^[A-Za-z_]\w*=/.test(w)) ?? ""
+      .find((w) => w !== "!" && !/^[A-Za-z_]\w*=/.test(w)) ?? ""
   );
 }
 
@@ -132,6 +144,148 @@ export function ownTaskCommand(command: string): string | undefined {
     : undefined;
 }
 
+/**
+ * A command line as its simple commands, each a list of words with the quotes taken off. Undefined when it does more
+ * than join simple commands with `&&`, `||`, `;` and `|`: a command inside a command, a file written, a job left running.
+ */
+function simpleCommands(line: string): string[][] | undefined {
+  const out: string[][] = [[]];
+  let word: string | undefined;
+  let quote = "";
+  const end = () => {
+    if (word !== undefined) out.at(-1)?.push(word);
+    word = undefined;
+  };
+  // Output thrown away or joined writes no file.
+  const text = line.replace(
+    /\s(?:[12&]?>\s*\/dev\/null|2>&1)(?=\s|$|[;|&])/g,
+    " ",
+  );
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] as string;
+    if (quote !== "'" && (c === "`" || (c === "$" && text[i + 1] === "(")))
+      return undefined;
+    if (quote !== "") {
+      if (c === quote) quote = "";
+      else if (c === "\\" && quote === '"') word += text[++i] ?? "";
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      word ??= "";
+    } else if (c === "\\") word = (word ?? "") + (text[++i] ?? "");
+    else if (/[<>(){}\n]/.test(c)) return undefined;
+    else if (c === "&" && text[i + 1] !== "&") return undefined;
+    else if (c === "&" || c === "|" || c === ";") {
+      if (text[i + 1] === c) i++;
+      end();
+      out.push([]);
+    } else if (/\s/.test(c)) end();
+    else word = (word ?? "") + c;
+  }
+  end();
+  return quote === "" ? out.filter((w) => w.length > 0) : undefined;
+}
+
+const READERS = new Set(
+  "cat head tail wc ls stat file pwd echo true false cd cut tr cmp diff which".split(
+    " ",
+  ),
+);
+const GIT_READS = new Set(
+  "status log show diff rev-parse rev-list ls-files ls-tree cat-file merge-base describe blame grep".split(
+    " ",
+  ),
+);
+/** Package scripts by their usual names for a check; any other script may do anything. */
+const CHECK_SCRIPT =
+  /^(?:tests?|check|lint|types?|typecheck|type-check|tsc|format:check|fmt:check)(?::(?!.*(?:deploy|publish|release|fix|write|update))[\w:.-]+)?$/;
+const has = (args: string[], re: RegExp) => args.some((a) => re.test(a));
+
+/** A tool that checks code and writes nothing with these arguments. */
+function isCheckTool(name: string, args: string[]): boolean {
+  if (has(args, /^--?(?:fix|write|unsafe|apply|update-?snapshots?|u)\b/))
+    return false;
+  if (name === "tsc") return args.includes("--noEmit");
+  if (name === "prettier") return has(args, /^(?:--check|-c)$/);
+  if (name === "biome") return /^(?:check|lint|format|ci)$/.test(args[0] ?? "");
+  return /^(?:eslint|vitest|jest|pytest|mypy|ctest)$/.test(name);
+}
+
+/** What one simple command does: tests the work, only reads, or neither (undefined). */
+function commandSort(words: string[]): "test" | "read" | undefined {
+  const [name = "", ...args] = words[0] === "!" ? words.slice(1) : words;
+  const verb = args[0] ?? "";
+  if (args.length === 1 && /^(?:--version|--help)$/.test(verb)) return "read";
+  if (/^(?:test|\[)$/.test(name)) return "test";
+  if (/^(?:grep|egrep|fgrep)$/.test(name)) return "test";
+  if (name === "rg")
+    return has(args, /^--(?:pre|hostname-bin)\b/) ? undefined : "test";
+  if (READERS.has(name)) return "read";
+  if (name === "find")
+    return has(args, /^-(?:exec|ok|delete|fprint|fls)/) ? undefined : "read";
+  if (name === "git") {
+    if (
+      !GIT_READS.has(verb) ||
+      has(args, /^(?:--output|--ext-diff|--textconv|--open-files|-O)/)
+    )
+      return undefined;
+    const checks =
+      verb === "grep" ||
+      (verb === "cat-file" && args.includes("-e")) ||
+      (verb === "diff" && has(args, /^--(?:exit-code|quiet|check)$/)) ||
+      (verb === "merge-base" && args.includes("--is-ancestor"));
+    return checks ? "test" : "read";
+  }
+  if (/^(?:bun|npm|pnpm|yarn)$/.test(name)) {
+    if (has(args, /^(?:-u|--update-snapshots)$/)) return undefined;
+    if (verb === "test") return "test";
+    return verb === "run" && CHECK_SCRIPT.test(args[1] ?? "")
+      ? "test"
+      : undefined;
+  }
+  if (name === "bunx" || name === "npx")
+    return isCheckTool(verb, args.slice(1)) ? "test" : undefined;
+  const tests =
+    isCheckTool(name, args) ||
+    (name === "node" && verb === "--test") ||
+    (/^python3?$/.test(name) &&
+      verb === "-m" &&
+      /^(?:pytest|unittest|mypy)$/.test(args[1] ?? "")) ||
+    (name === "cargo" &&
+      /^(?:test|check|clippy|nextest)$/.test(verb) &&
+      !args.includes("--fix")) ||
+    (name === "go" && /^(?:test|vet)$/.test(verb)) ||
+    (name === "deno" && /^(?:test|check|lint)$/.test(verb)) ||
+    ((name === "dotnet" || name === "swift") && verb === "test") ||
+    (name === "make" &&
+      args.length === 1 &&
+      /^(?:test|check|lint)$/.test(verb));
+  return tests ? "test" : undefined;
+}
+
+/** Whether a command can show that work fails: a part of it tests something, and no part does anything but read. */
+export function isTestCommand(command: string): boolean {
+  const parts = simpleCommands(command)?.map(commandSort) ?? [];
+  return parts.includes("test") && !parts.includes(undefined);
+}
+
+/** Why a proof does not run this command, or undefined when it does. */
+export function whyNotRun(command: string): string | undefined {
+  if (holdsSecret(command)) return "it holds a secret";
+  const own = ownTaskCommand(command);
+  if (own !== undefined) return own;
+  const hole = /<[a-z][^<>|&;]*>/i.exec(command)?.[0];
+  if (hole !== undefined) return `nothing says what ${hole} is`;
+  if (!startsProgram(command))
+    return "it does not start a program on this machine";
+  const parts = simpleCommands(command);
+  return parts === undefined ||
+    parts.length === 0 ||
+    parts.some((w) => commandSort(w) === undefined)
+    ? "only commands that read or test are run"
+    : undefined;
+}
+
 /** The commands in a description's try-it steps, and what of them is not run and why. */
 export function tryItCommands(
   desc: string,
@@ -153,18 +307,9 @@ export function tryItCommands(
     if (spans.length === 0) notRun.push({ step, why: "it names no command" });
     for (const span of spans) {
       const command = span.trim().replace(/<(?:task|id)>/gi, task);
-      const own = ownTaskCommand(command);
-      const hole = /<[a-z][^<>|&;]*>/i.exec(command)?.[0];
-      if (own !== undefined) notRun.push({ step, command, why: own });
-      else if (hole !== undefined)
-        notRun.push({ step, command, why: `nothing says what ${hole} is` });
-      else if (!startsProgram(command))
-        notRun.push({
-          step,
-          command,
-          why: "it does not start a program on this machine",
-        });
-      else commands.push({ step, command });
+      const why = whyNotRun(command);
+      if (why === undefined) commands.push({ step, command });
+      else notRun.push({ step, command: redactSecrets(command), why });
     }
   }
   return { commands, notRun };
@@ -191,10 +336,30 @@ function commandShell(): string | undefined {
   return shell;
 }
 
-/** The environment of a proof's commands: an agent's, whoever runs them, so a proof can do no more than the agent could. */
-function proofEnv(task: string, berth: string): Record<string, string> {
-  const env = { ...process.env } as Record<string, string>;
-  delete env.HC_TERMINAL_ID;
+/** What a program needs of this machine to start; everything else (tokens, sessions, the fleet's own) stays out. */
+const KEPT_ENV =
+  /^(?:PATH|PATHEXT|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|USER|USERNAME|LOGNAME|SHELL|TERM|LANG|LC_\w+|TZ|TMPDIR|TEMP|TMP|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|OS|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES(?:\(X86\))?|PROGRAMW6432|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|XDG_(?:CACHE|DATA|CONFIG)_HOME|BUN_INSTALL|CARGO_HOME|RUSTUP_HOME|GOPATH|GOROOT|JAVA_HOME)$/i;
+
+/**
+ * The environment of a proof's commands: a clean one, whoever runs them, marked as an agent's and with a fleet home
+ * of its own. The programs of the isolated copy's packages are on its PATH, as the fresh copy has none installed.
+ */
+export function proofEnv(
+  task: string,
+  berth: string,
+  copy: string,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  let path = "PATH";
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || !KEPT_ENV.test(k)) continue;
+    if (k.toUpperCase() === "PATH") path = k;
+    env[k] = v;
+  }
+  env[path] = [env[path] ?? "", join(berth, "node_modules", ".bin")].join(
+    delimiter,
+  );
+  env.FLEET_HOME = join(copy, ".fleet", "home");
   env[COMMANDER_ENV] = task;
   env[PROOF_ENV] = berth;
   return env;
@@ -237,7 +402,7 @@ export function runShellCommand(
         .trim();
       // Secrets go before the cut, so half of one never stays.
       resolve({
-        exit: timedOut ? 124 : code,
+        exit: timedOut ? TIMED_OUT : code,
         output: redactSecrets(whole).slice(-OUTPUT_TAIL),
       });
     };
@@ -255,30 +420,111 @@ export function runShellCommand(
   });
 }
 
-/** Run `list` in the isolated copy, one after another. */
+/** Git in the isolated copy; throws a {@link ProofError} with git's own words. */
+function gitIn(dir: string, args: string[]): string {
+  const g = runGitHidden(dir, args);
+  if (g.code !== 0)
+    throw new ProofError(`git ${args[0]} in ${dir}: ${g.err.trim()}`);
+  return g.out.trim();
+}
+
+// What fleetctl keeps in a copy (.fleet) is not the Task's work, ignored or not.
+const WORK = ["--", ".", ":(exclude).fleet"];
+
+/** The commit the isolated copy is on, and whether it has changes that are not committed. */
+export function copyState(berth: string): { head: string; dirty: boolean } {
+  return {
+    head: gitIn(berth, ["rev-parse", "HEAD"]),
+    dirty: gitIn(berth, ["status", "--porcelain", ...WORK]) !== "",
+  };
+}
+
+/**
+ * Run `list`, one after another, in a fresh copy of the isolated copy's commit, and remove that copy again. It is made
+ * inside the isolated copy, so the packages installed there are found. With `uncommitted`, what is not committed there
+ * is in the fresh copy too, so breaking the code shows (`fleetctl proof check`).
+ */
 export async function runCommands(
   task: string,
   berth: string,
   list: readonly { step?: number; command: string }[],
-  each?: (c: ProofCommand) => void,
+  o: {
+    each?: (c: ProofCommand) => void;
+    uncommitted?: boolean;
+    timeoutMs?: number;
+  } = {},
 ): Promise<ProofCommand[]> {
-  const env = proofEnv(task, berth);
-  const out: ProofCommand[] = [];
-  for (const c of list) {
-    const r = await runShellCommand(c.command, { cwd: berth, env });
-    const done: ProofCommand = {
-      ...(c.step === undefined ? {} : { step: c.step }),
-      command: c.command,
-      ...r,
-    };
-    out.push(done);
-    each?.(done);
+  const top = join(berth, ".fleet", "proof");
+  mkdirSync(top, { recursive: true });
+  const dir = mkdtempSync(join(top, "copy-"));
+  try {
+    // `stash create` makes a commit of the changed files and touches neither the files nor the stash list.
+    const changed =
+      o.uncommitted === true
+        ? gitIn(berth, [
+            "-c",
+            "user.name=fleetctl",
+            "-c",
+            "user.email=fleetctl@localhost",
+            "stash",
+            "create",
+          ])
+        : "";
+    gitIn(berth, [
+      "worktree",
+      "add",
+      "--detach",
+      "--force",
+      "--quiet",
+      dir,
+      changed === "" ? "HEAD" : changed,
+    ]);
+    if (o.uncommitted === true)
+      for (const f of gitIn(berth, [
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        ...WORK,
+      ])
+        .split("\0")
+        .filter(Boolean)) {
+        mkdirSync(dirname(join(dir, f)), { recursive: true });
+        copyFileSync(join(berth, f), join(dir, f));
+      }
+    const env = proofEnv(task, berth, dir);
+    const out: ProofCommand[] = [];
+    for (const c of list) {
+      const r = await runShellCommand(c.command, {
+        cwd: dir,
+        env,
+        ...(o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs }),
+      });
+      const done: ProofCommand = {
+        ...(c.step === undefined ? {} : { step: c.step }),
+        command: c.command,
+        ...r,
+      };
+      out.push(done);
+      o.each?.(done);
+    }
+    return out;
+  } finally {
+    runGitHidden(berth, ["worktree", "remove", "--force", "--force", dir]);
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      runGitHidden(berth, ["worktree", "prune"]);
+    } catch {
+      // a program still ending may hold a file a moment longer; .fleet is never committed
+    }
   }
-  return out;
 }
 
 // ---------------------------------------------------------------------------
 // The file
+
+const sha256Of = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
 
 export function writeProof(
   berth: string,
@@ -286,22 +532,22 @@ export function writeProof(
   commands: ProofCommand[],
   notRun: NotRun[],
   now: Date = new Date(),
-): Proof {
+): { proof: Proof; sha256: string } {
   const proof: Proof = {
     schema_version: 1,
     task,
     at: now.toISOString(),
-    commit: runGitHidden(berth, ["rev-parse", "HEAD"]).out,
-    uncommitted: runGitHidden(berth, ["status", "--porcelain"]).out !== "",
+    commit: copyState(berth).head,
     commands,
     not_run: notRun,
   };
   const file = join(berth, proofFile(task));
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(proof, null, 2)}\n`);
+  const text = `${JSON.stringify(proof, null, 2)}\n`;
+  writeFileSync(tmp, text);
   renameSync(tmp, file);
-  return proof;
+  return { proof, sha256: sha256Of(text) };
 }
 
 /** The words every refusal over a proof ends with. */
@@ -310,10 +556,15 @@ export function proofHelp(task: string): string {
 }
 
 /** Read a Task's proof. Throws a {@link ProofError} that says what to run when it is missing or not a proof. */
-export function readProof(file: string, task: string): Proof {
+export function readProof(
+  file: string,
+  task: string,
+): { proof: Proof; sha256: string } {
   let raw: Partial<Proof> | null;
+  let text = "";
   try {
-    raw = JSON.parse(readFileSync(file, "utf8")) as Partial<Proof> | null;
+    text = readFileSync(file, "utf8");
+    raw = JSON.parse(text) as Partial<Proof> | null;
   } catch (e) {
     throw new ProofError(
       (e as NodeJS.ErrnoException).code === "ENOENT"
@@ -325,6 +576,7 @@ export function readProof(file: string, task: string): Proof {
   if (
     raw?.schema_version !== 1 ||
     typeof raw.task !== "string" ||
+    typeof raw.commit !== "string" ||
     !Array.isArray(commands) ||
     commands.length === 0 ||
     !commands.every(
@@ -341,18 +593,68 @@ export function readProof(file: string, task: string): Proof {
     throw new ProofError(
       `that proof is of ${raw.task}, not of ${task}: ${proofHelp(task)}`,
     );
-  return { ...(raw as Proof), not_run: raw.not_run ?? [] };
+  return {
+    proof: { ...(raw as Proof), not_run: raw.not_run ?? [] },
+    sha256: sha256Of(text),
+  };
+}
+
+/**
+ * Why this proof proves nothing, or undefined: it is not the file `fleetctl proof run` last wrote, a command of it
+ * failed, or it leaves out a command the Task's try-it steps name now. `recorded` is the hash in the ledger.
+ */
+export function proofFault(
+  p: { proof: Proof; sha256: string },
+  desc: string,
+  recorded: string | undefined,
+): string | undefined {
+  const { task, commands, not_run } = p.proof;
+  if (recorded !== p.sha256)
+    return `the file at ${proofFile(task)} is not the one fleetctl proof run last wrote`;
+  const bad = commands.find((c) => c.exit !== 0);
+  if (bad !== undefined)
+    return `\`${bad.command}\` ended with exit ${bad.exit} in the proof (a step that shows a refusal is written \`! <command>\`)`;
+  const told = new Set([...commands, ...not_run].map((c) => c.command));
+  const left = tryItCommands(desc, task).commands.find(
+    (c) => !told.has(c.command),
+  );
+  if (left !== undefined)
+    return `the proof leaves out step ${left.step} of the try-it steps, \`${left.command}\``;
+  return undefined;
+}
+
+/** Why a proof is not of the work as it is now, or undefined. */
+export function staleProof(proof: Proof, berth: string): string | undefined {
+  const now = copyState(berth);
+  if (now.head !== proof.commit)
+    return `the proof is of commit ${proof.commit.slice(0, 7)}, and the isolated copy is on ${now.head.slice(0, 7)}`;
+  return now.dirty
+    ? "the isolated copy has changes that are not committed, which the proof does not cover"
+    : undefined;
+}
+
+/** The hash of the proof `fleetctl proof run` last wrote for a Task, from the ledger. */
+export function recordedProof(
+  records: readonly LedgerRecord[],
+  task: string,
+): string | undefined {
+  const last = records
+    .filter((r) => r.kind === PROOF_RUN_EVENT && r.data?.task === task)
+    .at(-1);
+  return typeof last?.data?.sha256 === "string" ? last.data.sha256 : undefined;
 }
 
 /** What a done report keeps of its proof in the ledger. */
-export function proofSummary(p: Proof): {
+export function proofSummary(p: { proof: Proof; sha256: string }): {
   file: string;
   commands: number;
-  nonzero: number;
+  commit: string;
+  sha256: string;
 } {
   return {
-    file: proofFile(p.task),
-    commands: p.commands.length,
-    nonzero: p.commands.filter((c) => c.exit !== 0).length,
+    file: proofFile(p.proof.task),
+    commands: p.proof.commands.length,
+    commit: p.proof.commit,
+    sha256: p.sha256,
   };
 }

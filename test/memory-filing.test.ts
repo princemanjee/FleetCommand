@@ -153,7 +153,7 @@ describe("filing", () => {
         {
           state: "done",
           line: "the zebra crossing now answers",
-          proof: proveBerth(berth.path),
+          proof: await proveBerth(berth.path),
         },
         { cwd: berth.path, home, mirrorDir: null },
       );

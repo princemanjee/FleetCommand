@@ -80,11 +80,12 @@ describe("report", () => {
       expect(recs[0]?.id).toBe(r.record.id);
       expect(recs[0]?.actor).toBe(`commander-${n - 1}`);
       expect(recs[0]?.data).toEqual({
-        state,
+        // Stored as a marked question, which every version counts as open.
+        state: state === "unknown" ? "needs-decision" : state,
         line: `a ${state} line`,
         // It always asks with its three fixed options (task P29.SS2.SH1.T1).
         ...(state === "unknown"
-          ? { options: unknownOptions(), multi: false }
+          ? { unknown: true, options: unknownOptions(), multi: false }
           : {}),
       });
       expect(r.mirrored).toBe(true);

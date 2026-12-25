@@ -349,7 +349,7 @@ describe("finishing a REA task", () => {
     const b = await berth(PLAIN_TASK);
     commitBerthWork(b);
     const r = await report(
-      { state: "done", line: "done", proof: proveBerth(b) },
+      { state: "done", line: "done", proof: await proveBerth(b) },
       o(b),
     );
     expect(r.record.kind).toBe("ship.report");

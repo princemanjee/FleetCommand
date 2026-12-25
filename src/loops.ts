@@ -32,6 +32,7 @@ import {
   type PlanOptions,
   readPlan,
 } from "./plan-store.ts";
+import { acceptProof } from "./proof-cli.ts";
 import { REPORT_KIND } from "./report.ts";
 
 export const LOOP_RUN_KIND = "loop.run";
@@ -442,6 +443,14 @@ export async function settleQuietRuns(
     if (runOutcome(records, task) !== "quiet") continue;
     try {
       // The owner's rule for loops is the acceptance: a run that found nothing needs no review.
+      const p = await acceptProof(root, task, {
+        ...(deps.plan ?? {}),
+        out: () => {},
+        err: () => {},
+        run: false,
+      });
+      for (const l of p.lines) deps.log?.(`loops: ${task}: ${l}`);
+      if (!p.ok) continue;
       await acceptItem(root, task, QUIET_ACCEPTANCE, deps.plan ?? {});
       await moveItem(root, task, "done", deps.plan ?? {});
       closed.push(task);

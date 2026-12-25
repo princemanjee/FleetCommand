@@ -144,7 +144,7 @@ describe("a done report from a build Task with no file changes", () => {
     git(s.berth, "add", "b.txt");
     git(s.berth, "commit", "-q", "-m", "work");
     const r = await report(
-      { state: "done", line: "built it", proof: proveBerth(s.berth) },
+      { state: "done", line: "built it", proof: await proveBerth(s.berth) },
       s.o,
     );
     expect(r.record.kind).toBe(REPORT_KIND);

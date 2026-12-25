@@ -105,7 +105,7 @@ async function reportFrom(
     {
       state,
       line,
-      ...(state === "done" ? { proof: proveBerth(berth) } : {}),
+      ...(state === "done" ? { proof: await proveBerth(berth) } : {}),
     },
     { cwd: berth, ...LEDGER },
   );
@@ -308,7 +308,11 @@ describe("teardown against a fake core and real berths", () => {
     expect(listWorktrees(repo).map((w) => w.path)).toHaveLength(1);
     expect(r.report).toEqual({ state: "done", line: "built it" });
     expect(branchExists(repo, BRANCH)).toBe(true);
-    expect(kinds(repo)).toEqual(["ship.report", TEARDOWN_EVENT]);
+    expect(kinds(repo)).toEqual([
+      "task.proof_run",
+      "ship.report",
+      TEARDOWN_EVENT,
+    ]);
   });
 
   test("the report is kept in the spacedock's reports folder", async () => {
@@ -865,6 +869,7 @@ describe.skipIf(findHc() === undefined)(
       expect(branchExists(repo, BRANCH)).toBe(true);
       expect(kinds(repo)).toEqual([
         DISPATCH_EVENT,
+        "task.proof_run",
         "ship.report",
         TEARDOWN_EVENT,
       ]);
@@ -880,6 +885,7 @@ describe.skipIf(findHc() === undefined)(
       expect(again.action).toBe("nothing");
       expect(kinds(repo)).toEqual([
         DISPATCH_EVENT,
+        "task.proof_run",
         "ship.report",
         TEARDOWN_EVENT,
       ]);

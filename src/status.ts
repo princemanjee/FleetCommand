@@ -31,7 +31,7 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
-import { KEYED_OPEN, RESOLVED } from "./report.ts";
+import { KEYED_OPEN, RESOLVED, shownState } from "./report.ts";
 
 export const STATUS_FILE = "status.md";
 /** The window, in hours, for decisions made and work finished. */
@@ -162,7 +162,12 @@ export function openItems(reports: LedgerRecord[]): OpenItem[] {
     if (key === "") continue;
     if (state === RESOLVED) open.delete(key);
     else if (KEYED_OPEN.includes(state))
-      open.set(key, { key, state, line: text(r.data?.line), at: r.ts });
+      open.set(key, {
+        key,
+        state: shownState(r.data),
+        line: text(r.data?.line),
+        at: r.ts,
+      });
   }
   return [...open.values()];
 }
@@ -200,7 +205,7 @@ function taskStatus(
       ? {}
       : {
           last: {
-            state: text(r.data?.state),
+            state: shownState(r.data),
             line: text(r.data?.line),
             at: r.ts,
           },
@@ -317,7 +322,7 @@ export function readTimeline(
     who: r.actor ?? "",
     at: r.ts,
     line: text(r.data?.line),
-    state: text(r.data?.state),
+    state: shownState(r.data),
     ...(text(r.data?.key) === "" ? {} : { key: text(r.data?.key) }),
   }));
   try {

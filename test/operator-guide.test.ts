@@ -495,7 +495,7 @@ describe.skipIf(findHc() === undefined)(
         // 12. Report done from berth (its work committed and kept) and tear down cleanly
         commitGateWork(berthPath, taskId);
         const proof = runFleetctl(
-          ["proof", "run", "--command", "git --version"],
+          ["proof", "run", "--command", "git cat-file -e HEAD"],
           { cwd: berthPath, env },
         );
         expect(proof.code).toBe(0);

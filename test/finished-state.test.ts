@@ -76,7 +76,7 @@ test("the agent's finished report shows the task as ready for the owner in the p
     {
       state: "done",
       line: "ready for you: did it",
-      proof: proveBerth(berth),
+      proof: await proveBerth(berth),
     },
     { cwd: berth, ...noMirror },
   );
@@ -98,7 +98,7 @@ test("no agent report sets a task to done, and a done task stays done", async ()
         line: `a ${state} line`,
         // An unknown is held as a question, so the resolved report closes it before the owner sets done.
         ...(state === "resolved" || state === "unknown" ? { key: "k" } : {}),
-        ...(state === "done" ? { proof: proveBerth(berth) } : {}),
+        ...(state === "done" ? { proof: await proveBerth(berth) } : {}),
       },
       { cwd: berth, ...noMirror },
     );
@@ -174,7 +174,7 @@ test("agent ls shows a finished agent's task as ready for the owner, not idle", 
   expect(before.out[1]).toMatch(/^t1\s+cmd-t1\s+claude-code\s+idle\s/);
 
   await report(
-    { state: "done", line: "ready for you", proof: proveBerth(berth) },
+    { state: "done", line: "ready for you", proof: await proveBerth(berth) },
     { cwd: berth, ...noMirror },
   );
   const after = await agentLs([], [t]);

@@ -3,18 +3,18 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { proofFile, writeProof } from "../src/proof.ts";
+import { proofFile } from "../src/proof.ts";
+import { runProofCommand } from "../src/proof-cli.ts";
 
-/** Write the proof a build Task's done report needs (task P29.SS2.SH1.T1); returns what `--proof` takes. */
-export function proveBerth(berth: string): string {
-  const task = basename(berth).replace(/^cmd-/, "");
-  writeProof(
-    berth,
-    task,
-    [{ command: "git --version", exit: 0, output: "" }],
-    [],
+/** Make the proof a build Task's done report needs (task P29.SS2.SH1.T1), as an agent does; returns what `--proof` takes. */
+export async function proveBerth(berth: string): Promise<string> {
+  const said: string[] = [];
+  const code = await runProofCommand(
+    ["run", "--command", "git cat-file -e HEAD"],
+    { cwd: berth, out: () => {}, err: (l) => said.push(l) },
   );
-  return proofFile(task);
+  if (code !== 0) throw new Error(said.join("\n"));
+  return proofFile(basename(berth).replace(/^cmd-/, ""));
 }
 
 /** Write and commit one file in the berth. Throws when git refuses. */

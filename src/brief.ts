@@ -70,7 +70,7 @@ export const BRIEF_TEMPLATES = {
   /** How a run ends: a build Task's done report needs its proof (task P29.SS2.SH1.T1). */
   finish: {
     build: (task: string) => [
-      'fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" names your own)',
+      'fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" adds a test of your own; commit first)',
       `fleetctl report done "what you delivered" --proof ${proofFile(task)}`,
     ],
     scout: () => ['fleetctl report done "what you delivered"'],
