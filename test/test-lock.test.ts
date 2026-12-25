@@ -186,7 +186,12 @@ describe("the machine's test lock", () => {
   // The real runner: two `bun run test`-style runs with one lock file never overlap.
   test("scripts/test-all.ts takes the lock before running and lets it go after", async () => {
     const path = lockFile();
-    const holder = await takeTestLock({ path, pid: process.pid });
+    // Another run's process, not this one: a child of the holder does not wait on it.
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    const holder = await takeTestLock({ path, pid: other.pid });
     const root = join(import.meta.dir, "..");
     const env: Record<string, string | undefined> = {
       ...process.env,
@@ -211,6 +216,7 @@ describe("the machine's test lock", () => {
     expect(out).toContain("waiting for the test suite already running");
     expect(out).not.toContain("=== group");
     holder();
+    other.kill();
     expect(await ended).toBe(0);
     expect(out).toContain("=== group");
     expect(existsSync(path)).toBe(false);

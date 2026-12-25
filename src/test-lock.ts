@@ -136,6 +136,8 @@ export async function takeTestLock(
         if (testLockHolder(path)?.pid === me.pid) rmSync(path, { force: true });
       };
     const holder = testLockHolder(path);
+    // A child of the holder never waits on it, also when it did not get the held variable.
+    if (holder?.pid === process.ppid) return () => {};
     if (holder === undefined || holder.pid === me.pid || !alive(holder.pid)) {
       // Gone, half written or our own leftover: take it over.
       rmSync(path, { force: true });
