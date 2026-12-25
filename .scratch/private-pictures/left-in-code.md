@@ -1,6 +1,6 @@
 # Real names and private addresses left in code (P24.SS3.SH1.T7, 25 Dec 2026)
 
-Not changed: this Task changed `docs/`, the site and `README.md`. Each line is a count of matching strings and a file. `mods/fleet-view/lib.js` (`knownMachine`) shows the travel laptop by its real name on screen, so renaming it changes behaviour. `CHANGELOG.md`, `containers/`, `dev/` and `.scratch/` were outside the Task and also still name them.
+Not changed: this Task changed `docs/`, the site and `README.md`. Each line is a count of matching strings and a file. `mods/fleet-view/lib.js` (`knownMachine`) shows the travel laptop by its real name on screen, so renaming it changes behaviour. `containers/`, `dev/` and `.scratch/` were outside the Task and also still name them. `CHANGELOG.md` was cleaned later the same day; the check does not read it. The counts below were taken before the merge of P24.SS3.SH1.T6.
 
 ```
 == src

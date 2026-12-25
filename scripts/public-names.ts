@@ -232,6 +232,25 @@ interface TextRule {
   allow?: (hit: string) => boolean;
   /** Looked for in the words drawn in a picture too. A made-up fleet's folders are drawn there, so folders are not. */
   drawn?: boolean;
+  /** A publish refuses it too, in the commit and in the built site. */
+  publish?: boolean;
+  /** A name: it may stand in an allowed quotation, in a test file's own name and, the author's, on the author pages. */
+  named?: boolean;
+}
+
+/** The About and Creator pages, as written and as built: the owner's public name as author stays on them. */
+const AUTHOR_PAGE = /^(about|creator)(\.md|\.html|\/index\.html)$/;
+const AUTHOR = /Prince Rehman Manjee/g;
+const CODE_FILE = /\b(?:test|dev|src|scripts|mods)\/[\w./-]*\.(?:ts|js)\b/g;
+
+/** The line without what a name may stand in. */
+function unnamed(file: string, l: string): string {
+  let out = l.replace(CODE_FILE, "");
+  if (AUTHOR_PAGE.test(file)) out = out.replace(AUTHOR, "");
+  for (const q of quotesIn(l))
+    if (ALLOWED_QUOTES.includes(sha256(q).slice(0, 16)))
+      out = out.replace(q, "");
+  return out;
 }
 
 /** The kinds of private text. A new kind is one more line here. */
@@ -241,13 +260,32 @@ export const TEXT_RULES: TextRule[] = [
     find: PRIVATE_ADDRESS,
     allow: isRange,
     drawn: true,
+    publish: true,
   },
-  { what: "machine name made by Windows", find: WINDOWS_NAME, drawn: true },
+  {
+    what: "machine name made by Windows",
+    find: WINDOWS_NAME,
+    drawn: true,
+    publish: true,
+  },
+  // Written down, unlike the registered names: these must be refused on a machine whose fleet home knows none.
+  {
+    what: "the owner's name",
+    find: /\bprince?\b/gi,
+    publish: true,
+    named: true,
+  },
+  {
+    what: "machine name of this fleet",
+    find: /\brog\b|\bmac[- ]?studio/gi,
+    publish: true,
+    named: true,
+  },
   { what: "session file or id", find: SESSION, drawn: true },
   { what: "memory drawer id", find: DRAWER, drawn: true },
   { what: "folder of a real computer", find: FOLDER, allow: knownFolder },
-  { what: "folder of a real computer", find: HOME_FOLDER },
-  { what: "folder of a real computer", find: WINDOWS_HOME },
+  { what: "folder of a real computer", find: HOME_FOLDER, publish: true },
+  { what: "folder of a real computer", find: WINDOWS_HOME, publish: true },
   {
     what: "e-mail address",
     find: EMAIL,
@@ -266,13 +304,31 @@ const uncoded = (l: string): string =>
     }
   });
 
-/** What the rules find in one line. */
-const ruled = (l: string, rules = TEXT_RULES) =>
+/** What the rules find in one line of `file`. */
+const ruled = (l: string, rules = TEXT_RULES, file = "") =>
   rules.flatMap((r) =>
-    [...l.matchAll(r.find)]
+    [...(r.named ? unnamed(file, l) : l).matchAll(r.find)]
       .filter((m) => !r.allow?.(m[0]))
       .map((m) => ({ what: r.what, text: m[0] })),
   );
+
+const PUBLISH_RULES = () => TEXT_RULES.filter((r) => r.publish);
+const PUBLISHED_TEXT = /\.(md|html?|ya?ml|json|txt|css|js|xml|sh|ps1|cmd)$/i;
+/** A library's own code is not ours. */
+const MINIFIED = /\.min\.(js|css)$/i;
+
+/** What a publish refuses in one file's text, by the rules above that need no knowledge of this machine. */
+export function findPublished(file: string, text: string): Finding[] {
+  if (!PUBLISHED_TEXT.test(file) || MINIFIED.test(file)) return [];
+  const rules = PUBLISH_RULES();
+  return text.split("\n").flatMap((l, i) =>
+    ruled(uncoded(l.normalize("NFC")), rules, file).map((f) => ({
+      ...f,
+      file,
+      line: i + 1,
+    })),
+  );
+}
 
 /** The owner named, then a word or mark that brings in what was said. */
 const OWNER =
@@ -327,7 +383,8 @@ export function findPrivateText(
   text.split("\n").forEach((l, i) => {
     const say = (what: string, t: string) =>
       out.push({ file, line: i + 1, what, text: t });
-    for (const r of ruled(uncoded(l.normalize("NFC")))) say(r.what, r.text);
+    for (const r of ruled(uncoded(l.normalize("NFC")), TEXT_RULES, file))
+      say(r.what, r.text);
     if (mayQuote) return;
     const quotes = theirs[i] ?? [];
     for (const q of quotes) say("the owner's own words", q);
