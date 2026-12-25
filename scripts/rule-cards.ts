@@ -8,9 +8,13 @@
 //   --out         the folder to write into; default: <fleet home>/rule-cards
 //   --check       write nothing; non-zero when a card is missing or stale
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { getFleetHome, readFleetSettings } from "../src/fleet-home.ts";
+import {
+  getFleetHome,
+  readFleetSettings,
+  thisSector,
+} from "../src/fleet-home.ts";
 import {
   RuleCardError,
   ruleCards,
@@ -74,6 +78,8 @@ function repoOf(folder: string): string | null {
 }
 
 const dir = out === undefined ? ruleCardsDir(getFleetHome()) : resolve(out);
+// Each card names the machine it was made on; a launch uses a card only on that machine.
+const machine = thisSector();
 const repo = repoOf(dir);
 if (repo !== null)
   fail(
@@ -83,14 +89,12 @@ if (repo !== null)
 
 try {
   if (check) {
-    const packTime = statSync(pack).mtimeMs;
     let stale = false;
-    for (const [rank, text] of ruleCards(readFileSync(pack, "utf8"))) {
+    for (const [rank, text] of ruleCards(readFileSync(pack, "utf8"), {
+      machine,
+    })) {
       const file = join(dir, `${rank}.md`);
-      const ok =
-        existsSync(file) &&
-        readFileSync(file, "utf8") === text &&
-        statSync(file).mtimeMs > packTime;
+      const ok = existsSync(file) && readFileSync(file, "utf8") === text;
       if (ok) console.log(`${file} is up to date`);
       else {
         console.error(`${file} is stale; run bun scripts/rule-cards.ts`);
@@ -99,7 +103,7 @@ try {
     }
     if (stale) process.exit(1);
   } else
-    for (const { file, wrote } of writeRuleCards(pack, dir))
+    for (const { file, wrote } of writeRuleCards(pack, dir, { machine }))
       console.log(wrote ? `wrote ${file}` : `${file} is up to date`);
 } catch (e) {
   if (e instanceof RuleCardError) fail(`rule-cards: ${pack}: ${e.message}`);

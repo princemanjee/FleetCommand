@@ -92,6 +92,8 @@ export interface FighterDeps {
   routing?: RoutingResolver;
   platform?: Platform;
   home?: string;
+  /** The fleet home whose rule cards a launch takes; default: this machine's (`getFleetHome`). */
+  fleetHome?: string;
   ledger?: LedgerOptions;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -458,7 +460,12 @@ export async function launchFighter(
   let limits: LimitsLaunch | undefined;
   // The Fighter's rule card, when this machine has one: only then are the global instructions off.
   const cardLines = (
-    deps.ruleCard ?? ((rank: ChainRank) => launchRuleCard(rank))
+    deps.ruleCard ??
+    ((rank: ChainRank) =>
+      launchRuleCard(
+        rank,
+        deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
+      ))
   )("fighter");
   try {
     // The template's effort, tools and MCP servers, as dispatch gives them (same arguments).
