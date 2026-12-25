@@ -24,6 +24,24 @@ function fast(by: number) {
   };
 }
 
+test("the mock puts the mod's state back past a value that is read-only", () => {
+  const g = globalThis as Any;
+  g.__fvT64 = {
+    get fixed() {
+      return 1;
+    },
+    n: 1,
+  };
+  try {
+    const restore = mock.keepModState();
+    g.__fvT64.n = 2;
+    restore();
+    expect(g.__fvT64.n).toBe(1);
+  } finally {
+    delete g.__fvT64;
+  }
+});
+
 describe("a long read whose answers keep coming", () => {
   test("the fill and its watchdog count a read's time limit from its last answer", async () => {
     const clock = fast(50);
