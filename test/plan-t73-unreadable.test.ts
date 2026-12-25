@@ -31,8 +31,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { commitDecisions } from "../src/decision-files.ts";
-import { inbox } from "../src/mailbox.ts";
 import { findDoctorFindings, unreadablePlanLines } from "../src/doctor.ts";
+import { inbox } from "../src/mailbox.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { foldPlan } from "../src/plan-fold.ts";
 import { syncWithHome } from "../src/plan-home.ts";
@@ -55,9 +55,9 @@ import {
 } from "../src/plan-store.ts";
 import {
   readUnreadable,
+  tellFirstMateOfUnreadable,
   type UnreadablePlan,
   unreadableLine,
-  tellFirstMateOfUnreadable,
 } from "../src/plan-unreadable.ts";
 import { folderSide, shareWithOther } from "../src/private-share.ts";
 
@@ -208,7 +208,13 @@ describe("a key this fleetctl does not know is kept and never a problem", () => 
         plan([task(1, { order: 7 }), task(2), task(3)], { schema: 2 }),
       ),
     );
-    const r = runMergeDriver(b, ours, theirs, { machine: "mac", now: NOW });
+    // Its own folder as the checkout: by default that is the folder the test runs in, this very checkout, which got a
+    // `.fleet/ledger/plan.writer` (and with that file already there the test guard had nothing to refuse).
+    const r = runMergeDriver(b, ours, theirs, {
+      machine: "mac",
+      now: NOW,
+      root: dir,
+    });
     expect(r.code).toBe(0);
     const merged = JSON.parse(readFileSync(ours, "utf8")) as Plan;
     expect(raw(merged).schema).toBe(2);

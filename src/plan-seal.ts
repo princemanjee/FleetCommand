@@ -142,7 +142,11 @@ export const HISTORY_REL = ".fleet/ledger/plan-history";
 export interface Kept {
   hash: string;
   version: Version;
+  /** When (epoch ms) a copy made from this one was last met; the newest few of these outlive the last {@link KEEP}. */
+  met?: number;
 }
+/** How many copies that old ones were made from are kept beside the last {@link KEEP}. */
+const KEEP_MET = 5;
 
 const historyDir = (root: string) => join(root, HISTORY_REL);
 
@@ -219,6 +223,10 @@ export function newerKept(root: string, v: Version): SharedPlan | undefined {
 /**
  * Keep `text`, a shared plan. Called under the plan's lock. Only a sealed copy is kept, and the one plan from before
  * the first seal. Never throws: a full disk must not stop a save.
+ *
+ * A machine on an older build can stay on one copy for as long as it is not upgraded and write it over the newest
+ * again and again, so the copy such a write was made from is marked and kept: with the last 20 alone it was gone
+ * after 20 saves, and nothing told any more what that machine had only written over.
  */
 export function remember(root: string, text: string | undefined): void {
   if (text === undefined || text.trim() === "") return;
@@ -230,8 +238,18 @@ export function remember(root: string, text: string | undefined): void {
     if (list.some((k) => k.hash === hash)) return;
     const p = JSON.parse(text) as SharedPlan;
     const seal = sealOf(p);
-    if (seal === undefined ? list.length > 0 : !isSealed(p)) return;
     const dir = historyDir(root);
+    const last = list.at(-1);
+    const from =
+      last === undefined || covers(seal?.version ?? {}, last.version)
+        ? undefined
+        : pickKept(list, meet(seal?.version ?? {}, last.version));
+    if (from !== undefined) from.met = Date.now();
+    if (seal === undefined ? list.length > 0 : !isSealed(p)) {
+      if (from !== undefined)
+        writeAtomic(join(dir, "index.json"), JSON.stringify(list));
+      return;
+    }
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, `${hash}.txt`),
@@ -239,10 +257,15 @@ export function remember(root: string, text: string | undefined): void {
     );
     const all = [...list, { hash, version: seal?.version ?? {} }];
     const unsealed = (k: Kept) => Object.keys(k.version).length === 0;
-    const keep = [
-      ...all.filter(unsealed),
-      ...all.filter((k) => !unsealed(k)).slice(-KEEP),
-    ];
+    const sealed = all.filter((k) => !unsealed(k));
+    const stay = new Set([
+      ...sealed.slice(-KEEP),
+      ...sealed
+        .filter((k) => k.met !== undefined)
+        .sort((a, b) => (b.met ?? 0) - (a.met ?? 0))
+        .slice(0, KEEP_MET),
+    ]);
+    const keep = all.filter((k) => unsealed(k) || stay.has(k));
     writeAtomic(join(dir, "index.json"), JSON.stringify(keep));
     for (const k of all)
       if (!keep.includes(k)) unlinkSync(join(dir, `${k.hash}.txt`));
