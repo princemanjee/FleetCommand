@@ -329,8 +329,14 @@ describe("report_status (task P23.SS1.SH1.T10)", () => {
     expect(r.result.isError).toBe(false);
     expect(r.result.content[0]?.text).toContain("Reported done");
     const done = records(root).filter((x) => x.kind === "ship.report");
+    // The record carries the commit the berth is at (task P30.SS1.SH1.T67).
+    const at = spawnSync("git", ["rev-parse", "HEAD"], {
+      cwd: berth,
+      encoding: "utf8",
+    }).stdout.trim();
+    expect(at).toMatch(/^[0-9a-f]{40}$/);
     expect(done.map((x) => x.data)).toEqual([
-      { state: "done", line: "read-only work done" },
+      { state: "done", line: "read-only work done", sha: at },
     ]);
   });
 
