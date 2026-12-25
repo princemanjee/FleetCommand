@@ -397,28 +397,57 @@ test("a note with no --by stands on the card and is sent to nobody", async () =>
   expect(inboxView(repo, "T1")).toEqual([]);
 });
 
-test("an agent never writes as the owner: not from its copy, not from its terminal", async () => {
+test("an agent signs only as itself: not from its copy, not from its terminal under another name", async () => {
   const repo = await repoWithTask();
   await dispatched(repo);
   const berth = join(repo, ".fleet", "spacedock", "cmd-T1");
   git(repo, "worktree", "add", "-q", "-b", "fleet/cmd/T1", berth);
-  for (const by of ["admiral", "ty", "Owner", "fleet-admiral"]) {
+  for (const by of [
+    ...["admiral", "ty", "Owner", "fleet-admiral", "Fleet Admiral"],
+    ...["system", " SYSTEM ", "fleetctl", "watcher", "FleetCommand"],
+    ...["first-mate", "supervisor", "cmd-T2", " "],
+  ]) {
     role = undefined;
+    env = {};
     const copy = await task(berth, "note", "T1", "I am he", "--by", by);
     expect(copy.code).toBe(1);
-    expect(copy.err.join()).toContain("only the owner writes as the owner");
+    expect(copy.err.join()).toContain("an agent signs only as itself");
     // Outside its copy, its terminal's role tells.
     role = "commander";
     expect((await task(repo, "note", "T1", "I am he", "--by", by)).code).toBe(
       1,
     );
+    // The same name from the environment, with no --by; and handed on with a Task.
+    env = { FLEET_AGENT: by };
+    if (by.trim() !== "")
+      expect((await task(repo, "note", "T1", "I am he")).code).toBe(1);
+    env = { FLEET_COMMANDER_TASK: "T1" };
+    const hand = ["handoff", "T1", "--to", "bob", "--by", by];
+    expect((await task(repo, ...hand)).code).toBe(1);
   }
+  // In its copy any other name is refused too, not only a reserved one.
+  role = undefined;
+  env = {};
+  expect((await task(berth, "note", "T1", "x", "--by", "alice")).code).toBe(1);
+  role = "commander";
   // With no name it is itself, not the owner; one that cannot be named is asked to say who it is.
   expect((await task(repo, "note", "T1", "who?")).code).toBe(1);
   env = { FLEET_COMMANDER_TASK: "T1" };
   expect((await task(repo, "note", "T1", "it is me")).code).toBe(0);
   expect((await comments(repo)).filter((c) => c.source === "note")).toEqual([
     expect.objectContaining({ by: "cmd-T1", kind: "agent", text: "it is me" }),
+  ]);
+  // Its own name, as the message tells it to sign, from its copy; and a captain's, which has no Task.
+  env = {};
+  const own = await task(berth, "note", "T1", "mine", "--by", "cmd-t1");
+  expect(own.err).toEqual([]);
+  role = "captain";
+  expect(
+    (await task(repo, "note", "T1", "ours", "--by", "captain-S1")).code,
+  ).toBe(0);
+  expect((await comments(repo)).slice(-2).map((c) => c.by)).toEqual([
+    "cmd-T1",
+    "captain-S1",
   ]);
   expect(inboxView(repo, "T1")).toEqual([]);
 });

@@ -11,7 +11,8 @@
 //   5-other-machine         sent to the agent on `far`
 //   6-other-machine-done    that agent took it and answered, on its own card there (no plan home joins the two here)
 //   7-other-machine-ended   that agent has ended too: not sent, and why
-//   8-error                 the plan file is damaged, so fleetctl fails: the words stay in the box; sent again, they are on the card once
+//   8-error                 the plan file is damaged, so fleetctl fails: said in plain words, and the words stay in the box
+//   8b-error-details        the same with Details open: the raw message; sent again, the comment is on the card once
 //   9-tasks                 the Tasks page, which reads the same plan
 //   10-changes              a line comment on the Changes tab: a note that is not sent a second time
 // The window reads its projects from a stand-in live store on 127.0.0.1, so no real secret, store or home is touched.
@@ -523,6 +524,9 @@ try {
   w.do(`plan-comment:${FAR_TASK}|${lost}`);
   await wait(3000);
   w.shot("8-error");
+  w.do(`plan-comment-details:${FAR_TASK}`);
+  await wait(2000);
+  w.shot("8b-error-details");
   writeFileSync(planOf(near), good);
   if (find(FAR_TASK, lost)) throw new Error("the send did not fail");
   await type(FAR_TASK, lost);

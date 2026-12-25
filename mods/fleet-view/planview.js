@@ -15,7 +15,7 @@ import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
-  commentsCall, commentCall, commentCountsCall, noteComments, commentRows, commentToast,
+  commentsCall, commentCall, commentCountsCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -302,7 +302,9 @@ function sendComment(p, s, id, cx) {
     let kept = null;
     try {
       try { kept = await keepInput({ kind: "card-comment", where: rootOf(p) ?? p?.slug ?? null, to: String(id), task: String(id), text }); } catch (e) {
-        toast("Not kept, so not sent", `Your comment could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+        const what = "Your comment could not be kept on this computer, so it was not sent.";
+        (s.commentFail ??= {})[id] = { what, todo: "Check that the disk is not full. Your words are still in the box: press Comment to try again.", raw: String(e?.message ?? e) };
+        toast("Not kept, so not sent", "Your words are still in the box.", "error");
         return;
       }
       // The same words sent again after a failure carry their first time: the first try may have saved them.
@@ -310,23 +312,37 @@ function sendComment(p, s, id, cx) {
       const r = await fc(p, commentCall(id, text, rootOf(p), t.at));
       if (r.ok) {
         s.commentTry = null;
+        if (s.commentFail) delete s.commentFail[id];
         sentOk(kept);
         clearDraft(`plan-comment:${id}`, text);
         box.set_value?.("");
         toast(...commentToast(id, r.out));
-      } else { sentSuperseded(kept, `not sent (${r.err}); the words are still in the box`); toast("Comment not sent", r.err, "error"); }
+      } else { sentSuperseded(kept, `not sent (${r.err}); the words are still in the box`); const f = ((s.commentFail ??= {})[id] = commentTrouble(r.err, "send")); toast("Comment not sent", f.what, "error"); }
       const x = s.model?.byId.get(id);
       if (x) await loadComments(p, s, x);
     } finally { s.commenting = false; cx.notify(); }
   });
+}
+// A program's own message, closed until Details is clicked.
+function rawDetails(t, s, key, raw) {
+  const open = (s.commentRaw ??= new Set());
+  const on = open.has(key);
+  return v_flex().gap(2).items_start()
+    .child(button(t, `mp-plan-comment-raw-${key}`, on ? "Hide details" : "Details", (_e, cx) => { if (on) open.delete(key); else open.add(key); cx.notify(); }, { small: true, ghost: true }))
+    .when(on, (el) => el.child(div().w_full().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(raw)));
 }
 function commentsView(t, p, s, x, cx) {
   wantComments(p, s, x, cx);
   const c = s.comments[x.id];
   const rows = commentRows(c.rows ?? noteComments(x));
   const box = s.commentBoxes?.[x.id];
+  // A failed send says more than a failed read, while its words are still in the box.
+  const bad = (box?.value().trim() && s.commentFail?.[x.id]) || (c.error ? commentTrouble(c.error, "read") : null);
   return v_flex().id("mp-plan-comments").gap(T.sp.md)
-    .when(Boolean(c.error), (el) => el.child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(c.error)))
+    .when(Boolean(bad), (el) => el.child(v_flex().id("mp-plan-comment-error").gap(2)
+      .child(div().text_size(T.text.sm).text_color(BAD).whitespace_normal().child(bad.what))
+      .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(bad.todo))
+      .when(Boolean(bad.raw), (e) => e.child(rawDetails(t, s, x.id, bad.raw)))))
     .when(rows.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child(c.at ? "No comments yet." : "Reading the comments…")))
     .children(rows.map((r, i) => v_flex().id(`mp-plan-comment-${i}`).gap(2)
       .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs)
@@ -334,7 +350,8 @@ function commentsView(t, p, s, x, cx) {
         .child(div().flex_1().min_w(0).truncate().font_medium().text_color(r.kind === "system" ? t.dim : t.foreground).child(r.who))
         .child(div().flex_none().text_color(t.dim).child(ago(r.ts))))
       .child(div().text_size(r.kind === "system" ? T.text.xs : T.text.sm).text_color(r.kind === "system" ? t.muted : t.foreground).whitespace_normal().child(r.text))
-      .when(Boolean(r.foot), (el) => el.child(div().text_size(r.warn ? T.text.sm : T.text.xs).text_color(r.warn ? t.foreground : t.dim).whitespace_normal().child(r.foot)))))
+      .when(Boolean(r.foot), (el) => el.child(div().text_size(r.warn ? T.text.sm : T.text.xs).text_color(r.warn ? t.foreground : t.dim).whitespace_normal().child(r.foot)))
+      .when(Boolean(r.raw), (el) => el.child(rawDetails(t, s, `${x.id}-${i}`, r.raw)))))
     .when(Boolean(box), (el) => el.child(h_flex().id("mp-plan-comment-box").on_click(() => { try { box.focus(); } catch {} }).w_full().min_w(0).h(T.h.inputLg).px(8).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
       .child(Input.new(box).flex_1().h(28).text_size(T.text.sm).text_color(t.foreground))))
     .child(button(t, "mp-plan-comment-send", s.commenting ? "Sending…" : "Comment", (_e, cx) => sendComment(p, s, x.id, cx), { primary: true, small: true, iconName: "send" }));
@@ -528,6 +545,8 @@ export function planTab(host, t, p, cx) {
         if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
         selectTask(p, s, pc.id, pc.tab);
         // "plan-comment" types the words in the card's box and sends them, as the owner would (task P21.SS2.SH1.T2).
+        // "plan-comment-details" opens the error's raw text, as a click on Details does.
+        if (pc.details) (s.commentRaw ??= new Set()).add(pc.id);
         if (pc.text && s.commentBoxes?.[pc.id]) { s.commentBoxes[pc.id].set_value(pc.text); sendComment(p, s, pc.id, cx); }
         cx.notify();
       });

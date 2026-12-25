@@ -132,10 +132,10 @@ export function runCommand(c) {
   // "plan-select:<task id>" selects that task on the spacedock Plan tab in view, as its row click does (task P10.SS1.SH1.T230;
   // plan-open and plan-pick are the Artifacts' plans page, a different screen).
   // "plan-comments:<task id>" selects it on its Comments, and "plan-comment:<task id>|<words>" also sends the words as a
-  // comment, as the box does (task P21.SS2.SH1.T2).
-  const ps = /^plan-(select|comments|comment)[:=]([^|]+)(?:\|(.+))?$/.exec(String(c));
+  // comment, as the box does (task P21.SS2.SH1.T2). "plan-comment-details:<task id>" opens the raw text of an error there.
+  const ps = /^plan-(select|comments|comment-details|comment)[:=]([^|]+)(?:\|(.+))?$/.exec(String(c));
   if (ps) {
-    setShared("mp.planCmd", { id: ps[2].trim(), at: Date.now(), ...(ps[1] === "select" ? {} : { tab: "comments" }), ...(ps[1] === "comment" && ps[3] ? { text: ps[3].trim() } : {}) });
+    setShared("mp.planCmd", { id: ps[2].trim(), at: Date.now(), ...(ps[1] === "select" ? {} : { tab: "comments" }), ...(ps[1] === "comment" && ps[3] ? { text: ps[3].trim() } : {}), ...(ps[1] === "comment-details" ? { details: true } : {}) });
     // The view is set again (a new stamp) so the page redraws, and its Plan tab reads the command.
     const view = shared("mp.view");
     if (view) { setShared("mp.view", { ...view, at: Date.now() }); showCenter("mp-view"); }
