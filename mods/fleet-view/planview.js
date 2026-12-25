@@ -15,7 +15,7 @@ import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
-  commentsCall, commentCall, commentCountsCall, noteComments, commentRows, commentToast, commentTrouble,
+  commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -239,31 +239,12 @@ function delegateRow(host, t, p, s, x) {
 /** The open card's comments are read again this often, so an agent's answer shows without a click. */
 export const COMMENTS_MS = 5000;
 const KIND_COLOR = { owner: "#6f9fd0", agent: OK, system: "#9aa3ad" };
-/** The numbers on the board's cards are read again this often. */
-export const COUNTS_MS = 15000;
-// Notes are in the plan, but reports, dispatches and verdicts are in the ledger, so fleetctl counts them, for every card
-// in one call. One timer wakes the next read while the Plan page is drawn.
-function wantCounts(p, s, cx) {
-  const c = (s.commentCounts ??= {});
-  const run = (c.run ??= {});
-  if (demo() || busy(run) || (c.at && Date.now() - c.at < COUNTS_MS)) return;
-  runRefresh(run, cx, async (cx) => {
-    const at = Date.now();
-    const r = await fc(p, commentCountsCall(rootOf(p)));
-    let n = null;
-    try { n = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { n = null; }
-    if (n && typeof n === "object" && !Array.isArray(n)) { c.n = n; c.read = at; }
-    c.at = Date.now();
-    cx.notify();
-    cx.timer?.after?.(COUNTS_MS + 50, (c2) => (c2 ?? cx).notify());
-  });
-}
-// The card's number is the number of rows its tab shows: of the two reads, the later one. None until one has answered.
+// The card's number is the number of rows its own comments read gave. None until that read has answered. The window
+// starts no program for the counts of the other cards: a count per card would be one more fleetctl start on every pass.
 function commentCount(s, x) {
   if (demo()) return noteComments(x).length;
-  const open = s.comments?.[x.id], all = s.commentCounts;
-  if (open?.rows && open.read >= (all?.read ?? 0)) return open.rows.length;
-  return all?.n?.[x.id] ?? 0;
+  const open = s.comments?.[x.id];
+  return open?.rows ? open.rows.length : 0;
 }
 // The card's way to its comments: a click opens the panel on them.
 function commentsLink(t, p, s, x) {
@@ -551,7 +532,6 @@ export function planTab(host, t, p, cx) {
     }
   }
   planDrawn(p, s, reading);
-  if (!reading) wantCounts(p, s, cx);
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
   const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
