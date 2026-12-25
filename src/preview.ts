@@ -33,6 +33,7 @@ import { connectHc } from "./herdr/transport.ts";
 import { findItem, findRepoRoot, requirePlan } from "./plan-store.ts";
 import { processAlive, processTreeEnd } from "./proc.ts";
 import { listSectors, sectorSshHost } from "./sector.ts";
+import { sshDestinationArgs } from "./ssh-target.ts";
 
 export const PREVIEW_USAGE =
   "Usage: fleetctl preview <task> <port> [--on <sector>] [--stop] [--json]";
@@ -101,7 +102,7 @@ export function previewSshArgv(
     "ServerAliveCountMax=3",
     "-L",
     `127.0.0.1:${localPort}:127.0.0.1:${port}`,
-    target,
+    ...sshDestinationArgs(target),
   ];
 }
 
@@ -346,9 +347,10 @@ export async function runPreviewCommand(
     : await anyFreePort();
   mkdirSync(previewDir(fleetHome), { recursive: true });
   const logFile = file.replace(/\.json$/, ".log");
-  const argv = previewSshArgv(target, localPort, port, d.sshProgram ?? "ssh");
   let child: SpawnedForward;
   try {
+    // Inside the try: a destination ssh could read as an option is refused here, with its reason.
+    const argv = previewSshArgv(target, localPort, port, d.sshProgram ?? "ssh");
     child = (d.spawnForward ?? spawnDetachedForward)(argv, logFile);
   } catch (e) {
     d.err(
