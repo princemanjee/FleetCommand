@@ -17,6 +17,9 @@ import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
 import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, planSaved } from "./planeditview.js";
 
+import { planHolds } from "./lib.js";
+
+const PART = "Reading the whole plan…";
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
 const EVERY = 60000;
@@ -71,7 +74,9 @@ async function listHome(h) {
 // Task P10.SS1.SH1.T83: a project has one plan, whichever machines hold a copy (`one`: { machines, hidden } from
 // planmodel.onePlanCopies). The entry is the project's, named once; it says which machine holds the plan, which other
 // machines hold copies and how its Tasks are spread across machines.
-export function spacedockPlanEntry(sd, items, one = null) {
+// `holds` (lib.js planHolds): how much of the plan `items` are. A part is not counted (task P30.SS1.SH1.T60).
+export function spacedockPlanEntry(sd, items, one = null, holds = "all") {
+  const part = holds !== "all";
   const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
     .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
   const counts = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
@@ -82,10 +87,10 @@ export function spacedockPlanEntry(sd, items, one = null) {
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
+  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${part ? PART : counts || "No items yet."}${tasks && !part ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread && !part ?`\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
-    title: `${name} plan`, project: name, planOf: name, spacedock: true, ctx: planCtx(sd), body: { text, tree, labels: null, project: name, at: Date.now() } };
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, ...(part ? { part, whole: (all) => spacedockPlanEntry(sd, all, one).body.text } : {}), ctx: planCtx(sd), body: { text, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
   const out = [];
@@ -107,7 +112,7 @@ async function spacedockPlans() {
         break;
       }
     const kept = heldPlan(planCtx(used.sd)?.key, arr(plan));
-    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used), gone: kept.gone });
+    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used, planHolds(used.sd, plan)), gone: kept.gone });
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -244,7 +249,8 @@ export function cardText(r) {
 // open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
 // click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
-export function planTree(t, items, ns, labels = null, { host = null, ctx = null, why = "", refresh = null } = {}) {
+export function planTree(t, items, ns, labels = null, { host = null, ctx = null, why = "", refresh = null, part = null } = {}) {
+  // `part`: the words in place of every count while `items` are a part of the plan (task P30.SS1.SH1.T60).
   const sort = planSort();
   // Worked out once per plan, change and sort, not on every draw: a plan holds thousands of items.
   const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
@@ -307,22 +313,22 @@ export function planTree(t, items, ns, labels = null, { host = null, ctx = null,
       // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
       .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
       // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
-      .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
-      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
+      .when(has && x.level !== "task" && !A.pick[ns] && !part, (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
+      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(part ? "…" : `${r.d}/${r.n}`)))
       .child(priorityChip(o, t, x))
       .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
         .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
-  const panel = sel ? itemDetailCard(o, t, sel.id, sum?.n && sel.level !== "task" && sel.level !== "item" ? `${sum.d} of ${sum.n} ${sum.n === 1 ? "task" : "tasks"} done` : "") : null;
+  const panel = sel ? itemDetailCard(o, t, sel.id, sum?.n && sel.level !== "task" && sel.level !== "item" ? part ?? `${sum.d} of ${sum.n} ${sum.n === 1 ? "task" : "tasks"} done` : "") : null;
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host?.takeSide);
   if (aside) host.side = panel;
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)).join(" · ")))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} ${all.n === 1 ? "task" : "tasks"} done`))
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(part ?? Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)).join(" · ")))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(part ? "" : `${all.d} of ${all.n} ${all.n === 1 ? "task" : "tasks"} done`))
       .child(div().flex_1())
       .child(sortSwitch(t, ns))
       .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
@@ -605,10 +611,15 @@ export function artifactsView(ws, t, cx) {
   const projs = project ? arr(A.fmp).filter((p) => p.fm && base(p) === project) : [];
   const own = !a.spacedock && a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
   // A project the page has only the short rows of (no details, no work items) is read whole from its plan file (P30.SS1.SH1.T62).
-  const short = Boolean(a.ctx) && isShort(arr(body.tree));
+  const short = Boolean(a.ctx) && (Boolean(a.part) || isShort(arr(body.tree)));
   if (short) wantFull(a.ctx, cx);
-  const tree = own ? own.tree : short ? fullPlan(a.ctx.key)?.items ?? body.tree : arr(body.tree);
-  const edit = { host: ws, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
+  const file = short ? fullPlan(a.ctx.key) : null;
+  const tree = own ? own.tree : file?.items ?? arr(body.tree);
+  // While only a part of the plan is here nothing is counted, and its text says so (task P30.SS1.SH1.T60).
+  const part = a.part && !file?.items ? (file?.err ? `The whole plan could not be read: ${file.err}` : PART) : null;
+  if (a.part && file?.items && a.wholeOf !== file.items) { a.wholeOf = file.items; a.wholeText = a.whole(file.items); }
+  const text = !a.part ? body.text : part ? body.text.replace(PART, () => part) : a.wholeText;
+  const edit = { host: ws, part, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const extra = { held: projs.length ? taskSets(projs).held : [],
@@ -633,7 +644,7 @@ export function artifactsView(ws, t, cx) {
         .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title))
         .child(div().text_size(T.text.xs).text_color(t.dim).child([project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · "))))
       .child(tab("plan", "Plan"))
-      .child(tab("tree", n ? `Breakdown · ${n}` : "Breakdown"))
+      .child(tab("tree", n && !part ? `Breakdown · ${n}` : "Breakdown"))
       .child(tab("map", "Map"))
       .when(n > 0 && Boolean(project), (el) => el.child(a.planOf === project
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
@@ -641,11 +652,12 @@ export function artifactsView(ws, t, cx) {
     .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
     .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
     .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
-    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))
-    .when(!body.err && !body.loading && n === 0, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
+    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, text))))
+    .when(!body.err && !body.loading && n === 0 && !part, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
-    .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, own?.labels ?? body.labels, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(!body.err && A.tab === "map" && n === 0 && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
+    .when(!body.err && A.tab === "map" && n > 0 && !part, (el) => el.child(planMap(t, tree, `m:${a.key}`, own?.labels ?? body.labels, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
+    .when(!body.err && A.tab === "map" && Boolean(part), (el) => el.child(empty(t, part)))
+    .when(!body.err && A.tab === "map" && n === 0 && !part && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
     .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, own?.labels ?? body.labels, edit)
       : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));

@@ -609,6 +609,7 @@ export function createLiveClient(o) {
       if (!st) return ended(prog);
       const cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
+      prog.fresh = !delta; // every value comes again: until the end the values are a part (task P30.SS1.SH1.T60)
       if (delta && cur.seq === st.last) return ended(prog);
       const prefix = `$KV.${r.bucket}.`;
       // Task P10.SS1.SH1.T230: a read that a poll cut off (the connection closed, a poll ran out) goes on from its last page
@@ -767,6 +768,8 @@ export function createLiveClient(o) {
       try { sock?.close(); } catch {}
       if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
       const error = plainError(e, { host, user, pass });
+      // A read that broke off comes to no more for now: what was whole before it is what there is (P30.SS1.SH1.T60).
+      for (const g of values.progress?.values() ?? []) if (!g.done) g.fresh = false;
       setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
     }

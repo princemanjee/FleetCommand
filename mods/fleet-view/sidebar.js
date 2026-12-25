@@ -19,7 +19,7 @@ import {
   everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote, planNumber } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
@@ -287,7 +287,7 @@ export class Sidebar {
       for (const p of this.projects) {
         if (p.loose || !(this.expanded ??= new Set()).has(p.slug)) continue;
         const full = await loadProject(p.slug).catch(() => null);
-        if (full) (this.detail ??= {})[p.slug] = { tasks: openTaskCount(full.tasks), epics: openPlanetCount(full.tasks) };
+        if (full) (this.detail ??= {})[p.slug] = { tasks: planNumber(full, openTaskCount(full.tasks)), epics: planNumber(full, openPlanetCount(full.tasks)) };
       }
       const v = view();
       // No project open (startup, after a tour or a delete): show the Dashboard.

@@ -188,7 +188,9 @@ export function projectSummary(dock, now = Date.now()) {
     error: dock?.error ? str(dock.error) : null,
     // Its snapshot is not in yet (a window just opened): nothing about its plan is known.
     pending: Boolean(dock?.pending),
-    noPlan: !dock?.pending && (Boolean(dock?.noPlan) || (!items.length && !dock?.error)),
+    // Its rows hold a part of its plan only (task P30.SS1.SH1.T60): the card says it is counting.
+    part: Boolean(dock?.part),
+    noPlan: !dock?.pending && !dock?.part && (Boolean(dock?.noPlan) || (!items.length && !dock?.error)),
   };
 }
 

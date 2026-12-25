@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet, planPartText, planStopped } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -148,7 +148,7 @@ function countWhole(p, s, item, reading) {
   for (let up; top.parent != null && (up = s.model.byId.get(top.parent)); ) top = up;
   return livePlanetWhole(p, s.rows, top.id);
 }
-const READING = "reading…";
+const partWord = () => (planStopped() ? "not read" : "reading…");
 function treeView(o, t, p, s, reading) {
   const rows = treeRows(s.view, s.open);
   let whole = true; // a Planet's rows follow it in the tree
@@ -173,7 +173,7 @@ function treeView(o, t, p, s, reading) {
       .child(priorityChip(o, t, item))
       .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
         .when(!s.sel, (e) => e.child(div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)))) // the titles have its room beside a panel
-        .child(div().flex_none().w(72).text_size(T.text.xs).text_color(whole ? t.muted : t.dim).child(whole ? progressText(counts) : READING)));
+        .child(div().flex_none().w(72).text_size(T.text.xs).text_color(whole ? t.muted : t.dim).child(whole ? progressText(counts) : partWord())));
   }));
 }
 
@@ -399,7 +399,7 @@ function itemPanelView(host, o, t, p, s, x, reading) {
     .child(tabBody(host, t, p, s, x));
   const c = countsOf(s.view, x.id);
   return itemPanel(o, t, x, { path: path.map((n) => `${n.name} ${n.title}`).join(" › "), status: [TASK_EN[x.status] ?? x.status, TASK_COLOR[x.status] ?? "#9aa3ad"],
-    progress: extra ? "" : !countWhole(p, s, x, reading) ? READING : !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
+    progress: extra ? "" : !countWhole(p, s, x, reading) ? partWord() : !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
 }
 
 // ---------------------------------------------------------------- the tab
@@ -436,7 +436,7 @@ export function planTab(host, t, p, cx) {
   }
   const reading = !demo() && liveReadingPlans(s.model ? s.rows : p?.planItems);
   const count = reading ? liveReadingCount(p) : null;
-  if (reading && !count) { planDrawn(p, s, true); return emptyLine(t, "mp-plan-empty", "Reading the plan…", null); }
+  if (reading && !count) { planDrawn(p, s, true); return emptyLine(t, "mp-plan-empty", planPartText(0), null); }
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
   if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
@@ -458,7 +458,7 @@ export function planTab(host, t, p, cx) {
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host.takeSide);
   if (aside) { host.takeSide(); host.side = panel; }
-  const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
+  const head = reading ? planPartText(count.read) : summaryLine(s.model);
   // Task P30.SS1.SH1.T60: no board while the plan is read. It would hold a part of the Tasks only, and its cards (120 of
   // wrapped text) are drawn again at every draw of the window.
   const cards = reading ? null : board(host, t, p, s);

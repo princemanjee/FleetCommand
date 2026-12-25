@@ -12,7 +12,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView, planHolds, planPartText, planStopped } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, livePage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -64,7 +64,7 @@ export async function refreshTasksPage() {
     // Each project once, the plan home's copy, as on the plans page and on every machine (task P10.SS1.SH1.T92).
     // Task P26.SS4.SH1.T2: with the live store the page is built from memory: no fleetctl program, no other machine asked.
     const page = demo() ? demoPage(await loadProject(DEMO_PROJECT.slug), DEMO_LIVE)
-      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet, inView: livePaged() ? projectInView() : undefined }), {
+      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet, inView: livePaged() ? projectInView() : undefined, holds: planHolds }), {
         choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
         home: planHomeFleetNow() ? { fleet: planHomeFleetNow() } : null,
       })
@@ -173,7 +173,8 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     }
     if (live && !liveProjectsReady()) { root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
     // Until its plan is in, its summary is drawn: every open task, but not how many are finished.
-    const partial = live && !livePageReady();
+    // Nor is a plan read in part counted, or said to have no open task (task P30.SS1.SH1.T60).
+    const partial = live && (!livePageReady() || r.holds !== undefined);
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
       root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
@@ -186,11 +187,11 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       continue;
     }
     const all = S.tasks.filter((x) => x.repo === k);
-    if (!all.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
+    if (!all.length && !partial) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     const { open, finished } = splitFinished(all);
     const shown = (S.shown ??= new Set()).has(k);
     const rows = shown ? all : open;
-    if (all.length && !open.length && !shown) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
+    if (all.length && !open.length && !shown && r.holds !== null) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
         .cursor_pointer().hover((s) => s.opacity(0.8))
@@ -198,7 +199,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.title))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
-    if (partial) root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading the finished tasks…"));
+    if (partial) root.child(line(t, `mp-tasks-reading-${k}`, t.dim, r.holds === null ? planPartText(all.length) : planStopped() ? "The finished tasks are not here while the live store is away" : "Reading the finished tasks…"));
     else if (finished.length)
       root.child(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { if (shown) S.shown.delete(k); else S.shown.add(k); cx2.notify(); })

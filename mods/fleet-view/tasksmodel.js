@@ -260,7 +260,8 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
  * name; null when none is) marks every other project `away`: one line that opens it, never "No plan yet" or "No tasks",
  * which would be a guess about data nobody read. Without `inView` every project's tasks are taken as here.
  */
-export function livePage(projects, { isLocal = (f) => f === "local", inView } = {}) {
+// `holds` (lib.js planHolds): how much of a plan its rows are, kept on the repo when that is not all (task P30.SS1.SH1.T60).
+export function livePage(projects, { isLocal = (f) => f === "local", inView, holds = () => "all" } = {}) {
   const here = inView === undefined ? null : token(inView);
   const repos = [];
   const agents = [];
@@ -273,7 +274,10 @@ export function livePage(projects, { isLocal = (f) => f === "local", inView } = 
       ...(local ? {} : { machine: String(p.fleet), missing: Boolean(p.missing) }),
     };
     if (here !== null && token(p.name) !== here) repos.push({ ...base, away: true, slug: p.slug, tasks: [] });
-    else repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, tasks: items });
+    else {
+      const has = holds(p);
+      repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, ...(has === "all" ? {} : { holds: has }), tasks: items });
+    }
     for (const a of arr(p.agents)) {
       if (!a || !a.liveStatus || a.gone) continue;
       const address = String(a.address ?? a.name ?? "");
