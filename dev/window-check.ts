@@ -1521,8 +1521,16 @@ local_allowed = false
       spendWeek: cost(since(7)),
       spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
       spendAll: cost(""),
-      // Nothing in the made-up fleet sends a request through the router.
-      routerRequests: 0,
+      // What went through the stand-in router today, as fleetctl reads it.
+      ...(() => {
+        const panel = json<{
+          total?: { requests?: number; cost_usd?: number };
+        }>(["spend", "panel", "--json"], {});
+        return {
+          routerRequests: panel.total?.requests ?? 0,
+          routerToday: (panel.total?.cost_usd ?? 0).toFixed(2),
+        };
+      })(),
       bugsOpen: (
         json<{ bugs?: { status?: string }[] }>(["bug", "list", "--json"], {})
           .bugs ?? []
@@ -1690,10 +1698,18 @@ local_allowed = false
     // The check, tested on itself: the reviewer's breaks are put into the record of every page, one at a time, and
     // the check must turn red for each. A break it does not see fails the run.
     const self = results
-      .filter((r) => r.captures.length > 0)
+      // A page whose words were not said at the limit has no record to break: that is a fault of the run already.
+      .filter((r) =>
+        r.captures.some(
+          (c) => c.second >= LIMITS.complete && c.parts.length > 0,
+        ),
+      )
       .map((r) => ({
         page: r.spec.title,
-        breaks: selfTest(r.spec, r.captures, truth, known),
+        // A break a page has nothing for (a header, where the chat covers it) is left out: neither seen nor missed.
+        breaks: selfTest(r.spec, r.captures, truth, known).filter(
+          (b) => !b.skipped,
+        ),
       }));
     const unseen = self.flatMap((s) =>
       s.breaks.filter((b) => !b.red).map((b) => `${s.page}: ${b.what}`),

@@ -14,7 +14,7 @@ import type {
   Rule,
   Truth,
 } from "./window-check.ts";
-import { judgeRun, LIMITS } from "./window-check.ts";
+import { asShown, judgeRun, LIMITS } from "./window-check.ts";
 
 export interface Break {
   id: string;
@@ -184,6 +184,8 @@ export interface BreakResult {
   red: boolean;
   /** The finding that said it; or why the break was not seen, or could not be put in. */
   said: string;
+  /** The page has nothing this break is about (a header, on a page that shows none): it is neither seen nor missed. */
+  skipped?: boolean;
 }
 
 const reds = (
@@ -202,15 +204,26 @@ const reds = (
  */
 export function selfTest(
   spec: PageSpec,
-  captures: Capture[],
+  shots: Capture[],
   truth: Truth,
   known?: Known,
 ): BreakResult[] {
+  // The breaks go into the record as the screen showed it: at full width the chat is the page.
+  const captures = asShown(spec, shots);
   const before = new Set(
-    reds(spec, captures, truth, known).map((f) => `${f.rule}|${f.text}`),
+    reds(spec, captures, truth, known).map(
+      (f) => `${f.rule}|${f.second}|${f.text}`,
+    ),
   );
   return BREAKS.map((b) => {
     const base = { id: b.id, what: b.what, rule: b.rule };
+    if (b.id === "wrong-header" && spec.full)
+      return {
+        ...base,
+        red: false,
+        skipped: true,
+        said: "this page shows no header: the chat covers it",
+      };
     let put = false;
     const broken = captures.map((c) => {
       if (c.second < LIMITS.complete) return c;
@@ -224,9 +237,23 @@ export function selfTest(
         red: false,
         said: "the break could not be put into this page's record: the check was not tested for it",
       };
-    const now = reds(spec, broken, truth, known).filter(
-      (f) => f.rule === b.rule && !before.has(`${f.rule}|${f.text}`),
+    const after = reds(spec, broken, truth, known);
+    const now = after.filter(
+      (f) =>
+        f.rule === b.rule && !before.has(`${f.rule}|${f.second}|${f.text}`),
     );
+    // The page was broken this way already (it never loaded in the run itself): the record did not change, and the
+    // check says the fault of this rule already.
+    const same = JSON.stringify(broken) === JSON.stringify(captures);
+    const had = after.find(
+      (f) => f.rule === b.rule && f.second >= LIMITS.complete,
+    );
+    if (!now[0] && same && had)
+      return {
+        ...base,
+        red: true,
+        said: `the page was so already in this run: ${had.text}`,
+      };
     return now[0]
       ? { ...base, red: true, said: now[0].text }
       : {

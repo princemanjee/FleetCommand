@@ -62,6 +62,8 @@ export interface Capture {
   truth?: Truth;
   /** What the text reader found in the picture. Left out where there is no reader: the picture then proves nothing. */
   read?: Read;
+  /** Set by asShown: the parts are those the screen showed (at full width the chat is the page). */
+  shown?: boolean;
 }
 
 export type { Known, Read, Reading, Truth } from "./window-check-proof.ts";
@@ -492,6 +494,28 @@ const num = (v: number | string | undefined): number | undefined =>
   v === undefined ? undefined : Number(v);
 
 /**
+ * The record as the screen showed it. At full width the chat covers the page and its header: what was last drawn of
+ * them is not on the screen. The chat is then the page of the row ("view chat"), and stays a part of the frame too.
+ */
+export function asShown(spec: PageSpec, shots: Capture[]): Capture[] {
+  if (!spec.full) return shots;
+  return shots.map((c) =>
+    c.shown
+      ? c
+      : {
+          ...c,
+          parts: c.parts
+            .filter((p) => !p.part.startsWith("view") && p.part !== "header")
+            .flatMap((p) =>
+              p.part === "chat" ? [p, { ...p, part: "view chat" }] : [p],
+            ),
+          hidden: [...new Set([...(c.hidden ?? []), "header"])],
+          shown: true,
+        },
+  );
+}
+
+/**
  * One page held against the made-up fleet: what is wrong (red), what could not be proven, and what was proven. A rule is
  * reported once for each part.
  */
@@ -501,19 +525,7 @@ export function provePage(
   truth: Truth,
   known?: Known,
 ): { findings: Finding[]; proven: string[] } {
-  // At full width the chat covers the page and its header: what was last drawn of them is not on the screen. The chat
-  // is then the page of the row ("view chat"), and stays a part of the frame too.
-  const captures = spec.full
-    ? shots.map((c) => ({
-        ...c,
-        parts: c.parts
-          .filter((p) => !p.part.startsWith("view") && p.part !== "header")
-          .flatMap((p) =>
-            p.part === "chat" ? [p, { ...p, part: "view chat" }] : [p],
-          ),
-        hidden: [...(c.hidden ?? []), "header"],
-      }))
-    : shots;
+  const captures = asShown(spec, shots);
   const out: Finding[] = [];
   const proven: string[] = [];
   const seen = new Set<string>();
