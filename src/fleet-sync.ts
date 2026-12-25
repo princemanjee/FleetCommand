@@ -24,10 +24,11 @@ import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
-import type { HcClient } from "./herdr/client.ts";
+import { type HcClient, HcRpcError } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
   hasGitHubOrigin,
@@ -217,18 +218,25 @@ function remoteFile(dir: string, rel: string): string {
 
 /** The other Sector's checkout through herdr-core: read, write and list its files (T91). */
 export function sectorSide(client: HcClient, remote: Remote): OtherSide {
+  // Why a read failed, when it was not "no such file" (task P30.SS1.SH1.T73): a plan that is there but did not
+  // come back must not be taken for a machine with no plan.
+  const failures = new Map<string, string>();
   return {
     read: async (rel) => {
+      failures.delete(rel);
       try {
         return (
           await readSectorFile(client, remoteFile(remote.path, rel), {
             on: remote.name,
           })
         ).text;
-      } catch {
+      } catch (e) {
+        if (!(e instanceof HcRpcError && e.kind === "not_found"))
+          failures.set(rel, e instanceof Error ? e.message : String(e));
         return undefined;
       }
     },
+    failed: (rel) => failures.get(rel),
     write: async (rel, text) => {
       await writeSectorFile(client, remoteFile(remote.path, rel), text, {
         on: remote.name,
@@ -503,6 +511,8 @@ export async function runSyncCommand(
             ...(toHome ? { plan: false } : {}),
           });
           o.out(shared.line);
+          // A copy that could not be read and was left alone: the First Mate is told, once (task P30.SS1.SH1.T73).
+          await tellFirstMateOfUnreadable(root);
         }
         const url = (o.fetchUrl ?? sshFetchUrl)(remote.target, remote.path);
 

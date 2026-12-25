@@ -1,0 +1,138 @@
+// A shared plan that exists but cannot be read is never overwritten (task P30.SS1.SH1.T73).
+//
+// A fleetctl that met a plan it could not read (a key or value from a newer fleetctl, a damaged file) used to take
+// that copy as "no plan there" and send its own over it: a new Task was lost, a blocked Task went back to todo, and
+// `plan conflicts` said none. Now every place two copies meet keeps both and stops the sync for that plan
+// (src/plan-share.ts, src/private-share.ts, src/plan-home.ts), and writes what it found here:
+// `.fleet/ledger/plan.unreadable.json`, one record per copy. `fleetctl doctor` names each record, and the First
+// Mate is told once per record (`tellFirstMateOfUnreadable`). A record goes when its copy is read again.
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+
+export interface UnreadablePlan {
+  /** Which copy: `here` (this checkout's `.fleet-plan/plan.json`), `home` (the plan home's) or `sector:<name>`. */
+  where: string;
+  /** The copy in words: its file here, or the machine that holds it. */
+  file: string;
+  /** Why it could not be read. */
+  why: string;
+  /** When it was first found so (ISO 8601). */
+  at: string;
+  /** The First Mate has been told. */
+  told?: true;
+}
+
+export function unreadablePath(root: string): string {
+  return join(root, ".fleet", "ledger", "plan.unreadable.json");
+}
+
+/** The copies of this project's plan that could not be read and still stand so. */
+export function readUnreadable(root: string): UnreadablePlan[] {
+  try {
+    const v = JSON.parse(readFileSync(unreadablePath(root), "utf8"));
+    if (!Array.isArray(v)) return [];
+    return v.filter(
+      (r): r is UnreadablePlan =>
+        r !== null &&
+        typeof r === "object" &&
+        typeof r.where === "string" &&
+        typeof r.file === "string" &&
+        typeof r.why === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function store(root: string, list: UnreadablePlan[]): void {
+  const file = unreadablePath(root);
+  try {
+    if (list.length === 0) {
+      if (existsSync(file)) unlinkSync(file);
+      return;
+    }
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(list, null, 1)}\n`);
+  } catch {
+    // a read-only silo: the command's own line still says it
+  }
+}
+
+/** Record that the copy `where` cannot be read. The same finding again changes nothing (it stays told). */
+export function noteUnreadable(
+  root: string,
+  r: { where: string; file: string; why: string; now?: string },
+): void {
+  if (!existsSync(join(root, ".fleet"))) return;
+  const list = readUnreadable(root);
+  const had = list.find((x) => x.where === r.where);
+  if (had !== undefined && had.why === r.why && had.file === r.file) return;
+  store(root, [
+    ...list.filter((x) => x.where !== r.where),
+    {
+      where: r.where,
+      file: r.file,
+      why: r.why,
+      at: r.now ?? new Date().toISOString(),
+    },
+  ]);
+}
+
+/** The copy `where` was read: its record goes. */
+export function clearUnreadable(root: string, where: string): void {
+  if (!existsSync(unreadablePath(root))) return;
+  const list = readUnreadable(root);
+  if (list.some((x) => x.where === where))
+    store(
+      root,
+      list.filter((x) => x.where !== where),
+    );
+}
+
+/** One record as a line for doctor and the First Mate. */
+export function unreadableLine(r: UnreadablePlan): string {
+  return `plan not synced: ${r.file} exists but cannot be read (${r.why}); it was not overwritten, this machine's plan is kept as it is, and the sync of this plan is stopped until that copy is repaired or removed`;
+}
+
+/**
+ * Tell the First Mate of each record not told yet, once. Never throws; returns the lines sent. `send` is the chat
+ * (tests pass a stand-in); the chat module is loaded here, not at import, to keep it out of the plan store's cycle.
+ */
+export async function tellFirstMateOfUnreadable(
+  root: string,
+  send?: (line: string) => Promise<void>,
+): Promise<string[]> {
+  const out: string[] = [];
+  try {
+    const list = readUnreadable(root);
+    if (list.every((r) => r.told === true)) return out;
+    const post =
+      send ??
+      (async (line: string) => {
+        const { say } = await import("./mailbox.ts");
+        await say(root, "watcher", "first-mate", line);
+      });
+    for (const r of list) {
+      if (r.told === true) continue;
+      const line = unreadableLine(r);
+      await post(line);
+      out.push(line);
+      // Marked one at a time, against the file as it is now: a record cleared meanwhile stays cleared.
+      store(
+        root,
+        readUnreadable(root).map((x) =>
+          x.where === r.where && x.why === r.why ? { ...x, told: true } : x,
+        ),
+      );
+    }
+  } catch {
+    // the chat is away: doctor still names it, and the next command tries again
+  }
+  return out;
+}
