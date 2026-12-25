@@ -304,7 +304,7 @@ Running it twice changes nothing.
 | `.fleet/ledger/plan.json` | The plan store |
 | `.fleet/ledger/inbox/<task>/` | Messages to one agent |
 | `.fleet/ledger/bugs.json` | The project's bugs (`fleetctl bug`), each linked to its fix Task |
-| `.fleet/merge-check/<task>~<unique>/` | A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards, with its `.procs.json` record of the processes the check started |
+| `.fleet/merge-check/<task>+<unique>/` | A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards, with its `.procs.json` record of the processes the check started |
 | `.fleet/spacedock/cmd-<task>/` | Berths (git worktrees) |
 | `.fleet/ships/` | Each Ship's bridge log, `sprint-<id>.toml` |
 | `.fleet/palace/` | Only a pointer to Memory Alpha |
