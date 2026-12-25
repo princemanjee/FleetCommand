@@ -156,7 +156,7 @@
 
 <p>This glossary maps the plain words used in the agent contract and agent-facing documentation to their screen names (the Starfleet tactical terms displayed on the FleetCommand screens).</p>
 
-<p>The chain of command, top to bottom, is Fleet Admiral (the owner), Orchestrator, First Mate, Admiral, Captain, Commander, Fighter; each reports one link up (<code class="language-plaintext highlighter-rouge">fleetctl chain</code>).</p>
+<p>The chain of command, top to bottom, is Fleet Admiral (the owner), Orchestrator, Director, First Mate, Admiral, Commodore, Captain, Commander, Fighter; each reports one link up (<code class="language-plaintext highlighter-rouge">fleetctl chain</code>). Every layer below the owner is an orchestrator of its own level (decision D31).</p>
 
 <p>Command names (such as <code class="language-plaintext highlighter-rouge">fleetctl spacedock</code>, <code class="language-plaintext highlighter-rouge">fleetctl berth</code>, <code class="language-plaintext highlighter-rouge">fleetctl ship</code>, <code class="language-plaintext highlighter-rouge">fleetctl sector</code>) and internal <code class="language-plaintext highlighter-rouge">.fleet/</code> directory names remain unchanged.</p>
 
@@ -180,27 +180,37 @@
       <td>The one agent at the top of the chain of command that the owner talks to; it commands each fleet through that fleet’s First Mate (decision D18).</td>
     </tr>
     <tr>
-      <td>supervisor</td>
+      <td>director</td>
+      <td>Director</td>
+      <td>The layer under the Orchestrator, one for all fleets. It is code, not a model: it places work on the machine that has room, within the caps and spawn order of the charter (decision D34).</td>
+    </tr>
+    <tr>
+      <td>machine agent</td>
       <td>First Mate</td>
-      <td>The orchestrator agent of one fleet (one machine): it directs that fleet’s agents, reviews checked work, answers agent decisions and reports to the Orchestrator. Each fleet has its own.</td>
+      <td>The agent of one fleet (one machine), which the agent contract calls the supervisor: it takes the work the Director places there, directs that fleet’s agents, reviews checked work and answers agent decisions. Each fleet has its own.</td>
     </tr>
     <tr>
-      <td>epic orchestrator</td>
+      <td>epic agent</td>
       <td>Admiral</td>
-      <td>The agent that holds one Planet: it is given only the epic’s brief and commands that Planet’s Captains.</td>
+      <td>The agent that holds one Planet: it is given only the epic’s brief.</td>
     </tr>
     <tr>
-      <td>sprint orchestrator</td>
+      <td>feature agent</td>
+      <td>Commodore</td>
+      <td>The rank that holds one Space Station: it is given only that Space Station and its Ships by title and status. <code class="language-plaintext highlighter-rouge">fleetctl</code> does not start this agent yet.</td>
+    </tr>
+    <tr>
+      <td>sprint agent</td>
       <td>Captain</td>
       <td>The agent that holds one Ship: it is given only the Ship’s Tasks and commands their Commanders. Every Ship has one.</td>
     </tr>
     <tr>
-      <td>agent</td>
+      <td>task agent</td>
       <td>Commander</td>
       <td>The worker agent running in an isolated copy to complete a single task.</td>
     </tr>
     <tr>
-      <td>sub agent</td>
+      <td>work item agent</td>
       <td>Fighter</td>
       <td>A worker its Commander starts for one Target (a single work item).</td>
     </tr>
