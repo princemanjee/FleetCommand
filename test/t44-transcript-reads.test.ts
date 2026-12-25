@@ -15,7 +15,9 @@ import { join } from "node:path";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { writeTokenRecords } from "../src/token-ledger.ts";
 import {
+  countedLines,
   readClaude,
+  readCodex,
   transcriptBytesRead,
   transcriptLines,
 } from "../src/token-readings.ts";
@@ -50,6 +52,34 @@ test("a transcript read in pieces has the lines of the whole text", () => {
   expect(readClaude(text).map((t) => t.total.output)).toEqual([1, 3, 6]);
   writeFileSync(file, "");
   expect([...transcriptLines(file)]).toEqual([]);
+});
+
+test("the lines a reader does not count are left out, and the count is the same", () => {
+  const file = join(home, "counted.jsonl");
+  const other = `${JSON.stringify({ type: "user", message: { content: "a tool's answer" } })}\n`;
+  const claude = other + reply("a", 1) + other + reply("b", 2) + other;
+  writeFileSync(file, claude);
+  expect([...countedLines("claude-code", file)]).toHaveLength(2);
+  expect(readClaude(countedLines("claude-code", file))).toEqual(
+    readClaude(claude),
+  );
+  const codex = [
+    { type: "turn_context", payload: { model: "gpt" } },
+    { type: "response_item", payload: { type: "message" } },
+    {
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: { total_token_usage: { input_tokens: 5, output_tokens: 2 } },
+      },
+    },
+  ]
+    .map((r) => `${JSON.stringify(r)}\n`)
+    .join("");
+  writeFileSync(file, codex);
+  expect([...countedLines("codex", file)]).toHaveLength(2);
+  expect(readCodex(countedLines("codex", file))).toEqual(readCodex(codex));
+  expect(readCodex(codex)[0]?.model).toBe("gpt");
 });
 
 test("the watcher reads a transcript again only when it changed", async () => {

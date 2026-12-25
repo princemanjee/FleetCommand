@@ -630,6 +630,24 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- the plans
 
+  private hashesRead: { mark: string; hashes: Hashes } | undefined;
+  /**
+   * The kept hashes, parsed again only when the file changed (task P30.SS1.SH1.T44): half a megabyte on the Mac, asked for
+   * once for each project on every pass.
+   */
+  private planHashesOf(file: string): Hashes {
+    let mark = "";
+    try {
+      const { ino, size, mtimeMs, ctimeMs } = statSync(file);
+      mark = [ino, size, mtimeMs, ctimeMs].join();
+    } catch {
+      return {}; // none yet
+    }
+    if (this.hashesRead?.mark !== mark)
+      this.hashesRead = { mark, hashes: readJson<Hashes>(file, {}) };
+    return this.hashesRead.hashes;
+  }
+
   private async plans(c: FeedStore): Promise<void> {
     const file = join(this.dir, PLAN_HASHES_FILE);
     const docks = (
@@ -644,7 +662,7 @@ class LiveFeed implements Feed {
       } catch {
         continue;
       }
-      const all = readJson<Hashes>(file, {});
+      const all = this.planHashesOf(file);
       const kept = all[pf];
       if (kept !== undefined && kept.mtimeMs === mtimeMs) continue;
       let plan: unknown;
