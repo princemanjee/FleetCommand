@@ -40,6 +40,7 @@ import {
   planFromText,
   pullFromHome,
 } from "./plan-home.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -795,6 +796,7 @@ export async function runPlanCommand(
     for (const l of PLAN_USAGE) o.err(l);
     return 1;
   }
+  let unreadableRoot: string | undefined;
   try {
     const p = parseArgs(verb, args.slice(1));
     if (verb === "merge-driver") {
@@ -859,6 +861,7 @@ export async function runPlanCommand(
       ? ensureReaProject({ platform, home: o.home })
       : findRepoRoot(str(p, "root") ?? cwd, pathOpts);
     const so = { platform, home: o.home };
+    unreadableRoot = normalizePath(root, pathOpts);
     // Not the plan home: read the home's plan, not a copy that may lag it (task P10.SS1.SH1.T97).
     if (!NO_HOME_PULL.includes(verb)) {
       const pulled = await (
@@ -1591,5 +1594,11 @@ export async function runPlanCommand(
       return 1;
     }
     throw e;
+  } finally {
+    // A copy of the plan that could not be read and was left alone (task P30.SS1.SH1.T73): said here and to the
+    // First Mate, once.
+    if (unreadableRoot !== undefined)
+      for (const line of await tellFirstMateOfUnreadable(unreadableRoot))
+        o.err(`${name}: ${line}`);
   }
 }
