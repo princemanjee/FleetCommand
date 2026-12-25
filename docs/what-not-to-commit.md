@@ -30,7 +30,8 @@ The docs, the site and every picture on them show a made-up fleet only. Never pu
 - the name of a real machine or account
 - a private network address
 - real tasks, decisions or spend, in words or in a picture
-- words the owner typed, in quotation marks or not: say what was asked for in your own words
+- words the owner typed, in quotation marks or not: say what was asked for in your own words. `docs/decisions.md`, `docs/adr/` and `docs/development.md` are the exception: they record the owner's words exactly as typed, and nobody rewords them
+- an e-mail address, or the home folder of a named account
 - the file name or id of a real session, and the id of a real memory drawer
 - a folder of the owner's own computers
 
@@ -39,11 +40,14 @@ Use examples: `my-mac`, `my-pc`, `192.0.2.x`, and the made-up projects of `scrip
 `bun run check:public`, a part of `bun run check`, refuses the names, the machines and the addresses. It reads the real names from this machine's fleet home when it runs, so they are written down nowhere. It says the file, the line and the kind of name; `--show` prints the text. The few names that may stand are `ALLOWED_NAMES` in `scripts/public-names.ts`.
 
 It refuses private text too:
-- a quotation just after the words "the owner", and any line the owner typed that this machine's fleet home keeps. A quotation farther from those words can get past it, so read what you write.
-- a session's id or file name, and a drawer id that ends in a long hash. In examples use `11111111-1111-1111-1111-111111111111` and `drawer_example_notes_0001`.
-- a folder that is not in `KNOWN_FOLDERS` in the same script. In examples use `~/Documents/GitHub/<repo>` and `C:\Code\<repo>`. Put a button's name or a program's message in backticks, not in quotation marks.
+- a quotation just after the words "the owner", and any line the owner typed that this machine's fleet home keeps. A quotation farther from those words can get past it, so read what you write. In the three places above the owner's words may stand, a machine's name in them too; everything else there is checked as on any page.
+- a session's file name, an id the line says is a session's, and a drawer id that ends in a long hash. In examples use `11111111-1111-1111-1111-111111111111` and `drawer_example_notes_0001`.
+- a folder that is not in `KNOWN_FOLDERS` in the same script, and `/Users/<name>` or `/home/<name>` with a real name in it. In examples use `~/Documents/GitHub/<repo>`, `C:\Code\<repo>` or plain words such as `~/projects/demo`. Put a button's name or a program's message in backticks, not in quotation marks.
+- an e-mail address. In examples use `me@example.com`.
 
-Every picture is listed in `scripts/public-pictures.json` with what made it. A new or changed picture is refused until you have looked at it edge to edge and listed it: `bun scripts/public-names.ts --list <the script that made it> <picture>...`. The check cannot judge a picture's tasks or spend, so the look is yours.
+On a machine whose fleet home lists no project, the check says that the project names were not checked.
+
+Every picture, a PDF too, is listed in `scripts/public-pictures.json` with what made it. A new or changed picture is refused until you have looked at it edge to edge and listed it: `bun scripts/public-names.ts --list <the script that made it> <picture>...`. The check cannot judge a picture's tasks or spend, so the look is yours.
 
 ### 5. Code With Unknown or Incompatible Licences
 Do not commit third-party source files without a confirmed upstream licence. All carried components must be recorded in `NOTICE` with their upstream location and SPDX licence identifier. If an upstream component has no stated licence, it must not be carried into the codebase without explicit clearance.

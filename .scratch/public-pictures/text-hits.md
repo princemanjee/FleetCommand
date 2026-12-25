@@ -31,4 +31,4 @@ What `bun run check:public` found on 2026-12-25 when it began to refuse text (ta
 
 Found after that day's list: `docs/decisions.md` 250, 252, 254, 264, 266 (block quotations, now a rule of the check); `docs/adr/0005-cloudroom-ideas-on-the-owners-own-resources.md` 3 and `docs/development.md` 2950, 3377 (found by hand; too far from the word owner for the rule).
 
-All of them are reworded. The old text is still in the git history and, until the next publish, on the published site.
+What was done: folders and session ids are examples now. The owner's words in `docs/decisions.md`, `docs/adr/` and `docs/development.md` were reworded and, after the review of 25 Dec 2026, put back exactly as they were: they are recorded there on purpose, and the check accepts them there. On the other pages (`_data/home_art.yml`, `docs/manuals/instructions/README.md`, `docs/qpu/p0.8-test-set.md`) they stay reworded. The old text is still in the git history and, until the next publish, on the published site.

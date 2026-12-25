@@ -14,7 +14,7 @@ Each screen opens from the palette (Ctrl+K) or the sidebar. A script can also op
 | Decisions | `img/pc-decisions.png` | `fleet-view.decisions` |
 | Mailbox | `img/pc-mailbox.png` | `fleet-view.mailbox` |
 | Ship's Log | `img/pc-ships-log.png` | `fleet-view.shipslog` |
-| Artifacts (plans) | `img/pc-artifacts.png` | `fleet-view.artifacts` |
+| Artifacts: a plan's Breakdown | `img/pc-artifacts.png` | `fleet-view.plan-open:P2.SS1.SH3.T3` |
 | Fleet topology | `img/pc-topology.png` | `fleet-view.topology` |
 | Spend and usage | `img/pc-spend.png` | `fleet-view.spend` |
 | Tokens & Access | `img/pc-tokens.png` | `fleet-view.tokens` |
