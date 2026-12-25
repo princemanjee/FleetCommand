@@ -211,7 +211,7 @@ export function runCommand(c) {
       m.openTaskPanel(slug, id, "terminal");
       const full = await loadProject(slug);
       const x = full?.tasks?.find((y) => String(y.id) === id);
-      if (x && ts[3] === "use") (await import("./lib.js")).useFitTemplate(full, x.id);
+      if (x && ts[3] === "use") (await modOf("lib", () => import("./lib.js"))).useFitTemplate(full, x.id);
       else if (x) m.startTaskAgent(full, x, ts[3]);
     }).catch(() => {});
     showCenter("mp-view");

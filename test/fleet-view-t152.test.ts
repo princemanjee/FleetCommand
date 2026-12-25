@@ -476,6 +476,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "commission",
       "plan init",
       "plan add",
+      // The Use button under a refused start gives the Task the template it offers (task P30.SS2.SH5.T4).
+      "plan set",
       "mr approve",
       "assimilate",
       "hold suggest",
