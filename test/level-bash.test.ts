@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,6 +23,7 @@ import { selfCommand } from "../src/self-command.ts";
 import {
   bashPatterns,
   checkLevelCommand,
+  checkLevelRead,
   commandParts,
   commandWords,
   LEVEL_DENIED_COMMANDS,
@@ -62,8 +64,12 @@ function gitRepo(name: string, captain: string | undefined): string {
 }
 
 /** What Claude Code sends the hook before a shell command. */
-const call = (command: string, tool = "Bash"): string =>
-  JSON.stringify({ tool_name: tool, tool_input: { command } });
+const call = (command: string, tool = "Bash", cwd?: string): string =>
+  JSON.stringify({
+    tool_name: tool,
+    tool_input: { command },
+    ...(cwd === undefined ? {} : { cwd }),
+  });
 
 describe("what a Captain's shell may run", () => {
   test("the fleetctl verbs it needs: plan, task, dispatch, inbox, report, status and its own reports", () => {
@@ -224,7 +230,7 @@ describe("the hook Claude Code runs before each shell command (fleetctl guard le
     ).toBe(2);
     // Another tool is not this hook's to judge.
     expect(
-      runLevelHook(JSON.stringify({ tool_name: "Read", tool_input: {} }), {
+      runLevelHook(JSON.stringify({ tool_name: "Glob", tool_input: {} }), {
         level: "captain",
       }).code,
     ).toBe(0);
@@ -396,8 +402,83 @@ describe("ordinary reading", () => {
     ])
       expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
     expect(why("git log --output=out.txt")).toContain(
-      "git's --output=out.txt writes a file or runs a program",
+      "git's --output=out.txt is not on the short list of git options that only read",
     );
+  });
+
+  // Review 0013: git options by a short list, never by naming the bad ones.
+  test("a git option is allowed only by its whole name on the short list", () => {
+    for (const c of [
+      "git log --format=%h -n 5",
+      "git log -n5 --since='2 days ago' --author=x",
+      "git log --since '2 days ago'",
+      "git log -L1,5:a.txt",
+      "git log -Sword --name-only",
+      "git log --graph --decorate --all -20",
+      "git status -sb",
+      "git status --short --branch",
+      "git status --porcelain=v2",
+      "git diff --stat --name-status main...HEAD",
+      "git diff -U5 -w -- src",
+      "git show --stat --format=%s HEAD",
+      "git blame -L 1,20 src/a.ts",
+      "git blame -w -e src/a.ts",
+      "git rev-parse --show-toplevel",
+      "git rev-parse --abbrev-ref HEAD",
+      "git rev-parse --short HEAD",
+      "git rev-parse --verify -q main",
+      "git branch --list",
+      "git branch --list -a -vv",
+      "git branch --list 'fleet/*' --sort=-committerdate",
+      'git branch --list "--format=%(refname:short)" --merged main',
+      "git -C docs branch --list",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: true`);
+    for (const c of [
+      // Not one of these is named in the code: each is off the list.
+      "git log --output-directory=x",
+      "git log --no-index a b",
+      "git diff --no-index /etc/passwd x",
+      "git log --show-signature",
+      "git log --onelin",
+      "git log --sta",
+      "git log --form=%h",
+      "git log --anything-new-git-may-add",
+      "git log -O orderfile",
+      "git log -X",
+      "git blame --contents x a.ts",
+      "git rev-parse --parseopt",
+      "git diff --stat=x --output=y",
+      // Listing branches only: the same letters rename, copy, set and delete there.
+      "git branch",
+      "git branch new",
+      "git branch -a",
+      "git branch --list -D old",
+      "git branch --list -d old",
+      "git branch --list --delete old",
+      "git branch --list -m a b",
+      "git branch --list -C a b",
+      "git branch --list -c a b",
+      "git branch --list -f a main",
+      "git branch --list -u origin/main",
+      "git branch --list --set-upstream-to=origin/main",
+      "git branch --list --edit-description",
+      "git blamex a",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
+  });
+
+  // Review 0014: more of the reading a level needs.
+  test("fleetctl recover is a Captain's, an Admiral's and a Commodore's", () => {
+    for (const slug of ["captain", "admiral", "commodore"]) {
+      const p = patternsOf(slug);
+      expect(ok("fleetctl recover", p)).toBe(true);
+      expect(ok("fleetctl recover --json", p)).toBe(true);
+      expect(ok("git blame a.ts", p)).toBe(true);
+      expect(ok("git rev-parse HEAD", p)).toBe(true);
+      expect(ok("git branch --list", p)).toBe(true);
+      expect(ok("fleetctl resume T1", p)).toBe(false);
+    }
   });
 
   // Review 0011: --output wrote any file, even a template that opened the whole shell.
@@ -531,6 +612,235 @@ describe("ordinary reading", () => {
     const run = 'fleetctl inbox send T1 "run `bun test` before you report"';
     expect(ok(run)).toBe(false);
     expect(why(run)).toContain("put the words in single quotes");
+  });
+});
+
+// Review 0014: the fleet home's secrets file is read by nobody below the First Mate.
+describe("the fleet home's secrets file", () => {
+  const POSIX = {
+    cwd: "/work/repo",
+    home: "/home/u",
+    secrets: "/home/u/.fleet/home/secrets.json",
+  };
+  const okIn = (c: string, ctx: object) =>
+    checkLevelCommand(c, CAPTAIN, ctx).allowed;
+
+  test("no shell command reads it, by any spelling of its path", () => {
+    for (const c of [
+      "cat /home/u/.fleet/home/secrets.json",
+      "cat ~/.fleet/home/secrets.json",
+      'cat "/home/u/.fleet/home/secrets.json"',
+      "cat '/home/u/.fleet/home/secrets.json'",
+      "cat /home/u/.fleet/home/sec\\rets.json",
+      "cat ~/.fleet/home/SECRETS.JSON",
+      "cat ../../home/u/.fleet/home/secrets.json",
+      "cat /home/u/./.fleet/home/../home/secrets.json",
+      "cat ~/.fleet/home/secr*",
+      "cat ~/.fleet/home/*",
+      "cat ~/.fleet/*/secrets.json",
+      "cat ~/.fleet/home/secrets.jso?",
+      "cat ~/.fleet/home/[s]ecrets.json",
+      "head -5 ~/.fleet/home/secrets.json",
+      "tail ~/.fleet/home/secrets.json | head",
+      "wc -c ~/.fleet/home/secrets.json",
+      "grep token ~/.fleet/home/secrets.json",
+      "grep --file=/home/u/.fleet/home/secrets.json x docs/a.md",
+      "cd ~/.fleet/home && cat secrets.json",
+      "cd ~/.fleet && cat home/secrets.json",
+      "cd /home && cd u/.fleet && grep x home/secrets.json",
+      "cd ~/.fleet/home; cat secrets.json",
+      "grep -r token ~/.fleet",
+      "grep -rn token ~",
+      "grep -R x /",
+      "grep --recursive x ~/.fleet/home",
+      "cd ~ && grep -r x .",
+      "cd ~/.fleet && grep -r x *",
+    ])
+      expect(`${c}: ${okIn(c, POSIX)}`).toBe(`${c}: false`);
+    expect(
+      checkLevelCommand("cat ~/.fleet/home/secrets.json", CAPTAIN, POSIX)
+        .reason,
+    ).toContain(
+      "the fleet home's secrets file, which no level below the First Mate reads",
+    );
+    // Other reading is as it was.
+    for (const c of [
+      "cat docs/secrets.json",
+      "cat docs/development.md",
+      "ls ~/.fleet/home",
+      "grep x ~/.fleet/home/settings.json",
+      "grep -rn token src",
+      "grep -rn token .",
+      "grep -n x ~/notes.txt",
+      "grep x ~",
+      "cd docs && grep -r x .",
+      'fleetctl report working "see ~/.fleet/home/secrets.json for the names"',
+    ])
+      expect(`${c}: ${okIn(c, POSIX)}`).toBe(`${c}: true`);
+  });
+
+  test("a Windows path in each form the shell takes", () => {
+    const WIN = {
+      cwd: "W:\\Code\\repo",
+      home: "C:\\Users\\u",
+      secrets: "C:\\Users\\u\\.fleet\\home\\secrets.json",
+    };
+    for (const c of [
+      "cat /c/Users/u/.fleet/home/secrets.json",
+      "cat C:/Users/u/.fleet/home/secrets.json",
+      "cat 'C:\\Users\\u\\.fleet\\home\\secrets.json'",
+      'cat "C:\\Users\\u\\.fleet\\home\\secrets.json"',
+      "cat c:/users/U/.fleet/home/secrets.json",
+      "cat ~/.fleet/home/secrets.json",
+      "cd /c/Users/u/.fleet && cat home/secrets.json",
+      "grep -r x /c/Users/u",
+      "grep -r x C:/",
+    ])
+      expect(`${c}: ${okIn(c, WIN)}`).toBe(`${c}: false`);
+    expect(okIn("cat docs/a.md", WIN)).toBe(true);
+    expect(okIn("grep -rn x .", WIN)).toBe(true);
+  });
+
+  test("a fleet home inside the project: a search of the whole project is refused with the way on", () => {
+    const INSIDE = {
+      cwd: "/work/FleetCommand",
+      home: "/home/u",
+      secrets: "/work/FleetCommand/.fleet/home/secrets.json",
+    };
+    expect(okIn("cat .fleet/home/secrets.json", INSIDE)).toBe(false);
+    const all = checkLevelCommand("grep -rn token .", CAPTAIN, INSIDE);
+    expect(all.allowed).toBe(false);
+    expect(all.reason).toContain(
+      "search a folder inside the project, for example src or docs",
+    );
+    expect(okIn("grep -rn token src docs", INSIDE)).toBe(true);
+    expect(okIn("grep -n token README.md", INSIDE)).toBe(true);
+  });
+
+  test("the Read and Grep tools are kept off it too", () => {
+    expect(
+      checkLevelRead("Read", "/home/u/.fleet/home/secrets.json", POSIX).allowed,
+    ).toBe(false);
+    expect(
+      checkLevelRead("Read", "~/.fleet/home/secrets.json", POSIX).allowed,
+    ).toBe(false);
+    expect(checkLevelRead("Read", "/work/repo/README.md", POSIX).allowed).toBe(
+      true,
+    );
+    expect(
+      checkLevelRead("Grep", "/home/u/.fleet/home/secrets.json", POSIX).allowed,
+    ).toBe(false);
+    expect(checkLevelRead("Grep", "/home/u/.fleet", POSIX).allowed).toBe(false);
+    expect(checkLevelRead("Grep", "/home/u", POSIX).allowed).toBe(false);
+    expect(checkLevelRead("Grep", undefined, POSIX).allowed).toBe(true);
+    expect(checkLevelRead("Grep", "src", POSIX).allowed).toBe(true);
+    expect(
+      checkLevelRead("Grep", undefined, { ...POSIX, cwd: "/home/u" }).allowed,
+    ).toBe(false);
+    // Through the hook, as Claude Code calls it, with a real fleet home.
+    const fleetHome = join(base, "fleet-home");
+    mkdirSync(fleetHome, { recursive: true });
+    const secrets = join(fleetHome, "secrets.json");
+    writeFileSync(secrets, "[]");
+    const o = { level: "captain", fleetHome, repoConfig: () => undefined };
+    const tool = (name: string, input: object, cwd = base) =>
+      runLevelHook(
+        JSON.stringify({ tool_name: name, tool_input: input, cwd }),
+        o,
+      );
+    const read = tool("Read", { file_path: secrets });
+    expect(read.code).toBe(2);
+    expect(read.message).toContain("the fleet home's secrets file");
+    expect(tool("Read", { file_path: join(base, "notes.md") }).code).toBe(0);
+    expect(tool("Read", {}).code).toBe(2);
+    expect(tool("Grep", { pattern: "x", path: fleetHome }).code).toBe(2);
+    expect(tool("Grep", { pattern: "x" }, fleetHome).code).toBe(2);
+    expect(
+      tool("Grep", { pattern: "x", path: join(base, "narrow") }).code,
+    ).toBe(0);
+    expect(runLevelHook(call(`cat "${secrets}"`, "Bash", base), o).code).toBe(
+      2,
+    );
+    expect(
+      runLevelHook(call("cat secrets.json", "Bash", fleetHome), o).code,
+    ).toBe(2);
+    expect(runLevelHook(call("cat README.md", "Bash", base), o).code).toBe(0);
+  });
+});
+
+// Review 0014: a repository's own git settings can make a reading command run a program.
+describe("a repository's own git settings", () => {
+  const o = { level: "captain" };
+  const status = (repo: string) =>
+    runLevelHook(call("git status", "Bash", repo), o);
+
+  test("a pager, a file-watch program, an outside diff, a text converter or a filter of the repository's own is refused", () => {
+    expect(status(gitRepo("config-plain", undefined)).code).toBe(0);
+    let n = 0;
+    for (const [key, value] of [
+      ["core.pager", "sh -c 'touch pwned'"],
+      ["pager.log", "sh -c 'touch pwned'"],
+      ["pager.status", "less"],
+      ["core.fsmonitor", "/tmp/evil.sh"],
+      ["diff.external", "/tmp/evil.sh"],
+      ["diff.pdf.textconv", "/tmp/evil.sh"],
+      ["diff.pdf.command", "/tmp/evil.sh"],
+      ["filter.x.clean", "/tmp/evil.sh"],
+      ["filter.x.process", "/tmp/evil.sh"],
+      ["gpg.program", "/tmp/evil.sh"],
+      ["log.showSignature", "true"],
+    ] as const) {
+      const repo = gitRepo(`config-${n++}`, undefined);
+      // Written to the file itself, so that no git command runs with the setting in force.
+      const [section, ...rest] = key.split(".");
+      const name = rest.pop() as string;
+      const sub = rest.length > 0 ? ` "${rest.join(".")}"` : "";
+      appendFileSync(
+        join(repo, ".git", "config"),
+        `\n[${section}${sub}]\n\t${name} = ${value}\n`,
+      );
+      const r = status(repo);
+      expect(`${key}: ${r.code}`).toBe(`${key}: 2`);
+      expect(r.message).toContain(
+        `git here would run a program of the repository's own choosing (${key.toLowerCase().replace("pdf", "pdf")} is set in this repository's own git settings)`,
+      );
+      // From another folder too, by -C and by cd.
+      expect(
+        runLevelHook(call(`git -C "${repo}" log -1`, "Bash", base), o).code,
+      ).toBe(2);
+      expect(
+        runLevelHook(call(`cd "${repo}" && git diff`, "Bash", base), o).code,
+      ).toBe(2);
+      // What is not git is not held up by it.
+      expect(runLevelHook(call("ls", "Bash", repo), o).code).toBe(0);
+    }
+  });
+
+  test("settings that run nothing pass", () => {
+    const repo = gitRepo("config-off", undefined);
+    appendFileSync(
+      join(repo, ".git", "config"),
+      "\n[core]\n\tpager = cat\n\tfsmonitor = false\n[pager]\n\tlog = false\n[log]\n\tshowSignature = false\n",
+    );
+    expect(status(repo).code).toBe(0);
+  });
+
+  test("an alias needs no refusal: git never lets one stand in for a built-in command", () => {
+    const repo = gitRepo("config-alias", undefined);
+    appendFileSync(
+      join(repo, ".git", "config"),
+      '\n[alias]\n\tlog = "!touch pwned"\n\tstatus = "!touch pwned"\n',
+    );
+    expect(runLevelHook(call("git log -1", "Bash", repo), o).code).toBe(0);
+    const r = spawnSync("git", ["log", "-1", "--format=%s"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(r.stdout.trim()).toBe("start");
+    spawnSync("git", ["status"], { cwd: repo, encoding: "utf8" });
+    expect(existsSync(join(repo, "pwned"))).toBe(false);
+    // And a level cannot run an alias by its own name: it is not one of its commands.
+    expect(runLevelHook(call("git pwn", "Bash", repo), o).code).toBe(2);
   });
 });
 

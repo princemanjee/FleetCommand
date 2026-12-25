@@ -8,6 +8,7 @@ import type { ShipClass } from "./adapters.ts";
 import {
   type AgentTemplate,
   CLASS_MODELS,
+  type LoadedTemplate,
   loadTemplates,
   templateSkills,
   toAgentTemplate,
@@ -97,13 +98,17 @@ export function loadChosenTemplate(
     repoRoot?: string;
     home?: string;
     install?: PluginInstaller | false;
+    /** The templates to choose from, in place of the repo's files (an orchestrator level's). */
+    templates?: readonly LoadedTemplate[];
   } & SkillsLibraryOptions,
 ): ChosenTemplate {
-  const all = loadTemplates({
-    repoRoot: o.repoRoot,
-    ...(o.home === undefined ? {} : { home: o.home }),
-    ...(o.platform === undefined ? {} : { platform: o.platform }),
-  });
+  const all =
+    o.templates ??
+    loadTemplates({
+      repoRoot: o.repoRoot,
+      ...(o.home === undefined ? {} : { home: o.home }),
+      ...(o.platform === undefined ? {} : { platform: o.platform }),
+    });
   const found = all.find((t) => t.slug === choice.slug);
   if (found === undefined)
     throw new DispatchError(
