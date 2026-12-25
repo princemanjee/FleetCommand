@@ -17,6 +17,7 @@ import {
 } from "./decision-options.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SUGGESTIONS_FILE = "decision-suggestions.json";
 
@@ -55,6 +56,7 @@ function readCache(file: string): Record<string, SuggestEntry> {
 function writeCache(file: string, all: Record<string, SuggestEntry>): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(all, null, 1)}\n`);
   renameSync(tmp, file);
 }

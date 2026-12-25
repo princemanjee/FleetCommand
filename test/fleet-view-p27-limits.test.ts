@@ -90,15 +90,19 @@ describe("agent limits pages (P27.SS2.SH1.T4)", () => {
     return { d, file };
   };
   const show = (file: string) => {
-    const r = Bun.spawnSync([
-      process.execPath,
-      join(import.meta.dir, "..", "src", "cli.ts"),
-      "director",
-      "show",
-      "--json",
-      "--file",
-      file,
-    ]);
+    // Bun.spawnSync with no env gives the environment this run began with, so the real FLEET_HOME.
+    const r = Bun.spawnSync(
+      [
+        process.execPath,
+        join(import.meta.dir, "..", "src", "cli.ts"),
+        "director",
+        "show",
+        "--json",
+        "--file",
+        file,
+      ],
+      { env: { ...process.env, FLEET_HOME: join(file, "..", "home") } },
+    );
     return M.showOf(JSON.parse(r.stdout.toString()));
   };
 
