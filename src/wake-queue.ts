@@ -51,6 +51,23 @@ export interface WakeEntry {
   ship?: string;
   /** Why the classifier woke: a `WakeReason`. */
   reason: string;
+  /** The ledger kind of the record behind it, and that record's key: what names the thing on every machine (src/wake-told.ts). */
+  kind?: string;
+  key?: string;
+}
+
+/** What to do with the queued wakes: told once, whichever machine tells it, and only while open (src/wake-told.ts). */
+export interface WakeGate {
+  /** `machine` is the First Mate's when it is not this one. A wake in neither list stays queued. */
+  ask(
+    entries: readonly WakeEntry[],
+    machine?: string,
+  ): Promise<{
+    tell: WakeEntry[];
+    drop: WakeEntry[];
+    /** Called once after the delivery, with the wakes that were sent. */
+    settle(sent: readonly WakeEntry[]): Promise<void>;
+  }>;
 }
 
 export interface WakeQueuePaths {
@@ -109,6 +126,8 @@ export function wakeFromRecord(
     state,
     line: text,
     reason: d.reason,
+    kind: record.kind,
+    ...(typeof record.data?.key === "string" ? { key: record.data.key } : {}),
   };
 }
 
@@ -288,8 +307,9 @@ export function stopHookOutput(
   paths: WakeQueuePaths,
   closed?: (spacedock: string, task: string | undefined) => boolean,
   lessons = "",
+  take?: (entry: WakeEntry) => boolean,
 ): string {
-  const got = pruneWakes(claimPending(paths), closed);
+  const got = pruneWakes(claimPending(paths, take), closed);
   if (got.length === 0) return "";
   return JSON.stringify({
     decision: "block",
@@ -314,7 +334,8 @@ export type DeliveryResult =
         | "first-mate-elsewhere"
         | "not-idle"
         | "hook"
-        | "settling";
+        | "settling"
+        | "told-elsewhere";
     };
 
 /** Remembers since when the First Mate has been idle, across the watcher's delivery passes. */
@@ -343,6 +364,8 @@ export interface DeliveryOptions {
   closed?: (spacedock: string, task: string | undefined) => boolean;
   /** The lessons block to add to the wake (src/lesson-wake.ts); committed only once the wake is sent. */
   lessons?: () => Promise<{ text: string; commit: () => void }>;
+  /** Leaves out what is over or was told already (src/wake-told.ts). */
+  gate?: WakeGate;
 }
 
 /**
@@ -409,12 +432,32 @@ export async function deliverWakes(
     if (now - o.idle.since < (o.idleMs ?? WAKE_IDLE_MS))
       return { held: "settling" };
   }
-  const claimed = claimPending(paths, sendable);
+  // Asked before anything is claimed: another machine may take a while to answer, and a wake that is claimed when
+  // this process ends is never sent.
+  const asked = await o.gate?.ask(
+    listPending(paths).filter(sendable),
+    elsewhere ? mate.address.slice(0, mate.address.indexOf("/")) : undefined,
+  );
+  if (asked !== undefined && asked.drop.length > 0) {
+    const drop = new Set(asked.drop.map((e) => e.id));
+    withdrawWakes(paths, (e) => drop.has(e.id));
+  }
+  const tell = asked && new Set(asked.tell.map((e) => e.id));
+  const claimed = claimPending(
+    paths,
+    (e) => sendable(e) && (tell === undefined || tell.has(e.id)),
+  );
   const got = pruneWakes(
     claimed.filter((e) => !staleTerminalGone(e, terminals)),
     o.closed,
   );
-  if (got.length === 0) return { held: "nothing-queued" };
+  if (got.length === 0) {
+    await asked?.settle([]);
+    // What is left is being told by another machine: kept until that is certain.
+    const waits =
+      asked !== undefined && listPending(paths).some((e) => sendable(e));
+    return { held: waits ? "told-elsewhere" : "nothing-queued" };
+  }
   const block =
     o.lessons === undefined
       ? { text: "", commit: () => {} }
@@ -431,8 +474,10 @@ export async function deliverWakes(
     );
   } catch (e) {
     releaseClaimed(paths, got);
+    await asked?.settle([]);
     throw e;
   }
   block.commit();
+  await asked?.settle(claimed);
   return { delivered: got.length };
 }
