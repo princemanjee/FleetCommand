@@ -38,6 +38,7 @@ import {
   planTextHash,
   serializeShared,
   sharedConflicts,
+  SHARED_PLAN_REL,
   sharedPlanPath,
   swapShared,
 } from "../src/plan-share.ts";
@@ -71,7 +72,7 @@ const T1 = "P1.SS1.SH1.T1";
 const T2 = "P1.SS1.SH1.T2";
 const SHIP = "P1.SS1.SH1";
 const NOW = "2026-12-25T19:00:00.000Z";
-const REL = ".fleet-plan/plan.json";
+const REL = SHARED_PLAN_REL;
 
 function task(n: number, over: Partial<PlanItem> = {}): PlanItem {
   return {
