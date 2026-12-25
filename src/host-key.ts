@@ -24,6 +24,15 @@ export function hostKeyRefused(message: string): boolean {
  * Throws for a target whose user or host starts with `-` or that holds a space (`src/ssh-target.ts`).
  */
 export function hostKeyArgs(target: string): string[] {
+  return sshArgs(target, "accept-new");
+}
+
+/** The same run with strict checking: it only looks at the key held for `target` and records nothing. */
+export function hostKeyCheckArgs(target: string): string[] {
+  return sshArgs(target, "yes");
+}
+
+function sshArgs(target: string, checking: "accept-new" | "yes"): string[] {
   const t = target.trim().replace(/^ssh:\/\//i, "");
   const m = /^(.*):(\d+)$/.exec(t);
   const plain = m !== null && !(m[1] ?? "").includes(":");
@@ -34,7 +43,7 @@ export function hostKeyArgs(target: string): string[] {
     "-o",
     "ConnectTimeout=15",
     "-o",
-    "StrictHostKeyChecking=accept-new",
+    `StrictHostKeyChecking=${checking}`,
     // Only the key is wanted: nothing the account's ssh settings would forward goes to the other machine.
     "-o",
     "ForwardAgent=no",
@@ -51,14 +60,50 @@ export type SshRun = (argv: string[]) => Promise<SshResult>;
 const realSsh: SshRun = (argv) =>
   runCaptured("ssh", argv, { timeoutMs: HOST_KEY_TIMEOUT_MS });
 
+const NOT_REACHED =
+  /ssh: (connect to host|Could not resolve hostname)|Connection (refused|timed out)/i;
+
+/** The key this machine holds for a host: the one that answers, none, another one, or the host did not answer. */
+export type HostKeyState = "held" | "unknown" | "changed" | "unreached";
+
+/**
+ * Look at the key held for `target` without recording anything (strict checking). The member sync asks this of
+ * every Tailscale address of a machine before it records a key at one of them (second review of task
+ * P30.SS1.SH1.T69): a key that changed at the machine's name must not be passed over by recording a fresh one at
+ * its address. A refusal that does not say the key is merely unknown counts as changed.
+ */
+export async function hostKeyState(
+  target: string,
+  run: SshRun = realSsh,
+): Promise<HostKeyState> {
+  let argv: string[];
+  try {
+    argv = hostKeyCheckArgs(target);
+  } catch {
+    return "unreached";
+  }
+  const r = await run(argv);
+  if (r.timedOut === true || r.code === 124) return "unreached";
+  if (/REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(r.stderr))
+    return "changed";
+  if (/host key is known for/i.test(r.stderr)) return "unknown";
+  if (hostKeyRefused(r.stderr)) return "changed";
+  if (NOT_REACHED.test(r.stderr)) return "unreached";
+  return "held";
+}
+
+/** What recording a key came to: recorded (or held already), not reached, or a key is held and it differs. */
+export type HostKeyAnswer = boolean | "changed";
+
 /**
  * Record `target`'s host key when ssh has none for it. True when ssh got past the key check (whatever the remote
- * command or the login then did), false when it refused the key or never reached the host.
+ * command or the login then did), false when it never reached the host, and "changed" when ssh refused the key:
+ * with accept-new that happens only when a key is already held for the host and another one answers.
  */
 export async function acceptHostKey(
   target: string,
   run: SshRun = realSsh,
-): Promise<boolean> {
+): Promise<HostKeyAnswer> {
   // A target that could be read as an option (it starts with -, or holds a space) is never given to ssh.
   let argv: string[];
   try {
@@ -68,7 +113,7 @@ export async function acceptHostKey(
   }
   const r = await run(argv);
   if (r.timedOut === true || r.code === 124) return false;
-  if (hostKeyRefused(r.stderr)) return false;
+  if (hostKeyRefused(r.stderr)) return "changed";
   if (
     /ssh: (connect to host|Could not resolve hostname)|Connection (refused|timed out)/i.test(
       r.stderr,

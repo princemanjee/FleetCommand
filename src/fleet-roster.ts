@@ -60,7 +60,13 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
-import { acceptHostKey, hostKeyRefused } from "./host-key.ts";
+import {
+  acceptHostKey,
+  type HostKeyAnswer,
+  type HostKeyState,
+  hostKeyRefused,
+  hostKeyState,
+} from "./host-key.ts";
 import { readJoin } from "./livestore-health.ts";
 import { sshTargetProblem } from "./ssh-target.ts";
 import { withTimeLimit } from "./time-limit.ts";
@@ -701,13 +707,39 @@ export interface TailscalePeer {
 /** The peers in `tailscale status --json` output (Peer.*.DNSName without its dot, Peer.*.TailscaleIPs); none when Tailscale is not running. */
 export function parseTailscalePeers(stdout: string): TailscalePeer[] {
   try {
-    const s = JSON.parse(stdout) as { BackendState?: string; Peer?: unknown };
+    const s = JSON.parse(stdout) as {
+      BackendState?: string;
+      Self?: { UserID?: unknown };
+      Peer?: unknown;
+    };
     if (s.BackendState !== "Running") return [];
     if (typeof s.Peer !== "object" || s.Peer === null) return [];
+    // Only this account's own plain machines (third review of task P30.SS1.SH1.T69): a machine of another
+    // account, one shared in, a tagged one or an exit node is on the tailnet but is not a fleet member's.
+    const owner = s.Self?.UserID;
+    if (typeof owner !== "number" || owner === 0) return [];
     const out: TailscalePeer[] = [];
     for (const p of Object.values(s.Peer)) {
       if (typeof p !== "object" || p === null) continue;
-      const peer = p as { DNSName?: unknown; TailscaleIPs?: unknown };
+      const peer = p as {
+        DNSName?: unknown;
+        TailscaleIPs?: unknown;
+        UserID?: unknown;
+        ShareeNode?: unknown;
+        ExitNode?: unknown;
+        ExitNodeOption?: unknown;
+        Tags?: unknown;
+      };
+      const unset = (v: unknown) =>
+        v === undefined || v === null || v === false;
+      if (peer.UserID !== owner) continue;
+      if (!unset(peer.ShareeNode)) continue;
+      if (!unset(peer.ExitNode) || !unset(peer.ExitNodeOption)) continue;
+      if (
+        !unset(peer.Tags) &&
+        !(Array.isArray(peer.Tags) && peer.Tags.length === 0)
+      )
+        continue;
       const name =
         typeof peer.DNSName === "string"
           ? peer.DNSName.trim().replace(/\.$/, "").toLowerCase()
@@ -1136,7 +1168,12 @@ export interface ApplyOptions {
    * Record the ssh host key of a member's Tailscale target that herdr-core refused for its key (task
    * P10.SS1.SH1.T186); true when it was recorded (default: ssh with accept-new).
    */
-  learnHostKey?: (target: string) => Promise<boolean>;
+  learnHostKey?: (target: string) => Promise<HostKeyAnswer>;
+  /**
+   * Look at the key held for a target, recording nothing (default: ssh with strict checking). Asked of every
+   * trusted Tailscale address of a member before a key is recorded at one: a changed one stops them all.
+   */
+  checkHostKey?: (target: string) => Promise<HostKeyState>;
   /**
    * The peers this machine's own Tailscale lists (default: asked of `tailscale status`, only when an add is
    * refused for its host key): a key is recorded only at a name or address listed here for that member.
@@ -1150,7 +1187,12 @@ export const ADD_TIMEOUT_MS = 60_000;
 /** Which targets may have their host key recorded, and how (task P10.SS1.SH1.T186). */
 interface HostKeys {
   trusted: (target: string) => boolean;
-  learn: (target: string) => Promise<boolean>;
+  learn: (target: string) => Promise<HostKeyAnswer>;
+  /** The member's trusted Tailscale hosts, and a look at the key held for one that records nothing. */
+  hosts: () => string[];
+  check: (target: string) => Promise<HostKeyState>;
+  /** The host whose recorded key has changed, once one was found: no address of the member is tried after it. */
+  changed?: string;
 }
 
 /**
@@ -1178,17 +1220,21 @@ function hostKeysFor(
   m: RosterMember | undefined,
   onTailnet: boolean,
   peers: () => TailscalePeer[],
-  learn: (target: string) => Promise<boolean>,
+  learn: (target: string) => Promise<HostKeyAnswer>,
+  check: (target: string) => Promise<HostKeyState>,
 ): HostKeys {
   // Asked only when an add is refused for its host key, and then once.
-  let hosts: string[] | undefined;
+  let found: string[] | undefined;
+  const hosts = () => {
+    if (!onTailnet) return [];
+    found ??= trustedTailscaleHosts(m, peers());
+    return found;
+  };
   return {
-    trusted: (t) => {
-      if (!onTailnet) return false;
-      hosts ??= trustedTailscaleHosts(m, peers());
-      return hosts.includes(targetHost(t));
-    },
+    trusted: (t) => hosts().includes(targetHost(t)),
+    hosts,
     learn,
+    check,
   };
 }
 
@@ -1219,11 +1265,28 @@ async function addAt(
     if (
       !(e instanceof HcRpcError && e.kind === "already_added") &&
       hostKeyRefused(message(e)) &&
-      keys.trusted(target) &&
-      (await keys.learn(target))
+      keys.trusted(target)
     ) {
-      await add();
-      return;
+      // A key held for this machine at any of its Tailscale addresses that differs from the one that answers
+      // stops them all: recording a fresh one here would pass over that in silence. Looked at before anything is
+      // recorded, at every such address; the member is then given up for this sync, with the reason.
+      const stop = (host: string): never => {
+        keys.changed = host;
+        throw new Error(
+          `${message(e)} (the host key recorded for ${host} has changed)`,
+        );
+      };
+      for (const host of keys.hosts()) {
+        const at = withHost(target, host);
+        if (at !== undefined && (await keys.check(at)) === "changed")
+          stop(host);
+      }
+      const answer = await keys.learn(target);
+      if (answer === true) {
+        await add();
+        return;
+      }
+      if (answer === "changed") stop(targetHost(target));
     }
     throw e;
   }
@@ -1248,6 +1311,12 @@ async function addByFirstThatWorks(
     } catch (e) {
       if (e instanceof HcRpcError && e.kind === "already_added") return null;
       tried.push(`${target}: ${message(e)}`);
+      if (keys.changed !== undefined) {
+        tried.push(
+          `no other address of ${name} was tried: if the machine was set up again, take the old key off with ssh-keygen -R ${keys.changed} and sync again`,
+        );
+        break;
+      }
     }
   }
   throw new Error(
@@ -1291,7 +1360,13 @@ export async function applyRoster(
     return listed;
   };
   const keysOf = (id: string) =>
-    hostKeysFor(member(roster, id), tailnet !== undefined, peers, learn);
+    hostKeysFor(
+      member(roster, id),
+      tailnet !== undefined,
+      peers,
+      learn,
+      o.checkHostKey ?? ((t: string) => hostKeyState(t)),
+    );
   const done: string[] = [];
   const failed: string[] = [];
   const actions = planActions(roster, self, machines, own);
