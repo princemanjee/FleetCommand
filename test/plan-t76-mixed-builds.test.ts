@@ -712,38 +712,43 @@ describe("the guards of the first part", () => {
       p.items = p.items.filter((i) => i.id !== T(2));
       return { plan: p, result: undefined };
     });
-    for (const p of [readPlan(pc), parseShared(homeText(pc))]) {
+    // The save itself merged the two: no later read is needed for it.
+    const local = JSON.parse(readFileSync(planPath(pc), "utf8")) as Plan;
+    for (const p of [local, parseShared(homeText(pc)), readPlan(pc)]) {
       expect(at(p, T(1))?.desc).toBe("the Mac's");
       expect(at(p, T(2))).toBeUndefined();
     }
   });
 
-  test("a read that finds a newer copy under the lock takes that one", async () => {
+  test("a save that lands while a read takes in a copy is not written over (the re-read under the lock)", async () => {
     const { pc, mac } = await pair(planOf([task(1), task(2)]));
-    await setItem(mac, T(1), { desc: "first copy" });
-    const first = homeText(mac);
-    await setItem(mac, T(2), { desc: "second copy" });
-    const second = homeText(mac);
-    writeFileSync(sharedPlanPath(pc), first);
-    // The second copy lands between the read outside the lock and the one under it.
-    const fs = await import("node:fs");
-    const { spyOn } = await import("bun:test");
-    const real = fs.openSync;
-    const lock = spyOn(fs, "openSync").mockImplementation(((
-      ...a: Parameters<typeof fs.openSync>
-    ) => {
-      if (String(a[0]).includes("plan.json.lock"))
-        writeFileSync(sharedPlanPath(pc), second);
-      return real(...a);
-    }) as typeof fs.openSync);
+    await setItem(mac, T(1), { desc: "the Mac's" });
+    writeFileSync(sharedPlanPath(pc), homeText(mac));
+    // The read asks whether sharing is on right after its first look at the local plan: the save lands there.
+    const env = process.env;
+    let landed = false;
+    process.env = new Proxy(env, {
+      get(target, name) {
+        if (name === "FLEETCTL_NO_SHARED_PLAN" && !landed) {
+          landed = true;
+          const p = JSON.parse(readFileSync(planPath(pc), "utf8")) as Plan;
+          (at(p, T(2)) as PlanItem).desc = "saved here";
+          writeFileSync(planPath(pc), `${JSON.stringify(p, null, 1)}\n`);
+        }
+        return Reflect.get(target, name);
+      },
+    });
     let p: Plan | undefined;
     try {
       p = readPlan(pc);
     } finally {
-      lock.mockRestore();
+      process.env = env;
     }
-    expect(at(p, T(2))?.desc).toBe("second copy");
-    expect(at(parseShared(homeText(pc)), T(2))?.desc).toBe("second copy");
+    expect(landed).toBe(true);
+    for (const q of [p, readPlan(pc), parseShared(homeText(pc))]) {
+      expect(at(q, T(2))?.desc).toBe("saved here");
+      expect(at(q, T(1))?.desc).toBe("the Mac's");
+    }
   });
 });
 
