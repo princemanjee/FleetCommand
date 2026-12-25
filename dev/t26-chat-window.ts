@@ -3,7 +3,10 @@
 // Herdr home and a fleet home of its own. The store is a throwaway nats-server on 127.0.0.1 given a copy of the real store's
 // data folder (`docker cp`: nothing signs in to the real store). The other machine is a second private core on this Mac,
 // reached as herdr-core reaches any machine, through a command; cutting the link makes that command fail and stops that core.
-//   bun dev/t26-chat-window.ts <out folder> --agent <machine>:<project>|<name> [--as <this machine's name in the store>]
+// The stand-in has the other machine's name in that private core's own list, also when it is this Mac's name (`--as`).
+//   bun dev/t26-chat-window.ts <out folder> --agent <machine>:<project>|<name as the window lists it, cmd-p30.ss1.sh1.t26> [--as <this machine's name in the store>]
+//     [--task <id>] [--prefix <start of the picture names>]
+// `--task` opens that Task of the project at its Chat tab, over the agent's chat.
 // `--as prince-desktop` with an agent of the Mac shows what the PC sees. The pictures hold real values: never commit them.
 import { spawnSync } from "node:child_process";
 import {
@@ -35,8 +38,13 @@ const flag = (n: string) => {
 const out = resolve(process.argv[2] ?? "t26-chat");
 mkdirSync(out, { recursive: true });
 const AGENT = flag("agent");
-if (!AGENT) throw new Error("--agent <machine>:<project>|<name> is needed");
+if (!AGENT)
+  throw new Error(
+    "--agent <machine>:<project>|<name as the window lists it, cmd-p30.ss1.sh1.t26> is needed",
+  );
 const OTHER = AGENT.slice(0, AGENT.indexOf(":"));
+const TASK = flag("task");
+const PRE = flag("prefix") ?? "";
 
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
@@ -162,7 +170,7 @@ async function until(what: string, ms: number, ok: () => boolean) {
 }
 const phase = () => (shared()["mp.live"] as { phase?: string })?.phase;
 const shot = (name: string) => {
-  const f = join(out, `${name}.png`);
+  const f = join(out, `${PRE}${name}.png`);
   const r = run(["shot", f]);
   note(
     `${f} ${r.status === 0 ? "" : r.stderr} (store ${phase()}, link ${machineState()})`,
@@ -208,7 +216,7 @@ try {
       "--via",
       via,
       "--name",
-      OTHER,
+      "stand-in",
       "--session",
       String(far.env.HC_SESSION),
       "--json",
@@ -217,6 +225,30 @@ try {
   );
   note(
     `machine add: ${add.status} ${(add.stderr || add.stdout).trim().slice(0, 300)}`,
+  );
+
+  // herdr-core refuses this Mac's own name for another machine, so the stopped private core's list gets the name.
+  const list = join(
+    String(core.env.XDG_STATE_HOME),
+    "herdr-core",
+    String(core.env.HC_SESSION),
+    "machines.json",
+  );
+  const server = (verb: string) => {
+    const r = spawnSync(hc, ["server", verb], { env, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`private core ${verb}: ${r.stderr}`);
+  };
+  server("stop");
+  const known = JSON.parse(readFileSync(list, "utf8")) as { name: string }[];
+  writeFileSync(
+    list,
+    JSON.stringify(known.map((m) => ({ ...m, name: OTHER }))),
+  );
+  server("start");
+  await until(
+    "the private core reaches the stand-in",
+    20_000,
+    () => machineState() === "connected",
   );
 
   const il: string[] = [];
@@ -238,21 +270,46 @@ try {
       "mp.project": AGENT.slice(0, AGENT.indexOf("|")),
       "fv.copyHome": home,
       layout: "fleet-view",
+      ...(TASK
+        ? {
+            "mp.taskPanel": {
+              slug: AGENT.slice(0, AGENT.indexOf("|")),
+              id: TASK,
+              at: Date.now(),
+              tab: "chat",
+            },
+          }
+        : {}),
     }),
   );
   writeFileSync(
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
   );
-  kid = openProofWindow({
-    app,
-    env,
-    appHome,
-    name: `fc-proof-t26-${process.pid}`,
-    show: showWindowFlag(),
-  });
-  await until("the window answers", 60_000, () => run(["status"]).status === 0);
-  run(["do", `fleet-view.go-agent:${AGENT}`]);
+  const open = async (what: string) => {
+    kid = openProofWindow({
+      app,
+      env,
+      appHome,
+      name: `fc-proof-t26-${process.pid}`,
+      show: showWindowFlag(),
+    });
+    await until(what, 60_000, () => run(["status"]).status === 0);
+    run(["do", `fleet-view.go-agent:${AGENT}`]);
+  };
+  // This machine's cache may be older than the agent, so a first window reads the store and keeps its own; the pictures are
+  // of the next window. What a window says with only the old cache is in the first picture.
+  await open("a first window answers");
+  await sleep(1000);
+  shot("0-older-cache-1s");
+  await until("it read the store", 60_000, () => phase() === "live");
+  await sleep(4000);
+  kid?.close();
+  await until("it closed", 20_000, () => run(["status"]).status !== 0);
+  const kept = shared();
+  delete kept["mp.live"];
+  writeFileSync(join(appHome, "shared.json"), JSON.stringify(kept));
+  await open("the window answers");
   await sleep(1000);
   shot("1-opened-1s");
   await until("the window read the store", 60_000, () => phase() === "live");
@@ -292,7 +349,7 @@ try {
   core.stop();
   far.stop();
   if (boxUp) spawnSync("docker", ["rm", "-f", box]);
-  writeFileSync(join(out, "log.txt"), `${log.join("\n")}\n`);
+  writeFileSync(join(out, `${PRE}window.log`), `${log.join("\n")}\n`);
   await sleep(1000);
   for (const d of [tree, appHome])
     if (existsSync(d)) rmSync(d, { recursive: true, force: true });

@@ -5,10 +5,10 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
-import { splitKey } from "./livestore-read.js";
+import { splitKey, token } from "./livestore-read.js";
 import { bareWaste, spendReadOf } from "./livepages.js";
 
 export const BASE_NAME = "base";
@@ -85,6 +85,7 @@ export const BASE_SAVE_EVERY_MS = 60000;
 export function createPages({ values, cursors, view, project, panel = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
+  const chatsRead = new Set(); // the chats the store was read for since the window started: a cache may be older than an agent
   const dirty = new Set(); // names whose values moved since their last save
   let saves = 0, baseSavedAt = -Infinity, opening = 0;
   const briefs = new Map(); // a waste report's key -> its totals, last seen: { brief, rev }
@@ -283,11 +284,26 @@ export function createPages({ values, cursors, view, project, panel = () => null
           reading = null;
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
           const toSave = talk.filter((x) => dirty.has(chatCache(x)) || !ready.has(chatCache(x)));
-          for (const x of talk) ready.add(chatCache(x));
+          for (const x of talk) { ready.add(chatCache(x)); chatsRead.add(chatCache(x)); }
           if (own.length && (dirty.has(name) || first)) await saveOwn(name, own);
           for (const x of toSave) await save(chatCache(x), chatReads(x));
         },
       };
+    },
+    /**
+     * This machine's own records were read (task P30.SS1.SH1.T32), with the tasks and agents of project `asked`: what every page
+     * shares is here, and the page on screen where it needs nothing more; nothing else would say so while the store is away.
+     */
+    ownRead(asked, here) {
+      const v = view(), p = inView();
+      ready.add(BASE_NAME);
+      // With a project's tasks and agents its log came too. A page that reads no project needs neither.
+      const given = Boolean(asked && p.project) && token(p.project) === token(asked) && (p.machine == null || p.machine === here);
+      if (given) ready.add(chatCache(p));
+      else if (readsProject(v, p)) return;
+      if (["spend", "bugs", "assimilations", "shipslog"].includes(v?.kind)) return;
+      ready.add(cacheName(v, p));
+      savedAt.delete(cacheName(v, p));
     },
     stop() { unsub(); },
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
@@ -301,6 +317,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
     behind: () => savedAt.has(current()) && savedAt.get(current()) < (savedAt.get(BASE_NAME) ?? (ready.has(BASE_NAME) ? Infinity : 0)),
     /** Whether the messages of a project (the one in view, when none is named) are here. */
     chatReady: (name = inView().project) => { const c = chatCache({ project: name }); return Boolean(c) && ready.has(c); },
+    /** Whether the store was read for them since the window started (task P30.SS1.SH1.T26). */
+    chatRead: (name) => chatsRead.has(chatCache({ project: name })),
     /** Whether those of every chat on screen are. */
     chatsReady: () => chats().every((x) => ready.has(chatCache(x))),
     saves: () => saves,

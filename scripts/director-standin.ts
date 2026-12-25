@@ -208,6 +208,10 @@ export async function makeStandinFleet(
         signedIn: ok,
         detail: ok ? "stand-in: signed in" : "stand-in: the login check failed",
         at: new Date().toISOString(),
+        // Antigravity's check answers with what the owner's store said (task P10.SS1.SH1.T229).
+        ...(cls === "antigravity"
+          ? { state: ok ? "signed-in" : "signed-out" }
+          : {}),
       };
     return out;
   };

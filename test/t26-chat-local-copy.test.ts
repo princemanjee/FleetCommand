@@ -23,6 +23,7 @@ const mock: Any = await import("./herdr-mod-mock.ts");
 const lib: Any = await import(mod("lib.js"));
 const live: Any = await import(mod("livepages.js"));
 const chat: Any = await import(mod("chat.js"));
+const taskpanel: Any = await import(mod("taskpanel.js"));
 const store: Any = await import(mod("livestore.js"));
 const cache: Any = await import(mod("pagecache.js"));
 
@@ -31,6 +32,7 @@ const NOW = Date.now();
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString();
 const PC = "pc:Alpha";
 
+let chatRead = true;
 /** The Mac's window, joined to the store, showing the project Alpha that the PC holds. */
 function macWindow() {
   const v = lib.liveValues();
@@ -53,6 +55,7 @@ function macWindow() {
     baseReady: () => true,
     opening: () => false,
     chatReady: (name: string) => name === "Alpha",
+    chatRead: () => chatRead,
   });
   mock.sharedStore.set("mp.project", PC);
   return v;
@@ -91,15 +94,17 @@ function drawn(c: Any): string {
         pill: () => null,
       },
     );
-    return (walk(el) as Drawn[])
-      .flatMap((x: Any) => x.__ops ?? [])
-      .filter(([n]: [string]) => n === "child")
-      .map(([, x]: [string, unknown]) => String(x))
-      .join("\n");
+    return textOf(el);
   } finally {
     mock.setRecordElements(false);
   }
 }
+const textOf = (el: Any) =>
+  (walk(el) as Drawn[])
+    .flatMap((x: Any) => x.__ops ?? [])
+    .filter(([n]: [string]) => n === "child")
+    .map(([, x]: [string, unknown]) => String(x))
+    .join("\n");
 
 let calls: string[][] = [];
 beforeEach(() => {
@@ -113,6 +118,7 @@ afterEach(() => {
   mock.setMachinesList([]);
   mock.sharedStore.delete("mp.taskPanel");
   forgetLive(lib, mock.sharedStore);
+  chatRead = true;
 });
 
 describe("the words sent to an agent's inbox are in the store's log", () => {
@@ -215,6 +221,7 @@ describe("the link to the other machine is cut", () => {
       text: "the PC agent's report",
       ts: at(9),
       src: PC,
+      task: TASK,
     },
   ];
   const name = `${TASK}@pc`;
@@ -261,6 +268,53 @@ describe("the link to the other machine is cut", () => {
     expect(text).toContain("Cannot reach pc. No message of it is kept here");
   });
 
+  test("an open Task's chat keeps its lines and says so too, and is drawn again when that changes", () => {
+    macWindow();
+    const at = Date.now();
+    const task = { id: TASK, title: "T", status: "doing", agent: name };
+    const c = boxOf("", {
+      tpProject: { ...boxOf(name).project, tasks: [task] },
+      tpEvents: events(),
+    });
+    const panel = (tab: string) => {
+      mock.setRecordElements(true);
+      try {
+        const el = taskpanel.taskPanel(c, T, { slug: PC, id: TASK, at, tab });
+        return textOf(el);
+      } finally {
+        mock.setRecordElements(false);
+      }
+    };
+    expect(panel("chat")).toContain("the PC agent's report");
+    expect(panel("chat")).not.toContain("Cannot reach");
+    expect(taskpanel.taskNoteMoved(c)).toBe(false);
+    mock.setMachinesList([{ name: "pc", layout: "unavailable" }]);
+    expect(taskpanel.taskNoteMoved(c)).toBe(true);
+    const text = panel("chat");
+    expect(text).toContain("the PC agent's report");
+    expect(text).toContain("Cannot reach pc. These are its last lines, as of ");
+    expect(taskpanel.taskNoteMoved(c)).toBe(false);
+  });
+
+  test("a chat that lists only what was sent to the agent's inbox there says so too", () => {
+    const v = macWindow();
+    v.set("log", "pc.Alpha.i1", {
+      id: "i1",
+      ts: at(5),
+      kind: "inbox.accepted",
+      from: "supervisor",
+      task: TASK,
+      request: "q1",
+      text: "merge origin first",
+    });
+    const c = boxOf(name);
+    c.loadBoxInbox({ spawn() {} }, name);
+    expect(drawn(c)).toContain("merge origin first");
+    expect(drawn(c)).not.toContain("Cannot reach");
+    mock.setMachinesList([{ name: "pc", layout: "unavailable" }]);
+    expect(drawn(c)).toContain("Cannot reach pc. These are its last lines");
+  });
+
   test("a machine that wrote none of the lines shown is not mentioned", () => {
     macWindow();
     mock.setMachinesList([{ name: "rog", layout: "unavailable" }]);
@@ -270,6 +324,20 @@ describe("the link to the other machine is cut", () => {
       convCopies: [PC, "rog:Alpha"],
     });
     expect(c.note(events())).toBeNull();
+  });
+
+  test("a cache older than the agent holds none of its lines: the chat says it is reading until the store was read", () => {
+    macWindow();
+    chatRead = false;
+    lib.setLiveState({ phase: "loading" });
+    const c = boxOf(name);
+    const text = drawn(c);
+    expect(text).not.toContain("No messages yet");
+    expect(text).toContain("Reading the messages of Alpha on pc…");
+    chatRead = true;
+    lib.setLiveState({ phase: "live" });
+    expect(c.note([])).toBeNull(); // another note than the one drawn: it is drawn again
+    expect(drawn(c)).toContain("No messages yet");
   });
 
   test("a chat that was read and holds nothing still says 'No messages yet'", () => {
@@ -353,6 +421,7 @@ describe("the chat of a Task whose project is not the one in view", () => {
       expect(w.values.keys("log")).toEqual(["pc.Alpha.m1"]);
       w.o.panel = "Beta";
       expect(w.pages.chatReady("Beta")).toBe(false);
+      expect(w.pages.chatRead("Alpha")).toBe(true);
       expect(w.pages.chatsReady()).toBe(false);
       await w.pages.open();
       await poll();
@@ -362,6 +431,7 @@ describe("the chat of a Task whose project is not the one in view", () => {
       again.o.panel = "Beta";
       await again.pages.open();
       expect(again.pages.chatReady("Beta")).toBe(true);
+      expect(again.pages.chatRead("Beta")).toBe(false); // from the cache only
       expect(again.values.get("log", "pc.Beta.m2")?.text).toBe("line 2");
     } finally {
       rmSync(home, { recursive: true, force: true });
