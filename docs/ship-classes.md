@@ -117,14 +117,32 @@ On 15 and 16 Dec Antigravity workers on the Mac failed to start with "Sign in re
 
 Before this task the Mac had a hand-made wrapper at `~/.local/bin/agy` that set `SSH_TTY` and ran `agy-bin`; nothing in FleetCommand set the mode, so it held only while that wrapper did.
 
-What FleetCommand does now (`src/adapters.ts`, `src/signin.ts`):
+What FleetCommand did after this task, until task P10.SS1.SH1.T229 replaced it (below):
 
 - Every Antigravity launch (`fleetctl dispatch --class antigravity`, `fleetctl agent launch antigravity`) carries `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` in the class's environment, whatever shell herdr-core came from.
 - `fleetctl signin antigravity` starts agy in a herdr terminal named `signin-antigravity` (label `fleet.signin=antigravity`) with that same environment, so the sign-in lands where workers read it, whoever typed the command and from where. It chooses "Continue with Google" and prints Google's link on one line. Run again while one is open, it prints that sign-in's link again (a fresh one after a refused code).
 - The owner opens the link in Chrome, already signed in to Google, allows, and the page shows a code. `fleetctl signin antigravity --code <code>` (or `--code -` to read it from standard input) types it into agy and says whether Google took it; refused, it prints a fresh link. No password passes through FleetCommand; the code is used once and is not stored or printed.
 - Why the code is typed, not pasted: agy 1.5's code box garbles a bracketed paste. Measured on the Mac on 16 Dec with the same made-up code: typed key by key Google answered "Bad Request" (well formed, unknown), pasted with `hc send` it answered "Malformed auth code", the answer the First Mate got twice with a real code. herdr's `terminal.send` always pastes, and `terminal.keys` cannot type `_` or other shifted characters, so `--code` types through `hc attach` on a pseudo terminal (`script`) after emptying the box with ctrl+u.
 - `fleetctl signin antigravity --check [--json]` asks agy one short question unattended, with a worker's environment and no standard input. Signed in: it answers and the command exits 0 (agy picks its own default model, so a renamed model is not read as a failed sign-in). Not signed in: agy prints "Authentication required", gives up after its own 60 s wait, and the command exits 1 naming `fleetctl signin antigravity`.
-- A launch blocked at agy's sign-in menu now says: `run \`fleetctl signin antigravity\` on this machine, sign in, and launch again`.
+- A launch blocked at agy's sign-in menu said: `run \`fleetctl signin antigravity\` on this machine, sign in, and launch again`.
+
+### The owner's own sign-in (task P10.SS1.SH1.T229)
+
+On 21 Dec the owner, signed in to `agy` on the Mac and the ROG, saw Antigravity dispatches fail as "antigravity is not signed in", "signed out" lines in the team chat, and browser windows opening to sign in. What was found, read from agy 1.6.1's logs and the machines:
+
+- The worker file (`antigravity-oauth-token-unified`) did not exist on the PC, the Mac or the ROG. The owner's sign-in was in the system store: the Mac's login Keychain and Windows Credential Manager (`LegacyGeneric:target=gemini:antigravity` on the PC and the ROG), both as `gemini` / `antigravity`.
+- agy reads the system store first whatever ssh variables it sees: the owner's own agy on the Mac runs through the hand-made wrapper that sets `SSH_TTY` and still logs "ChainedAuth: authenticated via keyring". With `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` it reads only the file, so every worker saw no sign-in and showed "Select login method".
+- **The browser windows.** agy in print mode (`agy -p`, the old `fleetctl signin antigravity --check`) with no sign-in it can read starts Google's sign-in at once: "Print mode: triggering interactive OAuth", "consumerOAuth: starting OAuth flow". The ROG's log has one of these every 15 minutes from 12:48 to 17:01 on 20 Dec, the Director's login check, each with the file switch set. Interactive agy (a worker) shows the menu and starts nothing until a choice is made.
+- On the Mac, herdr-core's session cannot use the Keychain: `security show-keychain-info ~/Library/Keychains/login.keychain-db` answers "User interaction is not allowed" (exit 36), the error 36 of task P10.SS1.SH1.T96. Only the item's name can be read there. A one-off launchd job in the owner's GUI domain reads it (exit 0). On the PC and the ROG herdr-core runs in the owner's console session, which reads Credential Manager; an ssh logon with a key sees an empty list.
+
+What FleetCommand does now:
+
+- **No file switch.** The class does not set `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, and a probe's environment removes it (`agyProbeEnv`).
+- **The Mac hop.** The class's `ownerSession` flag makes every launch on a Mac `fleetctl owner-session -- agy ...` (`src/owner-session.ts`). Where the session reads the Keychain it runs agy as it is. Where it answers 36 it writes a launchd job for agy (the full path, the worker's folder and environment, the worker's terminal as input and output, run once), starts it with `launchctl bootstrap gui/<uid>`, passes on a resize and an interrupt with `launchctl kill`, ends it on a hang-up, and exits with agy's exit code. A job left by a hop that died is removed by the next hop. With nobody logged in at the Mac's desktop the job is refused, and the hop fails at once with the reason; nothing else starts. Proven on the Mac on 21 Dec: agy started this way logged "ChainedAuth: authenticated via keyring" as the owner.
+- **The check reads the store, never agy.** `fleetctl signin antigravity [--check] [--json]` (`src/agy-store.ts`) answers `signed-in`, `signed-out` (the store says the entry is not there: `security` exit 44, or no entry in the owner's own Windows session), `unreachable` (a Mac with the entry but no desktop session) or `unknown` (the store cannot be read from here, such as a Windows ssh logon). It never reads the secret and never starts agy, a sign-in or a browser. Exit codes 0, 1, 1, 2. `--code` is refused: FleetCommand never signs in for the owner.
+- **Probes.** `agy models` and any other agy command that could sign in runs only when the store is readable from that very process (`agySignedInHere`).
+- **The Director.** Its login check records the store's state; only `signed-out` and `unreachable` hold AGY work back and post the once-a-day chat line, which names the machine and what the store answered. An answer from an older fleetctl, which judged by the file alone, is recorded as `unknown`.
+- A launch that still meets agy's sign-in menu is blocked at once, as before (bug B24), and says to run agy in a terminal on that machine.
 
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
 

@@ -56,6 +56,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   sector: ["ls", "here", "import", "rm"],
   services: ["list", "migrate", "check", "ensure", "install"],
   signin: ["antigravity"],
+  "owner-session": [],
   exec: [],
   hc: ["discover", "status"],
   agent: [

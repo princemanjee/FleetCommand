@@ -125,9 +125,9 @@ describe("findProgram", () => {
 });
 
 describe("launching on a Mac core that cannot find the program (bug B21)", () => {
+  // Antigravity on a Mac starts through `fleetctl owner-session` (task P10.SS1.SH1.T229): tested below.
   for (const [cls, file] of [
     ["claude-code", `${HOME}/.local/bin/claude`],
-    ["antigravity", `${HOME}/.local/bin/agy`],
     ["opencode", "/opt/homebrew/bin/opencode"],
   ] as const) {
     test(`${cls} starts by its full path, with a PATH that finds the owner's programs`, async () => {
@@ -192,8 +192,46 @@ describe("launching on a Mac core that cannot find the program (bug B21)", () =>
       client,
       findShipClass("antigravity"),
       { message: "the brief" },
-      { ...noSleep, caEnv: {}, findProgram: macFinder(MAC_FILES) },
+      {
+        ...noSleep,
+        caEnv: {},
+        platform: "darwin",
+        self: ["/opt/fleetctl"],
+        findProgram: macFinder(MAC_FILES),
+      },
     );
-    expect(runs.at(-1)?.argv[0]).toBe(`${HOME}/.local/bin/agy`);
+    expect(runs.at(-1)?.argv.slice(0, 4)).toEqual([
+      "/opt/fleetctl",
+      "owner-session",
+      "--",
+      `${HOME}/.local/bin/agy`,
+    ]);
+  });
+
+  test("antigravity on a Mac: the hop is started once, with agy by its full path and the owner's PATH (T229)", async () => {
+    const { client, runs } = macCore();
+    const launched = await launchAgent(
+      client,
+      findShipClass("antigravity"),
+      { cwd: "/work", message: "the brief" },
+      {
+        ...noSleep,
+        caEnv: {},
+        platform: "darwin",
+        self: ["/opt/fleetctl"],
+        which: () => `${HOME}/.local/bin/agy`,
+        findProgram: macFinder(MAC_FILES),
+      },
+    );
+    expect(launched.address).toBe("t9");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.argv.slice(0, 4)).toEqual([
+      "/opt/fleetctl",
+      "owner-session",
+      "--",
+      `${HOME}/.local/bin/agy`,
+    ]);
+    expect(runs[0]?.argv).toContain("the brief");
+    expect(runs[0]?.env?.PATH?.split(":")).toContain(`${HOME}/.local/bin`);
   });
 });

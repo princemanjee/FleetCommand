@@ -1,6 +1,7 @@
-// The chat line for a machine signed out of Antigravity (task P10.SS1.SH1.T185): one line to the owner naming the
-// machine and the exact steps, once per machine per day. Director places no AGY work there while its login check says
-// signed out, so the line is the whole of what the owner has to act on. The probes that never open a sign-in are in
+// The chat line for a machine where Antigravity workers cannot use the owner's sign-in (tasks P10.SS1.SH1.T185,
+// P10.SS1.SH1.T229): one line to the owner naming the machine and what his store answered, once per machine per day.
+// It is posted only on the store's own evidence (src/agy-store.ts: no entry, or an entry no worker can reach), never
+// on the worker file and never when the store could not be read. The probes that never open a sign-in are in
 // src/agy-guard.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,14 +9,26 @@ import { dirname, join } from "node:path";
 // The chat modules are loaded when a line is posted, not at import: a static import here made a cycle
 // (director -> services-cli -> ... -> supervisor -> mailbox) that broke start-up.
 
+/** What the store answered, as the Director's login check records it. */
+export type NoticeState = "signed-out" | "unreachable";
+
+/** True for a login-check state that warrants the line; anything else (signed in, unknown, an older build's file check) does not. */
+export function warrantsNotice(
+  state: string | undefined,
+): state is NoticeState {
+  return state === "signed-out" || state === "unreachable";
+}
+
 /** The one line the owner reads. */
-export function signedOutLine(machine: string): string {
-  return (
-    `Antigravity is signed out on ${machine}; Director places no AGY work there until it is signed in. ` +
-    `On ${machine}: open a terminal and run \`fleetctl signin antigravity\`, open the link it prints, ` +
-    `then run \`fleetctl signin antigravity --code <code>\` with the code the page shows ` +
-    `(\`fleetctl signin antigravity --check\` confirms it).`
-  );
+export function signedOutLine(
+  machine: string,
+  state: NoticeState,
+  detail: string,
+): string {
+  return state === "signed-out"
+    ? `Antigravity has no sign-in on ${machine} (${detail}); Director places no AGY work there until there is one. ` +
+        `On ${machine}, run agy in a terminal and sign in; FleetCommand never signs in for you.`
+    : `Antigravity workers on ${machine} cannot reach your sign-in (${detail}); Director places no AGY work there until they can.`;
 }
 
 /** Posts one line to the owner in the FleetCommand spacedock's chat (as `postToOwner` does for services). */
@@ -55,19 +68,20 @@ function readNotices(fleetHome: string): NoticeBook {
 }
 
 /**
- * Posts the chat line for a signed-out `machine` unless one went out for it today (UTC). Returns true when a
- * line was posted. A failed post is not recorded, so it is tried again at the next check.
+ * Posts the chat line for `machine` unless one went out for it today (UTC). Returns true when a line was
+ * posted. A failed post is not recorded, so it is tried again at the next check.
  */
 export async function noticeAgySignedOut(
   fleetHome: string,
   machine: string,
+  found: { state: NoticeState; detail: string },
   now: Date,
   post: (line: string) => Promise<void>,
 ): Promise<boolean> {
   const day = now.toISOString().slice(0, 10);
   const book = readNotices(fleetHome);
   if (book.machines[machine] === day) return false;
-  await post(signedOutLine(machine));
+  await post(signedOutLine(machine, found.state, found.detail));
   book.machines[machine] = day;
   const file = noticeBookPath(fleetHome);
   mkdirSync(dirname(file), { recursive: true });
