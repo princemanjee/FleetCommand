@@ -6,9 +6,9 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -142,7 +142,7 @@ describe("the docs question is asked once", () => {
   test("after Publish, two later manuals changes publish and open no question", async () => {
     const s = starter();
     const { dir, id, c1 } = await asked(s.start);
-    await answer(dir, id, "Publish the docs update");
+    await answer(dir, id, "Publish this and later changes");
     await status(dir, id, "published", c1);
     for (const f of ["docs/b.md", "docs/c.md"]) {
       const c = commit(dir, f);
@@ -159,7 +159,7 @@ describe("the docs question is asked once", () => {
   test("a merge while the answered publish runs starts no second publish", async () => {
     const s = starter();
     const { dir, id, c1 } = await asked(s.start);
-    await answer(dir, id, "Publish the docs update");
+    await answer(dir, id, "Publish this and later changes");
     await status(dir, id, "running", c1);
     commit(dir, "docs/b.md");
     expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe(
@@ -171,7 +171,7 @@ describe("the docs question is asked once", () => {
   test("a failed answered publish is not retried until the branch moves", async () => {
     const s = starter();
     const { dir, id, c1 } = await asked(s.start);
-    await answer(dir, id, "Publish the docs update");
+    await answer(dir, id, "Publish this and later changes");
     await status(dir, id, "failed", c1);
     expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe(
       "failed-before",
@@ -231,7 +231,7 @@ describe("the docs question is asked once", () => {
   test("after Publish, a newer answer in words only stops all publishing", async () => {
     const s = starter();
     const { dir, id, c1 } = await asked(s.start);
-    await answer(dir, id, "Publish the docs update");
+    await answer(dir, id, "Publish this and later changes");
     await status(dir, id, "published", c1);
     // A failed publish asks; the answer is words only.
     const c2 = commit(dir, "docs/b.md");
@@ -297,7 +297,7 @@ describe("the docs question is asked once", () => {
   test("the First Mate's `hold answer` with the owner's words holds; `answer` without them does not", async () => {
     const s = starter();
     const quoted = await asked(s.start);
-    const option = "Publish the docs update";
+    const option = "Publish this and later changes";
     const said = ["--words", "yes, publish it", "--owner-words"];
     await cli(quoted.dir, [], "answer", quoted.id, "--option", option, ...said);
     expect(standingAnswer(quoted.dir)).toBe("publish");
@@ -321,23 +321,6 @@ describe("the docs question is asked once", () => {
     }
     expect(lines.join("\n")).toContain("other-machine");
     expect(standingAnswer(dir)).toBe("ask");
-  });
-
-  test("an answer from before the upgrade is named once in the First Mate chat", async () => {
-    const s = starter();
-    const { dir, id } = await asked(s.start);
-    await answer(dir, id, "Not now");
-    // Before the upgrade nothing had been said, and nothing marked it as said.
-    const mark = join(dir, ".fleet", "pages", "standing-told.json");
-    expect(existsSync(mark)).toBe(true);
-    rmSync(mark);
-    await syncDocs(dir, { autoStart: s.start });
-    await syncDocs(dir, { autoStart: s.start });
-    const said = inbox(dir, ADMIRAL).map((m) => m.text);
-    expect(said).toHaveLength(1);
-    expect(said[0]).toContain(id);
-    expect(said[0]).toContain("Not now");
-    expect(said[0]).toContain("fleetctl hold docs-answer");
   });
 
   /** A machine that builds and cannot push; `during` happens while it builds. */
@@ -390,7 +373,7 @@ describe("the docs question is asked once", () => {
     expect(s.started).toEqual([]);
     expect((await publish(dir, c2)).ok).toBe(false);
     expect(await cli(dir, [], "publish-docs", id, "--commit", c1)).toBe(1);
-    await answer(dir, id, "Publish the docs update");
+    await answer(dir, id, "Publish this and later changes");
     await syncDocs(dir, { autoStart: s.start });
     expect(s.started).toEqual([c2]);
   });
@@ -402,14 +385,6 @@ describe("the docs question is asked once", () => {
     const lines: string[] = [];
     expect(await cli(dir, lines, "publish-docs", id, "--commit", c1)).toBe(1);
     expect(lines.join("\n")).toContain("answered in words");
-  });
-
-  test("an answer given after the upgrade's first look is not announced", async () => {
-    const s = starter();
-    const { dir, id } = await asked(s.start);
-    await answer(dir, id, "Not now");
-    await syncDocs(dir, { autoStart: s.start });
-    expect(inbox(dir, ADMIRAL)).toEqual([]);
   });
 
   test("a publish that fails after a stop opens no new question", async () => {
@@ -432,6 +407,61 @@ describe("the docs question is asked once", () => {
       },
     });
     expect(open(dir)).toEqual([]);
+  });
+
+  /** Make the open question the shape it had before this task: one yes, which lasted one publish. */
+  function oldShape(dir: string) {
+    const file = join(dir, ".fleet", "ledger", "plan.json");
+    const plan = JSON.parse(readFileSync(file, "utf8"));
+    for (const i of plan.items)
+      if (i.hold?.source?.startsWith("docs-publish:"))
+        i.hold.options = ["Publish the docs update", "Not now"];
+    writeFileSync(file, JSON.stringify(plan));
+  }
+
+  for (const old of ["Publish the docs update", "Not now"])
+    test(`an old-shape "${old}" counts once: the next change asks again`, async () => {
+      const s = starter();
+      const { dir, id, c1 } = await asked(s.start);
+      oldShape(dir);
+      await answer(dir, id, old);
+      await status(dir, id, "published", c1);
+      expect(standingAnswer(dir)).toBe("ask");
+      commit(dir, "docs/b.md");
+      await syncDocs(dir, { autoStart: s.start });
+      expect(open(dir)).toHaveLength(1);
+      expect(s.started).toEqual([]);
+    });
+
+  test('"Publish this once" asks again at the next change', async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await answer(dir, id, "Publish this once");
+    await status(dir, id, "published", c1);
+    commit(dir, "docs/b.md");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(open(dir)).toHaveLength(1);
+    expect(s.started).toEqual([]);
+  });
+
+  test("a stop during a build holds back `publish-docs`' own push", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    let pushed = 0;
+    await runHoldCommand(["publish-docs", id, "--commit", c1], {
+      out: () => {},
+      err: () => {},
+      cwd: dir,
+      env: {},
+      publishDeps: {
+        places: cannotPush(() => words(dir, id, "stop")),
+        pushHere: async () => {
+          pushed++;
+          return { code: 0, output: "" };
+        },
+      },
+    });
+    expect(pushed).toBe(0);
   });
 
   test("the owner changes the answer: publish, ask, or not now", async () => {

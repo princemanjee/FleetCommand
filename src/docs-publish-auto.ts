@@ -13,7 +13,6 @@
 import { spawn } from "node:child_process";
 import {
   closeSync,
-  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -22,13 +21,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { loadCharter } from "./charter.ts";
+import { normalizeOptions } from "./decision-options.ts";
 import {
+  ALWAYS_OPTION,
   closeDocsQuestions,
   DOCS_SOURCE,
   type DocsSyncResult,
   LATER_OPTION,
+  ONCE_OPTION,
   openDocsQuestion,
-  PUBLISH_OPTION,
   pendingDocsChanges,
   publishesDocs,
   publishTip,
@@ -200,28 +201,41 @@ function standingPath(root: string): string {
  * `fleetctl hold docs-answer`. An answer the First Mate recorded counts only when `hold answer` quoted the
  * owner's words; a proof window's counts only on a throwaway repository in the temporary folder, as its
  * answering does. An answer in words only is `unsettled`: nothing is published or asked until the First Mate,
- * woken with the words (src/answer-wakes.ts), sets what they mean with `fleetctl hold docs-answer`. `id` names
- * the decision the answer was given on, absent when `docs-answer` set it.
+ * woken with the words (src/answer-wakes.ts), sets what they mean with `fleetctl hold docs-answer`. An answer
+ * to a question that did not offer the lasting yes publishes once, never more.
  */
 function latestStanding(
   root: string,
   o: PlanOptions,
-): { answer: StandingAnswer | "unsettled"; at: string; id?: string } {
+): { answer: StandingAnswer | "unsettled"; at: string } {
   let found: ReturnType<typeof latestStanding> = { answer: "ask", at: "" };
-  for (const i of readPlan(root, o)?.items ?? []) {
+  const answered = (readPlan(root, o)?.items ?? [])
+    .filter((i) => i.hold?.source?.startsWith(DOCS_SOURCE) === true)
+    .sort((a, b) =>
+      (a.hold?.answer?.at ?? "").localeCompare(b.hold?.answer?.at ?? ""),
+    );
+  for (const i of answered) {
     const a = i.hold?.answer;
-    if (i.hold?.source?.startsWith(DOCS_SOURCE) !== true) continue;
     const owners =
       a?.by === "fleet-admiral" ||
       a?.quoted === true ||
       (a?.by === "proof" && temporaryFolder(root));
-    if (a === undefined || !owners || a.at < found.at) continue;
-    const answer = a.chosen?.includes(PUBLISH_OPTION)
+    if (a === undefined || !owners) continue;
+    const chosen = a.chosen ?? [];
+    // A question from before the lasting yes counts once: it holds nothing, though newer words of the
+    // owner's still end a standing Publish.
+    const lasts = normalizeOptions(i.hold?.options ?? []).some(
+      (x) => x.text === ALWAYS_OPTION,
+    );
+    if (!lasts && (chosen.length > 0 || found.answer !== "publish")) continue;
+    const answer = chosen.includes(ALWAYS_OPTION)
       ? "publish"
-      : a.chosen?.includes(LATER_OPTION)
-        ? "not-now"
-        : "unsettled";
-    found = { answer, at: a.at, id: i.id };
+      : chosen.includes(ONCE_OPTION)
+        ? "ask"
+        : chosen.includes(LATER_OPTION)
+          ? "not-now"
+          : "unsettled";
+    found = { answer, at: a.at };
   }
   try {
     const v = JSON.parse(readFileSync(standingPath(root), "utf8"));
@@ -275,33 +289,6 @@ export function guardedPush(
     const why = publishStopped(root, o);
     return why === undefined ? push(staged) : { code: 1, output: why };
   };
-}
-
-const HELD_MEANS = {
-  publish: `"${PUBLISH_OPTION}": later manuals changes publish with no question`,
-  "not-now": `"${LATER_OPTION}": nothing is published or asked`,
-  unsettled: "words only: nothing is published until you set what they mean",
-  ask: "",
-};
-
-/**
- * The first look after the upgrade says once in the First Mate chat which older answer now holds: it starts to
- * act without anyone answering again.
- */
-async function tellStandingOnce(root: string, o: PlanOptions): Promise<void> {
-  const mark = join(root, ".fleet", "pages", "standing-told.json");
-  if (existsSync(mark) || readPlan(root, o) === undefined) return;
-  const s = latestStanding(root, o);
-  if (s.id !== undefined && s.answer !== "ask")
-    await say(
-      root,
-      "first-mate",
-      ADMIRAL,
-      `Docs update: the owner's answer of ${s.at.slice(0, 10)} (${s.id}) now holds. ${HELD_MEANS[s.answer]}. To change it: fleetctl hold docs-answer publish|not-now|ask.`,
-      { ...o, input: `docs-standing-${s.id}` },
-    );
-  mkdirSync(join(root, ".fleet", "pages"), { recursive: true });
-  writeFileSync(mark, `${JSON.stringify({ at: s.at })}\n`);
 }
 
 /** Change the standing answer; "not-now" also closes the question when one is open. */
@@ -358,7 +345,6 @@ export async function syncDocs(
   // which does nothing there (or closes a container's own).
   if (!publishesDocs(root) || !(o.raises ?? raisesDocsDecision()))
     return syncDocsDecision(root, o);
-  await tellStandingOnce(root, o);
   const standing = standingAnswer(root, o);
   const auto = autoPublishOn(root, o);
   if (!auto && standing === "ask") return syncDocsDecision(root, o);
