@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { button, iconButton, iconEl, clear, demo, toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, livePollNow, sleepMs } from "./lib.js";
+import { button, iconButton, iconEl, clear, demo, toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
 import { LEVELS, STATUSES, labelsFromExport, planLabelsCall } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
@@ -54,7 +54,20 @@ export function sortSwitch(t, ns) {
     .child(h_flex().h(T.h.btnSm).p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).items_center().bg(t.raised).children(SORTS.map(([k, label]) => h_flex()
       .id(`mp-pe-${ns}-sort-${k}`).h(T.h.btnSm - 2 * T.sp.xxs).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.xs).font_medium()
       .text_color(now === k ? t.foreground : t.muted).bg(now === k ? t.background : clear)
-      .on_mouse_down("left", stop).on_click((_e, cx) => { setShared("mp.planSort", k); cx.notify(); }).child(label))));
+      .on_mouse_down("left", stop).on_click((_e, cx) => { setShared("mp.planSort", k); draftsStore().set(SORT_KEY, k === "priority" ? k : ""); cx.notify(); }).child(label))));
+}
+const SORT_KEY = "plan-sort"; // the sort chosen last, kept with the drafts: the same after a restart
+/** What stands over the plan of a machine that is offline: since when, and that nothing can be saved there now; else null. */
+export function offlineLine(t, o) {
+  const fleet = o.ctx?.fleet;
+  if (!fleet || isLocalFleet(fleet) || demo()) return null;
+  // The live store away says nothing of the machine itself: its own banner stands over the page then.
+  const since = liveDown() ? "" : silentText(fleet);
+  if (!since && !fleetUnreachable(fleet)) return null;
+  return h_flex().id(`mp-pe-${o.ns}-offline`).gap(T.sp.md).items_center().px(T.pad.card).py(T.sp.sm).rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
+    .child(div().flex_none().child(iconEl("alert", WARN, T.icon.row)))
+    .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
+      .child(`${placeOf(o.ctx)} is offline${since ? `: ${since}` : ""}. Changes to this plan cannot be saved now. What you type is kept.`));
 }
 
 // ---------------------------------------------------------------- the drafts
@@ -62,7 +75,10 @@ export function sortSwitch(t, ns) {
 export function readDrafts(cx) {
   if (U.draftsAsked) return;
   U.draftsAsked = true;
-  cx.spawn(async (cx) => { await draftsStore().load(); cx.notify(); });
+  cx.spawn(async (cx) => { await draftsStore().load();
+    if (shared("mp.planSort") == null && draftsStore().get(SORT_KEY) === "priority") setShared("mp.planSort", "priority");
+    cx.notify();
+  });
 }
 const otherOf = (o, id) => (o.ctx ? unpackDraft(draftsStore().get(formKey(o, id) + OTHER_WINDOW)) : null);
 // This window's own kept words, but none that the plan already says.

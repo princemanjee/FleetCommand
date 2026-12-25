@@ -15,7 +15,7 @@ import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
+import { planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -333,6 +333,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   return v_flex().gap(T.sp.md)
     .when(Boolean(edit.note || edit.extra), (el) => el.child(h_flex().gap(T.sp.md).items_center()
       .child(div().id(`mp-pt-${ns}-note`).flex_1().min_w(0).text_size(T.text.sm).text_color(t.muted).child(edit.note ?? "")).when(Boolean(edit.extra), (x) => x.child(edit.extra))))
+    .when(Boolean(offlineLine(t, o)), (el) => el.child(offlineLine(t, o)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(div().max_w_full().whitespace_normal().text_size(T.text.sm).text_color(t.muted).child([...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
       .child(div().flex_1())

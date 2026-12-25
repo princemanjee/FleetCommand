@@ -30,7 +30,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
-import { taskPanel, taskNoteMoved, openTaskPanel } from "./taskpanel.js";
+import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
@@ -1351,7 +1351,8 @@ export class Chat {
     // Older code opens tasks with mp.openTask: show them in this panel.
     const ot = shared("mp.openTask");
     if (ot && ot.at !== this.otSeen) { this.otSeen = ot.at; cx.spawn(async () => openTaskPanel(ot.slug, ot.id)); }
-    const tp = shared("mp.taskPanel");
+    let tp = shared("mp.taskPanel");
+    if (panelLeft(this, tp, view()) && !this.descEdit) { tp = null; cx.spawn(async () => closeTaskPanel()); }
     if (tp && tp.at !== this.tpSeenAt) {
       this.tpSeenAt = tp.at; this.tpMenu = null; this.tpConfirm = null; this.descEdit = null; this.tpAll = null;
       if (isCollapsed(RIGHT)) cx.spawn(async () => { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); });

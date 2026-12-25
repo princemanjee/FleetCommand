@@ -58,6 +58,7 @@ import {
 import {
   acceptItem,
   addItem,
+  checkTitle,
   article,
   assignItem,
   childrenOf,
@@ -90,6 +91,7 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
+  TITLE_MAX,
   settleStatuses,
   statusWords,
   syncPlan,
@@ -1289,9 +1291,11 @@ export async function runPlanCommand(
                 .split(/\r?\n/)
                 .find((l) => l.trim() !== "")
                 ?.trim()
+                .slice(0, TITLE_MAX)
             : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
+        checkTitle(title);
         let level: Level | undefined;
         if (group === "task") {
           if (str(p, "level") !== undefined)

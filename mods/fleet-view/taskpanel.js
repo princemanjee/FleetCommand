@@ -39,6 +39,12 @@ export function openTaskPanel(slug, id, tab) {
   if (hidden || isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
 }
 export const closeTaskPanel = () => setShared("mp.taskPanel", null);
+/** Whether another project's page came on screen under the open panel `tp`, which closes it then; `host` keeps the project shown last. */
+export function panelLeft(host, tp, v) {
+  const at = v?.kind === "project" ? v.slug ?? null : null, came = at !== null && at !== host.tpBeside;
+  host.tpBeside = at;
+  return came && Boolean(tp) && tp.slug !== at;
+}
 export const taskPanelOpen = (slug, id) => { const tp = shared("mp.taskPanel"); return Boolean(tp) && tp.slug === slug && String(tp.id) === String(id); };
 
 export function openUrl(url) {

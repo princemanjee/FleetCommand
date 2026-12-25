@@ -1786,6 +1786,15 @@ export interface ItemChanges {
 /** The `detail` key of why a Task needs no work item: `GATE_KEYS.noItems` of the plan gate (src/plan-gate.ts). */
 const NO_ITEMS_KEY = "no_work_items";
 
+/** The most characters a title takes; FleetView's form has the same (planedit.js TITLE_MAX). A longer one already in a plan stays. */
+export const TITLE_MAX = 200;
+export function checkTitle(title: string): void {
+  if (title.length > TITLE_MAX)
+    throw new PlanError(
+      `the title has ${title.length} characters; ${TITLE_MAX} is the most. Put the rest in the details`,
+    );
+}
+
 /** Change fields of one item; returns the item and the names of the fields that changed. */
 export async function setItem(
   root: string,
@@ -1801,6 +1810,8 @@ export async function setItem(
     const before = findItem(current, id);
     if (changes.title !== undefined && /[\r\n]/.test(changes.title))
       throw new PlanError("the title must be a single line");
+    if (changes.title !== undefined && changes.title !== before.title)
+      checkTitle(changes.title);
     if (changes.status === "done" && before.status !== "done")
       assertCanComplete(current, before);
     const next: PlanItem =

@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { demo, liveHere, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -87,7 +87,7 @@ async function liveOn(full, ix, rest) {
 const hostedCopy = (c) => Boolean(c?.hosted) || hostedFleet(c?.fleet) || Boolean(D.machines.get(String(c?.fleet))?.hosted);
 const offlineFleet = (f) => f !== "local" && (D.machines.get(String(f))?.reach === "offline" || fleetUnreachable(f));
 // A machine's name on a card: this machine as the others call it, also before the fleet listing is in (saved).
-const labelOf = (f) => (f === "local" ? hereFleetName() ?? savedNow()?.here ?? "this machine" : fleetLabel(f));
+const labelOf = (f) => (f === "local" ? hereFleetName() ?? savedNow()?.here ?? liveHere() ?? "this machine" : fleetLabel(f));
 const reachOf = (f) => (offlineFleet(f) ? { reach: "offline", why: D.machines.get(String(f))?.why ?? "" } : D.reach.get(f) ?? null);
 
 // One copy's inputs for the model from what was read of it so far.
