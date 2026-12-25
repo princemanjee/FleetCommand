@@ -390,16 +390,6 @@ try {
     60_000,
     "the window has the store's values",
   );
-  if (process.argv.includes("--ab")) {
-    await sleep(3000);
-    run(["do", "layout.switch", "--name", "fleet-view-lcars"]);
-    await sleep(3000);
-    go("dashboard");
-    await sleep(12_000);
-    shot("ab");
-    note((shared()["mp.copyTrace"] ?? []).join("\n"));
-    throw new Error("ab ends");
-  }
   await sleep(11_000); // the status bar reads its list every 10 s
   await pages("1", "fleet-view");
 
