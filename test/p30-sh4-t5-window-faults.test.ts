@@ -18,6 +18,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import {
   resetSharedStore,
   setPanesList,
+  setRecordElements,
   setSpacesList,
   setTerminalsList,
   sharedStore,
@@ -975,6 +976,110 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
     expect(src("status.js")).toContain("for (const r of shownLimitRows())");
     expect(src("sidebar.js")).toContain("const warn = shownLimitRows().map(");
     expect(src("dashboard.js")).toContain('.when(engineHas("limits"), (el) =>');
+  });
+
+  it("5: what the header draws and what the explorer marks, with a terminal over Templates", async () => {
+    const side = await import(url("sidebar.js"));
+    const bar = await import(url("toolbar.js"));
+    const theme = new Proxy({}, { get: () => "#888888" });
+    const texts = (node: unknown, out: string[] = []): string[] => {
+      if (typeof node === "string") out.push(node);
+      else if (Array.isArray(node)) for (const x of node) texts(x, out);
+      else
+        for (const [op, args] of (node as { __ops?: [string, unknown[]][] })
+          ?.__ops ?? [])
+          if (op === "child" || op === "children") texts(args[0], out);
+      return out;
+    };
+    const set = (center: string) => {
+      resetSharedStore();
+      setSpacesList([
+        {
+          id: "sp1",
+          name: "fleet-hq",
+          active: true,
+          tabs: [{ id: "tab1", name: "first-mate", active: true, index: 0 }],
+        },
+      ]);
+      setPanesList([{ tab: "tab1", terminal: "t7", focused: true }]);
+      sharedStore.set("mp.center", center);
+      sharedStore.set("mp.view", { kind: "templates" });
+    };
+    const explorer = () => {
+      const sb = Object.create(side.Sidebar.prototype);
+      Object.assign(sb, { q: "", projects: [], machines: [], open: {} });
+      return side.Sidebar.prototype.build.call(
+        sb,
+        theme,
+        { kind: "templates" },
+        "agents",
+      ).rows as { key: string; sel: boolean }[];
+    };
+    const header = () => {
+      const h = Object.create(bar.Header.prototype);
+      Object.assign(h, {
+        project: null,
+        machines: [],
+        secrets: [],
+        hover: false,
+      });
+      setRecordElements(true);
+      try {
+        return texts(
+          bar.Header.prototype.render.call(h, {
+            notify() {},
+            spawn() {},
+            timer: { after() {} },
+            focus_handle: () => null,
+          }),
+        );
+      } finally {
+        setRecordElements(false);
+      }
+    };
+
+    // The page on show: the header names it and the explorer marks it.
+    set("mp-view");
+    expect(explorer().find((r) => r.key === "agt:templates")?.sel).toBe(true);
+    expect(header()).toContain("Templates");
+
+    // A terminal on show over the same page: the header names the terminal, and Templates is not marked.
+    set("mp-terms");
+    expect(explorer().find((r) => r.key === "agt:templates")?.sel).toBe(false);
+    expect(explorer().some((r) => r.sel)).toBe(false);
+    const drawn = header();
+    for (const w of ["Terminals", "fleet-hq", "first-mate"])
+      expect(drawn).toContain(w);
+    expect(drawn).not.toContain("Templates");
+    expect(drawn).not.toContain("How each kind of agent is built");
+  });
+
+  it("6: a name is not cut while room stands beside it", async () => {
+    const bar = await import(url("toolbar.js"));
+    // The brand, as measured in the pictures (322 and 323 pixels at a zoom of 1.2): with the window's dots in its row
+    // the Tour chip gives way and the name is whole; without them both fit.
+    const std = bar.brandFit({ w: 322, dots: true, zoom: 1.2 });
+    expect(std.tour).toBe(false);
+    const room = 322 / 1.2 - 98 - 37;
+    expect(bar.BRAND.length * 0.6 * std.size).toBeLessThanOrEqual(room);
+    expect(bar.brandFit({ w: 323, dots: false, zoom: 1.2 })).toEqual({
+      tour: true,
+      size: 13,
+    });
+    // Not measured yet: as it was.
+    expect(bar.brandFit({ w: undefined, dots: true }).tour).toBe(true);
+    // The breadcrumb: a narrow header leaves the section out so the name and the tab are whole; a wide one, a short
+    // trail and a terminal's trail keep every crumb.
+    const trail = ["Spacedocks", "FleetCommand", "Plan"];
+    expect(bar.crumbsShown(trail, 835)).toEqual(["FleetCommand", "Plan"]);
+    expect(bar.crumbsShown(trail, 1090)).toEqual(trail);
+    expect(bar.crumbsShown(trail, undefined)).toEqual(trail);
+    expect(bar.crumbsShown(["Agents", "Templates"], 835)).toEqual([
+      "Agents",
+      "Templates",
+    ]);
+    // The subtitle takes only the room left over: it no longer shares a shrink with the crumbs.
+    expect(src("toolbar.js")).not.toContain("flex_shrink(60)");
   });
 
   it("3: the screen line the First Mate reads names the terminal on show, as the header does", () => {

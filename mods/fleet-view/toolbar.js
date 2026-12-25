@@ -4,7 +4,7 @@
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
+import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout, settings } from "herdr";
 import {
   moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
@@ -206,17 +206,21 @@ export class Lights {
           .on_click((_e, cx) => userToggleLeft(cx)).tooltip("Expand sidebar  Ctrl+Shift+B")
           .child(image(icon("logo")).size(28)));
     }
-    return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center().overflow_hidden().on_size_change(measure("lights"))
+    let zoom = 1;
+    try { zoom = Number(settings()?.zoom) || 1; } catch {}
+    const fit = brandFit({ w: tourSizes().lights?.w, dots: !isLcarsFrameOn(), zoom });
+    return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center().overflow_hidden()
+      .on_size_change((size, cx) => { const had = tourSizes().lights?.w; measure("lights")(size); if (had !== size.width) cx?.notify?.(); })
       .on_hover((h, cx) => { this.hover = h; cx.notify(); })
       .when(!isLcarsFrameOn(), (el) => el.child(windowDots(t, this.hover, "mp-l")))
       .child(h_flex().flex_1().min_w(0).gap(T.sp.sm).items_center().overflow_hidden()
         .child(image(icon("logo")).flex_none().size(24))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Starfleet Command")))
-      .child(h_flex().id("mp-tutorial").flex_none().h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
+        .child(div().flex_1().min_w(0).truncate().text_size(fit.size).font_semibold().text_color(t.foreground).child(BRAND)))
+      .when(fit.tour, (el) => el.child(h_flex().id("mp-tutorial").flex_none().h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
         .text_size(T.text.xs).text_color(t.dim).hover((s) => s.text_color(t.foreground).border_color(t.accent))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click(() => modOf("tour", () => import("./tour.js")).then((m) => m.startTour())).tooltip("Take a short guided tour (demo data)")
-        .child("Tour"))
+        .child("Tour")))
       .child(iconButton(t, "mp-collapse-left", "sidebar", (_e, cx) => userToggleLeft(cx), "Collapse sidebar  Ctrl+Shift+B"));
   }
 }
@@ -255,6 +259,28 @@ export const HEADER_SINGLE = 40;
 export const HEADER_DOUBLE = 76;
 // Below this width (app units) the controls go on a second row of the header.
 export const HEADER_NARROW = 820;
+// Names that were cut while room stood beside them (task P30.SS2.SH4.T5, review point 6).
+//
+// The brand: "Starfleet Command" read "Starfleet…" in the standard look, where the window's three dots share its row
+// and the Tour chip took the room it needed. The name comes first: the chip is shown only where the whole name still
+// fits beside it (the tour stays in the palette, "Start tutorial"), and the name goes one size down before it is cut.
+// Widths are in layout units (a measured width divided by the zoom); a letter of the mono face is 0.6 of its size.
+export const BRAND = "Starfleet Command";
+const BRAND_BEFORE_DOTS = 98, BRAND_BEFORE = 40, BRAND_AFTER_TOUR = 83, BRAND_AFTER = 37, BRAND_SPARE = 3;
+export function brandFit({ w, dots, zoom = 1 }) {
+  const units = Number(w) > 0 ? Number(w) / (Number(zoom) || 1) : null;
+  if (units == null) return { tour: true, size: T.text.base }; // not measured yet: as it was
+  const before = dots ? BRAND_BEFORE_DOTS : BRAND_BEFORE;
+  const need = (size) => BRAND.length * 0.6 * size + BRAND_SPARE;
+  if (need(T.text.base) <= units - before - BRAND_AFTER_TOUR) return { tour: true, size: T.text.base };
+  if (need(T.text.base) <= units - before - BRAND_AFTER) return { tour: false, size: T.text.base };
+  return { tour: false, size: T.text.sm };
+}
+// The breadcrumb: "Spacedocks › FleetCommand › Plan" read "Spa… › FleetComm… › Epi…" in a header under this width,
+// every crumb giving way a little. Under it the first crumb (the section, which the activity bar also marks) is left
+// out, so the name and the tab are whole. A terminal's trail is short and keeps its "Terminals".
+export const CRUMBS_NARROW = 1000;
+export const crumbsShown = (items, w) => (items.length >= 3 && Number.isFinite(w) && w > 0 && w < CRUMBS_NARROW ? items.slice(1) : items);
 export const headerTwoRows = (w) => Number.isFinite(w) && w > 0 && w < HEADER_NARROW;
 function layoutPxOf(id) {
   try {
@@ -372,8 +398,12 @@ export class Header {
           .on_click(() => { if (child === "mp-terms") terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null, v); else showCenter(child); })
           .child(svg(icon(ic)).size(13));
       }));
-    const crumbs = (items, lead, status) => h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)
-      .children(items.flatMap((x, i) => {
+    const crumbs = (all, lead, status) => h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)
+      .children(all.flatMap((x, at) => {
+        // A narrow header leaves the section crumb out (crumbsShown); the ids and the lead keep their places.
+        const items = all;
+        if (at === 0 && crumbsShown(all, tourSizes().header?.w).length < all.length) return [];
+        const i = at;
         const last = i === items.length - 1;
         const [label, onClick] = Array.isArray(x) ? x : [x, null];
         // Narrow window (plan task 159): every crumb may shrink to a few letters and truncate instead of keeping
@@ -383,7 +413,8 @@ export class Header {
           .when(i === 1 && Boolean(lead), (e) => e.child(lead))
           .child(div().truncate().text_color(last ? t.foreground : t.muted).when(last, (d) => d.font_medium()).child(label))
           .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => onClick()));
-        return i ? [svg(icon("chevron-right")).flex_none().size(12).text_color(t.dim), el] : [el];
+        const first = i === 0 || (i === 1 && crumbsShown(all, tourSizes().header?.w).length < all.length);
+        return first ? [el] : [svg(icon("chevron-right")).flex_none().size(12).text_color(t.dim), el];
       }))
       .when(Boolean(status), (el) => el.child(div().w(T.sp.xs)).child(status));
     const reveal = (sec) => () => setShared("mp.focus", { to: "sidebar", reveal: sec, at: Date.now() });
@@ -528,7 +559,9 @@ export class Header {
       .child(h_flex().when(this.two, (e) => e.w_full()).when(!this.two, (e) => e.flex_1()).min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
         // The subtitle (fleet and folder) gives way long before the breadcrumb does (task 154: at full width with
         // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
-        .when(Boolean(sub), (el) => el.child(div().flex_shrink(60).min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
+        // Review point 6 of task P30.SS2.SH4.T5: it still took a few pixels from every crumb ("Spacedoc…" with room
+        // beside it), since a shrink is shared. It now starts at no width and takes only the room left over.
+        .when(Boolean(sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
       .child(h_flex().flex_none().gap(T.sp.lg).items_center().when(this.two, (e) => e.w_full().justify_end())
         .when(this.kbOn && !this.two, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
         .when(Boolean(actions), (el) => el.child(actions))
