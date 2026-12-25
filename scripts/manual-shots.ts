@@ -12,6 +12,8 @@ export interface Shot {
   zoom: number;
   go: string[];
   after?: string[];
+  /** Taken in a window of its own, so nothing an earlier picture opened is in it. */
+  fresh?: boolean;
   /** Extra seconds before the frame. */
   wait?: number;
   /** The part of the window the picture shows, in the window's own points: width, height, x, y. */
@@ -28,7 +30,9 @@ export function cropFilter(s: Pick<Shot, "crop" | "window">): string {
 
 const LIGHT = "hyper-view-light";
 export const DARK = "hyper-view-dark";
-type More = Partial<Pick<Shot, "after" | "wait" | "crop" | "window" | "theme">>;
+type More = Partial<
+  Pick<Shot, "after" | "fresh" | "wait" | "crop" | "window" | "theme">
+>;
 const shot =
   (
     side: Side,
@@ -122,7 +126,7 @@ export const SHOTS: Shot[] = [
   // The PC's pictures.
   plain("user/img/pc-bugs-list.png", ["bugs"]),
   plain("user/img/pc-bugs-form.png", ["bugs", "report-bug"]),
-  pc("development/img/pc-project-board.png", [`${shop}@board`]),
+  pc("development/img/pc-project-board.png", ["go:project:RecipeBox@board"]),
   pc("support/img/pc-machine-windows.png", [`go:vm:${PC}`]),
   pc("support/img/pc-topology.png", ["topology"]),
   pc("technical/img/pc-topology.png", ["topology"]),
@@ -177,6 +181,8 @@ export const SHOTS: Shot[] = [
       ["installation/img/pc-install-ui.png", "install"],
     ] as const
   ).map(([file, name]) =>
-    pc(file, ["toggle-terminals", `app:pane.focus --terminal {${name}}`]),
+    pc(file, ["toggle-terminals", `app:pane.focus --terminal {${name}}`], {
+      fresh: true,
+    }),
   ),
 ];

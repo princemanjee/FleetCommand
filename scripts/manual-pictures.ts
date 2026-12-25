@@ -76,10 +76,12 @@ const app = findHerdrApp({ includeDefault: true }) as string;
 // The home the pictures show. FleetView tells a Mac from a home under /Users, so the made-up one stands there too. It
 // must not exist: this run makes it and removes it.
 const shownHome = win ? "C:\\fleet-demo" : join("/", "Users", "Shared", "demo");
-if (existsSync(shownHome))
-  throw new Error(`${shownHome} is already there; another run may be using it`);
 const tree = mkdtempSync(join(win ? tmpdir() : "/tmp", "fc-manual-"));
-const farHome = join(tree, "far");
+// The other machine's folders show too, so no account's name may be in its path.
+const farHome = win ? "C:\\fleet-demo-mac" : join(tree, "far");
+for (const h of [shownHome, farHome])
+  if (existsSync(h))
+    throw new Error(`${h} is already there; another run may be using it`);
 const appHome = join(tree, "herdr");
 const bin = join(shownHome, "bin", win ? "fleetctl.exe" : "fleetctl");
 // The way to the second made-up machine is "ssh <name>", as on a real fleet. This ssh is the made-up fleetctl under
@@ -466,13 +468,7 @@ try {
     "compile the made-up fleetctl",
     run(
       process.execPath,
-      [
-        "build",
-        "--compile",
-        join(here, "scripts", "manual-fleet-cli.ts"),
-        "--outfile",
-        bin,
-      ],
+      [join(here, "scripts", "manual-build.ts"), bin],
       process.env,
       here,
     ),
@@ -530,7 +526,7 @@ try {
     const want = on.length ? THERE : HERE;
     if (
       said.stdout.trim() !==
-      `made-up ${want} ${on.length ? farHome : shownHome}`
+      `made-up ${want} ${on.length ? farHome : shownHome} ${want === PC ? "10.0.26100" : "26.1"} 32 GB`
     )
       throw new Error(
         `${want} does not answer with the made-up fleetctl: ${said.stdout}${said.stderr}`,
@@ -632,7 +628,13 @@ try {
   // One window for each look (layout, theme and size): a layout switched in a running window can stand still.
   const looks = new Map<string, Shot[]>();
   for (const s of wanted) {
-    const k = JSON.stringify([s.layout, s.theme, s.window, s.zoom]);
+    const k = JSON.stringify([
+      s.layout,
+      s.theme,
+      s.window,
+      s.zoom,
+      s.fresh ? s.file : "",
+    ]);
     looks.set(k, [...(looks.get(k) ?? []), s]);
   }
   let n = 0;
@@ -698,5 +700,6 @@ try {
     for (const c of cores) c.stop();
     rmSync(tree, { recursive: true, force: true });
     rmSync(shownHome, { recursive: true, force: true });
+    rmSync(farHome, { recursive: true, force: true });
   } else console.log(`kept: ${tree} and ${shownHome}`);
 }

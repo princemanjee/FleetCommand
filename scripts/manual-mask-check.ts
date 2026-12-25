@@ -14,10 +14,9 @@ const dir = mkdtempSync(join(tmpdir(), "fc-manual-mask-"));
 const bin = join(dir, process.platform === "win32" ? "f.exe" : "f");
 let bad = 0;
 try {
-  const cli = join(here, "scripts", "manual-fleet-cli.ts");
   const built = spawnSync(
     process.execPath,
-    ["build", "--compile", cli, "--outfile", bin],
+    [join(here, "scripts", "manual-build.ts"), bin],
     { encoding: "utf8", windowsHide: true },
   );
   if (built.status !== 0) throw new Error(built.stderr);
