@@ -12,7 +12,9 @@ import {
   templateSkills,
   toAgentTemplate,
   validateTemplateTable,
+  WRITE_TOOLS,
 } from "./agent-templates.ts";
+import type { BriefKind } from "./brief.ts";
 import { DispatchError } from "./dispatch.ts";
 import type { PlanItem } from "./plan-store.ts";
 import type { RosterAgent } from "./roster.ts";
@@ -206,11 +208,71 @@ export function machineMatches(templateMachine: string, here: string): boolean {
   return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
 }
 
+/**
+ * Whether a template's tools can change a file: not read-only, and its allow list (when it has
+ * one, the harness is held to it) names a write tool. A `Bash(...)` pattern is not one.
+ */
+export function canWrite(template: Pick<AgentTemplate, "tools">): boolean {
+  const { read_only, allow } = template.tools;
+  return (
+    !read_only &&
+    (allow.length === 0 || allow.some((t) => WRITE_TOOLS.includes(t)))
+  );
+}
+
+/** A description that says the Task writes a file of findings or a document. */
+const WRITES_A_FILE =
+  /\bfindings[\w-]*\.(md|txt)\b|\bfindings (file|report)\b|\bwrites?\b[^\n]{0,80}?[\w-]\.(md|txt)\b/i;
+
+/**
+ * Whether a Task must change files (task P30.SS2.SH5.T4): every build does; a scout does when it
+ * writes a findings file, as a plan or an audit does.
+ */
+export function mustChangeFiles(
+  item: Pick<PlanItem, "desc" | "findings">,
+  kind: BriefKind,
+): boolean {
+  return (
+    kind === "build" ||
+    item.findings !== undefined ||
+    WRITES_A_FILE.test(item.desc)
+  );
+}
+
+/**
+ * The template to name instead of one that cannot write: a Commander template that can, and runs
+ * on this machine. `builder`, the general one, when it is such a template.
+ */
+export function writingTemplateFor(o: {
+  repoRoot: string;
+  home?: string;
+  machine: string;
+}): string | undefined {
+  const fits = loadTemplates({
+    repoRoot: o.repoRoot,
+    ...(o.home === undefined ? {} : { home: o.home }),
+  })
+    .filter((t) => t.table !== undefined)
+    .map((t) => toAgentTemplate(t))
+    .filter(
+      (t) =>
+        t.rank === "commander" &&
+        canWrite(t) &&
+        (t.machines.length === 0 ||
+          t.machines.some((m) => machineMatches(m, o.machine))),
+    );
+  return (fits.find((t) => t.slug === FALLBACK_TEMPLATE) ?? fits[0])?.slug;
+}
+
 export interface Refusals {
   shipClass: Pick<ShipClass, "name" | "limits">;
   /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
   machine: string;
-  item: Pick<PlanItem, "id" | "desc">;
+  item: Pick<PlanItem, "id" | "desc" | "findings">;
+  /** The kind of start; with it, a template that cannot write is refused for a Task that must. */
+  kind?: BriefKind;
+  /** The template to name in that refusal; asked only when it refuses. */
+  writingTemplate?: () => string | undefined;
   /** The template was named (not the builder fallback): then the try-it check is part of it. */
   tryIt: boolean;
 }
@@ -231,6 +293,21 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
     throw new DispatchError(
       "wrong_rank",
       `${template.slug} is ${who}; fleetctl dispatch starts Commanders only`,
+    );
+  }
+  if (
+    r.kind !== undefined &&
+    !canWrite(template) &&
+    mustChangeFiles(r.item, r.kind)
+  ) {
+    const fit = r.writingTemplate?.();
+    const use =
+      fit === undefined
+        ? "no Commander template here can write; make one (fleetctl agent template new)"
+        : `use template ${fit}: fleetctl plan set ${r.item.id} --agent ${fit}, then start it again`;
+    throw new DispatchError(
+      "cannot_write",
+      `${r.item.id} must change files and template ${template.slug} can only read; ${use}.${r.kind === "build" ? ` If it only reads and writes no file: fleetctl dispatch ${r.item.id} --kind scout` : ""}`,
     );
   }
   if (template.tools.read_only && !enforcesReadOnly(r.shipClass))

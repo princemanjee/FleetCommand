@@ -86,6 +86,7 @@ import {
   fighterTemplateLines,
   hasTryItSteps,
   type TemplateSource,
+  writingTemplateFor,
 } from "./dispatch-template.ts";
 import {
   FLEET_HOME_ENV,
@@ -587,6 +588,13 @@ export async function dispatchTask(
       machine: deps.machine ?? thisSector(),
       item,
       tryIt: input.template.tryIt,
+      kind: input.kind,
+      writingTemplate: () =>
+        writingTemplateFor({
+          repoRoot: repo,
+          ...(deps.home === undefined ? {} : { home: deps.home }),
+          machine: deps.machine ?? thisSector(),
+        }),
     });
     warnings.push(...(input.template.warnings ?? []));
     if (!input.template.tryIt && !hasTryItSteps(item.desc))

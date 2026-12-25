@@ -35,7 +35,6 @@ import {
 } from "../src/dispatch-template.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { readLedger } from "../src/ledger.ts";
-import type { PluginInstaller } from "../src/template-skills.ts";
 import {
   findItem,
   importPlan,
@@ -43,6 +42,7 @@ import {
   requirePlan,
 } from "../src/plan-store.ts";
 import { joinAgent, readRoster, runRosterCommand } from "../src/roster.ts";
+import type { PluginInstaller } from "../src/template-skills.ts";
 import { parseToml } from "../src/toml.ts";
 
 setDefaultTimeout(120_000);
@@ -770,10 +770,11 @@ describe("dispatch refuses before anything is created: rank, class, machine, try
     const readOnly = COMMANDER_TOML("reader")
       .replace("read_only = false", "read_only = true")
       .replace('allow = ["Read", "Edit", "Grep"]', 'allow = ["Read", "Grep"]');
-    const ok = await cli(["--agent", "reader"], {}, { reader: readOnly });
+    const scout = ["--agent", "reader", "--kind", "scout"];
+    const ok = await cli(scout, {}, { reader: readOnly });
     expect(ok.code).toBe(0);
     const r = await cli(
-      ["--agent", "reader", "--class", "gemini"],
+      [...scout, "--class", "gemini"],
       {},
       { reader: readOnly },
     );
@@ -822,6 +823,79 @@ describe("dispatch refuses before anything is created: rank, class, machine, try
     expect(r.code).toBe(1);
     expect(r.errText).toContain("wrong_rank");
     expectNothingCreated(r);
+  });
+});
+
+// ---------------------------------------------------------------- tools that cannot write
+
+// Task P30.SS2.SH5.T4: a Task that must change files does not start on a template that can only read.
+describe("a Task that must change files needs a template that can write", () => {
+  const reader = COMMANDER_TOML("reader")
+    .replace("read_only = false", "read_only = true")
+    .replace('allow = ["Read", "Edit", "Grep"]', 'allow = ["Read", "Grep"]');
+  const scout = ["--kind", "scout"];
+
+  test("a build Task is refused, told which template fits, and starts on it", async () => {
+    const r = await cli(["--agent", "reader"], {}, { reader });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+    expect(r.errText).toContain("template reader can only read");
+    expect(r.errText).toContain("use template builder");
+    expect(r.errText).toContain(`fleetctl plan set ${TASK} --agent builder`);
+    expectNothingCreated(r);
+    const fits = await cli(["--agent", "builder"], {}, { reader });
+    expect(fits.code).toBe(0);
+  });
+
+  test("so is one whose own agent field names it", async () => {
+    const r = await cli([], { agent: "reader" }, { reader });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+  });
+
+  test("a tool list with no write tool can only read, whatever read_only says", async () => {
+    const looks = COMMANDER_TOML("looks").replace(
+      'allow = ["Read", "Edit", "Grep"]',
+      'allow = ["Read", "Grep", "Bash(git log:*)"]',
+    );
+    const r = await cli(["--agent", "looks"], {}, { looks });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+  });
+
+  test("a scout that writes no file starts read-only", async () => {
+    const r = await cli(
+      ["--agent", "reader", ...scout],
+      { desc: `Say which files name the store. ${WITH_TRY_IT}` },
+      { reader },
+    );
+    expect(r.code).toBe(0);
+  });
+
+  test("a plan or audit that writes a findings file counts as writing", async () => {
+    for (const desc of [
+      `Audit the pages and write what you find to .scratch/audit/pages.md. ${WITH_TRY_IT}`,
+      `Audit the chat. The findings file is the result. ${WITH_TRY_IT}`,
+    ]) {
+      const r = await cli(
+        ["--agent", "reader", ...scout],
+        { desc },
+        { reader },
+      );
+      expect(r.code).toBe(1);
+      expect(r.errText).toContain("cannot_write");
+      expectNothingCreated(r);
+    }
+  });
+
+  test("the template named is one that runs on this machine", async () => {
+    const builder = COMMANDER_TOML("builder").replace(
+      "machines = []",
+      `machines = ["${process.platform === "win32" ? "mac" : "pc"}"]`,
+    );
+    const r = await cli(["--agent", "reader"], {}, { reader, builder });
+    expect(r.errText).toContain("cannot_write");
+    expect(r.errText).not.toContain("use template builder");
   });
 });
 
