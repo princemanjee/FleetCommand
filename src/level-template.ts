@@ -12,7 +12,7 @@ import {
   SHIP_CLASSES,
   type ShipClass,
 } from "./adapters.ts";
-import type { AgentTemplate } from "./agent-templates.ts";
+import { type AgentTemplate, EDIT_TOOLS } from "./agent-templates.ts";
 import { DispatchError } from "./dispatch.ts";
 import {
   builtBlockLines,
@@ -83,6 +83,19 @@ export interface LevelTemplateOptions extends SkillsLibraryOptions {
   install?: PluginInstaller | false;
 }
 
+/**
+ * The levels the owner works through: the Orchestrator and the First Mate of a machine. Their
+ * launch takes nothing away: every built-in tool stays (Write among them, for its own memory
+ * and notes) and so does every MCP server of the user's. The template's tool list is approved
+ * without a prompt, and its model and effort are set. The levels below them (Admiral, Commodore,
+ * Captain) keep their built-in tools too, but the tools that edit files are turned off and only
+ * the template's MCP servers are on.
+ */
+export const OWNER_FACING_LEVELS: readonly TemplateLevel[] = [
+  "orchestrator",
+  "machine",
+];
+
 /** Whether a template's rank is the level's own (`first-mate` is the older name of `machine`). */
 function rankFits(level: TemplateLevel, rank: string): boolean {
   return rank === level || (level === "machine" && rank === "first-mate");
@@ -142,14 +155,19 @@ export function loadLevelTemplate(
  * holds, in place of `{task}` in the role: a Ship, a Planet, this machine, the whole mesh.
  */
 export function levelBuiltLines(b: LevelBuild, subject: string): string[] {
-  return builtBlockLines({
-    template: b.template,
-    source: "level",
-    className: b.className,
-    model: b.model,
-    title: subject,
-    missingSkills: b.missingSkills,
-  });
+  return [
+    ...builtBlockLines({
+      template: b.template,
+      source: "level",
+      className: b.className,
+      model: b.model,
+      title: subject,
+      missingSkills: b.missingSkills,
+    }),
+    OWNER_FACING_LEVELS.includes(b.level)
+      ? "  The tools in field 5 are approved without a prompt. Your other built-in tools, your skills and your own MCP servers stay on."
+      : `  The tools in field 5 are approved without a prompt. Your other built-in tools and your skills stay on; ${EDIT_TOOLS.join(", ")} are turned off.`,
+  ];
 }
 
 /** The same block as a section of a Markdown contract (AGENTS.md): a heading and a list. */
@@ -183,9 +201,12 @@ export interface LevelReport {
 }
 
 /**
- * The launch arguments for a level's template: its effort, tool allow list and MCP servers on
- * this launch only. The user's own settings stay (its plugins hold the template's skills). What
- * the harness cannot take is said in `notSupported`, never a failure.
+ * The launch arguments for a level's template, on this launch only: its effort, and its tool
+ * list approved without a prompt. No built-in tool is cut (Agent, Skill, ToolSearch and the rest
+ * stay) and the user's own settings stay (its plugins hold the template's skills). Below the
+ * owner-facing levels the tools that edit files are turned off and only the template's MCP
+ * servers are on; the Orchestrator and the First Mate keep everything (OWNER_FACING_LEVELS).
+ * What the harness cannot take is said in `notSupported`, never a failure.
  */
 export function levelLaunch(
   cls: ShipClass,
@@ -193,12 +214,13 @@ export function levelLaunch(
   ctx: { probe?: (argv: string[]) => string | null } = {},
 ): LevelLaunch {
   const t = b.template;
+  const ownerFacing = OWNER_FACING_LEVELS.includes(b.level);
   const limits: LimitsLaunch = harnessLimits(
     cls,
     {
       effort: t.effort,
       tools: t.tools.allow,
-      mcp: t.tools.mcp,
+      ...(ownerFacing ? {} : { mcp: t.tools.mcp, denyTools: EDIT_TOOLS }),
       readOnly: t.tools.read_only,
       keepUserSettings: true,
     },
