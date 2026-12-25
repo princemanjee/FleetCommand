@@ -18,7 +18,8 @@
 //             every other paired Sector
 // A conflict, a default branch that moved on under the fast-forward policy, or a failed check never
 // just stops: a catch-up worker is dispatched on the same branch with the fixed brief CATCHUP_BRIEF on
-// the Ship Class's cheapest model, and the Task lands when that worker reports done: its own
+// the Ship Class's cheapest model (not when the default branch fails the same step of the check, or the
+// machine cannot run it: that is stuck, naming them, task P30.SS1.SH1.T49), and the Task lands when that worker reports done: its own
 // `fleetctl report done` starts the queue at once (bug B37), the watcher looks right after any
 // report and every minute, and `fleetctl land run` looks at once. Anything else that stops a landing leaves it
 // `stuck` with the step and the reason; `fleetctl land status` lists every Task accepted and not
@@ -112,6 +113,7 @@ import { selfCommand } from "./self-command.ts";
 import {
   MainMovedError,
   type MergeResult,
+  NotTheBranchError,
   TASK_BRANCH_PREFIX,
   takeOrigin,
 } from "./ship-merge.ts";
@@ -1178,6 +1180,13 @@ async function landOne(
         )
       )
         return { kind: "passed", reason: CHECK_CANCELLED, merged: false };
+      // A worker on the branch cannot fix main or the machine (task P30.SS1.SH1.T49).
+      if (e instanceof NotTheBranchError)
+        return {
+          kind: "stuck",
+          step: "merge",
+          reason: `${m}; no catch-up worker was sent; fleetctl land retry ${task} runs it again`,
+        };
       return catchable(m)
         ? { kind: "catch-up", step: "merge", reason: m }
         : { kind: "stuck", step: "merge", reason: m };
