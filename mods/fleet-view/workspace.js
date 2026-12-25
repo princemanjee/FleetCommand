@@ -48,8 +48,8 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab, openInPlan } from "./planview.js";
-import { readDrafts, planSaved } from "./planeditview.js";
+import { planTab, openInPlan, planHeld, planMissing } from "./planview.js";
+import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
@@ -474,7 +474,7 @@ export class Workspace {
       case "activity": return activityView(this, t, p);
       case "prs": return prsView(t, p, cx);
       case "tasks": return this.tasksTab(t, p);
-      case "epics": return p.tree?.length ? this.epicsTree(t, p, cx) : this.epicsTab(t, p);
+      case "epics": return this.epicsPage(t, p, cx);
       case "plan": return planTab(this, t, p, cx);
       case "board": return boardTab(this, t, p);
       case "resources": // old name (code sources + machines); sources have no UI any more
@@ -485,12 +485,21 @@ export class Workspace {
   }
 
   // A project's Epics page as a tree: every item opens in the same panel as on its Plan tab, and is edited there (P30.SS1.SH1.T62).
-  epicsTree(t, p, cx) {
+  // The plan is the one the Plan tab holds; a project kept by firstmate, or one with no plan yet, has its own list (epicsTab).
+  epicsPage(t, p, cx) {
+    if (p.tree?.length) return this.epicsTree(t, p, cx);
+    if (demo() || !isEngineProject(p) || !planCtx(p)) return this.epicsTab(t, p);
+    const s = planHeld(this, p, cx);
+    if (!s.model) return planMissing(this, t, p, s);
+    return s.model.levelCount.epic ? this.epicsTree(t, p, cx, s.model.items, s.labels) : this.epicsTab(t, p);
+  }
+  epicsTree(t, p, cx, items = p.tree, labels = p.labels) {
     const ctx = planCtx(p);
     readDrafts(cx);
     // The page keeps its name; a plan that calls its epics something else says so once.
-    const epic = levelNames(p.labels).epic;
-    return planTree(t, p.tree, `p:${p.slug}`, p.labels, { host: this, ctx, cx, note: epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
+    const epic = levelNames(labels).epic;
+    return planTree(t, items, `p:${p.slug}`, labels, { host: this, ctx, cx,
+      extra: isEngineProject(p) ? button(t, "mp-epics-add", `New ${epic}`, () => openForm("task-add", { project: p.slug, asEpic: true }), { small: true, primary: true, iconName: "plus" }) : null, note: epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
       refresh: (cx) => { planSaved(ctx, cx); this.reload?.(cx); } });
   }
 
@@ -1153,7 +1162,7 @@ export class Workspace {
       .hover((s) => s.text_color(t.foreground)).tooltip("Open the Epics view (Alt+4)")
       .on_click(() => setShared("mp.view", { kind: "project", slug: p.slug, tab: "epics" }))
       .child(div().flex_none().w(3).h(12).rounded(2).bg(OK))
-      .child(`${open} epic${open === 1 ? "" : "s"} in progress`).child(iconEl("chevron-right", t.dim, 10));
+      .child(`${open} ${plural(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, open)} in progress`).child(iconEl("chevron-right", t.dim, 10));
   }
   tasksTab(t, p) {
     this.agentPickState();

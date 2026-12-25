@@ -463,6 +463,21 @@ describe("the form", () => {
   });
 });
 
+describe("the line about the last save", () => {
+  test("goes while a new edit is open: that one is not saved", async () => {
+    const p = page();
+    click(p.row("P1"));
+    click(p.part("edit"));
+    boxes[0]?.type("One");
+    p.draw();
+    click(p.part("save"));
+    await settle();
+    expect(texts(p.part("note")).join("")).toMatch(/^Title saved at /);
+    click(p.part("edit"));
+    expect(p.part("note")).toBeUndefined();
+  });
+});
+
 describe("what a save refuses", () => {
   const typeAndSave = async (title: string) => {
     const p = page();
@@ -891,7 +906,66 @@ describe("the open item", () => {
   });
 });
 
+describe("a project's Epics page", () => {
+  const project = (slug: string) => ({
+    slug,
+    name: slug,
+    fleet: "local",
+    path: `C:/${slug}`,
+    dir: `C:/${slug}`,
+    engine: "fleetctl",
+    tasks: [],
+    planItems: ITEMS,
+  });
+  test("shows the plan the Plan tab holds, and opens, edits and prioritises every level", async () => {
+    const ws = new Workspace();
+    ws.reload = () => {};
+    ws.width = 1600;
+    const p = project("e1");
+    const draw = () => {
+      ws.navView = "e";
+      ws.side = null;
+      ws.navClear({ is_focused: () => true, focus() {} });
+      return ws.epicsPage(t, p, cx);
+    };
+    draw();
+    await Bun.sleep(50);
+    expect(texts(draw())).toContain("New Planet");
+    click(byId(draw(), "mp-pt-p:e1-P1"));
+    click(byId(draw(), "mp-pt-p:e1-P1.SS1"));
+    draw();
+    expect(texts(ws.side)).toContain("Space Station P1.SS1");
+    click(byId(ws.side, "mp-pe-p:e1-edit"));
+    boxes[0]?.type("Dock two");
+    draw();
+    click(byId(ws.side, "mp-pe-p:e1-save"));
+    await settle();
+    click(byId(draw(), "mp-pe-p:e1-row-prio-P2"));
+    draw();
+    ws.onKey({ key: "1", modifiers: {} }, cx);
+    await settle();
+    expect(calls.map((c) => c.slice(0, 5))).toEqual([
+      ["plan", "set", "P1.SS1", "--title", "Dock two"],
+      ["plan", "set", "P2", "--priority", "urgent"],
+    ]);
+  });
+});
+
 describe("the levels' names", () => {
+  test("are read once for a plan and are the same on every page", async () => {
+    const ctx = { ...CTX, key: "local|c:/labels", root: "C:/labels" };
+    const view = await load("planeditview.js");
+    file = JSON.stringify({ labels: { epic: "World", item: "Work item" } });
+    expect(view.labelsFor(ctx)).toBeNull();
+    view.labelsFor(ctx, cx);
+    await Bun.sleep(30);
+    file = null;
+    expect(view.labelsFor(ctx, cx)).toMatchObject({
+      epic: "World",
+      item: "Work item",
+    });
+  });
+
   test("are the plan's own labels, by default the glossary's", () => {
     const tree = (labels: Any) =>
       texts(art.planTree(t, ITEMS, "words", labels, { ctx: CTX }));

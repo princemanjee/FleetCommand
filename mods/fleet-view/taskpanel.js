@@ -21,6 +21,7 @@ import { openForm } from "./form.js";
 import { openTermShell } from "./termshell.js";
 import { skillsOf, levelNames } from "./planmodel.js";
 import { planCtx } from "./planedit.js";
+import { labelsFor } from "./planeditview.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
@@ -374,7 +375,7 @@ export function epicPlanLabel(p, e) {
 function epicSection(t, p, x, section) {
   const kids = epicKids(p, x);
   const done = kids.filter((y) => y.status === "done").length;
-  const [plan, pc] = epicPlanLabel(p, x), word = levelNames(p.labels).epic;
+  const [plan, pc] = epicPlanLabel(p, x), word = levelNames(labelsFor(planCtx(p)) ?? p.labels).epic;
   const ORDER = { doing: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5 };
   const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
   return v_flex().gap(4)
