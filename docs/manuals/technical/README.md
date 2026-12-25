@@ -651,10 +651,10 @@ This is the Fleet topology panel on the PC, with real data.
 
 | What | Windows path |
 | --- | --- |
-| Fleet root | `W:\Code\Github` |
-| Fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
-| First Mate folder | `W:\Code\Github\FleetCommand\.fleet\home\first-mate` |
-| Berths | `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>` |
+| Fleet root | `C:\Code` (an example; `$env:FLEET_ROOT` names it) |
+| Fleet home | `C:\Code\FleetCommand\.fleet\home` |
+| First Mate folder | `C:\Code\FleetCommand\.fleet\home\first-mate` |
+| Berths | `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>` |
 | Old fleet home (before task P8.SS1.SH1.T43) | `%LOCALAPPDATA%\FleetCommand`, still used while it holds the fleet |
 | Old work folder | `C:\fc-work`, copied by `fleetctl fleet move-home` to `<FleetCommand>\.fleet\fc-work` |
 | Herdr home | `%USERPROFILE%\.config\herdr-app` (`HERDR_APP_HOME` overrides) |
@@ -664,7 +664,7 @@ This is the Fleet topology panel on the PC, with real data.
 | Insignia backups | `<fleet home>\insignia\backups\` |
 | askpass helper for `fleetctl git` and `run` | `<fleet home>\tmp\` |
 
-The fleet root is looked for in `$FLEET_ROOT`, then `W:\Code\Github`.
+The fleet root is the folder `$FLEET_ROOT` names, else `~/Documents/GitHub`.
 The release build is `dist/fleetctl-windows-x64.exe`.
 
 ### The secret store on the PC
@@ -733,7 +733,7 @@ flowchart TD
 
 ### The failure log
 
-`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md` and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
+`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`) and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
 
 ### On a Mac
 
@@ -741,7 +741,7 @@ flowchart TD
 
 ### On Windows (PC)
 
-- With no `failure_log` setting, the log is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+- With no `failure_log` setting, the log is the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`).
 
 ## Index
 

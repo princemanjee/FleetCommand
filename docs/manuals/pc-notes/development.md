@@ -1,6 +1,6 @@
 # Development manual: Windows (PC) notes
 
-- **Checkout:** `W:\Code\Github\FleetCommand`. Commanders work in `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>`, each a git worktree on `fleet/cmd/<task>`.
+- **Checkout:** `C:\Code\FleetCommand`. Commanders work in `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>`, each a git worktree on `fleet/cmd/<task>`.
 - **Tools on the PC:** Bun 1.4.2 at `%USERPROFILE%\.bun\bin\bun.exe`, Git 2.53 for Windows, PowerShell 7.7. `bun run check` is the same command in PowerShell and Git Bash.
 - **Line endings:** LF everywhere (`.gitattributes`). Do not let an editor turn them into CRLF.
 - **Tests and `process.env`:** on Windows, assigning a new object to `process.env` cuts it off from the real environment. Later changes to `TEMP` or `TMP` then no longer reach `os.tmpdir()`. Change keys in place; never write `process.env = saved`.

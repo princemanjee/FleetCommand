@@ -420,7 +420,7 @@ fleetctl --version
 
 ### Where is the fleet home on a PC?
 
-Run `fleetctl fleet home`. The new place is `W:\Code\Github\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
+Run `fleetctl fleet home`. The new place is `C:\Code\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
 
 ### What is fleetctl.exe.old?
 
@@ -435,7 +435,7 @@ Run `scripts/install.ps1` (or `scripts/new-machine.ps1`, which forwards to it) a
 The Mac's `.local` name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:
 
 ```powershell
-ssh macstudios-mac-studio "echo ok"
+ssh my-mac "echo ok"
 ```
 
 The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac's LAN address and `BatchMode yes`, so ssh never asks for a password. The PC's public key must be in the Mac's `~/.ssh/authorized_keys`.

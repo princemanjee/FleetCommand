@@ -11,7 +11,7 @@ His answers, quoted exactly:
 - D3: "The window connects to the store itself over WebSocket"
 - D4: "Draw the last values only, marked 'as of <time>', until the store is back"
 - D5: "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage"
-- D6: "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use"
+- D6: "On the Mac in Docker, one copy restarted by Docker; the PC and laptop reach it over the network they already use"
 - D7: "Decisions and Dashboard first, then the rest page by page"
 - D8: "Yes: the window shows its own change at once; nothing else moves until the store is back"
 - D9: "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret"
@@ -22,8 +22,8 @@ His answers, quoted exactly:
 
 Every FleetView window built every page by asking every machine itself (`fleetctl screen fleet`). Measured that day:
 
-- Opening the window on the Decisions page took 34 s on the Mac and 80 to 86 s on the PC and the ROG.
-- The Dashboard took 50 s on the Mac, with 72 programs on other machines, and 101 s on the ROG.
+- Opening the window on the Decisions page took 34 s on the Mac and 80 to 86 s on the PC and the laptop.
+- The Dashboard took 50 s on the Mac, with 72 programs on other machines, and 101 s on the laptop.
 - The read behind them brought back 15.3 MB from 10 machines.
 - Values on screen were up to about 3.5 minutes old.
 
@@ -46,7 +46,7 @@ The alternatives were:
 
 - A page draw that starts programs on other machines on a machine that has joined the store.
 - Writing to the store instead of the ledger.
-- A store on the PC or the ROG.
+- A store on the PC or the laptop.
 - Mixing old and live values on one page while the store is down.
 
 ## Consequences

@@ -1,0 +1,483 @@
+// `bun run check:public`: nothing private reaches the public pages (task P24.SS3.SH1.T6).
+//
+// The repository and its site are public. This refuses, in everything under docs/ and assets/, in the site's own
+// pages and in README.md:
+//   - the name of a project registered on this machine, unless it is in ALLOWED_NAMES,
+//   - the folder such projects sit in,
+//   - the name of a real machine of this fleet, this computer's host name and this user's account name,
+//   - a private network address (the examples are 192.0.2.x, 198.51.100.x and 203.0.113.x, RFC 5737); a whole range
+//     (`/12`) names no machine and may stand.
+// A path of a file in this repository (test/<name>.test.ts) may hold a machine's name: it is the file's own name.
+// The real names are read from this machine's fleet home when it runs and are never written down here, so what it
+// knows depends on the machine: `--fleet` also asks every machine this one reaches. A refused line is named by file,
+// line and kind of name; the name itself is not printed (`--show` prints it, for the person fixing it).
+//
+// Pictures: every one is listed in scripts/public-pictures.json with its SHA-256 and the file in this repository that
+// made it (or, for drawn art, says where it came from). A picture that is new, changed or gone is refused until
+// `bun scripts/public-names.ts --list <maker> <picture>...` lists it again. The text a picture carries as text (an
+// SVG, a PNG's text chunks, a photo's comment) is always read. The words drawn in it are read with tesseract when it
+// is listed, and a listing is refused when they hold a private name; without tesseract the listing says so.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { hostname, tmpdir, userInfo } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { getFleetHome } from "../src/fleet-home.ts";
+
+export const PICTURE_LIST = "scripts/public-pictures.json";
+
+/**
+ * Registered projects the public pages may name: this product, the public tools it works with or was built from, and
+ * the address the site is served from. Keep it short; a project of the owner's never goes here.
+ */
+export const ALLOWED_NAMES = [
+  "FleetCommand",
+  "OmniRoute",
+  "MemPalace",
+  "REA",
+  "firstmate",
+  "cloudroom",
+  "princerehman.com",
+];
+
+/** Names many machines give themselves, and the containers scripts/linux-containers.ts makes: not private. */
+const GENERIC_MACHINES =
+  /^(local|localhost|this-computer|windows|macos|linux|mac|pc|fleet|demo|fc-(arch|debian|fedora|kali|rocky|ubuntu|ubuntu-x64))$/i;
+
+/** docs/, assets/, the site's own pages and the repository's front page. */
+const PUBLIC =
+  /^(docs\/|assets\/|_data\/|_includes\/|_layouts\/|_config\.yml$|README\.md$|[^/]+\.(md|html)$)/;
+const PICTURE = /\.(png|jpe?g|webp|gif|avif|ico|svg|mp4|webm)$/i;
+const FONT = /\.(ttf|otf|woff2?)$/i;
+
+/** The entries `_config.yml` keeps off the site, or none when it has no such list. */
+export function siteExcludes(config: string): string[] {
+  const at = config.search(/^exclude:\s*$/m);
+  if (at < 0) return [];
+  const out: string[] = [];
+  for (const l of config.slice(at).split("\n").slice(1)) {
+    const m = /^\s+-\s+(\S+)/.exec(l);
+    if (m?.[1]) out.push(m[1]);
+    else if (/^\S/.test(l) && !l.startsWith("#")) break;
+  }
+  return out;
+}
+
+/** README.md is not on the site but is the repository's front page, so it counts. */
+export const isPublic = (file: string, excluded: string[] = []): boolean =>
+  PUBLIC.test(file) && (file === "README.md" || !excluded.includes(file));
+export const isPicture = (file: string): boolean => PICTURE.test(file);
+
+export type NameKind =
+  | "project name"
+  | "project folder"
+  | "machine name"
+  | "account name";
+
+export interface PrivateName {
+  kind: NameKind;
+  name: string;
+}
+
+export interface Finding {
+  file: string;
+  line: number;
+  what: string;
+  /** The private text itself; printed only with --show. */
+  text?: string;
+}
+
+const PRIVATE_ADDRESS =
+  /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)(?!\/\d)/g;
+
+const quoted = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * How a name is looked for: as a whole word. A name that is an ordinary word ("Harbour") counts only written the same
+ * way; one with a capital inside, a digit or a mark ("HarbourShop", "harbour-pc") counts in any case.
+ */
+export function matcher(n: PrivateName): RegExp {
+  const slashes = quoted(n.name.replace(/\\/g, "/")).replace(
+    /\//g,
+    "[\\\\/]{1,2}",
+  );
+  const plain = /^[A-Za-z]?[a-z]+( [A-Za-z]?[a-z]+)*$/.test(n.name);
+  return new RegExp(
+    `(?<![A-Za-z0-9])${slashes}(?![A-Za-z0-9])`,
+    plain && n.kind === "project name" ? "g" : "gi",
+  );
+}
+
+const REPO_PATH = /\b(?:test|dev|src|scripts|mods)\/[\w./-]*\w/g;
+
+/** The private text in one file's text. */
+export function findPrivate(
+  file: string,
+  text: string,
+  names: PrivateName[],
+  inRepo: (path: string) => boolean = () => false,
+): Finding[] {
+  const out: Finding[] = [];
+  const res = names.map((n) => ({ kind: n.kind, re: matcher(n) }));
+  text.split("\n").forEach((whole, i) => {
+    const l = whole.replace(REPO_PATH, (p) => (inRepo(p) ? "" : p));
+    for (const m of l.matchAll(PRIVATE_ADDRESS))
+      out.push({
+        file,
+        line: i + 1,
+        what: "private network address",
+        text: m[0],
+      });
+    for (const { kind, re } of res)
+      for (const m of l.matchAll(re))
+        out.push({ file, line: i + 1, what: `real ${kind}`, text: m[0] });
+  });
+  return out;
+}
+
+const readJson = (file: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+const TEMPORARY = /[\\/](te?mp|T|scratchpad|fc-live-[^\\/]*)[\\/]/i;
+
+/** The private names among these registry entries, machine names and account names. */
+export function privateNames(o: {
+  projects: { name?: unknown; path?: unknown }[];
+  machines: unknown[];
+  users?: unknown[];
+}): PrivateName[] {
+  const allowed = new Set(ALLOWED_NAMES.map((n) => n.toLowerCase()));
+  const out = new Map<string, PrivateName>();
+  const add = (kind: NameKind, name: string) =>
+    out.set(`${kind}\0${name}`, { kind, name });
+  for (const p of o.projects) {
+    if (typeof p.name !== "string" || p.name.length < 3) continue;
+    const path = typeof p.path === "string" ? p.path : "";
+    if (TEMPORARY.test(path)) continue; // a test's own spacedock
+    if (!allowed.has(p.name.toLowerCase())) add("project name", p.name);
+    const parent = path.replace(/[\\/]+[^\\/]+[\\/]*$/, "");
+    if (/[\\/][^\\/]+[\\/]/.test(parent) || /^[A-Za-z]:[\\/]\w/.test(parent))
+      add("project folder", parent);
+  }
+  for (const m of o.machines) {
+    if (typeof m !== "string") continue;
+    const n = m.replace(/\.local$/i, "");
+    if (n.length >= 3 && !GENERIC_MACHINES.test(n)) add("machine name", n);
+  }
+  for (const u of o.users ?? [])
+    if (
+      typeof u === "string" &&
+      u.length >= 4 &&
+      !/^(root|admin|user|fleet|owner|runner|ubuntu)$/i.test(u)
+    )
+      add("account name", u);
+  return [...out.values()];
+}
+
+/** What this machine's fleet home knows. A machine with no fleet home still knows its own name and account. */
+export function namesHere(home: string): PrivateName[] {
+  const list = readJson(join(home, "spacedocks.json"));
+  const settings = readJson(join(home, "settings.json")) as Record<
+    string,
+    unknown
+  > | null;
+  const members = readJson(join(home, "fleet-members.json")) as {
+    members?: { name?: unknown }[];
+  } | null;
+  let user: string | undefined;
+  try {
+    user = userInfo().username;
+  } catch {}
+  return privateNames({
+    projects: Array.isArray(list) ? list : [],
+    machines: [
+      hostname(),
+      settings?.name,
+      settings?.fleet_name,
+      settings?.sector,
+      ...(members?.members ?? []).map((m) => m?.name),
+    ],
+    users: [user],
+  });
+}
+
+/** The names every machine this one reaches knows (`--fleet`): its registered projects and host name. */
+function namesOfFleet(): PrivateName[] {
+  const ask = (a: string[]) => {
+    const r = spawnSync("fleetctl", a, {
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    try {
+      return JSON.parse(r.stdout);
+    } catch {
+      return null;
+    }
+  };
+  const fleets = (ask(["fleet", "ls", "--json"])?.fleets ?? []) as {
+    name: string;
+    local?: boolean;
+  }[];
+  return fleets
+    .filter((f) => !f.local && !GENERIC_MACHINES.test(f.name))
+    .flatMap((f) =>
+      privateNames({
+        projects: ask(["--fleet", f.name, "spacedock", "ls", "--json"]) ?? [],
+        machines: [
+          f.name,
+          ask(["--fleet", f.name, "sector", "here", "--json"])?.host,
+        ],
+      }),
+    );
+}
+
+/** The text a picture file carries as text: an SVG's own, a PNG's text chunks, a JPEG's or WebP's comments. */
+export function textLayer(file: string, bytes: Buffer): string {
+  const ext = extname(file).toLowerCase();
+  if (ext === ".svg") return bytes.toString("utf8");
+  const out: string[] = [];
+  if (ext === ".png") {
+    for (let at = 8; at + 12 <= bytes.length; ) {
+      const n = bytes.readUInt32BE(at);
+      const type = bytes.toString("latin1", at + 4, at + 8);
+      if (/^(tEXt|iTXt|eXIf)$/.test(type))
+        out.push(bytes.toString("utf8", at + 8, at + 8 + n));
+      at += 12 + n;
+    }
+  } else if (ext === ".webp") {
+    for (let at = 12; at + 8 <= bytes.length; ) {
+      const type = bytes.toString("latin1", at, at + 4);
+      const n = bytes.readUInt32LE(at + 4);
+      if (/^(EXIF|XMP )$/.test(type))
+        out.push(bytes.toString("utf8", at + 8, at + 8 + n));
+      at += 8 + n + (n % 2);
+    }
+  } else if (/^\.jpe?g$/.test(ext)) {
+    for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff; ) {
+      const mark = bytes[at + 1] as number;
+      if (mark === 0xda) break;
+      const n = bytes.readUInt16BE(at + 2);
+      if (mark === 0xfe || (mark >= 0xe1 && mark <= 0xef))
+        out.push(bytes.toString("utf8", at + 4, at + 2 + n));
+      at += 2 + n;
+    }
+  }
+  return out.join("\n");
+}
+
+export interface Listed {
+  file: string;
+  sha256: string;
+  /** The file in this repository that made it, or that says where drawn art came from. */
+  made_by: string;
+  /** How its drawn words were read when it was listed: `tesseract`, `text` (an SVG) or `not read`. */
+  words: string;
+}
+
+export const sha256 = (b: Buffer): string =>
+  createHash("sha256").update(b).digest("hex");
+
+/** What is wrong with the picture list: a picture not in it, changed since, gone, or made by nothing here. */
+export function pictureProblems(
+  pictures: { file: string; sha256: string }[],
+  listed: Listed[],
+  exists: (file: string) => boolean,
+): Finding[] {
+  const out: Finding[] = [];
+  const by = new Map(listed.map((l) => [l.file, l]));
+  const say = (file: string, what: string) => out.push({ file, line: 0, what });
+  for (const p of pictures) {
+    const l = by.get(p.file);
+    if (!l) say(p.file, `new picture not in ${PICTURE_LIST}`);
+    else if (l.sha256 !== p.sha256)
+      say(p.file, `picture changed since it was listed in ${PICTURE_LIST}`);
+  }
+  const have = new Set(pictures.map((p) => p.file));
+  for (const l of listed) {
+    if (!have.has(l.file)) say(l.file, `listed in ${PICTURE_LIST} but gone`);
+    if (!l.made_by || !exists(l.made_by))
+      say(l.file, "the list names no file here that made it");
+  }
+  return out;
+}
+
+/** The words drawn in a picture, read with tesseract (twice its size when small); null when it cannot be read here. */
+export function drawnWords(path: string): string | null {
+  const has = (p: string) =>
+    spawnSync(p, ["--version"], { windowsHide: true }).error === undefined;
+  if (!has("tesseract")) return null;
+  const tmp = mkdtempSync(join(tmpdir(), "fc-words-"));
+  try {
+    let from = path;
+    if (has("ffmpeg")) {
+      from = join(tmp, "p.png");
+      const r = spawnSync(
+        "ffmpeg",
+        ["-y", "-loglevel", "error", "-i", path, "-frames:v", "1"].concat([
+          "-vf",
+          "scale='if(lt(iw,3000),iw*2,iw)':-2",
+          from,
+        ]),
+        { windowsHide: true },
+      );
+      if (r.status !== 0) from = path;
+    }
+    const r = spawnSync("tesseract", [from, "-", "--psm", "11"], {
+      encoding: "utf8",
+      timeout: 120_000,
+      windowsHide: true,
+    });
+    return r.status === 0 ? r.stdout : null;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** The files git holds or would add (never an ignored one, such as the generated manuals site). */
+export function publicFiles(root: string): string[] {
+  const r = spawnSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 << 20, windowsHide: true },
+  );
+  if (r.status !== 0) throw new Error(`git ls-files: ${r.stderr}`);
+  const config = join(root, "_config.yml");
+  const excluded = existsSync(config)
+    ? siteExcludes(readFileSync(config, "utf8"))
+    : [];
+  return [...new Set(r.stdout.split("\0"))]
+    .filter((f) => f && isPublic(f, excluded) && existsSync(join(root, f)))
+    .sort();
+}
+
+export function readList(root: string): Listed[] {
+  const j = readJson(join(root, PICTURE_LIST)) as {
+    pictures?: Listed[];
+  } | null;
+  return Array.isArray(j?.pictures) ? j.pictures : [];
+}
+
+/** Everything private or unlisted on the public pages of the repository at `root`. */
+export function checkPublic(root: string, names: PrivateName[]): Finding[] {
+  const out: Finding[] = [];
+  const pictures: { file: string; sha256: string }[] = [];
+  for (const file of publicFiles(root)) {
+    out.push(
+      ...findPrivate(file, file, names).map((f) => ({
+        ...f,
+        line: 0,
+        what: `${f.what} in the file name`,
+      })),
+    );
+    if (FONT.test(file)) continue;
+    const bytes = readFileSync(join(root, file));
+    if (isPicture(file)) {
+      pictures.push({ file, sha256: sha256(bytes) });
+      out.push(...findPrivate(file, textLayer(file, bytes), names));
+    } else
+      out.push(
+        ...findPrivate(file, bytes.toString("utf8"), names, (p) =>
+          existsSync(join(root, p)),
+        ),
+      );
+  }
+  out.push(
+    ...pictureProblems(pictures, readList(root), (f) =>
+      existsSync(join(root, f)),
+    ),
+  );
+  return out;
+}
+
+const line = (f: Finding, show: boolean) =>
+  `  ${f.file}${f.line ? `:${f.line}` : ""}: ${f.what}${show && f.text ? ` (${f.text})` : ""}`;
+
+/** `--list <maker> <picture>...`: put these pictures in the list, their drawn words read first. */
+export function listPictures(
+  root: string,
+  maker: string,
+  files: string[],
+  names: PrivateName[],
+  words: (path: string) => string | null = drawnWords,
+): Finding[] {
+  if (!existsSync(join(root, maker)))
+    return [{ file: maker, line: 0, what: "no such file here" }];
+  const bad: Finding[] = [];
+  const by = new Map(
+    readList(root)
+      .filter((l) => existsSync(join(root, l.file)))
+      .map((l) => [l.file, l]),
+  );
+  for (const file of files) {
+    const bytes = readFileSync(join(root, file));
+    const svg = extname(file).toLowerCase() === ".svg";
+    const drawn = svg ? null : words(join(root, file));
+    const found = findPrivate(
+      file,
+      `${textLayer(file, bytes)}\n${drawn ?? ""}`,
+      names,
+    ).map((f) => ({ ...f, line: 0, what: `${f.what} in the picture` }));
+    if (found.length) {
+      bad.push(...found);
+      continue;
+    }
+    by.set(file, {
+      file,
+      sha256: sha256(bytes),
+      made_by: maker,
+      words: svg ? "text" : drawn === null ? "not read" : "tesseract",
+    });
+  }
+  const pictures = [...by.values()].sort((a, b) => (a.file < b.file ? -1 : 1));
+  writeFileSync(
+    join(root, PICTURE_LIST),
+    `${JSON.stringify({ about: "Every picture on the public pages, its SHA-256 and what made it. Written by: bun scripts/public-names.ts --list <maker> <picture>...", pictures }, null, 2)}\n`,
+  );
+  return bad;
+}
+
+if (import.meta.main) {
+  const root = resolve(import.meta.dir, "..");
+  const args = process.argv.slice(2);
+  const show = args.includes("--show");
+  const names = [
+    ...namesHere(getFleetHome()),
+    ...(args.includes("--fleet") ? namesOfFleet() : []),
+  ];
+  const at = args.indexOf("--list");
+  const bad =
+    at >= 0
+      ? listPictures(
+          root,
+          args[at + 1] ?? "",
+          args.slice(at + 2).filter((a) => !a.startsWith("--")),
+          names,
+        )
+      : checkPublic(root, names);
+  if (bad.length) {
+    console.error(
+      `Public pages check failed: ${bad.length} place(s) hold private text or an unlisted picture:`,
+    );
+    for (const f of bad) console.error(line(f, show));
+    console.error(
+      "Use a made-up name (my-mac, my-pc, 192.0.2.x). See docs/what-not-to-commit.md. --show prints the text found.",
+    );
+    process.exit(1);
+  }
+  console.log(
+    at >= 0
+      ? `listed in ${PICTURE_LIST}`
+      : `Public pages check passed (${names.length} private names of this machine looked for).`,
+  );
+}

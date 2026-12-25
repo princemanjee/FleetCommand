@@ -160,7 +160,7 @@ flowchart LR
     FC -. reads secret values at run time .-> OS
 ```
 
-- **Fleet Home:** By default, `<fleet root>/FleetCommand/.fleet/home` (ignored by Git). On a Mac, the default fleet root is `~/Documents/GitHub`. On Windows, it is `W:\Code\Github` if a `FleetCommand` checkout lives there, or `~/Documents/GitHub`, or whatever folder `FLEET_ROOT` names.
+- **Fleet Home:** By default, `<fleet root>/FleetCommand/.fleet/home` (ignored by Git). On a Mac, the default fleet root is `~/Documents/GitHub`. On Windows, it is the folder `FLEET_ROOT` names (`C:\Code` in this manual's examples), else `~/Documents/GitHub`.
 - **Older Fleet Home locations (legacy fallback):** If a Fleet Home already exists at `~/Library/Application Support/FleetCommand` (Mac) or `%LOCALAPPDATA%\FleetCommand` (Windows) and no Fleet Home exists inside the repository yet, `fleetctl` keeps reading the old folder until you run `fleetctl fleet move-home`.
 - **Override for isolated testing:** Set the `FLEET_HOME` environment variable to point `fleetctl` at any temporary folder. Run `fleetctl fleet home` at any time to see the active path.
 - **Herdr Home:** `~/.config/herdr-app` on a Mac and `%USERPROFILE%\.config\herdr-app` on Windows. Override it with `HERDR_APP_HOME` or `--home <dir>`.
@@ -380,8 +380,8 @@ Every winget call the installer makes, on any PC, names the `winget` source (`--
 | Bun (only to build from source) | `%USERPROFILE%\.bun\bin\bun.exe` |
 | OpenSSH client (to reach a Mac) | `C:\Windows\System32\OpenSSH\ssh.exe` (Windows built-in) |
 | Installed `fleetctl.exe` | `%USERPROFILE%\bin\fleetctl.exe` or `%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe` |
-| Fleet root (repositories folder) | `W:\Code\Github` (checked before `~/Documents/GitHub`; override with `$env:FLEET_ROOT`) |
-| Fleet Home | `W:\Code\Github\FleetCommand\.fleet\home` (First Mate folder: `...\home\first-mate`; override with `$env:FLEET_HOME`) |
+| Fleet root (repositories folder) | The folder `$env:FLEET_ROOT` names, `C:\Code` in these examples; else `~/Documents/GitHub` |
+| Fleet Home | `C:\Code\FleetCommand\.fleet\home` (First Mate folder: `...\home\first-mate`; override with `$env:FLEET_HOME`) |
 | Herdr Home | `%USERPROFILE%\.config\herdr-app` (override with `$env:HERDR_APP_HOME` or `--home <dir>`) |
 
 > **PowerShell environment variable syntax:** In PowerShell, set environment variables with `$env:FLEET_HOME = 'D:\scratch\fleet'` on its own line rather than prefixing a command (`FLEET_HOME=... fleetctl ...`). For contributors, installing the repository pre-commit hook uses the same command as on a Mac: `git config core.hooksPath .githooks`.
@@ -444,13 +444,13 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\fleetctl" | Out-
 
    Install **Herdr** from `https://herdr.dev` and open it once.
 2. Open a new PowerShell window so your updated `PATH` takes effect.
-3. Sign in to GitHub and clone FleetCommand into your repositories folder (for example `W:\Code\Github\FleetCommand` or `$HOME\Documents\GitHub\FleetCommand`):
+3. Sign in to GitHub and clone FleetCommand into your repositories folder (for example `C:\Code\FleetCommand` or `$HOME\Documents\GitHub\FleetCommand`):
 
    ```powershell
    gh auth login --web --git-protocol https
    gh auth setup-git
-   git clone <fleetcommand-repo-url> W:\Code\Github\FleetCommand
-   Set-Location W:\Code\Github\FleetCommand
+   git clone <fleetcommand-repo-url> C:\Code\FleetCommand
+   Set-Location C:\Code\FleetCommand
    ```
 
 4. Install dependencies, compile the Windows binary, and verify it:
@@ -475,11 +475,11 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\fleetctl" | Out-
 
 If another machine already built `dist/`, you do not need Bun on the Windows PC:
 
-1. Copy `dist\fleetctl-windows-x64.exe` together with `dist\layouts\`, `dist\mods\`, `dist\themes\`, and `dist\assets\` into one folder on the PC (for example `W:\fleetctl-release\`).
+1. Copy `dist\fleetctl-windows-x64.exe` together with `dist\layouts\`, `dist\mods\`, `dist\themes\`, and `dist\assets\` into one folder on the PC (for example `C:\fleetctl-release\`).
 2. Run the binary's own upgrade command to place `fleetctl.exe` on your User `PATH` and install the UI in one step:
 
    ```powershell
-   Set-Location W:\fleetctl-release
+   Set-Location C:\fleetctl-release
    .\fleetctl-windows-x64.exe upgrade --to "$env:LOCALAPPDATA\Programs\fleetctl\fleetctl.exe"
    ```
 
@@ -505,7 +505,7 @@ If another machine already built `dist/`, you do not need Bun on the Windows PC:
 3. If you did not run `upgrade` already, install the FleetView UI from your FleetCommand folder:
 
    ```powershell
-   Set-Location W:\Code\Github\FleetCommand
+   Set-Location C:\Code\FleetCommand
    fleetctl install ui
    ```
 
@@ -602,7 +602,7 @@ With SSH on (Step 1), this one command installs FleetCommand on the second machi
 fleetctl sector add <user>@<host> [--name <name>]
 ```
 
-It reaches the machine over SSH, tells whether it is a Mac, a PC or a Linux machine, sends it the matching one-line installer (`install.sh` for a Mac or Linux, `install.ps1` for a PC, the copy built into this `fleetctl`) and runs it there, then joins it with herdr-core's `machine.add` so it shows in `fleetctl sector ls`. The name defaults to the host part of the target. A target may carry an SSH port, as in `fleet@10.0.0.214:2221`. It refuses, changing nothing, when SSH cannot reach the machine without a password (and says how to turn SSH on and copy your key). On Linux the installer installs missing packages with `sudo`, which cannot ask for a password over this connection: give the account sudo without a password (or connect as root) first; otherwise it says so before it starts, and the installer stops at the first package it cannot install. A machine that already has a working `fleetctl` is only connected: nothing is cloned or installed there, and the command says the version it found. Running it again on a machine already in the fleet reconnects it, never adding it twice; the installer runs again only when `fleetctl` does not work there. An install that stops before FleetCommand works takes away the copy it had started. The installer never signs in for you; sign in on the new machine with the checklist it prints.
+It reaches the machine over SSH, tells whether it is a Mac, a PC or a Linux machine, sends it the matching one-line installer (`install.sh` for a Mac or Linux, `install.ps1` for a PC, the copy built into this `fleetctl`) and runs it there, then joins it with herdr-core's `machine.add` so it shows in `fleetctl sector ls`. The name defaults to the host part of the target. A target may carry an SSH port, as in `fleet@192.0.2.10:2221`. It refuses, changing nothing, when SSH cannot reach the machine without a password (and says how to turn SSH on and copy your key). On Linux the installer installs missing packages with `sudo`, which cannot ask for a password over this connection: give the account sudo without a password (or connect as root) first; otherwise it says so before it starts, and the installer stops at the first package it cannot install. A machine that already has a working `fleetctl` is only connected: nothing is cloned or installed there, and the command says the version it found. Running it again on a machine already in the fleet reconnects it, never adding it twice; the installer runs again only when `fleetctl` does not work there. An install that stops before FleetCommand works takes away the copy it had started. The installer never signs in for you; sign in on the new machine with the checklist it prints.
 
 **Method A — Add one machine directly (also installs `hc` on the other machine if needed):**
 
@@ -670,11 +670,11 @@ Pass `--fleet-cwd <remote-repo-path>` whenever a remote `fleetctl` command acts 
 
 ### Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)
 
-1. If your repositories live in different paths on Mac and Windows (for example `~/Documents/GitHub` on a Mac and `W:\Code\Github` on Windows), set each machine's projects folder so `fleetctl` displays paths in the same `~/<repo>` form everywhere:
+1. If your repositories live in different paths on Mac and Windows (for example `~/Documents/GitHub` on a Mac and `C:\Code` on Windows), set each machine's projects folder so `fleetctl` displays paths in the same `~/<repo>` form everywhere:
 
    ```sh
    fleetctl fleet root ~/Documents/GitHub    # on a Mac
-   fleetctl fleet root W:\Code\Github        # on Windows (PC)
+   fleetctl fleet root C:\Code        # on Windows (PC)
    ```
 
    Run `fleetctl fleet root` with no arguments to inspect the current setting, or `fleetctl fleet root --clear` to clear it.
@@ -745,11 +745,11 @@ Running `bun run upgrade` a second time on the same commit reports everything as
 
 ### On Windows (PC)
 
-1. Open PowerShell in your registered FleetCommand checkout (for example `W:\Code\Github\FleetCommand`).
+1. Open PowerShell in your registered FleetCommand checkout (for example `C:\Code\FleetCommand`).
 2. Pull the latest changes and run the upgrade:
 
    ```powershell
-   Set-Location W:\Code\Github\FleetCommand
+   Set-Location C:\Code\FleetCommand
    git pull
    bun run upgrade
    ```
@@ -796,7 +796,7 @@ fleetctl fleet move-home
 fleetctl fleet leftovers
 ```
 
-`fleetctl fleet move-home` stops the old watcher, copies every file with SHA-256 verification, and copies `settings.json` last so the switch is atomic. On Windows, it also copies `C:\fc-work` into `W:\Code\Github\FleetCommand\.fleet\fc-work` when present. It then restarts the watcher in the new folder and deletes nothing. Inspect `fleetctl fleet leftovers` before deleting old folders yourself, and restart the First Mate by closing its terminal and running `fleetctl hq`.
+`fleetctl fleet move-home` stops the old watcher, copies every file with SHA-256 verification, and copies `settings.json` last so the switch is atomic. On Windows, it also copies `C:\fc-work` into `C:\Code\FleetCommand\.fleet\fc-work` when present. It then restarts the watcher in the new folder and deletes nothing. Inspect `fleetctl fleet leftovers` before deleting old folders yourself, and restart the First Mate by closing its terminal and running `fleetctl hq`.
 
 If `fleetctl doctor` or `bun run upgrade` reports a repository is registered outside your projects folder, preview and move the registration with:
 
@@ -892,7 +892,7 @@ Run these Windows-specific checks in PowerShell to confirm `PATH`, Herdr mod, an
 where.exe fleetctl
 fleetctl hc status
 herdr-app check "$env:USERPROFILE\.config\herdr-app\mods\fleet-view"
-fleetctl doctor W:\Code\Github\FleetCommand
+fleetctl doctor C:\Code\FleetCommand
 fleetctl secret list
 ```
 
@@ -1040,7 +1040,7 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
      "$herdr\fleetcommand-ui.json" -ErrorAction SilentlyContinue
    ```
 
-4. Remove the Fleet Home and any legacy folders listed by `fleetctl fleet leftovers` (for example `W:\Code\Github\FleetCommand\.fleet\home`, `%LOCALAPPDATA%\FleetCommand`, and `C:\fc-work` if present).
+4. Remove the Fleet Home and any legacy folders listed by `fleetctl fleet leftovers` (for example `C:\Code\FleetCommand\.fleet\home`, `%LOCALAPPDATA%\FleetCommand`, and `C:\fc-work` if present).
 5. *(Optional)* Delete the FleetCommand repository folder and run `npm uninstall -g rea-agents`.
 
 ## Troubleshooting
@@ -1077,7 +1077,7 @@ The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun
 
 ### On Windows (PC)
 
-- `failure_log` defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+- `failure_log` defaults to the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`).
 
 ### The Berth Sandbox
 

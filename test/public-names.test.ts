@@ -1,0 +1,181 @@
+// The public pages check (scripts/public-names.ts, task P24.SS3.SH1.T6). Every name here is made up; the private
+// addresses are put together when the test runs, so no page or test holds one.
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+  checkPublic,
+  findPrivate,
+  isPublic,
+  listPictures,
+  namesHere,
+  privateNames,
+  readList,
+  siteExcludes,
+  textLayer,
+} from "../scripts/public-names.ts";
+
+const addr = (...n: number[]) => n.join(".");
+const names = privateNames({
+  projects: [
+    { name: "TidePool", path: "Q:\\Works\\Repos\\TidePool" },
+    { name: "Harbour", path: "Q:\\Works\\Repos\\Harbour" },
+    { name: "FleetCommand", path: "Q:\\Works\\Repos\\FleetCommand" },
+    { name: "Scratchy", path: "/tmp/x/Scratchy" },
+  ],
+  machines: ["den-desktop.local", "windows", "fc-ubuntu", undefined],
+  users: ["marigold", "root"],
+});
+const what = (text: string) =>
+  findPrivate("docs/a.md", text, names).map((f) => f.what);
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+function repo(files: Record<string, string | Buffer>): string {
+  const d = mkdtempSync(join(tmpdir(), "fc-public-"));
+  dirs.push(d);
+  spawnSync("git", ["init", "-q"], { cwd: d, windowsHide: true });
+  for (const [f, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(d, f)), { recursive: true });
+    writeFileSync(join(d, f), body);
+  }
+  return d;
+}
+
+/** A PNG file's bytes holding one text chunk (its checksums are not looked at). */
+function png(text: string): Buffer {
+  const body = Buffer.from(`Comment\0${text}`);
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(body.length);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    len,
+    Buffer.from("tEXt"),
+    body,
+    Buffer.alloc(4),
+  ]);
+}
+
+describe("what counts as private", () => {
+  test("private addresses are refused; example, loopback and version numbers are not", () => {
+    for (const a of [
+      addr(10, 0, 0, 7),
+      addr(192, 168, 1, 20),
+      addr(172, 19, 0, 2),
+      addr(100, 101, 2, 3),
+    ])
+      expect(what(`ssh me@${a}:22`)).toEqual(["private network address"]);
+    expect(
+      what("192.0.2.10 127.0.0.1 203.0.113.4 172.15.0.1 100.20.1.1 0.10.3"),
+    ).toEqual([]);
+  });
+
+  test("a whole address range names no machine; a real file of this repository may carry a machine's name", () => {
+    expect(what(`from ${addr(172, 16, 0, 0)}/12`)).toEqual([]);
+    const line = "see test/den-desktop.test.ts";
+    const found = (real: boolean) =>
+      findPrivate("docs/a.md", line, names, () => real).length;
+    expect(found(true)).toBe(0);
+    expect(found(false)).toBe(1);
+  });
+
+  test("a project's name is refused as a whole word, in any case when it is no ordinary word", () => {
+    expect(what("open tidepool now")).toEqual(["real project name"]);
+    expect(what("TidePools")).toEqual([]);
+    expect(what("the Harbour plan")).toEqual(["real project name"]);
+    expect(what("a harbour wall")).toEqual([]);
+  });
+
+  test("allowed projects, a test's own project and shared machine names are not private", () => {
+    expect(what("FleetCommand Scratchy windows fc-ubuntu root")).toEqual([]);
+  });
+
+  test("machine, account and project folder are refused, whichever way the slashes lean", () => {
+    expect(what("on DEN-Desktop.local")).toEqual(["real machine name"]);
+    expect(what("marigold@my-mac")).toEqual(["real account name"]);
+    expect(what("cd q:/works/repos/new")).toEqual(["real project folder"]);
+    expect(what("Q:\\\\Works\\\\Repos")).toEqual(["real project folder"]);
+  });
+
+  test("the names come from the fleet home it is given", () => {
+    const home = repo({
+      "spacedocks.json": JSON.stringify([
+        { name: "TidePool", path: "/srv/code/TidePool" },
+      ]),
+      "fleet-members.json": JSON.stringify({ members: [{ name: "den-pc" }] }),
+    });
+    const got = namesHere(home).map((n) => n.name);
+    expect(got).toContain("TidePool");
+    expect(got).toContain("den-pc");
+    expect(got).toContain("/srv/code");
+  });
+
+  test("docs, assets and the site's own pages are public; code and plans are not", () => {
+    for (const f of [
+      "docs/a/b.md",
+      "assets/img/x.png",
+      "_data/nav.yml",
+      "index.html",
+      "README.md",
+    ])
+      expect(isPublic(f)).toBe(true);
+    for (const f of ["src/a.ts", ".scratch/x.md", "mods/fleet-view/README.md"])
+      expect(isPublic(f)).toBe(false);
+    const off = siteExcludes(
+      "title: x\nexclude:\n  - README.md\n  # why\n  - CHANGELOG.md\nnext:\n  - about.md\n",
+    );
+    expect(off).toEqual(["README.md", "CHANGELOG.md"]);
+    expect(isPublic("CHANGELOG.md", off)).toBe(false);
+    expect(isPublic("README.md", off)).toBe(true);
+    expect(isPublic("about.md", off)).toBe(true);
+  });
+});
+
+describe("pictures", () => {
+  test("the text a PNG and an SVG carry is read", () => {
+    expect(textLayer("a.png", png("from TidePool"))).toContain("TidePool");
+    expect(textLayer("a.svg", Buffer.from("<text>hi</text>"))).toContain("hi");
+  });
+
+  test("a new, a changed and a missing picture are refused until they are listed with what made them", () => {
+    const d = repo({ "assets/a.png": png("one"), "scripts/make.ts": "" });
+    expect(checkPublic(d, names).map((f) => f.what)[0]).toMatch(/new picture/);
+    expect(
+      listPictures(d, "scripts/make.ts", ["assets/a.png"], names, () => ""),
+    ).toEqual([]);
+    expect(checkPublic(d, names)).toEqual([]);
+    writeFileSync(join(d, "assets/a.png"), png("two"));
+    expect(checkPublic(d, names)[0]?.what).toMatch(/changed/);
+    rmSync(join(d, "assets/a.png"));
+    expect(checkPublic(d, names)[0]?.what).toMatch(/gone/);
+  });
+
+  test("a picture is not listed when its drawn words hold a private name, or its maker is no file here", () => {
+    const d = repo({ "assets/a.png": png("one"), "scripts/make.ts": "" });
+    const list = (maker: string, words: string | null) =>
+      listPictures(d, maker, ["assets/a.png"], names, () => words);
+    expect(list("scripts/make.ts", "Plan of TidePool")[0]?.what).toBe(
+      "real project name in the picture",
+    );
+    expect(readList(d)).toEqual([]);
+    expect(list("scripts/none.ts", "")[0]?.what).toBe("no such file here");
+    expect(list("scripts/make.ts", null)).toEqual([]);
+    expect(readList(d)[0]?.words).toBe("not read");
+  });
+});
+
+test("a private address put into a docs page is refused, by file and line", () => {
+  const d = repo({ "docs/a.md": `ok\nhost ${addr(10, 1, 2, 3)}\n` });
+  expect(checkPublic(d, names)).toEqual([
+    {
+      file: "docs/a.md",
+      line: 2,
+      what: "private network address",
+      text: addr(10, 1, 2, 3),
+    },
+  ]);
+});
