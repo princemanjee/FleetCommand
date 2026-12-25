@@ -32,6 +32,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { noteChat } from "./chat-log.ts";
 import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const LEDGER_SCHEMA_VERSION = 1;
 export const LEDGER_FILE = "events.jsonl";
@@ -642,6 +643,8 @@ export async function withLedgerLock<T>(
   o: Pick<LedgerOptions, "lockTimeoutMs" | "staleMs">,
   fn: () => T | Promise<T>,
 ): Promise<T> {
+  // Every change to a plan, a ledger or an inbox takes this lock first.
+  refuseRealWrite(file, "a real project's plan or ledger");
   const lock = `${file}.lock`;
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
@@ -741,6 +744,8 @@ export async function appendEvent(
       ? undefined
       : joinPath(p, normalizePath(mirrorDir, p), LEDGER_FILE);
   const line = Buffer.from(`${JSON.stringify(record)}\n`, "utf8");
+  if (mirror !== undefined)
+    refuseRealWrite(mirror, "a ledger's copy in the real fleet home");
 
   return withLedgerLock(file, o, () => {
     // A crashed writer can leave a torn last line; start ours on a fresh line so it stays whole.
