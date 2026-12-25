@@ -1514,39 +1514,25 @@ local_allowed = false
     const inLooks: { spec: PageOf; captures: Capture[] }[][] = [];
     for (const look of LOOKS.filter((l) => looks.includes(l.id))) {
       // The plain layout takes its colours from the system's light or dark setting, which a check must not depend on
-      // or change. So a copy of it that names one theme is put into the throwaway home and switched to.
-      const plain = JSON.parse(
-        readFileSync(join(appHome, "layouts", `${look.layout}.json`), "utf8"),
-      ) as Record<string, unknown>;
-      const name = `${look.layout}-${look.id}`;
-      writeFileSync(
-        join(appHome, "layouts", `${name}.json`),
-        JSON.stringify({ ...plain, theme: look.theme }),
-      );
-      const sw = sh(app, ["do", "layout.switch", "--name", name]);
+      // or change. So the throwaway home's copy of it is made to name one theme. It keeps its name: FleetView knows
+      // its own two layouts by name, and under another name its parts stopped reading. The window goes to the
+      // LCARS layout first, so that the switch is a switch and the file is read again.
+      const file = join(appHome, "layouts", `${look.layout}.json`);
+      const plain = JSON.parse(readFileSync(file, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      writeFileSync(file, JSON.stringify({ ...plain, theme: look.theme }));
+      sh(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
+      await sleep(5000);
+      const sw = sh(app, ["do", "layout.switch", "--name", look.layout]);
       if (sw.status !== 0)
         runFaults.push(
           `the window did not switch to the ${look.name}: ${sw.stderr.trim().slice(0, 200)}`,
         );
-      // A layout switch builds every part again and each reads again. The pages are visited when the status bar has
-      // its values, as after a start; how long that took is said, and more than 90 seconds is a fault of the run.
-      const switched = Date.now();
+      // A layout switch builds every part again and each reads again. Nothing more is waited for than these ten
+      // seconds: a part that still says "reading…" after them is seen by the rules, on the page where it is.
       await sleep(10_000);
-      for (;;) {
-        sh(app, ["shot", join(tree, "first-draw.png")]);
-        const bar = (await words()).find((p) => p.part === "status");
-        if (bar && !bar.words.some((w) => /reading(…|\.\.\.)/.test(w))) break;
-        if (Date.now() - switched > 90_000) {
-          runFaults.push(
-            `90 seconds after the switch to the ${look.name} the status bar still said that it was reading`,
-          );
-          break;
-        }
-        await sleep(3000);
-      }
-      note(
-        `the ${look.name}: the status bar had its values ${Math.round((Date.now() - switched) / 1000)} s after the switch`,
-      );
       const rows: { spec: PageOf; captures: Capture[] }[] = [];
       for (const spec of pages) {
         rows.push({
