@@ -196,10 +196,6 @@ t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     <repo>/.flee
 
 In FleetView, a repository's **Tasks** page shows the same. The **Blocked** and **Waiting** filters along the top count the tasks that wait on someone.
 
-![A repository's Tasks page with seven tasks in progress](img/tasks.png)
-
-*The Tasks page. Each card is a task; the dot by the agent shows its state. The chat on the right talks to the First Mate.*
-
 ```mermaid
 flowchart TD
   A["fleetctl agent ls"] --> W["working"]
@@ -315,10 +311,6 @@ fleetctl reject <id> --words "Not this way"
 
 An agent waiting with `fleetctl wait-approval <id>` exits 0 on approval, 1 on rejection and 2 on its timeout.
 
-![The Mailbox with open approval requests](img/mailbox.png)
-
-*The Mailbox. Open items are grouped as Blocked, Review and Messages; the keys are shown along the top.*
-
 ### A pop-up asks to Hold or Run now
 
 **What you see:** a small pop-up in the bottom-right corner counts down 30 seconds before a step that opens a window or takes a screenshot.
@@ -346,10 +338,6 @@ fleetctl exec --on <machine> -- git --version   # can it run a program?
 | Listed, but `fleet ls` does not show it | Its `fleetctl` is not on its PATH | Install it there; or set `FLEETCTL_REMOTE_PROGRAM` here to its path |
 | Listed as incompatible | Different release | [Build mismatch between machines](#build-mismatch-between-machines) |
 
-![Fleet topology showing both fleets](img/topology.png)
-
-*Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.*
-
 ### On a Mac
 
 The PC reaches the Mac through **Remote Login**. Turn it on in **System Settings > General > Sharing > Remote Login**. `scripts/new-machine.sh` tries to do it and prints the line to add this Mac on the other machine:
@@ -370,14 +358,6 @@ hc machine add <user>@<mac name>.local --install
   ssh macstudios-mac-studio "echo ok"
   hc machine ls
   ```
-
-![The PC's own page on the Machines screen](img/pc-machine-windows.png)
-
-*The Machines page on the PC: `windows` is this machine, the Mac is listed under it, and the status bar reads `2/2 online`.*
-
-![Fleet topology seen from the PC](img/pc-topology.png)
-
-*Fleet topology on the PC. "This fleet" is the PC; the Mac's fleet is listed below it with its own agents.*
 
 ## Build mismatch between machines
 

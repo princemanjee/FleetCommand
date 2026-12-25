@@ -11,6 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** Merge `patch` into the settings.json in `homeDir` and replace the file atomically. */
 export function updateSettingsFile(
@@ -24,6 +25,7 @@ export function updateSettingsFile(
     throw new Error(`${file} does not hold a JSON object; fix it by hand`);
   const text = `${JSON.stringify({ ...raw, ...patch }, null, 2)}\n`;
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   const fd = openSync(tmp, "w");
   try {
     writeSync(fd, text);

@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The largest file the chat takes: 10 MiB (a full-screen screenshot is 1 to 6 MB). */
 export const CHAT_FILE_MAX = 10 * 1024 * 1024;
@@ -127,6 +128,7 @@ export function attachFiles(
       );
     used.add(name.toLowerCase());
     const to = target(o.fleetHome, id, name);
+    refuseRealWrite(to, "the real fleet home");
     writeFileSync(to, readFileSync(p));
     return described(id, to, size);
   });
@@ -154,6 +156,7 @@ export function receiveFile(
   else {
     if (!existsSync(to))
       throw new ChatFileError(`part ${part} came before part 1`);
+    refuseRealWrite(to, "the real fleet home");
     appendFileSync(to, bytes);
   }
   const size = statSync(to).size;
@@ -175,6 +178,7 @@ export function keepThumbs(files: ChatFile[], dir: string | undefined): void {
     try {
       const to = join(dir, f.id);
       mkdirSync(to, { recursive: true });
+      refuseRealWrite(join(to, f.name), "the real fleet home");
       writeFileSync(join(to, f.name), readFileSync(f.path));
     } catch {
       // a thumbnail is a nicety: the file itself was attached
@@ -238,6 +242,7 @@ export const readClipboardImage: ClipboardReader = (to, platform) => {
   ] as const) {
     const r = spawnSync(cmd, [...args], { timeout: 20_000, windowsHide: true });
     if (r.status === 0 && r.stdout && r.stdout.length > 0) {
+      refuseRealWrite(to, "the real fleet home");
       writeFileSync(to, r.stdout);
       return { ok: true };
     }
