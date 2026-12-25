@@ -156,12 +156,15 @@ describe("project views lay out in app units at any zoom (t156)", () => {
 describe("Plan tab task panel (t156)", () => {
   it("makes the Chat message field in the click, not during render", () => {
     const pv = src("planview.js");
-    // the only InputState.new is inside selectTask, which the click handlers call
-    const made = pv.split("\n").filter((l) => l.includes("InputState.new("));
-    expect(made.length).toBe(1);
-    expect(pv).toMatch(
-      /function selectTask\(p, s, id\) \{[\s\S]*?InputState\.new\(/,
-    );
+    // every InputState.new (the Chat box, and a card's comment box since P21.SS2.SH1.T2) is inside selectTask,
+    // which the click handlers call
+    const count = (s: string) => s.split("InputState.new(").length - 1;
+    const body =
+      /function selectTask\(p, s, id, tab = "detail"\) \{[\s\S]*?\n\}\n/.exec(
+        pv,
+      )?.[0] ?? "";
+    expect(count(body)).toBe(2);
+    expect(count(pv)).toBe(2);
     expect(pv).not.toContain("s.input ??= InputState.new");
     // Task P10.SS1.SH1.T84: a work item is selected the same way, to show its detail.
     expect(pv).toContain("if (isTask || isItem) selectTask(p, s, item.id);");

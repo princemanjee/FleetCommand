@@ -236,6 +236,35 @@ export function agentChip(task, terminal) {
   return { agent, state, report, text: `${agent} · ${state}` };
 }
 
+// ---------------------------------------------------------------- a card's comments (task P21.SS2.SH1.T2)
+/** `fleetctl task comments <id> --json`: notes, the agent's reports, dispatches, acceptances and rejections, oldest first. */
+export const commentsCall = (task, root) => [["task", "comments", String(task)], { json: true, ...rootOpt(root) }];
+/** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. */
+export const commentCall = (task, text, root) => [["task", "note", String(task), String(text)], { by: "admiral", ...rootOpt(root) }];
+const OWNER_BY = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
+const SYSTEM_BY = new Set(["system", "fleetctl", "watcher"]);
+/** The kind of a comment from who wrote it; the same rule as src/task-comments.ts. */
+export function commentKind(by) {
+  const name = String(by ?? "").trim().toLowerCase();
+  return OWNER_BY.has(name) ? "owner" : SYSTEM_BY.has(name) ? "system" : "agent";
+}
+/** The comments the plan itself holds (its notes), shown until fleetctl has answered and in a demo. */
+export const noteComments = (task) => arr(task?.notes).filter((n) => n && typeof n === "object").map((n) => ({ ...n, kind: commentKind(n.by), source: "note" }));
+const RECEIPT_WORDS = { accepted: "sent, waiting for the agent", delivered: "delivered to the agent", completed: "the agent has finished with it", cancelled: "cancelled before the agent got it" };
+/**
+ * The rows the Comments tab draws: `{ kind, who, text, ts, foot }`. `foot` is an owner's comment's receipt, or that it
+ * stands on the card only; for a report it is its state. Bad input is no rows.
+ */
+export function commentRows(list) {
+  return arr(list).filter((c) => c && typeof c === "object").map((c) => ({
+    kind: c.kind,
+    who: c.kind === "owner" ? "Fleet Admiral" : c.kind === "system" ? "FleetCommand" : String(c.by ?? "agent"),
+    text: String(c.text ?? ""),
+    ts: c.ts,
+    foot: c.kind === "owner" ? (c.receipt ? (RECEIPT_WORDS[c.receipt.state] ?? String(c.receipt.state)) : "on the card only") : c.source === "report" && c.state ? `report: ${c.state}` : "",
+  }));
+}
+
 // ---------------------------------------------------------------- the task panel
 // Chat: the message goes to the Commander's steering inbox (`inbox send`), which survives a restart.
 export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text), "--from", "admiral"], rootOpt(root)];

@@ -714,7 +714,7 @@ function wtSend(host, cx, s, p, x) {
       const r = await say(p.slug, x.agent || "all", msg, x.id);
       if (!r.ok) { s.busy = false; toast("Comment not sent", r.err, "error"); cx.notify(); return; }
       if (engineHas("task", "note")) {
-        const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty" });
+        const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty", "no-send": true });
         if (!r2.ok) toast("Not saved as a task note", r2.err, "warning");
       }
       toast("Comment sent", `${x.agent || "the team"} · ${file}:${line}`, "success");
