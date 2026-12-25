@@ -12,7 +12,7 @@ import {
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
-  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText,
+  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
@@ -632,7 +632,8 @@ function terminalTab(host, t, p, x, w, live, events) {
     .when(!live && startPending(p, x.id), (el) => el.child(div().id("mp-tp-term-starting").text_size(T.text.sm).text_color(t.dim).child("Starting…")))
     // Why the last start was refused, whole: the notice shows only its first words.
     .when(!live && Boolean(startRefused(p, x.id)), (el) => el.child(div().id("mp-tp-term-refused").w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(BAD)
-      .child(`Not started. ${refusalText(startRefused(p, x.id), x.id)}`)))
+      .child(`Not started. ${refusalText(startRefused(p, x.id))}`)))
+    .when(!live && Boolean(fitTemplate(startRefused(p, x.id))), (el) => el.child(h_flex().child(button(t, "mp-tp-term-use", `Use ${fitTemplate(startRefused(p, x.id))}`, () => useFitTemplate(p, x.id), { small: true, primary: true }))))
     .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(isEngineProject(p) ? `No Commander on this task. fleetctl dispatch ${x.id} puts one on it.` : "Assign an agent to work on this task (… → Reassign).")))
     .when(Boolean(w), (el) => el.child(h_flex().min_h(T.h.rowDense).gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
