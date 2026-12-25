@@ -62,21 +62,24 @@ const must = (...a: string[]) => {
     throw new Error(`fleetctl ${a.join(" ")}: ${r.stdout}${r.stderr}`);
   return r.stdout.trim();
 };
-// `claude` on this PATH is the stand-in harness, compiled so that every system finds it as a program.
+// `claude` and `agy` on this PATH are the stand-in harness, compiled so that every system finds it as a program. Both,
+// because a template may name either: a researcher start once ran the real `agy`.
 const bin = join(tree, "bin");
 mkdirSync(bin);
-const built = spawnSync(
-  process.execPath,
-  [
-    "build",
-    "--compile",
-    resolve(import.meta.dir, "..", "test", "fixtures", "fake-harness.mjs"),
-    "--outfile",
-    join(bin, win ? "claude.exe" : "claude"),
-  ],
-  { encoding: "utf8" },
-);
-if (built.status !== 0) throw new Error(`stand-in: ${built.stderr}`);
+for (const name of ["claude", "agy"]) {
+  const built = spawnSync(
+    process.execPath,
+    [
+      "build",
+      "--compile",
+      resolve(import.meta.dir, "..", "test", "fixtures", "fake-harness.mjs"),
+      "--outfile",
+      join(bin, win ? `${name}.exe` : name),
+    ],
+    { encoding: "utf8" },
+  );
+  if (built.status !== 0) throw new Error(`stand-in: ${built.stderr}`);
+}
 process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
 
 must("commission", repo);
@@ -93,7 +96,8 @@ const task = addTask("Build the camera");
 const research = addTask("Research which camera to use");
 must("plan", "set", research, "--agent", "researcher", "--root", repo);
 must("agent", "join", "dana", "--class", "claude-code");
-must("task", "set", task, "--assignee", "dana", "--root", repo);
+for (const id of [task, research])
+  must("task", "set", id, "--assignee", "dana", "--root", repo);
 must("plan", "set", task, "--agent", "researcher", "--root", repo);
 
 const core = startCore(hc, home);
