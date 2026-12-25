@@ -434,6 +434,7 @@ export function projectsHeader() {
   if (c.working) parts.push(`${c.working} with a Commander working`);
   if (c.waiting) parts.push(`${c.waiting} waiting`);
   if (c.idle) parts.push(`${c.idle} idle`);
+  if (c.unread) parts.push(`${c.unread} still being read`);
   return c.total ? `${c.total} projects: ${parts.join(" · ")}` : "No projects";
 }
 
@@ -503,16 +504,19 @@ export function planGateLine(t, id, gate) {
 function projectCard(t, r) {
   const id = `mp-pj-${safe(r.key)}`;
   const color = STATE_COLOR[r.state] ?? INFO;
-  const asks = r.admiral.length > 0;
+  // Nothing found in what is read of its plan so far is not "Idle": it is not known yet (task P30.SS1.SH1.T60).
+  const unread = r.pending || r.part;
+  const unknown = unread && r.state === "idle";
+  const asks =r.admiral.length > 0;
   const head = h_flex().gap(T.sp.md).items_center()
     .child(div().flex_none().size(T.dot + 2).rounded_full().bg(color))
     .child(div().min_w(0).text_size(T.text.lg).font_semibold().whitespace_normal().child(r.name))
     .when(Boolean(r.machine), (e) => e.child(badge(`on ${r.machine}`, "#8a8f98")))
     .child(div().flex_1())
-    .child(badge(STATE_WORDS[r.state], color))
+    .child(badge(unknown ? "Reading…" : STATE_WORDS[r.state], color))
     // A card drawn from what the page saved last says when that was, until its plan is read again.
     .when(Boolean(r.asOf || r.planOld), (e) => e.child(div().id(`${id}-asof`).flex_none().text_size(T.text.xs).text_color(WARN).child(r.asOf ? asOfText(r.asOf) : r.planOld)))
-    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`changed ${ago(r.changedAt)}`));
+    .when(!unread, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`changed ${ago(r.changedAt)}`)));
 
   const prog = h_flex().gap(T.sp.xl).items_center()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
@@ -524,12 +528,12 @@ function projectCard(t, r) {
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_start()
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child("Ship"))
-        .child(wrapText(t, r.ship ? r.ship.title : r.part ? "counting…" : "No Ship with Tasks left", { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
+        .child(wrapText(t, r.ship ? r.ship.title : unread ? "counting…" : "No Ship with Tasks left", { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
         .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(r.part ? "counting…" : `${r.ship.done} of ${r.ship.total}`))))
       .child(bar(t, r.part ? 0 : r.ship?.pct ?? 0, INFO)));
 
   // Until its plan is read nothing about it is known: the card says so instead of "Idle".
-  const parts = [head, wrapText(t, r.pending ? "Reading its plan file…" : r.headline, { color: r.pending ? t.dim : t.muted }), prog];
+  const parts = [head, wrapText(t, r.pending || unknown ? "Reading its plan file…" : r.headline, { color: r.pending || unknown ? t.dim : t.muted }), prog];
   if (r.error) parts.push(wrapText(t, r.error, { color: BAD }));
   else if (r.noPlan) parts.push(wrapText(t, "No plan yet: nothing to count.", { color: t.dim }));
   if (r.planGate) parts.push(planGateLine(t, `${id}-plan`, r.planGate));
@@ -570,7 +574,7 @@ function projectCard(t, r) {
   const nextLine = r.next
     ? h_flex().gap(T.sp.md).items_start().child(wrapText(t, r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
     : wrapText(t, r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", { color: t.dim });
-  if (!r.noPlan && !r.error && !r.pending) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
+  if (!r.noPlan && !r.error && !unread) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
   // Each machine holding a copy, with its state; the copies on other machines and containers fold under this card
   // (tasks P10.SS1.SH1.T175 and T183).
   const ml = machineLines(t, id, r);
@@ -586,7 +590,7 @@ function projectCard(t, r) {
 function countsStrip(t, c) {
   const cell = (key, n, label, color) => h_flex().id(`mp-pj-n-${key}`).flex_1().min_w(0).gap(T.sp.md).items_center().px(T.pad.card).py(T.sp.md).rounded(T.r.panel)
     .bg(t.surface).border_1().border_color(key === "admiral" && n ? WARN : t.border)
-    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(String(n)))
+    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(c.unread ? (n ? `${n}+` : "…") : String(n)))
     .child(wrapText(t, label, { color: t.muted }));
   return h_flex().id("mp-pj-counts").gap(T.sp.lg).items_stretch()
     .child(cell("admiral", c.admiral, `waiting on you${c.asks ? ` (${c.asks} item${c.asks === 1 ? "" : "s"})` : ""}`, WARN))

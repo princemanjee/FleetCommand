@@ -478,6 +478,35 @@ describe("the other screens", () => {
     expect(drawnText(() => pv.projectsView({}, t, cx))).toContain("1 of 3");
   });
 
+  // The pictures of 25 Dec: "2 idle" and "No Ship with Tasks left" 0.2 s before "1 waiting on you (7 items)".
+  test("a project whose plan is not read, or only a part of it, is not said to be idle or without a Ship", async () => {
+    await part();
+    const pv = await import(mod("projectsview.js"));
+    const model = await import(mod("projectsmodel.js"));
+    const P = pv.projectsPage();
+    const draw = (rows: Any[]) => {
+      P.rows = rows;
+      P.counts = model.pageCounts(rows);
+      P.at = Date.now();
+      P.liveRev = lib.liveRevNow();
+      return drawnText(() => pv.projectsView({}, t, cx));
+    };
+    const whole = model.projectSummary({
+      name: "Beta",
+      plan: [item("P1.T1", "task", "done")],
+    });
+    for (const how of [{ pending: true }, { part: true }]) {
+      const row = model.projectSummary({ name: "Alpha", plan: [], ...how });
+      const words = draw([row]);
+      expect(words).toContain("Reading…");
+      expect(words).not.toMatch(/Idle|No Ship|changed never|Nothing ready/);
+      expect(P.counts).toMatchObject({ idle: 0, total: 1, unread: 1 });
+      expect(pv.projectsHeader()).toBe("1 projects: 1 still being read");
+      expect(draw([row, whole])).toContain("1+"); // what is read already is "at least"
+      expect(draw([whole])).not.toContain("1+");
+    }
+  });
+
   // The pictures of 25 Dec: "610 of 649 done" of a project drawn from its summary, 0.2 s before "1413 of 1452".
   test("a Projects card drawn from the summary is never counted from the summary's few rows, not even at first", async () => {
     mock.setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
