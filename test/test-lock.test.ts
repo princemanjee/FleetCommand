@@ -42,6 +42,7 @@ describe("the machine's test lock", () => {
       path,
       pid: 9,
       alive: () => true,
+      parents: () => new Map(),
       env: { [TEST_LOCK_HELD_ENV]: path },
     });
     inner();
@@ -59,7 +60,9 @@ describe("the machine's test lock", () => {
       path,
       pid: 2,
       alive: () => true,
+      parents: () => new Map(),
       pollMs: 5,
+      most: 1,
       log: (l) => lines.push(l),
     }).then((release) => {
       order.push("second runs");
@@ -67,7 +70,7 @@ describe("the machine's test lock", () => {
     });
     await new Promise((r) => setTimeout(r, 50));
     expect(order).toEqual([]);
-    expect(lines[0]).toContain("waiting for the test suite already running");
+    expect(lines[0]).toContain("waiting for a test run: place 1 of 1");
     order.push("first ends");
     release1();
     const release2 = await second;
@@ -101,13 +104,15 @@ describe("the machine's test lock", () => {
         path,
         pid: 5,
         alive: () => true,
+        parents: () => new Map(),
+        most: 1,
         env: { FLEET_TEST_LOCK_WAIT_MINUTES: "1" },
         now: () => t,
         sleep: async () => {
           t += 30_000;
         },
       }),
-    ).rejects.toThrow("held the machine's test lock");
+    ).rejects.toThrow("nothing was run");
     release();
   });
 
@@ -158,9 +163,11 @@ describe("the machine's test lock", () => {
       lock: process.env.FLEET_TEST_LOCK,
       held: process.env[TEST_LOCK_HELD_ENV],
       poll: process.env.FLEET_TEST_LOCK_POLL_MS,
+      runs: process.env.FLEET_TEST_RUNS,
     };
     process.env.FLEET_TEST_LOCK = path;
     process.env.FLEET_TEST_LOCK_POLL_MS = "50";
+    process.env.FLEET_TEST_RUNS = "1";
     delete process.env[TEST_LOCK_HELD_ENV];
     try {
       const started = Date.now();
@@ -178,21 +185,28 @@ describe("the machine's test lock", () => {
         ["FLEET_TEST_LOCK", saved.lock],
         [TEST_LOCK_HELD_ENV, saved.held],
         ["FLEET_TEST_LOCK_POLL_MS", saved.poll],
+        ["FLEET_TEST_RUNS", saved.runs],
       ] as const)
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
     }
-  });
+  }, 60_000);
 
   // The real runner: two `bun run test`-style runs with one lock file never overlap.
   test("scripts/test-all.ts takes the lock before running and lets it go after", async () => {
     const path = lockFile();
-    const holder = await takeTestLock({ path, pid: process.pid });
+    // Another run's process, not this one: a child of the holder does not wait on it.
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    const holder = await takeTestLock({ path, pid: other.pid });
     const root = join(import.meta.dir, "..");
     const env: Record<string, string | undefined> = {
       ...process.env,
       FLEET_TEST_LOCK: path,
       FLEET_TEST_LOCK_POLL_MS: "20",
+      FLEET_TEST_RUNS: "1",
     };
     delete env[TEST_LOCK_HELD_ENV]; // this file may itself run under a suite holding the real lock
     const child = spawn(
@@ -209,11 +223,12 @@ describe("the machine's test lock", () => {
     });
     const ended = new Promise<number | null>((r) => child.on("close", r));
     // Until it says so, however long the machine takes to start it; the test's own limit ends a hang.
-    while (!out.includes("waiting for the test suite already running"))
+    while (!out.includes("waiting for a test run: place 1 of 1"))
       await new Promise((r) => setTimeout(r, 20));
-    expect(out).toContain("waiting for the test suite already running");
+    expect(out).toContain("waiting for a test run: place 1 of 1");
     expect(out).not.toContain("=== group");
     holder();
+    other.kill();
     expect(await ended).toBe(0);
     expect(out).toContain("=== group");
     expect(existsSync(path)).toBe(false);
