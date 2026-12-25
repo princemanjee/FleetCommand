@@ -15,7 +15,7 @@ import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -74,18 +74,19 @@ async function listHome(h) {
 export function spacedockPlanEntry(sd, items, one = null) {
   const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
     .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
-  const counts = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
-    .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
+  const counts = (names) => LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
+    .map(([l, n]) => countedLabel(n, names[l], plural(names[l], 2))).join(" · ");
   const all = tree.filter(isTaskItem), twice = all.filter(isClosedDuplicate).length;
   const done = all.filter((x) => x.status === "done").length - twice;
   const tasks = all.length - twice;
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
+  // In the plan's own names for its levels once they are read (labelsFor).
+  const textOf = (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts(names) || "No items yet."}${tasks ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
-    title: `${name} plan`, project: name, planOf: name, spacedock: true, ctx: planCtx(sd), body: { text, tree, labels: null, project: name, at: Date.now() } };
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, ctx: planCtx(sd), body: { text: textOf(DEFAULT_LABELS), textOf, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
   const out = [];
@@ -310,7 +311,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
       .child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
-      .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
+      .child(cramped(o) ? div().id(`mp-pt-${ns}-lv-${x.id}`).flex_none().size(T.dot).bg(color).tooltip(label)
+        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
       .child(div().flex_1().min_w(0).truncate().text_size(x.level === "epic" ? T.text.base : T.text.sm)
         .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
         .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
@@ -318,12 +320,12 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
       .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
       // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
-      .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
+      .when(has && x.level !== "task" && !tight(o), (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
       .child(priorityChip(o, t, x))
-      // Beside an open panel the status is its dot, so the titles are not cut.
-      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!A.pick[ns], (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
-        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!A.pick[ns], (el) => el.child(stLabel)));
+      // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
+      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!tight(o), (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
+        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!tight(o), (el) => el.child(stLabel)));
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
@@ -658,7 +660,7 @@ export function artifactsView(ws, t, cx) {
     .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
     .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
     .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
-    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))
+    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.textOf?.(levelNames(words)) ?? body.text))))
     .when(!body.err && !body.loading && n === 0, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
     .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))

@@ -369,6 +369,14 @@ export function changesOf(d) {
   return out;
 }
 /**
+ * Whether every field typed in a draft already reads that way in the plan: the save went through and the window closed before
+ * the kept words were let go. A field `item` says nothing of is not known to.
+ */
+export function savedAlready(d, item) {
+  const c = Object.entries(changesOf(d));
+  return c.length > 0 && c.every(([n, v]) => item[n] !== undefined && str(item[n]) === v);
+}
+/**
  * The fields typed in a draft that someone else changed since the edit began: [{ name, theirs }]. `item` is what the plan says
  * now; a field it says nothing of (a short row's details) or that already reads as typed is none.
  */

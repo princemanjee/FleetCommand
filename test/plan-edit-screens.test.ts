@@ -405,6 +405,33 @@ describe("the form", () => {
     expect(boxes.at(-1)?.value()).toBe("half an ed");
   });
 
+  test("words the plan already says are no unsaved edit after a restart", async () => {
+    const s = store();
+    drafts.setDraftsForTest(drafts.makeDrafts(s.io));
+    open(page()).title.type("Dock nine");
+    await drafts.draftsStore().flush();
+    (globalThis as Any).__fvPlanEditUi.forms.clear();
+    const saved = ITEMS.map((x: Any) =>
+      x.id === "P1" ? { ...x, title: "Dock nine" } : x,
+    );
+    expect(texts(page().row("P1"))).toContain("Unsaved edit");
+    const p = page(saved);
+    expect(texts(p.row("P1"))).not.toContain("Unsaved edit");
+    click(p.row("P1"));
+    expect(p.part("form")).toBeUndefined();
+  });
+
+  test("a narrow window leaves the row's room to the title", () => {
+    const p = page();
+    expect(texts(p.row("P1"))).toContain("Planet");
+    expect(texts(p.row("P1"))).toContain("Backlog");
+    p.ws.width = 500;
+    const row = texts(p.row("P1"));
+    expect(row).toContain((ITEMS[0] as Any).title);
+    expect(row).not.toContain("Planet");
+    expect(row).not.toContain("Backlog");
+  });
+
   test("a save that fails keeps the words and says why without a code", async () => {
     const p = page();
     const f = open(p);
@@ -975,6 +1002,16 @@ describe("the levels' names", () => {
     expect(tree({ epic: "World" })).toContain(
       "3 Worlds · 1 Space Station · 0 of 0 tasks done",
     );
+  });
+
+  test("are the plan's own in an Artifacts plan's text too", () => {
+    const e = art.spacedockPlanEntry(
+      { slug: "z", name: "z", path: "C:/z", fleet: "local" },
+      ITEMS,
+    );
+    expect(e.body.text).toContain("3 Planets · 1 Space Station");
+    const own = model.levelNames({ epic: "World", task: "Job" });
+    expect(e.body.textOf(own)).toContain("3 Worlds · 1 Space Station");
   });
 
   test("the Epics page says once that its Planets are the project's epics", () => {
