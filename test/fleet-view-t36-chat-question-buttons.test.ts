@@ -68,7 +68,7 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
         type: "message",
         from: "ty",
         to: "first-mate",
-        thread: "t2",
+        thread: "m2",
         ts: "2026-12-24T16:12:00.000Z",
         text: "Yes, go ahead.",
       },
@@ -81,41 +81,72 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
     });
   });
 
-  it("shows the reply answer when the owner writes to the team (to: all) answering the team answerer", async () => {
-    const { questionAnswer } = await mod("counts.js");
+  it("an unthreaded line to all answers only the newest open question; other threads stay open and counts match everywhere", async () => {
+    const { answeredLater, questionAnswer, supersededInThread, needsYouCount } =
+      await mod("counts.js");
     const events = [
       {
-        id: "m1",
+        id: "q1",
         type: "message",
         from: "first-mate",
         to: "ty",
-        thread: "t1",
-        ts: "2026-12-24T16:10:00.000Z",
-        text: "Install packages?",
+        thread: "q1",
+        ts: "2026-12-24T16:00:00.000Z",
+        text: "Install package v1?",
       },
       {
-        id: "m2",
+        id: "q2",
+        type: "message",
+        from: "first-mate",
+        to: "ty",
+        thread: "q1",
+        ts: "2026-12-24T16:02:00.000Z",
+        text: "Install package v2 instead?",
+      },
+      {
+        id: "qOther",
+        type: "message",
+        from: "first-mate",
+        to: "ty",
+        thread: "qOther",
+        ts: "2026-12-24T16:03:00.000Z",
+        text: "Deploy preview now?",
+      },
+      {
+        id: "ans",
         type: "message",
         from: "ty",
         to: "all",
-        thread: "m2",
+        thread: "ans",
         ts: "2026-12-24T16:11:00.000Z",
         text: "install all",
       },
     ];
-    expect(questionAnswer(events, 0)).toBeNull();
-    expect(questionAnswer(events, 0, { answerer: "first-mate" })).toMatchObject(
+    // q1 is superseded by q2 in thread q1 (no fake "install all" answer).
+    expect(supersededInThread(events, 0)).toBe(true);
+    expect(questionAnswer(events, 0, { answerer: "first-mate" })).toBeNull();
+    expect(answeredLater(events, 0)).toBe(true);
+    // q2 (thread q1) stays open because qOther is newer before the unthreaded "install all".
+    expect(questionAnswer(events, 1, { answerer: "first-mate" })).toBeNull();
+    expect(answeredLater(events, 1)).toBe(false);
+    // qOther (newest open question) is answered by "install all".
+    expect(questionAnswer(events, 2, { answerer: "first-mate" })).toMatchObject(
       {
         kind: "reply",
         text: "install all",
         at: "2026-12-24T16:11:00.000Z",
       },
     );
-    // A reply explicitly targeted to a different thread does not answer this thread.
-    const otherThread = [events[0], { ...events[1], thread: "t-other" }];
-    expect(
-      questionAnswer(otherThread, 0, { answerer: "first-mate" }),
-    ).toBeNull();
+    expect(answeredLater(events, 2)).toBe(true);
+    // Mailbox/badge count drops from 2 (before ans) to 1 (after ans) to 0 (after marking thread q1 done).
+    const { conversationItems } = await mod("mailbox.js");
+    const beforeItems = conversationItems(events.slice(0, 3), {
+      key: "local:dock",
+    });
+    expect(needsYouCount(beforeItems, new Set())).toBe(2);
+    const afterItems = conversationItems(events, { key: "local:dock" });
+    expect(needsYouCount(afterItems, new Set())).toBe(1);
+    expect(needsYouCount(afterItems, new Set(["q1"]))).toBe(0);
   });
 
   it("answeredLater treats a reply from ty in the same thread as an answer to a message question", async () => {
