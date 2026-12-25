@@ -91,6 +91,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
   // plan, however well the read went (task P30.SS1.SH1.T60). The first moment stays: later changes come to a whole plan.
   const planRead = new Map();
   const markPlanRead = (name) => { if (!planRead.has(name)) planRead.set(name, values.revOf?.("tasks") ?? 0); };
+  let planNews = 0;
   // Task P10.SS1.SH1.T230: Planets the owner has opened (or expanded) while a plan is read, as `project NUL id`; their tasks
   // are read ahead of the rest (`urgent` in plan()).
   const wantedPlanets = new Set();
@@ -289,12 +290,13 @@ export function createPages({ values, cursors, view, project, panel = () => null
       const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks") : ownNow;
       // The Planets by themselves only the first time: once the whole plan was read, its own read brings what changed.
       const [planAll, ...before] = planned ? planReadsOf(p).reverse() : [];
-      const planRs = !planned ? [] : cursors.has(`tasks|${planAll.filter}`) ? [planAll] : [...before, planAll];
+      const planRs = !planned ? [] : cursors.has(`tasks|${planAll.filter}`) ? [planAll] : [...before, planetsIn, planAll];
       // What the cache keeps, with how far each read had come: a restored page asks for the same reads.
       const own = planned ? [...ownRest, planAll] : ownRest;
       // The plan is in once its own reads ended. The page's decisions, bugs and money, read after it, took another 5 s for
       // FleetCommand's plan, and the page said it was reading the plan all that time (task P30.SS1.SH1.T60).
-      const planIn = () => { markPlanRead(name); return []; };
+      const planIn = () => { markPlanRead(name); planNews++; return []; };
+      const planetsIn = () => { planNews++; return []; };
       reading = name;
       return {
         name,
@@ -307,7 +309,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
             wantedPlanets.delete(k);
             got.push(...planetReadsOf(p, k.slice(p.project.length + 1)));
           }
-          return got.length ? got : null;
+          return got.length ? [...got, () => { planNews++; }] : null;
         },
         reads: [...listing, ...planRs, ...(planned ? [planIn] : []), ...rest, () => openReads(decisionsNamed(values)),
           () => ownRest,
@@ -359,6 +361,10 @@ export function createPages({ values, cursors, view, project, panel = () => null
     planRead: () => planRead.has(current()),
     /** The count of task changes the values had when it came in, or null: what is drawn must be built from no less. */
     planReadAt: () => planRead.get(current()) ?? null,
+    /** Whether the page on screen shows a plan that is not in yet. */
+    planReading: () => !planRead.has(current()) && Boolean(inView().project) && readsOf(view(), inView()).some((r) => r.bucket === "tasks"),
+    /** Moves when a plan being read has something new to draw: its Planets are in, an opened one is whole, all of it is in. */
+    planNews: () => planNews,
     /** A Planet was opened or expanded: its tasks are read next, ahead of the rest of the plan. */
     prioritize(project, id) {
       if (project && id) wantedPlanets.add(`${project}\u0000${id}`);

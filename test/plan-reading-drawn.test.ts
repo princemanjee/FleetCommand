@@ -13,6 +13,7 @@ const lib: Any = await import(mod("lib.js"));
 const plan: Any = await import(mod("planview.js"));
 const { LiveValues }: Any = await import(mod("livestore.js"));
 const cache: Any = await import(mod("pagecache.js"));
+const holds: Any = await import(mod("localcopy.js"));
 // biome-ignore lint/suspicious/noExplicitAny: shared live state of the mod
 const LIVE = (globalThis as any).__fvLive;
 
@@ -280,6 +281,62 @@ describe("the reads of a Plan page", () => {
     expect(others as unknown as number[]).toEqual([0, 0]);
     // And the whole plan is in at the end.
     for (const x of ["P1", "P2", "P3", "P4"]) expect(count(values, x)).toBe(7);
+  });
+
+  test("a new build is due when the Planets are in, an opened one is whole, and the plan is in", async () => {
+    const s = filled();
+    const values = new LiveValues();
+    const cursors = new Map();
+    const p = pagesOn(values, cursors);
+    const news: string[] = [];
+    let last = p.planNews();
+    let opened = false;
+    values.onChange((bucket: string, key: string) => {
+      if (p.planNews() !== last) {
+        last = p.planNews();
+        news.push(
+          `${bucket} ${["P1", "P4"].map((x) => count(values, x)).join(",")}`,
+        );
+      }
+      if (key.startsWith("mac.Alpha.P1.") && !opened) {
+        opened = true;
+        p.prioritize("Alpha", "P4");
+      }
+    });
+    expect(p.planReading()).toBe(true);
+    const r = p.plan();
+    await clientOf(s, values, cursors).pollOne(r.reads, r.urgent);
+    // Before the first Planet's tasks; with P4 whole and P1 not; and before the page's decisions.
+    expect(news).toHaveLength(3);
+    expect(news[0]).toBe("tasks 1,0");
+    expect(news[1]).toMatch(/^tasks [1-6],7$/);
+    expect(news[2]).toBe("decisions 7,7");
+    expect(p.planReading()).toBe(false);
+  });
+
+  test("while the plan is read the projects are built at its news and seldom between, else at once", () => {
+    const now = { t: 0, news: 0, reading: true };
+    const due = holds.buildPace({
+      reading: () => now.reading,
+      news: () => now.news,
+      now: () => now.t,
+      every: 2500,
+    });
+    const at = (t: number) => {
+      now.t = t;
+      const is = due.due();
+      if (is) due.built();
+      return is;
+    };
+    expect(at(0)).toBe(true);
+    expect(at(300)).toBe(false);
+    now.news++;
+    expect(at(400)).toBe(true);
+    expect(at(500)).toBe(false);
+    expect(at(2900)).toBe(true);
+    now.reading = false;
+    expect(at(2901)).toBe(true);
+    expect(at(2902)).toBe(true);
   });
 
   test("the plan's items come in a few large pages, not one read per Planet", async () => {

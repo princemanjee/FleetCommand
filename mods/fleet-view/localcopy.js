@@ -212,6 +212,21 @@ export function createRedraw({ now, after, every = 250, go }) {
 }
 
 /**
+ * Task P30.SS1.SH1.T60: when the projects may be built from the copy again. Each build makes every pane read and draw again,
+ * on the one thread the store's frames wait for: at every batch of FleetCommand's plan that was 14 builds, and the plan took
+ * 13 to 20 s. While a plan is read (`reading()`) a build is due when `news()` moved (its Planets are in, an opened one is
+ * whole, all of it is in), else `every` ms after the last, for the "N so far" line. At any other time it is due at once.
+ */
+export function buildPace({ reading, news, now, every }) {
+  let at = -Infinity, seen = null, taken = null;
+  return {
+    due() { taken = news(); return !reading() || taken !== seen || now() - at >= every; },
+    /** A build ran: `due()` was asked just before it, so news that came while it ran is still news. */
+    built() { seen = taken; at = now(); },
+  };
+}
+
+/**
  * Task P30.SS1.SH1.T33: asks for a redraw when the store's state is news. While it is down the window tries again every 10 s
  * and shows the same words, so a try that fails the same way draws nothing (three draws of the whole window each before).
  */

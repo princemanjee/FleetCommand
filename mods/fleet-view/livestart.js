@@ -11,7 +11,7 @@ import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
+import { buildPace, COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
 import { liveSync } from "./decisions.js";
 import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
@@ -19,6 +19,8 @@ import { readsProject } from "./pagereads.js";
 
 export const SECRET_WINDOW = "livestore-window";
 const REDRAW_MS = 250;
+/** How often the projects are built, and the window drawn, while a plan is read and nothing new of it is whole. */
+const READING_BUILD_MS = 2500;
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
 // needs-decision report and a pending approval become holds). The Decisions page used to start it on every read; it reads
 // memory now, so this machine's own settles run from here, at most once a minute, off any page draw.
@@ -115,11 +117,15 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a
   // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
   setLiveStepper({ sleep });
+  const planComesIn = () => Boolean(liveState()?.polling && FILL.pages?.planReading?.());
+  const pace = buildPace({ reading: planComesIn, news: () => FILL.pages?.planNews?.() ?? 0, now: Date.now, every: READING_BUILD_MS });
   spawn(async () => {
-    for (;;) {
-      await sleep(projectsBuildWanted() ? 1 : 100);
+    for (let waits = false; ;) {
+      await sleep(waits ? 20 : projectsBuildWanted() ? 1 : 100);
       if (!alive()) return;
-      if (!projectsBuildWanted()) continue;
+      waits = projectsBuildWanted() && !pace.due();
+      if (!projectsBuildWanted() || waits) continue;
+      pace.built();
       const built = await runProjectsBuild(sleep);
       setShared("mp.projBuilt", liveProjectsBuilt());
       if (built) redraw.request();
@@ -281,7 +287,8 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         now: Date.now,
         cursors: FILL.cursors,
         onState: (s) => { setLiveState(s); news(s); },
-        onBatch: () => redraw.request(),
+        // While a plan is read its builds draw (buildPace); a draw of the whole window for each batch only held the next one up.
+        onBatch: () => { if (planComesIn()) liveProjectsNow(); else redraw.request(); },
       });
       mine = client;
       const fill = createFill({
