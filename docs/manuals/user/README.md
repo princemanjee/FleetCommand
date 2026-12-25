@@ -199,7 +199,7 @@ The Vulcan salute button beside it opens the First Mate's terminal itself.
 The header is the same on Windows.
 The window's own close, minimise and maximise buttons are drawn by Herdr.
 
-![The header and First Mate button on the PC, with the First Mate's terminal open](img/pc-explorer-agents.png)
+![The header and First Mate button on the PC, at the top right](img/pc-explorer-agents.png)
 
 In the LCARS frame the frame's own MIN, RESTORE and CLOSE buttons sit at the top right, in place of the Windows title bar.
 
@@ -659,7 +659,7 @@ Click an agent to open its page:
 
 The page is the same on Windows.
 
-![The Agents explorer on the PC, with the First Mate open](img/pc-explorer-agents.png)
+![The Agents explorer on the PC, with one agent open](img/pc-explorer-agents.png)
 
 Agents on the PC carry a **PC** badge; agents on the Mac carry a **Mac** badge.
 

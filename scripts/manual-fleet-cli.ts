@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir, hostname, release, totalmem } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { corePipe } from "./manual-os.ts";
 
 const argv = process.argv.slice(2);
 const program = basename(process.execPath).replace(/\.exe$/i, "");
@@ -56,6 +57,10 @@ if (program === "ssh") {
   });
   process.exit(r.status ?? 1);
 }
+
+// The account's name is hidden from fleetctl, which would look for its core at a pipe that is not there.
+if (process.platform === "win32" && process.env.HC_SESSION)
+  process.env.HC_SOCKET = corePipe(process.env.HC_SESSION);
 
 // Settings asks which editors a machine has: the made-up machines answer the same few, not the ones installed here.
 if (argv.slice(0, 3).join(" ") === "screen editor list") {
