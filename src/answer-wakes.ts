@@ -40,6 +40,7 @@ import { sharedPlanPath } from "./plan-share.ts";
 import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
 import { enqueueWake, type WakeEntry, wakeQueuePaths } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The wake reason of an owner's answer. */
 export const ANSWER_REASON = "owner-answer";
@@ -111,6 +112,7 @@ function writeState(fleetHome: string, state: AnswerState): void {
   mkdirSync(join(fleetHome, "watcher"), { recursive: true });
   const file = answerWakesState(fleetHome);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ since: state.since, told: state.told.slice(-MAX_TOLD) })}\n`,
