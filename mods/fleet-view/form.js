@@ -1254,7 +1254,7 @@ export class Form {
       .when(this.p.kind === "vm-import", (el) => el.on_drop((e, cx) => { const path = e.paths?.[0]; if (path) cx.spawn(async (cx) => this.loadFile(path, cx)); }))
       .w_full().when(tall, (el) => el.h_full()).bg(t.popover).text_color(t.foreground)
       .child(h_flex().flex_none().px(24).pt(16).pb(4).gap(8).items_center()
-        .child(div().flex_none().text_size(T.text.lg).font_semibold().child(compact && this.values.kind === "epic" && this.p.epic == null ? "New Epic" : compact && this.p.epic != null ? "New Task in Epic" : sp.title))
+        .child(div().flex_none().text_size(T.text.lg).font_semibold().child(compact && this.values.kind === "epic" && this.p.epic == null ? `New ${DEFAULT_LABELS.epic}` : compact && this.p.epic != null ? `New Task in ${DEFAULT_LABELS.epic}` : sp.title))
         .child(div().flex_1())
         .when(this.p.kind === "vm-add", (el) => el.child(h_flex().id("mp-f-import").h(24).px(8).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .text_size(T.text.xs).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))

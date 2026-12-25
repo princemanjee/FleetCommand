@@ -17,7 +17,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
 import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, rowMark, itemPanel, gonePanel, planSaved, canEdit, startEdit } from "./planeditview.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -69,6 +69,7 @@ export function reloadPlan(host, p, cx) {
     if (r.model || !s.model) s.model = r.model;
     else s.gone = true; // a plan that cannot be read now never takes the open item, and an edit in it, off the screen
     s.labels = r.labels ?? s.labels;
+    keepLabels(planCtx(p), s.labels);
     s.rows = p?.planItems ?? null;
     openPlanets(s);
     cx.notify();
@@ -97,7 +98,7 @@ function planExtras(host, p, s, cx) {
   cx.spawn(async (cx) => {
     if (!s.labels) {
       const r = await fc(p, planLabelsCall(rootOf(p)));
-      if (r.ok) { s.labels = labelsFromExport(r.out); if (s.model) s.model = { ...s.model, names: levelNames(s.labels) }; cx.notify(); }
+      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) s.model = { ...s.model, names: levelNames(s.labels) }; cx.notify(); }
     }
     const w = await fc(p, workflowViewCall(rootOf(p)));
     s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
@@ -419,19 +420,26 @@ function planDrawn(p, s, reading) {
   if (s) { if (s.drawSig === sig) return; s.drawSig = sig; }
   setShared("mp.planDraw", { plan: p?.name ?? null, planets, reading, at: Date.now() });
 }
+/** The project's plan as this tab holds it, read when it is due: its state, with `model` once there is one (also for its Epics page). */
+export function planHeld(host, p, cx) {
+  const s = state(host, p);
+  s.labels ??= labelsFor(planCtx(p));
+  // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
+  const held = !demo() && Array.isArray(p?.planItems);
+  if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
+  return s;
+}
+/** What stands in the plan's place while there is no model of it. */
+export const planMissing = (host, t, p, s) => emptyLine(t, "mp-plan-empty", (!demo() && Array.isArray(p?.planItems)) || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.",
+  s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
 export function planTab(host, t, p, cx) {
   // Task P10.SS1.SH1.T230: while the plan is read, the Planets already in are drawn under "Reading the plan: N so far",
   // never as a total; before the first one is in, only "Reading the plan…" shows.
   const reading = !demo() && liveReadingPlans();
   const count = reading ? liveReadingCount(p) : null;
   if (reading && !count) { planDrawn(p, null, true); return emptyLine(t, "mp-plan-empty", "Reading the plan…", null); }
-  const s = state(host, p);
-  // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
-  const held = !demo() && Array.isArray(p?.planItems);
-  if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
-  if (!s.model) {
-    return emptyLine(t, "mp-plan-empty", held || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
-  }
+  const s = planHeld(host, p, cx);
+  if (!s.model) return planMissing(host, t, p, s);
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
   const cmd = takePlanCommand(), pc = cmd?.id;
   if (cmd) s.wantEdit = cmd.edit ? pc : null;

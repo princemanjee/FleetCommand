@@ -10,7 +10,7 @@ import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { button, iconButton, iconEl, clear, demo, toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
-import { LEVELS, STATUSES } from "./planmodel.js";
+import { LEVELS, STATUSES, labelsFromExport, planLabelsCall } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
@@ -25,6 +25,25 @@ const stop = (_e, cx) => cx.stop_propagation();
 const send = (ctx) => (argv) => (demo() ? Promise.resolve({ ok: true }) : fleetctlUrgent(ctx.fleet, argv, { timeout: 60000 }));
 /** The machine that holds the plan, by its short name; "" for this one. */
 export const placeOf = (ctx) => (!ctx || isLocalFleet(ctx.fleet) ? "" : machineShort(ctx.fleet));
+
+// ---------------------------------------------------------------- the levels' names
+// Each plan's own labels, read once per plan and window and shared by every page, so one item has one name everywhere.
+const L = (globalThis.__fvPlanLabels ??= new Map());
+/** A plan's labels as they were read elsewhere (the Plan tab reads them with its other programs). */
+export function keepLabels(ctx, labels) { if (ctx && labels) L.set(ctx.key, { labels, at: Date.now() }); }
+/** The plan's labels, or null until they are in; with `cx` they are asked for, again after a minute when that failed. */
+export function labelsFor(ctx, cx = null) {
+  if (!ctx || demo()) return null;
+  const had = L.get(ctx.key);
+  if (had?.labels || !cx || (had && Date.now() - had.at < FULL_MS)) return had?.labels ?? null;
+  L.set(ctx.key, { labels: null, at: Date.now() });
+  cx.spawn(async (cx) => {
+    const [argv, opts] = planLabelsCall(ctx.root);
+    const r = await fleetctlFor(ctx.fleet, argv, opts);
+    if (r.ok) { keepLabels(ctx, labelsFromExport(r.out)); cx.notify(); }
+  });
+  return null;
+}
 
 // ---------------------------------------------------------------- sort
 export const planSort = () => (shared("mp.planSort") === "priority" ? "priority" : "mine");
@@ -576,7 +595,7 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
       .child(act("up", "chevron-up", "Move up", mine && i > 0, step("up"), off ?? (i > 0 ? "Move up (Shift+Up on its row)" : "It is the first")))
       .child(act("down", "chevron-down", "Move down", mine && i >= 0 && i < ids.length - 1, step("down"), off ?? (i < ids.length - 1 ? "Move down (Shift+Down on its row)" : "It is the last")))
       .child(act("top", null, "To top", mine && i > 0, step("top"), off ?? (i > 0 ? "Move to the top (Shift+Home on its row)" : "It is the first")))))
-    .when(Boolean(noteLine(o, t, item)) && !f?.err, (el) => el.child(noteLine(o, t, item)))
+    .when(Boolean(noteLine(o, t, item)) && !f?.err && !(f && saveNote(o.ctx.key, item.id)?.state === "saved"), (el) => el.child(noteLine(o, t, item)))
     .when(Boolean(dropped) && !f, (el) => el.child(h_flex().id(`mp-pe-${o.ns}-dropped`).gap(T.sp.md).items_center()
       .child(div().text_size(T.text.xs).text_color(t.muted).child("Your changes were dropped."))
       .child(button(t, `mp-pe-${o.ns}-undrop`, "Put them back", (_e, cx) => { const g = openForm(o, item, dropped); keepDraft(k, g); cx.notify(); }, { small: true, ghost: true }))))

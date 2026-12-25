@@ -15,7 +15,7 @@ import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, gonePanel, planSaved, resumeEdit } from "./planeditview.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -328,7 +328,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const sum = sel ? roll.get(sel.id) : null;
   const panel = openPanel(o, t, sum?.n && sel.level !== "task" && sel.level !== "item" ? doneText(sum.d, sum.n) : "");
   return v_flex().gap(T.sp.md)
-    .when(Boolean(edit.note), (el) => el.child(div().id(`mp-pt-${ns}-note`).text_size(T.text.sm).text_color(t.muted).child(edit.note)))
+    .when(Boolean(edit.note || edit.extra), (el) => el.child(h_flex().gap(T.sp.md).items_center()
+      .child(div().id(`mp-pt-${ns}-note`).flex_1().min_w(0).text_size(T.text.sm).text_color(t.muted).child(edit.note ?? "")).when(Boolean(edit.extra), (x) => x.child(edit.extra))))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(div().text_size(T.text.sm).text_color(t.muted).child([...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
       .child(div().flex_1())
@@ -641,6 +642,7 @@ export function artifactsView(ws, t, cx) {
   const tab = (key, label) => div().id(`mp-art-tab-${key}`).px(T.sp.md).h(T.h.btnSm).rounded(T.r.ctrl).cursor_pointer().text_size(T.text.sm).font_medium()
     .when(A.tab === key, (el) => el.bg(t.hover).text_color(t.foreground)).when(A.tab !== key, (el) => el.text_color(t.muted))
     .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => { A.tab = key; cx.notify(); });
+  const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(v_flex().flex_1().min_w(0)
@@ -658,9 +660,9 @@ export function artifactsView(ws, t, cx) {
     .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))
     .when(!body.err && !body.loading && n === 0, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
-    .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, own?.labels ?? body.labels, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
+    .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
     .when(!body.err && A.tab === "map" && n === 0 && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, own?.labels ?? body.labels, edit)
+    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, words, edit)
       : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
   if (picked && !wide) return detail;
