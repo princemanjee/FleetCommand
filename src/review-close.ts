@@ -30,6 +30,7 @@ import {
   OLD_AUTO_WORDS,
   UNBLOCK_TEXT,
 } from "./decision-files.ts";
+import { readRefQuick, symbolicRefQuick } from "./git-refs.ts";
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
@@ -71,19 +72,44 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
   return { ok: r.code === 0, out: r.out.trim() };
 }
 
+// Task P10.SS1.SH1.T237: the watcher runs this for every Task in review on every pass. A branch ref is read from disk
+// (src/git-refs.ts) and git is asked only when the disk cannot say; an ancestry answer for two commits never changes,
+// so it is kept.
 function refSha(root: string, ref: string): string | undefined {
+  const quick = readRefQuick(root, ref);
+  if (quick !== null) return quick;
   const r = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return r.ok && r.out !== "" ? r.out : undefined;
+}
+
+const ANCESTRY = new Map<string, boolean>();
+const ANCESTRY_MAX = 4000;
+const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+
+/** Whether commit `a` is in `b`'s history; kept per pair of commits (an answer git could not give is not kept). */
+function isAncestor(root: string, a: string, b: string): boolean {
+  if (a === b) return true;
+  const key = `${a} ${b}`;
+  const kept = ANCESTRY.get(key);
+  if (kept !== undefined) return kept;
+  const r = runGitHidden(root, ["merge-base", "--is-ancestor", a, b], 15000);
+  const answer = r.code === 0;
+  // Exit 1 is a real "no"; anything else (a missing object, a time limit) is asked again next time.
+  if (FULL_SHA.test(a) && FULL_SHA.test(b) && (r.code === 0 || r.code === 1)) {
+    if (ANCESTRY.size >= ANCESTRY_MAX) ANCESTRY.clear();
+    ANCESTRY.set(key, answer);
+  }
+  return answer;
 }
 
 /** The default branch's tips (local and origin's), whichever exist. */
 function defaultTips(root: string): string[] {
   let name: string | undefined;
-  const head = git(root, [
-    "symbolic-ref",
-    "--quiet",
-    "refs/remotes/origin/HEAD",
-  ]);
+  const quick = symbolicRefQuick(root, "refs/remotes/origin/HEAD");
+  const head =
+    quick !== null
+      ? { ok: quick !== undefined, out: quick ?? "" }
+      : git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
   if (head.ok && head.out.startsWith("refs/remotes/origin/"))
     name = head.out.slice("refs/remotes/origin/".length);
   const names = name !== undefined ? [name] : ["main", "master"];
@@ -109,11 +135,7 @@ export function branchMerged(root: string, id: string): boolean {
   if (tips.length === 0) return false;
   const bases = defaultTips(root);
   // A tip that is a base itself counts too: the branch was fast-forwarded into it.
-  return tips.some((tip) =>
-    bases.some(
-      (b) => git(root, ["merge-base", "--is-ancestor", tip, b]).ok === true,
-    ),
-  );
+  return tips.some((tip) => bases.some((b) => isAncestor(root, tip, b)));
 }
 
 /** The Tasks in review that are work (not decisions themselves). */

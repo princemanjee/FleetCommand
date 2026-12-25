@@ -256,6 +256,7 @@ export function setExecHandler(
     };
   };
   g.__fvReads?.cache.clear();
+  forgetSharedReads(); // and what every window shares (task P10.SS1.SH1.T237)
   g.__fvSlots2?.same?.clear();
   // The old program's calls never finish; their slots would stay held (a file on a 2031 clock holds
   // them until 2031) and every later call would wait for ever (B25 round: fleet-view-t159 on the PC).
@@ -344,10 +345,14 @@ export function resetWindowState(): void {
   };
 }
 
-export function resetSharedStore(): void {
-  sharedStore.clear();
+function forgetSharedReads(): void {
   for (const k of [...memoryFiles.keys()])
     if (SHARED_READS_FILE.test(k.replace(/\\/g, "/"))) memoryFiles.delete(k);
+}
+
+export function resetSharedStore(): void {
+  sharedStore.clear();
+  forgetSharedReads();
   // A new app session too: the fleet choice made in this session (bug B27, lib.js sessionFleet) is forgotten.
   const fs = (globalThis as { __fvFleetSession?: { chosen: string | null } })
     .__fvFleetSession;
