@@ -597,7 +597,13 @@ describe.skipIf(findHc() === undefined)(
         ).terminals;
 
       // Every Ship has a Captain (decision D18): the two-Task Ship gets one too.
-      const small = await captain(["start", "small", "--repo", repo]);
+      const small = await captain([
+        "start",
+        "small",
+        "--repo",
+        repo,
+        "--headless",
+      ]);
       expect(small.code).toBe(0);
       expect(await captains()).toHaveLength(1);
       expect((await captain(["stop", "small", "--repo", repo])).code).toBe(0);
