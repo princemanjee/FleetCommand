@@ -5,25 +5,29 @@
 //   - Commit at each working step. <!-- ranks: commander, fighter -->
 //
 // Some rules no agent may lose, whatever the tags say (`MUST_RULES`). The pack marks the bullet that
-// states each one, and every card carries it:
+// states each one, and every card it applies to carries it:
 //
 //   - A secret never goes in a report, a commit or a file. <!-- must: secrets -->
 //
 // The pack is the owner's private text. The cards are made on each machine from that machine's own
 // copy of the pack (the fleet setting `rule_pack`) into the fleet home (`<fleet home>/rule-cards/`),
 // never into a repo, a ledger record or a log. A launch takes its level's card from there
-// (`launchRuleCard`): a card older than its pack is made again first, and when there is no pack, no
-// card or no rule on it, the launch gets no card and keeps the owner's global instructions.
+// (`launchRuleCard`). The principle: any doubt means a launch with the owner's full global
+// instructions. A card is used only when it names this level, this machine and the pack as it is
+// now, and is itself unchanged; otherwise it is made again, and when that cannot be done the launch
+// gets no card.
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   readFileSync,
-  statSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { CHAIN_RANKS, type ChainRank, RANKS } from "./chain.ts";
-import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import { getFleetHome, readFleetSettings, thisSector } from "./fleet-home.ts";
 
 /** The folder of the cards inside a fleet home. */
 export const RULE_CARDS_DIR = "rule-cards";
@@ -46,11 +50,29 @@ export const MUST_RULES: Readonly<Record<string, string>> = {
   "push-at-once": "commit and push each working piece at once",
   "no-full-check": "no full check; only the tests that cover the change",
   "never-address-owner": "never address the owner; report to the level above",
+  "public-changes": "publishing or changing public things waits for the owner",
+  "permanent-deletion": "permanent deletion waits for the owner",
+  "spending-money": "spending money waits for the owner",
+  "job-application-submit":
+    "the final submit of a job application waits for the owner",
 };
 
 /**
- * The most lines a card may have, the note and title included. A card goes into every brief of
- * its level, so it stays short: a longer one fails, and the fix is fewer tags.
+ * The levels a must-keep rule is left off, because there it would say the opposite of what that
+ * level is told to do: a card never contradicts its level's brief.
+ * - `push-at-once`: a Fighter's brief forbids git; its Commander alone commits and pushes.
+ * - `own-copy`: the Orchestrator, the Director and a machine's First Mate have no isolated copy.
+ * - `never-address-owner`: the Orchestrator and a machine's First Mate are the ones who speak to him.
+ */
+export const MUST_NOT_FOR: Readonly<Record<string, readonly ChainRank[]>> = {
+  "push-at-once": ["fighter"],
+  "own-copy": ["orchestrator", "director", "machine"],
+  "never-address-owner": ["orchestrator", "machine"],
+};
+
+/**
+ * The most lines a card may have, the two top lines and the title included. A card goes into
+ * every brief of its level, so it stays short: a longer one fails, and the fix is fewer tags.
  */
 export const RULE_CARD_LINE_BUDGET: Readonly<Record<ChainRank, number>> = {
   orchestrator: 140,
@@ -203,25 +225,103 @@ export function taggedRules(pack: string): TaggedRule[] {
   return rules;
 }
 
-/** One rank's card: the rules tagged for it and the rules every card carries. Ends with a newline. */
-export function renderRuleCard(rank: ChainRank, rules: TaggedRule[]): string {
-  const out = [RULE_CARD_NOTE, `# Rule card: ${RANKS[rank].title}`];
-  const mine = rules.filter((r) => r.must.length > 0 || r.ranks.includes(rank));
+/** True when the rule goes on this rank's card: tagged for it, or a must-keep rule that applies to it. */
+export function ruleIsFor(rule: TaggedRule, rank: ChainRank): boolean {
+  return (
+    rule.ranks.includes(rank) ||
+    rule.must.some((key) => !(MUST_NOT_FOR[key] ?? []).includes(rank))
+  );
+}
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/** The hash a card names its pack by: the pack's text, whatever its line ends. */
+export function packHash(pack: string): string {
+  return sha256(pack.replace(/\r\n?/g, "\n"));
+}
+
+/** What a card says about itself on its second line. */
+export interface CardStamp {
+  level: string;
+  machine: string;
+  /** The hash of the pack it was made from. */
+  pack: string;
+  /** The hash of everything below the stamp. */
+  card: string;
+}
+
+const STAMP =
+  /^<!-- level: ([a-z-]+); machine: ([^;]*); pack: ([0-9a-f]{64}); card: ([0-9a-f]{64}) -->$/;
+
+/** A card's stamp and the text below it, or null when it has none. */
+export function readCard(
+  text: string,
+): { stamp: CardStamp; body: string } | null {
+  const lines = text.split("\n");
+  if (lines[0] !== RULE_CARD_NOTE) return null;
+  const m = STAMP.exec(lines[1] ?? "");
+  if (m === null) return null;
+  return {
+    stamp: {
+      level: m[1] as string,
+      machine: m[2] as string,
+      pack: m[3] as string,
+      card: m[4] as string,
+    },
+    body: lines.slice(2).join("\n"),
+  };
+}
+
+/**
+ * True when the card may be used: it names this level, this machine and this pack, and its own
+ * text is what its hash says. A file that is merely newer than the pack is not enough.
+ */
+export function cardHolds(
+  text: string,
+  rank: ChainRank,
+  machine: string,
+  pack: string,
+): boolean {
+  const card = readCard(text);
+  return (
+    card !== null &&
+    card.stamp.level === rank &&
+    card.stamp.machine === stampName(machine) &&
+    card.stamp.pack === pack &&
+    card.stamp.card === sha256(card.body)
+  );
+}
+
+/** A machine's name as a stamp holds it. */
+function stampName(machine: string): string {
+  return machine.replace(/[;\r\n]/g, " ").trim();
+}
+
+/** One rank's card: its stamp, then the rules for it. Ends with a newline. */
+export function renderRuleCard(
+  rank: ChainRank,
+  rules: TaggedRule[],
+  from: { machine: string; pack: string },
+): string {
+  const out = [`# Rule card: ${RANKS[rank].title}`];
   let shown: string[] | null = null;
-  for (const rule of mine) {
+  for (const rule of rules.filter((r) => ruleIsFor(r, rank))) {
     const prev: string[] = shown ?? [];
-    let from = rule.headings.findIndex((h, i) => prev[i] !== h);
-    if (from === -1 && shown !== null && prev.length !== rule.headings.length)
-      from = rule.headings.length;
-    if (shown === null || from !== -1) {
-      for (let i = Math.max(from, 0); i < rule.headings.length; i++)
+    let at = rule.headings.findIndex((h, i) => prev[i] !== h);
+    if (at === -1 && shown !== null && prev.length !== rule.headings.length)
+      at = rule.headings.length;
+    if (shown === null || at !== -1) {
+      for (let i = Math.max(at, 0); i < rule.headings.length; i++)
         out.push("", `${"#".repeat(i + 2)} ${rule.headings[i]}`);
       out.push("");
       shown = rule.headings;
     }
     out.push(...rule.text);
   }
-  return `${out.join("\n")}\n`;
+  const body = `${out.join("\n")}\n`;
+  return `${RULE_CARD_NOTE}\n<!-- level: ${rank}; machine: ${stampName(from.machine)}; pack: ${from.pack}; card: ${sha256(body)} -->\n${body}`;
 }
 
 /**
@@ -231,7 +331,11 @@ export function renderRuleCard(rank: ChainRank, rules: TaggedRule[]): string {
  */
 export function ruleCards(
   pack: string,
-  budget: Readonly<Record<ChainRank, number>> = RULE_CARD_LINE_BUDGET,
+  o: {
+    /** The machine the cards are for; each card names it. */
+    machine?: string;
+    budget?: Readonly<Record<ChainRank, number>>;
+  } = {},
 ): [ChainRank, string][] {
   const rules = taggedRules(pack);
   for (const [key, about] of Object.entries(MUST_RULES))
@@ -240,8 +344,10 @@ export function ruleCards(
         0,
         `the pack has no rule marked "must: ${key}" (${about}); every card carries that rule`,
       );
+  const budget = o.budget ?? RULE_CARD_LINE_BUDGET;
+  const from = { machine: o.machine ?? "", pack: packHash(pack) };
   return CHAIN_RANKS.map((rank) => {
-    const card = renderRuleCard(rank, rules);
+    const card = renderRuleCard(rank, rules, from);
     const lines = card.split("\n").length - 1;
     if (lines > budget[rank])
       throw new RuleCardError(
@@ -258,15 +364,17 @@ export function ruleCount(card: string): number {
 }
 
 /**
- * A card as a brief's block: a heading line, then the card's rules indented. The note, the title
- * and blank lines are left out.
+ * A card as a brief's block: a heading line, then the card's rules indented. The two top lines,
+ * the title and blank lines are left out.
  */
 export function ruleCardLines(rank: ChainRank, card: string): string[] {
   const body = card
     .split("\n")
     .filter(
       (l) =>
-        l.trim() !== "" && l !== RULE_CARD_NOTE && !l.startsWith("# Rule card"),
+        l.trim() !== "" &&
+        !l.startsWith("<!--") &&
+        !l.startsWith("# Rule card"),
     )
     .map((l) => `  ${l.replace(/^#+\s+/, "")}`);
   return [
@@ -280,44 +388,57 @@ export function ruleCardsDir(fleetHome: string): string {
   return join(fleetHome, RULE_CARDS_DIR);
 }
 
-function mtime(file: string): number {
-  return statSync(file).mtimeMs;
-}
-
 /**
- * Makes every card from the pack file into `dir`. A card is written when it is missing, differs,
- * or is not newer than the pack; one that is already right is left alone, so a second run changes
- * nothing. Throws what `ruleCards` throws; then nothing is written.
+ * Stores cards in `dir`. A card whose file already holds the same text is left alone, so a second
+ * run writes nothing. Each write goes to a temporary file that then takes the card's name, so a
+ * launch never reads half a card.
  */
-export function writeRuleCards(
-  packFile: string,
+export function storeRuleCards(
+  cards: [ChainRank, string][],
   dir: string,
 ): { file: string; wrote: boolean }[] {
-  const cards = ruleCards(readFileSync(packFile, "utf8"));
-  const packTime = mtime(packFile);
   mkdirSync(dir, { recursive: true });
   return cards.map(([rank, text]) => {
     const file = join(dir, `${rank}.md`);
-    const fresh =
-      existsSync(file) &&
-      readFileSync(file, "utf8") === text &&
-      mtime(file) > packTime;
-    if (!fresh) writeFileSync(file, text);
-    return { file, wrote: !fresh };
+    if (existsSync(file) && readFileSync(file, "utf8") === text)
+      return { file, wrote: false };
+    const temporary = `${file}.${process.pid}.tmp`;
+    try {
+      writeFileSync(temporary, text);
+      renameSync(temporary, file);
+    } catch (e) {
+      rmSync(temporary, { force: true });
+      throw e;
+    }
+    return { file, wrote: true };
   });
+}
+
+/** Makes every card from the pack file into `dir`. Throws what `ruleCards` throws; then nothing is written. */
+export function writeRuleCards(
+  packFile: string,
+  dir: string,
+  o: { machine?: string } = {},
+): { file: string; wrote: boolean }[] {
+  return storeRuleCards(ruleCards(readFileSync(packFile, "utf8"), o), dir);
 }
 
 export interface LaunchCardOptions {
   /** The fleet home whose settings name the pack and whose folder holds the cards. */
   fleetHome?: string;
+  /** This machine's name; default: the fleet home's own (`thisSector`). */
+  machine?: string;
+  /** False: nothing is written; a card that must be made again is made in memory only. */
+  write?: boolean;
 }
 
 /**
  * The card a launch of this rank gets, as brief lines, or null when it gets none and keeps the
  * owner's global instructions:
  * - no `rule_pack` in the fleet settings, or no file there: null;
- * - the card is missing or not newer than the pack: every card is made again first, and when
- *   that fails (a bad tag, a must-keep rule missing, a card over its budget): null;
+ * - the stored card does not hold (`cardHolds`: another level, another machine, another pack, or
+ *   changed text): every card is made again from the pack first, and when that fails (a bad tag,
+ *   a must-keep rule missing, a card over its budget): null;
  * - the card holds no rule: null.
  * Nothing of the card or the pack is logged.
  */
@@ -327,14 +448,26 @@ export function launchRuleCard(
 ): string[] | null {
   try {
     const home = o.fleetHome ?? getFleetHome();
-    const pack = readFleetSettings(home)?.rule_pack;
-    if (pack === undefined || !existsSync(pack)) return null;
+    const packFile = readFleetSettings(home)?.rule_pack;
+    if (packFile === undefined || !existsSync(packFile)) return null;
+    const pack = readFileSync(packFile, "utf8");
+    const hash = packHash(pack);
+    const machine = o.machine ?? thisSector({ fleetHome: home });
     const dir = ruleCardsDir(home);
     const file = join(dir, `${rank}.md`);
-    if (!existsSync(file) || mtime(file) <= mtime(pack))
-      writeRuleCards(pack, dir);
-    const card = readFileSync(file, "utf8");
-    return ruleCount(card) === 0 ? null : ruleCardLines(rank, card);
+    let card = existsSync(file) ? readFileSync(file, "utf8") : null;
+    if (card === null || !cardHolds(card, rank, machine, hash)) {
+      const cards = ruleCards(pack, { machine });
+      if (o.write !== false) storeRuleCards(cards, dir);
+      card = cards.find(([r]) => r === rank)?.[1] ?? null;
+    }
+    if (
+      card === null ||
+      !cardHolds(card, rank, machine, hash) ||
+      ruleCount(card) === 0
+    )
+      return null;
+    return ruleCardLines(rank, card);
   } catch {
     return null;
   }

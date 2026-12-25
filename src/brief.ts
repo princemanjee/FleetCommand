@@ -411,11 +411,12 @@ export async function runBriefCommand(
     )(plan, item, spacedock);
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       o.err(`fleetctl brief render: no Subspace Sitrep: ${sitrep.skipped}`);
-    // The card this machine's fleet home holds for a Commander, as a launch would get it.
-    const card = launchRuleCard(
-      "commander",
-      o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome },
-    );
+    // The card a launch on this machine would get for a Commander. Nothing is written here: a card that
+    // would be made again is made in memory only.
+    const card = launchRuleCard("commander", {
+      write: false,
+      ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+    });
     const text = renderBrief({
       kind,
       plan,
