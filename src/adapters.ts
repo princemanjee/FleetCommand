@@ -915,7 +915,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     modelFlag: "--model",
     // The cheapest current model in Codex 0.172's own list (`codex debug models`): "Fast and
     // affordable model for easier tasks". gpt-5.1-codex-mini is gone from that list (task
-    // P10.SS1.SH1.T147); test/codex-models.test.ts fails when this is not in the installed list.
+    // P10.SS1.SH1.T147); dev/codex-models-live.ts, run by hand, fails when it is not in the installed list.
     cheapModel: "gpt-6-luna",
     trustPrompts: [
       // A newer Codex is out: the menu offers "Update now", "Skip" and "Skip until next version";
