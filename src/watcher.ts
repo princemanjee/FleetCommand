@@ -209,15 +209,18 @@ import {
 } from "./wake-queue.ts";
 import {
   BEAT_EVERY_MS,
+  clearStopping,
   endOutage,
   markBeat,
   markEnded,
+  markStopping,
   memoryMb,
   type Outage,
   outageWake,
   recordEnd,
   silentEnd,
   type WatcherEnd,
+  wasStopping,
 } from "./watch-outage.ts";
 
 const PLAT = { platform: process.platform as Platform };
@@ -315,12 +318,26 @@ export async function acquireWatcher(
     const booted = now - uptime() * 1000;
     const there =
       left !== undefined && Number(beat) > booted && processAlive(left.pid);
+    // A stop by fleetctl that has not put the end on record yet: this watcher does it (task P30.SS1.SH1.T58).
+    const asked =
+      left !== undefined &&
+      beat !== undefined &&
+      !there &&
+      wasStopping(paths.dir, left.token, beat);
+    clearStopping(paths.dir);
     if (left !== undefined && beat !== undefined)
-      recordEnd(
-        paths.dir,
-        silentEnd(paths.dir, left, beat, there, now, booted),
-      );
-    const outage = endOutage(paths.dir, beat, now, booted, there);
+      recordEnd(paths.dir, {
+        ...silentEnd(paths.dir, left, beat, there, now, booted),
+        ...(asked ? FORCED_END : {}),
+      });
+    if (asked) markEnded(paths.dir, beat);
+    const outage = endOutage(
+      paths.dir,
+      asked ? undefined : beat,
+      now,
+      booted,
+      there,
+    );
     const token = randomUUID();
     const body: PidBody = {
       pid: process.pid,
@@ -345,6 +362,12 @@ function lastBeat(paths: WatcherPaths): number | undefined {
 function ownsLock(paths: WatcherPaths, token: string): boolean {
   return readPid(paths.pid)?.token === token;
 }
+
+/** The end of a watcher that `stopWatcher` ended by force. */
+const FORCED_END: Pick<WatcherEnd, "by" | "why"> = {
+  by: "fleetctl watch stop",
+  why: "stopped or restarted with fleetctl; it was ended by force, for it did not end when asked",
+};
 
 /** Give the lock back and put the end on record; `failed`: it ended on an error. */
 function releaseWatcher(
@@ -2232,6 +2255,8 @@ export async function stopWatcher(
   const paths = watcherPaths(fleetHome);
   const holder = runningWatcher(paths);
   if (holder === undefined) return false;
+  // Before the kill: the next watcher can find the lock before this stop is done with it (task P30.SS1.SH1.T58).
+  markStopping(paths.dir, holder);
   try {
     process.kill(holder.pid, "SIGTERM");
   } catch {
@@ -2245,11 +2270,11 @@ export async function stopWatcher(
     while (processAlive(holder.pid) && Date.now() < end) await sleep(50);
   }
   // A killed watcher cannot remove its lock; its process is gone, so the lock is stale.
-  if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
-    releaseWatcher(paths, holder.token, {
-      by: "fleetctl watch stop",
-      why: "stopped or restarted with fleetctl; it was ended by force, for it did not end when asked",
-    });
+  // Under the lock's own lock, as a watcher that starts takes it: one of the two puts the end on record, never both.
+  await withLedgerLock(paths.pid, {}, () => {
+    releaseWatcher(paths, holder.token, FORCED_END);
+    clearStopping(paths.dir, holder.token);
+  });
   return true;
 }
 
