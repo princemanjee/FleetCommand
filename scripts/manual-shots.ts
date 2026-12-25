@@ -1,0 +1,145 @@
+// Which FleetView page each picture shows (task P24.SS3.SH1.T6). scripts/manual-pictures.ts reads this list; the sizes
+// are in scripts/manual-sizes.json. `go` holds FleetView's own scripted commands; `app:` runs one of Herdr's.
+import { MAC, PC, type Side } from "./manual-fleet.ts";
+
+export interface Shot {
+  /** The picture, from the repository's root. */
+  file: string;
+  side: Side;
+  layout: "fleet-view" | "fleet-view-lcars";
+  theme: string;
+  window: [number, number];
+  go: string[];
+  after?: string[];
+  /** Extra seconds before the frame. */
+  wait?: number;
+  /** ffmpeg's crop: width, height, x, y. */
+  crop?: [number, number, number, number];
+}
+
+const LIGHT = "hyper-view-light";
+const DARK = "hyper-view-dark";
+type More = Partial<Pick<Shot, "after" | "wait" | "crop" | "window" | "theme">>;
+const shot =
+  (side: Side, layout: Shot["layout"], theme: string, window: Shot["window"]) =>
+  (file: string, go: string[], more: More = {}): Shot => ({
+    file: file.startsWith("assets/") ? file : `docs/manuals/${file}`,
+    side,
+    layout,
+    theme,
+    window,
+    go,
+    ...more,
+  });
+const mac = shot("mac", "fleet-view", LIGHT, [1515, 812]);
+const home = shot("mac", "fleet-view", DARK, [1760, 986]);
+const pc = shot("pc", "fleet-view-lcars", DARK, [2048, 1056]);
+const plain = shot("pc", "fleet-view", LIGHT, [1280, 820]);
+
+const shop = "go:project:HarborShop";
+const agent = "go-agent:local:HarborShop|cmd-p1.ss1.sh1.t3";
+
+export const SHOTS: Shot[] = [
+  // The Mac's pictures.
+  mac("development/img/mac-agents-in-berths.png", [`${shop}@overview`]),
+  mac("faq/img/machines.png", ["go:machines"]),
+  mac("how-to/img/mac-plan-tree.png", ["plan-tree"]),
+  mac("how-to/img/mac-spacedock-overview.png", [`${shop}@overview`]),
+  mac("how-to/img/mac-spacedock-tasks.png", [`${shop}@tasks`]),
+  mac("how-to/img/mac-spend.png", ["spend"]),
+  mac("how-to/img/mac-tasks.png", ["tasks-page"]),
+  mac("how-to/img/mac-topology.png", ["topology"]),
+  mac("installation/img/mac-fleet-topology.png", ["topology"]),
+  mac("installation/img/mac-fleetview-dashboard.png", ["dashboard"]),
+  mac("installation/img/mac-machines-view.png", ["go:machines"]),
+  mac("installation/img/mac-tasks-screen.png", ["tasks-page"]),
+  mac("instructions/img/mac-dashboard.png", ["dashboard"]),
+  mac("instructions/img/mac-decisions.png", ["decisions"]),
+  mac("instructions/img/mac-shipslog.png", ["shipslog"]),
+  mac("instructions/img/mac-topology.png", ["topology"]),
+  mac("quick-start/img/mac-decisions.png", ["decisions"]),
+  mac("quick-start/img/mac-tasks-page.png", ["tasks-page"]),
+  mac("support/img/mailbox.png", ["mailbox"]),
+  mac("support/img/tasks.png", [`${shop}@tasks`]),
+  mac("support/img/topology.png", ["topology"]),
+  mac("technical/img/mac-fleetview-overview.png", ["dashboard"]),
+  mac("technical/img/mac-two-fleets-rail.png", ["focus-sidebar", "dashboard"]),
+  mac("user/img/mac-activity.png", [`${shop}@activity`]),
+  mac("user/img/mac-agent-map.png", ["map"]),
+  mac("user/img/mac-agents.png", [agent]),
+  mac("user/img/mac-artifacts.png", ["plan-map:HarborShop"]),
+  mac("user/img/mac-chat.png", [`${shop}@overview`, "focus-chat"]),
+  mac("user/img/mac-clipboard.png", ["clipboard"]),
+  mac("user/img/mac-dashboard.png", ["dashboard"]),
+  mac("user/img/mac-decisions.png", ["decisions"]),
+  mac("user/img/mac-epics.png", [`${shop}@epics`]),
+  mac("user/img/mac-first-mate-button.png", [`${shop}@overview`]),
+  mac("user/img/mac-machines.png", [`go:vm:${MAC}`]),
+  mac("user/img/mac-mailbox.png", ["mailbox"]),
+  mac("user/img/mac-plan.png", [`${shop}@plan`]),
+  mac("user/img/mac-ships-log.png", ["shipslog"]),
+  mac("user/img/mac-spacedock-tasks.png", [`${shop}@tasks`]),
+  mac("user/img/mac-spacedocks.png", [`${shop}@overview`, "focus-chat"]),
+  mac("user/img/mac-spend.png", ["spend"]),
+  mac("user/img/mac-tasks-page.png", ["tasks-page"]),
+  mac("user/img/mac-tokens-access.png", ["tokens"]),
+  mac("user/img/mac-topology.png", ["topology"]),
+  mac("user/img/mac-settings.png", ["bridge-settings"]),
+  mac("user/img/mac-editor.png", ["editor"], { wait: 4 }),
+  mac("user/img/mac-herdr-settings.png", ["dashboard", "settings"]),
+  // The home page's product shots.
+  home("assets/img/home/shot-dashboard.webp", ["dashboard"]),
+  home("assets/img/home/shot-plans.webp", [`${shop}@board`]),
+  home("assets/img/home/shot-decisions.webp", ["decisions"]),
+  home("assets/img/home/shot-spend.webp", ["spend"]),
+  home("assets/img/home/shot-map.webp", ["map"]),
+  home("assets/img/home/shot-agents.webp", ["map", "peek:cmd-p1-ss1-sh1-t3"]),
+  // The PC's pictures.
+  pc("development/img/pc-project-board.png", [`${shop}@board`]),
+  pc("support/img/pc-machine-windows.png", [`go:vm:${PC}`]),
+  pc("support/img/pc-topology.png", ["topology"]),
+  pc("technical/img/pc-topology.png", ["topology"]),
+  pc("user/img/pc-agent-map.png", ["map"]),
+  pc("user/img/pc-map-borg.png", ["map"]),
+  pc("user/img/pc-artifacts.png", ["artifacts"]),
+  pc("user/img/pc-assimilations.png", ["assimilations"]),
+  pc("user/img/pc-assimilation-species.png", [
+    "assim:local:RecipeBox:offline-list-sync@species:reminders-mac",
+  ]),
+  pc("user/img/pc-assimilation-grilling.png", [
+    `assim:${MAC}:TrailNotes:draft-autosave-like-notes@grilling`,
+  ]),
+  pc("user/img/pc-assimilation-tickets.png", [
+    "assim:local:RecipeBox:offline-list-sync@tickets",
+  ]),
+  pc("user/img/pc-clipboard.png", ["clipboard"]),
+  pc("user/img/pc-dashboard.png", ["dashboard"]),
+  pc("user/img/pc-dollars-wasted.png", ["dashboard"]),
+  pc("user/img/pc-decisions.png", ["decisions"]),
+  pc("user/img/pc-explorer-agents.png", ["explorer-agents", "first-mate"]),
+  pc("user/img/pc-explorer-machines.png", ["explorer-machines", "go:machines"]),
+  pc("user/img/pc-machine-windows.png", [`go:vm:${PC}`]),
+  pc("user/img/pc-mailbox.png", ["mailbox"]),
+  ...[
+    "activity",
+    "agents",
+    "board",
+    "epics",
+    "machines",
+    "overview",
+    "plan",
+    "prs",
+    "settings",
+    "tasks",
+  ].map((t) =>
+    pc(`user/img/pc-project-${t}.png`, [`go:project:RecipeBox@${t}`]),
+  ),
+  pc("user/img/pc-ships-log.png", ["shipslog"]),
+  pc("user/img/pc-spend.png", ["spend"]),
+  pc("user/img/pc-tasks.png", ["tasks-page"]),
+  pc("user/img/pc-tokens.png", ["tokens"]),
+  pc("user/img/pc-topology.png", ["topology"]),
+  pc("user/img/pc-settings.png", ["dashboard", "settings"]),
+  plain("user/img/pc-bugs-list.png", ["bugs"]),
+  plain("user/img/pc-bugs-form.png", ["bugs", "report-bug"]),
+];
