@@ -43,6 +43,8 @@ export interface DeltaWatchOptions {
 export interface DeltaWatch {
   /** One turn of the watcher's loop: starts after a join, and feeds. Never throws, never waits on the network. */
   pass(): void;
+  /** A ledger or a plan was written: its new records go at once (task P10.SS1.SH1.T225). */
+  push(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -98,6 +100,9 @@ export function createDeltaWatch(o: DeltaWatchOptions): DeltaWatch {
         feeding = feed.pass().finally(() => {
           feeding = undefined;
         });
+    },
+    async push() {
+      return (await feed?.push()) ?? 0;
     },
     async close() {
       await feeding?.catch(() => {});
