@@ -216,6 +216,7 @@ flowchart TB
 6. **No icon is swapped.** `FLEETCTL_NO_ICON=1`, so `install ui` and `upgrade` never change a real app icon.
 7. **No real Memory Alpha.** `FLEETCTL_NO_PALACE=1`, so `spend --period history` never opens the owner's archive. A test that wants one passes its own env.
 8. **No stray processes.** A test that starts a background process records it in `test/track-processes.ts`. At the end of the run, the suite fails if any is still alive.
+9. **No real disk reading.** The disk guard reads a stand-in with 500 GB free (`test/disk-standin.ts`), so a run passes on a machine below the `min_free_disk_gb` floor. The floor still applies to it. A test about the floor passes its own reader.
 
 ```mermaid
 flowchart TD
