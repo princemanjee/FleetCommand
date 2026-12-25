@@ -287,7 +287,12 @@ ol.clean-list li strong, ul.clean-list li strong {
   body { overflow-wrap: break-word; }
   * { min-width: 0; max-width: 100%; }
   h1 { font-size: 30px !important; }
-  table, pre { display: block; overflow-x: auto; }
+  pre { display: block; overflow-x: auto; }
+  /* A table row is one block, so no column is off the screen. */
+  table, tbody, tr, th, td { display: block; width: auto !important; white-space: normal !important; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  td:first-child { border-bottom: 0; font-weight: 700; }
+  td { overflow-wrap: anywhere; }
   svg { height: auto; }
 }
 </style>
