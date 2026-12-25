@@ -61,13 +61,13 @@ describe("a write the socket never completes", () => {
       pageBatch: 3,
       sleep: (ms: number) => new Promise((r) => setTimeout(r, ms)),
       answerMs: 300,
-      pollLimitMs: 5000,
+      // Longer than this test may run: a poll that ends at all was ended by answerMs, on however slow a machine.
+      pollLimitMs: 600_000,
     });
     const reads = [{ bucket: "tasks", filter: "mac.Alpha.>" }];
-    const started = Date.now();
     const first = await client.pollOne(reads);
     expect(first.ok).toBe(false);
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(String(first.error)).toContain("300 ms");
     stuck = false;
     expect((await client.pollOne(reads)).ok).toBe(true);
     expect(values.keys("tasks").length).toBe(ITEMS);
