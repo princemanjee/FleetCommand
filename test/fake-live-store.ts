@@ -153,13 +153,20 @@ export class FakeStore {
   }
 }
 
-export function clientOf(s: FakeStore, values: any, cursors = new Map()) {
+export function clientOf(
+  s: FakeStore,
+  // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+  values: any,
+  cursors = new Map(),
+  own?: unknown,
+) {
   return store.createLiveClient({
     join: { machine: "pc", host: "store", wsPort: 1 },
     connect: async () => s.connect(),
     password: async () => ({ ok: true, value: "x" }),
     values,
     cursors,
+    own,
     pageBatch: 3,
     sleep: (ms: number) => new Promise((r) => setTimeout(r, ms)),
     answerMs: 1000,

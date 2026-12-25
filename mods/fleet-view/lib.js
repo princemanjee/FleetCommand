@@ -4908,8 +4908,8 @@ export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
-  // Task P30.SS1.SH1.T32: nothing was heard from it, so whatever this window measured of it is old.
-  if (m?.unheard) return ["Not heard from", BAD];
+  // Task P30.SS1.SH1.T32: nothing was heard from it, so whatever this window measured of it is old (its state says since when).
+  if (m?.unheard) return ["Offline", BAD];
   // From the local copy (T13); a connected machine with no recent watcher pass is Reachable with no stats, never Offline.
   // The copy's word wins over this window's own probe (the PC's probe of the containers failed and every row said Offline
   // beside "core: connected"); a good probe still tells Degraded.
