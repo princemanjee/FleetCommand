@@ -99,6 +99,7 @@ import {
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
+import { lookAtWorker } from "./land-worker.ts";
 import {
   appendEvent,
   type LedgerRecord,
@@ -1514,6 +1515,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
             if (stop.signal.aborted || !s.exists) continue;
             const due = await landPass(s.path, s.name, {
+              // An idle catch-up worker that did not report (task P30.SS1.SH1.T46), seen on this watcher's core.
+              workerAt: async (root, task) =>
+                o.connect === null
+                  ? "unknown"
+                  : lookAtWorker(root, task, o.connect),
               log: (l) => o.log?.(`${s.name}: ${l}`),
             });
             for (const w of due)
