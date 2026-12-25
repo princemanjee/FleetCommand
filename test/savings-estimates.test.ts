@@ -1,11 +1,20 @@
 // scripts/savings-estimates.ts (task P24.SS2.SH1.T7, owner's D15): every figure and calculator ratio is computed
 // from recorded data, carries the Estimate label and a basis, and no money is written.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   buildSavings,
   type Entry,
+  gather,
   LABEL,
   median,
   type Savings,
@@ -215,4 +224,27 @@ describe("savings estimates", () => {
       .join("\n");
     expect(code).not.toMatch(/\bcostUsd\b|\bamount\b|spentUsd/);
   });
+});
+
+test("a publish from a berth reads the ledger of the main checkout, as the fleet numbers do", () => {
+  const main = mkdtempSync(join(tmpdir(), "savings-main-"));
+  const git = (...a: string[]) =>
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], {
+      cwd: main,
+    });
+  try {
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "first");
+    git("worktree", "add", "-q", "berth");
+    mkdirSync(join(main, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(
+      join(main, ".fleet", "ledger", "events.jsonl"),
+      `${JSON.stringify(rec("ship.dispatch", 0, { task: "T1" }))}\n`,
+    );
+    expect(gather(join(main, "berth"), main).ledger.map((r) => r.kind)).toEqual(
+      ["ship.dispatch"],
+    );
+  } finally {
+    rmSync(main, { recursive: true, force: true });
+  }
 });

@@ -25,6 +25,7 @@ import { dirname, resolve } from "node:path";
 import { SWEEP_SKIPPED_KIND } from "../src/change-check.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "../src/ledger.ts";
 import { buildUsage } from "../src/usage.ts";
+import { mainCheckout } from "./fleet-numbers.ts";
 
 export const LABEL = "Estimate";
 
@@ -427,11 +428,14 @@ export function toYaml(s: Savings): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Read the recorded data of the repository at `root` on this machine. */
-export function gather(root: string): SavingsInput {
+/**
+ * Read the recorded data of the repository at `root` on this machine. The ledger is the main checkout's: a berth
+ * has none of its own, so a dry run there must read the same records as the publish.
+ */
+export function gather(root: string, home: string = homedir()): SavingsInput {
   let usageDays: SavingsInput["usageDays"] = [];
   try {
-    usageDays = buildUsage({ home: homedir() }).days.map((d) => ({
+    usageDays = buildUsage({ home }).days.map((d) => ({
       day: d.day,
       tokens: d.tokens,
     }));
@@ -440,7 +444,7 @@ export function gather(root: string): SavingsInput {
   }
   let ledger: LedgerRecord[] = [];
   try {
-    ledger = readLedger(ledgerPath(root)).records;
+    ledger = readLedger(ledgerPath(mainCheckout(root))).records;
   } catch {
     // no ledger here: nothing from it
   }
