@@ -289,7 +289,7 @@ fleetctl --fleet &lt;machine&gt; agent ls
 fleetctl --fleet &lt;machine&gt; --fleet-cwd &lt;repo folder there&gt; dispatch &lt;task&gt;
 </code></pre>
 <p><code>fleetctl fleet ls</code> lists <code>local</code> and every connected machine whose <code>fleetctl</code> answers. The command runs on that machine's own <code>fleetctl</code>, and you get its exact output and exit code. <code>fleetctl exec --on &lt;machine&gt; -- &lt;program&gt;</code> runs any other program there.</p>
-<p><img src="../../faq/img/machines.png" alt="The Machines page with both machines online" /></p>
+
 <p><em>The Machines page. Both machines are online; the status bar reads <code>2/2 online</code>.</em></p>
 <h3 id="why-is-the-other-machine-listed-as-incompatible"><a href="#why-is-the-other-machine-listed-as-incompatible">Why is the other machine listed as incompatible?</a></h3>
 <p>Its <code>fleetctl</code> is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (<code>git pull</code> then <code>bun run upgrade</code> there), then run <code>fleetctl fleet ls</code> again. Two builds of the <strong>same</strong> release work together.</p>
@@ -342,7 +342,7 @@ fleetctl --version
 <pre><code class="language-powershell">where.exe fleetctl
 fleetctl --version
 </code></pre>
-<p><img src="../../faq/img/pc-upgrade.png" alt="fleetctl upgrade in PowerShell on the PC" /></p>
+
 <p><em><code>fleetctl upgrade</code> on the PC. It says it added the folder to the Windows user path, updates the screens, then <code>fleetctl --version</code> answers.</em></p>
 <h3 id="why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade"><a href="#why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade">Why does fleetctl not run in a PowerShell window that was open before the upgrade?</a></h3>
 <p><code>upgrade</code> adds the program's folder to your user <code>PATH</code>. Only new PowerShell windows read that change. Open a new window.</p>
