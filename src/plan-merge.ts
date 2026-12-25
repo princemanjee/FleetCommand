@@ -87,8 +87,8 @@ export function conflictKey(c: PlanConflict): string {
 // does not know but carries this list along untouched. One record per item and field, the newest.
 
 /** What can go from an item that stays: a status that steps back, an acceptance, a decision's answer or state. */
-type GoneField = "status" | "accepted" | "hold";
-const GONE_FIELDS: GoneField[] = ["status", "accepted", "hold"];
+export type GoneField = "status" | "accepted" | "hold";
+export const GONE_FIELDS: GoneField[] = ["status", "accepted", "hold"];
 
 export const goneKey = (id: string, field?: string) =>
   `${id}\u0000${field ?? ""}`;
@@ -919,11 +919,14 @@ function followRemovals(
     if (i.created !== undefined)
       made.set(i.created, [...(made.get(i.created) ?? []), i]);
   const here = new Set(mine.items.map((i) => i.created));
+  const known = goneRecords(base?.conflicts);
   let b = base;
   let conflicts = mine.conflicts ?? [];
   for (const c of conflicts) {
     if (c.kind !== "gone" || c.field !== undefined) continue;
     if (typeof c.other !== "string" || here.has(c.other)) continue;
+    // Both knew of it when they last met: the other side has the item back because somebody had changed it.
+    if (known.get(goneKey(c.id))?.at === c.at) continue;
     const there = made.get(c.other) ?? [];
     const to = there[0];
     if (to === undefined || there.length > 1 || to.id === c.id) continue;

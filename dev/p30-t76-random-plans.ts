@@ -181,6 +181,15 @@ export async function oneSeed(
         m.name,
         join(m.dir, ".fleet", "ledger", "plan.json"),
       ]),
+      ...all
+        .filter((m) => m.old)
+        .flatMap((m): [string, string][] => [
+          [`${m.name}.shared`, join(m.dir, ".fleet-plan", "plan.json")],
+          [
+            `${m.name}.base`,
+            join(m.dir, ".fleet", "ledger", "plan.home-base.json"),
+          ],
+        ]),
     ];
     const is = files
       .map(([name, file]) => {
