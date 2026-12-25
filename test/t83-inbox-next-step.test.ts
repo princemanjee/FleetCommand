@@ -418,6 +418,16 @@ describe("report done and paused", () => {
     expect(r.text).toContain("steer");
   });
 
+  test("a message that cannot be read refuses done in plain words, and blocked goes through", async () => {
+    const { repo, berth } = withBerth();
+    const r = await sendInbox(repo, TASK, "one");
+    writeFileSync(r.file, "from: supervisor\n");
+    await expect(
+      report({ state: "done", line: "x" }, reportOptions(berth)),
+    ).rejects.toThrow("report blocked");
+    await report({ state: "blocked", line: "x" }, reportOptions(berth));
+  });
+
   test("an acknowledged message is not unread", async () => {
     const { repo, berth } = withBerth();
     await sendInbox(repo, TASK, "one");
