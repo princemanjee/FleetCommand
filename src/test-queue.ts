@@ -38,7 +38,9 @@ export interface QueueTicket extends RunIdentity {
 
 /**
  * The most runs at once when neither the charter (`[verify] test_runs`) nor FLEET_TEST_RUNS says.
- * Set from the measurement on the Mac (scripts/test-runs-measure.ts, docs/development.md).
+ * 2: on the Mac two at once took 291 s each against 254 s alone with no new failure, and three at
+ * once brought a failure from load (scripts/test-runs-measure.ts; the numbers are in
+ * docs/development.md).
  */
 export const DEFAULT_MOST_RUNS = 2;
 /** The hard upper end of `[verify] test_runs`, and how many run places are ever looked at. */
@@ -209,7 +211,11 @@ function cpuTimes(): { busy: number; total: number } {
 export function freeGbNow(): number {
   if (process.platform === "darwin") {
     const out =
-      spawnSync("vm_stat", { encoding: "utf8", timeout: 10_000 }).stdout ?? "";
+      spawnSync("vm_stat", {
+        encoding: "utf8",
+        timeout: 10_000,
+        windowsHide: true,
+      }).stdout ?? "";
     const size = Number(/page size of (\d+) bytes/.exec(out)?.[1] ?? 16384);
     const pages = (name: string) =>
       Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(out)?.[1] ?? 0);
