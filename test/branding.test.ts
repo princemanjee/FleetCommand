@@ -3,6 +3,7 @@
 // touched and nothing here opens a window.
 import { afterAll, describe, expect, it } from "bun:test";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -106,11 +107,21 @@ function readLnk(file: string): { target: string; icon: string; args: string } {
 }
 
 winOnly("Windows shortcuts named FleetCommand (stand-in shortcuts)", () => {
-  const exe = join(
-    process.env.SystemRoot ?? "C:\\Windows",
-    "System32",
-    "cmd.exe",
-  );
+  const sys = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  // A copy in a temporary folder stands in for herdr-app.exe, as in insignia.test.ts (task P30.SS1.SH1.T79).
+  // The real System32\cmd.exe was used before, so the swap was tried on System32 itself: without rights the
+  // copy beside it was refused (EPERM, taken as "waiting") and the test passed; over ssh on the ROG an
+  // administrator's session is elevated, the copy was made, and cmd.exe, whose resources sit in a MUI file,
+  // refused the icon (win32 error 50), so the test failed. winver.exe and notepad.exe take the icon.
+  const exe = join(tempDir(), "herdr-app.exe");
+  // Bun runs a skipped describe's body too, so the copy is made on Windows only.
+  if (process.platform === "win32") {
+    const src = ["winver.exe", "notepad.exe"]
+      .map((c) => join(sys, c))
+      .find((f) => existsSync(f));
+    if (src === undefined) throw new Error("no stand-in program file");
+    copyFileSync(src, exe);
+  }
   const setup = () => {
     const s = spyContext("win32");
     const start = tempDir();
@@ -175,7 +186,7 @@ winOnly("Windows shortcuts named FleetCommand (stand-in shortcuts)", () => {
 
   it("leaves other shortcuts alone and never replaces a FleetCommand.lnk that is not ours", () => {
     const { s, start } = setup();
-    makeLnk(join(start, "Other.lnk"), join(exe, "..", "notepad.exe"));
+    makeLnk(join(start, "Other.lnk"), join(sys, "notepad.exe"));
     makeLnk(join(start, "FleetCommand.lnk"), join(start, "elsewhere.exe"));
     const other = readFileSync(join(start, "Other.lnk"));
     applyInsignia(s.ctx, { herdrApp: exe });
