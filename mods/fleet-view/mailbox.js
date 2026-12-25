@@ -225,6 +225,8 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   const bySlug = {};
   for (const it of openItems) bySlug[it.slug] = (bySlug[it.slug] ?? 0) + 1;
   if (JSON.stringify(shared("mp.mailboxBySlug") ?? {}) !== JSON.stringify(bySlug)) setShared("mp.mailboxBySlug", bySlug);
+  const doneList = [...doneSet].slice(-500);
+  if (JSON.stringify(shared("mp.mailboxDone") ?? []) !== JSON.stringify(doneList)) setShared("mp.mailboxDone", doneList);
   return { items, done: inactive, doneIds: doneSet, snooze, open };
 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }

@@ -1070,8 +1070,11 @@ export class Chat {
     const evIdx = this.eventIndex(allEv, e);
     const holds = this.project?.planItems ?? this.project?.holds ?? null;
     const answerer = leadOf(this.project) ?? FIRST_MATE;
-    const ans = evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done: this.doneIds, keys: this.doneKeys(e), answerer }) : null;
-    const superseded = !ans && evIdx >= 0 && supersededInThread(allEv, evIdx);
+    const doneShared = shared("mp.mailboxDone");
+    const done = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
+    const superseded = evIdx >= 0 && supersededInThread(allEv, evIdx);
+    const rawAns = evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done, keys: this.doneKeys(e), answerer }) : null;
+    const ans = superseded && rawAns?.kind === "done" ? null : rawAns;
     return { ans, superseded, answered: Boolean(ans) || superseded };
   }
 

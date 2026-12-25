@@ -629,4 +629,117 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
       rmSync(base, { recursive: true, force: true });
     }
   });
+
+  it("marking an open thread done shows Marked done only on its newest question while another open thread keeps its buttons and counts agree", async () => {
+    setRecordElements(true);
+    const { Chat } = await mod("chat.js");
+    const { conversationItems } = await mod("mailbox.js");
+    const { needsYouCount, answeredLater, isMarkedDone } =
+      await mod("counts.js");
+    try {
+      const events = [
+        {
+          id: "q1",
+          type: "message",
+          from: "first-mate",
+          to: "ty",
+          thread: "q1",
+          ts: "2026-12-25T07:00:00.000Z",
+          text: "Install package v1?",
+        },
+        {
+          id: "q2",
+          type: "message",
+          from: "first-mate",
+          to: "ty",
+          thread: "q1",
+          ts: "2026-12-25T07:01:00.000Z",
+          text: "Install package v2 instead?",
+        },
+        {
+          id: "q2b",
+          type: "message",
+          from: "first-mate",
+          to: "ty",
+          thread: "q2b",
+          ts: "2026-12-25T07:02:00.000Z",
+          text: "Deploy preview now?",
+        },
+        {
+          id: "q3",
+          type: "message",
+          from: "first-mate",
+          to: "ty",
+          thread: "q3",
+          ts: "2026-12-25T07:03:00.000Z",
+          text: "Publish release notes?",
+        },
+        {
+          id: "ans",
+          type: "message",
+          from: "ty",
+          to: "all",
+          thread: "ans",
+          ts: "2026-12-25T07:04:00.000Z",
+          text: "install all",
+        },
+      ];
+      // Mark the still-open thread q1 done; q2b remains open; q3 is answered by "install all".
+      const done = new Set(["q1"]);
+      const c = Object.create(Chat.prototype);
+      c.project = {
+        slug: "local:dock",
+        name: "dock",
+        agents: [],
+        planItems: [],
+      };
+      c.eventsSlug = "local:dock";
+      c.sendSlug = "local:dock";
+      c.events = events;
+      c.sent = [];
+      c.doneIds = done;
+      c.hoverMsg = null;
+      c.selMsg = null;
+      const row = (i: number) => {
+        const tree = c.item({}, events[i], i, events[i - 1], events);
+        const ids: string[] = [];
+        const texts: string[] = [];
+        for (const el of walk(tree)) {
+          const id = idOf(el);
+          if (id) ids.push(id);
+          const txt = ownText(el);
+          if (txt) texts.push(txt);
+        }
+        return { ids, texts };
+      };
+
+      const r1 = row(0);
+      const r2 = row(1);
+      const r2b = row(2);
+      const r3 = row(3);
+      // 1) Superseded q1 stays quiet: no buttons and NO duplicate "Marked done".
+      expect(r1.ids.some((id) => id.startsWith("mp-c-qa-"))).toBe(false);
+      expect(r1.texts).not.toContain("Marked done");
+      // 2) Newest question in marked-done thread q1 shows "Marked done" and no buttons.
+      expect(r2.ids.some((id) => id.startsWith("mp-c-qa-"))).toBe(false);
+      expect(r2.texts).toContain("Marked done");
+      // 3) Other open thread q2b stays open with buttons; q3 shows "Answered: install all" with no buttons.
+      expect(r2b.ids.some((id) => id.startsWith("mp-c-qa-"))).toBe(true);
+      expect(r3.ids.some((id) => id.startsWith("mp-c-qa-"))).toBe(false);
+      expect(r3.texts.some((t) => t.includes("install all"))).toBe(true);
+      // 4) Mailbox and Overview/Today agree: exactly 1 open item (q2b).
+      const items = conversationItems(events, { key: "local:dock" });
+      expect(needsYouCount(items, done)).toBe(1);
+      const todayWaiting = events.filter(
+        (e, i) =>
+          e.to === "ty" &&
+          e.from !== "ty" &&
+          !answeredLater(events, i, { answerer: "first-mate" }) &&
+          !isMarkedDone(e, done, ["local:dock", "dock"]),
+      );
+      expect(todayWaiting.map((e) => e.id)).toEqual(["q2b"]);
+    } finally {
+      setRecordElements(false);
+    }
+  });
 });
