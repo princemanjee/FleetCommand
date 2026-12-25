@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, listsKnown, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { seen, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, listsKnown, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { waitWords } from "./counts.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
@@ -340,6 +340,7 @@ export class Status {
     if (KS(this).fh) (globalThis.__fvFH ??= {}).status = KS(this).fh;
     const kbOn = Boolean(KS(this).fh?.is_focused?.());
     const items = this.items(t);
+    seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0 });
     KS(this).items = items;
     if (!items.some((x) => x.id === this.sel)) this.sel = items[0]?.id;
     const cell = (x) => h_flex().id(`mp-sb-${x.id}`).flex_none().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).cursor_pointer()
