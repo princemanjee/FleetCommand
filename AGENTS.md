@@ -18,7 +18,9 @@ Your instructions name the task, what stays out of scope and how your work will 
 
 - Work only in your isolated copy and on its task branch. Never change, merge into or push to `main`.
 - Never write outside your isolated copy, and never touch another agent's copy.
-- Run `bun run check` before you report finished; report a failure you cannot fix rather than working round it.
+- Before you report finished, run only the test files that cover the lines you changed: at most 15 files, one run at a time (`bun run test:targeted <test files>`). Then run `bun run lint` and `bun run typecheck`. Say in your report which test files you ran; report a failure you cannot fix rather than working round it.
+- A run of more than 5 test files waits its turn in the machine's test queue (`fleetctl tests queue`). Never start a second run while one of yours is going or waiting.
+- Do not run the whole check (`bun run check` or `bun run test`) yourself. The landing runs it once, on your branch combined with `main`, ahead of every other test run on the machine.
 
 ## Reporting
 

@@ -51,6 +51,7 @@ import { readOnlyRefusal } from "./deep-search.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
+import { runTestsCommand } from "./test-queue-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -199,7 +200,7 @@ export const HELP_LINES: readonly string[] = [
   "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
+  "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
@@ -747,6 +748,7 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "tests") return runTestsCommand(args.slice(1), { out, err });
   if (args[0] === "director")
     return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
