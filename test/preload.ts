@@ -127,13 +127,14 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callerDefaults } from "../src/agent-guard.ts";
-import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
+import { FLEET_HOME_ENV, findFleetHome } from "../src/fleet-home.ts";
 import { processEnd } from "../src/proc.ts";
+import { TEST_FILE_ENV } from "../src/test-guard.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 import { closeAllHerdrApps } from "./ui-app.ts";
 
 /** The real fleet home, as the environment named it before the run. */
-export const realHome = getFleetHome();
+export const realHome = findFleetHome();
 /** The real fleet home's spacedock registry file. */
 export const realRegistry = join(realHome, "spacedocks.json");
 
@@ -408,6 +409,8 @@ export function ourSpawnedHerdrPids(): number[] {
 wrapEnv();
 beforeEach(() => {
   wrapEnv();
+  // Names the running test file to the programs it starts (task P30.SS1.SH1.T72, src/test-guard.ts).
+  process.env[TEST_FILE_ENV] = Bun.main;
   keepRosterSyncOff();
 });
 

@@ -11,10 +11,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot, toPortable } from "./portable-path.ts";
 import { isSectorName, localSectorName, sectorOf } from "./sector-names.ts";
+import { isInTempFolder, refuseRealWrite } from "./test-guard.ts";
+
+export { isInTempFolder, systemTempRoots } from "./test-guard.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
 
@@ -151,8 +154,25 @@ export function repoFleetHome(opts: FleetHomeOptions = {}): string | null {
  * keeps is outside the repos folder. The old place (`legacyFleetHome`) is used only while it
  * holds a fleet and the repo one does not yet: until `fleetctl fleet move-home` has copied it.
  * With no fleet root found, the old place is the fleet home.
+ *
+ * In a test process the answer is never this machine's real fleet home (task P30.SS1.SH1.T72): what asks for it
+ * writes there next, so it is refused here, for every file in it. A caller that passes its own environment, home,
+ * platform or file system only works out a path and gets it.
  */
 export function getFleetHome(opts: FleetHomeOptions = {}): string {
+  const home = findFleetHome(opts);
+  const machine =
+    opts.fleetHome === undefined &&
+    opts.exists === undefined &&
+    (opts.env === undefined || opts.env === process.env) &&
+    (opts.home === undefined || !namesOwnHome(opts)) &&
+    (opts.platform === undefined || opts.platform === process.platform);
+  if (machine) refuseRealWrite(home, "the real fleet home");
+  return home;
+}
+
+/** The same place, with no refusal: for a caller that only compares or reads it. */
+export function findFleetHome(opts: FleetHomeOptions = {}): string {
   const env = opts.env ?? process.env;
   const override = opts.fleetHome ?? env[FLEET_HOME_ENV];
   if (override !== undefined && override.trim() !== "") {
@@ -495,6 +515,7 @@ export function writeFleetSettings(
   homeDir: string,
   settings: FleetSettings,
 ): void {
+  refuseRealWrite(homeDir, "the real fleet home's settings");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "settings.json");
@@ -509,6 +530,7 @@ export function ensureFleetHome(opts: FleetHomeOptions = {}): {
   settings: FleetSettings;
 } {
   const homeDir = getFleetHome(opts);
+  refuseRealWrite(homeDir, "the real fleet home");
   mkdirSync(homeDir, { recursive: true });
   let settings = readFleetSettings(homeDir);
   if (!settings) {
@@ -554,6 +576,7 @@ export function writeSpacedockRegistry(
   homeDir: string,
   entries: SpacedockEntry[],
 ): void {
+  refuseRealWrite(homeDir, "the real project registry");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "spacedocks.json");
@@ -585,18 +608,6 @@ export function repoName(root: string, platform?: Platform): string {
   return parts[parts.length - 1] ?? "spacedock";
 }
 
-export function systemTempRoots(): string[] {
-  const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp"];
-  for (const r of [...roots]) {
-    try {
-      roots.push(realpathSync(r));
-    } catch {
-      // not there on this machine
-    }
-  }
-  return roots;
-}
-
 /**
  * True when `path` is a scratch folder (under the system's temporary folder) and the fleet home
  * is the real one, that is, neither `fleetHome` nor FLEET_HOME names one. A scratch repository
@@ -616,7 +627,7 @@ export function isScratchInRealHome(
   // the real fleet home: only a throwaway home of the run's own takes a scratch repository.
   if (named !== undefined && named.trim() !== "") {
     const { [FLEET_HOME_ENV]: _unset, ...rest } = env;
-    const realDefault = getFleetHome({
+    const realDefault = findFleetHome({
       ...opts,
       fleetHome: undefined,
       env: rest,
@@ -632,17 +643,6 @@ function sameFolder(a: string, b: string, opts: FleetHomeOptions): boolean {
     home: opts.home ?? homedir(),
   };
   return registryKey(normalizePath(a, p), p) === registryKey(b, p);
-}
-
-/** True when `path` is the system's temporary folder or lies inside it (any spelling of it). */
-export function isInTempFolder(path: string, tempRoots?: string[]): boolean {
-  const norm = (s: string): string =>
-    s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
-  const target = norm(path);
-  return (tempRoots ?? systemTempRoots()).some((r) => {
-    const root = norm(r);
-    return root !== "" && (target === root || target.startsWith(`${root}/`));
-  });
 }
 
 /**
