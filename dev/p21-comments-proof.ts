@@ -11,7 +11,7 @@
 //   --no-window     the agent's half. The comment is sent with the very call the card makes. The plan and the ledger
 //                   of the run are kept in the out folder.
 //   --from <dir>    the window's half, for a Linux container's virtual display: the card shows the records of that run
-//                   (frame 2), then a comment is typed on it (frame 3) and must become a note with its receipt.
+//                   (frame 2), then a comment is typed on it (frame 3) and, no agent running there, must say it was not sent.
 //
 // Usage (from a source checkout): bun dev/p21-comments-proof.ts <out folder> [--model M] [--no-window | --from <dir>]
 // Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
@@ -310,11 +310,16 @@ process.exit(await main(a));
     else run(["do", `fleet-view.plan-comment:${TASK}|${text}`]);
     for (let i = 0; i < 40; i++) {
       const c = comments().find((x) => x.text === text);
-      if (c?.kind === "owner" && c.receipt?.state === "accepted") return c;
+      // The window's half runs no agent, so there the card must say that it was not sent.
+      const settled =
+        from === undefined ? c?.receipt?.state === "accepted" : c?.notSent;
+      if (c?.kind === "owner" && settled) return c;
       await drive(500);
     }
     shot("0-no-comment");
-    throw new Error("the comment never became the owner's note with a receipt");
+    throw new Error(
+      "the comment never became the owner's note with what became of it",
+    );
   };
   if (from !== undefined) {
     for (const f of records) copyFileSync(join(from, f), join(ledgerDir, f));
