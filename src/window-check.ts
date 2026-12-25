@@ -751,13 +751,42 @@ export function provePage(
         part: "view",
         text: `the picture after ${c.second} seconds is withheld: ${c.withheld}`,
       });
-    for (const part of c.cut)
+    // The red bar is Herdr's own, not a text of FleetView: what it says is read from the picture and quoted, because
+    // it names the cause. A cut of a part that is not on this page was the page before's, and is said there.
+    const bar = [
+      ...new Set(
+        // Of every picture of the page that was read: the bar stays, and not every second's picture is read.
+        captures
+          .flatMap((k) => k.read?.texts ?? [])
+          .map((t) => t.trim())
+          .filter((t) =>
+            /could not be re-?rendered|can no longer be rendered|interrupted/i.test(
+              t,
+            ),
+          ),
+      ),
+    ];
+    for (const part of c.cut) {
+      if (
+        part.startsWith("view ") &&
+        spec.view !== undefined &&
+        part !== `view ${spec.view}`
+      )
+        continue;
       add(
         "interrupted",
         c,
         part,
-        `a draw of the ${partName(part)} was cut off`,
+        `a draw of the ${partName(part)} was cut off; ${
+          bar.length
+            ? `the bar in the picture says: ${bar
+                .slice(0, 2)
+                .map((t) => `"${t}"`)
+                .join(" ")}`
+            : "no bar's text was read in the page's pictures"
+        }`,
       );
+    }
     for (const p of c.parts) {
       if (p.drawing)
         add(
