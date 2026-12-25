@@ -19,6 +19,11 @@ export interface WindowFault {
   /** The finding that must appear, red, and was not there without the fault. */
   rule: Finding["rule"];
   says: RegExp;
+  /**
+   * Why the check is not expected to see this fault yet. Such a fault is put in all the same, so that the report says
+   * "not checked" for it at every run and nobody reads the table as covering it; it does not fail the run.
+   */
+  notChecked?: string;
 }
 
 export const WINDOW_FAULTS: WindowFault[] = [
@@ -101,6 +106,29 @@ export const WINDOW_FAULTS: WindowFault[] = [
     put: "machines · $\u007bonline + 1} online",
     rule: "count",
     says: /online/,
+  },
+  // The two faults the third review put in and the check called clean.
+  {
+    id: "prs-cut-title",
+    what: 'a pull request\'s title is cut by its box to "Show the deli", with no dots',
+    page: "project-prs",
+    file: "prs.js",
+    find: ".child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(row.title))",
+    put: ".child(div().flex_none().w(98).overflow_hidden().whitespace_nowrap().text_size(T.text.sm).child(row.title)).child(div().flex_1())",
+    rule: "picture",
+    says: /cut off/,
+  },
+  {
+    id: "dead-button",
+    what: "the Refresh button of the pull requests page does nothing",
+    page: "project-prs",
+    file: "prs.js",
+    find: "(_e, cx) => { loadPrs(cx, p); cx.notify(); }, { small: true })))",
+    put: "() => {}, { small: true })))",
+    rule: "content",
+    says: /button/,
+    notChecked:
+      "the check presses no button, so a button that does nothing is not seen: a later stage must press every control",
   },
 ];
 

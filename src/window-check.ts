@@ -1445,6 +1445,8 @@ export interface Report {
     says?: string;
     picture?: string;
     no?: string;
+    /** Why the check does not see this fault yet: it is expected, and does not fail the run. */
+    notChecked?: string;
   }[];
 }
 
@@ -1452,15 +1454,17 @@ export interface Report {
 function inWindowSection(r: Report): string {
   const all = r.inWindow ?? [];
   if (all.length === 0) return "";
-  const missed = all.filter((b) => !b.red).length;
+  const missed = all.filter((b) => !b.red && !b.notChecked).length;
+  const skipped = all.filter((b) => b.notChecked).length;
+  const due = all.length - skipped;
   return `<section class="held"><h2>The check, tested on itself in the window</h2><p class="sum">${all.length} fault${all.length === 1 ? " was" : "s were"} put into the throwaway copy of FleetView's own code, one at a time; the window was opened again and the page visited. The check must turn the page red for the fault, with a finding the page did not have before. ${
     missed === 0
-      ? `<b>It did, ${all.length} of ${all.length}.</b>`
-      : `<b>It did not for ${missed} of ${all.length}: the run fails.</b>`
-  }</p><table class="self"><tr><th>Fault put in</th><th>Page</th><th>Seen</th><th>What the check said</th><th>Picture</th></tr>${all
+      ? `<b>It did, ${due} of ${due}.</b>`
+      : `<b>It did not for ${missed} of ${due}: the run fails.</b>`
+  }${skipped ? ` <b>${skipped} more ${skipped === 1 ? "is" : "are"} NOT CHECKED, as expected:</b> the check cannot see ${skipped === 1 ? "it" : "them"} yet, and says so here at every run.` : ""}</p><table class="self"><tr><th>Fault put in</th><th>Page</th><th>Seen</th><th>What the check said</th><th>Picture</th></tr>${all
     .map(
       (b) =>
-        `<tr><td>${esc(b.what)}</td><td>${esc(b.page)}</td><td class="${b.red ? "ok" : "wrong"}">${b.red ? "red" : "NOT SEEN"}</td><td>${esc(b.says ?? b.no ?? "no red finding of the fault's kind that the page did not have before")}</td><td>${b.picture ? `<a href="${esc(b.picture)}">${esc(b.picture)}</a>` : "none"}</td></tr>`,
+        `<tr><td>${esc(b.what)}</td><td>${esc(b.page)}</td><td class="${b.red ? "ok" : "wrong"}">${b.red ? "red" : b.notChecked ? "NOT CHECKED" : "NOT SEEN"}</td><td>${esc(b.says ?? b.no ?? b.notChecked ?? "no red finding of the fault's kind that the page did not have before")}</td><td>${b.picture ? `<a href="${esc(b.picture)}">${esc(b.picture)}</a>` : "none"}</td></tr>`,
     )
     .join("")}</table></section>`;
 }
@@ -1601,9 +1605,16 @@ export function countRows(rows: PageResult[]): {
     red,
     open,
     green,
-    line: `${rows.length} rows: ${red} red, ${open} not proven, ${green} green`,
+    line: `${rows.length} rows: ${red} red, ${open} not proven, ${green} green; buttons not pressed on any row`,
   };
 }
+
+/**
+ * Said on every row and in the summary (the third review): the check opens each page and reads it; it presses nothing.
+ * A green row says the page reads right, not that its controls work. A later stage presses them.
+ */
+export const NOT_PRESSED =
+  "Buttons not pressed: the check opened this page and read it, and pressed no button, tab, link or field on it. Whether its controls work is not checked until a later stage presses them.";
 
 /** The report's lines about the check's test of itself: how many breaks it saw, and each one it did not see. */
 function selfSection(r: Report): string {
@@ -1645,7 +1656,7 @@ export function renderReport(r: Report): string {
         p.proven?.length
           ? `<p class="head">Proven:</p><ul class="findings proven">${p.proven.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
           : ""
-      }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}`;
+      }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}<p class="also">${NOT_PRESSED}</p>`;
       const frame =
         p.frame || p.frameOpen
           ? `<p class="also">The frame around this page: ${p.frame ?? 0} fault${p.frame === 1 ? "" : "s"}, ${p.frameOpen ?? 0} not proven. They are listed once, in <a href="#page-${FRAME_ROW.id}">the frame's row</a>, and are judged there, not here.</p>`
@@ -1703,7 +1714,7 @@ table.words th{text-align:left;vertical-align:top;padding:3px 12px 3px 0;white-s
 table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;padding:0 4px;margin:1px;display:inline-block}
 </style></head><body>
 <h1>FleetView window check</h1>
-<p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
+<p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven by reading it: no button was pressed on any page, so green says a page reads right, not that its controls work. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 <p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
 ${selfSection(r)}
