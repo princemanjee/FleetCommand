@@ -109,6 +109,18 @@ const tile = (p: Any, label: string) => {
   }
 };
 
+/** The Overview's "Today" card, as text. */
+const today = (p: Any) => {
+  mock.setRecordElements(true);
+  try {
+    const w = new Workspace();
+    w.events = [];
+    return texts(w.todayCard(t, p)).join(" ");
+  } finally {
+    mock.setRecordElements(false);
+  }
+};
+
 beforeEach(() => {
   mock.setExecHandler(async () => new Promise(() => {}));
   mock.sharedStore.set("mp.view", { kind: "project", slug: SLUG, tab: "plan" });
@@ -152,6 +164,39 @@ afterAll(() => {
   lib.setLiveStepper(null);
   lib.setLiveState({ phase: null });
   mock.resetSharedStore();
+});
+
+describe("before anything of a plan is in", () => {
+  test("no 0 is shown as a total: not on the Overview, over the projects, or on Artifacts", async () => {
+    // Only what every page shares is here: the project's listing, which says when its plan file was written.
+    values.set("fleet", "mac._.machine", { version: "1", reachable: true }, 1);
+    values.set(
+      "spacedocks",
+      "mac.Alpha.listing",
+      { name: "Alpha", planAt: 5 },
+      1,
+    );
+    const p = await build();
+    expect(p.planItems ?? []).toHaveLength(0);
+    expect(lib.planHolds(p)).toBeNull();
+    expect(tile(p, "Open tasks")).toBe("…");
+    expect(tile(p, "Completed")).toBe("…");
+    expect(lib.plansPart([p])).toBe(true);
+    const e = art.spacedockPlanEntry(p, [], null, lib.planHolds(p));
+    expect(e.body.text).toContain("Reading the whole plan…");
+    expect(e.body.text).not.toContain("No items yet");
+    expect(today(p)).toContain("Reading the plan…");
+    expect(today(p)).not.toContain("Nothing yet today.");
+  });
+
+  test("a listing that names no plan file is a project with no plan: 0, never reading", async () => {
+    values.set("fleet", "mac._.machine", { version: "1", reachable: true }, 1);
+    values.set("spacedocks", "mac.Alpha.listing", { name: "Alpha" }, 1);
+    const p = await build();
+    expect(lib.planHolds(p)).toBe("all");
+    expect(tile(p, "Open tasks")).toBe("0");
+    expect(today(p)).toContain("Nothing yet today.");
+  });
 });
 
 describe("the store fails while a plan is read", () => {
