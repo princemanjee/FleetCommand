@@ -60,19 +60,99 @@ export function needsYouTotal(mail, decisions) {
 
 // Whether events[i] (a screen event addressed to you, events oldest first) has been answered by a later one.
 // An approval request is answered only by its decision (a ledger approval.decide naming it, or "Approved #N" /
-// "Rejected #N" from you); anything else by your next message to its sender. The Mailbox and a spacedock's
-// Overview both use this, so "Today" never says an answered ask needs you (task P8.SS1.SH1.T10).
-export function answeredLater(events, i) {
+// "Rejected #N" from you); anything else by your next message to its sender or in its thread. The Mailbox and a
+// spacedock's Overview both use this, so "Today" never says an answered ask needs you (task P8.SS1.SH1.T10).
+const approvalIdOf = (e) => /^Approval #(\d+)/.exec(e?.text ?? "")?.[1] ?? e?.approvalId ?? null;
+const formatHoldAnswer = (a) => {
+  const opt = String(a?.option ?? "").trim();
+  const words = String(a?.words ?? "").trim();
+  if (!opt || opt === "custom") return words || "Answered";
+  if (words && words.toLowerCase() !== opt.toLowerCase()) return `${opt}: ${words}`;
+  return opt;
+};
+const findAnsweredHold = (e, holds) => {
+  if (!holds) return null;
+  const list = Array.isArray(holds) ? holds : [];
+  if (!list.length) return null;
+  const apId = e.type === "approval" ? approvalIdOf(e) : null;
+  const decMatch = DECISION_ID.exec(String(e.text ?? ""))?.[0]?.toLowerCase() ?? null;
+  const holdId = e.hold ? String(e.hold).toLowerCase() : null;
+  const msgId = e.id ? String(e.id) : null;
+  for (const item of list) {
+    const h = item?.hold ?? item;
+    if (!h || h.state !== "answered" || !h.answer) continue;
+    const id = String(item?.id ?? "").toLowerCase();
+    const src = String(h.source ?? "");
+    const match = (holdId && id === holdId)
+      || (decMatch && id === decMatch)
+      || (apId != null && src === `approval:${apId}`)
+      || (msgId != null && src === `message:${msgId}`);
+    if (match) return h;
+  }
+  return null;
+};
+
+/** Whether a mailbox done Set marks event `e` done (by bare id, thread, approvalId, hold, or `<key>:<id>`). */
+export function isMarkedDone(e, done, keys = []) {
+  if (!e || !done || !done.size) return false;
+  const ids = [e.id, e.msgId, e.thread, e.approvalId, e.hold].filter((x) => x != null && String(x) !== "").map(String);
+  for (const id of ids) {
+    if (done.has(id)) return true;
+    for (const k of keys) {
+      if (k && done.has(`${k}:${id}`)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The answer to a question `events[i]` (oldest first), or null while it is still open.
+ * Checks: approval decision / "Approved|Rejected #N", in-chat reply from "ty" (to the sender or in the same thread),
+ * answered hold/decision (`opts.holds`, from Decisions page or `fleetctl hold answer`), and mailbox done marks
+ * (`opts.done` Set, `opts.keys` prefix list).
+ */
+export function questionAnswer(events, i, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const e = list[i];
-  if (!e) return false;
+  if (!e) return null;
   const later = list.slice(i + 1);
   if (e.type === "approval") {
-    const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
-    return later.some((x) => (apId != null && x.answers === apId)
-      || (x.from === "ty" && x.to === e.from && new RegExp(`^(Approved|Rejected) #${apId}\\b`).test(x.text ?? "")));
+    const apId = approvalIdOf(e);
+    const re = apId != null ? new RegExp(`^(Approved|Rejected) #${apId}\\b`) : null;
+    const hit = later.find((x) => (apId != null && x.answers === apId)
+      || (re && x.from === "ty" && x.to === e.from && re.test(x.text ?? "")));
+    if (hit) return { kind: "approval", text: String(hit.text ?? "").trim() || "Decided", at: hit.ts ?? null, event: hit };
+  } else {
+    const th = replyThread(e);
+    const hit = later.find((x) => x.from === "ty" && (x.to === e.from || (th != null && replyThread(x) === th)));
+    if (hit) return { kind: "reply", text: String(hit.text ?? "").trim() || "Answered", at: hit.ts ?? null, event: hit };
   }
-  return later.some((x) => x.from === "ty" && x.to === e.from);
+  const hold = findAnsweredHold(e, opts.holds);
+  if (hold) return { kind: "hold", text: formatHoldAnswer(hold.answer), at: hold.answer.at ?? null };
+  if (isMarkedDone(e, opts.done, opts.keys)) return { kind: "done", text: "Marked done", at: null };
+  return null;
+}
+
+/** Short label shown in place of Approve / Reject / Wait once a question is answered or marked done. */
+export function formatAnswerLabel(ans) {
+  if (!ans) return "";
+  if (ans.kind === "done") return "Marked done";
+  if (ans.kind === "approval") return ans.text || "Decided";
+  return `Answered: ${ans.text}`;
+}
+
+/** Whether `events[i]` is an older question in its thread replaced by a newer question to "ty" in the same thread. */
+export function supersededInThread(events, i) {
+  const list = Array.isArray(events) ? events : [];
+  const e = list[i];
+  const th = replyThread(e);
+  if (!e || !th) return false;
+  return list.slice(i + 1).some((x) => x && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && replyThread(x) === th);
+}
+
+export function answeredLater(events, i) {
+  const ans = questionAnswer(events, i);
+  return Boolean(ans && (ans.kind === "approval" || ans.kind === "reply"));
 }
 
 // Whether a message asks you something: an approval request, or text with a question or a request for your

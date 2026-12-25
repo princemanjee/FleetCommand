@@ -24,8 +24,9 @@ describe("chat column: fleetctl asks to you (T10)", () => {
 
   it("an ask is answered by its decision even though the decision is not listed", async () => {
     const s = await src();
+    expect(s).toContain("questionAnswer(allEv, evIdx,");
     expect(s).toContain(
-      "const answered = askedMe && answeredLater(this.events, this.events.indexOf(e));",
+      "const qState = askedMe ? this.questionState(e, allEv)",
     );
     const lib = await mod("lib.js");
     const counts = await mod("counts.js");

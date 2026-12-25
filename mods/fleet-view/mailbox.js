@@ -54,7 +54,7 @@ async function readState() {
 // Task P30.SS1.SH1.T13: the marks for a list read from the local copy: this machine's file, and the plan home's as last read.
 // The home is asked beside it, at most once a minute, and never waited for: the list draws with the store or the network gone.
 const HOME_MARKS = { at: 0, last: null };
-async function readMarksNow() {
+export async function readMarksNow() {
   if (!demo() && Date.now() - HOME_MARKS.at > 60000) {
     HOME_MARKS.at = Date.now();
     readState().then((o) => { if (o?.home) HOME_MARKS.last = { done: o.done, snooze: o.snooze }; }, () => {});
