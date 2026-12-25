@@ -1615,6 +1615,8 @@ export async function runBearingsCommand(
               o.err(`${d.name}: ${t} is merged already: marked done`);
             for (const t of r.accepted)
               o.err(`${d.name}: ${t} accepted automatically (standing order)`);
+            for (const u of r.unproven)
+              o.err(`${d.name}: ${u.task} is not marked done: ${u.why}`);
           })
           .catch((e: unknown) => {
             o.err(

@@ -405,6 +405,18 @@ export async function report(
     data.options = input.options;
     data.multi = input.multi === true;
   }
+  // The commit the berth is at (task P30.SS1.SH1.T67): what "merged" is later held to (src/merged-proof.ts).
+  if (berth?.startsWith(BERTH_PREFIX) === true) {
+    const at = git(
+      normalizePath(o.cwd ?? ".", {
+        platform: o.platform ?? (process.platform as Platform),
+        home: o.home,
+      }),
+      ["rev-parse", "--verify", "--quiet", "HEAD"],
+    );
+    if (at !== undefined && /^[0-9a-f]{40,64}$/.test(at.trim()))
+      data.sha = at.trim();
+  }
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";
