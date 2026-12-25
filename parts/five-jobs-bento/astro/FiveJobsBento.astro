@@ -300,14 +300,18 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
   aspect-ratio: 1 / 1;
 }
 .five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  display: block;
   width: 45%;
+  opacity: 0.7;
+  stroke-width: 1.6;
 }
 .five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-text {
   display: contents;
 }
 .five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-kicker {
   align-self: center;
-  overflow-wrap: anywhere;
+  font-size: calc(var(--five-jobs-bento-size) * 0.72);
+  letter-spacing: 0.04em;
 }
 .five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-icon {
   display: none;
@@ -318,7 +322,10 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
 }
 .five-jobs-bento > .five-jobs-bento-item:not(.five-jobs-bento-item--feature) {
   align-content: start;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+}
+.five-jobs-bento > .five-jobs-bento-item--feature {
+  grid-template-rows: auto 1fr;
 }
 .five-jobs-bento-item--feature .five-jobs-bento-more {
   margin-top: auto;
