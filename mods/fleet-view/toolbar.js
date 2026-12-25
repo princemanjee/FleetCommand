@@ -6,7 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
-  MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
   terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
@@ -595,7 +595,7 @@ export class VmTermEmpty {
     }
     return v_flex().id("mp-vmterm-empty").size_full().items_center().justify_center().gap(12).bg(t.background).rounded(T.r.panel)
       .child(h_flex().size(36).rounded(T.r.panel).bg(t.raised).items_center().justify_center()
-        .child(svg(icon(err ? "alert" : st.editor ? "layout" : "terminal")).size(17).text_color(err ? "#d57c74" : t.accent).when(!err, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 1200 }))))
+        .child(svg(icon(err ? "alert" : st.editor ? "layout" : "terminal")).size(17).text_color(err ? "#d57c74" : t.accent).when(!err, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 1200 })))))
       .child(div().text_size(T.text.base).text_color(t.foreground).child(err ? (st.install ? "Neovim is needed for the editor" : st.retry === "key" ? `Could not install the SSH key on ${st.vm}` : st.editor ? `Could not open the editor on ${st.vm}` : `Could not connect to ${st.vm}`) : st.label ?? `Connecting to ${st.vm ?? "machine"}…`))
       .when(err, (el) => el.child(div().max_w(520).text_size(T.text.xs).text_color(t.muted).text_center().whitespace_normal().child(st.err ?? ""))
         // A Herdr-connected machine (or this computer) is not reachable by the SSH editor: retry and key install cannot help.

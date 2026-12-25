@@ -10,7 +10,7 @@ import { Workspace } from "./workspace.js";
 import { Chat } from "./chat.js";
 import { Status } from "./status.js";
 import { Form } from "./form.js";
-import { overlayOpened, overlaySeen, overlayClosed, staleRenew, view } from "./lib.js";
+import { overlayOpened, overlaySeen, overlayClosed, staleRenew, view, findStill } from "./lib.js";
 import { startDevBridge } from "./devbridge.js";
 import { EditorBar } from "./editor.js";
 import { Splash } from "./splash.js";
@@ -49,7 +49,7 @@ export default class MacProjects extends View {
     this.roleName = role;
     if (role === "status") { try { cx.timer.every(5000, () => sayDraws()); } catch {} }
     this.part = Role ? new Role() : null;
-    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
+    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); cx.spawn(findStill); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
     this.part?.init?.(cx);
   }
 
