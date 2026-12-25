@@ -243,25 +243,32 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
       now: Date.now(),
       ...over,
     }) as StuckLook;
+  /** Until the agent runs these command lines: how long a program takes to start is the machine's doing, not the look's. */
+  const running = async (c: ChildProcess, ...lines: string[]) => {
+    const all = () =>
+      ((look(c) as StuckLook | undefined)?.all ?? []).map((p) => p.command);
+    while (!lines.every((l) => all().includes(l))) await sleep(50);
+  };
 
   test("finds the command under the agent and ends it with everything it started, and nothing else", async () => {
     const other = agentWith("sleep 300");
     const c = agentWith("sleep 301 & sleep 302; true");
-    await sleep(500);
+    await running(other, "sleep 300");
+    await running(c, "sleep 301", "sleep 302");
     const l = look(c);
     expect(l.commands).toHaveLength(1);
     expect(l.commands[0]?.command).toContain("sleep 301");
     const pids = l.all.map((p: Proc) => p.pid);
     expect(pids.length).toBeGreaterThanOrEqual(3);
     endStuck(l);
-    await sleep(200);
+    for (let i = 0; i < 200 && pids.some(processAlive); i++) await sleep(50);
     expect(pids.filter(processAlive)).toEqual([]);
     expect(processAlive(other.pid as number)).toBe(true);
   });
 
   test("a process that has another start time than the one seen is never ended", async () => {
     const c = agentWith("sleep 303");
-    await sleep(400);
+    await running(c, "sleep 303");
     const l = look(c);
     endStuck({
       ...l,
@@ -274,7 +281,7 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
   test("output that goes to a file is seen by the file's time", async () => {
     const out = join(base, "out.log");
     const c = agentWith(`echo hi; exec sleep 304 > ${out}`);
-    await sleep(500);
+    await running(c, "sleep 304");
     const old = new Date(Date.now() - 3_600_000);
     utimesSync(out, old, old);
     const was = look(c).outputAt as number;
@@ -286,7 +293,8 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
   test("CPU use alone is no output, but it is told apart from a hang", async () => {
     const busy = agentWith("while :; do :; done");
     const hung = agentWith("sleep 306");
-    await sleep(400);
+    await running(busy, "sh -c while :; do :; done");
+    await running(hung, "sleep 306");
     const [b, h] = await Promise.all([twice(busy), twice(hung)]);
     processTreeEnd(busy.pid as number);
     expect([b.outputAt, b.busy, b.unseen]).toEqual([null, true, undefined]);
@@ -296,7 +304,8 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
   test("output into a pipe is progress while its processes work, and not when they hang", async () => {
     const works = agentWith("while :; do echo x; done | cat");
     const hangs = agentWith("sleep 307 | cat");
-    await sleep(400);
+    await running(works, "cat");
+    await running(hangs, "sleep 307", "cat");
     const [w, h] = await Promise.all([twice(works), twice(hangs)]);
     processTreeEnd(works.pid as number);
     expect(w.outputAt as number).toBeGreaterThan(Date.now() - 10_000);
@@ -313,7 +322,8 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
     );
     const waiter = agentWith(`${process.execPath} ${script}; true`);
     const runs = agentWith(`${process.execPath} ${script} go; true`);
-    await sleep(1200);
+    await running(waiter, `${process.execPath} ${script}`);
+    await running(runs, "sleep 308");
     const now = Date.now();
     expect(look(waiter, { now }).outputAt).toBe(now);
     expect(look(runs, { now }).outputAt).toBeNull();
@@ -378,11 +388,11 @@ setInterval(() => {}, 1000);`,
       const at = join(bin, name);
       symlinkSync("/bin/sleep", at);
       const c = agentWith(`${at} 311; true`);
-      await sleep(400);
+      await running(c, `${at} 311`);
       expect(look(c).remote).toBe(name);
     }
     const plain = agentWith("sleep 312");
-    await sleep(300);
+    await running(plain, "sleep 312");
     expect(look(plain).remote).toBeUndefined();
   });
 
@@ -394,7 +404,7 @@ setInterval(() => {}, 1000);`,
     writeFileSync(join(berth, "dist", "a.js"), "x");
     writeFileSync(join(berth, ".git", "index"), "x");
     const c = agentWith("sleep 309");
-    await sleep(300);
+    await running(c, "sleep 309");
     const past = Date.now() - 60_000;
     expect(look(c, { berth, since: past }).outputAt).not.toBeNull();
     rmSync(join(berth, "dist"), { recursive: true });
@@ -406,7 +416,7 @@ setInterval(() => {}, 1000);`,
     "an lsof that fails or lists nothing means not known, never no output",
     async () => {
       const c = agentWith("sleep 310");
-      await sleep(300);
+      await running(c, "sleep 310");
       expect(look(c).unseen).toBeUndefined();
       const path = process.env.PATH;
       const bin = join(base, "bin");
@@ -423,7 +433,7 @@ setInterval(() => {}, 1000);`,
 
   test("a command's own limit is read from the agent's record of the call and from its screen", async () => {
     const c = agentWith("sleep 305");
-    await sleep(300);
+    await running(c, "sleep 305");
     const now = Date.now();
     expect(look(c, { now }).limitUntil).toBeNull();
     const file = join(base, "session.jsonl");
