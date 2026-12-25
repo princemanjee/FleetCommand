@@ -15,6 +15,7 @@ const { Workspace }: Any = await import(mod("workspace.js"));
 const { projectSummary }: Any = await import(mod("projectsmodel.js"));
 const { livePage }: Any = await import(mod("tasksmodel.js"));
 const art: Any = await import(mod("artifacts.js"));
+const dash: Any = await import(mod("dashboard.js"));
 const LIVE = (globalThis as Any).__fvLive;
 
 const SLUG = "mac:Alpha";
@@ -187,6 +188,23 @@ describe("before anything of a plan is in", () => {
     expect(e.body.text).not.toContain("No items yet");
     expect(today(p)).toContain("Reading the plan…");
     expect(today(p)).not.toContain("Nothing yet today.");
+  });
+
+  test("the Dashboard counts nothing from a list read before the projects were in", async () => {
+    values.set("fleet", "mac._.machine", { version: "1", reachable: true }, 1);
+    await build();
+    expect(dash.dashUnread([])).toBe(false); // the store has no project: 0 is right
+    values.set(
+      "spacedocks",
+      "mac.Alpha.listing",
+      { name: "Alpha", planAt: 5 },
+      1,
+    );
+    const p = await build();
+    expect(dash.dashUnread([])).toBe(true);
+    expect(dash.dashUnread([p])).toBe(false);
+    expect(dash.dashUnread([p], 0)).toBe(true); // the charts of the empty list
+    expect(dash.dashUnread([p], 1)).toBe(false);
   });
 
   test("a listing that names no plan file is a project with no plan: 0, never reading", async () => {
