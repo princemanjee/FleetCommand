@@ -1,6 +1,6 @@
 // Command line for the window-proof gate (task P10.SS1.SH1.T233):
 //   fleetctl task proof <task> --pictures <folder> --pages <list> [--machine <name>] [--root <path>]
-//   fleetctl task accept <task> <words> [--owner-override "<the owner's words>"]
+//   fleetctl task accept <task> <words> [--owner-override "<the owner's words>"] [--proof-override "<why>"]
 //   fleetctl ship merge <task> [--owner-override "<the owner's words>"]
 // The gate itself is src/window-proof.ts; this file reads the flags, tells whether the caller
 // is the owner, and runs the gate before `task accept` (src/plan-command.ts) and `ship merge`.
@@ -13,7 +13,7 @@ import {
   runPlanCommand,
 } from "./plan-command.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
-import { proofHolds } from "./proof-cli.ts";
+import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import {
   type CallerContext,
@@ -144,15 +144,19 @@ export async function passGate(
 }
 
 /**
- * `fleetctl task accept <task> <words> [--owner-override "<words>"]`: the gate, then the Task's proof run again
- * (task P29.SS2.SH1.T1), then the accept.
+ * `fleetctl task accept <task> <words> [--owner-override "<words>"] [--proof-override "<why>"]`: the gate, then the
+ * Task's proof run again (task P29.SS2.SH1.T1), then the accept. The First Mate passes a proof that does not hold with
+ * `--proof-override` and a reason; the owner's own override passes both.
  */
 export async function runTaskAccept(
   args: string[],
   o: PlanCommandOptions,
 ): Promise<number> {
   try {
-    const { value: override, rest } = takeFlag(args, "owner-override");
+    const { value: override, rest: some } = takeFlag(args, "owner-override");
+    const { value: why, rest } = takeFlag(some, "proof-override");
+    if (why !== undefined && why.trim() === "")
+      throw new WindowProofError("--proof-override needs a reason");
     const { value: rootArg } = takeFlag(rest, "root");
     const task = rest.find((a) => !a.startsWith("--"));
     if (task !== undefined) {
@@ -166,7 +170,7 @@ export async function runTaskAccept(
         return 1;
       }
       for (const l of g.lines) o.out(l);
-      // Only for an accept that would go on: a refused caller runs and rejects nothing.
+      // Only for an accept that would go on: a refused caller runs nothing.
       if (rest.filter((a) => !a.startsWith("--")).length >= 2) {
         await assertNotAgent(
           "accept",
@@ -174,7 +178,16 @@ export async function runTaskAccept(
           o.platform ?? (process.platform as Platform),
           o,
         );
-        if (!(await proofHolds(root, task, o))) return 1;
+        const p = await acceptProof(root, task, {
+          ...o,
+          run: true,
+          override: why ?? override,
+        });
+        for (const l of p.lines) o.err(`fleetctl task: ${l}`);
+        if (!p.ok) {
+          o.err(`fleetctl task: not accepted: ${task} is as it was`);
+          return 1;
+        }
       }
     }
     return await runPlanCommand("task", ["accept", ...rest], o);

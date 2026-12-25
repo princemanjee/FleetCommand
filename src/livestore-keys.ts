@@ -176,6 +176,8 @@ export interface AgentValue {
   /** Torn down: its berth closed, with the last report it left. */
   gone?: { at: string; state?: string; line?: string };
   at: string;
+  /** The last report said something could not be found out; its `state` is then `needs-decision`. */
+  unknown?: boolean;
 }
 
 export interface DockValue {
@@ -429,6 +431,9 @@ function agentChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
       break;
     case "ship.report":
       set("state", str(d.state));
+      // The state stays the stored one, which every version counts as open; this says how to show it.
+      if (d.unknown === true) v.unknown = true;
+      else delete v.unknown;
       set("line", str(d.line));
       v.reportAt = r.ts;
       break;
@@ -766,7 +771,7 @@ export function logLine(r: LedgerRecord): LogLine {
   const task = taskOfRecord(r);
   if (from !== undefined) line.from = from;
   if (to !== undefined) line.to = to;
-  if (state !== undefined) line.state = state;
+  if (state !== undefined) line.state = d.unknown === true ? "unknown" : state;
   if (task !== undefined) line.task = task;
   if (text !== undefined) line.text = text;
   const thread = str(d.thread);

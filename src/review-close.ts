@@ -41,6 +41,7 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
+import { acceptProof } from "./proof-cli.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
 
@@ -64,6 +65,8 @@ export interface SettleResult {
   accepted: string[];
   /** Tasks left for the owner (outward work, their sign-off, holds, stacked or integration branches), with why. */
   waiting: Array<{ task: string; why: string }>;
+  /** What an accept here said of a proof it could not run again. */
+  said: string[];
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
@@ -143,12 +146,36 @@ export function reviewDecision(t: PlanItem) {
   };
 }
 
+/** The rule of every accept (`acceptProof`): the Task waits unless its proof held in a second run; what is said is kept. */
+async function proofAllows(
+  root: string,
+  task: string,
+  o: DecisionFileOptions,
+  out: SettleResult,
+): Promise<boolean> {
+  const p = await acceptProof(root, task, {
+    platform: o.platform,
+    home: o.home,
+    out: () => {},
+    err: () => {},
+    run: false,
+  });
+  if (p.ok) out.said.push(...p.lines);
+  else out.waiting.push({ task, why: p.lines[0] ?? "its proof does not hold" });
+  return p.ok;
+}
+
 /** Settle every Task in review of the plan at `root` (see the head of this file). */
 export async function settleReviews(
   root: string,
   o: DecisionFileOptions = {},
 ): Promise<SettleResult> {
-  const out: SettleResult = { closed: [], accepted: [], waiting: [] };
+  const out: SettleResult = {
+    closed: [],
+    accepted: [],
+    waiting: [],
+    said: [],
+  };
   const plan = readPlan(root, o);
   if (plan === undefined) return out;
   for (const t of reviewTasks(plan)) {
@@ -161,8 +188,10 @@ export async function settleReviews(
         out.waiting.push({ task: t.id, why: gate });
         continue;
       }
-      if (t.accepted === undefined)
+      if (t.accepted === undefined) {
+        if (!(await proofAllows(root, t.id, o, out))) continue;
         await acceptItem(root, t.id, MERGED_WORDS, o);
+      }
       await moveItem(root, t.id, "done", o);
       out.closed.push(t.id);
       continue;
@@ -206,6 +235,7 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
       continue;
     }
+    if (!(await proofAllows(root, t.id, o, out))) continue;
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
     if (last === undefined) {
       const held = await holdTask(root, { origin: t.id, ...d }, o);

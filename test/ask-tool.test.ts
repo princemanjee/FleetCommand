@@ -329,13 +329,13 @@ describe("report_status (task P23.SS1.SH1.T10)", () => {
     const bare = await call(berth, args);
     expect(bare.result.isError).toBe(true);
     expect(bare.result.content[0]?.text).toContain("fleetctl proof run");
-    const proof = proveBerth(berth);
+    const proof = await proveBerth(berth);
     const r = await call(berth, { ...args, proof });
     expect(r.result.isError).toBe(false);
     expect(r.result.content[0]?.text).toContain("Reported done");
     const done = records(root).filter((x) => x.kind === "ship.report");
-    expect(done.map((x) => x.data as unknown)).toEqual([
-      { ...args, proof: { file: proof, commands: 1, nonzero: 0 } },
+    expect(done.map((x) => x.data as unknown)).toMatchObject([
+      { ...args, proof: { file: proof, commands: 1 } },
     ]);
   });
 

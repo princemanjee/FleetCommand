@@ -62,7 +62,7 @@ Reporting  (run from the berth)
   fleetctl report blocked "what is stuck" --key <slug>
   fleetctl report paused "what you are waiting for"
   fleetctl report resolved "what closed it" --key <slug>
-  fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" names your own)
+  fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" adds a test of your own; commit first)
   fleetctl report done "what you delivered" --proof .fleet/proof/P1.SS1.SH2.T1.json
   fleetctl report failed "what went wrong"
   fleetctl inbox list P1.SS1.SH2.T1

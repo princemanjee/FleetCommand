@@ -1,6 +1,6 @@
 // Task P29.SS2.SH1.T1: "I don't know" and proof on done. A build Task's `report done` needs the proof
-// `fleetctl proof run` wrote; `task accept` runs the proof's commands again and rejects the Task when one
-// now ends otherwise; `report unknown` holds a question with three fixed options.
+// `fleetctl proof run` wrote; every accept needs it to hold in a second run, and asks the First Mate when it does
+// not; `report unknown` holds a question with three fixed options.
 // The same command on macOS and Windows: bun test test/proof.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -20,7 +20,6 @@ import { getBerth } from "../src/berth.ts";
 import { renderBrief, UNKNOWN_LINE } from "../src/brief.ts";
 import { parseCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
-import { inboxHistory } from "../src/inbox.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
@@ -29,15 +28,21 @@ import {
   findItem,
   type PlanItem,
   requirePlan,
+  setItem,
 } from "../src/plan-store.ts";
 import {
+  isTestCommand,
   type Proof,
+  proofEnv,
   proofFile,
   runShellCommand,
   tryItCommands,
+  whyNotRun,
 } from "../src/proof.ts";
-import { runProofCommand } from "../src/proof-cli.ts";
-import { ReportError, report } from "../src/report.ts";
+import { acceptProof, runProofCommand } from "../src/proof-cli.ts";
+import { ReportError, report, shownState } from "../src/report.ts";
+import { settleReviews } from "../src/review-close.ts";
+import { readStatus } from "../src/status.ts";
 import { statusIsTerminalVerb } from "../src/wake.ts";
 import { runTaskAccept } from "../src/window-proof-cli.ts";
 import { commitBerthWork } from "./berth-work.ts";
@@ -47,18 +52,20 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-proof-")));
 process.env.FLEET_HOME = join(base, "home");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
-function git(cwd: string, ...args: string[]): void {
+function git(cwd: string, ...args: string[]): string {
   const r = spawnSync(
     "git",
     ["-c", "user.name=t", "-c", "user.email=t@x.invalid", ...args],
     { cwd, encoding: "utf8" },
   );
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout;
 }
 
-const TRY = "Build it. Try it: (1) Run `bun check.js`: it says ok. (2) Look.";
+const CHECK = "cat check.txt && grep -qw ok check.txt";
+const TRY = `Build it. Try it: (1) Run \`${CHECK}\`: it says ok. (2) Look.`;
 let n = 0;
-/** A repository with build Task T1, its berth, and a committed `check.js` that says ok. */
+/** A repository with build Task T1, its berth, and a committed `check.txt` that says ok. */
 async function sample(desc = TRY) {
   const repo = join(base, `repo${n++}`);
   mkdirSync(repo);
@@ -80,8 +87,8 @@ async function sample(desc = TRY) {
     desc,
   });
   const berth = getBerth(repo, "T1").berth.path;
-  writeFileSync(join(berth, "check.js"), 'console.log("all ok");\n');
-  git(berth, "add", "check.js");
+  writeFileSync(join(berth, "check.txt"), "all ok\n");
+  git(berth, "add", "check.txt");
   commitBerthWork(berth);
   return { repo, berth };
 }
@@ -97,10 +104,10 @@ async function proof(args: string[], cwd: string) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-async function accept(cwd: string) {
+async function accept(cwd: string, ...flags: string[]) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runTaskAccept(["T1", "seen", "working"], {
+  const code = await runTaskAccept(["T1", "seen", "working", ...flags], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd,
@@ -172,6 +179,73 @@ describe("the try-it commands of a description", () => {
   });
 });
 
+describe("what a proof runs", () => {
+  test("only commands that read or test; one that changes something is listed as not run", () => {
+    for (const c of [
+      "bun test test/a.test.ts",
+      "bun run check",
+      "bun run lint && git status --short",
+      "! grep -rq TODO src",
+      "git log --oneline | head -3 2>&1",
+      "test -f a.txt",
+      "bunx tsc --noEmit",
+      "echo 'a > b; rm -rf x'",
+    ])
+      expect([c, whyNotRun(c)]).toEqual([c, undefined]);
+    for (const c of [
+      "hq",
+      "fleetctl dispatch T2",
+      "fleetctl decommission .",
+      "git push origin main",
+      "git -C .. push",
+      "rm -rf dist",
+      "mkdir out",
+      "ls && rm -rf dist",
+      "ls; git push",
+      "cat a > b",
+      "echo $(rm -rf x)",
+      'echo "`rm -rf x`"',
+      "ls & rm x",
+      "bun run deploy",
+      "bun run test:deploy",
+      "bun src/cli.ts dispatch T2",
+      "bunx eslint --fix .",
+      "find . -delete",
+      "git diff --output=x",
+      "FLEET_HOME=/x bun test",
+    ])
+      expect([c, whyNotRun(c) === undefined]).toEqual([c, false]);
+  });
+
+  test("a named command must be able to fail", () => {
+    expect(isTestCommand("true")).toBe(false);
+    expect(isTestCommand("git --version")).toBe(false);
+    expect(isTestCommand("cat a && grep -q ok a")).toBe(true);
+    expect(isTestCommand("! git cat-file -e HEAD:gone.txt")).toBe(true);
+  });
+
+  test("a command with a secret is not run, and is not kept", () => {
+    const secret = `password=${"hunter2".repeat(3)}`;
+    const r = tryItCommands(`Try it: \`grep ${secret} a.txt\``, "T9");
+    expect(r.commands).toEqual([]);
+    expect(r.notRun[0]?.why).toContain("secret");
+    expect(JSON.stringify(r.notRun)).not.toContain("hunter2");
+  });
+
+  test("its environment is a clean one, with a fleet home of its own", () => {
+    process.env.PROOF_TEST_TOKEN = "t0p";
+    try {
+      const env = proofEnv("T1", base, join(base, "copy"));
+      expect(JSON.stringify(env)).not.toContain("t0p");
+      expect(env.HC_SESSION).toBeUndefined();
+      expect(env.FLEET_HOME).toBe(join(base, "copy", ".fleet", "home"));
+      expect(env.FLEET_COMMANDER_TASK).toBe("T1");
+    } finally {
+      delete process.env.PROOF_TEST_TOKEN;
+    }
+  });
+});
+
 describe("running a command", () => {
   test("keeps the end of a long output and the exit code, quotes intact", async () => {
     const r = await runShellCommand(
@@ -206,19 +280,21 @@ describe("report done on a build Task", () => {
     const r = await proof(["run"], s.berth);
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
-    expect(r.out).toContain("ran `bun check.js`: exit 0");
+    expect(r.out).toContain(`ran \`${CHECK}\`: exit 0`);
     expect(r.out).toContain("not run step 2");
     const p = JSON.parse(readFileSync(join(s.berth, FILE), "utf8")) as Proof;
     expect(p.task).toBe("T1");
     expect(p.commands).toEqual([
-      { step: 1, command: "bun check.js", exit: 0, output: "all ok" },
+      { step: 1, command: CHECK, exit: 0, output: "all ok" },
     ]);
+    expect(git(s.berth, "status", "--porcelain")).not.toContain("copy-");
+    expect(git(s.repo, "worktree", "list")).not.toContain("copy-");
     const d = await done(s.berth, FILE);
     expect(d.ready).toBe("T1");
-    expect(reports(s.repo)[0]?.data?.proof).toEqual({
+    expect(reports(s.repo)[0]?.data?.proof).toMatchObject({
       file: FILE,
       commands: 1,
-      nonzero: 0,
+      commit: git(s.berth, "rev-parse", "HEAD").trim(),
     });
   });
 
@@ -256,25 +332,59 @@ describe("report done on a build Task", () => {
     expect(reports(s.repo)).toHaveLength(1);
   });
 
-  test("steps with no command: proof run says to name one, and --command does", async () => {
+  test("steps with no command: proof run says to name one that tests the work", async () => {
     const s = await sample("Try it: open the page and look.");
     const none = await proof(["run"], s.berth);
     expect(none.code).toBe(1);
     expect(none.err).toContain("--command");
+    for (const c of ["true", "git status", "fleetctl task accept T1 ok"])
+      expect((await proof(["run", "--command", c], s.berth)).code).toBe(1);
     expect(existsSync(join(s.berth, FILE))).toBe(false);
-    const named = await proof(["run", "--command", "bun check.js"], s.berth);
-    expect(named.code).toBe(0);
-    const own = await proof(
-      ["run", "--command", "fleetctl task accept T1 ok"],
-      s.berth,
-    );
-    expect(own.code).toBe(1);
+    expect((await proof(["run", "--command", CHECK], s.berth)).code).toBe(0);
+    expect((await done(s.berth, FILE)).ready).toBe("T1");
   });
 
-  test("a try-it command left out for --command stays on the proof as not run", async () => {
+  test("a named command is run beside the try-it commands, never instead of them", async () => {
     const s = await sample();
-    const r = await proof(["run", "--command", "git status"], s.berth);
-    expect(r.out).toContain("not run `bun check.js`");
+    const r = await proof(["run", "--command", "test -f README.md"], s.berth);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`ran \`${CHECK}\``);
+    expect(r.out).toContain("ran `test -f README.md`");
+  });
+
+  test("a proof that fails, was written by hand, or was changed after proof run is refused", async () => {
+    const s = await sample();
+    writeFileSync(join(s.berth, "check.txt"), "broken\n");
+    git(s.berth, "commit", "-qam", "break");
+    expect((await proof(["run"], s.berth)).code).toBe(1);
+    expect(await refusal(done(s.berth, FILE))).toContain("exit 1");
+    const p = JSON.parse(readFileSync(join(s.berth, FILE), "utf8")) as Proof;
+    for (const c of p.commands) c.exit = 0;
+    writeFileSync(join(s.berth, FILE), JSON.stringify(p));
+    expect(await refusal(done(s.berth, FILE))).toContain("not the one");
+    expect(reports(s.repo)).toEqual([]);
+  });
+
+  test("a proof of an older commit, or with changes not committed, is refused", async () => {
+    const s = await sample();
+    writeFileSync(join(s.berth, "more.txt"), "x\n");
+    expect((await proof(["run"], s.berth)).err).toContain("commit your");
+    rmSync(join(s.berth, "more.txt"));
+    await proof(["run"], s.berth);
+    writeFileSync(join(s.berth, "more.txt"), "x\n");
+    expect(await refusal(done(s.berth, FILE))).toContain("not committed");
+    git(s.berth, "add", "more.txt");
+    git(s.berth, "commit", "-qm", "more");
+    expect(await refusal(done(s.berth, FILE))).toContain("is of commit");
+  });
+
+  test("a try-it step added after the proof is not covered by it", async () => {
+    const s = await sample();
+    await proof(["run"], s.berth);
+    await setItem(s.repo, "T1", {
+      desc: `Try it: (1) \`${CHECK}\`. (2) \`test -f README.md\`.`,
+    });
+    expect(await refusal(done(s.berth, FILE))).toContain("leaves out step 2");
   });
 });
 
@@ -286,10 +396,7 @@ describe("the proof is run again", () => {
     return s;
   }
   const breakIt = (berth: string) =>
-    writeFileSync(
-      join(berth, "check.js"),
-      'console.log("it broke"); process.exit(2);\n',
-    );
+    writeFileSync(join(berth, "check.txt"), "it broke\n");
 
   test("proof check passes while the code works and fails with both outputs once it is broken", async () => {
     const s = await proved();
@@ -299,8 +406,8 @@ describe("the proof is run again", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain("all ok");
     expect(r.err).toContain("it broke");
-    expect(r.err).toContain("exit 2");
-    expect(status(s.repo)).toBe("review"); // check alone rejects nothing
+    expect(r.err).toContain("exit 1");
+    expect(status(s.repo)).toBe("review");
   });
 
   test("task accept accepts a proof that still holds", async () => {
@@ -308,24 +415,71 @@ describe("the proof is run again", () => {
     const r = await accept(s.repo);
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
-    expect(r.out).toContain("`bun check.js`: exit 0");
+    expect(r.out).toContain(`\`${CHECK}\`: exit 0`);
     expect(findItem(requirePlan(s.repo), "T1").accepted?.words).toBe(
       "seen working",
     );
   });
 
-  test("task accept refuses a proof that fails now, and rejects the Task with both outputs", async () => {
+  test("task accept refuses a proof that fails now, shows both outputs and asks; it rejects nothing", async () => {
     const s = await proved();
     breakIt(s.berth);
+    git(s.berth, "commit", "-qam", "break");
     const r = await accept(s.repo);
     expect(r.code).toBe(1);
     expect(r.err).toContain("all ok");
     expect(r.err).toContain("it broke");
-    expect(r.err).toContain("rejected T1");
+    expect(r.err).toContain("fleetctl task reject T1");
+    expect(r.err).toContain("--proof-override");
     const t = findItem(requirePlan(s.repo), "T1");
-    expect(t.status).toBe("doing");
+    expect(t.status).toBe("review");
     expect(t.accepted).toBeUndefined();
-    expect(inboxHistory(s.repo, "T1").at(-1)?.line).toContain("bun check.js");
+  });
+
+  test("a reason passes it, and the reason is in the ledger", async () => {
+    const s = await proved();
+    breakIt(s.berth);
+    expect((await accept(s.repo, "--proof-override", " ")).code).toBe(1);
+    const r = await accept(s.repo, "--proof-override", "the step is outdated");
+    expect(r.code).toBe(0);
+    expect(findItem(requirePlan(s.repo), "T1").accepted).toBeDefined();
+    const kept = readLedger(ledgerPath(s.repo)).records.find(
+      (x) => x.kind === "task.proof_passed_over",
+    );
+    expect(kept?.data?.why).toContain("the step is outdated");
+  });
+
+  test("the owner's own override passes it too", async () => {
+    const s = await proved();
+    breakIt(s.berth);
+    expect((await accept(s.repo, "--owner-override", "go")).code).toBe(0);
+  });
+
+  test("the file swapped after the done report is refused without running it", async () => {
+    const s = await proved();
+    await proof(["run", "--command", "test -f README.md"], s.berth);
+    const r = await accept(s.repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("not the one it was reported done with");
+    expect(r.out).not.toContain("ran `");
+  });
+
+  test("an automatic accept waits until the same proof has held in a second run", async () => {
+    const s = await proved();
+    const io = { out: () => {}, err: () => {}, run: false };
+    const first = await acceptProof(s.repo, "T1", io);
+    expect(first.ok).toBe(false);
+    const was = process.env.FLEETCTL_NO_AUTO_APPROVE;
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    const settled = await settleReviews(s.repo).finally(() => {
+      if (was !== undefined) process.env.FLEETCTL_NO_AUTO_APPROVE = was;
+    });
+    expect(settled.accepted).toEqual([]);
+    expect(settled.waiting.map((w) => w.task)).toEqual(["T1"]);
+    expect((await proof(["check", "T1"], s.repo)).code).toBe(0);
+    expect((await acceptProof(s.repo, "T1", io)).ok).toBe(true);
+    git(s.berth, "commit", "-q", "--allow-empty", "-m", "later");
+    expect((await acceptProof(s.repo, "T1", io)).ok).toBe(false);
   });
 
   test("an agent's own task accept runs nothing and rejects nothing", async () => {
@@ -346,9 +500,11 @@ describe("the proof is run again", () => {
     expect(status(s.repo)).toBe("review");
   });
 
-  test("a Task with no proof on record, or no isolated copy here, is accepted, and the second is said", async () => {
+  test("a Task with no proof on record, or no isolated copy here, is accepted, and that is said", async () => {
     const old = await sample();
-    expect((await accept(old.repo)).code).toBe(0);
+    const o = await accept(old.repo);
+    expect(o.code).toBe(0);
+    expect(o.err).toContain("no proof on record");
     const s = await proved();
     git(s.repo, "worktree", "remove", "--force", s.berth);
     const r = await accept(s.repo);
@@ -376,7 +532,17 @@ describe("report unknown", () => {
       text: "ask the level above",
       recommended: true,
     });
-    expect(r.record.data).toMatchObject({ state: "unknown", status: "open" });
+    // Stored as an open question, which a machine on an older version counts too, and shown as unknown.
+    expect(r.record.data).toMatchObject({
+      state: "needs-decision",
+      unknown: true,
+      status: "open",
+    });
+    expect(shownState(r.record.data)).toBe("unknown");
+    const task = (dock: ReturnType<typeof readStatus>) =>
+      dock.inFlight.find((t) => t.id === "T1");
+    await setItem(s.repo, "T1", { status: "doing" });
+    expect(task(readStatus(s.repo))?.open[0]?.state).toBe("unknown");
     expect(alertFromRecord("s", r.record)?.kind).toBe("decision");
     expect(statusIsTerminalVerb("unknown: why")).toBe(true);
   });

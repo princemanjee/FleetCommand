@@ -109,7 +109,7 @@ test("rejecting puts the owner's words in the agent's inbox, and the task goes b
 
   // Agent finishes and reports done; task becomes "review" ("ready for you")
   await report(
-    { state: "done", line: "ready for review", proof: proveBerth(berth) },
+    { state: "done", line: "ready for review", proof: await proveBerth(berth) },
     { cwd: berth, mirrorDir: null },
   );
   expect(findItem(requirePlan(repo), "T1").status).toBe("review");
@@ -231,7 +231,7 @@ test("from an agent's terminal, rejecting is refused even from the repository it
 test("from the supervisor's terminal, rejecting puts words in inbox and returns task to working", async () => {
   const { repo, berth } = await repoWithTask();
   await report(
-    { state: "done", line: "ready for review", proof: proveBerth(berth) },
+    { state: "done", line: "ready for review", proof: await proveBerth(berth) },
     { cwd: berth, mirrorDir: null },
   );
 

@@ -59,10 +59,13 @@ import {
 import {
   PROOF_ENV,
   ProofError,
+  proofFault,
   proofFile,
   proofHelp,
   proofSummary,
   readProof,
+  recordedProof,
+  staleProof,
 } from "./proof.ts";
 
 export const REPORT_KIND = "ship.report";
@@ -81,6 +84,12 @@ export type ReportState = (typeof REPORT_STATES)[number];
 
 /** Closes the open record that carries the same key. */
 export const RESOLVED = "resolved";
+
+/** The state a report was made in, as a page or a list shows it: `unknown` is stored as a marked question. */
+export function shownState(data: Record<string, unknown> | undefined): string {
+  if (data?.unknown === true) return "unknown";
+  return typeof data?.state === "string" ? data.state : "";
+}
 
 /** The states that ask something: each is held as a decision when it carries options (`unknown` always does). */
 export const ASKING_STATES: readonly string[] = ["needs-decision", "unknown"];
@@ -482,7 +491,17 @@ async function requireProof(
       `the proof of ${task} is ${proofFile(task)}, not ${input.proof}: ${proofHelp(task)}`,
     );
   try {
-    return proofSummary(readProof(file, task));
+    const p = readProof(file, task);
+    const plan = readPlan(root, popts);
+    const fault =
+      proofFault(
+        p,
+        plan?.items.find((i) => i.id === task)?.desc ?? "",
+        recordedProof(readLedger(ledgerPath(root, o)).records, task),
+      ) ?? staleProof(p.proof, top);
+    if (fault !== undefined)
+      throw new ProofError(`${fault}: ${proofHelp(task)}`);
+    return proofSummary(p);
   } catch (e) {
     if (e instanceof ProofError) throw new ReportError(e.message);
     throw e;
@@ -501,9 +520,11 @@ export async function report(
     process.env[PROOF_ENV]?.replaceAll("\\", "/").split("/").pop() === berth
   )
     throw new ReportError("a proof's own command cannot report");
+  // Stored as the question it is, with a mark: a machine on an older version counts it as open too.
   const data: Record<string, unknown> = {
-    state: input.state,
+    state: input.state === "unknown" ? "needs-decision" : input.state,
     line: input.line,
+    ...(input.state === "unknown" ? { unknown: true } : {}),
   };
   if (input.key !== undefined) data.key = input.key;
   const options =

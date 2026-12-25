@@ -245,7 +245,7 @@ describe("recover advice for a task whose agent stopped responding", () => {
     const { repo, berth } = await dispatchedRepo();
     commitIn(berth, "work.txt");
     await report(
-      { state: "done", line: "finished", proof: proveBerth(berth) },
+      { state: "done", line: "finished", proof: await proveBerth(berth) },
       { cwd: berth },
     );
     await runPlanCommand("task", ["accept", TASK, "fine"], {

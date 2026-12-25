@@ -38,6 +38,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { projectsRoot } from "./portable-path.ts";
+import { acceptProof } from "./proof-cli.ts";
 import { type ReaRunResult, reaFindingsMarkdown } from "./rea-run.ts";
 import { REPORT_KIND } from "./report.ts";
 import { mergeTask } from "./ship-merge.ts";
@@ -1303,6 +1304,16 @@ export async function completeGrillingToBuild(
 
   // Accept and merge the grilling branch
   const mergeFn = deps.mergeTask ?? mergeTask;
+  // The rule of every accept. A grilling Task has no proof, which the ledger then says.
+  const proof = await acceptProof(root, a.grillTask, {
+    out: () => {},
+    err: () => {},
+    run: false,
+  });
+  if (!proof.ok)
+    throw new AssimilationError(
+      `${a.grillTask} is not accepted: ${proof.lines[0]}`,
+    );
   try {
     await acceptItem(
       root,

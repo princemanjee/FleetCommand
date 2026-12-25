@@ -505,7 +505,7 @@ export function liveStatuses(values, { here } = {}) {
     const bySd = per.get(p.machine) ?? per.set(p.machine, new Map()).get(p.machine);
     const tasks = bySd.get(p.spacedock) ?? bySd.set(p.spacedock, new Map()).get(p.spacedock);
     const at = str(v.reportAt) || str(v.at);
-    const report = { state: str(v.state), line: str(v.line), at };
+    const report = { state: v.unknown === true ? "unknown" : str(v.state), line: str(v.line), at };
     const entry = { id: str(v.task), open: OPEN_REPORTS.has(report.state) ? [report] : [], last: { line: report.line, at } };
     const had = tasks.get(entry.id);
     if (!had || at >= str(had.last.at)) tasks.set(entry.id, entry);
