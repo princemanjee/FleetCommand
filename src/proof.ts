@@ -439,7 +439,9 @@ export function runShellCommand(
 function gitIn(dir: string, args: string[]): string {
   const g = runGitHidden(dir, args);
   if (g.code !== 0)
-    throw new ProofError(`git ${args[0]} in ${dir}: ${g.err.trim()}`);
+    throw new ProofError(
+      `git ${args[0]} in ${dir}: ${g.err.trim() || `it was stopped or ended with no message (exit ${g.code}); run this again`}`,
+    );
   return g.out.trim();
 }
 
@@ -790,7 +792,7 @@ function exportedMembers(file: string, text: string): Set<string> {
  * stand where a command, a page or a route is named (compared with, a `case`, a table's `name`, a route's call). A
  * one-word string anywhere else names nothing.
  */
-function namesOf(file: string, text: string): Map<string, string> {
+export function namesOf(file: string, text: string): Map<string, string> {
   const code = text
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")

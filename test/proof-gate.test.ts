@@ -40,7 +40,7 @@ import {
   planPath,
   requirePlan,
 } from "../src/plan-store.ts";
-import { type Proof, proofFile, whyNotRun } from "../src/proof.ts";
+import { namesOf, type Proof, proofFile, whyNotRun } from "../src/proof.ts";
 import { acceptProof, runProofCommand } from "../src/proof-cli.ts";
 import { report } from "../src/report.ts";
 import { reportedElsewhere } from "../src/reported-elsewhere.ts";
@@ -499,47 +499,37 @@ describe("honest work that cannot fail on main has a proof of its own kind", () 
     expect(a.code).toBe(0);
   });
 
-  test("a change that adds a name, a command, an option or a page is no refactor; one that only moves them is", async () => {
-    const s = await sample("Try it: look.");
-    git(s.berth, "reset", "-q", "--hard", "main");
-    const run = `export function run(c: string) {\n  if (c === "list") return 2;\n  return 0;\n}\n`;
-    commit(s.repo, "src/a.ts", run);
-    commit(
-      s.repo,
-      "test/a.test.ts",
-      `import { expect, test } from "bun:test";\nimport { run } from "../src/a.ts";\ntest("a", () => expect(run("list")).toBe(2));\n`,
-    );
-    git(s.berth, "merge", "-q", "--ff-only", "main");
-    const start = git(s.berth, "rev-parse", "HEAD");
-    const args = ["run", "--refactor", "--command", "bun test test/a.test.ts"];
+  const run = `export function run(c: string) {\n  if (c === "list") return 2;\n  return 0;\n}\n`;
+  const held = `export class Store {\n  list(a: { b: number }): { c: number } {\n    return { c: a.b };\n  }\n}\nclass Own {\n  list() {}\n}\nexport const own = new Own();\nexport const api = { list: 1, deep: { list: 1 } };\n`;
+  const wipe =
+    "  async wipe<T>(\n    x: T,\n  ): Promise<T> {\n    return x;\n  }\n";
+  // A one-word string, a method the class keeps to itself, and one of a class nothing outside sees.
+  const inside = `${held.replace(
+    "export class Store {\n",
+    (m) =>
+      `${m}  #word = "fresh";\n  private tidy() {\n    return this.#word;\n  }\n`,
+  )}class Hidden {\n  sweep() {\n    return "dust";\n  }\n}\nvoid Hidden;\n`;
+
+  // In memory, with no git: fifteen real copies of a repository take minutes on a busy computer.
+  test("what names something new: an export, a member of an export, a command, an option, a page; no other word", () => {
+    const added = (was: string, now: string) => {
+      const had = namesOf("a.ts", was);
+      return [...namesOf("a.ts", now)]
+        .filter(([k]) => !had.has(k))
+        .map(([, words]) => /`(.+)`/.exec(words)?.[1]);
+    };
     const at2 = "  return 0;\n";
-    const changes: [string, string, string][] = [
-      ["src/a.ts", `${run}export const more = () => 3;\n`, "`more`"],
+    for (const [now, name] of [
+      [`${run}export const more = () => 3;\n`, "more"],
+      [run.replace(at2, `  if (c === "wipe") return 3;\n${at2}`), "wipe"],
       [
-        "src/a.ts",
-        run.replace(at2, `  if (c === "wipe") return 3;\n${at2}`),
-        "`wipe`",
-      ],
-      [
-        "src/a.ts",
         run.replace(at2, `  if (c.includes(" --force ")) return 3;\n${at2}`),
-        "`--force`",
+        "--force",
       ],
-      [
-        "src/a.ts",
-        `${run}const pages = { settings: () => 3 };\nvoid pages;\n`,
-        "`settings`",
-      ],
-      ["src/page.html", "<h1>New</h1>\n", "src/page.html"],
-    ];
-    // A new method on what the file exports, however it is put there.
-    const held = `export class Store {\n  list(a: { b: number }): { c: number } {\n    return { c: a.b };\n  }\n}\nclass Own {\n  list() {}\n}\nexport const own = new Own();\nexport const api = { list: 1, deep: { list: 1 } };\n`;
-    commit(s.berth, "src/a.ts", run + held);
-    const withMembers = git(s.berth, "rev-parse", "HEAD");
-    git(s.repo, "merge", "-q", "--ff-only", "fleet/cmd/T1");
-    const wipe =
-      "  async wipe<T>(\n    x: T,\n  ): Promise<T> {\n    return x;\n  }\n";
-    const members: [string, string][] = [
+      [`${run}const pages = { settings: () => 3 };\nvoid pages;\n`, "settings"],
+    ] as const)
+      expect(added(run, now)).toEqual([name]);
+    for (const [now, name] of [
       [held.replace("export class Store {\n", (m) => m + wipe), "Store.wipe"],
       [held.replace("class Own {\n", (m) => m + wipe), "Own.wipe"],
       [
@@ -550,44 +540,66 @@ describe("honest work that cannot fail on main has a proof of its own kind", () 
         held.replace("deep: { list: 1 }", "deep: { list: 1, wipe }"),
         "api.deep.wipe",
       ],
-      [
-        `${held}Object(Store).prototype;\nStore.prototype.wipe = () => 3;\n`,
-        "Store.wipe",
-      ],
-    ];
+      [`${held}Store.prototype.wipe = () => 3;\n`, "Store.wipe"],
+      [`${held}api.wipe = () => 3;\n`, "api.wipe"],
+    ] as const)
+      expect(added(held, now)).toEqual([name]);
+    expect(added(held, inside)).toEqual([]);
+  });
+
+  /** A Task's copy level with a main that has src/a.ts with `text`, and a test of `run` in it. */
+  async function refactoring(text: string) {
+    const s = await sample("Try it: look.");
+    git(s.berth, "reset", "-q", "--hard", "main");
+    commit(s.repo, "src/a.ts", text);
+    commit(
+      s.repo,
+      "test/a.test.ts",
+      `import { expect, test } from "bun:test";\nimport { run } from "../src/a.ts";\ntest("a", () => expect(run("list")).toBe(2));\n`,
+    );
+    git(s.berth, "merge", "-q", "--ff-only", "main");
+    const prove = () =>
+      proof(
+        s.berth,
+        "run",
+        "--refactor",
+        "--command",
+        "bun test test/a.test.ts",
+      );
+    return { ...s, prove };
+  }
+
+  test("a new method on an exported class is refused as a refactor, and so is a new page", async () => {
+    const s = await refactoring(run + held);
     for (const [file, text, said] of [
-      ...changes,
-      ...members.map(([t, w]) => ["src/a.ts", run + t, `\`${w}\``] as const),
-    ]) {
-      const from = said.includes(".wipe") ? withMembers : start;
-      git(s.berth, "reset", "-q", "--hard", from);
+      [
+        "src/a.ts",
+        run + held.replace("export class Store {\n", (m) => m + wipe),
+        "`Store.wipe`",
+      ],
+      ["src/page.html", "<h1>New</h1>\n", "src/page.html"],
+    ] as const) {
+      git(s.berth, "reset", "-q", "--hard", "main");
       commit(s.berth, file, text);
-      const r = await proof(s.berth, ...args);
+      const r = await s.prove();
       expect(r.code).toBe(1);
       expect(r.err).toContain("this is no refactor");
       expect(r.err).toContain(said);
     }
-    // A one-word string, a method the class keeps to itself and one of a class nothing outside sees name nothing new.
-    git(s.berth, "reset", "-q", "--hard", withMembers);
-    const inside = held.replace(
-      "export class Store {\n",
-      (m) =>
-        `${m}  #word = "fresh";\n  private tidy() {\n    return this.#word;\n  }\n`,
-    );
-    commit(
-      s.berth,
-      "src/a.ts",
-      `${run}${inside}class Hidden {\n  sweep() {\n    return "dust";\n  }\n}\nvoid Hidden;\n`,
-    );
-    const honest = await proof(s.berth, ...args);
-    expect(honest.err).toBe("");
+  });
+
+  test("a refactor that adds a one-word string and private methods is taken as one", async () => {
+    const s = await refactoring(run + held);
+    commit(s.berth, "src/a.ts", run + inside);
+    expect((await s.prove()).err).toBe("");
     expect(kind(s.berth)).toBe("refactor");
-    // The command moves to a file of its own under the name it had.
-    git(s.berth, "reset", "-q", "--hard", start);
+  });
+
+  test("a command that moves to a file of its own under the name it had is taken as one", async () => {
+    const s = await refactoring(run);
     commit(s.berth, "src/b.ts", run);
     commit(s.berth, "src/a.ts", 'export { run } from "./b.ts";\n');
-    const moved = await proof(s.berth, ...args);
-    expect(moved.err).toBe("");
+    expect((await s.prove()).err).toBe("");
     expect(kind(s.berth)).toBe("refactor");
   });
 
