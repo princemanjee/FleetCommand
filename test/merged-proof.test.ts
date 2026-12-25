@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -234,11 +235,15 @@ describe("a clone that has the branch only as it was at dispatch", () => {
     git(builder, "push", "-q", "origin", "--delete", BRANCH);
     const p = mergedProof(rog, T, { since });
     expect(p).toMatchObject({ merged: false, unknown: true, origin: "gone" });
+    expect(p.why).toContain("gone from origin");
+    // The sweep's one fetch drops the old name: nothing of the branch is anywhere, and nothing is claimed.
     const r = await settleReviews(rog);
     expect(r.closed).toEqual([]);
-    expect(r.unproven.map((u) => u.task)).toEqual([T]);
-    expect(r.unproven[0]?.why).toContain("gone from origin");
     expect(status(rog)).toBe("review");
+    expect(mergedProof(rog, T, { since, fresh: true })).toMatchObject({
+      merged: false,
+      origin: "gone",
+    });
   });
 
   test("origin not reached and nothing recorded here: left alone", async () => {
@@ -772,6 +777,261 @@ describe("a reported commit that was rebased with a solved conflict, then merged
     ];
     expect(mergedProof(rog, T, { since, records }).merged).toBe(false);
   });
+
+  test("a commit reported before the Task was last started is not what a later merge record took in", () => {
+    const { builder, rog } = dispatched();
+    const reported = build(builder);
+    const { from, to } = rebasedAndMerged(builder);
+    git(rog, "fetch", "-q", "origin", reported);
+    const merge = rec("ship.merge", "2026-12-25T09:40:00Z", {
+      task: T,
+      from,
+      to,
+    });
+    const report = (ts: string) =>
+      rec("ship.report", ts, { sha: reported, changed: 1 }, `cmd-${T}`);
+    // Reported in an earlier round: the merge of this round did not take it in, and it is on no main.
+    expect(
+      mergedProof(rog, T, {
+        since,
+        records: [report("2026-12-25T08:20:00Z"), merge],
+      }).merged,
+    ).toBe(false);
+    // Reported in this round, before the merge: taken in.
+    expect(
+      mergedProof(rog, T, {
+        since,
+        records: [report("2026-12-25T09:20:00Z"), merge],
+      }).merged,
+    ).toBe(true);
+  });
+});
+
+describe("a merge that is only on this machine's main, never pushed", () => {
+  test("does not close the Task: done needs origin's main", async () => {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    git(rog, "fetch", "-q", "origin");
+    git(rog, "branch", BRANCH, `origin/${BRANCH}`);
+    git(
+      rog,
+      "merge",
+      "-q",
+      "--no-ff",
+      "-m",
+      `Merge ${BRANCH} into main`,
+      BRANCH,
+    );
+    const records = [
+      rec("ship.report", SINCE, { sha: work, changed: 1 }, `cmd-${T}`),
+    ];
+    const p = mergedProof(rog, T, { since, records });
+    expect(p.merged).toBe(false);
+    expect(p.why).toContain("is not on main");
+    expect((await settleReviews(rog)).closed).toEqual([]);
+    expect(status(rog)).toBe("review");
+    // Pushed, it is on origin's main and closes.
+    git(rog, "push", "-q", "origin", "main");
+    expect((await settleReviews(rog)).closed).toEqual([T]);
+  });
+});
+
+describe("a squash merge whose file main changes afterwards", () => {
+  test("cannot be proven either way: the Task is left and listed as unproven", async () => {
+    const { builder, rog } = dispatched();
+    build(builder);
+    squash(builder);
+    // Before main changes the file again, the squash is seen.
+    expect(mergedProof(rog, T, { since }).merged).toBe(true);
+    writeFileSync(join(builder, "store.txt"), "the store, changed on main\n");
+    git(builder, "add", "store.txt");
+    git(builder, "commit", "-q", "-m", "another Task changes the store");
+    git(builder, "push", "-q", "origin", "main");
+    // Once this machine sees main as it now is, merging the branch again would change the file.
+    git(rog, "fetch", "-q", "origin");
+    const p = mergedProof(rog, T, { since });
+    expect(p).toMatchObject({ merged: false, unknown: true });
+    expect(p.why).toContain("cannot prove");
+    const r = await settleReviews(rog);
+    expect(r.closed).toEqual([]);
+    expect(r.unproven.map((u) => u.task)).toEqual([T]);
+    expect(r.unproven[0]?.why).toContain("may be a squash");
+    expect(status(rog)).toBe("review");
+  });
+
+  test("a branch never merged, while main changed other files, is a plain not on main and is not listed", async () => {
+    const { builder, rog } = dispatched();
+    build(builder);
+    mainMoves(builder);
+    const p = mergedProof(rog, T, { since });
+    expect(p).toMatchObject({ merged: false, unknown: false });
+    expect((await settleReviews(rog)).unproven).toEqual([]);
+  });
+});
+
+describe("what counts as work since the Task was last started", () => {
+  test("a report recorded before the start is no sign of this round's work; one since is", () => {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    git(builder, "checkout", "-q", "main");
+    git(builder, "merge", "-q", "--ff-only", BRANCH);
+    git(builder, "push", "-q", "origin", "main");
+    const report = (ts: string) => [
+      rec("ship.report", ts, { sha: work, changed: 1 }, `cmd-${T}`),
+    ];
+    expect(
+      mergedProof(rog, T, { since, records: report(EARLIER) }),
+    ).toMatchObject({ merged: false, unknown: true });
+    expect(mergedProof(rog, T, { since, records: report(SINCE) }).merged).toBe(
+      true,
+    );
+  });
+
+  test("squashed: only empty commits since the start, on work an older commit brought in by a merge, is no proof", () => {
+    const { builder, rog } = dispatched();
+    // A side branch whose commit is older than the start.
+    clock = EARLIER;
+    git(builder, "checkout", "-q", "-b", "side", "main");
+    writeFileSync(join(builder, "side.txt"), "older work\n");
+    git(builder, "add", "side.txt");
+    git(builder, "commit", "-q", "-m", "older work");
+    clock = SINCE;
+    // Since the start the Task's branch only merges it in and adds an empty commit.
+    git(builder, "checkout", "-q", BRANCH);
+    git(builder, "merge", "-q", "--no-ff", "-m", "take side in", "side");
+    git(builder, "commit", "-q", "--allow-empty", "-m", "nothing");
+    git(builder, "push", "-q", "origin", BRANCH);
+    squash(builder);
+    expect(mergedProof(rog, T, { since })).toMatchObject({
+      merged: false,
+      unknown: true,
+    });
+  });
+
+  test("squashed: a commit and its revert since the start, on an earlier round's work, is no proof", () => {
+    const { builder, rog } = dispatched();
+    clock = EARLIER;
+    build(builder);
+    squash(builder);
+    clock = SINCE;
+    git(builder, "checkout", "-q", BRANCH);
+    writeFileSync(join(builder, "more.txt"), "tried\n");
+    git(builder, "add", "more.txt");
+    git(builder, "commit", "-q", "-m", "tried");
+    git(builder, "revert", "--no-edit", "HEAD");
+    git(builder, "push", "-q", "origin", BRANCH);
+    git(builder, "checkout", "-q", "main");
+    expect(mergedProof(rog, T, { since })).toMatchObject({
+      merged: false,
+      unknown: true,
+    });
+  });
+});
+
+describe("a landing that cannot reach origin", () => {
+  test("says it cannot know of a reported commit that is not on main as last seen, never a plain not on main", () => {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    git(rog, "fetch", "-q", "origin", work);
+    git(rog, "remote", "set-url", "origin", join(base, "no-such-origin.git"));
+    const records = [
+      rec("ship.report", SINCE, { sha: work, changed: 1 }, `cmd-${T}`),
+    ];
+    const p = mergedProof(rog, T, { since, records, askOrigin: true });
+    expect(p).toMatchObject({
+      merged: false,
+      unknown: true,
+      origin: "unreachable",
+    });
+    expect(p.why).toContain("cannot know");
+  });
+});
+
+describe("a sweep over many Tasks", () => {
+  const COUNT = 25;
+  const ids = Array.from({ length: COUNT }, (_, i) => `P28.SS1.SH1.T${i + 1}`);
+
+  /** 25 Tasks in review, each built and pushed; the first five merged. `rog` counts each time origin is asked. */
+  function fleet(): { rog: string; calls: () => number } {
+    const { builder, rog } = dispatched();
+    for (const id of ids) {
+      git(builder, "checkout", "-q", "-b", `sweep/${id}`, "main");
+      writeFileSync(join(builder, `${id}.txt`), `${id}\n`);
+      git(builder, "add", `${id}.txt`);
+      git(builder, "commit", "-q", "-m", id);
+      git(builder, "branch", "-f", `fleet/cmd/${id}`, "HEAD");
+    }
+    git(builder, "checkout", "-q", "main");
+    for (const id of ids.slice(0, 5))
+      git(
+        builder,
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        `Merge fleet/cmd/${id} into main`,
+        `fleet/cmd/${id}`,
+      );
+    git(
+      builder,
+      "push",
+      "-q",
+      "--force",
+      "origin",
+      "main",
+      "refs/heads/fleet/cmd/*",
+    );
+    const p = plan(STARTED);
+    const one = p.items.find((i) => i.id === T) as Plan["items"][number];
+    p.items = [
+      ...p.items.filter((i) => i.id !== T),
+      ...ids.map((id, i) => ({ ...one, id, ref: i + 1 })),
+    ];
+    writeFileSync(planPath(rog), `${JSON.stringify(p, null, 1)}\n`);
+    // Every time this machine asks origin (a fetch or an ls-remote), one line is written.
+    const log = join(base, `asked${n}.log`);
+    const pack = join(base, `upload-pack${n}.sh`);
+    writeFileSync(
+      pack,
+      `#!/bin/sh\necho asked >> "${log}"\nexec git-upload-pack "$@"\n`,
+      { mode: 0o755 },
+    );
+    writeFileSync(log, "");
+    git(rog, "config", "remote.origin.uploadpack", pack);
+    return {
+      rog,
+      calls: () => readFileSync(log, "utf8").split("\n").filter(Boolean).length,
+    };
+  }
+
+  test("asks origin once, whatever the number of Tasks, and is done in under 5 s", async () => {
+    const { rog, calls } = fleet();
+    const t0 = performance.now();
+    const r = await settleReviews(rog);
+    const took = performance.now() - t0;
+    expect(calls()).toBe(1);
+    expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
+    expect(took).toBeLessThan(5000);
+    // A second sweep over the 20 left asks once more, and no more.
+    await settleReviews(rog);
+    expect(calls()).toBe(2);
+  });
+
+  test("an origin that never answers holds the sweep up for the 10 s limit, once, and every Task is left", async () => {
+    const { rog } = fleet();
+    git(rog, "fetch", "-q", "origin");
+    const hang = join(base, `hang${n}.sh`);
+    writeFileSync(hang, "#!/bin/sh\nexec sleep 40\n", { mode: 0o755 });
+    git(rog, "config", "remote.origin.uploadpack", hang);
+    const t0 = performance.now();
+    const r = await settleReviews(rog);
+    const took = performance.now() - t0;
+    expect(took).toBeGreaterThan(9000);
+    expect(took).toBeLessThan(15000);
+    expect(r.closed).toEqual([]);
+    expect(r.unproven.length).toBe(COUNT);
+    expect(r.unproven[0]?.why).toContain("origin could not be reached");
+  });
 });
 
 describe("a machine whose origin/main is old", () => {
@@ -836,7 +1096,7 @@ describe("a machine whose origin/main is old", () => {
     git(rog, "fetch", "-q", "origin");
     const p = mergedProof(rog, T, { since });
     expect(p).toMatchObject({ merged: false, unknown: false });
-    expect(p.why).toContain(`${work.slice(0, 8)}, is not on main`);
+    expect(p.why).toContain(`${work.slice(0, 8)} is not on main`);
   });
 });
 
