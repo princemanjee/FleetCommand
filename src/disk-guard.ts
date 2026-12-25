@@ -175,6 +175,22 @@ export function readDiskSpace(
   }
 }
 
+let standIn: DiskSpaceReader | null = null;
+
+/**
+ * For the test run only (test/preload.ts, task P30.SS1.SH1.T52): read this in place of the machine's
+ * disk wherever no reader is passed. Null puts the machine's own back. No setting, variable or
+ * command reaches it, and the floor is applied to its reading as to any other.
+ */
+export function standInDiskReader(read: DiskSpaceReader | null): void {
+  standIn = read;
+}
+
+/** The reader used when a caller passes none. */
+function defaultReader(platform: Platform | undefined): DiskSpaceReader {
+  return standIn ?? ((p) => readDiskSpace(p, { platform }));
+}
+
 /** Read `min_free_disk_gb` from the fleet home's settings.json (default 20 GB). */
 export function readMinFreeDiskGb(o: FleetHomeOptions = {}): number {
   let saved: ReturnType<typeof readFleetSettings> = null;
@@ -266,9 +282,7 @@ export function checkDiskGuard(
   } = {},
 ): DiskCheckResult {
   const minGb = o.minFreeGb ?? readMinFreeDiskGb(o);
-  const space = (o.read ?? ((p) => readDiskSpace(p, { platform: o.platform })))(
-    targetPath,
-  );
+  const space = (o.read ?? defaultReader(o.platform))(targetPath);
   if (space === null)
     return { ok: true, unchecked: true, path: targetPath, minGb };
   if (space.freeBytes < minGb * BYTES_PER_GB) {
@@ -317,9 +331,7 @@ export function readSectorDiskStatus(
 ): DiskStatus | null {
   const path = sectorDiskPath(o);
   const minGb = o.minFreeGb ?? readMinFreeDiskGb(o);
-  const space = (o.read ?? ((p) => readDiskSpace(p, { platform: o.platform })))(
-    path,
-  );
+  const space = (o.read ?? defaultReader(o.platform))(path);
   return space === null ? null : toDiskStatus(space, minGb);
 }
 
