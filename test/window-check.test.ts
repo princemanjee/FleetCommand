@@ -7,13 +7,16 @@ import { standIn } from "../dev/window-check-preload.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import {
   type Capture,
+  inLook,
   judgePage,
   judgeRun,
   NOT_JUDGED,
+  type PageResult,
   type PageSpec,
   type Part,
   renderReport,
   rowVerdict,
+  sameTwice,
   tabsAgainstRows,
   totalsAgainstRows,
 } from "../src/window-check.ts";
@@ -45,6 +48,42 @@ describe("a filter's count against the rows under it", () => {
   });
   test("Degraded 2 above two such rows is right; a state no row has may be 0", () => {
     expect(tabsAgainstRows(page("2"))).toEqual([]);
+  });
+  test("the same page must give the same answer twice: a visit in another look that says something else is red", () => {
+    const spec: PageSpec = { id: "bugs", title: "Bugs", go: "x" };
+    const look = { id: "plain", name: "plain look" };
+    const cap: Capture = {
+      second: 10,
+      at: 10,
+      picture: "",
+      parts: [],
+      cut: [],
+    };
+    const row = (s: PageSpec, texts: string[]): PageResult => ({
+      spec: s,
+      captures: [cap],
+      findings: texts.map((text) => ({
+        rule: "count",
+        second: 10,
+        part: "view bugs",
+        text,
+      })),
+      proven: [],
+    });
+    const same = row(spec, ["2 reported, at 14:23"]);
+    sameTwice([same], [row(inLook(spec, look), ["2 reported, at 14:31"])]);
+    expect(same.findings.map((f) => f.rule)).toEqual(["count"]);
+    expect(same.proven).toEqual([
+      "the page gave the same answer when visited again (plain look)",
+    ]);
+    const other = row(spec, ["grey bars after 10 seconds"]);
+    sameTwice([other], [row(inLook(spec, look), ['it says "Checking…"'])]);
+    expect(other.findings[1]).toEqual({
+      rule: "unstable",
+      second: 10,
+      part: "view",
+      text: 'the page did not give the same answer when visited again (plain look). Only the first time: red: grey bars after 10 seconds. Only the second time: red: it says "Checking…"',
+    });
   });
   test("a line of totals is held against the rows under it: 7 commanders above 3 listed is wrong", () => {
     const topo = (n: number) => [

@@ -116,6 +116,8 @@ export interface PageSpec {
   head?: string;
   /** Texts of the made-up fleet that must be on the page. */
   must?: string[];
+  /** Another look of the window than the LCARS one: the plain look, or the plain look in the dark mode. */
+  look?: { id: string; name: string };
   /** Texts this page hands over and does not draw (the choices of a list that is closed): not looked for in the picture. */
   hidden?: string[];
   /** Numbers in a line of text, with the true value's name. */
@@ -147,6 +149,7 @@ export type Rule =
   | "missing"
   | "no value"
   | "failed"
+  | "unstable"
   | "private";
 
 /** A line in which the window itself says that a read or a command failed. */
@@ -774,6 +777,8 @@ export function provePage(
     }
     if (!atLimit) continue;
     for (const role of REQUIRED) {
+      // The plain look has no LCARS frame: its bottom line is not there to be missing.
+      if (spec.look !== undefined && role.startsWith("lcars-")) continue;
       const p = partOf(c, role);
       if (c.hidden?.includes(role)) {
         if (role === "chat" && spec.chat)
@@ -1216,8 +1221,93 @@ export function judgeRun(
         ? `on all ${on.length} pages`
         : `on ${on.length} of ${results.length} pages: ${on.join(", ")}`,
   }));
+  // Another look of the window has a frame row of its own.
+  const look = results[0]?.spec.look;
+  const frameRow: PageSpec =
+    look === undefined
+      ? FRAME_ROW
+      : {
+          ...FRAME_ROW,
+          id: `${FRAME_ROW.id}@${look.id}`,
+          title: `${FRAME_ROW.title} (${look.name})`,
+          look,
+        };
   return {
-    rows: [{ spec: FRAME_ROW, captures: [], findings }, ...pages],
+    rows: [{ spec: frameRow, captures: [], findings }, ...pages],
+  };
+}
+
+/** The other looks of the window: the pages are visited in each, after the LCARS look. */
+export const LOOKS = [
+  {
+    id: "plain",
+    name: "plain look",
+    layout: "fleet-view",
+    theme: "hyper-view-light",
+  },
+  {
+    id: "dark",
+    name: "plain look, dark mode",
+    layout: "fleet-view",
+    theme: "hyper-view-dark",
+  },
+];
+
+/**
+ * The same page must give the same answer twice. A page is visited once in each look, and what the rules say of its
+ * words (not of its picture, which differs by look) must be the same each time. Where it is not, the first visit's
+ * row gets a red finding that says what only one of the visits showed.
+ */
+export function sameTwice(first: PageResult[], again: PageResult[]): void {
+  const said = (r: PageResult) =>
+    new Set(
+      r.findings
+        .filter((f) => f.rule !== "picture" && f.rule !== "unstable")
+        .map(
+          (f) =>
+            `${f.level === "unproven" ? "not proven" : "red"}: ${f.text
+              // A clock time, an age and a load of this computer differ from one visit to the next by themselves.
+              .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, "<time>")
+              .replace(/\b\d+\s?(s|sec|m|min|h|d)\b( ago)?/g, "<age>")
+              .replace(/\b\d+(\.\d+)?%/g, "<share>")}`,
+        ),
+    );
+  for (const b of again) {
+    const look = b.spec.look;
+    if (look === undefined) continue;
+    const a = first.find((r) => `${r.spec.id}@${look.id}` === b.spec.id);
+    if (a === undefined || a.captures.length === 0) continue;
+    const [one, two] = [said(a), said(b)];
+    const onlyOne = [...one].filter((x) => !two.has(x));
+    const onlyTwo = [...two].filter((x) => !one.has(x));
+    if (onlyOne.length + onlyTwo.length === 0) {
+      a.proven = [
+        ...(a.proven ?? []),
+        `the page gave the same answer when visited again (${look.name})`,
+      ];
+      continue;
+    }
+    const list = (xs: string[]) =>
+      `${xs.slice(0, 3).join("; ")}${xs.length > 3 ? ` and ${xs.length - 3} more` : ""}`;
+    a.findings.push({
+      rule: "unstable",
+      second: 10,
+      part: "view",
+      text: `the page did not give the same answer when visited again (${look.name})${onlyOne.length ? `. Only the first time: ${list(onlyOne)}` : ""}${onlyTwo.length ? `. Only the second time: ${list(onlyTwo)}` : ""}`,
+    });
+  }
+}
+
+/** A page's row in another look: its own id, title and pictures; the same rules. */
+export function inLook(
+  spec: PageSpec,
+  look: { id: string; name: string },
+): PageSpec {
+  return {
+    ...spec,
+    id: `${spec.id}@${look.id}`,
+    title: `${spec.title} (${look.name})`,
+    look: { id: look.id, name: look.name },
   };
 }
 

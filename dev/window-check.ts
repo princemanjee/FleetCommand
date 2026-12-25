@@ -51,13 +51,16 @@ import {
   countRows,
   heldPasses,
   holdKnown,
+  inLook,
   judgeRun,
   type KnownFault,
   type Known,
   LIMITS,
+  LOOKS,
   type Part,
   partName,
   renderReport,
+  sameTwice,
   rowVerdict,
   SECONDS,
   type Truth,
@@ -99,7 +102,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page and writes report.html; exits 1 when a page is red)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, and writes report.html; exits 1 when a page is red or not proven)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -155,11 +158,11 @@ export async function runWindowCheck(
     return 0;
   }
   // A word the command does not know is refused before anything is started.
-  const known = ["--out", "--page", "--keep"];
+  const known = ["--out", "--page", "--look", "--keep"];
   const unknown = argv.find(
     (a, i) =>
       !known.includes(a) &&
-      !["--out", "--page"].includes(argv[i - 1] as string),
+      !["--out", "--page", "--look"].includes(argv[i - 1] as string),
   );
   if (unknown !== undefined) {
     io.err(`window check: ${unknown} is not an option`);
@@ -177,6 +180,20 @@ export async function runWindowCheck(
         want.length === 0
           ? "window check: --page names no page"
           : `window check: no page named ${strange.join(", ")}; the pages are: ${ids.join(", ")}`,
+      );
+      return 2;
+    }
+  }
+  // The looks after the LCARS one: both when nothing is said, "none" for none.
+  if (argv.includes("--look")) {
+    const want = (option(argv, "--look") ?? "").split(",");
+    const ids = LOOKS.map((l) => l.id);
+    if (
+      !(want.length === 1 && want[0] === "none") &&
+      !want.every((l) => ids.includes(l))
+    ) {
+      io.err(
+        `window check: --look takes ${ids.join(", ")} or none (the LCARS look is always visited)`,
       );
       return 2;
     }
@@ -580,6 +597,7 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
   const app = process.env.HERDR_APP_PATH as string;
   const appHome = process.env.HERDR_APP_HOME as string;
   const only = option(argv, "--page")?.split(",");
+  const looks = (option(argv, "--look") ?? "plain,dark").split(",");
   const t0 = Date.now();
   const notes: string[] = [];
   const note = (s: string) => {
@@ -1492,6 +1510,24 @@ local_allowed = false
     // The window as it was, for what is read from it below.
     if (faults.length > 0) await openWindow();
 
+    // ---- the other looks: the plain look, and the plain look in the dark mode. Every page is visited again in each.
+    const inLooks: { spec: PageOf; captures: Capture[] }[][] = [];
+    for (const look of LOOKS.filter((l) => looks.includes(l.id))) {
+      sh(app, ["do", "layout.switch", "--name", look.layout]);
+      await sleep(4000);
+      sh(app, ["do", "app.theme", "--name", look.theme]);
+      await sleep(6000);
+      const rows: { spec: PageOf; captures: Capture[] }[] = [];
+      for (const spec of pages) {
+        rows.push({
+          spec: inLook(spec, look),
+          captures: await visit(spec, `${spec.id}-${look.id}`),
+        });
+        io.out(`  ${spec.title} (${look.name})`);
+      }
+      inLooks.push(rows);
+    }
+
     // ---- the truth, from fleetctl on each machine of the throwaway fleet. An answer that cannot be read fails the run.
     readingTruth = true;
     type AgentRow = {
@@ -1873,7 +1909,7 @@ local_allowed = false
     if ("none" in reader)
       note(`the pictures were not read: ${reader.none}. No page can be green.`);
     else {
-      const last = [...results, ...broken].flatMap((r) =>
+      const last = [...results, ...broken, ...inLooks.flat()].flatMap((r) =>
         r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
       );
       const read = await reader.read(last.map((c) => join(out, c.picture)));
@@ -1898,6 +1934,14 @@ local_allowed = false
         captures: [],
       });
     const report = judgeRun(results, truth, known);
+    // Each other look is judged by itself, with a frame row of its own.
+    // The same page must give the same answer twice: each visit in another look is held against the first.
+    const firstRows = [...report.rows];
+    for (const rows of inLooks) {
+      const again = judgeRun(rows, truth, known).rows;
+      sameTwice(firstRows, again);
+      report.rows.push(...again);
+    }
     for (const p of noRow) {
       const row = report.rows.find(
         (r) => r.spec.id === `app-${p.key.replace(":", "-")}`,
