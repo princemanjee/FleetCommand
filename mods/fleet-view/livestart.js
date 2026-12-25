@@ -43,13 +43,18 @@ export function planHomeName(json, here) {
 
 // The fleet home as fleetctl names it (a FLEET_HOME override included), asked once at start and remembered for the next
 // open (COPY_HOME_KEY): the window's own fleetHome() only knows it after the first fleet-wide read.
-let HOME = null;
+let HOME = null, asking = null;
 async function liveHome() {
   if (HOME) return HOME;
-  const r = await fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null);
+  asking ??= fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null).finally(() => { asking = null; });
+  const r = await asking;
   const h = typeof r?.json?.home === "string" && r.json.home ? r.json.home.replace(/\\/g, "/") : null;
-  return (HOME = h ?? fleetHome());
+  // No answer (a slow PC) says nothing: the remembered home stands, and it is asked again the next time.
+  if (h) HOME = h;
+  return h ?? rememberedHome() ?? fleetHome();
 }
+/** The home for the saved files: the remembered one until fleetctl has said it, so a save never waits for a program. */
+const savedHome = async () => HOME ?? rememberedHome() ?? liveHome();
 const rememberedHome = () => { try { const h = shared(COPY_HOME_KEY); return typeof h === "string" && h ? h : null; } catch { return null; } };
 export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome()}/live/last.json`; }
 
@@ -137,9 +142,9 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       const home = HOME ?? rememberedHome();
       return home ? readTextFile(`${copyDir(home)}/pages/${page}/${name}`).catch(() => null) : null;
     },
-    writeFile: async (name, text) => writeTextFile(`${await liveHome()}/${name}`, text, null),
+    writeFile: async (name, text) => writeTextFile(`${await savedHome()}/${name}`, text, null),
     commit: async (name, page) => {
-      const done = await fleetctlNow("local", ["screen", "live-save", `${await liveHome()}/${name}`, page], {}, 20000);
+      const done = await fleetctlNow("local", ["screen", "live-save", `${await savedHome()}/${name}`, page], {}, 20000);
       if (!done?.ok) throw new Error(`could not save the ${page} page's cache: ${done?.err ?? "fleetctl did not answer"}`);
       setShared("mp.liveSave", { error: null, page, at: Date.now() });
     },
@@ -187,16 +192,28 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       const remembered = rememberedHome();
       trace(`start (${why}): remembered home ${remembered ?? "none"}`);
       if (remembered) await loadFrom(remembered);
-      trace(`copy ${liveUsable() ? "drawn" : "not drawn"}; asking the fleet home`);
-      const home = await liveHome();
-      trace(`fleet home ${home}`);
-      if (home && home !== remembered) { try { setShared(COPY_HOME_KEY, home); } catch {} }
-      if (home && home !== remembered) await loadFrom(home);
+      trace(`copy ${liveUsable() ? "drawn" : "not drawn"}`);
+      const joinOf = async (home) => parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
+      // Task P30.SS1.SH1.T64: the store is asked at once from the remembered home; `fleetctl fleet home` took up to 20 s on a
+      // loaded PC, and the link waited for it at every start. When it names another home, all starts again from there.
+      let join = remembered ? await joinOf(remembered) : null;
+      if (join) spawn(async () => {
+        const home = await liveHome();
+        if (!alive() || !home || home === remembered) return;
+        trace(`fleet home ${home}, not the remembered one`);
+        try { setShared(COPY_HOME_KEY, home); } catch {}
+        startLiveStore(cx, { why: "another fleet home" });
+      });
+      else {
+        const home = await liveHome();
+        trace(`fleet home ${home}`);
+        if (home && home !== remembered) { try { setShared(COPY_HOME_KEY, home); } catch {} }
+        if (home && home !== remembered) await loadFrom(home);
+        join = await joinOf(home);
+      }
       if (!alive()) return;
 
       // 2) The fill. Today: the live store poll, where this machine joined the store.
-      const joinText = await readTextFile(`${home}/live-store/join.json`).catch(() => null);
-      const join = parseJoin(joinText);
       if (!join) { setLiveState({ phase: "off", error: null }); return; }
       setLiveWho({ here: join.machine });
       const refused = proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), join);
@@ -275,7 +292,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         join,
         own,
         connect: (url) => WebSocket.connect(url),
-        password: () => readSecretValue(SECRET_WINDOW),
+        password: () => readSecretValue(SECRET_WINDOW, undefined, { urgent: true }),
         values: liveValues(),
         sleep,
         now: Date.now,
@@ -295,6 +312,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           everyMs: POLL_EVERY_MS,
           downMs: POLL_DOWN_MS,
           limitMs: POLL_LIMIT_MS + 10000,
+          heardAt: () => client.heardAt(),
           read: async () => {
             // Again when another page was opened meanwhile: its click found the fill reading, so nothing else would read it.
             for (let changed = false; ;) {

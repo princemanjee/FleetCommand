@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -115,7 +115,9 @@ export function demoArtifacts() {
     level: x.kind === "epic" ? "epic" : "task", parent: x.epic ?? null }));
   return [spacedockPlanEntry({ name: DEMO_PROJECT.name, slug: DEMO_PROJECT.slug, path: DEMO_PROJECT.dir, fleet: "local" }, items)];
 }
-export async function loadArtifacts(force = false) {
+// Task P30.SS1.SH1.T64: `A.unread` while the copy the plans are listed from is not in: nothing is listed then, the plans of
+// before stay, and the next draw tries again. An empty list read too early said "No plans yet" on a slow PC.
+export async function loadArtifacts(force = false, waitMs = 5000) {
   if (demo()) {
     A.list = demoArtifacts();
     if (!A.list.some((x) => x.key === A.sel)) A.sel = A.list[0]?.key ?? null;
@@ -126,7 +128,8 @@ export async function loadArtifacts(force = false) {
   if (!force && Date.now() - A.at < EVERY) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();
-  if (liveListed()) await liveListReady(); // an early read found no plan and kept that (task P30.SS1.SH1.T19)
+  A.unread = !(await liveListReady(waitMs)); // an early read found no plan and kept that (task P30.SS1.SH1.T19)
+  if (A.unread) { A.busy = 0; return; }
   try {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
@@ -562,13 +565,16 @@ export function artifactSourceLabel(a, project, own) {
   return "this report's breakdown file";
 }
 
+// Whether there is no plan to show: only once the plans were read.
+export const plansNone = () => !A.list.length && Boolean(A.at) && !A.unread && everyPageRead();
+
 // ------------------------------------------------------------ view
 export function artifactsView(ws, t, cx) {
   if (!A.at && !A.busy) cx.spawn(async (cx) => { await loadArtifacts(); cx.notify(); });
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;
-  if (!list.length) return empty(t, A.at && everyPageRead() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
+  if (!list.length) return empty(t, plansNone() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     const next = pickArtifactSelection(list, want, A.sel);
