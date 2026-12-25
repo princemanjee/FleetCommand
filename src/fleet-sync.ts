@@ -45,6 +45,7 @@ import {
   withClient,
   writeSectorFile,
 } from "./sector.ts";
+import { safeSshDestination } from "./ssh-target.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import {
   psQuote,
@@ -131,7 +132,8 @@ export function sshFetchUrl(target: string, path: string): string {
   let p = path.replaceAll("\\", "/");
   if (p === "~") p = ".";
   else if (p.startsWith("~/")) p = p.slice(2);
-  return `${target}:${p}`;
+  // Never one git or ssh could read as an option (review of task P30.SS1.SH1.T69).
+  return `${safeSshDestination(target)}:${p}`;
 }
 
 /** The program and arguments that run `steps` in `dir` in the other Sector's own shell. */
@@ -519,6 +521,7 @@ export async function runSyncCommand(
             "fetch",
             "--quiet",
             "--no-tags",
+            "--",
             url,
             `+refs/heads/${branch}:${SYNC_REF}`,
           ],
