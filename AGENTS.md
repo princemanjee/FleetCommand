@@ -18,7 +18,8 @@ Your instructions name the task, what stays out of scope and how your work will 
 
 - Work only in your isolated copy and on its task branch. Never change, merge into or push to `main`.
 - Never write outside your isolated copy, and never touch another agent's copy.
-- Run `bun run check` before you report finished; report a failure you cannot fix rather than working round it.
+- Before you report finished, run the test files your change touches (`bun run test:targeted <test files>`), `bun run lint` and `bun run typecheck`; report a failure you cannot fix rather than working round it.
+- Do not run the whole check (`bun run check` or `bun run test`) yourself. The landing runs it once, on your branch combined with `main`, ahead of any other test run on the machine.
 
 ## Reporting
 

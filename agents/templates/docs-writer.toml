@@ -15,7 +15,7 @@ read_only = false
 
 [done]
 checked_by = "the First Mate"
-steps = "The Task's Try it steps: every command in the docs run and seen to work; bun run check passes."
+steps = "The Task's Try it steps: every command in the docs run and seen to work; the test files the change touches, lint and the type check pass (the landing runs the whole check)."
 
 [brief]
 lines = [

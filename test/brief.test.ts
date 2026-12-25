@@ -66,7 +66,8 @@ Reporting  (run from the berth)
 
 Definition of done
   The task's description says what done means for this task; meet it.
-  The work is committed on the berth's branch and the project's check passes.
+  The work is committed on the berth's branch. The test files your change touches, the lint and the type check pass.
+  Do not run the project's whole check yourself: the landing runs it once, on your branch combined with the default branch.
   Report done with a line that says what you delivered.
 `;
 
