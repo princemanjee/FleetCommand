@@ -187,8 +187,9 @@ describe("where an answer comes from", () => {
 });
 
 describe("the owner-input store", () => {
-  // A real home is any folder not under the temporary one: here in this checkout's ignored `.fleet/`.
-  const outside = join(import.meta.dir, "..", ".fleet");
+  // A real home is any folder not under the temporary one: here in this checkout's ignored `.fleet/test-scratch/`,
+  // the one place outside the temporary folder a test may write (src/test-guard.ts).
+  const outside = join(import.meta.dir, "..", ".fleet", "test-scratch");
   mkdirSync(outside, { recursive: true });
   const realTree = mkdtempSync(join(outside, "t21-test-"));
   afterAll(() => rmSync(realTree, { recursive: true, force: true }));

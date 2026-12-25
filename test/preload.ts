@@ -30,6 +30,7 @@ import { afterAll, afterEach, beforeEach } from "bun:test";
 import { standInTreeHost } from "../src/agent-tree.ts";
 import { standInDiskReader } from "../src/disk-guard.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
+import { gateDirectTestRun } from "../src/test-lock-direct.ts";
 import { standInDisk } from "./disk-standin.ts";
 
 // No test reads the machine's real free disk space (task P30.SS1.SH1.T52): on a machine below the
@@ -61,6 +62,13 @@ process.env.FLEETCTL_NO_PAGES_CHECK ??= "1";
 process.env.FLEETCTL_NO_LIVESTORE_CHECK ??= "1";
 // P2.SS1.SH1.T57: `fleetctl task accept` never lands (merge, push, teardown) unless a test passes its own steps.
 process.env.FLEETCTL_NO_AUTOLAND ??= "1";
+// P30.SS1.SH1.T71: a test never changes the priority of a process on the machine: a stand-in
+// terminal's made-up process number may be a real program of the owner's. The priority's own
+// tests (test/work-priority.test.ts) start their own processes and pass their own setting.
+process.env.FLEET_WORK_PRIORITY ??= "normal";
+// P10.SS1.SH1.T238: a direct `bun test` of many files waits here for the machine's test lock, before
+// the next line turns the lock off for the tests themselves (src/test-lock-direct.ts).
+await gateDirectTestRun();
 // P10.SS1.SH1.T235: a test's merge check never waits on the machine's test lock (the suite running it
 // holds that already); a test of the lock names its own file with FLEET_TEST_LOCK.
 process.env.FLEET_TEST_LOCK ??= "off";
@@ -137,6 +145,7 @@ import { fileURLToPath } from "node:url";
 import { callerDefaults } from "../src/agent-guard.ts";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { processEnd } from "../src/proc.ts";
+import { noteTestRun } from "../src/test-guard.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 import { closeAllHerdrApps } from "./ui-app.ts";
 
@@ -416,14 +425,19 @@ export function ourSpawnedHerdrPids(): number[] {
 wrapEnv();
 beforeEach(() => {
   wrapEnv();
+  // Names the running test file to the programs it starts (task P30.SS1.SH1.T72, src/test-guard.ts).
+  noteTestRun();
+  // A file that ended by unsetting FLEET_HOME sent the next file to the real fleet home.
+  process.env[FLEET_HOME_ENV] ??= runHome;
   keepRosterSyncOff();
 });
 
 // The run-wide temporary fleet home (noted above, so it is removed at the end too).
-process.env[FLEET_HOME_ENV] = join(
+const runHome = join(
   mkdtempSync(join(tmpdir(), "fleetctl-run-")),
   "fleet-home",
 );
+process.env[FLEET_HOME_ENV] = runHome;
 
 afterAll(() => {
   closeAllHerdrApps();
