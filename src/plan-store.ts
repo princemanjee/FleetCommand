@@ -11,11 +11,13 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { berthRootOf } from "./berth.ts";
 import { formatBlockReason, impliedReason } from "./blocked-review.ts";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
@@ -837,21 +839,54 @@ function mainOfWorktree(top: string, o: PlanOptions): string | undefined {
   return normalizePath(joinPath(p, abs, ".."), p);
 }
 
+/** Whether the linked worktree `top` lies in the folder where the repository `main` keeps its berths. */
+function isBerthOf(main: string, top: string, o: PlanOptions): boolean {
+  const fold = (f: string) => {
+    const t = f.replaceAll("\\", "/");
+    return plat(o) === "win32" ? t.toLowerCase() : t;
+  };
+  return fold(top).startsWith(`${fold(berthRootOf(main, plat(o), o.home))}/`);
+}
+
+export interface PlanRoot {
+  /** The repository whose plan a command run in `start` uses. */
+  root: string;
+  /** The plain worktree the command runs in, when `root`'s plan is only lent to it. */
+  plain?: string;
+}
+
 /**
- * The spacedock root for `start`: in a berth (a linked worktree) the main checkout it was made from,
- * when that holds the silo's ledger; else the git top level. The plan, the inbox and the messages of
- * a berth are then those of the one repository the owner reads, also when a command once left a
- * ledger folder inside the berth (tasks P30.SS1.SH1.T41 and T87). A `.fleet/` folder alone is no sign
- * of a silo: a repository that tracks files under it checks one out into every berth.
+ * The repository whose plan, inbox and messages `start` uses (task P30.SS1.SH1.T87):
+ * - in a berth, the main checkout it was made from, also when a command once left a ledger folder in the berth;
+ * - in any other worktree that was commissioned (it holds a ledger folder), that worktree itself;
+ * - in a worktree that is neither, the main checkout, named as `plain` so the command can say whose plan it reads;
+ * - elsewhere the git top level.
+ * A `.fleet/` folder alone is no sign of a silo: a repository that tracks files under it checks one out into
+ * every worktree.
  */
-export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+export function findPlanRoot(start: string, o: PlanOptions = {}): PlanRoot {
   const p = { platform: plat(o), home: o.home };
+  const holds = (dir: string, ...rest: string[]) =>
+    existsSync(joinPath(p, dir, SILO_DIR, ...rest));
   const top = findRepoRoot(start, o);
   const main = mainOfWorktree(top, o);
-  if (main === undefined) return top;
-  if (existsSync(joinPath(p, main, SILO_DIR, "ledger"))) return main;
-  if (existsSync(joinPath(p, top, SILO_DIR, "ledger"))) return top;
-  return existsSync(joinPath(p, main, SILO_DIR)) ? main : top;
+  if (main === undefined) return { root: top };
+  const berth = isBerthOf(main, top, o);
+  if (berth && holds(main, "ledger")) return { root: main };
+  if (holds(top, "ledger") || !holds(main)) return { root: top };
+  return berth ? { root: main } : { root: main, plain: top };
+}
+
+/** The repository of {@link findPlanRoot}. */
+export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+  return findPlanRoot(start, o).root;
+}
+
+/** The one line a command prints when it reads the main repository's plan from a plain worktree. */
+export function lentPlanLine(r: PlanRoot): string | undefined {
+  return r.plain === undefined
+    ? undefined
+    : `${r.plain} is a worktree with no plan of its own: reading the plan of ${r.root}`;
 }
 
 /** `<repo>/.fleet/ledger/plan.json` for a repository root. */
@@ -868,7 +903,11 @@ function requireSilo(root: string, o: PlanOptions): void {
     );
   // A berth never gets a plan of its own (task P30.SS1.SH1.T87).
   const main = mainOfWorktree(normalizePath(root, p), o);
-  if (main !== undefined && existsSync(joinPath(p, main, SILO_DIR, "ledger")))
+  if (
+    main !== undefined &&
+    existsSync(joinPath(p, main, SILO_DIR, "ledger")) &&
+    isBerthOf(main, normalizePath(realpathSync(root), p), o)
+  )
     throw new PlanError(
       `${root} is an isolated copy and keeps no plan of its own: the plan is in ${main}; pass --root ${main}`,
     );
