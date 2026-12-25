@@ -22,6 +22,7 @@ import {
 import { isZero, NEW_COUNTER, nextDelta, type Tokens } from "./token-count.ts";
 import {
   claudeIds,
+  countedLines,
   findTranscript,
   readClaude,
   readerFor,
@@ -29,7 +30,6 @@ import {
   type TokenSource,
   type Transcript,
   type TurnReading,
-  transcriptLines,
 } from "./token-readings.ts";
 
 export const USAGE_TOKENS_KIND = "usage.tokens";
@@ -254,14 +254,14 @@ export async function writeTokenRecords(
         const f = findTranscript(source, e, { home: o.home });
         if (f === undefined) continue;
         try {
-          for (const id of claudeIds(transcriptLines(f))) skip.add(id);
+          for (const id of claudeIds(countedLines(source, f))) skip.add(id);
         } catch {
           // gone since it was found
         }
       }
     let turns: Turn[];
     try {
-      turns = turnsOf(ref, source, transcriptLines(file), skip);
+      turns = turnsOf(ref, source, countedLines(source, file), skip);
     } catch {
       result.missing++;
       continue;

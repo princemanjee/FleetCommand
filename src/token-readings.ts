@@ -63,8 +63,14 @@ export function transcriptBytesRead(): number {
 /**
  * The lines of a transcript, read a megabyte at a time (task P30.SS1.SH1.T44: 150 transcripts, 1 GB together, each read
  * whole every minute, took the Mac's watcher to 3 GB). Throws when the file cannot be opened, once the first is asked for.
+ * `having`: only the lines that hold one of these words; the others, a tool's long answers mostly, are never decoded.
  */
-export function* transcriptLines(file: string): Generator<string> {
+export function* transcriptLines(
+  file: string,
+  having?: readonly string[],
+): Generator<string> {
+  const wanted = (line: Buffer) =>
+    having === undefined || having.some((w) => line.includes(w));
   const fd = openSync(file, "r");
   try {
     const buf = Buffer.allocUnsafe(CHUNK);
@@ -78,18 +84,35 @@ export function* transcriptLines(file: string): Generator<string> {
         const nl = buf.subarray(0, n).indexOf(0x0a, at);
         if (nl < 0) break;
         const end = buf.subarray(at, nl);
-        yield held.length === 0
-          ? end.toString("utf8")
-          : Buffer.concat([...held, end]).toString("utf8");
+        const line = held.length === 0 ? end : Buffer.concat([...held, end]);
         held = [];
         at = nl + 1;
+        if (wanted(line)) yield line.toString("utf8");
       }
       if (at < n) held.push(Buffer.from(buf.subarray(at, n)));
     }
-    if (held.length > 0) yield Buffer.concat(held).toString("utf8");
+    const last = Buffer.concat(held);
+    if (last.length > 0 && wanted(last)) yield last.toString("utf8");
   } finally {
     closeSync(fd);
   }
+}
+
+/** The words one of which stands in every line a source's reader counts; undefined for one that needs every line. */
+const COUNTED: Record<TokenSource, readonly string[] | undefined> = {
+  "claude-code": ['"usage"'],
+  codex: ['"token_count"', '"turn_context"'],
+  pi: ['"usage"'],
+  gemini: undefined,
+  antigravity: ['"model"'],
+};
+
+/** The lines of a source's transcript that its reader counts. */
+export function countedLines(
+  source: TokenSource,
+  file: string,
+): Generator<string> {
+  return transcriptLines(file, COUNTED[source]);
 }
 
 function* jsonLines(text: Transcript): Generator<Record<string, unknown>> {

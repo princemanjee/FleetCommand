@@ -930,9 +930,7 @@ export async function teleportTask(
           `its work could not be committed: ${commit.err}`,
         );
     }
-    const pushed = (deps.push ?? ((c, b) => pushBranches(c, b)))(berth, [
-      branch,
-    ]);
+    const pushed = await (deps.push ?? pushBranches)(berth, [branch]);
     if ("error" in pushed)
       return fail(
         "frozen",

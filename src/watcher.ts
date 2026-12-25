@@ -3,7 +3,7 @@
 // position. State lives in `<fleet home>/watcher/`:
 //   watch.pid       the single-instance lock: JSON {pid, token, started}; its mtime is the
 //                   heartbeat. A holder whose process is gone, or whose heartbeat is older
-//                   than STALE_MS, no longer holds it. Taking it runs under the ledger's own
+//                   than BUSY_MS, no longer holds it. Taking it runs under the ledger's own
 //                   lock helper, so two starts at once cannot both win.
 //   position.json   for each ledger, the byte offset just past the last record handled.
 //   records.jsonl   each handled ledger record, {spacedock, record}.
@@ -29,7 +29,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, uptime } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { agentState } from "./adapters.ts";
 import {
@@ -90,10 +90,10 @@ import {
 } from "./idle-sleep.ts";
 import {
   commanderAmong,
+  hasOpenMessage,
   type InboxTracker,
   inboxPass,
   inboxTasks,
-  inboxView,
   newInboxTracker,
   readReceipts,
 } from "./inbox.ts";
@@ -195,12 +195,23 @@ import {
   endOutage,
   markBeat,
   markEnded,
+  memoryMb,
   type Outage,
   outageWake,
+  recordEnd,
+  silentEnd,
+  type WatcherEnd,
 } from "./watch-outage.ts";
 
 const PLAT = { platform: process.platform as Platform };
-export const STALE_MS = 30_000;
+/**
+ * How long a watcher whose process is there may go without a heartbeat before another may take its place. It was 30 s:
+ * on 25 Dec 2026 the Mac's was 36 s in one pass and the timer's `--ensure` started a second beside it (task
+ * P30.SS1.SH1.T44). One whose process is gone holds nothing from that moment.
+ */
+export const BUSY_MS = 3 * 60_000;
+/** The heartbeat goes on by itself while a pass waits, but not past this: a loop that hangs must be found. */
+const HUNG_MS = 5 * 60_000;
 /** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
 export const MONITOR_EVERY_MS = 60_000;
 /** How often the watcher runs each spacedock's listed repos (`[[repo_sync]]`, P22.SS3.SH1.T2). */
@@ -261,12 +272,13 @@ function readPid(file: string): PidBody | undefined {
 export function runningWatcher(paths: WatcherPaths): PidBody | undefined {
   const b = readPid(paths.pid);
   if (b === undefined) return undefined;
-  try {
-    const fresh = Date.now() - statSync(paths.pid).mtimeMs < STALE_MS;
-    return processAlive(b.pid) && fresh ? b : undefined;
-  } catch {
-    return undefined;
-  }
+  const beat = lastBeat(paths);
+  // A heartbeat from before the machine was started is another process's pid by now.
+  const fresh =
+    beat !== undefined &&
+    Date.now() - beat < BUSY_MS &&
+    beat > Date.now() - uptime() * 1000;
+  return fresh && processAlive(b.pid) ? b : undefined;
 }
 
 /**
@@ -280,7 +292,18 @@ export async function acquireWatcher(
   return withLedgerLock(paths.pid, {}, () => {
     const holder = runningWatcher(paths);
     if (holder !== undefined) return { heldBy: holder };
-    const outage = endOutage(paths.dir, lastBeat(paths));
+    const beat = lastBeat(paths);
+    const left = beat === undefined ? undefined : readPid(paths.pid);
+    const now = Date.now();
+    const booted = now - uptime() * 1000;
+    const there =
+      left !== undefined && Number(beat) > booted && processAlive(left.pid);
+    if (left !== undefined && beat !== undefined)
+      recordEnd(
+        paths.dir,
+        silentEnd(paths.dir, left, beat, there, now, booted),
+      );
+    const outage = endOutage(paths.dir, beat, now, booted, there);
     const token = randomUUID();
     const body: PidBody = {
       pid: process.pid,
@@ -306,14 +329,51 @@ function ownsLock(paths: WatcherPaths, token: string): boolean {
   return readPid(paths.pid)?.token === token;
 }
 
-function releaseWatcher(paths: WatcherPaths, token: string): void {
-  if (!ownsLock(paths, token)) return;
+/** Give the lock back and put the end on record; `failed`: it ended on an error. */
+function releaseWatcher(
+  paths: WatcherPaths,
+  token: string,
+  end: Pick<WatcherEnd, "by" | "why" | "memoryMb"> & { failed?: boolean },
+): void {
+  const b = readPid(paths.pid);
+  const { failed, ...rest } = end;
+  const holds = b?.token === token;
+  if (!holds && end.by !== "itself") return;
+  recordEnd(paths.dir, {
+    at: new Date().toISOString(),
+    pid: holds ? b.pid : process.pid,
+    ...(holds
+      ? {
+          started: b.started,
+          ...(b.build === undefined ? {} : { build: b.build }),
+        }
+      : {}),
+    ...rest,
+  });
+  if (!holds) return;
   try {
-    markEnded(paths.dir);
+    markEnded(paths.dir, Date.now(), failed);
     unlinkSync(paths.pid);
   } catch {
     // already gone
   }
+}
+
+/**
+ * Put on record that this process's watcher ends on an error nothing caught, and give its lock back, so the next one
+ * starts at once and the reason is known. For the program's own last handler (src/watch-cli.ts).
+ */
+export function endOnError(fleetHome: string, e: unknown): void {
+  const paths = watcherPaths(fleetHome);
+  const b = readPid(paths.pid);
+  if (b?.pid !== process.pid) return;
+  const said = e instanceof Error ? (e.stack ?? e.message) : String(e);
+  releaseWatcher(paths, b.token, {
+    by: "itself",
+    why: `an error nothing caught: ${said.split("\n").slice(0, 4).join(" ").slice(0, 600)}`,
+    memoryMb: memoryMb(),
+    failed: true,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -363,6 +423,10 @@ export interface WatchOptions {
   fleetHome?: string;
   /** How often the ledgers are read. Default 500 ms. */
   pollMs?: number;
+  /** How often the lock's heartbeat is renewed, also while a pass waits. Default 2 s. */
+  beatMs?: number;
+  /** How often beat.json is written. Default BEAT_EVERY_MS. */
+  showBeatMs?: number;
   /** Called for each ledger record handled, before its position is saved. */
   onRecord?: (spacedock: string, record: LedgerRecord) => void;
   /** Raise a notification for a blocked Commander or an opened decision (plan task 94); default none. */
@@ -670,10 +734,7 @@ async function inboxDeliverPass(
     }
     for (const task of tasks) {
       try {
-        const open = inboxView(s.path, task, {}, receipts).some(
-          (m) => m.state === "accepted" || m.state === "delivered",
-        );
-        if (open) {
+        if (hasOpenMessage(s.path, task, receipts)) {
           let name = s.name;
           try {
             name = spacedockNameOf(
@@ -1146,8 +1207,41 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   };
   const wakes = wakeQueuePaths(o.fleetHome ?? getFleetHome());
   const core = followCore(paths, o, stop.signal);
-  let lastBeat = 0;
+  let beatAt = 0;
   let lastShownBeat = 0;
+  let passedAt = Date.now();
+  let lost = false;
+  /** Renews the heartbeat, or finds that the lock is another's now. */
+  const beat = () => {
+    if (lost) return;
+    if (!ownsLock(paths, token)) {
+      lost = true;
+      return;
+    }
+    const now = new Date();
+    try {
+      utimesSync(paths.pid, now, now);
+    } catch {
+      return; // taken away this moment: the next one sees whose it is
+    }
+    beatAt = now.getTime();
+    if (beatAt - lastShownBeat < (o.showBeatMs ?? BEAT_EVERY_MS)) return;
+    lastShownBeat = beatAt;
+    try {
+      markBeat(paths.dir, beatAt);
+    } catch (e) {
+      // Windows refuses the rename while a reader holds the file; the next one is seconds away.
+      o.log?.(`beat: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  // A pass can wait a minute for a core, a machine or git: the heartbeat does not wait with it (task P30.SS1.SH1.T44).
+  const beating = setInterval(
+    () => {
+      if (Date.now() - passedAt < HUNG_MS) beat();
+    },
+    Math.max(50, o.beatMs ?? 2000),
+  );
+  let failure: unknown;
   let lastDeliver = 0;
   let lastScan = Date.now();
   const tracker: StaleTracker = new Map();
@@ -1961,30 +2055,22 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             ),
           );
       }
-      if (Date.now() - lastBeat > 2000) {
-        if (!ownsLock(paths, token)) {
-          o.log?.("the watcher lock was taken over; stopping");
-          break;
-        }
-        const now = new Date();
-        utimesSync(paths.pid, now, now);
-        lastBeat = Date.now();
-        if (lastBeat - lastShownBeat >= BEAT_EVERY_MS) {
-          lastShownBeat = lastBeat;
-          try {
-            markBeat(paths.dir, lastBeat);
-          } catch (e) {
-            // Windows refuses the rename while a reader holds the file; the next one is seconds away.
-            o.log?.(`beat: ${e instanceof Error ? e.message : String(e)}`);
-          }
-        }
+      passedAt = Date.now();
+      if (passedAt - beatAt >= (o.beatMs ?? 2000)) beat();
+      if (lost) {
+        o.log?.("the watcher lock was taken over; stopping");
+        break;
       }
       o.onPass?.();
       await sleep(o.pollMs ?? 500, undefined, { signal: stop.signal }).catch(
         () => {},
       );
     }
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
+    const asked = o.signal?.aborted === true;
     stop.abort();
     await core.catch(() => {});
     await feeding?.catch(() => {});
@@ -1992,7 +2078,21 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     await delta?.close().catch(() => {});
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
-    releaseWatcher(paths, token);
+    clearInterval(beating);
+    const reason = o.signal?.reason;
+    releaseWatcher(paths, token, {
+      by: "itself",
+      why:
+        failure !== undefined
+          ? `an error in a pass: ${failure instanceof Error ? failure.message : String(failure)}`
+          : lost
+            ? "another watcher took the lock over"
+            : asked && typeof reason === "string"
+              ? reason
+              : "it was asked to stop",
+      memoryMb: memoryMb(),
+      failed: failure !== undefined,
+    });
   }
   return { ok: true };
 }
@@ -2025,7 +2125,10 @@ export async function stopWatcher(
   }
   // A killed watcher cannot remove its lock; its process is gone, so the lock is stale.
   if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
-    releaseWatcher(paths, holder.token);
+    releaseWatcher(paths, holder.token, {
+      by: "fleetctl watch stop",
+      why: "stopped or restarted with fleetctl; it was ended by force, for it did not end when asked",
+    });
   return true;
 }
 

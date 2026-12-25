@@ -13,6 +13,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -472,9 +473,8 @@ export function inboxView(
   root: string,
   task: string,
   o: InboxOptions = {},
-  /** The ledger's receipts, for a caller that looks at many inboxes of one repository. */
-  receipts: Map<string, Receipt> = readReceipts(root, o),
 ): InboxView[] {
+  const receipts = readReceipts(root, o);
   return inboxHistory(root, task, o).map((m) => {
     const r = receipts.get(m.request);
     return {
@@ -485,6 +485,45 @@ export function inboxView(
       completedAt: r?.completed ?? null,
       cancelledAt: r?.cancelled ?? null,
     };
+  });
+}
+
+const requestsSeen = new Map<string, { mark: string; requests: string[] }>();
+/** A folder that changed less than this ago may change again within the same tick of its clock. */
+const SETTLED_MS = 2_000;
+
+/**
+ * Whether `task` has a message accepted or delivered and not yet completed. The request ids of an inbox are kept while
+ * neither of its folders changes (task P30.SS1.SH1.T44): the watcher asks this of every inbox every 5 s, and the Mac has
+ * 6,000 messages, nearly all long handled. What state each is in comes from `receipts` every time.
+ */
+export function hasOpenMessage(
+  root: string,
+  task: string,
+  receipts: Map<string, Receipt>,
+  o: InboxOptions = {},
+): boolean {
+  const dir = inboxPath(root, task, o);
+  const p = { platform: plat(o), home: o.home };
+  const now = Date.now();
+  let settled = true;
+  const mark = [dir, joinPath(p, dir, HANDLED_DIR)]
+    .map((d) => {
+      const st = statSync(d, { throwIfNoEntry: false });
+      if (st === undefined) return "-";
+      if (now - st.mtimeMs < SETTLED_MS) settled = false;
+      return `${st.ino}:${st.mtimeMs}`;
+    })
+    .join();
+  let had = requestsSeen.get(dir);
+  if (had?.mark !== mark) {
+    had = { mark, requests: inboxHistory(root, task, o).map((m) => m.request) };
+    if (settled) requestsSeen.set(dir, had);
+    else requestsSeen.delete(dir);
+  }
+  return had.requests.some((q) => {
+    const state = stateOf(q, receipts);
+    return state === "accepted" || state === "delivered";
   });
 }
 

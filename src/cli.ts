@@ -801,8 +801,11 @@ export function main(
   if (args[0] === "sync") return runSyncCommand(args.slice(1), { out, err });
   if (args[0] === "watch") {
     const stop = new AbortController();
-    process.once("SIGINT", () => stop.abort());
-    process.once("SIGTERM", () => stop.abort());
+    // The signal's name goes on record as why the watcher ended (task P30.SS1.SH1.T44).
+    process.once("SIGINT", () => stop.abort("signal SIGINT (ctrl+c)"));
+    process.once("SIGTERM", () =>
+      stop.abort("signal SIGTERM (asked to stop from outside)"),
+    );
     return runWatchCommand(args.slice(1), {
       out,
       err,
