@@ -93,3 +93,5 @@ exclude:
   # Working notes that are not documentation, and the data file behind the verb map.
   - docs/manuals/pc-notes
   - docs/verb-map.json
+  # Holds the owner's own questions and drive folders; off the site until the owner has answered.
+  - docs/qpu/p0.8-test-set.md

@@ -36,6 +36,15 @@ describe("one true figure each on the home page", () => {
   });
 });
 
+describe("kept off the site until the owner answers", () => {
+  test("the retrieval test set is not built, and no page links to it", () => {
+    expect(read("_config.yml")).toContain("  - docs/qpu/p0.8-test-set.md\n");
+    for (const doc of ["docs/qpu/README.md", "docs/qpu/phase0-report.md"]) {
+      expect(read(doc)).not.toContain("](p0.8-test-set.md)");
+    }
+  });
+});
+
 describe("phones, keys and footers", () => {
   test("on a narrow screen the theme button sits in the page, not over the text", () => {
     expect(read("assets/css/home.css")).toContain(
