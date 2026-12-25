@@ -996,31 +996,6 @@ local_allowed = false
       note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
     }
 
-    // ---- one Assimilation, for its page. Its one program to study is on the second machine, so no Scan starts here
-    // (fleetctl would start a worker for a Scan on this machine).
-    {
-      const old = join(tree, "old-shop");
-      mkdirSync(old, { recursive: true });
-      const made = fc(
-        [
-          "assimilation",
-          "new",
-          "--species",
-          `${old}@${twoCores ? AWAY : HERE}`,
-          "--understand",
-          "How the old shop takes payments",
-          "--project",
-          DOCS,
-        ],
-        docs,
-      );
-      if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
-      else
-        runFaults.push(
-          `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
-        );
-    }
-
     // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
     // sleeps and two have finished (the plan and its records say so)
     core(env1, HERE);
@@ -1142,6 +1117,30 @@ local_allowed = false
         ],
       }),
     );
+    // ---- one Assimilation, for its page. Its one program to study is on the second machine, so no Scan starts here
+    // (fleetctl starts a worker for a Scan on this machine). It is made now, when this machine's core knows the second.
+    if (twoCores) {
+      const old = join(tree, "old-shop");
+      mkdirSync(old, { recursive: true });
+      const made = fc(
+        [
+          "assimilation",
+          "new",
+          "--species",
+          `${old}@${AWAY}`,
+          "--understand",
+          "How the old shop takes payments",
+          "--project",
+          DOCS,
+        ],
+        docs,
+      );
+      if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
+      else
+        runFaults.push(
+          `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
+        );
+    }
     await sleep(6000); // two more passes of the feeds: the agents' states have settled
     const stats = async (): Promise<Record<string, number>> => {
       try {
@@ -1329,14 +1328,15 @@ local_allowed = false
           picture: withheld === undefined && taken ? picture : "",
           ...(withheld === undefined ? {} : { withheld }),
           ...(clock === undefined ? {} : { clock }),
-          // The store's count of values changes while the run goes: the status bar's figure is held against the count
-          // at this moment (every kind the pages read; the Ship's Log is a stream of its own).
+          // The status bar counts the values this window holds. It reads some kinds only for the page that is open
+          // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
+          // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).
           ...(second >= LIMITS.complete
             ? {
                 truth: {
-                  storeValues: Object.entries(await stats())
+                  storeValues: `range:1..${Object.entries(await stats())
                     .filter(([k]) => k !== "LOG")
-                    .reduce((n, [, v]) => n + v, 0),
+                    .reduce((n, [, v]) => n + v, 0)}`,
                 },
               }
             : {}),
@@ -1445,7 +1445,27 @@ local_allowed = false
         .filter((d) => (d.day ?? "") >= from)
         .reduce((n, d) => n + (d.costUsd ?? 0), 0)
         .toFixed(2);
+    // Projects with something waiting on the owner (an open decision, or an agent stopped at a question), and
+    // projects with a working agent.
+    const last = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? "";
+    const holdsIn = (cwd: string, env: Env) =>
+      json<unknown[]>(["hold", "list", "--json"], [], cwd, env).length;
+    const waitingIn = new Set(
+      agents
+        .filter((a) => a.status === "blocked")
+        .map((a) => last(a.cwd ?? "")),
+    );
+    if (holdsIn(shop, env1) > 0) waitingIn.add(SHOP);
+    if (holdsIn(docs, env1) > 0) waitingIn.add(DOCS);
+    if (twoCores && holdsIn(site, env2) > 0) waitingIn.add(SITE);
     Object.assign(truth, {
+      projectsWaiting: waitingIn.size,
+      projectsWorking: new Set(
+        agents
+          .filter((a) => a.status === "working")
+          .map((a) => last(a.cwd ?? "")),
+      ).size,
+      logLines: (await stats()).LOG ?? 0,
       idle: state("idle"),
       blocked: state("blocked"),
       agentsShop: inShop.length,
@@ -1475,9 +1495,19 @@ local_allowed = false
     } satisfies Truth);
     // The window's own list of spaces and terminals, for SPACES and CREW in the frame's side.
     const own = sh(app, ["ls"]);
-    note(
-      `herdr-app ls (exit ${own.status}): ${JSON.stringify(`${own.stdout ?? ""}${own.stderr ?? ""}`.slice(0, 600))}`,
-    );
+    try {
+      const ls = JSON.parse(own.stdout ?? "") as { spaces?: unknown[] };
+      if (own.status !== 0 || !Array.isArray(ls.spaces))
+        throw new Error("no list of spaces");
+      truth.herdrSpaces = ls.spaces.length;
+      // The window of the check opens no space, so it has no terminal of its own. With a space open the count of
+      // its terminals is not read here: CREW is then left unproven.
+      if (ls.spaces.length === 0) truth.herdrCrew = 0;
+    } catch (e) {
+      runFaults.push(
+        `the window's own list of spaces could not be read: herdr-app ls answered ${`${own.stdout ?? ""}${own.stderr ?? ""}`.slice(0, 200)} (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
     readingTruth = false;
     // What the driver wrote itself: a number inside one of these texts is accounted for.
     const known: Known = {
@@ -1487,6 +1517,18 @@ local_allowed = false
         ...new Set(
           [
             ...allTasks.flatMap((t) => [t.id ?? "", t.title ?? ""]),
+            // An id as the pages also write it: in small letters, as its Commander's name ("cmd-p1.ss1.sh1.t1"), and
+            // short, on an avatar ("P1.1.1" and "T1" for P1.SS1.SH1.T1).
+            ...plan.items.flatMap((it) => {
+              const id = String(it.id ?? "");
+              const m = /^P(\d+)\.SS(\d+)\.SH(\d+)\.T(\d+)$/.exec(id);
+              return [
+                id.toLowerCase(),
+                `cmd-${id.toLowerCase()}`,
+                `cmd-${id}`,
+                ...(m ? [`P${m[1]}.${m[2]}.${m[3]}`, `T${m[4]}`] : []),
+              ];
+            }),
             ...agents.map((a) => a.name ?? ""),
             // every item of the sample plan, and each id's parents ("P1", "P1.SS1")
             ...plan.items.flatMap((it) => {
@@ -1517,7 +1559,7 @@ local_allowed = false
             SHOP,
             DOCS,
             SITE,
-          ].filter((s) => s.trim().length >= 3),
+          ].filter((s) => s.trim().length >= 2),
         ),
       ],
     };
