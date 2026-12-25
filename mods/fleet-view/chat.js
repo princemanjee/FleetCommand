@@ -30,7 +30,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
-import { taskPanel, openTaskPanel } from "./taskpanel.js";
+import { taskPanel, taskNoteMoved, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, replyThread } from "./counts.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
@@ -120,7 +120,7 @@ export function inboxLines(rows, task, to) {
   if (!Array.isArray(rows)) return [];
   return rows.filter((m) => m && typeof m.line === "string").map((m) => ({
     type: "inbox", id: `inbox:${task}:${m.id ?? m.num}`, ts: m.acceptedAt ?? m.sent ?? "", from: String(m.from ?? "supervisor"), to,
-    text: m.line, task, num: m.num, state: m.state ?? null,
+    text: m.line, task, num: m.num, state: m.state ?? null, machine: m.machine ?? null,
   }));
 }
 // The short label under an agent's icon, two lines that fit the strip: a Commander's Task id as its project,
@@ -300,7 +300,10 @@ export class Chat {
     };
     watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
     // A link that is cut or back changes no line, so nothing else asks for a frame (task P30.SS1.SH1.T26).
-    repeat(cx, 3000, (cx) => { if (!chatHidden() && !isCollapsed(RIGHT) && this.drawn && this.note(this.drawn) !== this.noted) cx.notify(); }, isCurrentBuild);
+    repeat(cx, 3000, (cx) => {
+      if (chatHidden() || isCollapsed(RIGHT)) return;
+      if (shared("mp.taskPanel")?.slug ? taskNoteMoved(this) : this.drawn && this.note(this.drawn) !== this.noted) cx.notify();
+    }, isCurrentBuild);
     cx.spawn(async () => this.ensureRoom());
   }
 
@@ -447,10 +450,12 @@ export class Chat {
     const f = this.pair ? null : this.filter;
     const at = f ? /@([^@]+)$/.exec(f)?.[1] : null;
     const theirs = at ? all.filter((s) => parseSpacedockSlug(s)?.fleet === at) : [];
-    const from = new Set(list.map((e) => e.src).filter(Boolean));
+    // A line of an inbox names the machine it was sent on, not the copy.
+    const copyOn = (m) => (m ? all.find((s) => parseSpacedockSlug(s)?.fleet === m) : null);
+    const from = new Set(list.map((e) => e.src ?? copyOn(e.machine)).filter(Boolean));
     const said = chatNote(theirs.length ? theirs : list.length ? all.filter((s) => from.has(s)) : all, list.length > 0);
     const inbox = f && this.boxInbox?.[f]?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : null;
-    return [said, inbox].filter(Boolean).join(" ") || null;
+    return [said ?? (list.length ? null : chatUnread(p.slug)), inbox].filter(Boolean).join(" ") || null;
   }
 
   // Lines on screen for the open spacedock while its project is not loaded yet (the window just started).
@@ -1464,7 +1469,7 @@ export class Chat {
         .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
         .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(note ?? chatUnread(p.slug) ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
+          .child(note ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`))))
         .when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))

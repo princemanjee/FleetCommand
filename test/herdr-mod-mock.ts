@@ -349,6 +349,87 @@ export function resetSharedStore(): void {
   if (fs) fs.chosen = null;
 }
 
+/**
+ * Task P30.SS1.SH1.T42: remembers all the mod and this mock keep for the whole process, and returns the function that puts
+ * it back. Every test file of one Bun process shares it, so a file that runs the app on a simulated clock calls this
+ * before and the returned function after; else the next file finds a lent timer that never fires, a fake fleetctl that
+ * never answers and times years ahead. The mod's modules hold their `globalThis.__fv...` objects, so each is put back in
+ * place (plain objects, arrays, Maps and Sets, however deep); a global first made in between is removed.
+ */
+export function keepModState(): () => void {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const names = () => Object.keys(g).filter((k) => k.startsWith("__fv"));
+  const undo: Array<() => void> = [];
+  const seen = new Set<unknown>();
+  const keep = (v: unknown): void => {
+    if (!v || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      const was = [...v];
+      undo.push(() => {
+        v.length = 0;
+        for (const x of was) v.push(x);
+      });
+      was.forEach(keep);
+    } else if (v instanceof Map) {
+      const was = [...v];
+      undo.push(() => {
+        v.clear();
+        for (const [k, x] of was) v.set(k, x);
+      });
+      for (const [, x] of was) keep(x);
+    } else if (v instanceof Set) {
+      const was = [...v];
+      undo.push(() => {
+        v.clear();
+        for (const x of was) v.add(x);
+      });
+      was.forEach(keep);
+    } else if (
+      Object.getPrototypeOf(v) === Object.prototype &&
+      !Object.isFrozen(v)
+    ) {
+      const o = v as Record<string, unknown>;
+      const was = { ...o };
+      undo.push(() => {
+        for (const k of Object.keys(o)) if (!(k in was)) delete o[k];
+        Object.assign(o, was);
+      });
+      Object.values(was).forEach(keep);
+    }
+  };
+  const globals = new Map(names().map((k) => [k, g[k]]));
+  for (const v of globals.values()) keep(v);
+  for (const v of [
+    sharedStore,
+    memoryFiles,
+    herdrReads,
+    notifyCalls,
+    runCalls,
+    openOverlayCalls,
+    writeTextFileCalls,
+    hcThrough,
+  ])
+    keep(v);
+  const exec = currentExecHandler;
+  const readText = currentReadTextFileHandler;
+  const hc = currentHcHandler;
+  const next = currentNextCommand;
+  const homes = { home: currentHome, appHome: currentAppHome };
+  const windowState = currentWindowState;
+  return () => {
+    currentExecHandler = exec;
+    currentReadTextFileHandler = readText;
+    currentHcHandler = hc;
+    currentNextCommand = next;
+    setHomes(homes);
+    currentWindowState = windowState;
+    for (const k of names()) if (!globals.has(k)) delete g[k];
+    for (const [k, v] of globals) g[k] = v;
+    for (const f of undo) f();
+  };
+}
+
 // Opt-in element recording (P9.SS2.SH3.T3): while on, every element the mod builds keeps the
 // calls made on it, in order, as `[name, args]` under `__ops`, `when(cond, fn)` applies `fn` when
 // `cond` holds, and `child(x)` keeps `x`, so a test can read the tree a render produced.

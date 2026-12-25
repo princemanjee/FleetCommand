@@ -9,11 +9,13 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
 import { liveSync } from "./decisions.js";
+import { CATCH_UP_EVERY_MS, OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
+import { readsProject } from "./pagereads.js";
 
 export const SECRET_WINDOW = "livestore-window";
 const REDRAW_MS = 250;
@@ -23,6 +25,10 @@ const REDRAW_MS = 250;
 export const SETTLE_EVERY_MS = 60000;
 /** The watchdog starts a stalled fill again at most this often. */
 export const RESTART_EVERY_MS = 60000;
+// Task P30.SS1.SH1.T32: how long a store that is back is asked often, until it holds what this machine's records say; after
+// that (this machine's watcher does not run) its records are read at the slow pace, and the store at its usual one.
+const CATCH_UP_FOR_MS = 180000;
+const OWN_SLOW_MS = 30000;
 
 /** This machine's plan home as a name in the store's keys: this machine's own when it is the home, else the home's fleet. */
 export function planHomeName(json, here) {
@@ -201,9 +207,64 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         if (h) setLiveWho({ home: h });
         redraw.request();
       });
+      // Task P30.SS1.SH1.T32: this machine's own records, until the store answers and holds what they say.
+      const own = createOwnRead({
+        values: liveValues(),
+        run: (args) => fleetctlNow("local", args, {}, 20000),
+        view: () => { const p = projectCopy(); return p?.name && readsProject(view(), { project: p.name, machine: p.machine }) ? p.name : null; },
+        sleep,
+        id: (FILL.ownId ??= `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`),
+      });
+      setLiveOwn(own.state());
+      let ownWanted = false;
+      spawn(async () => {
+        let readAt = 0, polledAt = 0, awayAt = 0, backAt = 0, seen = null, quiet = "", trouble = null;
+        // A change of the window's shared state draws too, so it is written only with news.
+        const tell = () => { setLiveOwn(own.state()); setShared("mp.liveOwn", own.state()); };
+        const news = ownNews(() => { tell(); liveProjectsNow(); copyChanged(); redraw.request(); });
+        const readOwn = async () => {
+          const r = await own.read();
+          readAt = Date.now();
+          const st = own.state();
+          if (!alive()) return;
+          setLiveOwn(st);
+          if (r.ok) pages.ownRead(st.view, join.machine);
+          if (st.error !== trouble) { trouble = st.error; trace(trouble ? `this machine's records: ${trouble}` : "this machine's records read again"); }
+          if (st.reads === 1 && r.ok) trace(`this machine's records: ${r.changed} values`);
+          news(r, st, [seen, pages.ready(), ownCurrent()]);
+        };
+        for (;;) {
+          await sleep(VIEW_EVERY_MS);
+          if (!alive()) return;
+          const s = liveState() ?? {}, t = Date.now(), live = s.phase === "live";
+          if (!live) { awayAt = s.phase === "down" ? t : awayAt; backAt = 0; } else backAt ||= t;
+          if (!live && !own.on()) { own.turn(true); readAt = 0; trace("the store does not answer: this machine's records are read"); }
+          // A machine fell silent or is back: no value changed, but what is drawn of it does.
+          const q = `${[...silentNow(t).keys()].join(",")}|${ownCurrent(t)}`;
+          if (q !== quiet) { quiet = q; liveProjectsNow(); copyChanged(); redraw.request(); }
+          if (!own.on()) { ownWanted = false; continue; }
+          if (live && storeCaughtUp(liveValues().get("fleet", `${join.machine}._.machine`), s.liveAt ?? t, awayAt)) {
+            await readOwn();
+            if (liveState()?.phase !== "live") continue;
+            own.turn(false);
+            tell();
+            trace("the store is current again: its values are drawn");
+            continue;
+          }
+          const slow = live && t - backAt > CATCH_UP_FOR_MS;
+          if (live && !slow && t - polledAt >= CATCH_UP_EVERY_MS) { polledAt = t; FILL.fill?.pollNow(); }
+          let at = null;
+          try { at = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}`; } catch {}
+          if (!ownWanted && at === seen && t - readAt < (slow ? OWN_SLOW_MS : OWN_EVERY_MS)) continue;
+          ownWanted = false;
+          seen = at;
+          await readOwn();
+        }
+      });
       const news = newsOnly(() => redraw.request());
       const client = createLiveClient({
         join,
+        own,
         connect: (url) => WebSocket.connect(url),
         password: () => readSecretValue(SECRET_WINDOW),
         values: liveValues(),
@@ -244,7 +305,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       fill.start();
       // Task P10.SS1.SH1.T231: a click polls at once (the owner's spec: "updated every couple minutes or when it was
       // clicked"): the status bar's live entry, and any change of page.
-      setLivePoll(() => fill.pollNow());
+      setLivePoll(() => { ownWanted = true; fill.pollNow(); });
     } catch (e) {
       trace(`start failed: ${String(e?.message ?? e).split(/\r?\n/)[0]}`);
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });

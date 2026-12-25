@@ -220,6 +220,7 @@ export function taskPanel(host, t, tp) {
           .child(div().h(2).rounded_full().bg(tab === k ? t.accent : clear)))));
 
   let body;
+  host.tpNote = null;
   if (tab === "chat") body = chatTab(host, t, p, x, events, (it, i) => messageMenu(host, t, p, x, key, it, i, dropdown));
   else if (tab === "changes") body = scrollY("mp-tp-scroll-ch", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(changesTab(host, t, away?.p ?? p, x, w ?? away?.berth ?? null)));
   else if (tab === "terminal") body = scrollY("mp-tp-scroll-term", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(12).child(terminalTab(host, t, p, x, w, live, events)));
@@ -484,7 +485,17 @@ function messageMenu(host, t, p, x, key, it, i, dropdown) {
     items, 300, "top_right");
 }
 
+// Why the Task's lines are not the newest (task P30.SS1.SH1.T26), or null: of the copy it is in and those that wrote a line.
+function taskNote(host, p, x, lines) {
+  const from = (host.tpEvents ?? []).filter((e) => e.src && String(e.task) === String(x.id)).map((e) => e.src);
+  return chatNote([...new Set([p.slug, ...from])], lines) ?? (lines ? null : chatUnread(p.slug));
+}
+/** Whether the open Chat tab's note is another than the one drawn: a link that is cut or back changes no line. */
+export const taskNoteMoved = (host) => Boolean(host.tpNote) && taskNote(host, host.tpNote.p, host.tpNote.x, host.tpNote.lines) !== host.tpNote.said;
+
 function chatTab(host, t, p, x, items, menuOf = () => null) {
+  const said = taskNote(host, p, x, items.length > 0);
+  host.tpNote = { p, x, lines: items.length > 0, said };
   const LIMIT = 40;
   const all = host.tpAll === `${x.id}`;
   const shown = all ? items : items.slice(-LIMIT);
@@ -515,7 +526,7 @@ function chatTab(host, t, p, x, items, menuOf = () => null) {
     .when(Boolean(host.tpScroll), (el) => el.track_scroll(host.tpScroll))
     .when(items.length > shown.length, (el) => el.child(h_flex().id("mp-tp-older").h(24).items_center().cursor_pointer().text_size(T.text.xs).text_color(t.accent)
       .on_click((_e, cx) => { host.tpAll = `${x.id}`; cx.notify(); }).child(`Show ${items.length - shown.length} older`)))
-    .when(items.length === 0, (el) => el.child(div().py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(chatNote([p.slug], false) ?? chatUnread(p.slug) ?? "No conversation about this task yet.")))
+    .when(items.length === 0, (el) => el.child(div().py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(said ?? "No conversation about this task yet.")))
     .children(shown.map((it, i) => (it.type === "message" ? msgRow(it, i) : sysRow(it, i))));
   const to = x.agent || "the team";
   const inputEl = host.tpInput
@@ -527,6 +538,8 @@ function chatTab(host, t, p, x, items, menuOf = () => null) {
       .on_click((_e, cx) => { composer(host).focus(); cx.notify(); })
       .child("Message the agent about this task…");
   return v_flex().flex_1().min_h(0)
+    .when(items.length > 0 && Boolean(said), (el) => el.child(div().id("mp-tp-note").flex_none().w_full().px(12).py(6).border_b_1().border_color(t.border)
+      .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(said)))
     .child(scrollY("mp-tp-chat-scroll", feed))
     .child(v_flex().flex_none().px(12).pt(8).pb(12).gap(4).border_t_1().border_color(t.border)
       .child(h_flex().gap(6).items_center().child(inputEl))
