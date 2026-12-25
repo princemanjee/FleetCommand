@@ -530,9 +530,6 @@ try {
   if (n !== 1) throw new Error(`sent again, the comment is there ${n} times`);
   say("sent again after the error, it is on the card once");
 
-  w.do("go:project:dock@tasks");
-  await wait(5000);
-  w.shot("9-tasks");
   const copy = join(near.repo, ".fleet", "spacedock", `cmd-${TASK}`);
   writeFileSync(join(copy, "lantern.txt"), "a lantern\nits light\n");
   const line = "Comment on lantern.txt:2: Which light?";
@@ -541,6 +538,10 @@ try {
     ...["task", "note", TASK, line, "--by", "ty", "--no-send"],
   );
   if (kept !== "ok") throw new Error(`the line comment was sent too: ${kept}`);
+  // The Task's panel reads the plan when it opens, so the store has the note first (a pass is 3 s).
+  w.do("go:project:dock@tasks");
+  await wait(7000);
+  w.shot("9-tasks");
   w.do(`changes:dock|${TASK}|open`);
   await wait(6000);
   w.do(`changes:dock|${TASK}|pick|lantern.txt`);
