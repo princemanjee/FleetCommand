@@ -1,30 +1,15 @@
 // Runs the repo's .githooks/commit-msg against message files, as git runs it.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { findSh } from "./find-sh.ts";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const hook = join(repoRoot, ".githooks", "commit-msg");
 let scratch = "";
 
-// On Windows `sh` is often not on the PATH of a PowerShell session; Git for Windows ships one.
-function findSh(): string {
-  if (process.platform !== "win32") return "sh";
-  const onPath = spawnSync("where", ["sh"], { encoding: "utf8" });
-  if (onPath.status === 0) return onPath.stdout.split(/\r?\n/)[0] as string;
-  const exec = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
-  const root = resolve(String(exec.stdout ?? "").trim(), "..", "..", "..");
-  for (const rel of [
-    ["bin", "sh.exe"],
-    ["usr", "bin", "sh.exe"],
-  ]) {
-    const candidate = join(root, ...rel);
-    if (existsSync(candidate)) return candidate;
-  }
-  return "sh";
-}
 const sh = findSh();
 
 function run(message: string) {

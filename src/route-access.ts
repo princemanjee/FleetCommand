@@ -162,9 +162,13 @@ export function restrictToOwner(
     chmodSync(file, 0o600);
     return;
   }
-  const user = process.env.USERDOMAIN
-    ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
-    : (process.env.USERNAME ?? userInfo().username);
+  const user = o.run === undefined ? currentUserSid() : undefined;
+  const who =
+    user !== undefined
+      ? `*${user}`
+      : process.env.USERDOMAIN
+        ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+        : (process.env.USERNAME ?? userInfo().username);
   const run =
     o.run ??
     ((program, args) => {
@@ -177,7 +181,31 @@ export function restrictToOwner(
           `icacls failed: ${r.error?.message ?? (r.stderr || r.stdout || `exit ${r.status}`).trim()}`,
         );
     });
-  run("icacls", [file, "/inheritance:r", "/grant:r", `${user}:(F)`]);
+  run("icacls", [file, "/inheritance:r", "/grant:r", `${who}:(F)`]);
+}
+
+/**
+ * The SID of the user this process runs as, from `whoami /user`; undefined when it cannot be read. The
+ * name from USERDOMAIN and USERNAME is not used when the SID is known: over OpenSSH on Windows a local
+ * account gets USERDOMAIN=WORKGROUP, and `WORKGROUP\<name>` names no account (task P30.SS1.SH1.T79).
+ */
+function currentUserSid(): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  const r = spawnSync(windowsWhoami(), ["/user", "/fo", "csv", "/nh"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  return r.status === 0 ? r.stdout.match(/S-1-[\d-]+/)?.[0] : undefined;
+}
+
+/** Windows' own whoami.exe; in Git Bash a bare `whoami` finds MSYS's, which knows no `/user`. */
+export function windowsWhoami(): string {
+  return joinPath(
+    { platform: "win32" },
+    process.env.SystemRoot ?? "C:\\Windows",
+    "System32",
+    "whoami.exe",
+  );
 }
 export interface HardenResult {
   file: string;
