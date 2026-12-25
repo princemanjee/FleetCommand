@@ -288,6 +288,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
       const listing = BASE.filter((r) => r.bucket === "spacedocks" && (r.filter === "*.*.listing" || r.filter === "*.*.summary"));
       const rest = BASE.filter((r) => !listing.includes(r));
       const ownRest = planned ? ownNow.filter((r) => r.bucket !== "tasks") : ownNow;
+      const planetsIn = () => { planNews++; return []; };
       // The Planets by themselves only the first time: once the whole plan was read, its own read brings what changed.
       const [planAll, ...before] = planned ? planReadsOf(p).reverse() : [];
       const planRs = !planned ? [] : cursors.has(`tasks|${planAll.filter}`) ? [planAll] : [...before, planetsIn, planAll];
@@ -296,7 +297,6 @@ export function createPages({ values, cursors, view, project, panel = () => null
       // The plan is in once its own reads ended. The page's decisions, bugs and money, read after it, took another 5 s for
       // FleetCommand's plan, and the page said it was reading the plan all that time (task P30.SS1.SH1.T60).
       const planIn = () => { markPlanRead(name); planNews++; return []; };
-      const planetsIn = () => { planNews++; return []; };
       reading = name;
       return {
         name,
