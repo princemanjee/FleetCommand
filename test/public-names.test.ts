@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import {
   checkPublic,
   findPrivate,
+  findPrivateText,
   isPublic,
   listPictures,
   namesHere,
@@ -15,6 +16,7 @@ import {
   readList,
   siteExcludes,
   textLayer,
+  typedHere,
 } from "../scripts/public-names.ts";
 
 const addr = (...n: number[]) => n.join(".");
@@ -132,6 +134,59 @@ describe("what counts as private", () => {
     expect(isPublic("CHANGELOG.md", off)).toBe(false);
     expect(isPublic("README.md", off)).toBe(true);
     expect(isPublic("about.md", off)).toBe(true);
+  });
+});
+
+describe("private text", () => {
+  const said = (text: string, typed: string[] = []) =>
+    findPrivateText("docs/a.md", text, typed).map((f) => f.what);
+  const id = ["4b1c22d0", "91aa", "4c3e", "8f10", "0a1b2c3d4e5f"].join("-");
+
+  test("a session's file, its id and a memory drawer's id are refused; made-up examples are not", () => {
+    expect(said(`see ${id}.jsonl`)).toEqual(["session file or id"]);
+    expect(said("rollout-2026-01-02T03-04-05-x.jsonl")).toEqual([
+      "session file or id",
+    ]);
+    expect(said(`drawer_den_notes_${"0a1b2c3d".repeat(3)}`)).toEqual([
+      "memory drawer id",
+    ]);
+    expect(
+      said("11111111-1111-1111-1111-111111111111 drawer_example_notes_0001"),
+    ).toEqual([]);
+  });
+
+  test("a folder of a real computer is refused; the systems' and FleetCommand's own are not", () => {
+    expect(said("kept under Q:\\Letters\\2026")).toEqual([
+      "folder of a real computer",
+    ]);
+    expect(said("copy ~/letters/a.txt")).toEqual(["folder of a real computer"]);
+    expect(
+      said(
+        "C:\\Code\\FleetCommand\\.fleet C:\\Code\\<repo> ~/.claude/projects ~/Library/Logs https://x.org/a",
+      ),
+    ).toEqual([]);
+  });
+
+  test("a quotation said to be the owner's is refused; other quotations are not", () => {
+    expect(said('The owner said: "make the tide table blue please".')).toEqual([
+      "the owner's own words",
+    ]);
+    expect(said('His words: "make it blue"')).toEqual([
+      "the owner's own words",
+    ]);
+    expect(said('It prints "no tide table was found here".')).toEqual([]);
+  });
+
+  test("a line the owner typed is refused without quotation marks, from the inputs this machine keeps", () => {
+    const home = repo({
+      "owner-inputs/2026-01-02.jsonl": `${JSON.stringify({ text: "Yes. Please make the tide table blue" })}\n`,
+    });
+    const typed = typedHere(home);
+    expect(typed).toEqual(["Please make the tide table blue"]);
+    expect(said("| 1 | please make the tide-table blue |", typed)).toEqual([
+      "the owner's own words",
+    ]);
+    expect(said("the tide table is blue", typed)).toEqual([]);
   });
 });
 
