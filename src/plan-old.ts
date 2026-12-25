@@ -37,6 +37,7 @@ import { stripBom } from "./paths.ts";
 import {
   conflictKey,
   freeIdBeside,
+  GONE_FIELDS,
   HOLD_RANK,
   isBack,
   type PlanConflict,
@@ -430,13 +431,16 @@ export function takeOld(
     mine: unknown,
     its: unknown,
     created: string,
+    /** `file` has the item under its own id too: this one is from before it was moved. */
+    former = false,
   ): { value: unknown } | undefined => {
     const h = hashOf(mine);
     const w = hashOf(its);
     if (h === w) return undefined;
     const bases = basesOf(id, f, created);
     if (bases.includes(w)) return undefined;
-    if ((vague || bases.length === 0) && log.ever(id, f, w)) return undefined;
+    if ((vague || former || bases.length === 0) && log.ever(id, f, w))
+      return undefined;
     if (bases.includes(h)) return { value: its };
     const last = log.value(id, f);
     const fromOld = from.length > 0 && last?.h === h && last.old;
@@ -570,12 +574,27 @@ export function takeOld(
     met.add(id);
     items.set(id, { ...w, id, ...(parent === undefined ? {} : { parent }) });
     taken[id] = [...fieldsOf(w).keys()];
-    if (kept !== "")
+    if (kept !== "") {
       say({
         kind: "removed",
         id,
         line: `${id} "${short(w.title)}": ${kept} ${OLDER}; kept`,
       });
+      // A machine that still has it as it was must not take a step made on the older build for a loss.
+      const is = fieldsOf(w);
+      for (const f of GONE_FIELDS)
+        if (hashOf(is.get(f)) !== (log.value(known as string, f)?.h ?? "-"))
+          list.push({
+            at,
+            on: OLDER,
+            kind: "gone",
+            id,
+            field: f,
+            ...(w.created === undefined ? {} : { other: w.created }),
+            line: `${id} "${short(w.title)}": its ${f} was changed on ${OLDER}`,
+            acknowledged: true,
+          });
+    }
   }
   const map = (id: string) => to.get(id) ?? id;
   const mapped = (w: PlanItem): PlanItem => ({
@@ -598,7 +617,9 @@ export function takeOld(
   }
 
   // The changed fields of the items both have.
+  const own = new Set(matched.filter((m) => m.w.id === m.id).map((m) => m.id));
   for (const { w, id } of matched) {
+    const former = w.id !== id && own.has(id);
     const i = items.get(id) as PlanItem;
     const mine = fieldsOf(i);
     const its = fieldsOf(mapped(w));
@@ -614,7 +635,7 @@ export function takeOld(
           continue;
         v = gone.length > 0 ? all : v;
       }
-      const s = settle(id, i.title, f, mine.get(f), v, created);
+      const s = settle(id, i.title, f, mine.get(f), v, created, former);
       if (s === undefined) continue;
       out ??= { ...i };
       if (f === "status") {
