@@ -1,0 +1,10 @@
+{
+  "name": "five-jobs-rows",
+  "title": "Five jobs: rows",
+  "description": "One item per row, its picture beside the words, sides alternating.",
+  "markup": "../shared/section.html",
+  "layout": "../../assets/css/look-rows.css",
+  "extra": "extra.css",
+  "content": "../shared/five-jobs.json",
+  "look": {}
+}

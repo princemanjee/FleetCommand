@@ -1,0 +1,290 @@
+{{!-- The section part "five-jobs-rows". Made by bun run parts:build from parts/five-jobs-rows; change it there, or clone it. --}}
+<style>
+.five-jobs-rows-section {
+  --five-jobs-rows-hue: 263;
+  --five-jobs-rows-font: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --five-jobs-rows-heading-font: var(--five-jobs-rows-font);
+  --five-jobs-rows-size: 16px;
+  --five-jobs-rows-corner: 10px;
+  --five-jobs-rows-density: 1;
+  --five-jobs-rows-card-fill: var(--surface-1);
+  --five-jobs-rows-card-edge: var(--border);
+  --five-jobs-rows-card-shadow: 2px 5px 5px oklch(0 0 0 / 0.22), 6px 12px 12px oklch(0 0 0 / 0.18), 15px 30px 30px oklch(0 0 0 / 0.14);
+
+  --page: oklch(0.33 0.044 var(--five-jobs-rows-hue));
+  --surface-1: oklch(0.43 0.02 var(--five-jobs-rows-hue));
+  --surface-2: oklch(0.44 0.02 var(--five-jobs-rows-hue));
+  --surface-3: oklch(0.38 0.024 var(--five-jobs-rows-hue));
+  --text: oklch(0.97 0.01 var(--five-jobs-rows-hue));
+  --text-2: oklch(0.9 0.012 var(--five-jobs-rows-hue));
+  --border-strong: oklch(0.715 0.04 var(--five-jobs-rows-hue));
+  --border: oklch(0.5 0.02 var(--five-jobs-rows-hue));
+  --primary: oklch(0.8 0.1 var(--five-jobs-rows-hue));
+  --primary-strong: oklch(0.88 0.058 var(--five-jobs-rows-hue));
+  --primary-soft: oklch(0.3 0.069 var(--five-jobs-rows-hue));
+  --on-primary-soft: oklch(0.88 0.058 var(--five-jobs-rows-hue));
+  --accent: oklch(0.84 0.087 calc(var(--five-jobs-rows-hue) + 30));
+  color-scheme: dark;
+}
+/* What every part has in common: spacing, type, the card face, pictures, the small run and links. The settings it reads
+   (hue, font, size, corner, density, card) and the colours come first in each export, from the part's look. */
+.five-jobs-rows-section {
+  --space-1: calc(6px * var(--five-jobs-rows-density));
+  --space-2: calc(12px * var(--five-jobs-rows-density));
+  --space-3: calc(18px * var(--five-jobs-rows-density));
+  --space-4: calc(24px * var(--five-jobs-rows-density));
+  --space-5: calc(32px * var(--five-jobs-rows-density));
+  --space-6: calc(44px * var(--five-jobs-rows-density));
+  --radius-control: calc(var(--five-jobs-rows-corner) * 0.8);
+
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-5);
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--five-jobs-rows-font);
+  font-size: var(--five-jobs-rows-size);
+  line-height: 1.5;
+}
+.five-jobs-rows-section *,
+.five-jobs-rows-section *::before,
+.five-jobs-rows-section *::after {
+  box-sizing: border-box;
+}
+.five-jobs-rows-icons {
+  position: absolute;
+}
+.five-jobs-rows-heading {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  font-family: var(--five-jobs-rows-heading-font);
+  font-size: calc(var(--five-jobs-rows-size) * 1.94);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.five-jobs-rows-intro {
+  margin: 0 0 var(--space-5);
+  max-width: 60ch;
+  font-size: calc(var(--five-jobs-rows-size) * 1.25);
+}
+.five-jobs-rows-item {
+  background: var(--five-jobs-rows-card-fill);
+  border: 1px solid var(--five-jobs-rows-card-edge);
+  border-radius: var(--five-jobs-rows-corner);
+  box-shadow: var(--five-jobs-rows-card-shadow);
+}
+.five-jobs-rows-kicker {
+  font-family: var(--five-jobs-rows-font);
+  font-size: var(--five-jobs-rows-size);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.five-jobs-rows-title {
+  font-family: var(--five-jobs-rows-heading-font);
+  font-size: calc(var(--five-jobs-rows-size) * 1.25);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.five-jobs-rows-svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* A picture: 16:9 unless the layout says otherwise. One with its own fill colour is shown whole on it. */
+.five-jobs-rows-picture {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--art-fill, var(--surface-2));
+}
+.five-jobs-rows-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--art-fit, cover);
+}
+/* An item with no picture shows its icon large. */
+.five-jobs-rows-picture-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--primary-strong);
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
+    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
+    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+}
+.five-jobs-rows-picture-ph .five-jobs-rows-svg {
+  width: 34%;
+  max-width: 120px;
+  height: auto;
+  opacity: 0.45;
+  stroke-width: 1.1;
+}
+.five-jobs-rows-snippet {
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: calc(var(--five-jobs-rows-corner) * 0.6);
+  background: oklch(0.13 0.03 var(--five-jobs-rows-hue));
+  color: oklch(0.82 0.06 var(--five-jobs-rows-hue));
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: calc(var(--five-jobs-rows-size) * 0.72);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.five-jobs-rows-command {
+  display: block;
+  color: oklch(0.96 0.01 var(--five-jobs-rows-hue));
+}
+.five-jobs-rows-more {
+  font-size: calc(var(--five-jobs-rows-size) * 0.85);
+}
+.five-jobs-rows-more a {
+  color: var(--primary-strong);
+  text-underline-offset: 3px;
+}
+.five-jobs-rows-more a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.five-jobs-rows {
+  --five-jobs-rows-art: 260px;
+  --five-jobs-rows-gap: var(--space-5);
+  --five-jobs-rows-pad: var(--space-5) var(--space-6);
+  --five-jobs-rows-text-gap: var(--space-2);
+  --five-jobs-rows-kicker-ink: var(--text);
+  --five-jobs-rows-text-ink: var(--text-2);
+  --five-jobs-rows-icon-size: 36px;
+  --five-jobs-rows-icon-bg: var(--primary-soft);
+  --five-jobs-rows-icon-ink: var(--on-primary-soft);
+  --five-jobs-rows-radius: var(--radius-control);
+  --five-jobs-rows-phone-ratio: 16 / 9;
+  --five-jobs-rows-art-align: stretch; /* start: the picture stays square at the top of a tall row */
+  --five-jobs-rows-text-align: center; /* start: long words begin at the top */
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--five-jobs-rows-gap);
+}
+.five-jobs-rows > .five-jobs-rows-item {
+  display: grid;
+  grid-template-columns: var(--five-jobs-rows-art) minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.five-jobs-rows-item:nth-child(even) {
+  grid-template-columns: minmax(0, 1fr) var(--five-jobs-rows-art);
+}
+.five-jobs-rows-item:nth-child(even) .five-jobs-rows-art {
+  order: 2;
+}
+.five-jobs-rows-art {
+  min-width: 0;
+  display: flex;
+  align-items: var(--five-jobs-rows-art-align);
+}
+.five-jobs-rows-art .five-jobs-rows-picture {
+  flex: 1 1 auto;
+  aspect-ratio: auto;
+  min-height: var(--five-jobs-rows-art);
+  background: var(--art-fill, var(--surface-2));
+}
+.five-jobs-rows-art .five-jobs-rows-picture img {
+  object-fit: contain;
+}
+.five-jobs-rows-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: var(--five-jobs-rows-text-align);
+  gap: var(--five-jobs-rows-text-gap);
+  padding: var(--five-jobs-rows-pad);
+  min-width: 0;
+}
+.five-jobs-rows-text > * {
+  margin: 0;
+}
+.five-jobs-rows .five-jobs-rows-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--five-jobs-rows-kicker-ink);
+}
+.five-jobs-rows .five-jobs-rows-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--five-jobs-rows-icon-size);
+  height: var(--five-jobs-rows-icon-size);
+  border-radius: var(--five-jobs-rows-radius);
+  background: var(--five-jobs-rows-icon-bg);
+  color: var(--five-jobs-rows-icon-ink);
+}
+.five-jobs-rows .five-jobs-rows-icon .five-jobs-rows-svg {
+  width: 56%;
+  height: 56%;
+}
+.five-jobs-rows .five-jobs-rows-copy {
+  color: var(--five-jobs-rows-text-ink);
+}
+@media (max-width: 760px) {
+  .five-jobs-rows > .five-jobs-rows-item,
+  .five-jobs-rows-item:nth-child(even) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .five-jobs-rows-item:nth-child(even) .five-jobs-rows-art {
+    order: 0;
+  }
+  .five-jobs-rows-art .five-jobs-rows-picture {
+    min-height: 0;
+    aspect-ratio: var(--five-jobs-rows-phone-ratio);
+  }
+  .five-jobs-rows {
+    --five-jobs-rows-pad: var(--space-4);
+  }
+}
+/* The five jobs in rows: the job is a small label and the benefit line is the large text; words keep a readable width. */
+.five-jobs-rows .five-jobs-rows-kicker {
+  color: var(--five-jobs-rows-text-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.five-jobs-rows-item .five-jobs-rows-title {
+  font-size: calc(var(--five-jobs-rows-size) * 1.6);
+}
+.five-jobs-rows-text > * {
+  max-width: 600px;
+}
+</style>
+<section class="five-jobs-rows-section"{{#if style}} style="{{style}}"{{/if}}>
+  <svg class="five-jobs-rows-icons" width="0" height="0" aria-hidden="true" focusable="false"><symbol id="five-jobs-rows-i-coding" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></symbol><symbol id="five-jobs-rows-i-devops" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><rect x="3" y="15" width="18" height="5" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01M12 9v6"/></symbol><symbol id="five-jobs-rows-i-bugs" viewBox="0 0 24 24"><path d="M9 7a3 3 0 016 0"/><rect x="7" y="7" width="10" height="12" rx="5"/><path d="M12 11v8M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2"/></symbol><symbol id="five-jobs-rows-i-agents" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16.5h5M2.5 13v2M21.5 13v2"/></symbol><symbol id="five-jobs-rows-i-orchestration" viewBox="0 0 24 24"><path d="M12 3l2.4 6.1L21 12l-6.6 2.9L12 21l-2.4-6.1L3 12l6.6-2.9z"/><circle cx="12" cy="12" r="1.5"/></symbol><symbol id="five-jobs-rows-i-cache" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6"/></symbol><symbol id="five-jobs-rows-i-template" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol><symbol id="five-jobs-rows-i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4M10 10h4v4h-4z"/></symbol><symbol id="five-jobs-rows-i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5M19 19v2H6"/></symbol><symbol id="five-jobs-rows-i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol><symbol id="five-jobs-rows-i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></symbol><symbol id="five-jobs-rows-i-plane" viewBox="0 0 24 24"><path d="M10.5 13.5L3 11l1.5-1.5 7.5 1L16.5 6a2 2 0 013 3L15 13.5l1 7.5-1.5 1.5-2.5-7.5-3 3V20l-1.5 1-1-3-3-1 1-1.5H6z"/></symbol><symbol id="five-jobs-rows-i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="five-jobs-rows-i-arrow" viewBox="0 0 24 24"><path d="M12 4v16M6 14l6 6 6-6"/></symbol><symbol id="five-jobs-rows-i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-.9-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.8 6 1.5 6 4.3 0 1.2-1.3 2.1-3 2.1-1.3 0-2.5-.5-3.1-1.4M12 6v1.8M12 16.3V18"/></symbol><symbol id="five-jobs-rows-i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7M3 12.5h18M11 12.5v1.5h2v-1.5"/></symbol></svg>
+  {{#if title}}<h2 class="five-jobs-rows-heading">{{title}}</h2>{{/if}}
+  {{#if intro}}<p class="five-jobs-rows-intro">{{intro}}</p>{{/if}}
+  <div class="five-jobs-rows">
+    {{#each items as |item|}}
+    <article class="five-jobs-rows-item{{#if @first}} five-jobs-rows-item--feature{{/if}}" aria-labelledby="{{#if ../id}}{{../id}}{{else}}five-jobs-rows{{/if}}-{{item.id}}">
+      <div class="five-jobs-rows-art">
+        <div class="five-jobs-rows-picture"{{#if item.fill}} style="--art-fill: {{item.fill}}; --art-fit: contain"{{/if}}>
+          {{#if item.image}}<img src="{{item.image}}" alt="{{item.alt}}" loading="lazy" decoding="async">{{else}}<div class="five-jobs-rows-picture-ph" aria-hidden="true"><svg class="five-jobs-rows-svg" viewBox="0 0 24 24"><use href="#five-jobs-rows-i-{{item.icon}}"></use></svg></div>{{/if}}
+        </div>
+      </div>
+      <div class="five-jobs-rows-text">
+        <h3 id="{{#if ../id}}{{../id}}{{else}}five-jobs-rows{{/if}}-{{item.id}}" class="five-jobs-rows-kicker">{{#if item.icon}}<span class="five-jobs-rows-icon"><svg class="five-jobs-rows-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#five-jobs-rows-i-{{item.icon}}"></use></svg></span>{{/if}}{{item.title}}</h3>
+        {{#if item.benefit}}<p class="five-jobs-rows-title">{{item.benefit}}</p>{{/if}}
+        {{#if item.text}}<p class="five-jobs-rows-copy">{{item.text}}</p>{{/if}}
+        {{#if item.output}}<pre class="five-jobs-rows-snippet">{{#if item.command}}<span class="five-jobs-rows-command">{{item.command}}</span>{{/if}}{{item.output}}</pre>{{/if}}
+        {{#if item.link}}<p class="five-jobs-rows-more"><a href="{{item.link}}">{{item.link_text}}</a></p>{{/if}}
+      </div>
+    </article>
+    {{/each}}
+  </div>
+</section>
