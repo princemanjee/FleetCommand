@@ -27,6 +27,7 @@ import {
   spacedockNameOf,
 } from "./dispatch.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { readPaint } from "./herdr/paint.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -50,7 +51,7 @@ import {
 } from "./nudge-limits.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
-import { screenWaitsOnlyOnShell } from "./prompt-idle.ts";
+import { lookAtPrompt, type ScreenReaders } from "./prompt-idle.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
 
@@ -572,9 +573,12 @@ export interface InboxPassOptions extends InboxOptions {
    * Reads the Commander's screen (task P10.SS1.SH1.T162). Given, a Commander herdr-core reports
    * `working` whose screen shows it at an empty prompt with only a background shell running
    * (`screenWaitsOnlyOnShell`) counts as at its prompt: messages are delivered and completed as if
-   * it were idle. Not given, only herdr-core's `idle` counts, as before.
+   * it were idle. Not given, only herdr-core's `idle` counts, as before. Given, an agent with
+   * text somebody typed at its prompt is not typed into, idle or not (task P30.SS1.SH1.T39).
    */
-  readScreen?: (address: string) => Promise<string>;
+  readScreen?: ScreenReaders["readScreen"];
+  /** Reads the same screen with its styling, to tell a suggested line from typed text (`readPaint`). */
+  readPaint?: ScreenReaders["readPaint"];
   /** Trust one screen read instead of two passes in a row (`inbox send --now`). */
   shellOnlyAtOnce?: boolean;
 }
@@ -585,31 +589,27 @@ export interface InboxPassOptions extends InboxOptions {
  */
 async function waitsOnlyOnShell(
   address: string,
-  readScreen: (address: string) => Promise<string>,
+  readers: ScreenReaders,
   tracker: InboxTracker,
   atOnce: boolean,
-): Promise<{ seen: boolean; confirmed: boolean }> {
+): Promise<{ seen: boolean; confirmed: boolean; typed: boolean }> {
   tracker.shellOnly ??= new Set();
-  let seen = false;
-  try {
-    seen = screenWaitsOnlyOnShell(await readScreen(address));
-  } catch {
-    seen = false;
-  }
+  const { waits: seen, typed } = await lookAtPrompt(address, readers);
   const before = tracker.shellOnly.has(address);
   if (!seen) {
     tracker.shellOnly.delete(address);
-    return { seen, confirmed: false };
+    return { seen, confirmed: false, typed };
   }
   tracker.shellOnly.add(address);
-  return { seen, confirmed: atOnce || before };
+  return { seen, confirmed: atOnce || before, typed };
 }
 
 /**
  * One pass for one task's inbox, given the Commander's terminal (undefined when none runs): the oldest
  * accepted message is typed only while the Commander is idle (claim first, then type, then record
  * `inbox.delivered`); delivered messages are completed when the Commander goes idle after having worked,
- * or has been idle for `settleMs` since the delivery, or has reported since. Returns what happened.
+ * or has been idle for `settleMs` since the delivery, or has reported since. Returns what happened;
+ * `held` says a message waits because somebody's typed text stands at the prompt.
  */
 export async function inboxPass(
   root: string,
@@ -618,7 +618,7 @@ export async function inboxPass(
   send: (address: string, text: string, guard: boolean) => Promise<void>,
   tracker: InboxTracker,
   o: InboxPassOptions = {},
-): Promise<{ delivered: number[]; completed: number[] }> {
+): Promise<{ delivered: number[]; completed: number[]; held?: boolean }> {
   const delivered: number[] = [];
   const completed: number[] = [];
   const all = inboxHistory(root, task, o);
@@ -630,15 +630,19 @@ export async function inboxPass(
   const state = terminal === undefined ? undefined : agentState(terminal);
   // At its prompt: herdr-core says idle, or it says working only because a background shell runs
   // and the screen shows the turn is over (task P10.SS1.SH1.T162).
+  const readers: ScreenReaders | undefined =
+    o.readScreen === undefined
+      ? undefined
+      : { readScreen: o.readScreen, readPaint: o.readPaint };
   const behind =
-    terminal !== undefined && state === "working" && o.readScreen !== undefined
+    terminal !== undefined && state === "working" && readers !== undefined
       ? await waitsOnlyOnShell(
           terminal.address,
-          o.readScreen,
+          readers,
           tracker,
           o.shellOnlyAtOnce === true,
         )
-      : { seen: false, confirmed: false };
+      : { seen: false, confirmed: false, typed: false };
   const shellOnly = behind.confirmed;
   const idle = state === "idle" || shellOnly;
   // Working means a turn was seen in progress; a prompt behind a shell, confirmed or not, is not one.
@@ -672,7 +676,8 @@ export async function inboxPass(
     completed.push(m.num);
   }
   // Delivered: only the oldest accepted message, only while idle, never one already claimed.
-  if (terminal === undefined || !idle) return { delivered, completed };
+  if (terminal === undefined || !idle)
+    return { delivered, completed, ...(behind.typed ? { held: true } : {}) };
   const next = pending.find(
     (m) =>
       m.request !== "" &&
@@ -689,12 +694,13 @@ export async function inboxPass(
       !completed.includes(m.num),
   );
   if (open) return { delivered, completed };
-  // Behind a background shell, look once more just before typing: the shell ending starts a new turn.
-  if (shellOnly && o.readScreen !== undefined) {
-    const again = await o.readScreen(terminal.address).catch(() => "");
-    if (!screenWaitsOnlyOnShell(again)) {
+  // Look once more just before typing: the shell ending starts a new turn, and the core submits
+  // somebody's typed text together with the message.
+  if (readers !== undefined) {
+    const again = await lookAtPrompt(terminal.address, readers);
+    if (again.typed || (shellOnly && !again.waits)) {
       tracker.shellOnly?.delete(terminal.address);
-      return { delivered, completed };
+      return { delivered, completed, ...(again.typed ? { held: true } : {}) };
     }
   }
   if (!claimMessage(root, task, next.num, next.request, o))
@@ -968,6 +974,8 @@ export const INBOX_USAGE = [
 /** A connection to herdr-core, enough to find a terminal and type into it. */
 export interface InboxCore {
   client: Pick<HcClient, "call">;
+  /** A terminal's painted screen (`readPaint`); without it text at a prompt cannot be told from a suggestion. */
+  paint?: (address: string) => Promise<string>;
   close(): void;
 }
 
@@ -991,7 +999,7 @@ export async function defaultCore(): Promise<InboxCore> {
   const session = await connectHc();
   const client = createHcClient(session);
   await client.hello();
-  return { client, close: () => session.close() };
+  return { client, paint: readPaint, close: () => session.close() };
 }
 
 /** The Commander among a Task's terminals: one with its agent inside before one that lost it. */
@@ -1001,6 +1009,16 @@ export function commanderAmong(
   const live = terminals.filter((t) => t.state !== "finished");
   return live.find((t) => !agentMissing(t)) ?? live[0];
 }
+
+/** Why a message waits at a prompt somebody typed at (task P30.SS1.SH1.T39). */
+const TYPED_WORDS =
+  "text is typed at its prompt, so the message waits until that is sent or cleared";
+
+const readersOf = (c: InboxCore): ScreenReaders => ({
+  readScreen: async (address) =>
+    (await createTerminalOps(c.client as HcClient).read(address)).text,
+  readPaint: c.paint,
+});
 
 /** What to say of a Commander whose terminal holds only a shell (task P30.SS1.SH1.T25). */
 function missingWords(task: string, address: string): string {
@@ -1073,16 +1091,12 @@ export async function tellAgent(
         platform,
         // With --now, one screen showing the agent at its prompt behind a background shell is
         // enough; without it the watcher waits for two passes in a row (task P10.SS1.SH1.T162).
-        ...(now
-          ? {
-              readScreen: async (address: string) =>
-                (await ops.read(address)).text,
-              shellOnlyAtOnce: true,
-            }
-          : {}),
+        ...readersOf(c),
+        shellOnlyAtOnce: now,
       },
     );
     if (r.delivered.includes(num)) return `told the agent in ${agent.address}`;
+    if (r.held) return `${TYPED_WORDS} (accepted)`;
     return now
       ? `the agent is mid-turn, so the watcher delivers it at its next prompt, a background shell or not (accepted)`
       : `the agent is busy, so the watcher delivers it when the agent is idle or at its prompt behind a background shell (accepted)`;
@@ -1141,14 +1155,9 @@ async function nowViaCore(
     // An agent at its prompt behind a background shell is not interrupted: the stop key there could
     // reach the shell, and there is no turn to stop (task P10.SS1.SH1.T162).
     const state = agentState(agent as never);
-    const behindShell =
-      state === "working" &&
-      screenWaitsOnlyOnShell(
-        await ops
-          .read(agent.address)
-          .then((r) => r.text)
-          .catch(() => ""),
-      );
+    const look = await lookAtPrompt(agent.address, readersOf(c));
+    if (look.typed) throw new InboxError(`${TYPED_WORDS}; it stays accepted`);
+    const behindShell = state === "working" && look.waits;
     return await nowInbox(
       repo,
       task,
