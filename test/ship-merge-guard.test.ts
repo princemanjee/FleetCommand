@@ -220,7 +220,7 @@ describe("ship merge runs the repository's check", () => {
     }
     const ran = readFileSync(where, "utf8").trim();
     expect(ran.toLowerCase()).toStartWith(
-      join(repo, ".fleet", "merge-check", "t1~").toLowerCase(),
+      join(repo, ".fleet", "merge-check", "t1+").toLowerCase(),
     );
     expect(existsSync(ran)).toBe(false);
     expect(existsSync(join(repo, "node_modules", "guard-marker"))).toBe(true);
@@ -1262,6 +1262,50 @@ describe("failureOutput", () => {
       "test/nested.test.ts: (fail) grp > (unnamed) [0.54ms] (a beforeAll/afterAll hook or file-level code threw) - error: inner boom",
       "test/broken-import.test.ts: unhandled error outside any test: Cannot find module './gone.ts'",
     ]);
+  });
+
+  // Task P30.SS1.SH1.T49: on 25 Dec 2026 the reason in queue.json was 40 passing lines whose test names
+  // hold "error" or "cannot", and the failing test's own output was not in it.
+  test("shows the failing test's own output first, and no passing test", () => {
+    const fail = "(fail) a pipe > has written everything [36.84ms]";
+    const out = failureOutput(
+      [
+        "test/a.test.ts:",
+        "(pass) a call > an error answer is refused [0.13ms]",
+        "120 |   expect(r.stdout).toBe(big);",
+        "error: expect(received).toBe(expected)",
+        "Received: %7E",
+        fail,
+        "(pass) a call > a method it cannot find is an error [0.12ms]",
+        "",
+        "test/z.test.ts:",
+        "a passing test's log: error: on purpose",
+        ...Array.from({ length: 60 }, (_, i) => `(pass) cannot ${i} [1ms]`),
+        "",
+        "1 tests failed:",
+        fail,
+        " 62 pass",
+        " 1 fail",
+      ].join("\n"),
+    );
+    const blocks = out.split("\n\n");
+    expect(blocks[0]).toBe(`failing tests:\ntest/a.test.ts: ${fail}`);
+    expect(blocks[1]).toBe(
+      `${fail}\n120 |   expect(r.stdout).toBe(big);\nerror: expect(received).toBe(expected)\nReceived: %7E`,
+    );
+    expect(out).not.toContain("(pass)");
+    expect(out).toContain(" 1 fail");
+  });
+
+  test("a step with no failing test names its error lines, not passing tests", () => {
+    const out = failureOutput(
+      [
+        "(pass) a call > an error answer is refused [0.13ms]",
+        "error: the runner broke",
+        ...Array.from({ length: 40 }, (_, i) => `filler ${i}`),
+      ].join("\n"),
+    );
+    expect(out).toStartWith("error lines:\nerror: the runner broke\n\n");
   });
 
   test("is the last lines alone when no test failed", () => {
