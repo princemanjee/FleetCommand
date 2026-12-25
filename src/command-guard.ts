@@ -31,7 +31,7 @@ const refuse = (rule: string, reason: string): GuardRefusal => ({
 // ---- Splitting a command into words --------------------------------------------------------
 
 /** Split into segments of words at unquoted `; & | ( )` and new lines; quotes are removed. */
-export function segments(text: string): string[][] {
+export function segments(text: string, escapes = false): string[][] {
   const out: string[][] = [];
   let words: string[] = [];
   let word = "";
@@ -49,6 +49,16 @@ export function segments(text: string): string[][] {
   };
   for (let i = 0; i < text.length; i++) {
     const c = text.charAt(i);
+    // POSIX reading: `\"` is a character, not the end or start of a quote.
+    const next = text.charAt(i + 1);
+    if (escapes && c === "\\" && quote !== "'" && next !== "") {
+      if (quote === null || /["\\$`]/.test(next)) {
+        word += next;
+        has = true;
+        i++;
+        continue;
+      }
+    }
     if (quote !== null) {
       if (c === quote) quote = null;
       else word += c;
@@ -212,187 +222,131 @@ export function catastrophicTarget(raw: string): string | null {
 }
 
 // ---- Heredocs that only write a file -------------------------------------------------------
+//
+// The text of a heredoc is left unjudged only when this is sure of it: every line outside the
+// heredocs is made of `cat` or `tee` writing a plainly named file, `mkdir` and `cd`, joined by
+// `;` or `&&`, and the delimiter is a plain word. Anything else (a pipe, an expansion, another
+// program, an odd character) is doubt, and then the whole command is judged.
 
-/** Scan one line outside any heredoc: the line with quoted text and comments blanked (same
- * length), and the quote still open at its end. */
-function maskLine(
-  line: string,
-  open: string | null,
-): { masked: string; quote: string | null } {
-  let masked = "";
-  let quote = open;
-  for (let i = 0; i < line.length; i++) {
-    const c = line.charAt(i);
-    if (c === "\\" && quote !== "'") {
-      masked += "  ".slice(0, line.length - i);
-      i++;
-    } else if (quote !== null) {
-      if (c === quote) quote = null;
-      masked += quote === null ? c : " ";
-    } else if (c === "#" && (i === 0 || /[\s;&|()]/.test(line.charAt(i - 1)))) {
-      masked += " ".repeat(line.length - i);
+interface Token {
+  op?: string;
+  /** The word as written, quotes included. */
+  raw: string;
+}
+
+const TOKEN =
+  /[ \t]+|(&&|;|>>|>|<<-|<<)|((?:[A-Za-z0-9_./@+=:,%~-]|'[^']*'|"[^"$`\\]*")+)/y;
+
+/** The words and operators of one line, or null when it holds anything else. */
+function plainTokens(line: string): Token[] | null {
+  const out: Token[] = [];
+  const re = new RegExp(TOKEN);
+  while (re.lastIndex < line.length) {
+    const at = re.lastIndex;
+    // A comment, where a word would start.
+    if (line.charAt(at) === "#" && (at === 0 || /[ \t;]/.test(line[at - 1]!)))
       break;
-    } else {
-      if (c === "'" || c === '"') quote = c;
-      masked += c;
-    }
+    const m = re.exec(line);
+    if (m === null) return null;
+    if (m[1] !== undefined) out.push({ op: m[1], raw: m[1] });
+    else if (m[2] !== undefined) out.push({ raw: m[2] });
   }
-  return { masked, quote };
+  return out;
 }
 
 interface Heredoc {
-  at: number;
   strip: boolean;
   delim: string;
   quoted: boolean;
 }
 
-/** The heredocs a line starts, or null when one of its `<<` has a delimiter this cannot be sure
- * bash reads the same way (`E"O"F`, `E\OF`, `E:F`, `EOF$x`). */
-function heredocsOn(line: string, masked: string): Heredoc[] | null {
+const unquoted = (raw: string): string => raw.replace(/["']/g, "");
+
+/** A name that is surely a file: not a flag and nothing under a `dev` folder. */
+function isFileName(name: string): boolean {
+  return name !== "" && !name.startsWith("-") && !/(^|\/)dev(\/|$)/i.test(name);
+}
+
+/** The heredocs of one command that only writes files, or null when it may do anything else. */
+function writerDocs(command: Token[]): Heredoc[] | null {
+  const words: string[] = [];
+  const targets: string[] = [];
+  const docs: Heredoc[] = [];
+  for (let i = 0; i < command.length; i++) {
+    const t = command[i] as Token;
+    if (t.op === undefined) {
+      words.push(unquoted(t.raw));
+      continue;
+    }
+    const next = command[++i];
+    if (next === undefined || next.op !== undefined) return null;
+    if (t.op === ">" || t.op === ">>") targets.push(unquoted(next.raw));
+    else {
+      const d = /^(['"]?)([A-Za-z_]\w*)\1$/.exec(next.raw);
+      if (d === null) return null;
+      docs.push({
+        strip: t.op === "<<-",
+        delim: d[2] as string,
+        quoted: d[1] !== "",
+      });
+    }
+  }
+  const [prog, ...args] = words;
+  const none = targets.length === 0 && docs.length === 0;
+  if (prog === undefined) return none ? [] : null;
+  if (prog === "mkdir") return none ? [] : null;
+  if (prog === "cd")
+    return none && args.length === 1 && isFileName(args[0] as string)
+      ? []
+      : null;
+  if (docs.length !== 1) return null;
+  if (prog === "cat")
+    return args.length === 0 &&
+      targets.length === 1 &&
+      isFileName(targets[0] as string)
+      ? docs
+      : null;
+  if (prog === "tee") {
+    const files = args[0] === "-a" ? args.slice(1) : args;
+    return files.length > 0 &&
+      files.every(isFileName) &&
+      targets.every((f) => f === "/dev/null")
+      ? docs
+      : null;
+  }
+  return null;
+}
+
+/** The heredocs one line starts, in order, or null when the line is not surely harmless. */
+function lineDocs(line: string): Heredoc[] | null {
+  const tokens = plainTokens(line);
+  if (tokens === null) return null;
   const out: Heredoc[] = [];
-  for (const m of masked.matchAll(/(?<!<)<<(?!<)(-?)[ \t]*/g)) {
-    const d =
-      /^(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)"|(\\?)([A-Za-z_][\w.-]*))(?=$|[ \t;&|<>])/.exec(
-        line.slice(m.index + m[0].length),
-      );
-    if (d === null) return null;
-    out.push({
-      at: m.index,
-      strip: m[1] === "-",
-      delim: (d[1] ?? d[2] ?? d[4]) as string,
-      quoted: d[4] === undefined || d[3] !== "",
-    });
+  let command: Token[] = [];
+  for (const t of [...tokens, { op: ";", raw: ";" }]) {
+    if (t.op !== ";" && t.op !== "&&") {
+      command.push(t);
+      continue;
+    }
+    const docs = writerDocs(command);
+    if (docs === null) return null;
+    out.push(...docs);
+    command = [];
   }
   return out;
 }
 
-/**
- * Whether the command around the heredoc bodies is plain enough to be read line by line. A
- * substitution, a group or a compound command can run or pipe on what a heredoc wrote, and `$'`,
- * `$[`, `((` or a continued line change what the quotes and `<<` mean.
- */
-function isPlain(lines: string[], masked: string[]): boolean {
-  if (/`|\$(?![A-Za-z_]|\{[A-Za-z_]\w*\})/.test(lines.join("\n"))) return false;
-  if (lines.some((l) => /\\\s*$/.test(l))) return false;
-  return masked.every(
-    (l) =>
-      !/[(){}[\]]/.test(l.replace(/\$\{\w+\}/g, "")) &&
-      !/(^|[\s;&|])(if|for|while|until|case|select|function|coproc|alias|eval|trap)($|[\s;&|])/.test(
-        l,
-      ),
-  );
-}
-
-/**
- * The files a heredoc's text lands in, when that is all that happens to it: `cat` or `tee` reads
- * it and writes files. Empty for everything else (a shell or interpreter reads it, a pipe takes
- * it on, it goes to the terminal or a device), and then the text is judged as a command.
- */
-function filesWritten(line: string, masked: string, doc: Heredoc): string[] {
-  let from = 0;
-  for (const m of masked.slice(0, doc.at).matchAll(/[;&|()]/g))
-    from = m.index + 1;
-  const rest = /&&|\|\||;|(?<![>])&(?!>)/.exec(masked.slice(doc.at));
-  const to = rest === null ? line.length : doc.at + rest.index;
-  const pipeline = segmentsOfPipeline(
-    line.slice(from, to),
-    masked.slice(from, to),
-  );
-  const files: string[] = [];
-  for (const [n, part] of pipeline.entries()) {
-    const redirects = [
-      // Standard output only: `2>err.log` leaves the text on the terminal or a pipe.
-      ...part.matchAll(
-        /(?<![<>]|(?:^|\s)[02-9])>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s<>]+)/g,
-      ),
-    ].map((m) => m[1] as string);
-    const words = (
-      segments(
-        part.replace(/\d*(<<-?|>>?)[ \t]*("[^"]*"|'[^']*'|[^\s<>]+)/g, " "),
-      )[0] ?? []
-    ).filter((w) => w !== "");
-    const prog = programName(stripToProgram(words)[0] ?? "");
-    if (prog !== "tee" && !(prog === "cat" && n === 0)) return [];
-    if (prog === "tee")
-      files.push(
-        ...stripToProgram(words)
-          .slice(1)
-          .filter((w) => !isFlag(w)),
-      );
-    files.push(...redirects.map((r) => r.replace(/^["']|["']$/g, "")));
-  }
-  if (files.some((f) => f.startsWith("&"))) return [];
-  return files.filter((f) => !f.startsWith("/dev/"));
-}
-
-/** The commands of one pipeline, split at the unquoted `|`. */
-function segmentsOfPipeline(line: string, masked: string): string[] {
-  const out: string[] = [];
-  let from = 0;
-  for (const m of masked.matchAll(/(?<!>)\|/g)) {
-    out.push(line.slice(from, m.index));
-    from = m.index + 1;
-  }
-  out.push(line.slice(from));
-  return out;
-}
-
-/** Programs that run a file they are given (`chmod` is the step before running it). */
-const RUNS_FILES =
-  /^(sh|bash|zsh|dash|ksh|fish|source|\.|pwsh|powershell|cmd|chmod|xargs)$/;
-
-/** Whether the command also runs one of these files: then what was written is a command. */
-function runsAny(command: string, files: string[]): boolean {
-  const base = (f: string) => f.split("/").pop() ?? f;
-  const names = new Set(files.map(base));
-  return segments(command).some((words) => {
-    const w = stripToProgram(words);
-    const first = w[0] ?? "";
-    if (first.includes("/") && names.has(base(first))) return true;
-    // `$SHELL x.sh`: a program named by a variable may be a shell.
-    if (first.startsWith("$") && w.slice(1).some((a) => names.has(base(a))))
-      return true;
-    // A shell may stand behind another program (`timeout 5 sh x.sh`); `.` only leads.
-    const at =
-      first === "."
-        ? 0
-        : w.findIndex((x) => x !== "." && RUNS_FILES.test(programName(x)));
-    if (at < 0) return false;
-    const runner = first === "." ? "." : programName(w[at] as string);
-    // A shell with nothing named reads its input: `cat x.sh | sh`.
-    const args = w.slice(at + 1).filter((a) => !isFlag(a));
-    return (
-      runner === "xargs" ||
-      args.length === 0 ||
-      args.some((a) => /[*?[]/.test(a) || names.has(base(a)))
-    );
-  });
-}
-
-/**
- * The command without the text of the heredocs that only write a file. With an unquoted
- * delimiter the shell still runs `$( )` and backticks, so such text is judged whole.
- */
+/** The command without the text of its heredocs when all it does is write them to files. */
 function withoutFileText(text: string): string {
   // A carriage return is part of bash's delimiter: do not guess.
   if (text.includes("\r")) return text;
   const lines = text.split("\n");
   const kept: string[] = [];
-  const outside: string[] = [];
-  const masked: string[] = [];
-  const dropped: { files: string[]; body: string }[] = [];
-  let quote: string | null = null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
-    const startedIn: string | null = quote;
-    const scan = maskLine(line, quote);
-    quote = scan.quote;
-    kept.push(line);
-    outside.push(line);
-    masked.push(scan.masked);
-    const docs = heredocsOn(line, scan.masked);
+    const docs = lineDocs(line);
     if (docs === null) return text;
+    kept.push(line);
     for (const doc of docs) {
       let end = i + 1;
       while (end < lines.length) {
@@ -402,23 +356,55 @@ function withoutFileText(text: string): string {
       }
       // No end line: nothing is certain, so nothing is left out.
       if (end === lines.length) return text;
+      // Unquoted, the shell expands the text and joins lines ended by a backslash.
       const body = lines.slice(i + 1, end).join("\n");
-      // Unquoted, the shell runs `$( )` in the text and joins lines ended by a backslash.
-      const expands = !doc.quoted && /\$[([]|`|\\(\n|$)/.test(body);
-      const files =
-        !expands && startedIn === null && quote === null
-          ? filesWritten(line, scan.masked, doc)
-          : [];
-      if (files.length === 0) kept.push(...lines.slice(i + 1, end));
-      else dropped.push({ files, body });
+      if (!doc.quoted && /[$`]|\\(\n|$)/.test(body)) return text;
       kept.push(lines[end] as string);
       i = end;
     }
   }
-  if (!isPlain(outside, masked)) return text;
-  const out = kept.join("\n");
-  const run = dropped.filter((d) => runsAny(out, d.files));
-  return [out, ...run.map((d) => d.body)].join("\n");
+  return kept.join("\n");
+}
+
+// ---- Text written by echo or printf and then run -------------------------------------------
+
+const SHELL_NAMES =
+  /^(sh|bash|zsh|dash|ksh|fish|source|pwsh|powershell|cmd|busybox|xargs)$/;
+
+/** Whether a command other than `writer` runs `file`, or feeds it to a shell. */
+function runsFile(all: string[][], writer: string[], file: string): boolean {
+  const base = (f: string) => f.split("/").pop() ?? f;
+  return all.some((words) => {
+    if (words === writer) return false;
+    const w = stripToProgram(words.flatMap((x) => x.split(/[<>]/))).filter(
+      (x) => x !== "",
+    );
+    const first = w[0] ?? "";
+    if (first.includes("/") && base(first) === base(file)) return true;
+    if (first !== "." && !w.some((x) => SHELL_NAMES.test(programName(x))))
+      return false;
+    const args = w.slice(1).filter((a) => !isFlag(a));
+    return (
+      args.length === 0 ||
+      args.some((a) => /[*?[]/.test(a) || a.includes(base(file)))
+    );
+  });
+}
+
+/** The words of each `echo` or `printf` whose output goes to a file that the command then runs. */
+function writtenAndRun(all: string[][]): string[] {
+  return all.flatMap((words) => {
+    const w = stripToProgram(words);
+    if (!/^(echo|printf)$/.test(programName(w[0] ?? ""))) return [];
+    const files = w.flatMap((x, i) => {
+      const m = />>?([^<>]*)$/.exec(x);
+      if (m === null) return [];
+      return [m[1] || (w[i + 1] ?? "")].filter((f) => f !== "");
+    });
+    return files.some((f) => runsFile(all, words, f))
+      ? w.slice(1).map((a) => a.replace(/\\n/g, "\n"))
+      : [];
+  });
 }
 
 // ---- The rules -----------------------------------------------------------------------------
@@ -772,7 +758,15 @@ function checkText(
     const v = checkText(inner, shell, depth + 1);
     if (v.blocked) return v;
   }
-  for (const words of segments(text)) {
+  const all = segments(text);
+  for (const written of writtenAndRun(all)) {
+    const v = checkText(written, shell, depth + 1);
+    if (v.blocked) return v;
+  }
+  // PowerShell and cmd do not escape with `\`, so the plain reading stays and this one adds to it.
+  if (/\\["']/.test(text) && appliesTo("posix", shell))
+    all.push(...segments(text, true));
+  for (const words of all) {
     const v = checkSegment(words, shell, depth);
     // A nested shell's refusal already names its own words.
     if (v.blocked)

@@ -18,7 +18,13 @@ const TS = [
   "}",
 ].join("\n");
 
+// Every shape that is left unjudged, with text that would be refused if it were judged.
+const DATA = "format D:\nmkfs /dev/sdb";
 const PASS = [
+  file(DATA, "cat <<'EOF' > a.sh"),
+  file(DATA, "tee -a a.txt <<'EOF' >/dev/null"),
+  file(DATA, "mkdir -p t; cd t && cat >> 'a b.txt' <<-EOF # note"),
+  `${file(DATA)}\n${file(DATA, "cat > b.txt <<EOF")}`,
   file(TS),
   file(TS, "cat <<EOF >> test/a.test.ts"),
   file(TS, 'mkdir -p test && cat > "test/a.test.ts" <<-"EOF"'),
@@ -103,6 +109,29 @@ const REFUSED = [
     `cat > a <<EOF\u00a0x\ny\nEOF\u00a0x\n${f}\nEOF`,
     // only the error output goes to a file
     file(f, "cat <<'EOF' 2>err.log"),
+  ]),
+  // Review 0005.
+  ...FORMATS.flatMap((f) => [
+    ...["ssh host", "sh /dev/stdin", "busybox sh", "xargs sh -c"].flatMap(
+      (to) => [
+        `(tee f <<'EOF'\n${f}\nEOF\n) | ${to}`,
+        file(f, `tee f <<'EOF' | ${to}`),
+      ],
+    ),
+    ...[
+      "bash<x.sh",
+      "bash -c 'sh x.sh'",
+      "timeout 5 sh x.sh",
+      "sh x.*",
+      "$(cat x.sh)",
+      "ssh host < x.sh",
+      "mv x.sh y.sh; sh y.sh",
+      "cp x.sh y.sh && sh y.sh",
+    ].map((run) => `${file(f, "cat > x.sh <<'EOF'")}\n${run}`),
+    `echo "a\\""; ${f}`,
+    `printf '${f}\\n' > x.sh; sh x.sh`,
+    `echo '${f}' >x.sh && bash<x.sh`,
+    `printf '%s\\n' '${f}' > x.sh; cat x.sh | sh`,
   ]),
 ];
 
