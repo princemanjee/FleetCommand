@@ -1646,6 +1646,41 @@ local_allowed = false
       tasksShopBlocked: shopTasks.filter((t) => t.status === "blocked").length,
       // The open project's plan, item by item, as fleetctl lists it (src/window-check-pages.ts planFacts).
       ...planFacts(json<PlanRow[]>(["plan", "list", "--json"], [], shop, env1)),
+      // Each project's own plan under its name: "plan:task@sample-docs".
+      ...Object.fromEntries(
+        (
+          [
+            [SHOP, shop, env1],
+            [DOCS, docs, env1],
+            ...(twoCores ? [[SITE, site, env2] as const] : []),
+          ] as [string, string, Env][]
+        ).flatMap(([name, cwd, env]) =>
+          Object.entries(
+            planFacts(
+              json<PlanRow[]>(["plan", "list", "--json"], [], cwd, env),
+            ),
+          ).map(([k, v]) => [`${k}@${name}`, v]),
+        ),
+      ),
+      // The open project's agents: those fleetctl lists, and the one the driver put to sleep above (it has no
+      // terminal, so the list of agents does not hold it).
+      agentsShopAll: inShop.length + 1,
+      stoppedShop: 1,
+      blockedShop: state("blocked", inShop),
+      // What the driver wrote none of, or one of: no snoozed or finished mail, no prompt, one question; one source
+      // of session logs; no machine locked. Each agent runs on one machine.
+      mailSnoozed: 0,
+      mailDone: 0,
+      mailQuestions: 1,
+      prompts: 0,
+      spendSources: 1,
+      locked: 0,
+      agentMachines: 1,
+      // Figures of this computer itself have no one right value: a share is between 0 and 100, and a count of
+      // machines is at most the two there are.
+      percent: "range:0..100",
+      highCpu: "range:0..2",
+      fullDisks: "range:0..2",
       // Each machine's own counts, as fleetctl topology gives them: "topology:sample-mac:commanders".
       ...Object.fromEntries(
         (
@@ -1717,6 +1752,9 @@ local_allowed = false
         };
       })(),
     } satisfies Truth);
+    // Machines that do not answer, and the projects of this machine after the first one named in its row.
+    truth.offline = Number(truth.machines) - Number(truth.online);
+    truth.projectsHereMore = Number(truth.projectsHere) - 1;
     // The window's own list of spaces and terminals, for SPACES and CREW in the frame's side.
     const own = sh(app, ["ls"]);
     try {

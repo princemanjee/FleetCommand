@@ -283,6 +283,10 @@ export function proveNumbers(
     const keys: string[][] = [];
     const finds = line.map((el) => {
       const ks: string[] = [];
+      if (el === "*") {
+        keys.push(ks);
+        return /^[\s\S]*$/;
+      }
       const src = el
         .split(/(\{[^}]+\})/)
         .map((bit) => {
@@ -302,6 +306,8 @@ export function proveNumbers(
       if (ms.some((m) => m === null)) continue;
       found++;
       ms.forEach((m, j) => {
+        // "*" stands for any one word between the row's own: that word is not accounted for by the row.
+        if (line[j] === "*") return;
         inRow.add(i + j);
         (keys[j] as string[]).forEach((key, n) => {
           compare(

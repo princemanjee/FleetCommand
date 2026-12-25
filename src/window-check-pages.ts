@@ -293,8 +293,10 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
     const [view, head, app] = IDENT[p.id] ?? [];
     const must = MUST[p.id];
     const lines = LINES[p.id];
+    const fixed = FIXED_ON[p.id];
     return {
       ...p,
+      ...(fixed === undefined ? {} : { fixed: [...(p.fixed ?? []), ...fixed] }),
       ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
       ...(view === undefined ? {} : { view }),
@@ -381,6 +383,11 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
     (r) => r.level === "epic" && r.status === "doing",
   ).length;
   out["plan:task"] = tasks.length;
+  const done = tasks.filter((t) => t.status === "done").length;
+  out["plan:open"] = tasks.length - done;
+  out["plan:done%"] = tasks.length
+    ? Math.round((100 * done) / tasks.length)
+    : 0;
   out["plan:decision"] = rows.filter(
     (r) => r.level === "task" && isDecision(r),
   ).length;
@@ -427,8 +434,114 @@ const totalsOf = (machine: string) =>
     .map((k) => `{topology:${machine}:${k}} ${k}`)
     .join(" · ");
 
+/** A sum in dollars with the true value's name in it: "$" and then the value. */
+const usd = (key: string) => ["$", `{${key}}`].join("");
+/** A project's line of done Tasks on the Projects page, from that project's own plan (`…@<project>`). */
+const projectDone = (project: string) => [
+  project,
+  "*",
+  "*",
+  "*",
+  "All Tasks",
+  `{status:done@${project}} of {plan:task@${project}} done · {plan:done%@${project}}%`,
+];
+/** The three spend tiles and the estimate after them, as the Dashboard, a project, Spend and Machines show them. */
+const SINCE = [
+  "Spent this month",
+  "*",
+  "*",
+  "*",
+  `~${usd("spendAll")}`,
+  "estimate · {spendSources} source",
+];
+
+/** Texts of the product that hold a digit, on one page (PageSpec.fixed), by the row's id. */
+const FIXED_ON: Record<string, RegExp[]> = {
+  // the legend of the load colours
+  machines: [/^(< 20%|45%|70%|85%\+)$/],
+  // the keys that sort the table
+  "project-agents": [/^1-8$/],
+};
+
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
+  projects: [
+    ["{projectsWaiting}", "waiting on you ({decisions} items)"],
+    ["{projectsWorking}", "with a Commander working"],
+    projectDone("sample-shop"),
+    projectDone("sample-docs"),
+    projectDone("sample-site"),
+    ["Checkout sprint 1", "{done:P1.SS1.SH1} of {tasks:P1.SS1.SH1}"],
+    ["Waiting on you: {decisionsShop} decisions"],
+    ["Waiting on you: {decisionsSite} decision"],
+  ],
+  "project-overview": [
+    SINCE,
+    ["Agents", "{agentsShopAll}", "{agentsShop} live"],
+    ["Open tasks", "{plan:open}"],
+    ["In progress", "{status:doing}"],
+    ["Blocked", "{status:blocked}"],
+    ["Completed", "{status:done}"],
+    ["Needs you", "{needYouShop}", "{decisionsShop} decisions"],
+    [
+      "Agents",
+      "{agentsShopAll}",
+      "{workingShop}",
+      "working",
+      "{blockedShop}",
+      "waiting",
+      "{stoppedShop}",
+      "stopped",
+    ],
+  ],
+  "project-agents": [["{agentsShopAll} · {agentsShop} live"]],
+  agent: [
+    ["Machines", "{agentMachines}"],
+    ["Machine access", "{agentMachines} of {machines}"],
+  ],
+  spend: [
+    SINCE,
+    ["session-log tokens", `~${usd("spendAll")}`],
+    [`~${usd("spendAll")} · estimate at API list price, not what was paid`],
+    ["Spend today", "*", usd("routerToday")],
+  ],
+  decisions: [["Prompts", "{prompts}"]],
+  mailbox: [
+    ["Snoozed", "{mailSnoozed}"],
+    ["Done", "{mailDone}"],
+    ["Questions", "{mailQuestions}"],
+  ],
+  machines: [
+    SINCE,
+    ["{machines} machines · {online} online"],
+    ["All", "{machines}", "Online", "{online}"],
+    [
+      "Not connected",
+      "{offline}",
+      "High CPU",
+      "{highCpu}",
+      "Locked",
+      "{locked}",
+    ],
+    ["Disks ≥ 85%", "{fullDisks}", "Not connected", "{offline}"],
+    [
+      "sample-mac",
+      "*",
+      "{percent}%",
+      "{percent}%",
+      "{percent}%",
+      "*",
+      "+{projectsHereMore}",
+    ],
+    [
+      "sample-pc · core: connected",
+      "*",
+      "{percent}%",
+      "{percent}%",
+      "{percent}%",
+    ],
+    ["Showing {machines} of {machines}"],
+  ],
   // The made-up fleet's two machines by the names the driver gives them (dev/window-check.ts HERE, AWAY).
   topology: [
     ["This fleet", totalsOf("sample-mac")],
