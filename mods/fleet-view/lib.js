@@ -4532,6 +4532,13 @@ export function screenContext(v = view(), over = null) {
   const page = v?.kind === "project" ? (v.tab ?? "overview") : [v?.kind ?? "dashboard", v?.tab].filter(Boolean).join(" ");
   const bits = [];
   if (fleet && fleet !== "all") bits.push(`fleet ${fleet}`);
+  // One truth with the header (task P30.SS2.SH4.T5, review point 3): with a terminal on show the header says
+  // "Terminals › space › tab", and this line said "page templates" for the page hidden behind it.
+  let term = o.term;
+  if (term === undefined) try { term = terminalOnShow(); } catch { term = null; }
+  // A terminal area with no space and no tab names nothing to say: the page's line stands.
+  const where = term ? terminalCrumbs(term).slice(1).join(" › ") : "";
+  if (where) return `[Screen: ${[...bits, `terminal ${where}`].join(" · ")}]`;
   if (project) bits.push(`spacedock ${project}`);
   bits.push(`page ${page}`);
   if (v?.kind === "vm" && v.name) bits.push(`machine ${v.name}`);

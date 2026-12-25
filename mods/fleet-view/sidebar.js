@@ -47,6 +47,11 @@ export function limitRows(now = Date.now()) {
   };
   return [row("claude", "Claude", "#c98a6c", "zap"), row("codex", "Codex", "#6aa58f", "terminal")];
 }
+// The rows a page may show (task P30.SS2.SH4.T5, review point 2). This version has no command that reads the Claude
+// and Codex limits (lib.js NO_ENGINE_COMMAND "limits"), so a saved figure is never renewed and "limit: not read" stood
+// for ever. A line that cannot be read is not shown: no rows until fleetctl has a command that reads them.
+export const limitsReadable = () => engineHas("limits");
+export const shownLimitRows = (now = Date.now()) => (limitsReadable() ? limitRows(now) : []);
 /** The status bar's words for one row: what the figure is of, and when it was read (limitstext.js limitFigure). */
 export const limitText = (r, now = Date.now()) => limitFigure({ ...r, wins: r.wins.map(([label, v]) => ({ label, ...v })) }, { now, canRead: engineHas("limits") });
 export const limitTip = (r) => r.err ?? r.wins.map(([l, v]) => `${l}: ${Math.round(v.pct)}% left${v.reset ? ` · resets in ${until(v.reset)}` : ""}`).join("\n");
@@ -817,7 +822,7 @@ export class Sidebar {
   // The usage limits live in the status bar; the sidebar footer only warns: a provider that needs a
   // login (with a Log In action) or one whose main window is under 15 %. Nothing to warn about: no footer.
   limitsLine(t) {
-    const warn = limitRows().map((r) => {
+    const warn = shownLimitRows().map((r) => {
       const main = r.wins[0]?.[1];
       const signedOut = Boolean(r.err) && r.err !== "Checking…";
       return signedOut ? { r, signedOut, text: `${r.name}: login needed` }
