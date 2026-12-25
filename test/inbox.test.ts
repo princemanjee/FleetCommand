@@ -305,21 +305,21 @@ describe("fleetctl inbox (command line)", () => {
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
     expect(r.out).toEqual([
-      "0001  [accepted]  steer left",
-      "0002  [accepted]  steer right",
+      "0001  not read yet, sent just now  steer left",
+      "0002  not read yet, sent just now  steer right",
     ]);
     r = await fleetctl(repo, "ack", "42", "1");
     expect(r.code).toBe(0);
     expect(r.out).toEqual(["handled 0001"]);
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["0002  [accepted]  steer right"]);
+    expect(r.out).toEqual(["0002  not read yet, sent just now  steer right"]);
     r = await fleetctl(repo, "ack", "42", "1");
     expect(r.code).toBe(0);
     expect(r.out).toEqual(["already handled 0001"]);
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["0002  [accepted]  steer right"]);
+    expect(r.out).toEqual(["0002  not read yet, sent just now  steer right"]);
   });
 
   // A repository can track files under `.fleet/` (screenshots), so its berths are checked out
@@ -349,7 +349,7 @@ describe("fleetctl inbox (command line)", () => {
       r = await fleetctl(berth, "list", "42");
       expect(r).toEqual({
         code: 0,
-        out: ["0001  [accepted]  steer left"],
+        out: ["0001  not read yet, sent just now  steer left"],
         err: [],
       });
       r = await fleetctl(berth, "ack", "42", "1");
@@ -390,9 +390,9 @@ describe("fleetctl inbox (command line)", () => {
     for (const line of ["one", "two", "three"])
       expect((await fleetctl(repo, "send", "42", line)).code).toBe(0);
     expect((await fleetctl(copy, "list", "42")).out).toEqual([
-      "0001  [accepted]  one",
-      "0002  [accepted]  two",
-      "0003  [accepted]  three",
+      "0001  not read yet, sent just now  one",
+      "0002  not read yet, sent just now  two",
+      "0003  not read yet, sent just now  three",
     ]);
     expect(await fleetctl(copy, "ack", "42", "1")).toEqual({
       code: 0,
@@ -408,9 +408,9 @@ describe("fleetctl inbox (command line)", () => {
     expect((await fleetctl(copy, "ack", "42", "1")).code).toBe(0);
     expect((await fleetctl(copy, "ack", "42", "2")).code).toBe(0);
     expect((await fleetctl(repo, "list", "42", "--all")).out).toEqual([
-      "0001  [completed]  one",
-      "0002  [cancelled]  two",
-      "0003  [accepted]  three",
+      "0001  read just now, handled  one",
+      "0002  cancelled just now  two",
+      "0003  not read yet, sent just now  three",
     ]);
     const done = readLedger(ledgerPath(repo)).records.filter(
       (x) => x.kind === "inbox.completed",
@@ -426,8 +426,8 @@ describe("fleetctl inbox (command line)", () => {
       );
     await fleetctl(repo, "send", "other", "not mine");
     expect((await fleetctl(copy, "list")).out).toEqual([
-      "0001  [accepted]  one",
-      "0002  [accepted]  two",
+      "0001  not read yet, sent just now  one",
+      "0002  not read yet, sent just now  two",
     ]);
     expect((await fleetctl(copy, "ack", "1")).out).toEqual(["handled 0001"]);
     expect((await fleetctl(copy, "cancel", "2")).out).toEqual([
@@ -457,7 +457,7 @@ describe("fleetctl inbox (command line)", () => {
     expect((await fleetctl(copy, "send", "42", "here")).code).toBe(0);
     expect(existsSync(join(inboxPath(copy, "42"), "0001.msg"))).toBe(true);
     expect((await fleetctl(copy, "list", "42")).out).toEqual([
-      "0001  [accepted]  here",
+      "0001  not read yet, sent just now  here",
     ]);
   });
 
