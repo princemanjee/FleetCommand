@@ -51,4 +51,4 @@ flowchart LR
 - **Contents** comes next and links to every section.
 - **Index** comes last. Each line is a term and links to the headings that explain it: `- **Berth** — [What the words mean](#what-the-words-mean)`.
 - Diagrams are Mermaid blocks in the Markdown.
-- Pictures are real FleetView screens, taken with `herdr-app shot`. Mac pictures are named `mac-*.png` and PC pictures `pc-*.png`.
+- Pictures are FleetView screens of a made-up fleet, taken with `herdr-app shot`, never of a real one (`docs/what-not-to-commit.md`). Mac pictures are named `mac-*.png` and PC pictures `pc-*.png`.

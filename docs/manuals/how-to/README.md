@@ -95,15 +95,11 @@ Commissioning registers a git repository as a **Spacedock** in your machine's fl
 - Keep commissioned repositories under `~/Documents/GitHub/<repo>` so they sit under the default fleet root.
 - Run commands in `zsh` (or bash). Verify `fleetctl` resolves cleanly with `which -a fleetctl`.
 
-![FleetCommand Spacedock overview in FleetView on macOS](img/mac-spacedock-overview.png)
-
 ### On Windows (PC)
 
 - Keep commissioned repositories under `W:\Code\Github\<repo>` so they sit under the default fleet root.
 - Run commands in PowerShell or Git Bash. Verify `fleetctl` resolves cleanly with `where.exe fleetctl`.
 - `fleetctl commission` sets `core.longpaths` in the repository's local git config (decision D14) so long paths inside agent Berths do not break git operations.
-
-![Spacedock overview in FleetView on Windows (PC)](../user/img/pc-project-overview.png)
 
 ### How to verify
 
@@ -181,14 +177,10 @@ When no plan exists yet, `fleetctl task add` creates one and puts the Task into 
   herdr-app do fleet-view.plan-tree
   ```
 
-![Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on macOS](img/mac-plan-tree.png)
-
 ### On Windows (PC)
 
 - In PowerShell, wrap multi-word `--title` and `--desc` strings in double quotes (`"..."`) so PowerShell passes each flag value as one argument.
 - Open **Plan breakdown** in FleetView with `Ctrl+K` → `Plan breakdown`, or run `herdr-app do fleet-view.plan-tree`.
-
-![Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on Windows (PC)](../user/img/pc-artifacts.png)
 
 ### How to verify
 
@@ -368,8 +360,6 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 - oMLX runs locally on loopback (`http://127.0.0.1:8000/v1`), so `--local` connects directly with no SSH tunnel (`--local-on` is not needed).
 - Open the **Tasks** view in FleetView (`Ctrl+K` → `Tasks`, or `herdr-app do fleet-view.tasks-page`) to watch dispatched Commanders live.
 
-![Tasks and running agents screen in FleetView on macOS](img/mac-tasks.png)
-
 ### On Windows (PC)
 
 - To reach oMLX running on the Mac Studio from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
@@ -385,8 +375,6 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 - For npm `.cmd` shims (`opencode.cmd`, `gemini.cmd`), FleetCommand automatically unwraps the batch shim to call the underlying executable or `node` script directly so multi-line briefs are never broken by Windows batch parsing.
 - For Codex on a local route on Windows, FleetCommand passes `--dangerously-bypass-approvals-and-sandbox` because Codex's Windows unelevated sandbox blocks child commands such as `fleetctl report`.
 - Open the **Tasks** page in FleetView (`Ctrl+K` → `Tasks`) to watch Commanders running across both Windows and macOS.
-
-![Tasks and running agents screen in FleetView on Windows (PC)](../user/img/pc-tasks.png)
 
 ### The Berth sandbox
 
@@ -430,8 +418,8 @@ Never type directly into a Commander's terminal to steer it. Always use the **st
    fleetctl inbox send P1.SS1.SH1.T1 "Keep changes inside src/cart.ts; leave auth untouched."
    ```
 
-   If the Commander is running, FleetCommand types the message into its terminal with the exact `fleetctl inbox ack` command. If it is offline, the file waits until it starts.
-2. Check unread messages for a Task:
+   If the Commander is working, it gets the message at its next step (Claude Code, Antigravity and OpenCode) or at its next prompt; if it is idle, FleetCommand types the message into its terminal. The exact `fleetctl inbox ack` command comes with it. If it is offline, the file waits until it starts. A Commander cannot report `done` or `paused` while a message is unread: the refusal shows it the message.
+2. See which messages the Commander has read and which not, with the age of each:
 
    ```sh
    fleetctl inbox list P1.SS1.SH1.T1
@@ -472,20 +460,16 @@ Never type directly into a Commander's terminal to steer it. Always use the **st
 
 - View tasks and open the First Mate chat column side by side in FleetView (`Ctrl+K` → select your Spacedock → **Tasks** tab).
 
-![Spacedock Tasks board and First Mate chat panel in FleetView on macOS](img/mac-spacedock-tasks.png)
-
 ### On Windows (PC)
 
 - In PowerShell, wrap the message line in double quotes (`"..."`) and keep it on one line (multi-line messages are rejected by `fleetctl inbox send`).
 - If a message contains literal double quotes, escape them with backticks (`` `" ``) in PowerShell or wrap the message in single quotes (`'...'`).
 - View tasks and the First Mate chat column side by side in FleetView (`Ctrl+K` → select your Spacedock → **Tasks** tab).
 
-![Spacedock Tasks board and First Mate chat panel in FleetView on Windows (PC)](../user/img/pc-project-tasks.png)
-
 ### How to verify
 
 - `fleetctl inbox send` prints `sent 0001; ...` and exits `0`.
-- `fleetctl inbox list <task>` lists pending messages, or prints `no messages` after the Commander runs `fleetctl inbox ack`.
+- `fleetctl inbox list <task>` lists pending messages, each with `read ... ago` or `not read yet, sent ... ago`, or prints `no messages` after the Commander runs `fleetctl inbox ack`.
 - `fleetctl status --task <task>` shows every order and report in chronological order.
 
 ---
@@ -747,8 +731,6 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
 - `~/.ssh/config` holds your SSH host entries. Use short, lowercase host aliases (for example `Host prince-desktop`) that match your Sector name.
 - View all connected machines and fleets in FleetView via `Ctrl+K` → `Fleet topology` (`herdr-app do fleet-view.topology`).
 
-![Fleet topology across two connected machines in FleetView on macOS](img/mac-topology.png)
-
 ### On Windows (PC)
 
 - Windows uses its built-in OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`) and reads host blocks from `%USERPROFILE%\.ssh\config`.
@@ -770,8 +752,6 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
   ```
 
 - Run `fleetctl sector import --dry-run` and `fleetctl sector import` from PowerShell or Git Bash, then open **Fleet topology** (`Ctrl+K` → `Fleet topology`) in FleetView.
-
-![Fleet topology across both machines in FleetView on Windows (PC)](../user/img/pc-topology.png)
 
 ### How to verify
 
@@ -936,8 +916,6 @@ FleetCommand surfaces live status and spend from local files and StarFleet Comma
 
 - Open the **Spend and usage** screen in FleetView with `Ctrl+K` → `Spend and usage` (`herdr-app do fleet-view.spend`).
 
-![Spend and usage screen in FleetView on macOS](img/mac-spend.png)
-
 ### On Windows (PC)
 
 - Secrets are stored in **Windows Credential Manager** under service `fleetctl`. Pipe a token into `secret set` in PowerShell without exposing it on the command line:
@@ -954,8 +932,6 @@ FleetCommand surfaces live status and spend from local files and StarFleet Comma
   ```
 
 - Open the **Spend and usage** screen in FleetView with `Ctrl+K` → `Spend and usage` (`herdr-app do fleet-view.spend`).
-
-![Spend and usage screen in FleetView on Windows (PC)](../user/img/pc-spend.png)
 
 ### How to verify
 

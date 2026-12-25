@@ -63,6 +63,7 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { inboxView } from "./inbox.ts";
+import { installInboxHook } from "./inbox-hook.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import {
   appendEvent,
@@ -583,6 +584,14 @@ export async function resumeTask(
       },
       l,
     );
+
+  // An isolated copy dispatched before the inbox hook gets it now (task P30.SS1.SH1.T83).
+  try {
+    installInboxHook({ berth, repo: root, task, harness: cls.name });
+  } catch (e) {
+    warnings.push(`inbox hook not installed: ${problem(e)}`);
+  }
+
   const base: LaunchOptions = {
     cwd: berth,
     name,

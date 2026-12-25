@@ -26,6 +26,7 @@ import {
   type Reading,
   type Tokens,
 } from "./token-count.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export type AgentKind = "claude" | "codex";
 
@@ -284,6 +285,7 @@ function writeCache(file: string, cache: Cache): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
+    refuseRealWrite(tmp, "the real fleet home");
     writeFileSync(tmp, JSON.stringify(cache));
     renameSync(tmp, file);
   } catch {

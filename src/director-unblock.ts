@@ -17,6 +17,7 @@ import {
   SUPERVISOR_UNBLOCKED_KIND,
 } from "./supervisor-log.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -64,6 +65,7 @@ function readRaised(fleetHome: string): Set<string> {
 
 function writeRaised(fleetHome: string, raised: Set<string>): void {
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
+  refuseRealWrite(raisedPath(fleetHome), "the real fleet home");
   writeFileSync(
     raisedPath(fleetHome),
     `${JSON.stringify({ raised: [...raised].sort() }, null, 1)}\n`,

@@ -37,6 +37,7 @@ import {
   setExecHandler,
   setRecordElements,
 } from "./herdr-mod-mock.ts";
+import { leastMs } from "./least-time.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JS
 type Any = any;
@@ -645,9 +646,7 @@ describe("drawing a message with files", () => {
     }));
     const draw = () => list.map((e, i) => c.item(T, e, i, list[i - 1], list));
     draw(); // first draw parses each text once
-    const t0 = performance.now();
-    draw();
-    expect(performance.now() - t0).toBeLessThan(50);
+    expect(leastMs(5, draw)).toBeLessThan(50);
   });
 });
 

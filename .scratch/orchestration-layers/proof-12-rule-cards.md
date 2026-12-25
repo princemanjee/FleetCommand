@@ -62,6 +62,13 @@ Yes to both, with one part that could not be done as asked.
 7. `claudeKeptSettings` dropped settings: see point 4 above.
 8. Merged `origin/main`; real launches above.
 
+## Merge of main at 34508a35 (unread orders, P30.SS1.SH1.T83)
+
+- The one clash, `src/resume.ts`, keeps both sides: the launch's environment worked out per launch (this task) and the inbox hook written into the isolated copy (T83). They fit: the hook is in `.claude/settings.local.json`, and a launch with a card still reads `local`.
+- What a restarted agent sees: its first message, with the rule card in it when the conversation is a fresh one (a resumed conversation has it from the brief), then every unread order after its first tool call. New test in `test/resume-same-launch.test.ts`, "gets its rule card in the first message and its unread orders at its first step, resumed or started afresh". It runs the real hook code on a fake core; no real agent was launched for this merge.
+- Run one file at a time, all pass: `resume-same-launch`, `resume`, `acp-resume`, `dispatch`, `dispatch-template`, `dispatch-local`, `rule-cards`, `rule-cards-launch`, `fighter`, `harness-limits`, `brief`, `agent-contract`, `inbox`, `t83-inbox-next-step`, `p18-inbox-receipts`, `p18-inbox-queue-control`, `inbox-behind-shell`. Lint, format, types, secrets and `bun run check:public` pass. The full `bun run check` was not run, by order.
+- No window proof was recorded for this task, and the branch changes nothing under `mods/`.
+
 ## Open, for the supervisor
 
 - The marks `<!-- ranks: ... -->` and `<!-- must: <key> -->` have to be added to the real pack by the PRMLLMLibrary Task. Until then, and until a fleet home has `rule_pack` set, no card is made anywhere and every launch is as it was.
