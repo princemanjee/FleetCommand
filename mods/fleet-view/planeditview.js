@@ -372,7 +372,7 @@ function menuKeys(o) {
 export function rowMark(o, t, item) {
   if (!o.ctx) return null;
   const n = saveNote(o.ctx.key, item.id);
-  const mark = (icon, text, color, tip) => h_flex().id(`mp-pe-${o.ns}-mark-${item.id}`).flex_none().gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(color).tooltip(tip).child(iconEl(icon, color, 11)).child(text);
+  const mark = (icon, text, color, tip) => h_flex().id(`mp-pe-${o.ns}-mark-${item.id}`).flex_none().gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(color).tooltip(tip).child(iconEl(icon, color, 11)).when(o.sel !== item.id, (el) => el.child(text)); // the open one's panel has the words; its title keeps its room
   if (n?.state === "saving") return mark("loader", "Saving", t.muted, "Being written to the plan");
   if (n?.state === "failed") return mark("alert", "Not saved", BAD, sentence(n.why ?? ""));
   if (unsaved(o, item.id)) return mark("pencil", "Unsaved edit", WARN, "Words typed here are not saved yet. Open it to go on.");

@@ -321,8 +321,9 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
       .child(priorityChip(o, t, x))
-      .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
-        .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
+      // Beside an open panel the status is its dot, so the titles are not cut.
+      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!A.pick[ns], (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
+        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!A.pick[ns], (el) => el.child(stLabel)));
   };
   const sel = o.sel ? o.view.byId.get(o.sel) : null;
   const sum = sel ? roll.get(sel.id) : null;
@@ -331,7 +332,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
     .when(Boolean(edit.note || edit.extra), (el) => el.child(h_flex().gap(T.sp.md).items_center()
       .child(div().id(`mp-pt-${ns}-note`).flex_1().min_w(0).text_size(T.text.sm).text_color(t.muted).child(edit.note ?? "")).when(Boolean(edit.extra), (x) => x.child(edit.extra))))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child([...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
+      .child(div().max_w_full().whitespace_normal().text_size(T.text.sm).text_color(t.muted).child([...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
       .child(div().flex_1())
       .child(sortSwitch(t, ns))
       .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${many(l)}`, toLevel(l), { small: true, ghost: true })))
