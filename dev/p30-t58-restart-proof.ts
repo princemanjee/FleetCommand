@@ -1,8 +1,8 @@
 // Proof of task P30.SS1.SH1.T58 with a real watcher, a private herdr-core and a throwaway fleet home:
 //
-//   bun dev/p30-t58-restart-proof.ts
+//   bun dev/p30-t58-restart-proof.ts [another fleetctl program, to compare]
 //
-//   1. The step an upgrade takes for a watcher on an older build (`restartStaleWatcher`), four times, while
+//   1. The restart an upgrade does for a watcher on an older build (`fleetctl watch restart`), four times, while
 //      `fleetctl watch --ensure` starts every second: one end on record for each, by fleetctl, and no alert.
 //      Before the third, one more start line is typed into the watcher's terminal, where it waits for the watcher's
 //      end, as it did on the PC on 25 Dec 2026.
@@ -23,8 +23,7 @@ import { readEnds } from "../src/watch-outage.ts";
 import { runningWatcher, watcherPaths } from "../src/watcher.ts";
 import { startCore } from "./dev-gate.ts";
 
-const cli = resolve(import.meta.dir, "..", "src", "cli.ts");
-const cliModule = resolve(import.meta.dir, "..", "src", "watch-cli.ts");
+const repo = resolve(import.meta.dir, "..");
 const platform = process.platform as Platform;
 const hc = resolveProgram("hc", {
   platform,
@@ -49,10 +48,21 @@ const paths = watcherPaths(home);
 process.env.FLEETCTL_NO_ALERTS = "1";
 process.env.FLEETCTL_NO_ICON = "1";
 process.env.FLEETCTL_NO_ROSTER_SYNC = "1";
+// A compiled program, as installed: it starts in under half a second, so a line left in the terminal wins the race that
+// `bun src/cli.ts` loses.
+const program = process.argv[2] ?? join(work, "fleetctl.exe");
+if (process.argv[2] === undefined) {
+  const built = spawnSync(
+    process.execPath,
+    ["build", "--compile", join(repo, "src", "cli.ts"), "--outfile", program],
+    { cwd: work, encoding: "utf8", windowsHide: true, timeout: 120_000 },
+  );
+  if (built.status !== 0) throw new Error(`no program: ${built.stderr}`);
+}
 const core = startCore(hc, home);
 const env = core.env as NodeJS.ProcessEnv;
-const bun = (...args: string[]) => {
-  const r = spawnSync(process.execPath, args, {
+const run = (...args: string[]) => {
+  const r = spawnSync(program, args, {
     env,
     cwd: work,
     encoding: "utf8",
@@ -62,16 +72,9 @@ const bun = (...args: string[]) => {
   return `(exit ${r.status}) ${r.stdout}${r.stderr}`.trim();
 };
 const fleetctl = (...args: string[]) =>
-  say(`$ fleetctl ${args.join(" ")} ${bun(cli, ...args)}`);
+  say(`$ fleetctl ${args.join(" ")} ${run(...args)}`);
 /** What `fleetctl upgrade` runs once the new program is in place. */
-const upgradeStep = () =>
-  bun(
-    "-e",
-    `const m = await import(${JSON.stringify(cliModule)});
-     console.log(await m.restartStaleWatcher(${JSON.stringify(home)}, {
-       build: "another build", argv: ${JSON.stringify([process.execPath, cli, "watch"])} }));
-     process.exit(0);`,
-  );
+const upgradeStep = () => run("watch", "restart");
 const told = () =>
   listPending(wakeQueuePaths(home)).filter((w) => w.reason === "watcher-back");
 /** The private core's own watcher terminal. */
@@ -100,7 +103,7 @@ const showEnds = (from: number) => {
 let ensuring: ReturnType<typeof setInterval> | undefined;
 const ensures = new Set<ChildProcess>();
 const ensure = () => {
-  const c = spawn(process.execPath, [cli, "watch", "--ensure"], {
+  const c = spawn(program, ["watch", "--ensure"], {
     env,
     cwd: work,
     stdio: "ignore",
@@ -136,12 +139,7 @@ try {
     if (i === 3) {
       const typed = spawnSync(
         hc,
-        [
-          "send",
-          "--force",
-          terminal(),
-          shellWatchLine([process.execPath, cli, "watch"]),
-        ],
+        ["send", "--force", terminal(), shellWatchLine([program, "watch"])],
         { env, encoding: "utf8", windowsHide: true, timeout: 30_000 },
       );
       check(
@@ -157,8 +155,8 @@ try {
       [
         "-e",
         `const { spawn } = require("node:child_process");
-         for (let i = 0; i < 4; i++) setTimeout(() => spawn(${JSON.stringify(process.execPath)},
-           [${JSON.stringify(cli)}, "watch", "--ensure"], { stdio: "ignore", windowsHide: true }), i * 1000);`,
+         for (let i = 0; i < 4; i++) setTimeout(() => spawn(${JSON.stringify(program)},
+           ["watch", "--ensure"], { stdio: "ignore", windowsHide: true }), i * 1000);`,
       ],
       { env, cwd: work, stdio: "ignore", windowsHide: true },
     );
