@@ -4,7 +4,7 @@
 // file calls to the other Sector (the same link it already fetches main over):
 //
 //   * the plan: the other Sector's `.fleet-plan/plan.json` is merged with this one's, three-way against the text
-//     this machine and that Sector last agreed (`.fleet/ledger/plan.pair-base-<sector>.json`; none yet: a merge
+//     this machine and that Sector last agreed (`.fleet/ledger/plan.v2-pair-base-<sector>.json`; none yet: a merge
 //     with no base, which keeps every item of both), and the merge is written to both and becomes that pair's base;
 //     each machine's next plan read takes it in (src/plan-share.ts `incoming`). Task P10.SS1.SH1.T105: the base used
 //     to be `plan.shared-base.json`, the copy this machine last wrote, which every local write keeps equal to this
@@ -29,6 +29,7 @@ import {
 } from "./decision-files.ts";
 import { stripBom } from "./paths.ts";
 import { mergePlans, type SharedPlan } from "./plan-merge.ts";
+import { oldPending } from "./plan-old.ts";
 import {
   covers,
   HISTORY_REL,
@@ -41,18 +42,17 @@ import {
   versionOf,
 } from "./plan-seal.ts";
 import {
-  PLAN_DIR,
   parseShared,
   planTextHash,
   planTextProblem,
-  SHARED_PLAN_FILE,
+  SHARED_PLAN_REL,
   sealedText,
   serializeShared,
   sharedPlanPath,
   stripConflicts,
   swapShared,
 } from "./plan-share.ts";
-import { validatePlan } from "./plan-store.ts";
+import { readPlan, validatePlan } from "./plan-store.ts";
 import {
   clearUnreadable,
   noteUnreadable,
@@ -260,7 +260,7 @@ function readLocal(file: string): string | undefined {
  */
 export function pairBasePath(root: string, other: string): string {
   const safe = other.toLowerCase().replace(/[^a-z0-9._-]/g, "_") || "other";
-  return join(root, ".fleet", "ledger", `plan.pair-base-${safe}.json`);
+  return join(root, ".fleet", "ledger", `plan.v2-pair-base-${safe}.json`);
 }
 
 /**
@@ -291,7 +291,7 @@ export async function shareWithOther(
   } else {
     noteUnreadable(root, {
       where: busyKey,
-      file: `${o.otherName ?? "the other machine"}'s ${PLAN_DIR}/${SHARED_PLAN_FILE}`,
+      file: `${o.otherName ?? "the other machine"}'s ${SHARED_PLAN_REL}`,
       why: busy,
       ...(o.now === undefined ? {} : { now: o.now }),
     });
@@ -321,7 +321,9 @@ async function sharePlanOnce(
   o: ShareOptions,
   me: string,
 ): Promise<PlanShare | undefined> {
-  const planRel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
+  const planRel = SHARED_PLAN_REL;
+  // What an older build wrote here comes in first.
+  if (o.plan !== false && oldPending(root)) readPlan(root);
   let plan: ShareResult["plan"] = "none";
   const baseFile =
     o.otherName === undefined ? undefined : pairBasePath(root, o.otherName);
