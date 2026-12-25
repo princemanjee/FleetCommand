@@ -665,6 +665,15 @@ export function machinesTile(kept, t) {
   const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
   return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length ? WARN : null, sub: `read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
 }
+/**
+ * The blocked rows that wait now: not freed by an answer given here, not only on a machine that is not heard from. Task
+ * P30.SS1.SH1.T64: whether a machine is heard from is asked once for each machine, not for each of its rows.
+ */
+export function stillCurrent(rows, freed, aged = agedText) {
+  const by = new Map();
+  const old = (fleet) => { let v = by.get(fleet); if (v === undefined) by.set(fleet, (v = Boolean(aged(fleet)))); return v; };
+  return rows.filter((b) => !(freed?.size && freed.has(blockedKey(b))) && !old(b.p?.fleet));
+}
 function tiles(t, G, X, cw, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
@@ -674,7 +683,7 @@ function tiles(t, G, X, cw, cx) {
   const TSd = taskSets(S.projects);
   const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
   // Task P30.SS1.SH1.T32: a Task only a machine not heard from lists is an old value, not one that waits now.
-  const blockedNow = TSd.blocked.filter((b) => !S.freed?.has(blockedKey(b)) && !agedText(b.p?.fleet));
+  const blockedNow = stillCurrent(TSd.blocked, S.freed);
   const old = oldText(), aged = (sub) => (old ? `${old} · ${sub}` : sub);
   const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
   const needsMail = G.needs.filter((r) => !r.waiting);
@@ -765,8 +774,15 @@ function throughputPanel(t, X, h) {
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
 const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
+// Each column's rows in order, kept as long as taskSets keeps its answer (task P30.SS1.SH1.T64: sorted at every draw).
+const ORDERED = new WeakMap();
+export function boardOrder(sets) {
+  let by = ORDERED.get(sets);
+  if (!by) ORDERED.set(sets, (by = Object.fromEntries(BOARD.map(([s]) => [s, [...sets[s]].sort((a, b) => (PRI[a.x.priority] ?? 2) - (PRI[b.x.priority] ?? 2) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created))]))));
+  return by;
+}
 function boardPanel(t, cw) {
-  const TSb = taskSets(S.projects), by = Object.fromEntries(BOARD.map(([s]) => [s, [...TSb[s]]]));
+  const by = boardOrder(taskSets(S.projects));
   const card = ({ x, p }) => {
     const live = x.agent ? liveAgent(p, x.agent) : null;
     const [, pc] = PRIO[x.priority] ?? PRIO.normal;
@@ -783,7 +799,7 @@ function boardPanel(t, cw) {
         .child(agentAvatar(t, x.agent ?? "?", live, 14)));
   };
   const cols = BOARD.map(([s, lab]) => {
-    const items = by[s].sort((a, b) => (PRI[a.x.priority] ?? 2) - (PRI[b.x.priority] ?? 2) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created));
+    const items = by[s];
     const rest = items.slice(4);
     const top = Object.entries(rest.reduce((m, { p }) => ((m[p.slug] = (m[p.slug] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1])[0];
     return v_flex().flex_1().min_w(0).gap(T.sp.sm)
