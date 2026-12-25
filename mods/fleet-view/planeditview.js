@@ -289,7 +289,7 @@ export function priorityChip(o, t, item, where = "row") {
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));
   // A plan draws hundreds of rows: only the one whose list is open has a popover.
-  if (!open) return live.on_click((_e, cx) => { U.menu = id; cx.notify(); });
+  if (!open) return live.on_click((_e, cx) => openMenu(id, cx));
   return Popover.new(`${id}-menu`).anchor("top_left").open(true).on_open_change((on, cx) => { if (!on && U.menu === id) { U.menu = null; cx.notify(); } })
     .trigger(live)
     .content(v_flex().id(`${id}-list`).w(210).py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover ?? t.surface).border_1().border_color(t.border).shadow_md()
@@ -300,6 +300,20 @@ export function priorityChip(o, t, item, where = "row") {
         .child(div().flex_1().min_w(0).truncate().child(label))
         .child(String(item.priority ?? "") === v ? iconEl("check", t.accent, 12) : div().w(12))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(i + 1))))));
+}
+// An open list takes the keyboard when it is drawn; the page gets it back at once, so the page's list keys pick from it.
+function openMenu(id, cx) {
+  U.menu = id;
+  cx.notify();
+  if (id) cx.timer?.after?.(60, () => { if (U.menu === id) toView(); });
+}
+/** While a list of priorities is open, its numbers pick one and Esc closes it, whichever row the keyboard is on. */
+function menuKeys(o) {
+  const m = o.host && U.menu?.startsWith(`mp-pe-${o.ns}-`) ? /-prio-(.+)$/.exec(U.menu) : null;
+  const item = m && o.ctx ? o.view.byId.get(m[1]) : null;
+  if (!item) return;
+  o.host.navKeys = Object.fromEntries(choices(o, item).map(([v], i) => [String(i + 1), (cx) => setPriority(o, item, v, cx)]));
+  o.host.navEsc = () => { U.menu = null; };
 }
 /** What a row says of its last change: being saved, not saved (with why), or an edit not yet saved. */
 export function rowMark(o, t, item) {
@@ -317,9 +331,8 @@ export function rowMark(o, t, item) {
 /** One row's click, keys and drag: `el` the drawn row, `toggle(cx)` opens or closes its branch, `open` whether it is. */
 export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
   const { host } = o;
-  // Esc closes an open list of priorities, else the panel (its unsaved words are kept), else what it did before.
-  if (host && o.ctx && U.menu?.startsWith(`mp-pe-${o.ns}-`)) host.navEsc = () => { U.menu = null; };
-  else if (host && o.sel) host.navEsc = () => o.close({ notify() {} });
+  // Esc closes an open list of priorities (menuKeys), else the panel (its unsaved words are kept), else what it did before.
+  if (host && o.sel) host.navEsc = () => o.close({ notify() {} });
   const show = (cx) => { o.pick(item.id, cx); resumeEdit(o, item.id); cx?.notify?.(); };
   const click = (_e, cx) => {
     if (Date.now() - U.dragged < 300) return; // the release that ended a drag
@@ -332,9 +345,8 @@ export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
   const menuId = `mp-pe-${o.ns}-row-prio-${item.id}`;
   const keys = {
     e: (cx) => startEdit(o, item.id, cx),
-    p: (cx) => { if (o.ctx) U.menu = U.menu === menuId ? null : menuId; cx.notify(); },
+    p: (cx) => { if (o.ctx) openMenu(U.menu === menuId ? null : menuId, cx); },
     ...(toggle && !open ? { right: toggle } : {}), ...(toggle && open ? { left: toggle } : {}),
-    ...(U.menu === menuId ? Object.fromEntries(choices(o, item).map(([v], i) => [String(i + 1), (cx) => setPriority(o, item, v, cx)])) : {}),
   };
   el = el.cursor_pointer().on_click(click).when(U.drag?.on && U.drag.ns === o.ns && U.drag.id === item.id, (x) => x.opacity(0.45));
   const nav = { key: `${o.ns}:${item.id}`, open: () => show({ notify() {} }), keys, move: (way, cx) => moveStep(o, item, way, cx), down };
@@ -347,6 +359,7 @@ export function planCard(o, el, item, open) {
 /** The rows' own box: it follows a drag anywhere in the window and draws the line where the row would land. `rowH`: one row's height. */
 export function planRows(o, t, rows, els, rowH) {
   const box = v_flex().id(`mp-pe-${o.ns}-rows`).relative().children(els);
+  menuKeys(o);
   const d = U.drag?.ns === o.ns ? U.drag : null;
   const line = d?.on && d.drop ? div().absolute().left(0).right(0).top(Math.max(0, d.drop.line * rowH - 1)).h(2).rounded_full().bg(t.accent) : null;
   return box

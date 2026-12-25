@@ -2,6 +2,7 @@
 // with real clicks, drags and keys (dev/hidden-input.ps1, Windows). The owner's window, plan and pointer are not touched.
 //   bun dev/p30-t62-plan-edit-window.ts <out folder> <steps folder>
 // It opens the window, then runs each <steps folder>/<n>.steps in turn (n from 1) and writes what came of it to <n>.done,
+// (T62_SIZE=900x800 opens it at that size)
 // until a line says `end` or ten minutes pass with nothing to do. A line is one step:
 //   do <command>          a command of the app, as `herdr-app do` takes it
 //   shot <name>           the window's frame, to <out>/<name>.png
@@ -12,6 +13,8 @@
 //   restart               the window closed and opened again
 //   install               the mods as they are now put in (then restart)
 //   lag <ms>              (--live) how far the live store is behind the plan's file;   store off | on;   phase <word>
+//   slow <ms>             each save waits this long first (0: none)
+//   size <width> <height>  the window closed and opened again at that size
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
@@ -41,7 +44,12 @@ const appHome = mkdtempSync(join(tmpdir(), "fh-t62-"));
 const input = join(root, "input");
 const fleetHome = join(root, "fh");
 const proj = join(root, "Harbour");
-for (const d of [input, fleetHome, proj]) mkdirSync(d);
+// (--live) A second project, on a machine called "mac" that does not exist: the live store lists it there, and the window's
+// own copy of the mod sends what is meant for that machine to this folder. It shows the pages; it does not prove the wire.
+const away = join(root, "Lighthouse");
+const slowFile = join(root, "slow.txt");
+for (const d of [input, fleetHome, proj, away]) mkdirSync(d);
+writeFileSync(slowFile, "0");
 
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
@@ -120,6 +128,7 @@ function plan(): void {
     }),
   );
   must("plan", "import", file, "--root", proj);
+  if (live) must("plan", "import", file, "--root", away);
 }
 const planFile = join(proj, ".fleet", "ledger", "plan.json");
 const inPlan = (id: string): Record<string, unknown> =>
@@ -133,6 +142,11 @@ const inPlan = (id: string): Record<string, unknown> =>
  */
 const live = process.argv.includes("--live");
 const PASSWORD_LINE = "password: () => readSecretValue(SECRET_WINDOW)";
+const URGENT_LINE =
+  'const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];\n  const all = [...prefix, ...(positional ?? []).map(String)];\n  if (write)';
+const SLOW_LINE = `  if (write) await sleepMs(Number(await readTextFile(${JSON.stringify(slowFile)}).catch(() => 0)) || 0);`;
+const READ_ON_LINE =
+  'r = await hc(["file", "read", ...(machine ? ["--on", String(machine)] : []), String(path)]);';
 let feedLag = 1000;
 let storeOff: (() => void) | undefined;
 let storeOn: (() => void) | undefined;
@@ -212,26 +226,47 @@ async function startStore(): Promise<void> {
       remote: "",
     } as Parameters<typeof dockPassChanges>[1]),
   );
-  let had: unknown = null;
-  const feed = (text: string) => {
+  const there = { machine: "mac", spacedock: "Lighthouse" };
+  apply(
+    dockPassChanges(there, {
+      name: "Lighthouse",
+      path: away,
+      portable: "~/Lighthouse",
+      remote: "",
+    } as Parameters<typeof dockPassChanges>[1]),
+  );
+  const had: Record<string, unknown> = {};
+  const feed = (text: string, at = where) => {
     const plan = JSON.parse(text);
-    apply(planChanges(where, had, plan));
-    had = plan;
+    apply(planChanges(at, had[at.spacedock] ?? null, plan));
+    had[at.spacedock] = plan;
     for (const c of sums.changes())
       if (c.op === "put") store.put(c.bucket, c.key, c.value);
     sums.sent();
   };
   let seen = readFileSync(planFile, "utf8");
   feed(seen);
-  const beat = () =>
-    store.put("fleet", `${machine}._.machine`, {
-      reachable: true,
-      version: getVersion(),
-      os: "windows",
-      watcher: { lastPassAt: new Date().toISOString() },
-    });
+  const awayFile = join(away, ".fleet", "ledger", "plan.json");
+  let seenAway = readFileSync(awayFile, "utf8");
+  feed(seenAway, there);
+  const beat = () => {
+    for (const m of [machine, "mac"])
+      store.put("fleet", `${m}._.machine`, {
+        reachable: true,
+        version: getVersion(),
+        os: m === "mac" ? "macos" : "windows",
+        watcher: { lastPassAt: new Date().toISOString() },
+      });
+  };
   beat();
   setInterval(beat, 5000).unref();
+  setInterval(() => {
+    const now = readFileSync(awayFile, "utf8");
+    if (now !== seenAway) {
+      seenAway = now;
+      setTimeout(() => feed(now, there), feedLag);
+    }
+  }, 250).unref();
   setInterval(() => {
     let text = seen;
     try {
@@ -258,6 +293,20 @@ function install(): void {
     ask: () => false,
   });
   if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
+  const lib = join(appHome, "mods", "fleet-view", "lib.js");
+  let words = readFileSync(lib, "utf8");
+  for (const [from, to] of [
+    [
+      URGENT_LINE,
+      `${SLOW_LINE}\n  const prefix = [];\n  const all = (positional ?? []).map(String);\n  if (write)`,
+    ],
+    [READ_ON_LINE, 'r = await hc(["file", "read", String(path)]);'],
+  ] as const) {
+    if (words.split(from).length !== 2)
+      throw new Error(`lib.js has no longer one line: ${from}`);
+    words = words.replace(from, () => to);
+  }
+  writeFileSync(lib, words);
   if (!live) return;
   // The stand-in asks for no password: this window's own copy of the mod is given a made-up one, so the owner's is never read.
   const f = join(appHome, "mods", "fleet-view", "livestart.js");
@@ -360,11 +409,13 @@ async function step(line: string): Promise<string> {
     case "expect": {
       const [id, field, ...v] = more;
       const want = JSON.parse(v.join(" "));
-      const have = inPlan(id as string)[field as string] ?? null;
-      return check(
-        JSON.stringify(have) === JSON.stringify(want),
-        `${id} ${field} = ${JSON.stringify(have)}`,
-      );
+      const now = () => inPlan(id as string)[field as string] ?? null;
+      const right = () => JSON.stringify(now()) === JSON.stringify(want);
+      // A busy computer takes some seconds for one save.
+      for (const end = Date.now() + 15_000; !right() && Date.now() < end; )
+        await wait(300);
+      const have = now();
+      return check(right(), `${id} ${field} = ${JSON.stringify(have)}`);
     }
     case "order": {
       const [parent, want] = more;
@@ -394,6 +445,20 @@ async function step(line: string): Promise<string> {
       const at = JSON.parse(readFileSync(f, "utf8"))["mp.live"]?.phase ?? null;
       return check(at === rest, `the live store is ${at}`);
     }
+    case "slow":
+      writeFileSync(slowFile, rest);
+      return "";
+    case "size":
+      await close();
+      writeFileSync(
+        join(appHome, "window.json"),
+        JSON.stringify({
+          state: "windowed",
+          bounds: [0, 0, ...more.map(Number)],
+        }),
+      );
+      await open();
+      return "";
     case "away":
       renameSync(planFile, `${planFile}.away`);
       mkdirSync(planFile); // a folder of its name: neither read nor written
@@ -419,6 +484,16 @@ try {
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "start");
   must("commission", proj);
+  if (live)
+    for (const a of [
+      ["init", "-q", "-b", "main"],
+      ["commit", "-q", "--allow-empty", "-m", "start"],
+    ])
+      spawnSync("git", ["-c", "user.email=p@x", "-c", "user.name=p", ...a], {
+        cwd: away,
+        windowsHide: true,
+      });
+  if (live) must("commission", away);
   plan();
   if (live) await startStore();
   install();
@@ -428,7 +503,14 @@ try {
   );
   writeFileSync(
     join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1200] }),
+    JSON.stringify({
+      state: "windowed",
+      bounds: [
+        0,
+        0,
+        ...(process.env.T62_SIZE ?? "1900x1200").split("x").map(Number),
+      ],
+    }),
   );
   await open();
   console.log(`ready ${root} ${appHome}`);
@@ -458,6 +540,9 @@ try {
     n++;
     idle = Date.now();
   }
+} catch (e) {
+  console.log(`error: ${e instanceof Error ? e.message : String(e)}`);
+  process.exitCode = 1;
 } finally {
   await close().catch(() => {});
   core.stop();

@@ -158,7 +158,16 @@ const click = (e: unknown) => (arg(e, "on_click") as Any)(null, cx);
 const key = (e: unknown, k: string, modifiers = {}) =>
   (arg(e, "on_key_down") as Any)({ key: k, modifiers }, cx);
 const t = new Proxy({}, { get: () => "#000000" });
-const settle = () => Bun.sleep(30);
+// Until nothing is being saved: a busy computer takes longer than any fixed wait.
+const settle = async () => {
+  await Bun.sleep(30);
+  const forms = (globalThis as Any).__fvPlanEditUi.forms;
+  for (let i = 0; i < 400; i++) {
+    if (![...forms.values()].some((f: Any) => f.saving)) break;
+    await Bun.sleep(10);
+  }
+  await Bun.sleep(10);
+};
 
 const CTX = { key: "local|c:/x", name: "x", fleet: "local", root: "C:/x" };
 const epic = (id: string, more = {}) => ({
@@ -295,6 +304,21 @@ describe("the keys on a row", () => {
     p.press("p");
     expect((globalThis as Any).__fvPlanEditUi.menu).toContain("P2");
     p.press("escape");
+    expect((globalThis as Any).__fvPlanEditUi.menu).toBeNull();
+  });
+
+  test("a list opened by a click takes a number too, on a row and in the panel", async () => {
+    const p = page();
+    click(p.row("P2"));
+    click(byId(p.draw().tree, `mp-pe-${p.ns}-row-prio-P3`));
+    p.press("1");
+    click(p.part("panel-prio-P2"));
+    p.press("4");
+    await settle();
+    expect(calls.map((c) => c.slice(2, 5))).toEqual([
+      ["P3", "--priority", "urgent"],
+      ["P2", "--priority", "low"],
+    ]);
     expect((globalThis as Any).__fvPlanEditUi.menu).toBeNull();
   });
 
