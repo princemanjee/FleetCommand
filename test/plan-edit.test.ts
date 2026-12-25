@@ -1,0 +1,316 @@
+// Task P30.SS1.SH1.T62: the rules of editing, prioritising and ordering a plan from the two pages that show it
+// (mods/fleet-view/planedit.js), and the panel both pages open an item in (planeditview.js).
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  type RecordedElement,
+  type RecordedOp,
+  setRecordElements,
+} from "./herdr-mod-mock.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
+type Any = any;
+const load = (f: string): Promise<Any> =>
+  import(
+    pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", f)).href
+  );
+let pe: Any;
+let art: Any;
+beforeAll(async () => {
+  pe = await load("planedit.js");
+  art = await load("artifacts.js");
+});
+beforeEach(() => pe.resetEditsForTest());
+
+const CTX = { key: "local|c:/x", name: "x", fleet: "local", root: "C:/x" };
+const ITEMS = [
+  {
+    id: "P1",
+    level: "epic",
+    parent: null,
+    title: "Core",
+    status: "doing",
+    desc: "one\ntwo",
+    priority: "high",
+  },
+  { id: "P2", level: "epic", parent: null, title: "Edge", desc: "" },
+  { id: "P3", level: "epic", parent: null, title: "Last", desc: "" },
+  { id: "P1.SS1", level: "feature", parent: "P1", title: "Dock", desc: "" },
+];
+const ids = (v: Any, parent = "") =>
+  (v.kids.get(parent) ?? []).map((x: { id: string }) => x.id);
+const item = (v: Any, id: string) => v.byId.get(id);
+const with_ = (id: string, more: object) =>
+  ITEMS.map((x) => (x.id === id ? { ...x, ...more } : x));
+
+describe("order and priority", () => {
+  test("siblings with an order come first by it, the others after them as the plan has them", () => {
+    const v = pe.planView(null, with_("P3", { order: 1 }));
+    expect(ids(v)).toEqual(["P3", "P1", "P2"]);
+  });
+
+  test("an item with no priority of its own shows its parent's, and the sort goes by what it shows", () => {
+    const v = pe.planView(
+      null,
+      with_("P3", { priority: "urgent" }),
+      "priority",
+    );
+    expect(ids(v)).toEqual(["P3", "P1", "P2"]);
+    const p = pe.priorityOf(v.byId, item(v, "P1.SS1"));
+    expect([p.value, p.from.id]).toEqual(["high", "P1"]);
+    expect(pe.priorityOf(v.byId, item(v, "P2"))).toEqual({
+      value: "normal",
+      from: null,
+    });
+  });
+
+  test("Move up, Move down and To top name the sibling fleetctl puts it by", () => {
+    const l = ["a", "b", "c"];
+    expect(pe.stepMove(l, "b", "up")).toEqual({
+      ids: ["b", "a", "c"],
+      how: ["--above", "a"],
+    });
+    expect(pe.stepMove(l, "b", "down")).toEqual({
+      ids: ["a", "c", "b"],
+      how: ["--below", "c"],
+    });
+    expect(pe.stepMove(l, "c", "top").how).toEqual(["--top"]);
+    expect(pe.stepMove(l, "a", "up")).toBeNull();
+    expect(pe.stepMove(l, "a", "top")).toBeNull();
+    expect(pe.stepMove(l, "c", "down")).toBeNull();
+  });
+
+  test("a row dropped among its siblings lands before or after a sibling's whole open branch", () => {
+    const rows = [
+      { id: "P1", parent: null, depth: 0 },
+      { id: "P1.SS1", parent: "P1", depth: 1 },
+      { id: "P1.SS2", parent: "P1", depth: 1 },
+      { id: "P2", parent: null, depth: 0 },
+      { id: "P3", parent: null, depth: 0 },
+    ];
+    expect(pe.dropAt(rows, "P3", 0.2)).toEqual({ slot: 0, line: 0 });
+    // The pointer over P1's last child: after all of P1, never inside it.
+    expect(pe.dropAt(rows, "P3", 2.4)).toEqual({ slot: 1, line: 3 });
+    expect(pe.dropAt(rows, "P1", 9)).toEqual({ slot: 3, line: 5 });
+    // A Space Station moves among its own Planet's, however far the pointer goes.
+    expect(pe.dropAt(rows, "P1.SS1", 9)).toEqual({ slot: 2, line: 3 });
+    const l = ["P1", "P2", "P3"];
+    expect(pe.slotMove(l, "P3", 1)).toEqual({
+      ids: ["P1", "P3", "P2"],
+      how: ["--above", "P2"],
+    });
+    expect(pe.slotMove(l, "P1", 3)).toEqual({
+      ids: ["P2", "P3", "P1"],
+      how: ["--below", "P3"],
+    });
+    expect(pe.slotMove(l, "P2", 1)).toBeNull();
+    expect(pe.slotMove(l, "P2", 2)).toBeNull();
+  });
+});
+
+describe("a change made here", () => {
+  test("shows at once, goes to fleetctl with only what changed, and is told as saved", async () => {
+    const sent: string[][] = [];
+    let release = (_: unknown) => {};
+    const done = pe.saveFields(
+      CTX,
+      ITEMS[0],
+      { title: "New", desc: "a\n\nb" },
+      (argv: string[]) => {
+        sent.push(argv);
+        return new Promise((r) => {
+          release = r;
+        });
+      },
+    );
+    await Promise.resolve();
+    expect(item(pe.planView(CTX.key, ITEMS), "P1").title).toBe("New");
+    expect(pe.saveNote(CTX.key, "P1").state).toBe("saving");
+    release({ ok: true });
+    expect(await done).toBeNull();
+    expect(sent).toEqual([
+      [
+        "plan",
+        "set",
+        "P1",
+        "--title",
+        "New",
+        "--desc",
+        "a\n\nb",
+        "--root",
+        "C:/x",
+      ],
+    ]);
+    expect(pe.saveNote(CTX.key, "P1").state).toBe("saved");
+  });
+
+  test("an older copy never puts the old value back; a newer one wins", async () => {
+    await pe.saveFields(CTX, ITEMS[0], { title: "New" }, async () => ({
+      ok: true,
+    }));
+    for (let i = 0; i < 3; i++)
+      expect(item(pe.planView(CTX.key, ITEMS), "P1").title).toBe("New");
+    // Someone changed it again since: that is what shows.
+    const newer = with_("P1", { title: "Newer" });
+    expect(item(pe.planView(CTX.key, newer), "P1").title).toBe("Newer");
+    expect(item(pe.planView(CTX.key, newer), "P1").title).toBe("Newer");
+  });
+
+  test("a second change before the copy has the first still shows, and the copy's old value stays out", async () => {
+    const ok = async () => ({ ok: true });
+    await pe.saveFields(CTX, ITEMS[0], { title: "Two" }, ok);
+    const drawn = item(pe.planView(CTX.key, ITEMS), "P1");
+    await pe.saveFields(CTX, drawn, { title: "Three" }, ok);
+    expect(item(pe.planView(CTX.key, ITEMS), "P1").title).toBe("Three");
+  });
+
+  test("one that is not saved is taken back, with the reason in plain words", async () => {
+    const why = await pe.saveFields(
+      CTX,
+      ITEMS[0],
+      { priority: "urgent" },
+      async () => ({ ok: false, err: "machine mac is unreachable" }),
+      { where: "Mac" },
+    );
+    expect(why).toBe("Mac cannot be reached now.");
+    expect(item(pe.planView(CTX.key, ITEMS), "P1").priority).toBe("high");
+    expect(pe.saveNote(CTX.key, "P1")).toMatchObject({ state: "failed", why });
+  });
+
+  test("a short row that says nothing of the details keeps the ones just saved", async () => {
+    await pe.saveFields(CTX, ITEMS[0], { desc: "new" }, async () => ({
+      ok: true,
+    }));
+    const short = ITEMS.map(({ desc: _d, ...x }) => x);
+    expect(item(pe.planView(CTX.key, short), "P1").desc).toBe("new");
+    expect(pe.isShort(short)).toBe(true);
+    expect(pe.isShort(ITEMS)).toBe(false);
+  });
+
+  test("moves go one after another and hold against the older order", async () => {
+    const sent: string[] = [];
+    const send = async (argv: string[]) => {
+      sent.push(argv.slice(2, 5).join(" "));
+      return { ok: true };
+    };
+    const l = ["P1", "P2", "P3"];
+    const a = pe.saveOrder(CTX, ITEMS[2], pe.stepMove(l, "P3", "up"), l, send);
+    expect(ids(pe.planView(CTX.key, ITEMS))).toEqual(["P1", "P3", "P2"]);
+    const m = ["P1", "P3", "P2"];
+    const b = pe.saveOrder(CTX, ITEMS[2], pe.stepMove(m, "P3", "up"), m, send);
+    await Promise.all([a, b]);
+    expect(sent).toEqual(["P3 --above P2", "P3 --above P1"]);
+    expect(ids(pe.planView(CTX.key, ITEMS))).toEqual(["P3", "P1", "P2"]);
+    // The plan's copy has it now; a later order from elsewhere is then the plan's.
+    const now = with_("P3", { order: -1 });
+    expect(ids(pe.planView(CTX.key, now))).toEqual(["P3", "P1", "P2"]);
+    expect(ids(pe.planView(CTX.key, with_("P2", { order: -1 })))).toEqual([
+      "P2",
+      "P1",
+      "P3",
+    ]);
+  });
+
+  test("a move that is refused puts the row back", async () => {
+    const l = ["P1", "P2", "P3"];
+    const why = await pe.saveOrder(
+      CTX,
+      ITEMS[2],
+      pe.stepMove(l, "P3", "top"),
+      l,
+      async () => ({ ok: false, err: "fleetctl plan: unknown verb move" }),
+    );
+    expect(why).toContain("too old");
+    expect(ids(pe.planView(CTX.key, ITEMS))).toEqual(l);
+  });
+
+  test("a priority taken off is sent as none", () => {
+    expect(pe.setCall(CTX, "P1.SS1", { priority: "" })).toEqual([
+      "plan",
+      "set",
+      "P1.SS1",
+      "--priority",
+      "none",
+      "--root",
+      "C:/x",
+    ]);
+  });
+});
+
+describe("an edit being typed", () => {
+  test("is kept whole, and a save sends only what differs from what the edit began with", () => {
+    const base = { title: "Core", desc: "one", priority: "" };
+    const d = { title: "Core ", desc: "one\ntwo", priority: "", base };
+    expect(pe.unpackDraft(pe.packDraft(d))).toEqual(d);
+    expect(pe.changesOf(d)).toEqual({ desc: "one\ntwo" });
+    expect(pe.changesOf({ ...d, desc: "" })).toEqual({ desc: "" });
+    expect(pe.unpackDraft("")).toBeNull();
+    expect(pe.unpackDraft("{")).toBeNull();
+  });
+});
+
+describe("the panel", () => {
+  const ops = (e: unknown): RecordedOp[] =>
+    (e as RecordedElement | undefined)?.__ops ?? [];
+  const arg = (e: unknown, name: string) =>
+    ops(e).find(([n]) => n === name)?.[1][0];
+  const children = (e: unknown): unknown[] =>
+    ops(e)
+      .filter(([n]) => n === "child" || n === "children")
+      .flatMap(([n, a]) => (n === "children" ? (a[0] as unknown[]) : [a[0]]));
+  const byId = (e: unknown, id: string): unknown =>
+    arg(e, "id") === id
+      ? e
+      : children(e)
+          .map((c) => (c && typeof c !== "string" ? byId(c, id) : undefined))
+          .find(Boolean);
+  const texts = (e: unknown): string[] =>
+    children(e).flatMap((c) =>
+      typeof c === "string" ? [c] : c ? texts(c) : [],
+    );
+  const cx: Any = {
+    notify() {},
+    stop_propagation() {},
+    spawn: (f: Any) => f(cx),
+  };
+  const click = (e: unknown) => (arg(e, "on_click") as Any)(null, cx);
+  const t = new Proxy({}, { get: () => "#000000" });
+  beforeAll(() => setRecordElements(true));
+  afterAll(() => setRecordElements(false));
+
+  test("a Planet, a Space Station and the rest open with their full details, line by line, and Edit", () => {
+    const ns = "t62";
+    let tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
+    click(byId(tree, `mp-pt-${ns}-P1`));
+    tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
+    const words = texts(byId(tree, `mp-pt-${ns}-detail`));
+    for (const w of ["Epic P1", "Core", "one", "two", "Edit", "Move down"])
+      expect(words).toContain(w);
+    click(byId(tree, `mp-pt-${ns}-P1.SS1`));
+    tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
+    expect(texts(byId(tree, `mp-pt-${ns}-detail`))).toContain("Feature P1.SS1");
+    click(byId(tree, `mp-pe-${ns}-edit`));
+    tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
+    expect(byId(tree, `mp-pe-${ns}-form`)).toBeDefined();
+    expect(texts(byId(tree, `mp-pe-${ns}-form`))).toContain(
+      "Same as P1 (High)",
+    );
+  });
+
+  test("a report's breakdown opens, says why it cannot be changed, and has no Edit", () => {
+    const ns = "t62r";
+    const o = { why: "This breakdown belongs to a report." };
+    click(byId(art.planTree(t, ITEMS, ns, null, o), `mp-pt-${ns}-P1`));
+    const tree = art.planTree(t, ITEMS, ns, null, o);
+    expect(texts(tree)).toContain(o.why);
+    expect(byId(tree, `mp-pe-${ns}-edit`)).toBeUndefined();
+  });
+});

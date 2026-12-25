@@ -16,6 +16,8 @@ import {
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
+import { planCtx, withEdits, editVersion } from "./planedit.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planRows, priorityChip, rowMark, itemPanel, bindPlanKeys, planSaved } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -113,28 +115,48 @@ const stop = (_e, cx) => cx.stop_propagation();
 const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[status] ?? "#9aa3ad");
 
 // ---------------------------------------------------------------- tree
-function treeView(host, t, p, s) {
-  const rows = treeRows(s.model, s.open);
-  return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
-    // A task opens to its work items and shows its detail; a work item shows its detail (task P10.SS1.SH1.T84).
-    const isTask = item.level === "task";
-    const isItem = item.level === "item";
-    const click = (_e, cx) => {
-      if (isTask || isItem) selectTask(p, s, item.id); else { s.scope = s.scope === item.id ? null : item.id; }
+// The model as it is drawn: the changes made here and the sort over the plan's own (task P30.SS1.SH1.T62), worked out when one
+// of them changed. `o` is what planeditview.js needs to edit and move its items.
+function editable(host, p, s, cx) {
+  const ctx = planCtx(p), sort = planSort();
+  const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
+  if (s.viewOf !== s.model || s.viewSig !== sig) { s.view = withEdits(s.model, ctx?.key ?? null, sort); s.viewOf = s.model; s.viewSig = sig; }
+  if (ctx && s.sel && s.view.byId.get(s.sel)?.desc === undefined) wantFull(ctx, cx); // a short row, with no details
+  return {
+    host, ns: "plan", ctx, sort, sel: s.sel, names: (l) => s.model.names[l] ?? l,
+    why: ctx ? "" : "This project has no folder here, so its plan cannot be changed.",
+    view: { items: s.view.items, byId: s.view.byId, kids: { get: (id) => s.view.children.get(id === "" ? null : id) } },
+    pick: (id) => selectItem(p, s, id),
+    close: (cx) => { s.sel = null; s.scope = null; cx.notify(); },
+    refresh: (cx) => { planSaved(ctx, cx); if (Array.isArray(p?.planItems)) host.reload?.(cx); else reloadPlan(host, p, cx); },
+  };
+}
+// A row's click: the item opens in the panel; a Planet, Space Station or Ship is also the board's scope.
+function selectItem(p, s, id) {
+  selectTask(p, s, id);
+  const level = s.model.byId.get(id)?.level;
+  if (level !== "task" && level !== "item") s.scope = id;
+}
+function treeView(o, t, p, s) {
+  const rows = treeRows(s.view, s.open);
+  return planRows(o, t, rows.map(({ item, depth }) => ({ id: item.id, parent: item.parent, depth })), rows.map(({ item, depth, counts, hasKids, open }) => {
+    const toggle = hasKids ? (cx) => {
+      if (open) s.open.delete(item.id);
       // A Planet opened: its tasks are read ahead of the rest of the plan (T230), so they show within the 3 s.
-      if (hasKids) {
-        if (open) s.open.delete(item.id);
-        else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(p.name, item.id); }
-      }
+      else { s.open.add(item.id); if (item.level === "epic") livePrioritizePlanet(p.name, item.id); }
       cx.notify();
-    };
-    return h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
-      .bg(s.sel === item.id || s.scope === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)).on_click(click)
-      .child(hasKids ? iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11) : div().flex_none().w(11))
+    } : null;
+    const mark = rowMark(o, t, item);
+    return planRow(o, t, h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
+      .bg(s.sel === item.id || s.scope === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)), item, { toggle, open })
+      .child(hasKids ? div().id(`mp-plan-tw-${item.id}`).flex_none().w(11).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); })
+        .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11)) : div().flex_none().w(11))
       .child(statusDot(item.status))
       .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level]))
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title))
+      .when(Boolean(mark), (el) => el.child(mark))
+      .child(priorityChip(o, t, item))
       .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
         .child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))
         .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
@@ -169,7 +191,7 @@ export const CARDS = 20;
 function board(host, t, p, s) {
   // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
-  if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
+  if (s.colsOf !== s.view || s.colsScope !== s.scope) { s.cols = boardColumns(s.view, s.scope); s.colsOf = s.view; s.colsScope = s.scope; }
   const cols = s.cols, most = (st) => s.cards?.[st] ?? CARDS;
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
@@ -294,7 +316,7 @@ function messageStates(t, m) {
   return v_flex().gap(2).children(m.rows.map((l, i) => div().id(`mp-plan-msg-${i}`).text_size(T.text.xs).text_color(t.foreground).whitespace_normal().child(l)));
 }
 
-function panelBody(host, t, p, s, x) {
+function tabBody(host, t, p, s, x) {
   const root = rootOf(p);
   const st = s.panel;
   const out = (key, empty) => {
@@ -350,19 +372,20 @@ function detailView(t, s, x, skillSources) {
     .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(r.value))));
 }
 
-function taskPanelView(host, t, p, s, x) {
-  const path = pathNames(s.model, x);
+// The panel of the open item, whatever its level: its title, full details, priority and Edit (planeditview.js), and below them
+// a Task's run, chat, changes, terminal and merge, or a work item's run.
+function itemPanelView(host, o, t, p, s, x) {
+  const path = pathNames(s.view, x);
   const tabs = x.level === "task" ? PANEL_TABS : PANEL_TABS.slice(0, 1);
   if (x.level !== "task") s.tab = "detail";
-  return v_flex().id("mp-plan-panel").w(360).flex_none().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.lg).gap(T.sp.md)
-    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(path.map((n) => `${n.name} ${n.title}`).join(" › ")))
-    .child(div().text_size(T.text.lg).font_semibold().whitespace_normal().child(x.title))
-    .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(statusDot(x.status)).child(TASK_EN[x.status] ?? x.status)
-      .child(div().child(x.id)).child(div().text_color((PRIO[x.priority] ?? PRIO.normal)[1]).child((PRIO[x.priority] ?? PRIO.normal)[0])))
-    .child(h_flex().gap(T.sp.lg).children(tabs.map(([k, label]) => div().id(`mp-plan-tab-${k}`).cursor_pointer().h(T.h.rowDense)
+  const extra = x.level !== "task" && x.level !== "item" ? null : v_flex().gap(T.sp.md)
+    .when(tabs.length > 1, (el) => el.child(h_flex().gap(T.sp.lg).children(tabs.map(([k, label]) => div().id(`mp-plan-tab-${k}`).cursor_pointer().h(T.h.rowDense)
       .text_size(T.text.sm).font_medium().text_color(s.tab === k ? t.foreground : t.muted)
-      .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label))))
-    .child(scrollY("mp-plan-panel-body", v_flex().gap(T.sp.md).child(panelBody(host, t, p, s, x)), { grow: false }));
+      .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label)))))
+    .child(tabBody(host, t, p, s, x));
+  const c = countsOf(s.view, x.id);
+  return itemPanel(o, t, x, { path: path.map((n) => `${n.name} ${n.title}`).join(" › "), status: [TASK_EN[x.status] ?? x.status, TASK_COLOR[x.status] ?? "#9aa3ad"],
+    progress: extra ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
 }
 
 // ---------------------------------------------------------------- the tab
@@ -408,21 +431,29 @@ export function planTab(host, t, p, cx) {
     if (s.model.byId.get(pc).level === "epic") { s.open.add(pc); livePrioritizePlanet(p.name, pc); } else selectTask(p, s, pc);
   }
   planDrawn(p, s, reading);
-  const x = s.sel ? s.model.byId.get(s.sel) : null;
-  const scope = s.scope ? s.model.byId.get(s.scope) : null;
+  readDrafts(cx);
+  bindPlanKeys(cx);
+  const o = editable(host, p, s, cx);
+  const x = s.sel ? s.view.byId.get(s.sel) : null;
+  const scope = s.scope ? s.view.byId.get(s.scope) : null;
+  const panel = x ? itemPanelView(host, o, t, p, s, x) : null;
+  // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
+  const aside = Boolean(panel && host.takeSide);
+  if (aside) { host.takeSide(); host.side = panel; }
   const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.sm).text_color(t.muted).child(head))
         .child(div().flex_1())
+        .child(sortSwitch(t, "plan"))
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
-      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
+      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(o, t, p, s)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "Board: while the plan is read" : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
-    .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
+    .when(Boolean(panel) && !aside, (el) => el.child(v_flex().id("mp-plan-panel").w(400).flex_none().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.lg).child(panel)));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
