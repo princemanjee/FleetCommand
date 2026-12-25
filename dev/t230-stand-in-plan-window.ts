@@ -97,7 +97,8 @@ const trace = (s: string) =>
 // ---- the store: a websocket FakeStore on 127.0.0.1
 const store = new FakeStore();
 // Replies of at most 32 KB: a plan's page sent in one burst overruns the socket and Bun drops frames (see below).
-store.pageBytes = 32 * 1024;
+// T230_PAGE_BYTES: the reply cap (default 32 KB, the stand-in's cap so far); 262144 is what the window asks for.
+store.pageBytes = Number(process.env.T230_PAGE_BYTES ?? 32 * 1024);
 const sockets = new Set<{ close: () => void }>();
 const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
   hostname: "127.0.0.1",
