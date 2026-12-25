@@ -1080,7 +1080,7 @@ if (import.meta.main) {
               : `watcher running, pid ${r.pid}`
             : r.stopped !== undefined
               ? `watcher: ${r.problem}`
-              : `watcher: not started (${r.problem}); it is tried again every minute, or run \`fleetctl watch --terminal\``,
+              : `watcher: not started (${r.problem}); it is tried again every 30 s, or run \`fleetctl watch --terminal\``,
         );
       } catch {}
     }

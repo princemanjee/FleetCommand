@@ -138,7 +138,7 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | -
   --ensure      as --terminal, but first wait for herdr-core to answer, up to 12 hours, and leave a
                 watcher stopped with \`watch stop\` stopped (what the timer runs)
   stop          end the watcher and keep it stopped until it is started by hand (--terminal, hq)
-  autostart     the timer that runs \`watch --ensure\` every minute while you are signed in, so a
+  autostart     the timer that runs \`watch --ensure\` every 30 s while you are signed in, so a
                 watcher that ended is started again; install and upgrade turn it on`;
 
 /** The name the watcher terminal had before each machine got its own; still found and reused. */
@@ -233,8 +233,9 @@ async function startNow(
     });
     started = true;
   }
-  // Checked about twice a second: each check of a Windows pid starts a process of its own.
-  const deadline = Date.now() + (o.waitMs ?? 10_000);
+  // Checked about twice a second: each check of a Windows pid starts a process of its own. In a terminal that was there
+  // already only a start typed by hand can be under way (oneAtATime holds off the others): a short look is enough.
+  const deadline = Date.now() + (o.waitMs ?? (started ? 10_000 : 2_000));
   for (;;) {
     const h = runningWatcher(paths);
     if (h !== undefined) return { ok: true, pid: h.pid, started };

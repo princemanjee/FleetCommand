@@ -93,7 +93,7 @@
       "probe": {
         "pidfile": "<fleet home>/watcher/watch.pid"
       },
-      "keeper": "com.fleetcommand.watcher (every minute: watch --ensure)",
+      "keeper": "com.fleetcommand.watcher (every 30 s: watch --ensure)",
       "host": "every",
       "may_run_on": [
         "every"
