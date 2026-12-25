@@ -4565,14 +4565,12 @@ export function nextTask(project, name) {
   const order = { urgent: 0, high: 1, normal: 2, low: 3 };
   return project.tasks.filter((x) => x.agent === name && x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
 }
-// The engines an agent can run on. `argv` starts it, `login` signs it in. Antigravity's `login` only says where the
-// owner's own sign-in is (task P10.SS1.SH1.T229): FleetCommand never starts an agy sign-in, and agy started in a
-// core terminal on the Mac cannot read the Keychain, so it would show a sign-in menu while he is signed in.
+// The engines an agent can run on. `argv` starts it, `login` signs it in.
 export const ENGINES = {
   claude: { name: "Claude Code", short: "Claude", argv: ["claude"], login: ["claude"], color: "#c98a6c", glyph: "bot" },
   codex: { name: "Codex", short: "Codex", argv: ["codex", "--no-daemon"], login: ["codex", "login"], color: "#6aa58f", glyph: "terminal" },
   gemini: { name: "Gemini", short: "Gemini", argv: ["gemini"], login: ["gemini"], color: "#8e75b2", glyph: "zap" },
-  antigravity: { name: "Antigravity", short: "Antigravity", argv: ["agy"], login: ["fleetctl", "signin", "antigravity"], color: "#5f8fd0", glyph: "zap" },
+  antigravity: { name: "Antigravity", short: "Antigravity", argv: ["agy"], login: ["agy"], color: "#5f8fd0", glyph: "zap" },
 };
 export const engineOf = (app) => ENGINES[app] ?? ENGINES.claude;
 export const ENGINE_CHOICES = Object.entries(ENGINES).map(([k, e]) => [k, e.name]);
