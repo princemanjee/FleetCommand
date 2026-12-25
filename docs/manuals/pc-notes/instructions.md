@@ -2,7 +2,7 @@
 
 ## SSH from the PC to the Mac
 
-The PC reaches the Mac Studio with Windows' own OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`). The host block sits in `%USERPROFILE%\.ssh\config`:
+The PC reaches the Mac with Windows' own OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`). The host block sits in `%USERPROFILE%\.ssh\config`:
 
 ```
 Host my-mac

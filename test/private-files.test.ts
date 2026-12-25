@@ -109,6 +109,41 @@ test("a built site is judged too: the made-up question page passes, an old build
   ]);
 });
 
+// P24.SS3.SH1.T7. The values are put together here so that no file holds them as written.
+const FIRST = ["Pri", "nce"].join("");
+const OLD = [
+  `ask ${FIRST} first`,
+  `the ${["R", "OG"].join("")} laptop`,
+  `on the Mac ${["Stu", "dio"].join("")}`,
+  `${["mac", "studio"].join("")}s-mac-studio`,
+  `http://${["10", "1", "2", "3"].join(".")}:8095/`,
+];
+/** The owner's quotation in docs/adr/0012, which the check's list of allowed quotations names. */
+const QUOTE = `On the Mac in Docker, one copy restarted by Docker; the PC and ${["R", "OG"].join("")} reach it over the network they already use`;
+
+test("a publish refuses private text in a commit and in the built site; the author and an allowed quotation stand", () => {
+  const d = folder({
+    ...LIST,
+    "docs/a.md": OLD.join("\n"),
+    "docs/b.md": `- D6: "${QUOTE}"\nsee test/b49-screen-check-${["r", "og"].join("")}.test.ts`,
+    "creator.md": `I am ${FIRST} Rehman Manjee`,
+    "src/a.ts": OLD.join("\n"),
+  });
+  const at = commit(d);
+  // A line with two hits is said twice.
+  const lines = privateInCommit(d, at).map((l) => l.split(":", 2).join(":"));
+  expect([...new Set(lines)]).toEqual(OLD.map((_, i) => `docs/a.md:${i + 1}`));
+  const site = folder({
+    "creator.html": `${FIRST} Rehman Manjee`,
+    "docs/b.html": `<li>D6: “${QUOTE}”</li>`,
+    "assets/x.min.js": OLD.join("\n"),
+    "docs/a.html": `ok\n${OLD[0]}`,
+  });
+  expect(privateInSite(d, at, site)).toEqual([
+    "docs/a.html:2: the owner's name",
+  ]);
+});
+
 test("pages:publish --commit stops with a plain line and builds nothing", () => {
   const d = folder({ "docs/qpu/p0.8-test-set.md": "q" });
   const at = commit(d);

@@ -121,7 +121,7 @@ Where a decision was answered more than once, the newest answer is the one recor
 
 ## D17. Which Sector hosts StarFleet Command and Memory Alpha
 
-- Choice: None of the listed options (the plan had recommended the Mac Studio for both); the Fleet Admiral wrote his own.
+- Choice: None of the listed options (the plan had recommended the Mac for both); the Fleet Admiral wrote his own.
 - Answered: 2026-11-19.
 - The Fleet Admiral's words: "Starfleet command should be abl to run on any machine or all machines  each machine si its own fleet but like herdr i can control other fleets from my local interface.  right now mempalace is running on PC bubt it should work on what ever device i designate. for now it will be PC but include a migration tool incase i want to move the system components."
 - Plan's reading: Each machine is its own fleet, commanding only the repositories on that machine; another fleet is commanded from here through its own `fleetctl` over herdr-core. StarFleet Command can run in any Sector, either each fleet's own or one shared. Memory Alpha is the existing archive on the Windows PC, adopted in place, with the hosting machine a setting. `fleetctl migrate` moves either service, and a fleet selector is added to the screens. The plan fixes no machine for StarFleet Command; the first route setup decides.

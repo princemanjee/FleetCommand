@@ -2,10 +2,12 @@
 // that is not on the commit's own list of made-up ones (scripts/public-pictures.ts, the same code and the same list as
 // `bun run check:public`). scripts/pages-publish.ts asks twice: of the commit's tree before anything of it runs, so an
 // old commit that still holds the files is refused, and of the built folder before it is staged, so `--no-build`
-// cannot push an old build.
+// cannot push an old build. It asks about text too, by the rules of that check which need no knowledge of this
+// machine: private addresses, home folders, the owner's first name and the machines' names (P24.SS3.SH1.T7).
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { findPublished, isPublic, siteExcludes } from "./public-names.ts";
 import {
   type ListedPage,
   PICTURE_LIST,
@@ -109,6 +111,7 @@ function problems(
   files: { file: string; id?: string; bytes: Buffer }[],
   list: PublicList,
   madeUp: (f: { file: string; bytes: Buffer }) => boolean,
+  published: (file: string) => boolean,
 ): string[] {
   return files.flatMap((f) => {
     if (
@@ -122,9 +125,17 @@ function problems(
           ? null
           : pictureProblem(p, list.pictures)) ?? [],
     );
-    return [...new Set(bad)].map((what) => `${f.file}: ${what}`);
+    const text = published(f.file)
+      ? findPublished(f.file, f.bytes.toString("utf8")).map(
+          (t) => `${t.file}:${t.line}: ${t.what}`,
+        )
+      : [];
+    return [...[...new Set(bad)].map((what) => `${f.file}: ${what}`), ...text];
   });
 }
+
+/** The installers are copied into the built site's root, so their text is published too. */
+const INSTALLER = /^scripts\/install\.(sh|ps1|cmd)$/;
 
 const isPage = (pages: ListedPage[], file: string, bytes: Buffer) =>
   pages.some((p) => p.file === file && p.sha256 === pageHash(bytes));
@@ -145,7 +156,14 @@ const listOf = (files: Blob[]) =>
 export function privateInCommit(repo: string, commit: string): string[] {
   const files = filesOf(repo, commit);
   const list = listOf(files);
-  return problems(files, list, (f) => isPage(list.pages, f.file, f.bytes));
+  const config = files.find((f) => f.file === "_config.yml");
+  const excluded = siteExcludes(config?.bytes.toString("utf8") ?? "");
+  return problems(
+    files,
+    list,
+    (f) => isPage(list.pages, f.file, f.bytes),
+    (f) => INSTALLER.test(f) || isPublic(f, excluded),
+  );
 }
 
 /** The private files in a built site, judged by the list and the pages of the commit it is published as. */
@@ -163,7 +181,7 @@ export function privateInSite(
       file: path.slice(site.length + 1).replaceAll("\\", "/"),
       bytes: readFileSync(path),
     }));
-  return problems(files, list, (f) => {
+  const madeUp = (f: { file: string; bytes: Buffer }) => {
     if (isPage(list.pages, f.file, f.bytes)) return true;
     if (isRedirect(f.bytes.toString("utf8"))) return true;
     const from = tree.find(
@@ -174,7 +192,8 @@ export function privateInSite(
       isPage(list.pages, from.file, from.bytes) &&
       builtFrom(f.bytes.toString("utf8"), from.bytes.toString("utf8"))
     );
-  });
+  };
+  return problems(files, list, madeUp, () => true);
 }
 
 export const refusal = (what: string, found: string[]) =>
