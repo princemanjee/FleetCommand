@@ -343,7 +343,8 @@ async function openWindow(tag: string, first: boolean) {
     show: showWindowFlag(),
   });
   for (let i = 0; run(["status"]).status !== 0; i++) {
-    if (i > 120) throw new Error("no window");
+    // Three minutes: on a loaded PC a window after a restart took over one.
+    if (i > 360) throw new Error("no window");
     await sleep(500);
   }
   run(["do", "layout.switch", "--name", look]);
@@ -460,7 +461,8 @@ try {
   for (const [name, cmd] of [
     ["8-plan-tab-board", "fleet-view.go:project:FleetCommand@plan"],
     ["9-epics-page", "fleet-view.go:project:FleetCommand@epics"],
-    ["10-artifacts", "fleet-view.go:artifacts"],
+    // The breakdown, not the plan's text: the text names the plan's folder, which on this PC holds a home path.
+    ["10-artifacts", "fleet-view.plan-tree"],
   ] as const) {
     for (let i = 0; i < 3; i++) {
       run(["do", cmd]);
