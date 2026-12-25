@@ -132,16 +132,7 @@ function plan(): void {
     }),
   );
   must("plan", "import", file, "--root", proj);
-  if (!live) return;
-  must("plan", "import", file, "--root", away);
-  // That project is the other machine's alone: this computer's own list does not have it.
-  const list = join(fleetHome, "spacedocks.json");
-  if (!existsSync(list)) return;
-  const v = JSON.parse(readFileSync(list, "utf8"));
-  const not = (x: unknown) => !JSON.stringify(x).includes("Lighthouse");
-  if (Array.isArray(v.spacedocks)) v.spacedocks = v.spacedocks.filter(not);
-  else throw new Error("spacedocks.json has another shape now");
-  writeFileSync(list, JSON.stringify(v, null, 2));
+  if (live) must("plan", "import", file, "--root", away);
 }
 const planFile = join(proj, ".fleet", "ledger", "plan.json");
 const inPlan = (id: string): Record<string, unknown> =>
@@ -540,7 +531,17 @@ try {
         cwd: away,
         windowsHide: true,
       });
-  if (live) must("commission", away);
+  if (live) {
+    must("commission", away);
+    // That project is the other machine's alone: this computer's own list does not have it.
+    const { readSpacedockRegistry, writeSpacedockRegistry } = await import(
+      "../src/fleet-home.ts"
+    );
+    writeSpacedockRegistry(
+      fleetHome,
+      readSpacedockRegistry(fleetHome).filter((x) => x.name !== "Lighthouse"),
+    );
+  }
   plan();
   if (live) await startStore();
   install();
