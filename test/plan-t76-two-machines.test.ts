@@ -26,8 +26,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sectorSide } from "../src/fleet-sync.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { syncWithHome } from "../src/plan-home.ts";
+import { setPlanHome, syncWithHome } from "../src/plan-home.ts";
+import { runHomeSync } from "../src/plan-home-cli.ts";
 import { mergePlans, recordGone, type SharedPlan } from "../src/plan-merge.ts";
 import {
   clearedConflicts,
@@ -56,6 +58,7 @@ import { readUnreadable } from "../src/plan-unreadable.ts";
 import {
   folderSide,
   type OtherSide,
+  SwapUnavailable,
   shareWithOther,
 } from "../src/private-share.ts";
 
@@ -398,6 +401,122 @@ describe("a write to the home happens only on the copy that was read", () => {
       out: "plan-swap: written",
     });
     expect(titles(readPlan(pc))).toEqual(["Task 1", "Task 2"]);
+  });
+});
+
+describe("the check on the other machine", () => {
+  test("of several processes that name the same copy, one writes and the others are told it changed", async () => {
+    const { pc } = await fleet(planOf([task(1)]));
+    const expectHash = planTextHash(homeText(pc));
+    const texts = [2, 3, 4, 5].map((k) =>
+      serializeShared(planOf([task(1), task(k)])),
+    );
+    const said = await Promise.all(
+      texts.map(async (text) => {
+        const p = Bun.spawn(
+          [
+            process.execPath,
+            join(import.meta.dir, "..", "src", "cli.ts"),
+            "plan",
+            "swap",
+            "--expect",
+            expectHash,
+            "--root",
+            pc,
+          ],
+          { stdin: Buffer.from(text), stdout: "pipe", stderr: "pipe" },
+        );
+        const out = (await new Response(p.stdout).text()).trim();
+        expect(await p.exited).toBe(0);
+        return out;
+      }),
+    );
+    expect(said.filter((x) => x === "plan-swap: written")).toHaveLength(1);
+    expect(said.filter((x) => x === "plan-swap: changed")).toHaveLength(3);
+    expect(homeText(pc)).toBe(
+      texts[said.indexOf("plan-swap: written")] as string,
+    );
+  });
+
+  /** The link to a machine whose fleetctl answers `plan swap` with `r`. */
+  const linkTo = (r: { code: number; out?: string; err?: string }) => {
+    const calls: { argv: string[]; input?: string }[] = [];
+    const b64 = (t = "") => Buffer.from(t).toString("base64");
+    const client = {
+      call: async (_m: string, p: { argv: string[]; input?: string }) => {
+        const swap = p.argv.includes("swap");
+        if (swap) calls.push(p);
+        return {
+          code: swap ? r.code : 0,
+          ms: 1,
+          stdout: b64(swap ? r.out : "0.10.3\n"),
+          stderr: b64(swap ? r.err : ""),
+          timed_out: false,
+          truncated: false,
+        };
+      },
+    };
+    const side = sectorSide(client as never, {
+      name: "home",
+      target: "",
+      os: "Windows",
+      path: "W:/x",
+    });
+    return { side, calls };
+  };
+
+  test("the link sends the copy it read by its hash and the plan as input, and reads the answer", async () => {
+    const { side, calls } = linkTo({ code: 0, out: "plan-swap: changed\r\n" });
+    expect(await side.swap(REL, "old", "new")).toBe("changed");
+    expect(calls[0]?.argv.slice(-6)).toEqual([
+      "plan",
+      "swap",
+      "--expect",
+      planTextHash("old"),
+      "--root",
+      "W:/x",
+    ]);
+    expect(Buffer.from(calls[0]?.input ?? "", "base64").toString()).toBe("new");
+    const ok = linkTo({ code: 0, out: "plan-swap: written\n" });
+    expect(await ok.side.swap(REL, undefined, "new")).toBe("written");
+    // A failure is never read as an answer.
+    const bad = linkTo({ code: 1, err: "fleetctl plan: disk full" });
+    await expect(bad.side.swap(REL, "old", "new")).rejects.toThrow("disk full");
+  });
+
+  test("a home too old to check writes nothing: both copies stay, the line says to upgrade it, and the command says it is not merged", async () => {
+    const { pc, mac } = await fleet(planOf([task(1)]));
+    await addItem(mac, { level: "task", title: "Waits", parent: SHIP });
+    const before = homeText(pc);
+    const old = linkTo({
+      code: 1,
+      err: "Usage: fleetctl plan import <file> [--replace]\n",
+    });
+    await expect(old.side.swap(REL, "old", "new")).rejects.toThrow(
+      SwapUnavailable,
+    );
+    const fleetHome = join(base, `fleet-home${n}`);
+    mkdirSync(fleetHome, { recursive: true });
+    setPlanHome("t76-home", { fleetHome });
+    const out: string[] = [];
+    const code = await runHomeSync(
+      mac,
+      { json: false },
+      {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        fleetHome,
+        homeSide: async () => ({ ...folderSide(pc), swap: old.side.swap }),
+      },
+    );
+    expect(code).toBe(1);
+    expect(out.join("\n")).toContain("upgrade FleetCommand there");
+    expect(homeText(pc)).toBe(before);
+    expect(titles(readPlan(mac))).toContain("Waits");
+    // The First Mate was told, once.
+    expect(readUnreadable(mac)).toMatchObject([
+      { where: "home-busy", told: true },
+    ]);
   });
 });
 
