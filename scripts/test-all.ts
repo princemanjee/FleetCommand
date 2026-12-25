@@ -329,6 +329,9 @@ export async function runCommandGroup(
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
+    // Passed on purpose: without it Bun hands on the environment this process started with, so the
+    // groups never saw that the lock is held and waited on it (task P10.SS1.SH1.T238).
+    env: process.env,
   });
   const started = Date.now();
   let timedOut = false;
