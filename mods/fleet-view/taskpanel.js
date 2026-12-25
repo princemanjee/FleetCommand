@@ -8,7 +8,7 @@ import { h_flex, v_flex, TextareaState, Textarea, Popover, InputState, Input, Sc
 import { exec, run, shared, setShared } from "herdr";
 import {
   hp, engineHas, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
-  showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
+  showCenter, startAgent, statusColor, stateText, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
@@ -605,7 +605,7 @@ function terminalTab(host, t, p, x, w, live, events) {
       .child(v_flex().flex_1().min_w(0)
         .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(who && who !== x.agent ? `${x.agent} · ${who}` : x.agent ?? "Unassigned"))
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))
-          .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
+          .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(who ? stateText(p, agent ?? { name: who }, live ?? null) : "No agent")))
       .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
       .when(Boolean(w) && !w.pruned && Boolean(w.path) && !w.machine && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-shell", "Open live shell", () => { openTermShell(x.id, `Shell · #${x.id}`); }, { small: true, iconName: "terminal" })))
       .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {

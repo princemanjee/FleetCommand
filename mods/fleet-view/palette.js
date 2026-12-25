@@ -16,6 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
+  agentsText,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -443,7 +444,7 @@ export class Palette {
       const p = { ...raw, agents: (raw.agents ?? []).filter((a) => !isWatcher(a)) };
       // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
       const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(agentsText(p)), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
       for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {

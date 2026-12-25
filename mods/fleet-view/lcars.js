@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
+import { awayLine, wordText, fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown, crewNow, crewProjects, crewLive, sinceText, offText, machineShort, shortAgentName, showAgentTerminal, isWatcher } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -22,7 +22,6 @@ const C = {
 };
 const SPACE_COLORS = [C.tan, C.lilac, C.peach, C.blue, C.violet];
 const STATUS = { working: C.blue, blocked: C.red, done: C.gold, idle: C.violet };
-const WORD = { working: "WORKING", blocked: "NEEDS YOU", done: "DONE", idle: "STANDING BY" };
 const SIDE = 210; // sidebar width, matching the elbows
 const ARM = 20;   // horizontal arm thickness
 const GAP = 4;    // black separation between LCARS blocks
@@ -187,8 +186,11 @@ class LcarsPart {
         // Task P30.SS1.SH1.T13: each number is read as soon as its values are in, not at the next round 12 s later (the bar
         // said 00 WORKING meanwhile), and before the look for a Shepherdr, whose refused connection can take seconds.
         try { if (await sharedReady(c)) { ensureSpend(c, true); ensureHistory(c, true); } if (liveListed()) await liveListReady(); } catch {}
-        if (everyPageRead()) try { const all = await listAllProjects(), f = { ...shipCounts(all, { tasksKnown: false }), working: runningAgents(all).working }; if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
+        if (everyPageRead()) try { const all = await listAllProjects(), f = shipCounts(all); if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
       }
+      // Task P30.SS1.SH1.T63: the side panel names the fleet's agents. The window's terminals say who runs; what the projects
+      // add (who sleeps) is read here.
+      if (this.part === "side") { try { if (liveListed()) await liveListReady(); await listAllProjects(); } catch {} c.notify(); }
       let next = null;
       try { next = await shepherdr(); } catch {}
       this.polling = 0;
@@ -243,8 +245,15 @@ class LcarsPart {
 
   side() {
     const list = spaces() ?? [];
-    const crew = agents() ?? [];
-    try { setAgentOrder(crew.map((a) => a.address)); } catch {}
+    const here = agents() ?? [];
+    try { setAgentOrder(here.map((a) => a.address)); } catch {}
+    // Task P30.SS1.SH1.T63: every agent of the fleet, on every machine, each once (crew.js), not only the ones open in this
+    // window: it named one agent while eight worked.
+    const all = crewNow(crewProjects());
+    const other = all.running.filter((r) => r.state !== "working");
+    // An agent started by hand in this window is not in `fleetctl agent ls`: named last, in no count.
+    const known = new Set(all.running.map((r) => String(r.address)));
+    const own = here.filter((a) => !known.has(String(a.address)) && !isWatcher(a) && a.tab_name !== "fleet-watcher");
     const space = (s, i) => {
       const color = s.active ? C.orange : s.status === "blocked" ? C.red : SPACE_COLORS[i % SPACE_COLORS.length];
       return h_flex().id(`lcars-space-${s.id}`).w_full().h(40).flex_none().bg(color).items_end().justify_between().px(10).pb(2)
@@ -256,27 +265,45 @@ class LcarsPart {
         .child(div().text_size(12).child(`${two(s.index)}${s.machine ? "-" + up(s.machine) : ""}`))
         .child(div().text_size(15).truncate().child(up(s.name)));
     };
-    const member = (a) => h_flex().id(`lcars-agent-${a.address}`).w_full().h(40).flex_none().gap(6).items_center()
-      .cursor_pointer().hover((st) => st.opacity(0.85))
-      .on_click(() => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); })
-      .on_mouse_down("right", onRight(() => menu("pane", { pane: a.pane, terminal: a.address })))
-      .child(div().w(14).h_full().bg(STATUS[a.status] ?? C.gray).rounded_l(15)
-        .when(a.status === "blocked", (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 700 }))))
+    // One agent: its name, and under it what it does, its machine and its Task.
+    const line = (id, color, pulse, name, focused, sub, on) => h_flex().id(id).w_full().h(36).flex_none().gap(6).items_center()
+      .when(Boolean(on), (el) => el.cursor_pointer().hover((st) => st.opacity(0.85)).on_click(on))
+      .child(div().w(14).h_full().bg(color).rounded_l(15)
+        .when(pulse, (el) => el.when(moving(), (e) => e.loop("opacity", { from: 0.4, to: 1, period: 700 }))))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().text_size(13).font_weight(700).text_color(a.focused ? C.orange : C.tan).truncate()
-          .child(up(`${a.program?.name ?? a.app ?? "agent"} · ${a.tab_name}`)))
-        .child(div().text_size(11).text_color(STATUS[a.status] ?? C.gray).truncate()
-          .child(`${WORD[a.status] ?? up(a.status)} · ${up(a.space_name)}`)));
+        .child(div().text_size(13).font_weight(700).text_color(focused ? C.orange : C.tan).truncate().child(up(name)))
+        .child(div().text_size(11).text_color(color).truncate().child(sub)));
+    const seat = (r) => up(machineShort(r.machine));
+    const member = (r) => {
+      const w = here.find((a) => String(a.address) === String(r.address));
+      const open = () => { if (w) { run("agent.focus", { terminal: w.address }); showCenter("mp-terms"); } else showAgentTerminal(r.p, r.a.name, crewLive(r)); };
+      const el = line(`lcars-agent-${r.address || r.key}`, STATUS[r.state] ?? C.gray, r.state === "blocked", shortAgentName(r.name), Boolean(w?.focused),
+        [up(wordText(r.word)), seat(r), up(r.task)].filter(Boolean).join(" · "), open);
+      return w ? el.on_mouse_down("right", onRight(() => menu("pane", { pane: w.pane, terminal: w.address }))) : el;
+    };
+    const ownMember = (a) => line(`lcars-agent-${a.address}`, C.gray, false, `${a.program?.name ?? a.app ?? "agent"} · ${a.tab_name}`, Boolean(a.focused), `STARTED BY HAND · ${up(a.space_name)}`,
+      () => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); }).on_mouse_down("right", onRight(() => menu("pane", { pane: a.pane, terminal: a.address })));
+    // Before the agents are known the panel says so, never 00.
+    const read = all.running.length > 0 || everyPageRead();
+    const open = Boolean(shared("mp.lcarsAsleep"));
+    const list2 = v_flex().id("lcars-crew").w_full().flex_1().min_h(0).gap(2).pr(4).overflow_y_scrollbar()
+      .children(all.working.map(member))
+      .when(other.length > 0, (el) => el.child(slab("lcars-standby-label", C.gray, `not working ${two(other.length)}`, 20)).children(other.map(member)))
+      .children(all.away.map((m) => line(`lcars-away-${m.machine}${m.old ? "-old" : ""}`, C.red, false, `${machineShort(m.machine)}${m.rows.length ? ` · ${m.rows.length} not counted` : ""}`, false, up(awayLine(m)), null)))
+      .when(all.asleep.length > 0, (el) => el
+        .child(slab("lcars-asleep-label", C.gray, `${open ? "−" : "+"} asleep ${two(all.asleep.length)}`, 20, (e) => e.cursor_pointer().hover((st) => st.bg(C.violet)).on_click(() => setShared("mp.lcarsAsleep", !open))))
+        .when(open, (e) => e.children(all.asleep.map((r) => line(`lcars-asleep-${r.key}`, C.gray, false, shortAgentName(r.a.name), false, up([offText(r), machineShort(r.machine)].join(" · ")), null)))))
+      .when(own.length > 0, (el) => el.child(slab("lcars-own-label", C.gray, `in this window ${two(own.length)}`, 20)).children(own.map(ownMember)));
     return v_flex().id("lcars-side").size_full().bg(C.black).font_family(FONT).gap(GAP).on_mouse_down("right", onRight(globalMenu))
       .child(div().w_full().h(18).flex_none().bg(C.orange))
       .child(slab("lcars-spaces-label", C.peach, `spaces ${two(list.length)}`, 26))
       .children(list.map(space))
       .child(slab("lcars-space-new", C.gray, "+ new space", 30, (el) => el.cursor_pointer()
         .hover((st) => st.bg(C.violet)).on_click(() => newSpace()).on_mouse_down("right", onRight(newSpace))))
-      .child(slab("lcars-crew-label", C.lilac, `crew ${two(crew.length)}`, 26))
-      .child(v_flex().id("lcars-crew").w_full().flex_none().gap(2).pr(4).children(crew.map(member)))
+      .child(slab("lcars-crew-label", C.lilac, `crew ${read ? two(all.working.length) : "–"} working`, 26))
+      .child(list2)
       .children(this.shepherdr())
-      .child(div().w_full().flex_1().min_h(10).bg(C.gray));
+      .child(div().w_full().flex_none().h(18).bg(C.gray));
   }
 
   shepherdr() {
@@ -334,11 +361,13 @@ class LcarsPart {
   bottom() {
     const crew = agents() ?? [];
     const F = this.fleet;
-    const N = statusCounts(F, crew, needsYouNow());
+    // Who works is read at this draw from the window's terminals, as the side panel names them; the rest at the poll.
+    const now = crewNow(crewProjects());
+    const N = { ...statusCounts(F ? shipCounts(crewProjects()) : F, crew, needsYouNow()), working: now.working.length };
     const count = (s) => N[s] ?? 0;
     // A count not read yet is a dash, never 00.
     const read = everyPageRead() && (Boolean(F) || !liveListed());
-    const shown = (s) => (read || (s === "blocked" && Number.isFinite(needsYouNow())) ? two(count(s)) : "–");
+    const shown = (s) => (read || (s === "working" && now.running.length > 0) || (s === "blocked" && Number.isFinite(needsYouNow())) ? two(count(s)) : "–");
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
@@ -355,7 +384,7 @@ class LcarsPart {
       h_flex().size_full().bg(C.black).rounded_bl(22).items_center().gap(18).pl(18).pr(8).text_size(12).font_weight(700)
         .child(div().text_color(C.blue).child(`${shown("working")} WORKING`))
         .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${shown("blocked")} NEED YOU`))
-        .child(div().text_color(C.gold).child(`${shown("done")} DONE`))
+        .child(div().text_color(C.gold).child(`${shown("done")} FINISHED`))
         .child(div().text_color(C.lilac).child(`${two(fleetSize() ?? away + 1)} MACHINES`))
         .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
           .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))

@@ -6,10 +6,10 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
-  moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  crewOfProject, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
+  terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -17,6 +17,13 @@ import { projectsHeader } from "./projectsview.js";
 import { decisionsHeader, mailboxHeader } from "./decisions.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
+/** The map's line for the header. How many work and wait is asked at this draw: the map's own word is from its last one (P30.SS1.SH1.T63). */
+const mapSub = () => {
+  const said = shared("mp.mapSub");
+  if (!said) return null;
+  const c = shipCounts(crewProjects());
+  return String(said).replace(/^\d+ working · \d+ waiting/, () => `${c.working} working · ${c.waiting} waiting`);
+};
 // ------------------------------------------------------------ collapsing panels
 export const LEFT = { id: "mp-sidebar-col", open: 268, rail: 48, key: "mp.leftCollapsed" };
 export const RIGHT = { id: "mp-chat-col", open: 380, rail: 60, key: "mp.rightCollapsed" };
@@ -389,7 +396,7 @@ export class Header {
     const reveal = (sec) => () => setShared("mp.focus", { to: "sidebar", reveal: sec, at: Date.now() });
     const act = (id, ic, tip, onClick, opts) => iconButton(t, id, ic, onClick, tip, { size: 26, ...(opts ?? {}) });
     const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines", settings: "Settings", metrics: "Metrics" }[v.tab] ?? String(v.tab ?? "Overview"));
-    const agentPill = (la) => (la ? pill(t, { working: "Working", blocked: "Waiting for you", done: "Finished", idle: "Idle" }[la.status] ?? la.status, la.status === "working" ? OK : la.status === "blocked" ? WARN : "#9aa3ad") : pill(t, "Stopped", "#9aa3ad"));
+    const agentPill = (p, a, la) => pill(t, stateText(p, a, la), la?.status === "working" ? OK : la?.status === "blocked" ? WARN : "#9aa3ad");
 
     if (v.kind === "project") {
       const p = this.project;
@@ -401,14 +408,13 @@ export class Header {
         const lead = tile(a.name, { size: 16, glyph: "bot", color: "#5f7f76", radius: 8 });
         const items = p.loose || v.via === "agents" ? [["Agents", reveal("agents")], a.name]
           : [["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], ["Agents", () => pickTab("agents")], a.name];
-        return this.frame(t, crumbs(items, p.loose || v.via === "agents" ? lead : tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), agentPill(la)),
+        return this.frame(t, crumbs(items, p.loose || v.via === "agents" ? lead : tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), agentPill(p, a, la)),
           h_flex().gap(T.sp.xs).items_center().child(act("mp-h-amore", "more", "Agent actions  (.)", () => { const ref = this.ref(v); if (ref) modOf("actions", () => import("./actions.js")).then((m) => m.openActions(ref)); })),
           seg, null);
       }
-      const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
-      const working = live.filter((a) => a.status === "working").length;
+      const working = crewOfProject(p).working.length; // on every machine that holds it, as its Agents tab lists them (P30.SS1.SH1.T63)
       const paused = p.status === "paused";
-      const status = paused ? pill(t, "Paused", "#9aa3ad") : working ? pill(t, `${working} working`, OK) : pill(t, "Idle", "#9aa3ad");
+      const status = paused ? pill(t, "Paused", "#9aa3ad") : pill(t, `${working} working`, working ? OK : "#9aa3ad");
       const fleetOpts = isLocalFleet(p.fleet) ? {} : { fleet: p.fleet };
       if (!isEngineProject(p)) {
         const fm = projectKind(p).startsWith("fm-");
@@ -491,7 +497,7 @@ export class Header {
     if (v.kind === "clipboard") {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
     }
-    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
+    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, ((n) => `${n} machine${n === 1 ? "" : "s"}`)(machinesNow(this.machines).length));
     if (v.kind === "services") return this.frame(t, crumbs([["Machines", reveal("vms")], "Services"]), null, seg, "Which machine hosts which service");
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "limits") return this.frame(t, crumbs([["Agents", reveal("agents")], "Limits"]), null, seg, "How many agents run at once, and for how long a limit is lifted");
@@ -500,7 +506,7 @@ export class Header {
     if (v.kind === "tasks-page") return this.frame(t, crumbs(["Tasks"]), null, seg, null);
     if (v.kind === "projects-page") return this.frame(t, crumbs(["Projects"]), null, seg, projectsHeader());
     if (v.kind === "bugs") return this.frame(t, crumbs(["Bugs"]), act("mp-h-bug", "plus", "Report a bug", () => openForm("bug-report", {})), seg, bugsHeader().sub);
-    if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, shared("mp.mapSub") ?? null);
+    if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, mapSub());
     if (v.kind === "assimilations") {
       const h = assimilationsHeader();
       const newBtn = act("mp-h-anew", "plus", "New Assimilation", () => openForm("assimilation", {}));

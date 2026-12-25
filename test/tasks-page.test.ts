@@ -49,7 +49,7 @@ describe("task states in plain words (ticket 17)", () => {
     const w = (item: Record<string, unknown>) => model.taskState(item);
     expect(w({ status: "backlog" })).toBe("waiting");
     expect(w({ status: "todo" })).toBe("waiting");
-    expect(w({ status: "doing" })).toBe("working");
+    expect(w({ status: "doing" })).toBe("started, no agent");
     expect(w({ status: "blocked" })).toBe("waiting on you");
     expect(w({ status: "todo", hold: { state: "open" } })).toBe(
       "waiting on you",
@@ -75,7 +75,7 @@ describe("task states in plain words (ticket 17)", () => {
       },
     ]);
     expect(rows.map((r: Mod) => [r.repo, r.id, r.title, r.state])).toEqual([
-      ["app", "T1", "one", "working"],
+      ["app", "T1", "one", "started, no agent"],
       ["app", "T2", "two", "ready for you"],
     ]);
   });
@@ -242,11 +242,11 @@ describe("running agents with their task and state (ticket 19)", () => {
   it("names every agent state the way the owner reads it", () => {
     const w = (state: string) => model.agentState(state);
     expect(w("working")).toBe("working");
-    expect(w("idle")).toBe("waiting");
-    expect(w("blocked")).toBe("waiting on you");
-    expect(w("review")).toBe("ready for you");
-    expect(w("starting")).toBe("starting");
-    expect(w("error")).toBe("stopped with an error");
+    expect(w("idle")).toBe("waiting for orders");
+    expect(w("blocked")).toBe("waiting for orders");
+    expect(model.agentState("idle", "review")).toBe("finished");
+    expect(w("starting")).toBe("waiting for orders");
+    expect(w("error")).toBe("waiting for orders");
   });
 
   it("finds each agent's task by its terminal name, leaves out ended agents, and prefers a task fleetctl names", () => {
@@ -273,8 +273,8 @@ describe("running agents with their task and state (ticket 19)", () => {
       rows.map((r: Mod) => [r.address, r.repo, r.task, r.title, r.state]),
     ).toEqual([
       ["a", "app", "P1.SS1.SH1.T1", "one", "working"],
-      ["b", "app", "P1.SS1.SH1.T2", "two", "waiting"],
-      ["d", null, null, "", "waiting on you"],
+      ["b", "app", "P1.SS1.SH1.T2", "two", "finished"],
+      ["d", null, null, "", "waiting for orders"],
     ]);
   });
 
@@ -560,7 +560,7 @@ describe("the other machines' repos (P1.SS2.SH1.T13)", () => {
       model.taskRows(page.repos).map((r: Mod) => [r.repo, r.id, r.state]),
     ).toEqual([
       ["here", "T1", "waiting"],
-      ["there on pc", "P1.T1", "working"],
+      ["there on pc", "P1.T1", "started, no agent"],
     ]);
     expect(page.repos[2]).toMatchObject({
       name: "gone",
@@ -730,7 +730,7 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
     );
     expect(rows.map((r: Mod) => r.state)).toEqual([
       "waiting",
-      "working",
+      "started, no agent",
       "waiting on you",
       "ready for you",
     ]);
@@ -830,7 +830,7 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
       page.agents.map((a: Mod) => [a.address, a.task, a.title, a.state]),
     ).toEqual([
       ["w1:t7", working.id, working.title, "working"],
-      ["w1:t9", null, "", "waiting"],
+      ["w1:t9", null, "", "waiting for orders"],
     ]);
     expect(() => view.tasksView({}, theme, cx)).not.toThrow();
 

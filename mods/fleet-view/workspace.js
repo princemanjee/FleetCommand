@@ -12,12 +12,12 @@ import {
   view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
-  STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
+  stateText, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
+  liveUsable, livePageWait, livePageRead, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -174,12 +174,12 @@ export class Workspace {
       if (gone()) return;
       const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
-        this.machines = liveMachinesNow();
+        this.machines = liveMachineRows();
         this.projects = listAllProjectsLive();
       } else {
         // Machines is drawn from the copy first; what only this machine's programs know follows.
         if ((v.kind === "machines" || v.kind === "vm") && liveUsable()) {
-          this.machines = liveMachinesNow();
+          this.machines = liveMachineRows();
           this.projects = listAllProjectsLive();
           this.loadedKey = key;
           cx.notify();
@@ -478,7 +478,7 @@ export class Workspace {
         .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color).truncate().child(sub))));
   }
   kpis(t, p) {
-    const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
+    const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
     const open = openTaskCount(p.tasks);
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
@@ -490,7 +490,7 @@ export class Workspace {
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
-      this.kpi(t, "mp-k-agents", "bot", OK, agentsOf(p).length, "Agents", live.length ? `${live.length} live` : null),
+      this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
       this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", review ? `${review} in review` : null),
       this.kpi(t, "mp-k-doing", "loader", WARN, doing, "In progress"),
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked ? "needs a look" : null),
@@ -597,7 +597,7 @@ export class Workspace {
   // Machines tab, so both read the same and never end in a half-empty tile row.
   machineRow(t, p, n, full) {
     const stats = vmStats();
-    const m = this.machines.find((x) => x.name === n);
+    const m = machinesNow(this.machines).find((x) => x.name === n);
     const st = stats[n]; const [label, color] = vmHealth(st, m);
     const W = this.layoutW();
     const cw = this.contentW();
@@ -748,7 +748,7 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
-            .child(live ? pill(t, STATUS_EN[live.status] ?? live.status, statusColor(t, live.status)) : pill(t, isAsleep(p, name) ? "Asleep" : "Stopped", t.dim))
+            .child(pill(t, stateText(p, a, live), live ? statusColor(t, live.status) : t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
@@ -831,11 +831,11 @@ export class Workspace {
         .child(div().flex_none().w(120).child(meter(t, f.cur.progress ?? 0, null, 4)))
         .child(div().flex_none().w(36).text_right().text_size(T.text.xs).text_color(t.muted).child(`${f.cur.progress ?? 0}%`))
       : h_flex().w_full().h(T.h.rowTall).px(T.pad.card).items_center().text_size(T.text.sm).text_color(t.dim)
-        .child(p.loose ? (live ? "Talking with you in the chat." : "Stopped. A message in the chat starts it.") : live ? "No task in progress." : "Stopped · no task in progress.");
+        .child(p.loose ? (live ? "Talking with you in the chat." : `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.`) : live ? f.task || "No task in progress." : `${stateText(p, { ...f.a, name }, live)} · no task in progress.`);
     const action = h_flex().w_full().h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
       .child(k ? iconEl(k[0], k[1], 13) : iconEl(live ? "clock" : "square", t.dim, 13))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
-        .child(f.now ? f.now.text : live ? (live.status === "blocked" ? "Waiting for your answer" : STATUS_EN[live.status] ?? live.status) : "Not running"))
+        .child(f.now ? f.now.text : stateText(p, { ...f.a, name }, live)))
       .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
     const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
@@ -861,9 +861,11 @@ export class Workspace {
     const stats = vmStats();
     if (!names.length) return card(t, "mp-ag-acc").child(emptyLine(t, "mp-ag-acc-empty", p.loose ? "No machines yet." : "This project has no machines yet.",
       p.loose ? (engineHas("vm", "add") ? ["Add a machine", () => openForm("vm-add", {})] : null) : (p.herdr || engineHas("project", "attach")) ? ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })] : null));
+    // As they are now: the page's own copy of the list called a cut machine Online (task P30.SS1.SH1.T63).
+    const machines = machinesNow(this.machines);
     return card(t, "mp-ag-acc").overflow_hidden().py(T.sp.xs).children(names.map((n, i) => {
       const x = acc[n];
-      const m = this.machines.find((y) => y.name === n);
+      const m = machines.find((y) => y.name === n);
       const [label, color] = vmHealth(stats[n], m);
       const sudoAvail = Boolean(m?.sudo);
       return h_flex().id(`mp-ag-acc-${i}`).h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center()
@@ -1229,7 +1231,7 @@ export class Workspace {
               .child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.dim, 14))
               .child(agentAvatar(t, n, live, 28))
               .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n))
-                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(live ? STATUS_EN[live.status] ?? live.status : "Stopped")))
+                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live))))
               .when(blocked > 0, (el) => el.child(pill(t, `${blocked} blocked`, BAD)))
               .when(busy > 0, (el) => el.child(pill(t, `${busy} in progress`, WARN)))
               .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${doneN} done`)))
