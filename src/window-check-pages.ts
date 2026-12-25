@@ -88,7 +88,12 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
       title: "Spacedock: Activity",
       go: project("activity"),
     },
-    { id: "project-prs", title: "Spacedock: PRs", go: project("prs") },
+    {
+      id: "project-prs",
+      title: "Spacedock: PRs",
+      go: project("prs"),
+      none: [{ text: /^No open pull requests/, truth: "prs" }],
+    },
     {
       id: "project-machines",
       title: "Spacedock: Machines",
@@ -197,6 +202,14 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
       id: "assimilations",
       title: "Assimilations",
       go: "fleet-view.assimilations",
+      readings: [
+        {
+          what: "Assimilations, in the page",
+          find: /^(\d+) Assimilations? on every machine$/,
+          truth: ["assimilations"],
+        },
+      ],
+      none: [{ text: /^No Assimilation yet/, truth: "assimilations" }],
     },
     {
       id: "machines",
