@@ -11,6 +11,7 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,10 +28,11 @@ import {
   inboxPass,
   inboxPath,
   inboxView,
+  messageForAgent,
   newInboxTracker,
   sendInbox,
 } from "../src/inbox.ts";
-import { appendEvent } from "../src/ledger.ts";
+import { appendEvent, ledgerPath } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
   acceptItem,
@@ -283,11 +285,18 @@ test("when herdr-core gives no answer the comment is saved and the reason is sai
   expect(inboxView(repo, "T1")).toEqual([]);
 });
 
-test("the message typed to another machine's agent does not ask it to acknowledge a number of this machine's", async () => {
-  const repo = await repoWithTask();
+test("only a comment typed to another machine's agent leaves out the request to acknowledge it", async () => {
   const typed: string[] = [];
-  for (const address of ["far-pc/t7", "t7"]) {
-    await sendInbox(repo, "T1", "hello");
+  for (const [address, comment] of [
+    ["far-pc/t7", true],
+    ["far-pc/t7", false],
+    ["t7", true],
+    ["t7", false],
+  ] as const) {
+    const repo = await repoWithTask();
+    terminals = [agentAt(address)];
+    if (comment) await task(repo, "note", "T1", "hello", ...OWNER);
+    else await sendInbox(repo, "T1", "hello");
     const idle = { ...agentAt(address), status: { state: "idle" } };
     await inboxPass(
       repo,
@@ -303,7 +312,65 @@ test("the message typed to another machine's agent does not ask it to acknowledg
   expect(typed.map((t) => t.includes("fleetctl inbox ack"))).toEqual([
     false,
     true,
+    true,
+    true,
   ]);
+});
+
+test("Escape and control characters never reach the agent's terminal", async () => {
+  const repo = await repoWithTask();
+  const bad = "a\x1b[31mred\x1b[0m\x03 b\x07\x9bc\x7fd";
+  await task(repo, "note", "T1", bad, ...OWNER);
+  await sendInbox(repo, "T1", bad);
+  // One written by an older fleetctl stands in its file as it was.
+  const old = join(inboxPath(repo, "T1"), "0003.msg");
+  writeFileSync(old, `from: supervisor\nsent: x\n\n${bad}\n`);
+  const lines = inboxView(repo, "T1").map((m) => m.line);
+  expect(lines[0]).toStartWith("Comment on card T1: ared b c d [answer");
+  expect(lines[1]).toBe("ared b c d");
+  expect(messageForAgent("T1", 3, bad)).toContain(": ared b c d (when");
+});
+
+test("a comment whose receipt could not be written was sent all the same, and a retry sends no second one", async () => {
+  const repo = await repoWithTask();
+  const at = "2026-12-25T10:00:00.000Z";
+  const say = () => task(repo, "note", "T1", "blue", ...OWNER, "--at", at);
+  await dispatched(repo);
+  const ledger = ledgerPath(repo);
+  chmodSync(ledger, 0o444);
+  let first: Awaited<ReturnType<typeof say>>;
+  try {
+    first = await say();
+  } finally {
+    chmodSync(ledger, 0o644);
+  }
+  expect(first).toEqual({
+    code: 0,
+    out: ["ok", "sent to T1's agent as message 0001"],
+    err: [],
+  });
+  const card = (await comments(repo)).find((c) => c.text === "blue");
+  expect(card?.receipt).toMatchObject({
+    num: 1,
+    state: "accepted",
+  });
+  expect((await say()).out[1]).toBe("sent to T1's agent as message 0001");
+  expect(inboxView(repo, "T1").length).toBe(1);
+  // The same id once more, straight into the inbox: the same message.
+  const { request } = inboxView(repo, "T1")[0] ?? { request: "" };
+  expect((await sendInbox(repo, "T1", "blue", { request })).num).toBe(1);
+  expect(inboxView(repo, "T1").length).toBe(1);
+});
+
+test("a comment that looks like fleetctl's own option is text", async () => {
+  const { extractFleetFlag } = await import("../src/fleets.ts");
+  const repo = await repoWithTask();
+  for (const text of ["--fleet=pc", "--fleet", "--fleet-cwd=/x", "--"]) {
+    const args = ["task", "note", "T1", `--text=${text}`, "--by", "admiral"];
+    expect(extractFleetFlag(args)).toEqual({ rest: args });
+    expect((await task(repo, ...args.slice(1))).code).toBe(0);
+    expect((await comments(repo)).at(-1)?.text).toBe(text);
+  }
 });
 
 test("a note written in the agent's isolated copy is the agent's, with or without --by", async () => {
@@ -383,7 +450,9 @@ test("without --json each comment is a readable line", async () => {
   await dispatched(repo);
   await task(repo, "note", "T1", "hello", ...OWNER);
   const { out } = await task(repo, "comments", "T1");
-  expect(out[1]).toMatch(/^\S+ {2}owner {2}admiral: hello \(accepted\)$/);
+  expect(out.find((l) => l.includes("owner"))).toMatch(
+    /^\S+ {2}owner {2}admiral: hello \(accepted\)$/,
+  );
 });
 
 test("a note with no --by stands on the card and is sent to nobody", async () => {

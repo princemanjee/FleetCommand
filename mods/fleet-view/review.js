@@ -10,7 +10,7 @@ import { skeleton, kbd, hoverAction, relTime } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
-import { hp, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN, engineHas, liveHandle } from "./lib.js";
+import { hp, say, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN, engineHas, liveHandle } from "./lib.js";
 import { DEMO_MRS, DEMO_PROJECT } from "./demo.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
