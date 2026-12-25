@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { standInClass } from "../dev/dev-gate.ts";
+import { commitGateWork } from "../dev/gate-work.ts";
 import { listAgents } from "../src/adapters.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -28,7 +29,6 @@ import { scanFiles } from "../src/secrets-check.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { getVersion } from "../src/version.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
-import { commitGateWork } from "../dev/gate-work.ts";
 
 setDefaultTimeout(240_000);
 
@@ -495,7 +495,12 @@ describe.skipIf(findHc() === undefined)(
         // 12. Report done from berth (its work committed and kept) and tear down cleanly
         commitGateWork(berthPath, taskId);
         const proof = runFleetctl(
-          ["proof", "run", "--command", "git cat-file -e HEAD"],
+          [
+            "proof",
+            "run",
+            "--command",
+            `bun test ./gate-work/${taskId}.test.ts`,
+          ],
           { cwd: berthPath, env },
         );
         expect(proof.code).toBe(0);

@@ -1,6 +1,7 @@
 // Task P29.SS2.SH1.T1 proof: `report unknown` and a proof's result in the real window. One throwaway project with three
 // Tasks, made with the real `fleetctl`: one done with a proof that holds, one that reports unknown, and one whose code
-// breaks after its proof, so `task accept` refuses it and the First Mate sends it back. Then the Decisions page, the project's page and the Ship's Log.
+// breaks after its proof, so `task accept` refuses it and the First Mate sends it back. Then the Decisions page, the project's
+// page, the Ship's Log, and the panels of the Task whose proof held and of the one whose proof was refused.
 // The fleet home, the core and the Herdr home are temporary and the window is hidden (dev/proof-window.ts).
 //   bun dev/p29-t1-unknown-proof-window.ts <out folder>
 import { spawnSync } from "node:child_process";
@@ -79,7 +80,8 @@ const fleetctl = (cwd: string, ...a: string[]) => {
   const r = spawnSync(process.execPath, [join(top, "src", "cli.ts"), ...a], {
     cwd,
     encoding: "utf8",
-    env: { ...core.env, FLEETCTL_NO_AUTOLAND: "1" },
+    // As the First Mate runs it: the owner's own hand would accept a proof that does not hold, with a warning.
+    env: { ...core.env, FLEETCTL_NO_AUTOLAND: "1", CLAUDECODE: "1" },
     timeout: 120_000,
     windowsHide: true,
   });
@@ -248,6 +250,8 @@ try {
     ["projects-page", "4-projects"],
     ["go:shipslog", "3-ships-log"],
     ["go:decisions", "1-decisions"],
+    [`task:local:Lantern|${holds.id}`, "5-task-proof-held"],
+    [`task:local:Lantern|${broken.id}`, "6-task-proof-refused"],
   ] as const) {
     const d = run(["do", `fleet-view.${cmd}`]);
     expectThat(`opened ${cmd} ${d.stderr}`.trim(), d.status === 0);

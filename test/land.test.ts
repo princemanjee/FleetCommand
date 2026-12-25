@@ -33,6 +33,7 @@ import {
   LAND_ICON_COMMAND,
   LAND_LOCK_FILE,
   LAND_PASSED_EVENT,
+  LAND_RETRY_EVENT,
   LAND_RUN_LOG,
   LAND_STEP_EVENT,
   type LandOptions,
@@ -42,7 +43,6 @@ import {
   landStatus,
   MAX_CATCHUPS,
   MAX_NOTE_RETRIES,
-  LAND_RETRY_EVENT,
   notesOnly,
   readLandQueue,
   runLandQueue,
@@ -629,6 +629,7 @@ describe("the landing queue", () => {
   test("a conflict sends a catch-up worker, and the Task lands when the worker reports done", async () => {
     const { repo: dir, origin } = await repo("[land]\nauto = true\n");
     commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    await acceptItem(dir, "T1", "good work");
     commitOnMain(dir, { "shared.txt": "main side\n" });
     const s = stubs({
       dispatchCatchup: async (root, task) => {
@@ -679,6 +680,7 @@ describe("the landing queue", () => {
       'schema_version = 1\n[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\n',
     );
     commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    await acceptItem(dir, "T1", "good work");
     commitOnMain(dir, { "shared.txt": "main side\n" });
     const s = stubs({
       dispatchCatchup: async (root, task) => {
@@ -730,6 +732,7 @@ describe("the landing queue", () => {
   test("a catch-up worker's report done lands the Task with nobody running land run", async () => {
     const { repo: dir, origin } = await repo("[land]\nauto = true\n");
     commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    await acceptItem(dir, "T1", "good work");
     commitOnMain(dir, { "shared.txt": "main side\n" });
     const s = stubs({
       dispatchCatchup: async (root, task) => {
@@ -1786,6 +1789,7 @@ describe("a Task whose changes are already in main leaves the queue; no repair w
       ].join("\n")}\n`,
     );
     commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    await acceptItem(dir, "T1", "good work");
     commitOnMain(dir, { "shared.txt": "main side\n" });
     const s = stubs({ sector: "pc" });
     await enqueueLanding(dir, "T1", s);

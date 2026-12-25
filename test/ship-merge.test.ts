@@ -175,7 +175,11 @@ async function repoWithTask(policy?: string, accepted = true): Promise<string> {
     title: "Add the one file",
   });
   // Merging into the default branch needs the owner's acceptance (ticket 13).
-  if (accepted) await acceptItem(repo, "t1", "accepted for the test");
+  // The work is committed after this, so the accept is dated later than it (task P29.SS2.SH1.T1).
+  if (accepted)
+    await acceptItem(repo, "t1", "accepted for the test", {
+      planNow: () => new Date(Date.now() + 3_600_000),
+    });
   return repo;
 }
 

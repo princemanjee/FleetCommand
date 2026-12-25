@@ -3,18 +3,38 @@
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { proofFile } from "../src/proof.ts";
-import { runProofCommand } from "../src/proof-cli.ts";
+import { appendEvent } from "../src/ledger.ts";
+import {
+  PROOF_RUN_EVENT,
+  type ProofCommand,
+  proofFile,
+  writeProof,
+} from "../src/proof.ts";
+import { resolveSpacedock } from "../src/report.ts";
 
-/** Make the proof a build Task's done report needs (task P29.SS2.SH1.T1), as an agent does; returns what `--proof` takes. */
+/**
+ * Write the proof a build Task's done report needs (task P29.SS2.SH1.T1), as `fleetctl proof run` leaves it, without
+ * running anything: for tests that are not about the proof. Returns what `--proof` takes.
+ */
 export async function proveBerth(berth: string): Promise<string> {
-  const said: string[] = [];
-  const code = await runProofCommand(
-    ["run", "--command", "git cat-file -e HEAD"],
-    { cwd: berth, out: () => {}, err: (l) => said.push(l) },
+  const task = basename(berth).replace(/^cmd-/, "");
+  const ran: ProofCommand = {
+    command: "git cat-file -e HEAD",
+    exit: 0,
+    output: "",
+    main: 1,
+    counts: true,
+  };
+  const { proof, sha256 } = writeProof(berth, task, [ran], []);
+  await appendEvent(
+    resolveSpacedock(berth).root,
+    {
+      kind: PROOF_RUN_EVENT,
+      data: { task, sha256, commit: proof.commit, commands: 1, passes: true },
+    },
+    { mirrorDir: null },
   );
-  if (code !== 0) throw new Error(said.join("\n"));
-  return proofFile(basename(berth).replace(/^cmd-/, ""));
+  return proofFile(task);
 }
 
 /** Write and commit one file in the berth. Throws when git refuses. */

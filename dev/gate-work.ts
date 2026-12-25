@@ -8,7 +8,7 @@ import { join } from "node:path";
 /** The commands a gate's Commander ends with: its proof, then the done report that needs it (task P29.SS2.SH1.T1). */
 export function gateDone(task: string, line: string): [string[], string[]] {
   return [
-    ["proof", "run", "--command", `git cat-file -e HEAD:gate-work/${task}.txt`],
+    ["proof", "run", "--command", `bun test ./gate-work/${task}.test.ts`],
     ["report", "done", line, "--proof", `.fleet/proof/${task}.json`],
   ];
 }
@@ -22,8 +22,14 @@ export function commitGateWork(berth: string, task: string): void {
   mkdirSync(join(berth, "gate-work"), { recursive: true });
   const file = join("gate-work", `${task}.txt`);
   writeFileSync(join(berth, file), `stand-in work for ${task}\n`);
+  // And a test of it, which its proof runs: it fails without the work (task P29.SS2.SH1.T1).
+  const check = join("gate-work", `${task}.test.ts`);
+  writeFileSync(
+    join(berth, check),
+    `import { expect, test } from "bun:test";\nimport { existsSync } from "node:fs";\ntest("the stand-in work is there", () =>\n  expect(existsSync(\`\${import.meta.dir}/${task}.txt\`)).toBe(true));\n`,
+  );
   for (const args of [
-    ["add", file],
+    ["add", file, check],
     [
       "-c",
       "user.name=gate",

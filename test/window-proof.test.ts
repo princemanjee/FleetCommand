@@ -344,7 +344,7 @@ describe("task accept", () => {
     const r3 = await accept(repo);
     // This Task was never reported done with a proof, and the accept says so (task P29.SS2.SH1.T1).
     expect(r3.err).toBe(
-      "fleetctl task: warning: T1 has no proof on record, so nothing was run again",
+      "fleetctl task: warning: T1 is a build Task with no done report on this machine, so nothing shows that it works; accepted all the same, by the owner's own hand",
     );
     expect(r3.code).toBe(0);
     expect(r3.out).toContain("window proof: mailbox seen on pc");
@@ -489,6 +489,9 @@ describe("ship merge", () => {
     expect(before).not.toBe(git(repo, "rev-parse", "fleet/cmd/T1"));
 
     expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
+    // Seen, but newer than what was accepted: it needs its own accept (task P29.SS2.SH1.T1).
+    expect((await merge(repo)).err).toContain("a new accept");
+    expect((await accept(repo)).code).toBe(0);
     const r3 = await merge(repo);
     expect(r3.err).not.toContain("not merged");
     expect(r3.code).toBe(0);

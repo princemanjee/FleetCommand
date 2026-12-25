@@ -7,6 +7,8 @@
 //     file behind ends the same the second time, and nothing uncommitted can hold a proof up.
 //   * Only commands that read or test are run (`whyNotRun`): a description is text, and an accept runs it.
 //   * Every command must end with exit 0. A step that shows a refusal is written `! <command>`.
+//   * One of them must show the work (`prove`): it fails on the default branch without it, and is a try-it step or a test
+//     file that covers what the branch changes. A command that passes there too proves nothing.
 //   * The file's hash is in the ledger (`task.proof_run`), so a file written or changed by hand is no proof.
 //
 // The commands are the backticked ones in the description's "Try it" steps. `<task>` and `<id>` become the Task's id.
@@ -24,11 +26,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, posix } from "node:path";
 import { COMMANDER_ENV } from "./command-guard-hook.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { LedgerRecord } from "./ledger.ts";
-import { type Platform, resolveProgram } from "./paths.ts";
 import { processTreeEnd } from "./proc.ts";
 import { holdsSecret, redactSecrets } from "./secrets-check.ts";
 
@@ -52,6 +53,10 @@ export interface ProofCommand {
   exit: number;
   /** The end of its output, standard output and error together. */
   output: string;
+  /** Its exit code on the default branch without this Task's work; none when it failed on the branch already. */
+  main?: number;
+  /** Whether it shows the work: a try-it step, or a test of what the branch changes, that fails without the work. */
+  counts?: boolean;
 }
 
 export interface NotRun {
@@ -107,8 +112,6 @@ function stepsOf(section: string): { step: number; text: string }[] {
   }));
 }
 
-const BUILTINS = new Set(["cd", "test", "echo", "[", "pwd", "true", "false"]);
-
 /** The word a command line starts, past a `!` and any `NAME=value` before it. */
 function programOf(command: string): string {
   return (
@@ -119,20 +122,25 @@ function programOf(command: string): string {
   );
 }
 
-/** Whether the text can be started here: a shell builtin, a path, or a program on PATH. */
+const known = new Map<string, boolean>();
+/**
+ * Whether the text can be started here. The shell that runs the steps is asked, not this process's PATH: started from
+ * PowerShell, `cat` and `grep` are not on that PATH and were left out of a proof, though the shell has them.
+ */
 function startsProgram(command: string): boolean {
   const word = programOf(command);
-  if (BUILTINS.has(word) || /^\.{1,2}\/./.test(word)) return true;
-  if (!/^[a-z0-9_][\w.+-]*$/.test(word)) return false; // a label, a key or a path in the prose
-  return (
-    resolveProgram(word, {
-      platform: process.platform as Platform,
-      pathEnv: process.env.PATH ?? "",
-      ...(process.env.PATHEXT === undefined
-        ? {}
-        : { pathExt: process.env.PATHEXT }),
-    }) !== undefined
-  );
+  if (/^\.{1,2}\/./.test(word)) return true;
+  if (!/^(?:\[|[a-z0-9_][\w.+-]*)$/.test(word)) return false; // a label, a key or a path in the prose
+  let found = known.get(word);
+  if (found === undefined) {
+    const r = spawnSync(commandShell(), ["-c", 'command -v "$1"', "sh", word], {
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    found = r.status === 0;
+    known.set(word, found);
+  }
+  return found;
 }
 
 /** Why a command may not be part of a proof, or undefined: it would report, prove, accept or land the Task itself. */
@@ -329,10 +337,19 @@ function gitBash(): string | undefined {
   return r.status === 0 && existsSync(bash) ? bash : undefined;
 }
 
-let shell: string | undefined | null = null;
-function commandShell(): string | undefined {
-  if (shell === null)
-    shell = process.platform === "win32" ? gitBash() : "/bin/sh";
+let shell: string | undefined;
+/** The one shell every step runs in: bash, on every system. Without it nothing is run in another shell instead. */
+function commandShell(): string {
+  shell ??=
+    process.platform === "win32"
+      ? gitBash()
+      : ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash"].find((f) =>
+          existsSync(f),
+        );
+  if (shell === undefined)
+    throw new ProofError(
+      "a proof's commands run in bash, which is not on this machine (on Windows it comes with Git)",
+    );
   return shell;
 }
 
@@ -375,17 +392,12 @@ export function runShellCommand(
     let text = "";
     let timedOut = false;
     let settled = false;
-    const program = commandShell();
-    const common = {
+    const p = spawn(commandShell(), ["-c", command], {
       cwd: o.cwd,
       env: o.env ?? process.env,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"],
-    };
-    const p =
-      program === undefined
-        ? spawn(command, { ...common, shell: true })
-        : spawn(program, ["-c", command], common);
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const timer = setTimeout(() => {
       timedOut = true;
       if (p.pid !== undefined) processTreeEnd(p.pid);
@@ -452,6 +464,10 @@ export async function runCommands(
     each?: (c: ProofCommand) => void;
     uncommitted?: boolean;
     timeoutMs?: number;
+    /** The commit to run on; default the one `berth` is on. */
+    commit?: string;
+    /** Files taken from another commit into the fresh copy: the branch's tests, to run them on the default branch. */
+    overlay?: { from: string; files: string[] };
   } = {},
 ): Promise<ProofCommand[]> {
   const top = join(berth, ".fleet", "proof");
@@ -477,8 +493,16 @@ export async function runCommands(
       "--force",
       "--quiet",
       dir,
-      changed === "" ? "HEAD" : changed,
+      changed === "" ? (o.commit ?? "HEAD") : changed,
     ]);
+    if (o.overlay !== undefined && o.overlay.files.length > 0)
+      gitIn(dir, [
+        "checkout",
+        "--quiet",
+        o.overlay.from,
+        "--",
+        ...o.overlay.files,
+      ]);
     if (o.uncommitted === true)
       for (const f of gitIn(berth, [
         "ls-files",
@@ -518,6 +542,108 @@ export async function runCommands(
       // a program still ending may hold a file a moment longer; .fleet is never committed
     }
   }
+}
+
+/** Why a proof of commands that all pass can still prove nothing. */
+export const NOTHING_SHOWN =
+  "no command in this proof shows the work: one must be a try-it step, or a test file that covers what the branch changes, and must fail on the default branch without the work";
+
+const TEST_FILE =
+  /(?:[._-](?:test|spec)\.[cm]?[jt]sx?|_test\.\w+|(?:^|\/)test_[^/]*\.py)$/;
+const inTests = (f: string) =>
+  TEST_FILE.test(f) || /(?:^|\/)(?:tests?|__tests__|spec)\//.test(f);
+const stem = (f: string) => f.replace(/\.[cm]?[jt]sx?$/, "");
+
+/** The one test file a command names and does nothing but run, or undefined. */
+function testFileOf(command: string): string | undefined {
+  const parts = simpleCommands(command) ?? [];
+  const words = parts[0] ?? [];
+  if (parts.length !== 1 || words[0] === "!" || commandSort(words) !== "test")
+    return undefined;
+  if (/^(?:test|\[|e?f?grep|rg|git)$/.test(words[0] ?? "")) return undefined;
+  return words
+    .slice(1)
+    .map((w) => w.replaceAll("\\", "/").replace(/^\.\//, ""))
+    .find((w) => !w.startsWith("-") && TEST_FILE.test(w));
+}
+
+/** Whether a command runs a test file the branch changes, or one that imports a file the branch changes. */
+function coversChange(
+  dir: string,
+  commit: string,
+  command: string,
+  changed: readonly string[],
+): boolean {
+  const file = testFileOf(command);
+  if (file === undefined) return false;
+  if (changed.includes(file)) return true;
+  const r = runGitHidden(dir, ["show", `${commit}:${file}`]);
+  if (r.code !== 0) return false;
+  const stems = new Set(changed.map(stem));
+  return [
+    ...r.out.matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.[^"']+)/g),
+  ].some((m) =>
+    stems.has(stem(posix.join(posix.dirname(file), m[1] as string))),
+  );
+}
+
+/**
+ * Run a proof's commands on `commit`, and those that pass once more on the default branch as it was without the work,
+ * since a command that passes there too shows nothing of it. The branch's own tests are put into that second copy, so
+ * a test of the new work fails there for want of the work, and a test of nothing passes. A branch that changes only
+ * tests is compared without them: the tests are its work.
+ */
+export async function prove(
+  task: string,
+  dir: string,
+  commit: string,
+  base: string,
+  list: readonly { step?: number; command: string }[],
+  o: {
+    each?: (c: ProofCommand) => void;
+    onMain?: (c: ProofCommand) => void;
+  } = {},
+): Promise<ProofCommand[]> {
+  const ran = await runCommands(task, dir, list, { each: o.each, commit });
+  if (ran.some((c) => c.exit !== 0 && c.exit !== TIMED_OUT)) return ran;
+  const good = ran.filter((c) => c.exit === 0);
+  if (good.length === 0) return ran;
+  const fork = gitIn(dir, ["merge-base", base, commit]);
+  const names = (filter: string) =>
+    gitIn(dir, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      filter,
+      "-z",
+      fork,
+      commit,
+    ])
+      .split("\0")
+      .filter(Boolean);
+  const changed = names("--diff-filter=d");
+  const code = names("--diff-filter=ACDMT").some(
+    (f) => !inTests(f) && !/\.(?:md|markdown)$/i.test(f),
+  );
+  const without = await runCommands(task, dir, good, {
+    commit: fork,
+    overlay: { from: commit, files: code ? changed.filter(inTests) : [] },
+  });
+  return ran.map((c) => {
+    const i = good.indexOf(c);
+    if (i < 0) return c;
+    const main = (without[i] as ProofCommand).exit;
+    const done: ProofCommand = {
+      ...c,
+      main,
+      counts:
+        main !== 0 &&
+        main !== TIMED_OUT &&
+        (c.step !== undefined || coversChange(dir, commit, c.command, changed)),
+    };
+    o.onMain?.(done);
+    return done;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -614,6 +740,7 @@ export function proofFault(
   const bad = commands.find((c) => c.exit !== 0);
   if (bad !== undefined)
     return `\`${bad.command}\` ended with exit ${bad.exit} in the proof (a step that shows a refusal is written \`! <command>\`)`;
+  if (!commands.some((c) => c.counts === true)) return NOTHING_SHOWN;
   const told = new Set([...commands, ...not_run].map((c) => c.command));
   const left = tryItCommands(desc, task).commands.find(
     (c) => !told.has(c.command),
@@ -624,8 +751,10 @@ export function proofFault(
 }
 
 /** Why a proof is not of the work as it is now, or undefined. */
-export function staleProof(proof: Proof, berth: string): string | undefined {
-  const now = copyState(berth);
+export function staleProof(
+  proof: Proof,
+  now: { head: string; dirty: boolean },
+): string | undefined {
   if (now.head !== proof.commit)
     return `the proof is of commit ${proof.commit.slice(0, 7)}, and the isolated copy is on ${now.head.slice(0, 7)}`;
   return now.dirty

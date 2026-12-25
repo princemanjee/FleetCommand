@@ -10,6 +10,20 @@ import { forFirstMate } from "./counts.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 
+/**
+ * How a task's proof went, in one plain line (task P29.SS2.SH1.T1), or null when it has none: { good, text }. `good` is
+ * true when it held, false when it was refused or passed over, null when it was made and not run again yet.
+ */
+export function proofWords(proof) {
+  if (!proof?.state) return null;
+  const on = proof.commit ? ` on commit ${String(proof.commit).slice(0, 7)}` : "";
+  const why = proof.why ? `: ${proof.why}` : "";
+  if (proof.state === "held") return { good: true, text: `Proof held${on}: its commands were run again and ended the same.` };
+  if (proof.state === "made") return { good: null, text: `Proof made${on}. It has not been run again yet.` };
+  if (proof.state === "refused") return { good: false, text: `Proof refused${on}${why}` };
+  return { good: false, text: `Accepted without a proof that held${on}${why}` };
+}
+
 /** A task's state in the owner's words, from its plan record. */
 export function taskState(item) {
   const status = item?.status;

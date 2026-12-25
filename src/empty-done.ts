@@ -8,6 +8,7 @@
 // nothing else changes for the route. Standard library only.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { branchHead } from "./branch-head.ts";
 import { isGrillTask } from "./brief.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { freshenOrigin, originBase } from "./origin-base.ts";
@@ -249,6 +250,29 @@ export function isBuildTask(
     // no readable plan: the dispatch record decides
   }
   return true;
+}
+
+/**
+ * Whether a Task is a loop's run that found nothing and changed nothing (task P29.SS2.SH1.T1): there is no work to
+ * prove. `line` is what it is reported done with. The kind and the prefix are src/loops.ts's, which imports this side.
+ */
+export function quietLoopRun(
+  root: string,
+  task: string,
+  records: readonly LedgerRecord[],
+  line: string,
+): boolean {
+  if (
+    !line.trim().toLowerCase().startsWith("quiet:") ||
+    !records.some((r) => r.kind === "loop.run" && r.data?.task === task)
+  )
+    return false;
+  const head = branchHead(root, task);
+  return (
+    head === undefined ||
+    git(root, ["diff", "--quiet", `${originBase(root)}...${head}`]) !==
+      undefined
+  );
 }
 
 /** The plain reason a done report with these changes is refused, or undefined when it may go through. */

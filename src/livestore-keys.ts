@@ -148,6 +148,13 @@ function after(seen: Seen | undefined, r: LedgerRecord): Seen {
 
 // ------------------------------------------------------------------ values
 
+export interface ProofValue {
+  state: "made" | "held" | "refused" | "passed over";
+  commit?: string;
+  why?: string;
+  at: string;
+}
+
 export interface AgentValue {
   task: string;
   name?: string;
@@ -170,6 +177,8 @@ export interface AgentValue {
   pushed?: { sha?: string; at: string };
   autocommit?: { files: number; at: string };
   merged?: { to?: string; at: string };
+  /** How the Task's proof went last (task P29.SS2.SH1.T1): made, held or refused when run again, or passed over. */
+  proof?: ProofValue;
   failed?: { stage?: string; error?: string; at: string };
   localModel?: { model?: string; route?: string };
   /** Set by the watcher's pass, not by a record: the terminal's live status and what it is doing. */
@@ -291,6 +300,9 @@ export const RECORD_KINDS: Record<string, Bucket[]> = {
   "ship.wake": ["agents"],
   "ship.resume": ["agents"],
   "ship.teardown": ["agents"],
+  "task.proof_run": ["agents"],
+  "task.proof_checked": ["agents"],
+  "task.proof_passed_over": ["agents"],
   "ship.merge": ["agents", "spacedocks"],
   "ship.merge-refused": ["spacedocks"],
   "berth.push": ["agents"],
@@ -461,6 +473,27 @@ function agentChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
         at: r.ts,
       };
       break;
+    case "task.proof_run":
+    case "task.proof_checked":
+    case "task.proof_passed_over": {
+      const good = r.kind === "task.proof_run" ? d.passes : d.held;
+      const commit = str(d.commit);
+      const why = str(d.why);
+      v.proof = {
+        state:
+          r.kind === "task.proof_passed_over"
+            ? "passed over"
+            : good !== true
+              ? "refused"
+              : r.kind === "task.proof_run"
+                ? "made"
+                : "held",
+        ...(commit === undefined ? {} : { commit }),
+        ...(why === undefined ? {} : { why }),
+        at: r.ts,
+      };
+      break;
+    }
     case "ship.merge":
       v.merged = { to: str(d.to), at: r.ts };
       break;
