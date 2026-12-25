@@ -14,8 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../src/cli.ts";
 import { parseCharter } from "../src/charter.ts";
+import { main } from "../src/cli.ts";
 import { type MachineState, planStarts } from "../src/director.ts";
 import {
   countRefusal,
@@ -119,6 +119,36 @@ describe("a done report from a build Task with no file changes", () => {
     const refused = recs.filter((r) => r.kind === EMPTY_DONE_KIND);
     expect(refused).toHaveLength(1);
     expect(refused[0]?.data?.task).toBe(s.task);
+  });
+
+  test("other Tasks' work merged from origin does not count, with this machine's main behind", async () => {
+    const s = sample();
+    const origin = `${s.root}-origin.git`;
+    git(base, "init", "-q", "--bare", "-b", "main", origin);
+    git(s.root, "remote", "add", "origin", origin);
+    git(s.root, "push", "-q", "origin", "main");
+    git(s.root, "fetch", "-q", "origin");
+    const other = `${s.root}-other`;
+    git(base, "clone", "-q", origin, other);
+    writeFileSync(join(other, "theirs.txt"), "x\n");
+    git(other, "add", "theirs.txt");
+    git(
+      other,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "commit",
+      "-q",
+      "-m",
+      "another Task",
+    );
+    git(other, "push", "-q", "origin", "main");
+    // By its path, so neither main nor origin/main moves here.
+    git(s.berth, "pull", "-q", "--no-rebase", "--no-edit", origin, "main");
+    const e = await refusal(report({ state: "done", line: "built it" }, s.o));
+    expect(e.message).toContain("no file changes");
+    expect(e.message).toContain("origin/main");
   });
 
   test("a branch that only changes plan.json is refused too", async () => {

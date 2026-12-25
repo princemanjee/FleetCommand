@@ -97,6 +97,7 @@ import {
 } from "./ledger.ts";
 import type { LandingRow } from "./livestore-keys.ts";
 import { CHECK_CANCELLED } from "./merge-guard.ts";
+import { freshenOrigin } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -1453,6 +1454,7 @@ const NOTE_FILE =
  */
 export function notesOnly(root: string, task: string): boolean {
   try {
+    freshenOrigin(root);
     const files = branchChange(root, task).files;
     return files.length > 0 && files.every((f) => NOTE_FILE.test(f));
   } catch {

@@ -24,8 +24,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { defaultBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
+import { freshenOrigin, originBase } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
 
@@ -173,7 +173,7 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
 
 export const TASK_BRANCH_PREFIX = "fleet/cmd/";
 
-/** The Task branch's head, the files it changes from where it left the default branch, and the head's time. */
+/** The Task branch's head, the files it changes from where it left origin's default branch, and the head's time. */
 export interface BranchChange {
   branch: string;
   head: string;
@@ -200,7 +200,7 @@ export function branchChange(root: string, task: string): BranchChange {
     throw new WindowProofError(`the branch ${branch} does not exist`);
   let base: string;
   try {
-    base = defaultBase(root);
+    base = originBase(root);
   } catch (e) {
     throw new WindowProofError((e as Error).message);
   }
@@ -536,8 +536,19 @@ function covers(proof: WindowProof, pages: readonly string[]): string[] {
   return pages.filter((p) => !seen.includes(p));
 }
 
-/** Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. */
+/**
+ * Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. The
+ * change is what the branch adds to origin's default branch. An old copy of that only adds other Tasks' files, so a
+ * fetch is made only before a refusal, and a page that asks for many Tasks waits on no network.
+ */
 export function windowGate(root: string, task: string): GateResult {
+  const g = gateAsKnown(root, task);
+  return g.state === "refused" && freshenOrigin(root)
+    ? gateAsKnown(root, task)
+    : g;
+}
+
+function gateAsKnown(root: string, task: string): GateResult {
   const change = branchChange(root, task);
   const gated = gatedFiles(change.files);
   if (gated.length === 0) return { state: "not-gated", head: change.head };
