@@ -61,7 +61,12 @@ test("fleetctl skills where names the built-ins that ship with fleetctl", async 
 
 describe("built-in skills inside the program", () => {
   test("the embedded copy matches skills/ (regenerate with bun scripts/embed-skills.ts)", () => {
-    const names = readdirSync(join(import.meta.dir, "..", "skills")).sort();
+    // Same rule as scripts/embed-skills.ts: a skill is a folder holding SKILL.md. Stray files such as
+    // macOS .DS_Store are not skills.
+    const skillsDir = join(import.meta.dir, "..", "skills");
+    const names = readdirSync(skillsDir)
+      .filter((n) => existsSync(join(skillsDir, n, "SKILL.md")))
+      .sort();
     expect(EMBEDDED_SKILLS.map(([n]) => n)).toEqual(names);
     for (const [name, text] of EMBEDDED_SKILLS)
       expect(
