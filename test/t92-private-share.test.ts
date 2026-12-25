@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitDecisions } from "../src/decision-files.ts";
+import { emptyPlan } from "../src/plan-command.ts";
+import { serializePlan } from "../src/plan-store.ts";
 import { askGitHub, findGh, keepOutOfGit } from "../src/repo-visibility.ts";
 
 const before = process.env.FLEETCTL_REPO_VISIBILITY;
@@ -26,7 +28,10 @@ function repo(): string {
   git(dir, "config", "user.name", "t");
   git(dir, "remote", "add", "origin", "https://github.com/o/r.git");
   mkdirSync(join(dir, ".fleet-plan"));
-  writeFileSync(join(dir, ".fleet-plan", "plan.json"), "{}\n");
+  writeFileSync(
+    join(dir, ".fleet-plan", "plan.json"),
+    serializePlan(emptyPlan("GambitFighters")),
+  );
   mkdirSync(join(dir, ".fleet-decisions"));
   writeFileSync(join(dir, ".fleet-decisions", "d.json"), "{}\n");
   git(dir, "add", ".");

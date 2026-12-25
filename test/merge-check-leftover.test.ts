@@ -82,14 +82,22 @@ async function until(what: () => boolean, ms = 60_000): Promise<void> {
   }
 }
 
-async function pidsIn(file: string): Promise<number[]> {
+async function pidsIn(file: string, dir: string): Promise<number[]> {
   await until(
     () => existsSync(file) && readFileSync(file, "utf8").includes(" "),
   );
   const pids = readFileSync(file, "utf8").split(" ").map(Number);
   started.push(...pids);
-  // Long enough for the check to have noted what its step started.
-  await Bun.sleep(2_000);
+  // Until the check has noted what its step started, in the record it keeps beside its folder.
+  const noted = () =>
+    checkFolders(dir)
+      .filter((f) => f.endsWith(".procs.json"))
+      .map((f) => readFileSync(join(dir, ".fleet", "merge-check", f), "utf8"));
+  await until(() =>
+    pids.every((p) =>
+      noted().some((text) => new RegExp(`"pid":\\s*${p}\\b`).test(text)),
+    ),
+  );
   return pids;
 }
 
@@ -142,7 +150,7 @@ describe("merge check leftovers (P30.SS1.SH1.T22)", () => {
     const file = join(base, "live-pids");
     const { dir, head } = repo("live", hanging(file));
     const run = runRepoCheck(dir, head, "t1");
-    const pids = await pidsIn(file);
+    const pids = await pidsIn(file, dir);
     expect(alive(pids)).toEqual(pids);
     expect(cancelChecks(dir, "t1")).toBe(true);
     const r = await run;
@@ -164,7 +172,7 @@ describe("merge check leftovers (P30.SS1.SH1.T22)", () => {
     );
     const runner = spawn(process.execPath, [script], { stdio: "ignore" });
     started.push(runner.pid as number);
-    const pids = await pidsIn(file);
+    const pids = await pidsIn(file, dir);
     // Only the runner, as a killed landing: what it started stays.
     const gone = new Promise((done) => runner.once("close", done));
     runner.kill("SIGKILL");
