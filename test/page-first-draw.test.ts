@@ -368,13 +368,14 @@ describe("the bars of every page before anything was read", () => {
       bar.items({ dim: "", accent: "" }).find((i: Any) => i.id === id)?.text;
     wait(true);
     try {
-      expect(text("wait")).toBe("orders: reading…");
+      expect(text("wait")).toBe("idle: reading…");
       expect(text("vms")).toBe("machines: reading…");
     } finally {
       wait(false);
     }
     bar.machinesRead = true;
-    expect(text("wait")).toBe("0 waiting for orders");
+    // Task P30.SS2.SH4.T5: the line says who is idle and who needs the owner ("0 waiting for orders" before).
+    expect(text("wait")).toBe("0 idle · 0 need you");
     expect(text("vms")).toBe("1/1 online");
   });
 });

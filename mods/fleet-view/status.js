@@ -7,8 +7,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
 import { sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
+import { waitWords } from "./counts.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
-import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
+import { limitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
 const KSM = new WeakMap();
@@ -284,7 +285,10 @@ export class Status {
       out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
         tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
     }
-    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders${old ? ` ${old}` : ""}` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
+    // Task P30.SS2.SH4.T5: "0 waiting for orders" stood beside about 20 idle agents; the line says how many are idle
+    // and how many of all need him (counts.js waitWords).
+    const ww = waitWords({ running: live, working: busy, needYou: waiting, known, old });
+    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: ww.text, tip: `${ww.tip}\nEnter: jump to one stopped at a prompt (Ctrl+J)`,
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
@@ -294,10 +298,11 @@ export class Status {
       tip: (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
-      const main = r.wins[0]?.[1];
-      const signedOut = Boolean(r.err) && r.err !== "Checking…";
-      out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: `${r.name} ${signedOut ? "log in" : main ? `${Math.round(main.pct)}%` : "–"}`, color: signedOut ? WARN : main ? limitColor(main.pct, t) : t.dim,
-        tip: `${r.name} usage left\n${limitTip(r)}\nEnter: ${signedOut ? "log in" : "refresh"}`, go: () => (signedOut ? loginProvider(r.key) : refreshLimits()) });
+      // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
+      // when it was read once that is a while ago (limitstext.js).
+      const f = limitText(r);
+      out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: f.text, color: f.signedOut ? WARN : f.pct != null && !f.stale ? limitColor(f.pct, t) : t.dim,
+        tip: `${f.tip}\nEnter: ${f.signedOut ? "log in" : "refresh"}`, go: () => (f.signedOut ? loginProvider(r.key) : refreshLimits()) });
     }
     out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteWith({ mode: "keys" })) });
     return out;

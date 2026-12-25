@@ -4,6 +4,20 @@
 // strings such as P1.SS1.SH1.T1 with a separate numeric `ref`, never numbers.
 
 export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
+// The status bar's line of who waits (task P30.SS2.SH4.T5). The owner read "0 waiting for orders" beside about 20 idle
+// agents: the number counts the agents that wait on HIM (stopped at a question, prompt or approval, or a helper left idle
+// with work not finished). A Commander whose turn ended reports to the First Mate, so it is not one of them, and nothing
+// said so. The line names both now: how many run and do not work, and how many of all need him.
+// `running`, `working`: the fleet's agents with a terminal and those of them working; `needYou`: the count above.
+export function waitWords({ running = 0, working = 0, needYou = 0, known = true, old = "" } = {}) {
+  if (!known && !needYou) return { text: "idle: reading…", tip: "Reading which agents are idle and which need you." };
+  const idle = Math.max(0, running - working);
+  return {
+    text: `${idle} idle · ${needYou} need${needYou === 1 ? "s" : ""} you${old ? ` ${old}` : ""}`,
+    tip: `Idle: ${idle} agent${idle === 1 ? " runs" : "s run"} and ${idle === 1 ? "is" : "are"} not working (a Commander whose turn ended reports to the First Mate).`
+      + `\nNeed you: ${needYou} stopped at a question, a prompt or an approval, or ${needYou === 1 ? "was" : "were"} left idle with work not finished (the map's Federation Space).`,
+  };
+}
 // A decision kept in the plan (its item carries `hold`, or `held` in the live values) is no Task: 630 of them made the
 // Plan page say 1389 Tasks where there were 762 (task P30.SS1.SH1.T27).
 export const isDecision = (x) => x?.hold != null || Boolean(x?.held);
