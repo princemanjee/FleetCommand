@@ -545,11 +545,11 @@ export function tryWithLedgerLockSync<T>(
   }
 }
 
-/** Run `fn` holding the ledger lock for `file`. */
+/** Run `fn` holding the ledger lock for `file`, to its end when it is async. */
 export async function withLedgerLock<T>(
   file: string,
   o: Pick<LedgerOptions, "lockTimeoutMs" | "staleMs">,
-  fn: () => T,
+  fn: () => T | Promise<T>,
 ): Promise<T> {
   const lock = `${file}.lock`;
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
@@ -561,7 +561,7 @@ export async function withLedgerLock<T>(
     o.staleMs ?? 30_000,
   );
   try {
-    return fn();
+    return await fn();
   } finally {
     release(lock, token);
   }
