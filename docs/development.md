@@ -1013,6 +1013,17 @@ The Director is the supervisor pass that keeps every machine busy. Every minute 
 
 The check is `bun test test/director.test.ts`. The try-it is `bun scripts/try-director.ts`: a throwaway home with stand-in machines (mac, rog, pc), stand-in classes and logins and 20 ready Tasks, through the real pass with a stand-in core and start (`scripts/director-standin.ts`); it touches no core, agent or real fleet home.
 
+### The Director as a layer of the chain (task P28.SS1.SH1.T2, decision D34)
+
+The Director stays code at zero tokens. Its orders come only from the Orchestrator: the priorities in the plan, and the caps and placement set with `fleetctl director set` and `fleetctl director override`. What it adds as a layer is in `src/director-handoff.ts`.
+
+- **Each start is handed to that machine's agent** (the machine agent of `GLOSSARY.md`). Beside the `supervisor.started` note, a start writes a `director.handed` record (actor `director`; `machine`, `task`, `why`, `class`, `slot`, `inbox`, `num`) and puts one line in that machine agent's inbox, `mate-<machine>` (`machineInbox` in `src/chain.ts`), in the Task's project: `fleetctl inbox list mate-mac`. A failed start hands nothing. An inbox that cannot be written still leaves the record, with `inbox_error`.
+- **A placement it cannot make goes up to the Orchestrator.** A Task planning can place on no machine (the class signed out everywhere, every cap or machine full, every machine down) is first seen waiting in `<fleet home>/director/waiting.json`, so the clock survives a restart and a pass run by hand. Once it has waited `director_wait_minutes` (charter `[director]`, default 30; `fleetctl director set wait <minutes>`; 0 asks on the first pass), the pass holds one decision on the Task with `hold.with = "orchestrator"` and `source = "director:placement"`. An open question is never asked again. After an answer the clock starts over from the answer, so a Task that still waits is asked about again one full wait later. When the Task is placed after all, its open question is closed as not needed in the Director's words. A Task dispatch itself refuses (the plan gate) is not a placement and is not asked about.
+- **`hold.with`** (`src/plan-store.ts`, `HOLD_WITH`) names the level that holds a question: `owner` (the default, not stored) or a rank of the chain. It is kept in the plan and in the decision's file. `fleetctl status` counts such a question as `1 held for the Orchestrator` and lists it as `HELD FOR THE ORCHESTRATOR <id>`, not as `WAITING ON YOU`; `fleetctl status --json` carries `with` on the entry. The Orchestrator answers it with `fleetctl answer`. The Decisions page does not filter by holder yet (ticket 07).
+- **`fleetctl director plan`** names the machine each Task would go to, the machine agent's inbox it would be handed to and why; for a Task that waits it says how many minutes of the wait have passed, or the question that holds it, and it lists what it would ask the Orchestrator. `--json` carries these as `asked`, `waiting` and `waitMinutes`.
+
+The check is `bun test test/director-layer.test.ts`. The try-it is `bun scripts/try-director-layer.ts`: a throwaway home with two stand-in machines, the real `fleetctl inbox list` and `fleetctl status` over it.
+
 ### Blocked Tasks are reviewed every pass (task P10.SS1.SH1.T172)
 
 On 19 Dec four Tasks sat blocked with every dependency done and no reason recorded, and the supervisor cleared them by hand. Now every block records what it waits on, and each Director pass checks it again (`src/blocked-review.ts` decides, `src/director-unblock.ts` reads and writes).
@@ -1029,7 +1040,7 @@ The check is `bun test test/blocked-review.test.ts`. The try-it is `bun scripts/
 
 `fleetctl director set` is the one way to change the `[director]` table; FleetView uses it and never writes the file itself (`src/director-set.ts`, `src/director-set-cli.ts`).
 
-- `director set cap <class|class.model> <n>`, `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>` and `director set primary <name>`.
+- `director set cap <class|class.model> <n>`, `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>`, `director set primary <name>` and `director set wait <minutes>` (`director_wait_minutes`).
 - The file is edited as text: only the changed value moves, with its comment kept in its column. Every other comment, blank line and key stays as it was. A key that is not there yet is added as one line after the table's last key; `order` moves whole machine blocks, comments with them.
 - Two guards run before anything is written: the edited text must parse to the old file plus the one change, and the charter check (`parseCharter`) must accept it. If either refuses, the message says why and the file is unchanged. A value the file already has writes nothing.
 - The charter is the first registered project's that has a `[director]`, or the file named by `--file <ops.toml>`.
