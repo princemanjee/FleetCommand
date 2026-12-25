@@ -15,6 +15,7 @@ const lib: Any = await import(mod("lib.js"));
 const start: Any = await import(mod("livestart.js"));
 const cache: Any = await import(mod("pagecache.js"));
 const { Workspace }: Any = await import(mod("workspace.js"));
+const status: Any = await import(mod("status.js"));
 
 const HOME = "/t64look/fleet";
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -135,6 +136,80 @@ describe("every way out of the start ends the wait", () => {
     start.startLiveStore(cx, { lateMs: 60 });
     expect(await until(() => !lib.liveWaiting())).toBe(true);
     expect(reads).toBe(3);
+  });
+});
+
+describe("a question that gets no answer", () => {
+  test("is asked again, and the start goes on with the answer", async () => {
+    remembered();
+    const asks = new Set<string>(); // the first question for each file is lost, the page's saved copy's too
+    mock.setReadTextFileHandler((p: string) => {
+      if (!asks.has(p)) {
+        asks.add(p);
+        return never();
+      }
+      return Promise.resolve(
+        p.endsWith("/live-store/join.json") ? JSON.stringify(joined) : null,
+      );
+    });
+    start.startLiveStore(cx, { askMs: 50 });
+    expect(await until(() => !lib.liveWaiting())).toBe(true);
+    expect(lib.liveHere()).toBe("pc");
+  });
+});
+
+describe("a machine whose store is not known, or that joined none", () => {
+  const bar = () => {
+    const s = Object.create(status.Status.prototype);
+    Object.assign(s, {
+      projects: [],
+      projectsFromCopy: false,
+      machines: [],
+      machinesRead: true,
+      stats: {},
+      history: {},
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    const items: Any[] = s.items(new Proxy({}, { get: () => "#888888" }));
+    const text = (id: string) => items.find((x) => x.id === id)?.text;
+    return [text("fleet"), text("wait")];
+  };
+  test("the bar counts from its own records, and does not say reading for good", async () => {
+    remembered();
+    joined = null;
+    mock.setReadTextFileHandler(never); // nothing says whether it joined
+    start.startLiveStore(cx, { pendingMs: 100 });
+    expect(bar()).toEqual(["agents: reading…", "orders: reading…"]);
+    expect(await until(() => !lib.liveWaiting(), 1000)).toBe(true);
+    expect(bar()).toEqual(["0 agents · 0 working", "0 waiting for orders"]);
+    expect(start.PENDING_MAX_MS).toBeLessThanOrEqual(10_000);
+  });
+  test("the first fleet read, refused while that is not known, is made again within seconds", async () => {
+    let reads = 0;
+    mock.setExecHandler(async (_c: string, args: string[] = []) => {
+      if (args.length) reads++;
+      return {
+        code: 0,
+        stdout: JSON.stringify({ groups: [], terminals: [] }),
+        stderr: "",
+      };
+    });
+    (globalThis as Any).__fvStoreReset();
+    lib.resetReads();
+    lib.setLivePending(true);
+    expect(await lib.fleetData()).toBeNull();
+    expect(reads).toBe(0);
+    lib.setLivePending(false);
+    const now = Date.now;
+    Date.now = () => now() + lib.REFUSED_RETRY_MS;
+    try {
+      expect((await lib.fleetData())?.groups).toHaveLength(1);
+      expect(reads).toBeGreaterThan(0);
+    } finally {
+      Date.now = now;
+      (globalThis as Any).__fvStoreReset();
+      lib.resetReads();
+    }
   });
 });
 

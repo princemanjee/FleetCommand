@@ -830,7 +830,7 @@ if (a.includes("secret") && a.includes("get")) {
       await reads(`5-look-at-start-${n - 7}`, Date.now());
     }
     // Before the fix the link too stayed on "reading the live store" after a switch, in every window.
-    await until(() => phase() === "live", 30_000, "live after the switches");
+    await until(() => phase() === "live", 10_000, "live after the switches");
     check(
       read === tried,
       `the page reads after ${read} of ${tried} switches of the look, the slowest ${slowest} ms after it`,
