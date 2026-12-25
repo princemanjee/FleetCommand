@@ -8,6 +8,7 @@ import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
+import { shared, setShared } from "herdr";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 import {
@@ -361,6 +362,13 @@ function taskPanelView(host, t, p, s, x) {
 }
 
 // ---------------------------------------------------------------- the tab
+// The task a "plan-open" command named, once: cleared as it is read, and one left over for more than 15 s is not run.
+function takePlanCommand(now = Date.now()) {
+  const pc = shared("mp.planCmd");
+  if (!pc) return null;
+  setShared("mp.planCmd", null);
+  return now - Number(pc.at) < 15000 ? String(pc.id) : null;
+}
 export function planTab(host, t, p, cx) {
   // Task P10.SS1.SH1.T230: until the store's first read has ended, no count is drawn (a part of the plan is not the plan).
   if (!demo() && liveReadingPlans()) return emptyLine(t, "mp-plan-empty", "Reading the plan…", null);
@@ -371,6 +379,9 @@ export function planTab(host, t, p, cx) {
   if (!s.model) {
     return emptyLine(t, "mp-plan-empty", held || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
   }
+  // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
+  const pc = takePlanCommand();
+  if (pc && s.model.byId.has(pc)) selectTask(p, s, pc);
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
   return h_flex().gap(T.sp.lg).items_start()

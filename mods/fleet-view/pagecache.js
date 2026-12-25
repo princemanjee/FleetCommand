@@ -85,6 +85,9 @@ export const BASE_SAVE_EVERY_MS = 60000;
 export function createPages({ values, cursors, view, project, panel = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
+  // The plans whose store read ended since the window started, or that a saved copy complete with it brought (T230): a page's
+  // own records read from this machine (ownRead) says nothing about the store's plan, so it does not count here.
+  const planRead = new Set();
   const chatsRead = new Set(); // the chats the store was read for since the window started: a cache may be older than an agent
   const dirty = new Set(); // names whose values moved since their last save
   let saves = 0, baseSavedAt = -Infinity, opening = 0;
@@ -183,6 +186,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
     if (!good) dirty.add(texts ? name.slice(0, -"--text".length) : name === OLDER_NAME ? BASE_NAME : name); // saved again after the whole read
     if (name === BASE_NAME) for (const [k, v] of values.entries("spend")) savedValue("spend", k, v); // the totals it was saved with
     ready.add(name);
+    if (good) planRead.add(name);
     savedAt.set(name, good ? m.saved ?? 0 : 0);
     return r.meta;
   }
@@ -279,7 +283,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
           ...talk.flatMap(chatReads)],
         async done() {
           const first = !ready.has(name);
-          ready.add(BASE_NAME); ready.add(name);
+          ready.add(BASE_NAME); ready.add(name); planRead.add(name);
           savedAt.delete(name);
           reading = null;
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
@@ -319,6 +323,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
     chatReady: (name = inView().project) => { const c = chatCache({ project: name }); return Boolean(c) && ready.has(c); },
     /** Whether the store was read for them since the window started (task P30.SS1.SH1.T26). */
     chatRead: (name) => chatsRead.has(chatCache({ project: name })),
+    /** Whether the page on screen's plan is in: read from the store, or a saved copy complete with it (T230). */
+    planRead: () => planRead.has(current()),
     /** Whether those of every chat on screen are. */
     chatsReady: () => chats().every((x) => ready.has(chatCache(x))),
     saves: () => saves,

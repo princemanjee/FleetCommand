@@ -1525,11 +1525,11 @@ export function liveUsable() {
   return Boolean(LIVE.held) && LIVE.values.size() > 0;
 }
 /**
- * Task P10.SS1.SH1.T230: the plan in view is still being read from the live store: the page's own reads (its project's
- * tasks) have not ended. A Plan page then says "Reading the plan" and counts nothing, so a part of the plan is never shown
- * as all of it. A page drawn from its cache is ready at once (livestart.js), so a cached plan shows at once.
+ * Task P10.SS1.SH1.T230: the plan in view is still being read from the live store: no store read of it has ended, and no
+ * saved copy complete with it was restored. A Plan page then says "Reading the plan" and counts nothing, so a part of the
+ * plan is never shown as all of it. A cached plan is in at once. This machine's own records (fleetctl) do not count.
  */
-export const liveReadingPlans = () => liveUsable() && !livePageReady();
+export const liveReadingPlans = () => liveUsable() && LIVE.pages?.planRead?.() === false;
 /** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
 export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
 /**

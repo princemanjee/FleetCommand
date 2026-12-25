@@ -129,6 +129,16 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "plan-select:<task id>" selects that task on the spacedock Plan tab in view, as its row click does (task P10.SS1.SH1.T230;
+  // plan-open and plan-pick are the Artifacts' plans page, a different screen).
+  const ps = /^plan-select[:=](.+)$/.exec(String(c));
+  if (ps) {
+    setShared("mp.planCmd", { id: ps[1].trim(), at: Date.now() });
+    // The view is set again (a new stamp) so the page redraws, and its Plan tab reads the command.
+    const view = shared("mp.view");
+    if (view) { setShared("mp.view", { ...view, at: Date.now() }); showCenter("mp-view"); }
+    return;
+  }
   // "secret-show:<name>", "secret-copy:<name>", "secret-hide:<name>", "secret-edit:<name>" press that secret's button on
   // Tokens & Access without the pointer, so a check can drive the real window (task P10.SS1.SH1.T66).
   const sm = /^secret-(show|copy|hide|edit)[:=](.+)$/.exec(String(c));

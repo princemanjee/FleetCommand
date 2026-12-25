@@ -271,6 +271,18 @@ try {
     // A large plan is still being read at 30 s: its whole plan shows once the read has ended (about 75 s).
     await sleep(45_000);
     shot(`${p.name}-3-plan-75s`);
+    // A click on a task's row (the palette's plan-select, the same selection): its detail opens beside the plan.
+    const planItems = JSON.parse(
+      readFileSync(resolve(out, "..", p.file), "utf8"),
+    );
+    const task = (Array.isArray(planItems.items) ? planItems.items : []).find(
+      (x: { level?: string }) => x?.level === "task",
+    );
+    if (task) {
+      run(["do", `fleet-view.plan-select:${task.id}`]);
+      await sleep(3000);
+      shot(`${p.name}-4-task-click`);
+    }
   }
 } finally {
   await stop();
