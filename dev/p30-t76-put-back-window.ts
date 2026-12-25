@@ -206,7 +206,7 @@ try {
     "task",
     "add",
     "Test the fog horn (put back)",
-    "--under",
+    "--parent",
     SH,
     "--desc",
     "Try it: 1. Sound it.",
