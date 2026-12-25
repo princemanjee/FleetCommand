@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet, selectProject, showCenter } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -17,7 +17,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
 import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, rowMark, itemPanel, planSaved } from "./planeditview.js";
+import { planSort, sortSwitch, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, rowMark, itemPanel, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -133,7 +133,13 @@ function editable(host, p, s, cx) {
     refresh: (cx) => { planSaved(ctx, cx); if (Array.isArray(p?.planItems)) host.reload?.(cx); else reloadPlan(host, p, cx); },
   };
 }
-// A row's click: the item opens in the panel; a Planet, Space Station or Ship is also the board's scope.
+/** Opens an item in its project's Plan tab from any page, with `edit` its form too. */
+export function openInPlan(slug, id, edit = false) {
+  setShared("mp.planCmd", { id: String(id), at: Date.now(), edit });
+  selectProject(slug, "plan");
+  showCenter("mp-view");
+}
+// A row's click: the item opens in the panel; an epic, feature or sprint is also the board's scope.
 function selectItem(p, s, id) {
   selectTask(p, s, id);
   const level = s.model.byId.get(id)?.level;
@@ -162,7 +168,7 @@ function treeView(o, t, p, s) {
       .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
         .when(!s.sel, (e) => e.child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))) // the titles have its room beside a panel
         .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
-  }));
+  }), T.h.rowTall);
 }
 
 // ---------------------------------------------------------------- workflow runs
@@ -360,8 +366,8 @@ function tabBody(host, t, p, s, x) {
   const merge = runPanel(host, p, "merge", async () => { st.mergeArmed = null; return call(p, mergeCall(x.id, root)); });
   const arm = (_e, cx) => { st.mergeArmed = x.id; cx.notify(); };
   return v_flex().gap(T.sp.md)
-    .child(div().text_size(T.text.xs).text_color(t.dim).child("Merges this task's branch into its Ship's branch. Run it only after the Fleet Admiral has said to."))
-    .child(button(t, "mp-plan-merge", armed ? "Click again to merge" : "Merge into the Ship", armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" }))
+    .child(div().text_size(T.text.xs).text_color(t.dim).child("Merges this task's branch into its sprint's branch. Run it only after the Fleet Admiral has said to."))
+    .child(button(t, "mp-plan-merge", armed ? "Click again to merge" : "Merge into the sprint", armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" }))
     .child(out("merge", "Not merged."));
 }
 
@@ -396,7 +402,7 @@ function takePlanCommand(now = Date.now()) {
   const pc = shared("mp.planCmd");
   if (!pc) return null;
   setShared("mp.planCmd", null);
-  return now - Number(pc.at) < 15000 ? String(pc.id) : null;
+  return now - Number(pc.at) < 15000 ? { id: String(pc.id), edit: Boolean(pc.edit) } : null;
 }
 // Task P10.SS1.SH1.T230 (timing): what the Plan tab last drew, for a check to time it: shared "mp.planDraw" with the Planets
 // drawn and whether the plan is still being read. Written only when that changes.
@@ -427,7 +433,8 @@ export function planTab(host, t, p, cx) {
     return emptyLine(t, "mp-plan-empty", held || s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
   }
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
-  const pc = takePlanCommand();
+  const cmd = takePlanCommand(), pc = cmd?.id;
+  if (cmd) s.wantEdit = cmd.edit ? pc : null;
   if (pc && s.model.byId.has(pc)) {
     // A Planet opened from the palette is expanded as its row's click would, and its tasks are read ahead (T230).
     if (s.model.byId.get(pc).level === "epic") { s.open.add(pc); livePrioritizePlanet(p.name, pc); } else selectTask(p, s, pc);
@@ -435,6 +442,9 @@ export function planTab(host, t, p, cx) {
   planDrawn(p, s, reading);
   readDrafts(cx);
   const o = editable(host, p, s, cx);
+  // Edit pressed on another page (openInPlan): the form opens once the item's details are in; its boxes are never made in a draw.
+  if (s.wantEdit && s.wantEdit !== s.sel) s.wantEdit = null;
+  if (s.wantEdit && canEdit(o, s.wantEdit)) { const id = s.wantEdit; s.wantEdit = null; cx?.timer?.after?.(1, (cx) => startEdit(o, id, cx)); }
   const x = s.sel ? s.view.byId.get(s.sel) : null;
   const scope = s.scope ? s.view.byId.get(s.scope) : null;
   const panel = x ? itemPanelView(host, o, t, p, s, x) : null;

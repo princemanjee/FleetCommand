@@ -276,7 +276,7 @@ describe("a change made here", () => {
     // A crash's trace names withLedgerLock: that is no other change being written.
     expect(
       why("EISDIR: illegal operation on a directory, read at withLedgerLock"),
-    ).toBe("the plan's file on Mac cannot be read or written now (EISDIR).");
+    ).toBe("the plan's file on Mac cannot be read or written now.");
     expect(
       why("fleetctl plan set: timed out waiting for the ledger lock: x.json"),
     ).toStartWith("another change to the plan is being written");
@@ -432,12 +432,12 @@ describe("the panel", () => {
     let tree = draw();
     expect(texts(byId(tree, `mp-pe-${ns}-panel-prio-T9`))).toContain("Urgent");
     expect(texts(byId(tree, `mp-pe-${ns}-prio-from`))).toContain(
-      "from P9; its own is Normal",
+      "from its epic P9; its own is Normal",
     );
     click(byId(tree, `mp-pe-${ns}-edit`));
     tree = draw();
     expect(texts(byId(tree, `mp-pe-${ns}-form-prio-over`))).toContain(
-      "It shows and counts as Urgent, from P9 above it.",
+      "It shows and counts as Urgent, from its epic P9.",
     );
     expect(badSizes(tree)).toEqual([]);
   });

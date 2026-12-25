@@ -519,8 +519,8 @@ function projectCard(t, r) {
       .child(bar(t, r.progress.pct, OK)))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_start()
-        .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child("Ship"))
-        .child(wrapText(t, r.ship ? r.ship.title : "No Ship with Tasks left", { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
+        .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child("Sprint"))
+        .child(wrapText(t, r.ship ? r.ship.title : "No sprint with tasks left", { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
         .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(`${r.ship.done} of ${r.ship.total}`))))
       .child(bar(t, r.ship?.pct ?? 0, INFO)));
 

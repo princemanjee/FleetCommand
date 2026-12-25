@@ -48,7 +48,9 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab } from "./planview.js";
+import { planTab, openInPlan } from "./planview.js";
+import { readDrafts, planSaved } from "./planeditview.js";
+import { planCtx, inMyOrder } from "./planedit.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
@@ -108,7 +110,7 @@ export class Workspace {
     // Keyboard: one focus handle for the whole center view (made here: cx.focus_handle() throws in render).
     // Lists register their rows while rendering (navMark); j/k ↑/↓ move, Enter opens, → shows the row's actions.
     K(this).fh = cx.focus_handle();
-    K(this).nav = [];
+    this.navClear();
     K(this).navSel = {};
     this.focusAt = shared("mp.focus")?.at;
     // Task 163: a layout that was just built shows its file's page; the terminal that was on screen stays on screen.
@@ -126,6 +128,8 @@ export class Workspace {
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
   navPush(item) { (K(this).nav ??= []).push(item); }
+  // No rows yet, and no list-level keys or Esc, for the view about to be drawn (agents table, activity, an open plan item).
+  navClear(fh = K(this).fh) { K(this).fh = fh; K(this).nav = []; this.navKeys = null; this.navEsc = null; }
   navSelKey() { return (K(this).navSel ?? {})[this.navView]; }
   navSelSet(key) { (K(this).navSel ??= {})[this.navView] = key; }
   // Tasks: the agent dropdown's search field (when the project has more than 6 agents).
@@ -302,8 +306,7 @@ export class Workspace {
       if (fr.to === "view" && Date.now() - fr.at < 3000) { globalThis.__fvZone = "view"; this.autoPick = true; cx.timer.after(1, (cx) => { try { K(this).fh.focus(); } catch {} cx.notify(); }); }
       else if (fr.to === "find" && hasViewSearch(v)) cx.timer.after(1, () => { try { this.taskSearchState().focus(); } catch {} });
     }
-    K(this).nav = [];
-    this.navKeys = null; this.navEsc = null; // list-level keys / Esc of the view being drawn (agents table, activity)
+    this.navClear();
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     this.side = null; this.sideW = 0; // an open plan item's panel (takeSide), set by the page as it is drawn
@@ -470,7 +473,7 @@ export class Workspace {
       case "activity": return activityView(this, t, p);
       case "prs": return prsView(t, p, cx);
       case "tasks": return this.tasksTab(t, p);
-      case "epics": return p.tree?.length ? planTree(t, p.tree, `p:${p.slug}`, p.labels) : this.epicsTab(t, p);
+      case "epics": return p.tree?.length ? this.epicsTree(t, p, cx) : this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);
       case "board": return boardTab(this, t, p);
       case "resources": // old name (code sources + machines); sources have no UI any more
@@ -478,6 +481,14 @@ export class Workspace {
       case "settings": return this.settingsTab(t, p);
       default: return this.overviewTab(t, p);
     }
+  }
+
+  // A project's Epics page as a tree: every item opens in the same panel as on its Plan tab, and is edited there (P30.SS1.SH1.T62).
+  epicsTree(t, p, cx) {
+    const ctx = planCtx(p);
+    readDrafts(cx);
+    return planTree(t, p.tree, `p:${p.slug}`, p.labels, { host: this, ctx, cx, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
+      refresh: (cx) => { planSaved(ctx, cx); this.reload?.(cx); } });
   }
 
   // ------------------------------------------------------------ KPIs
@@ -1037,7 +1048,8 @@ export class Workspace {
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
     // An epic whose tasks are all done is done (bug B4), whatever its own status says.
     const epicDone = (e) => { const k = epicKids(p, e); return e.status === "done" || (k.length > 0 && k.every((y) => y.status === "done")); };
-    const open = all.filter((e) => !epicDone(e)).sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b));
+    // The most urgent first, then the owner's order, then the number (task P30.SS1.SH1.T62).
+    const open = inMyOrder(all.filter((e) => !epicDone(e)).sort(compareTasks)).sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2));
     const done = all.filter(epicDone).sort((a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? "")));
     const showDone = Boolean(this.epicsShowDone);
     this.epicOpen ??= {};
@@ -1100,7 +1112,7 @@ export class Workspace {
           .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.muted).child(`${d}/${n}`)))
         .when(showWhen, (el) => el.child(div().flex_none().w(56).child(relTime(t, `mp-epic-ts-${e.id}`, when)))),
       { key: `ep:${e.id}`, open: () => openTaskPanel(p.slug, e.id), ref: { kind: "task", slug: p.slug, id: e.id },
-        keys: { right: toggle(true), l: toggle(true), left: toggle(false), h: toggle(false) } });
+        keys: { e: () => openInPlan(p.slug, e.id, true), right: toggle(true), l: toggle(true), left: toggle(false), h: toggle(false) } });
       if (!isOpen) return line;
       const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
       return v_flex().child(line).child(v_flex().pl(T.sp.xxl + T.sp.lg + 3).pr(T.sp.md).pb(T.sp.sm)
@@ -1113,7 +1125,7 @@ export class Workspace {
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(k.status === "done" ? t.muted : t.foreground).child(k.title))
           .child(div().flex_none().w(84).text_size(T.text.xs).text_color(t.muted).child(TASK_EN[k.status] ?? k.status))
           .child(agentAvatar(t, k.agent ?? "?", k.agent ? liveAgent(p, k.agent) : null, 18)),
-        { key: `t:${k.id}`, open: () => openTaskPanel(p.slug, k.id), ref: { kind: "task", slug: p.slug, id: k.id } })))
+        { key: `t:${k.id}`, open: () => openTaskPanel(p.slug, k.id), ref: { kind: "task", slug: p.slug, id: k.id }, keys: { e: () => openInPlan(p.slug, k.id, true) } })))
         .child(h_flex().id(`mp-ek-add-${e.id}`).h(T.h.rowDense).px(T.sp.sm).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
           .hover((s) => s.bg(t.hover)).on_click(() => openForm("task-add", { project: p.slug, epic: e.id }))
           .child(iconEl("plus", t.dim, 11)).child(div().text_size(T.text.xs).text_color(t.muted).child("Add task"))));

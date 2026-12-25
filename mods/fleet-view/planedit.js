@@ -1,5 +1,5 @@
 // Editing the plan from the two pages that show it (task P30.SS1.SH1.T62): the title, the details, the priority and the
-// place of every Planet, Space Station, Ship, Task and work item. No gpui and no herdr import, so it loads in tests.
+// place of every epic, feature, sprint, task and work item. No gpui and no herdr import, so it loads in tests.
 //
 // A change is written by fleetctl alone (`plan set`, `plan move`). Until the copy of the plan a page draws has it, the page
 // draws the change over that copy: `E.fields` holds each changed value beside the value it replaced, `E.orders` the new
@@ -114,7 +114,8 @@ function ordered(key, parent, list, now) {
 }
 /**
  * The plan as a page draws it: { items, byId, kids } with the changes made here and every parent's children (`kids`, by the
- * parent's id, "" for the Planets) in the owner's order, or by priority and then in that order.
+ * parent's id, "" for the epics) in the owner's order, or by priority and then in that order. `mine` is them in the
+ * owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
  */
 export function planView(key, items, sort = "mine", now = Date.now()) {
   const list = key == null ? items : items.map((x) => edited(key, x, now));
@@ -125,18 +126,51 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
     const l = kids.get(k);
     if (l) l.push(x); else kids.set(k, [x]);
   }
+  const mine = new Map(), placed = new Set();
   for (const [k, l] of kids) {
     let s = key == null ? inMyOrder(l) : ordered(key, k, l, now);
+    mine.set(k, s);
+    // A move gives an order to the item and to those before it that had none (ordersFor of src/plan-order.ts).
+    const moved = key == null ? null : E.orders.get(at(key, k))?.moved;
+    let upto = -1;
+    if (moved) s.forEach((x, i) => { if (moved.has(x.id)) upto = i; });
+    s.forEach((x, i) => { if (i <= upto || (typeof x.order === "number" && Number.isFinite(x.order))) placed.add(x.id); });
     if (sort === "priority") s = s.map((x, i) => [x, RANK[priorityOf(byId, x).value], i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([x]) => x);
     kids.set(k, s);
   }
-  return { items: list, byId, kids };
+  return { items: list, byId, kids, mine, placed };
+}
+/**
+ * Each Task's place as work is picked among equally urgent ones (workOrder of src/plan-order.ts): what the owner put in
+ * order first, from the epic down, then the rest by number. A Map of id to place; `v` is a planView.
+ */
+export function workPlaces(v) {
+  const num = (x) => (typeof x.ref === "number" ? x.ref : Number.MAX_SAFE_INTEGER);
+  const byRef = (lists) => {
+    const heads = lists.filter((l) => l.length).map((list) => ({ list, n: 0 })), out = [];
+    while (heads.length) {
+      let best = 0;
+      for (let h = 1; h < heads.length; h++) {
+        const a = heads[h].list[heads[h].n], b = heads[best].list[heads[best].n];
+        if (num(a) < num(b) || (num(a) === num(b) && idPlace(a.id) < idPlace(b.id))) best = h;
+      }
+      const head = heads[best];
+      out.push(head.list[head.n++]);
+      if (head.n === head.list.length) heads.splice(best, 1);
+    }
+    return out;
+  };
+  const under = (k) => {
+    const all = v.mine.get(k) ?? [], tasks = (x) => (x.level === "task" ? [x] : under(x.id));
+    return [...all.filter((x) => v.placed.has(x.id)).flatMap(tasks), ...byRef(all.filter((x) => !v.placed.has(x.id)).map(tasks))];
+  };
+  return new Map(under("").map((x, i) => [x.id, i]));
 }
 /** A model of planmodel.js (buildPlanModel) with the changes made here, in the chosen order. */
 export function withEdits(model, key, sort) {
   const v = planView(key, model.items, sort);
   const children = new Map([...v.kids].map(([k, l]) => [k === "" ? null : k, l]));
-  return { ...model, items: v.items, byId: v.byId, children };
+  return { ...model, items: v.items, byId: v.byId, children, mine: v.mine, placed: v.placed };
 }
 
 // ------------------------------------------------------------ moving a row
@@ -196,7 +230,8 @@ export function whyNot(err, where = "") {
   if (/no item|not in the plan|unknown item|no such item/i.test(e)) return "it is no longer in the plan.";
   if (/is not a valid plan/i.test(e)) return `the plan on ${there} is damaged and cannot be read. Nothing in it was changed.`;
   if (/no plan in this repository|not (inside )?a git repository|not a folder|is not commissioned|ENOENT|no such file or directory|cannot find the path/i.test(e)) return `the plan cannot be found on ${there}.`;
-  if (/\b(EISDIR|EACCES|EPERM|EBUSY|EIO|ENOSPC|EROFS)\b/.test(e)) return `the plan's file on ${there} cannot be read or written now (${/\bE[A-Z]{2,}\b/.exec(e)[0]}).`;
+  if (/\bENOSPC\b/.test(e)) return `the disk of ${there} is full.`;
+  if (/\b(EISDIR|EACCES|EPERM|EBUSY|EIO|EROFS)\b/.test(e)) return `the plan's file on ${there} cannot be read or written now.`;
   if (/unknown (verb|command|option)|usage: fleetctl|belong(s)? to tasks only/i.test(e)) return `fleetctl on ${there} is too old for this. Upgrade it, then save again.`;
   if (/cannot start|could not run fleetctl|not found/i.test(e)) return `fleetctl could not be started on ${there}.`;
   return e ? `${e.slice(0, 240)}${/[.!?]$/.test(e) ? "" : "."}` : "fleetctl gave no reason.";
@@ -248,7 +283,7 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
 export async function saveOrder(ctx, item, move, was, send, { where = "", redraw = () => {} } = {}) {
   const k = at(ctx.key, item.parent ?? "");
   const before = E.orders.get(k) ?? null;
-  const mine = { ids: move.ids, was: before ? before.was : was, saved: 0 };
+  const mine = { ids: move.ids, was: before ? before.was : was, saved: 0, moved: new Set([...(before?.moved ?? []), item.id]) };
   E.orders.set(k, mine);
   note(ctx.key, item.id, { state: "saving", what: ["order"] });
   redraw();
@@ -302,6 +337,13 @@ export function changesOf(d) {
   if (d.desc !== str(d.base.desc)) out.desc = d.desc;
   if (str(d.priority) !== str(d.base.priority)) out.priority = str(d.priority);
   return out;
+}
+/**
+ * The fields typed in a draft that someone else changed since the edit began: [{ name, theirs }]. `item` is what the plan says
+ * now; a field it says nothing of (a short row's details) or that already reads as typed is none.
+ */
+export function clashesOf(d, item) {
+  return Object.keys(changesOf(d)).filter((n) => item[n] !== undefined && str(item[n]) !== str(d.base[n]) && str(item[n]) !== str(changesOf(d)[n])).map((name) => ({ name, theirs: str(item[name]) }));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
