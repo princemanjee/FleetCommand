@@ -9,6 +9,7 @@
 //   ends.jsonl    every end, one line each, with why (task P30.SS1.SH1.T44): the watcher writes its own, and the next one
 //                 writes that of a watcher that ended without a word
 //   stopped.json  { at }: `fleetctl watch stop` was given; `watch --ensure` starts nothing while it is there
+//   stopping.json { at, pid, token }: fleetctl is ending that watcher now, for a stop or a restart (task P30.SS1.SH1.T58)
 //   outage.json   the last time down worth telling, with when the First Mate was told; FleetView reads it
 //                 (mods/fleet-view/watcherdown.js)
 // Standard library only.
@@ -49,10 +50,11 @@ export const BEAT_EVERY_MS = 10_000;
 
 const BEAT = "beat.json";
 const STOPPED = "stopped.json";
+const STOPPING = "stopping.json";
 const ENDED = "ended.json";
 const OUTAGE = "outage.json";
 
-function readJson(file: string): Record<string, unknown> | undefined {
+export function readJson(file: string): Record<string, unknown> | undefined {
   try {
     const v = JSON.parse(readFileSync(file, "utf8"));
     return typeof v === "object" && v !== null ? v : undefined;
@@ -61,7 +63,7 @@ function readJson(file: string): Record<string, unknown> | undefined {
   }
 }
 
-function writeJson(dir: string, name: string, value: unknown): void {
+export function writeJson(dir: string, name: string, value: unknown): void {
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.${name}.${process.pid}.tmp`);
   writeFileSync(tmp, JSON.stringify(value));
@@ -80,6 +82,43 @@ export function markStoppedByHand(dir: string, now = Date.now()): void {
 /** When `fleetctl watch stop` was given (ms), or undefined when it was not or a watcher was started since. */
 export function stoppedByHand(dir: string): number | undefined {
   return timeIn(join(dir, STOPPED));
+}
+
+/**
+ * A watcher that still gave a sign this long after a stop began outlived that stop (`stopWatcher` takes 15 s at most):
+ * its end later on is another matter.
+ */
+const STOPPING_MS = 20_000;
+
+/** `fleetctl` is about to end this watcher: whoever finds its lock left behind knows it did not crash. */
+export function markStopping(
+  dir: string,
+  w: { pid: number; token: string },
+  now = Date.now(),
+): void {
+  writeJson(dir, STOPPING, {
+    at: new Date(now).toISOString(),
+    pid: w.pid,
+    token: w.token,
+  });
+}
+
+/** Whether fleetctl was ending the watcher of this lock when it gave its last sign (`beat`, ms). */
+export function wasStopping(dir: string, token: string, beat: number): boolean {
+  const file = join(dir, STOPPING);
+  const at = timeIn(file);
+  return (
+    at !== undefined &&
+    readJson(file)?.token === token &&
+    beat <= at + STOPPING_MS
+  );
+}
+
+/** The stop is over; with `token`, only when the mark is still that watcher's. */
+export function clearStopping(dir: string, token?: string): void {
+  const file = join(dir, STOPPING);
+  if (token === undefined || readJson(file)?.token === token)
+    rmSync(file, { force: true });
 }
 
 /** The memory goes with it, so the record of a watcher that was killed can say how much it had taken. */
@@ -252,8 +291,8 @@ export function duration(ms: number): string {
   return two(`${Math.floor(h / 24)} days`, h % 24, "h");
 }
 
-const clock = (iso: string) => {
-  const d = new Date(iso);
+export const clock = (at: string | number) => {
+  const d = new Date(at);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}`;
 };

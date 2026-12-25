@@ -29,6 +29,12 @@ import {
   writeJoin,
   wsUrl,
 } from "./livestore-health.ts";
+import {
+  CONTAINER_NAME,
+  clearStoreStopped,
+  markStoreStopped,
+  reloadArgs,
+} from "./livestore-guard.ts";
 import { nameToken } from "./livestore-keys.ts";
 import {
   connectNats,
@@ -93,7 +99,6 @@ export interface LiveStoreCommandOptions {
   spacedocks?: () => { name: string; path: string }[];
 }
 
-export const CONTAINER_NAME = "fleet-live-store";
 export const MONITOR_URL = "http://127.0.0.1:8222";
 /** The sector the Mac answers to from the other machines, unless `--hub` says otherwise. */
 export const DEFAULT_HUB = "macos";
@@ -243,11 +248,7 @@ function grant(
   if (ip === null)
     return { ok: false, error: "the Mac has no Tailscale address" };
   grantMachine(fleetHome, { machine, feedHash, windowHash });
-  const r = (o.run ?? defaultRun)("docker", [
-    "kill",
-    "--signal=HUP",
-    CONTAINER_NAME,
-  ]);
+  const r = (o.run ?? defaultRun)("docker", reloadArgs(CONTAINER_NAME));
   return {
     ok: true,
     host: ip,
@@ -761,18 +762,23 @@ export async function runLiveStoreCommand(
   const natsConf = keepShipped(fleetHome, "nats.conf", natsConfFile);
   if (sub === "down") {
     ensureUsersFile(fleetHome);
+    // The mark first: the watcher must not start a container that is just being stopped (task P30.SS1.SH1.T54).
+    markStoreStopped(fleetHome);
     const r = run("docker", ["compose", "-f", compose, "down"], {
       LIVESTORE_TS_IP: "127.0.0.1",
       LIVESTORE_USERS_DIR: usersDir(fleetHome),
       LIVESTORE_NATS_CONF: natsConf,
     });
     if (r.code !== 0) {
+      clearStoreStopped(fleetHome);
       o.err(
         `fleetctl livestore down: docker compose failed: ${r.stderr.trim()}`,
       );
       return 1;
     }
-    o.out("live store: down (the data volume is kept)");
+    o.out(
+      "live store: down (the data volume is kept); it stays down until fleetctl livestore up",
+    );
     return 0;
   }
 
@@ -785,6 +791,7 @@ export async function runLiveStoreCommand(
     );
     return 1;
   }
+  clearStoreStopped(fleetHome);
   const r = run("docker", ["compose", "-f", compose, "up", "-d"], {
     LIVESTORE_TS_IP: ip,
     LIVESTORE_USERS_DIR: usersDir(fleetHome),
