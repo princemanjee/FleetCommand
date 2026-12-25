@@ -125,23 +125,26 @@ describe("validateTemplateTable", () => {
       "demo",
     );
     expect(p.join("\n")).toContain("first-mate rank only");
-    const ok = validateTemplateTable(
-      table(
-        GOOD.replace('effort = "medium"', 'effort = "xhigh"').replace(
-          'rank = "commander"',
-          'rank = "first-mate"',
+    // An orchestrator rank edits no code (task P28.SS2.SH1.T1), so its tool list has no Edit.
+    for (const rank of ["first-mate", "machine", "orchestrator"]) {
+      const ok = validateTemplateTable(
+        table(
+          GOOD.replace('effort = "medium"', 'effort = "xhigh"')
+            .replace('rank = "commander"', `rank = "${rank}"`)
+            .replace('"Read", "Edit", "Bash"', '"Read", "Bash"'),
         ),
-      ),
-      "demo",
-    );
-    expect(ok).toEqual([]);
+        "demo",
+      );
+      expect(ok).toEqual([]);
+    }
   });
 
   test("an effort the harness cannot take is refused", async () => {
     const codex = GOOD.replace('class = "claude-code"', 'class = "codex"')
       .replace('model = "sonnet"', 'model = "gpt-6-luna"')
       .replace('effort = "medium"', 'effort = "max"')
-      .replace('rank = "commander"', 'rank = "first-mate"');
+      .replace('rank = "commander"', 'rank = "first-mate"')
+      .replace('"Read", "Edit", "Bash"', '"Read", "Bash"');
     expect(validateTemplateTable(table(codex), "demo")).toEqual([
       'effort "max" is not taken by class codex',
     ]);
@@ -501,7 +504,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     expect(code).toBe(0);
     const rows = json.templates as { slug: string; source: string }[];
     const builtin = builtinTemplates().length;
-    expect(builtin).toBe(15);
+    expect(builtin).toBe(19);
     expect(rows).toHaveLength(builtin + 1);
     expect(rows.find((r) => r.slug === "demo")?.source).toBe("project");
     expect(rows.find((r) => r.slug === "builder")?.source).toBe(
