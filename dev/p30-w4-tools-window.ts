@@ -1,7 +1,8 @@
 // Task P30.SS2.SH5.T4 proof, in the real window: a build Task with a read-only template is started from its task panel
 // (Start as build) and refused with the template that fits; with that one it starts; a researcher Task starts from the
 // panel (Start agent). A throwaway fleet: a temporary repository, a fleet home, a private herdr-core and a Herdr home of
-// its own. No model can be reached (below). The window opens hidden.
+// its own, a made-up home folder and machine name, so no frame shows this person's spend, paths or computer. No model
+// can be reached (below). The window opens hidden.
 //   bun dev/p30-w4-tools-window.ts <out folder> [--wait <s>]
 import { spawnSync } from "node:child_process";
 import {
@@ -14,7 +15,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -41,8 +42,10 @@ const which = (p: string) =>
     ?.trim() as string;
 const hc = which("hc");
 const app = findHerdrApp({ includeDefault: true }) as string;
-const appHome = mkdtempSync(join(tmpdir(), "fh-w4-"));
-const tree = mkdtempSync(join(tmpdir(), "fc-w4-"));
+// A short tree with a made-up name: the paths the window shows say nothing of this computer or its owner.
+const tree = mkdtempSync(join(win ? "C:\\" : "/tmp", "lantern-"));
+const appHome = join(tree, "herdr");
+mkdirSync(appHome);
 const repo = join(tree, "Lantern");
 const home = join(repo, ".fleet", "home");
 mkdirSync(home, { recursive: true });
@@ -132,9 +135,26 @@ const onlyStandIns = (mod: { command: string; args: string[] }) => {
 for (const name of ["ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY"])
   process.env[name] = "http://127.0.0.1:9";
 process.env.NO_PROXY = "localhost,127.0.0.1";
+// The spend, log and usage readers read a home folder made here, never this person's own.
+const realHome = homedir();
+const fakeHome = join(tree, "home");
+mkdirSync(fakeHome);
+Object.assign(process.env, {
+  HOME: fakeHome,
+  USERPROFILE: fakeHome,
+  APPDATA: join(fakeHome, "AppData", "Roaming"),
+});
+for (const name of ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"])
+  delete process.env[name];
+const seen = spawnSync(
+  process.execPath,
+  ["-e", "console.log(require('node:os').homedir())"],
+  { encoding: "utf8" },
+).stdout.trim();
+if (seen !== fakeHome) throw new Error(`the home folder is still ${seen}`);
 // Model replies the coding program recorded for the throwaway repository and its berths.
 const replies = () => {
-  const projects = join(homedir(), ".claude", "projects");
+  const projects = join(realHome, ".claude", "projects");
   if (!existsSync(projects)) return 0;
   let n = 0;
   for (const d of readdirSync(projects).filter((d) =>
@@ -150,6 +170,24 @@ const replies = () => {
 };
 
 must("commission", repo);
+// A made-up machine and fleet name, an empty failure log of its own, and no StarFleet Command to ask.
+const machine = "sample-pc";
+const failures = join(fakeHome, "FAILURE-LOG.md");
+writeFileSync(failures, "# Failure log\n");
+const settingsFile = join(home, "settings.json");
+writeFileSync(
+  settingsFile,
+  JSON.stringify({
+    ...(existsSync(settingsFile)
+      ? JSON.parse(readFileSync(settingsFile, "utf8"))
+      : { schema_version: 1 }),
+    fleet_name: machine,
+    name: machine,
+    failure_log: failures,
+    starfleet_command: "http://127.0.0.1:9",
+  }),
+);
+writeFileSync(join(home, "fleet.name"), `${machine}\n`);
 const TRY = "Try it: 1. Open it.";
 const addTask = (title: string, desc = TRY) =>
   /added (\S+)/.exec(
@@ -168,7 +206,11 @@ for (const id of [task, research])
 must("plan", "set", task, "--agent", "researcher", "--root", repo);
 
 const core = startCore(hc, home);
-const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
+const env: Record<string, string | undefined> = {
+  ...core.env,
+  HERDR_APP_HOME: appHome,
+  HERDR_APP_PATH: app,
+};
 const run = (a: string[]) =>
   spawnSync(app, a, {
     env,
@@ -181,6 +223,27 @@ const shot = (name: string) => {
   const r = run(["shot", f]);
   console.log(`frame: ${name}.png ${r.status === 0 ? "" : r.stderr}`);
 };
+// The private core calls itself by this computer's name: stopped, renamed in its own core.json and started again.
+const stateRoot = (win ? env.LOCALAPPDATA : env.XDG_STATE_HOME) as string;
+const coreJson = join(
+  stateRoot,
+  "herdr-core",
+  env.HC_SESSION as string,
+  "core.json",
+);
+const server = (...a: string[]) =>
+  spawnSync(hc, ["server", ...a], { env, encoding: "utf8", windowsHide: true });
+server("stop");
+writeFileSync(
+  coreJson,
+  JSON.stringify({
+    ...JSON.parse(readFileSync(coreJson, "utf8")),
+    name: machine,
+  }),
+);
+server("start");
+const named = JSON.parse(server("status", "--json").stdout).core?.name;
+if (named !== machine) throw new Error(`the core is named ${named}`);
 const terminals = () =>
   spawnSync(hc, ["ls"], { env, encoding: "utf8", windowsHide: true }).stdout;
 const log: string[] = [];
@@ -211,6 +274,16 @@ try {
   writeFileSync(
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
+  );
+  // No "Updated to" notice over the frames, and no sound.
+  const version = run(["--version"]).stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "";
+  writeFileSync(
+    join(appHome, "update-notes.json"),
+    JSON.stringify({ last_run: version, presented: [version] }),
+  );
+  writeFileSync(
+    join(appHome, "settings.json"),
+    JSON.stringify({ sounds: { enabled: false } }),
   );
   writeFileSync(
     join(appHome, "window.json"),
@@ -271,6 +344,5 @@ try {
   await sleep(1500);
   pw?.close();
   core.stop();
-  rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
 }
