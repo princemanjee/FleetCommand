@@ -11,6 +11,7 @@ FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then 
 | Lint | `bun run lint` |
 | Format | `bun run format` |
 | Secrets check | `bun run check:secrets` |
+| Public check: no picture of a real fleet | `bun run check:public` |
 
 `bun run check` runs lint, the format check, the type check, the tests and `fleetctl --version` in one go. It is the same command in PowerShell, Git Bash and zsh.
 
@@ -272,6 +273,8 @@ The check is `bun test test/parts-kit.test.ts`: every part, a clone, and awkward
 The home page's sample fleet is a clickable plan, agent map and Task view (reports, decision, merge), drawn as a Terminal screen in a Hyperreal slab. It lives in `assets/demo/`: `sample-fleet.json` is the sample data (shaped like `plan.json` items, decision holds included, and `events.jsonl` records, with every name, path, time and figure a sample one, costs in tokens only), `sample-fleet.js` and `sample-fleet.css` draw it into any element with `data-sample-fleet`, and `sample-fleet.html` is the test page. Edit only the JSON, then run `bun scripts/sample-fleet.ts`: it refuses the data if it holds a real machine or person's name (a fixed list plus this machine's host and user names), a home path, a key or a cost in money, or if it is not shaped like the records, and then writes `sample-fleet.data.js` (the JSON as a script, so the page reads it with no network call, even from `file://`) and `sample-fleet.svg` (the picture the page shows in `<noscript>`). `--check` only checks. The check is `bun test test/sample-fleet.test.ts`.
 
 ## Publishing the Pages site (task P8.SS1.SH1.T78)
+
+A commit or built site that holds the private question set, or a picture under `docs/manuals` that is not on the list of made-up ones, is refused before anything is staged (`scripts/private-files.ts`, task P24.SS3.SH1.T5).
 
 GitHub Actions is never used, so GitHub never builds the site. `bun run pages:publish` (`scripts/pages-publish.ts`, the same pattern as princerehman.com's `npm run deploy`) builds it here and pushes only the built files to the `gh-pages` branch:
 
