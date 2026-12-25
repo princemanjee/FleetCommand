@@ -100,6 +100,8 @@ const store = new FakeStore();
 // T230_PAGE_BYTES: the reply cap (default 32 KB, the stand-in's cap so far); 262144 is what the window asks for.
 store.pageBytes = Number(process.env.T230_PAGE_BYTES ?? 32 * 1024);
 const sockets = new Set<{ close: () => void }>();
+const dropAt = Number(process.env.T230_DROP_AT ?? 0);
+let frames = 0;
 const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
   hostname: "127.0.0.1",
   port: 0,
@@ -118,6 +120,12 @@ const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
         for (;;) {
           const b = await ws.data.s.read();
           if (b === null) return;
+          // T230_DROP_AT=n: the first connection is cut after its n-th frame (a fault to test the client's retry).
+          if (dropAt && ++frames === dropAt) {
+            trace("drop: the connection is cut by the stand-in");
+            ws.close(1011, "cut");
+            return;
+          }
           const sent = ws.send(b);
           if (sent <= 0) trace(`send refused (${sent}) ${b.byteLength} bytes`);
         }
@@ -270,6 +278,7 @@ try {
     let full: number | null = null;
     // Each distinct error the window's live connection reports, with when (why a read breaks off, if it does).
     const errors: { sec: number; error: string }[] = [];
+    const states: { sec: number; state: string }[] = [];
     const poll = () => {
       const live = shared()["mp.live"];
       if (live?.error) {
@@ -277,6 +286,15 @@ try {
         if (errors.at(-1)?.error !== text)
           errors.push({ sec: (Date.now() - t0) / 1000, error: text });
       }
+      // Every change of the live connection's state (phase, polling, the next poll), to see a stall from outside.
+      const st = live
+        ? `${live.phase}|${live.polling}|${live.nextPollAt ? "next" : "-"}|${live.polls}`
+        : "none";
+      if (states.at(-1)?.state !== st)
+        states.push({
+          sec: Math.round((Date.now() - t0) / 100) / 10,
+          state: st,
+        });
       const d = shared()["mp.planDraw"];
       if (!d || d.plan !== p.name) return;
       if (first === null && d.planets > 0) first = (Date.now() - t0) / 1000;
@@ -292,6 +310,16 @@ try {
     go(`go:project:${p.name}@plan`);
     await until(3500);
     shot(`${p.name}-1-plan-3s`);
+    // A Planet (an epic) opened at 3 s: its selection draws at once, from the Planets already read.
+    const early = JSON.parse(readFileSync(resolve(out, "..", p.file), "utf8"));
+    const planet = (Array.isArray(early.items) ? early.items : []).find(
+      (x: { level?: string }) => x?.level === "epic",
+    );
+    if (planet) {
+      run(["do", `fleet-view.plan-select:${planet.id}`]);
+      await sleep(1500);
+      shot(`${p.name}-1b-planet-opened-3s`);
+    }
     // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds.
     await until(30_000);
     shot(`${p.name}-2-plan-30s`);
@@ -304,7 +332,7 @@ try {
     writeFileSync(
       join(out, `${p.name}-plan-timing.json`),
       JSON.stringify(
-        { firstPlanetsSec: first, fullPlanSec: full, errors },
+        { firstPlanetsSec: first, fullPlanSec: full, errors, states },
         null,
         2,
       ),

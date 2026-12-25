@@ -710,7 +710,8 @@ export function createLiveClient(o) {
     try {
       await Promise.race([infoP, after(answerMs).then(() => { throw new StaleError("no INFO from the store"); }), dead()]);
       const connect = { verbose: false, pedantic: false, tls_required: false, lang: "fleet-view", version: "2", protocol: 1, headers: true, no_responders: true, echo: false, user, pass };
-      await send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`);
+      // Task P10.SS1.SH1.T230: a write the socket never completes fails the poll after answerMs, as a lost reply does.
+      await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), after(answerMs).then(() => { throw new Error(`no answer to CONNECT in ${answerMs} ms`); })]);
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
       if (reads) {
         const streams = new Map();
