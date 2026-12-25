@@ -24,6 +24,15 @@ import {
   takeTestLock,
   testLockPath,
 } from "../src/test-lock.ts";
+import {
+  findPassedRun,
+  recordPassedRun,
+  runTools,
+  SKIP_PASSED_ENV,
+  SKIPPED_WORD,
+  skippedWords,
+  treeOfFolder,
+} from "../src/test-passed.ts";
 
 /**
  * More groups than run at once, so a free place takes the next group and the time evens out. The
@@ -403,8 +412,23 @@ if (import.meta.main) {
     console.error("no test files found");
     process.exit(1);
   }
-  // One suite at a time on a machine (task P10.SS1.SH1.T235): a landing check is never failed by
-  // load from other suites. The lock's holder tells its own children, so a nested run never waits.
+  // No run twice for the same code (task P30.SS1.SH1.T71, src/test-passed.ts). Only a run of every
+  // file from a folder that is exactly its commit's tree can be recorded, or stand in for a run.
+  const lockFile = testLockPath();
+  const whole =
+    named.length === 0 && !args.some((a) => a.startsWith("--slice"));
+  const treeBefore = whole && lockFile !== null ? treeOfFolder(".") : undefined;
+  const tools = treeBefore?.clean ? runTools() : undefined;
+  if (lockFile !== null && treeBefore?.clean && tools !== undefined) {
+    const passed = findPassedRun(lockFile, treeBefore.tree, tools);
+    // A landing asks for this; an agent's own run always runs, as it may be hunting a failure.
+    if (passed !== undefined && process.env[SKIP_PASSED_ENV] === "1") {
+      console.log(`${SKIPPED_WORD} ${skippedWords(passed)}`);
+      process.exit(0);
+    }
+  }
+  // The machine's test queue (tasks P10.SS1.SH1.T235 and P30.SS1.SH1.T71): a landing check is never
+  // failed by load from other suites. The holder tells its own children, so a nested run never waits.
   let release: () => void;
   try {
     release = await takeTestLock({ log: (l) => console.log(l) });
@@ -470,5 +494,29 @@ if (import.meta.main) {
   );
   for (const n of s.notes) console.log(`NOTE: ${n}`);
   for (const p of [...s.problems, ...strays]) console.error(`FAILED: ${p}`);
-  process.exit(s.ok && strays.length === 0 ? 0 : 1);
+  const ok = s.ok && strays.length === 0;
+  if (ok && lockFile !== null && treeBefore?.clean && tools !== undefined) {
+    const treeAfter = treeOfFolder(".");
+    if (treeAfter?.clean && treeAfter.tree === treeBefore.tree) {
+      try {
+        recordPassedRun(lockFile, {
+          ...tools,
+          tree: treeBefore.tree,
+          at: new Date().toISOString(),
+          cwd: process.cwd(),
+          pass: s.pass,
+          skip: s.skip,
+        });
+        console.log(
+          `RECORDED: tree ${treeBefore.tree.slice(0, 12)} passed whole on this machine; a landing of this exact tree will not run the tests again`,
+        );
+      } catch (e) {
+        console.log(`NOTE: the pass was not recorded: ${(e as Error).message}`);
+      }
+    }
+  } else if (ok && whole && lockFile !== null && treeBefore?.clean === false)
+    console.log(
+      "NOTE: the pass was not recorded: the folder has changes git has not committed",
+    );
+  process.exit(ok ? 0 : 1);
 }

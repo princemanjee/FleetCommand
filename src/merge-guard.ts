@@ -22,6 +22,13 @@ import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
 import { installFolders } from "./program-path.ts";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
+import {
+  findPassedRun,
+  runTools,
+  SKIP_PASSED_ENV,
+  SKIPPED_WORD,
+  treeOfCommit,
+} from "./test-passed.ts";
 import { parseToml } from "./toml.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
@@ -653,7 +660,13 @@ export function configTampering(
 
 export type CheckOutcome =
   | { ran: false }
-  | { ran: true; ok: true; steps: string[] }
+  | {
+      ran: true;
+      ok: true;
+      steps: string[];
+      /** What a passing step said it left out, such as a test run this exact tree already passed (task P30.SS1.SH1.T71). */
+      notes?: string[];
+    }
   | {
       ran: true;
       ok: false;
@@ -1203,22 +1216,38 @@ export async function runRepoCheck(
   let outcome: CheckOutcome;
   let wasCancelled = false;
   try {
-    try {
-      release = await takeTestLock();
-    } catch (e) {
-      return {
-        ran: true,
-        ok: false,
-        step: "wait for the machine's test lock",
-        code: 1,
-        output: (e as Error).message,
-        machine: true,
-      };
-    }
     const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
+    delete env[SKIP_PASSED_ENV];
+    // The suite the check runs waits, if it must, as this Task's landing.
+    env.FLEET_TEST_TASK = task;
+    env.FLEET_TEST_KIND = "landing";
+    // No run twice for the same code (task P30.SS1.SH1.T71): when this exact tree passed whole on
+    // this machine with the same tools, the landing takes no place in the test queue and tells its
+    // suite to stand on that record. The suite looks the record up itself; if it finds none it
+    // runs, waiting in the queue as this landing.
     const held = testLockPath();
-    if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
+    const tree = held === null ? undefined : treeOfCommit(root, commit);
+    const passed =
+      held === null || tree === undefined
+        ? undefined
+        : findPassedRun(held, tree, runTools(bunProgram(env), env));
+    if (passed !== undefined) env[SKIP_PASSED_ENV] = "1";
+    else {
+      try {
+        release = await takeTestLock({ task, kind: "landing", root });
+      } catch (e) {
+        return {
+          ran: true,
+          ok: false,
+          step: "wait for the machine's test lock",
+          code: 1,
+          output: (e as Error).message,
+          machine: true,
+        };
+      }
+      if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
+    }
     outcome =
       install === undefined
         ? { ran: true, ok: true, steps: [] }
@@ -1241,9 +1270,14 @@ async function runSteps(
   timeoutMs: number,
   watch: CheckWatch,
 ): Promise<CheckOutcome> {
+  const notes: string[] = [];
   for (const step of steps) {
     if (watch.cancelled()) break;
     const r = await runStep(step, dir, env, timeoutMs, watch);
+    if (r.code === 0 && !r.timedOut && r.error === undefined)
+      for (const line of r.stdout.split(/\r?\n/))
+        if (line.startsWith(`${SKIPPED_WORD} `))
+          notes.push(line.slice(SKIPPED_WORD.length + 1).trim());
     if (r.error !== undefined)
       return {
         ran: true,
@@ -1278,5 +1312,5 @@ async function runSteps(
         output: failureOutput(`${r.stdout}\n${r.stderr}`),
       };
   }
-  return { ran: true, ok: true, steps };
+  return { ran: true, ok: true, steps, ...(notes.length > 0 ? { notes } : {}) };
 }
