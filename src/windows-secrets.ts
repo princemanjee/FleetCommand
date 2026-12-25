@@ -23,6 +23,7 @@ import {
   setSecret,
 } from "../spikes/secret-store/secret-store.ts";
 import { getFleetHome } from "./fleet-home.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const DPAPI_FILE = "secret-values.dpapi.json";
 
@@ -111,6 +112,7 @@ export function windowsSecretBackend(o: WindowsSecretOptions = {}): Store {
   const write = (values: Record<string, string>): void => {
     mkdirSync(join(file(), ".."), { recursive: true });
     const tmp = `${file()}.${process.pid}.tmp`;
+    refuseRealWrite(tmp, "the real fleet home");
     writeFileSync(tmp, `${JSON.stringify({ version: 1, values }, null, 2)}\n`);
     renameSync(tmp, file());
   };

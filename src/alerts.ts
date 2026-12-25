@@ -15,6 +15,7 @@ import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export type AlertKind = "blocked" | "decision";
 
@@ -205,6 +206,7 @@ function readState(file: string): AlertState {
 function writeState(file: string, s: AlertState): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(s));
   renameSync(tmp, file);
 }

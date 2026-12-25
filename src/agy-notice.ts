@@ -5,6 +5,7 @@
 // src/agy-guard.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 // The chat modules are loaded when a line is posted, not at import: a static import here made a cycle
 // (director -> services-cli -> ... -> supervisor -> mailbox) that broke start-up.
@@ -85,6 +86,7 @@ export async function noticeAgySignedOut(
   book.machines[machine] = day;
   const file = noticeBookPath(fleetHome);
   mkdirSync(dirname(file), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(book, null, 2)}\n`);
   return true;
 }
