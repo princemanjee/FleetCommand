@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
+import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
@@ -31,8 +31,8 @@ const REPORT = /^daily-/;
 const now = () => Date.now();
 const live = (snooze) => Object.fromEntries(Object.entries(snooze ?? {}).filter(([, u]) => new Date(u).getTime() > now()));
 
-async function readLocalState() {
-  if (!demo()) await primeFleetHome();
+export async function readLocalState({ prime = true } = {}) {
+  if (prime && !demo()) await primeFleetHome();
   const text = await readTextFile(file()).catch(() => null);
   try {
     const o = text ? JSON.parse(text.replace(/^﻿/, "")) ?? {} : {};
@@ -192,7 +192,8 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   for (const proj0 of projs) {
     await slice();
     if (keyOf.has(proj0.slug)) continue;
-    const conv = fromLive ? liveConversation(projects, proj0.slug) : await loadConversation(proj0.slug);
+    const local = fromLive && isLocalFleet(proj0.fleet) ? await loadConversation(proj0.slug).catch(() => null) : null;
+    const conv = fromLive ? (local?.events?.length ? local : liveConversation(projects, proj0.slug)) : await loadConversation(proj0.slug);
     const key = conv.many && conv.key ? conv.key : proj0.slug;
     for (const s of conv.copies) keyOf.set(s, key);
     keyOf.set(proj0.slug, key);
@@ -229,7 +230,7 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
 const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
-const isDone = (it) => it.auto || S.done.has(it.id);
+const isDone = (it) => it.auto || isMarkedDone(it, S.done);
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
 const countOpen = () => S.items.filter(isOpen).length;

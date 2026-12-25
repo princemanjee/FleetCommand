@@ -33,7 +33,7 @@ const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.ta
 import { taskPanel, taskNoteMoved, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread } from "./counts.js";
-import { readMarksNow } from "./mailbox.js";
+import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
@@ -1048,6 +1048,7 @@ export class Chat {
         forgetConversation();
         const events = (await loadConversation(p.slug, { fresh: true })).events;
         if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
+        loadMailbox().then((m) => publishCount(m.open)).catch(() => {});
       }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();

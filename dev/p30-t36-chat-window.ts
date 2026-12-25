@@ -379,6 +379,10 @@ try {
   await sleep(3000);
   run(["do", "fleet-view.chat-full"]);
   await sleep(1500);
+  const sh4 = shared();
+  note(
+    `step4 shared: mailboxN=${JSON.stringify(sh4["mp.mailboxN"])} bySlug=${JSON.stringify(sh4["mp.mailboxBySlug"])} decisions=${JSON.stringify(sh4["mp.decisions"])} mbSaved=${JSON.stringify(sh4["mp.mbSaved"])?.slice(0, 800)}`,
+  );
   shot("4-try-after-reload-fleet-view");
   run(["do", "fleet-view.chat-full"]);
 
