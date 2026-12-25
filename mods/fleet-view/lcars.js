@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
+import { fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -356,7 +356,7 @@ class LcarsPart {
         .child(div().text_color(C.blue).child(`${shown("working")} WORKING`))
         .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${shown("blocked")} NEED YOU`))
         .child(div().text_color(C.gold).child(`${shown("done")} DONE`))
-        .child(div().text_color(C.lilac).child(`${two(away + 1)} MACHINES`))
+        .child(div().text_color(C.lilac).child(`${two(fleetSize() ?? away + 1)} MACHINES`))
         .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
           .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))
         .when(!!this.shep, (el) => el.child(div().id("lcars-shepherdr-status").cursor_pointer().on_click(() => openUrl(this.shep.url))

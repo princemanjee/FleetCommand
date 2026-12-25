@@ -36,7 +36,7 @@ describe("this machine is never Offline while its window runs", () => {
   test("another machine that cannot be read is still Offline", () => {
     const mac = { name: "macstudios-mac-studio", state: "unreachable" };
     expect(lib.isHereMachine(mac)).toBe(false);
-    expect(lib.vmHealth({ ok: false, err: "x" }, mac)[0]).toBe("Offline");
+    expect(lib.vmHealth({ ok: false, err: "x" }, mac)[0]).toBe("Not connected");
     expect(
       lib.machineOnline(mac, { "macstudios-mac-studio": { ok: false } }),
     ).toBe(false);

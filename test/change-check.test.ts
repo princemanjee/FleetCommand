@@ -163,6 +163,7 @@ const quiet = (fleetHome: string): WatchOptions => ({
   monitorMs: null,
   clonesMs: null,
   rosterMs: null,
+  presenceMs: null,
   berthPushMs: null,
   providerMs: null,
   routeMs: null,
