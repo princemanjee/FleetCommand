@@ -443,6 +443,8 @@ Never type directly into a Commander's terminal to steer it. Always use the **st
    fleetctl inbox ack P1.SS1.SH1.T1 1
    ```
 
+   Inside the Berth the Task can be left out: `fleetctl inbox list` and `fleetctl inbox ack 1` use the Berth's own Task.
+
 4. Steer higher ranks in the chain of command the same way:
    - **Captain (one Ship):**
      ```sh

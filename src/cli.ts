@@ -96,6 +96,7 @@ import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerEditCommand } from "./owner-edit.ts";
+import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -139,7 +140,6 @@ import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
-import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsWhere } from "./skills.ts";
 import { runSkillsLint } from "./skills-lint.ts";
@@ -184,6 +184,7 @@ export const HELP_LINES: readonly string[] = [
   "  dispatch <task>             Start an agent on a task in an isolated copy",
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
+  "  inbox list [<task>]         List messages; in an agent's copy, its own task's",
   "  report <state> <line>       Report status from inside an agent's copy",
   "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
