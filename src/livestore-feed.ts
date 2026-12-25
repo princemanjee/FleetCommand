@@ -72,6 +72,7 @@ import { storeDir } from "./livestore-users.ts";
 import { planGateOf } from "./plan-gate.ts";
 import { planPath, readPlan } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 type BerthRow = Pick<Berth, "task" | "branch" | "path">;
 /** How often a project's berths are read again (git runs for them). */
@@ -179,6 +180,7 @@ export function readJson<T>(file: string, fallback: T): T {
 export function writeJson(file: string, v: unknown): void {
   mkdirSync(join(file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(v, null, 1));
   renameSync(tmp, file);
 }

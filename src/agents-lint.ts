@@ -119,6 +119,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   preview: [],
   term: ["serve", "open"],
   teleport: ["check", "arrive"],
+  tests: ["queue"],
   sync: [],
   dev: ["gate"],
   lint: ["agents", "skills"],
