@@ -456,11 +456,27 @@ describe("what is written down", () => {
       "deploy --password hunter2 --api-key=hunter2",
       "MY_SECRET='hunter2 hunter2' run",
       "sshpass -p hunter2 ssh box",
+      "mysql -u root -phunter2 shop",
+      "sh -c 'mysqldump -uroot -p\"hunter2 hunter2\" shop'",
+      "docker login -u me -p hunter2 r.example",
+      "docker login -phunter2 r.example",
+      "podman login \\\n  -p 'hunter2' r.example",
+      "deploy --key=hunter2",
+      "deploy --private-key 'hunter2 hunter2'",
+      "STRIPE_KEY=hunter2 bun test",
     ]) {
       expect(said(c)).not.toContain("hunter2");
       expect(said(c)).toContain("[secret removed]");
     }
-    for (const c of ["bun test token parser", "grep -u secret notes.txt"])
+    for (const c of [
+      "bun test token parser",
+      "grep -u secret notes.txt",
+      "bun test key parser",
+      "mkdir -p src/new",
+      "mysql -P 3306 -p shop",
+      "docker run -p 80:80 web",
+      "tool --keyboard=us",
+    ])
       expect(said(c)).toBe(c);
   });
 
@@ -894,6 +910,111 @@ describe("the rule", () => {
     expect(existsSync(join(s.berth, "big.bin"))).toBe(true);
   });
 
+  test("the copy holds 100 MB in all: what comes after that is left out and named", async () => {
+    const s = await setup();
+    const ten = Buffer.alloc(10 * 1024 * 1024);
+    for (let i = 0; i < 10; i++) writeFileSync(join(s.berth, `f${i}.bin`), ten);
+    writeFileSync(join(s.berth, "z.txt"), "one more\n");
+    const dir = join(s.home, "stuck-work", "full");
+    const saved = await saveWork({
+      berth: s.berth,
+      task: T,
+      dir,
+      visibility: () => "public",
+    });
+    if (saved.how !== "folder") throw new Error(JSON.stringify(saved));
+    expect(saved.leftOut).toEqual(["z.txt (the copy is full)"]);
+    expect(readdirSync(join(dir, "untracked"))).toHaveLength(10);
+  });
+
+  test("a big tracked file that was deleted stays out of the patch and is named; a small one is in it", async () => {
+    const s = await setup();
+    const big = Buffer.alloc(11 * 1024 * 1024);
+    for (const f of ["gone.bin", "now-a-folder"])
+      writeFileSync(join(s.berth, f), big);
+    writeFileSync(join(s.berth, "small.txt"), "small\n");
+    git(s.berth, "add", ".");
+    git(s.berth, "commit", "-q", "-m", "files");
+    for (const f of ["gone.bin", "now-a-folder", "small.txt"])
+      rmSync(join(s.berth, f));
+    mkdirSync(join(s.berth, "now-a-folder"));
+    writeFileSync(join(s.berth, "now-a-folder", "a.txt"), "a\n");
+    const dir = join(s.home, "stuck-work", "gone");
+    const saved = await saveWork({
+      berth: s.berth,
+      task: T,
+      dir,
+      visibility: () => "public",
+    });
+    if (saved.how !== "folder") throw new Error(JSON.stringify(saved));
+    expect(saved.leftOut).toEqual([
+      "gone.bin (it was deleted, and was 11 MB)",
+      "now-a-folder (it was deleted, and was 11 MB)",
+    ]);
+    const patch = readFileSync(join(dir, "changes.patch"), "utf8");
+    expect(patch).not.toContain("gone.bin");
+    expect(patch).not.toContain("now-a-folder");
+    expect(patch).toContain("small.txt");
+    expect(readdirSync(join(dir, "untracked", "now-a-folder"))).toEqual([
+      "a.txt",
+    ]);
+  });
+
+  test("work saved once is not saved again while the agent stays stuck", async () => {
+    let repo = "";
+    let hidden = 0;
+    const seen = {
+      commands: [HUNG],
+      all: [HUNG],
+      outputAt: null,
+      limitUntil: null,
+    };
+    const r = await rig({
+      look: () =>
+        // Only the look right after the save fails, so the next pass comes to the save again.
+        repo !== "" && stages(repo).includes("saved") && hidden++ === 0
+          ? { ...seen, unseen: "lsof failed" }
+          : seen,
+    });
+    repo = r.repo;
+    writeFileSync(join(r.berth, "half.ts"), "half\n");
+    const was = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    try {
+      const t = await r.stuckFrom(0);
+      expect(r.log).toEqual(["asked"]);
+      await r.pass(t + 30_000);
+    } finally {
+      process.env.FLEETCTL_REPO_VISIBILITY = was;
+    }
+    expect(r.log).toEqual(["asked", "ended", "closed t1", "restarted"]);
+    expect(stages(r.repo).filter((x) => x === "saved")).toHaveLength(1);
+    expect(readdirSync(join(r.home, "stuck-work", r.dock, T))).toHaveLength(1);
+  });
+
+  test("the Decisions item says where every saved copy is and proposes a keep time; nothing is deleted", async () => {
+    const r = await rig();
+    writeFileSync(join(r.berth, "half.ts"), "half\n");
+    const was = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    try {
+      await r.stuckFrom(await r.stuckFrom(0));
+    } finally {
+      process.env.FLEETCTL_REPO_VISIBILITY = was;
+    }
+    const copies = join(r.home, "stuck-work", r.dock, T);
+    const reasons = holds(r.repo)[0]?.hold?.reasons;
+    expect(reasons).toContain(`2 saved copies of its work are in ${copies}`);
+    expect(reasons).toContain("Nothing deletes them");
+    expect(reasons).toContain("30 days after the Task is accepted");
+    expect(readdirSync(copies)).toHaveLength(2);
+
+    // No copy was made: nothing is said of any.
+    const none = await rig();
+    await none.stuckFrom(await none.stuckFrom(0));
+    expect(holds(none.repo)[0]?.hold?.reasons).not.toContain("saved cop");
+  });
+
   test.skipIf(!posix)(
     "what the commit hook writes is not the agent's output: it is ended all the same, with one save",
     async () => {
@@ -1074,6 +1195,9 @@ describe("the rule", () => {
         JSON.stringify(w).includes("remote or container work (ssh)"),
       );
       expect(told).toHaveLength(1);
+      expect(JSON.stringify(told)).toContain(
+        "a hang there looks the same as a slow step, so it is never ended",
+      );
     }
   });
 
@@ -1095,6 +1219,38 @@ describe("the rule", () => {
     ]);
     expect(all).toContain("[secret removed]");
     expect(all).not.toContain("hunter2");
+  });
+
+  test("no secret on the screen reaches the saved screen text, the ledger or what the restarted agent is told", async () => {
+    const forms = [
+      "mysql -u root -phunter2 shop",
+      "docker login -u me -p hunter2 r.example",
+      "deploy --key=hunter2",
+    ];
+    const r = await rig({
+      screen: () => `${forms.join("\n")}\nRunning the tests`,
+      look: () => ({
+        commands: forms.map((command) => ({ ...HUNG, command })),
+        all: [HUNG],
+        outputAt: null,
+        limitUntil: null,
+      }),
+    });
+    await r.stuckFrom(await r.stuckFrom(0));
+    expect(r.started[0]?.handoff).toContain("Running the tests");
+    // Everything under the throwaway fleet home and the project's ledger, and what the agent was told.
+    const files = [r.home, join(r.repo, ".fleet", "ledger")].flatMap((d) =>
+      (readdirSync(d, { recursive: true }) as string[])
+        .map((f) => join(d, f))
+        .filter((f) => statSync(f).isFile()),
+    );
+    expect(
+      files.some((f) => readFileSync(f, "utf8").includes("Running the tests")),
+    ).toBe(true);
+    expect(
+      files.filter((f) => readFileSync(f, "utf8").includes("hunter2")),
+    ).toEqual([]);
+    expect(JSON.stringify(r.started)).not.toContain("hunter2");
   });
 
   test("during an unfinished merge nothing is saved or ended", async () => {
