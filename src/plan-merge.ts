@@ -823,17 +823,89 @@ function followMoves(
   return { base: b, mine: m };
 }
 
+/** Whether `x`, under the id of `b`, is another item made at another time, not `b` with a new title. */
+function isStranger(b: PlanItem, x: PlanItem): boolean {
+  return (
+    b.created !== undefined &&
+    x.created !== undefined &&
+    b.created !== x.created &&
+    !sameIdentity(b, x)
+  );
+}
+
+/**
+ * `mine` with each item moved to a free id that stands under an id of the base, where the other side still has the
+ * base's own item. An old copy written over a newer one can hold another Task there; read as a new title, it took
+ * the newer Task's place on every copy (task P30.SS1.SH1.T76). Not where this side recorded removing the base's item:
+ * then its id was free to give away.
+ */
+function moveStrangers(
+  base: SharedPlan,
+  mine: SharedPlan,
+  other: SharedPlan,
+  name: string,
+  side: "ours" | "theirs",
+  ctx: Ctx,
+  renamed: MergeResult["renamed"],
+): SharedPlan {
+  const bm = new Map(base.items.map((i) => [i.id, i]));
+  const there = new Map(other.items.map((i) => [i.id, i]));
+  const { took } = sideOf(goneRecords(base.conflicts), mine.conflicts);
+  const strange = (i: PlanItem) => {
+    const b = bm.get(i.id);
+    const x = there.get(i.id);
+    return (
+      b !== undefined &&
+      x !== undefined &&
+      isStranger(b, i) &&
+      !isStranger(b, x) &&
+      !took(b)
+    );
+  };
+  let m = mine;
+  for (let guard = 0; guard < 10_000; guard++) {
+    const it = m.items
+      .filter(strange)
+      .sort((a, b) => a.id.split(".").length - b.id.split(".").length)[0];
+    if (it === undefined) break;
+    const from = it.id;
+    const to = freeId(
+      from,
+      new Set([...bm.keys(), ...there.keys(), ...m.items.map((i) => i.id)]),
+    );
+    // What the base has under that id stays there; what is new under it goes along.
+    const stays = new Set(
+      m.items
+        .filter((i) => i.id !== from && bm.has(i.id) && !strange(i))
+        .map((i) => i.id),
+    );
+    m = renameIn(m, from, to, (id) => stays.has(id));
+    renamed.push({ from, to, side });
+    conflict(ctx, {
+      kind: "renumbered",
+      id: to,
+      kept: to,
+      other: from,
+      line: `${from} meant two things: "${short(bm.get(from)?.title)}" and "${short(it.title)}" (${name}, in a copy made before the newest one); "${short(it.title)}" is now ${to}, with everything under it`,
+    });
+  }
+  return m;
+}
+
 /** Move colliding ids apart (see the top of this file); returns both sides with no id meaning two things. */
 function separate(
-  base: Plan | undefined,
-  ours: Plan,
-  theirs: Plan,
+  base: SharedPlan | undefined,
+  ours: SharedPlan,
+  theirs: SharedPlan,
   ctx: Ctx,
   renamed: MergeResult["renamed"],
 ): { ours: Plan; theirs: Plan } {
   const inBase = new Set((base?.items ?? []).map((i) => i.id));
-  let o = ours;
-  let t = theirs;
+  let [o, t] = [ours, theirs];
+  if (base !== undefined) {
+    o = moveStrangers(base, o, t, ctx.ours, "ours", ctx, renamed);
+    t = moveStrangers(base, t, o, ctx.theirs, "theirs", ctx, renamed);
+  }
   for (let guard = 0; guard < 10_000; guard++) {
     const om = new Map(o.items.map((i) => [i.id, i]));
     const depth = (id: string) => id.split(".").length;
@@ -1044,6 +1116,13 @@ export function mergePlans(
           if (
             field === undefined &&
             (seen.behind || wentTo(was, moves, has) !== undefined)
+          )
+            return true;
+          // Another Task stood under its id, and no seal tells whether that machine ever saw this one.
+          if (
+            field === undefined &&
+            sealOf(base) === undefined &&
+            renamed.some((r) => r.from === was.id)
           )
             return true;
           oldSteps.push({ was, ...(field === undefined ? {} : { field }) });

@@ -364,6 +364,20 @@ describe.skipIf(!hasBefore)(
       expect(at(p, T(3))).toBeUndefined();
     });
 
+    test("a Task removed on the old machine, its id given to a new one there, stays removed", async () => {
+      const { pc, mac, rog } = await mixed(start());
+      await old.store.removeItem(mac, T(5));
+      const add = { level: "task" as const, parent: SHIP, title: "mac new" };
+      expect((await old.store.addItem(mac, add)).id).toBe(T(5));
+      await oldSync(mac, folderSide(pc), "mac");
+      const p = readPlan(pc);
+      await newSync(rog, pc, "rog");
+      for (const q of [p, readPlan(rog)]) {
+        expect(titles(q)).toContain("mac new");
+        expect(titles(q)).not.toContain("Task 5");
+      }
+    });
+
     test("all three at work at once: every Task and every text is on every copy", async () => {
       const { pc, mac, rog } = await mixed(start());
       const slow = (): OtherSide => {
@@ -749,6 +763,96 @@ describe("the guards of the first part", () => {
       expect(at(q, T(2))?.desc).toBe("saved here");
       expect(at(q, T(1))?.desc).toBe("the Mac's");
     }
+  });
+});
+
+// Seen in 10 of 150 runs of "all three at work at once" on 25 Dec: an older build can stay on one copy for good and
+// write it over the home's again and again, with Tasks of its own under ids the home has given to others since. The
+// copy it was made from had left the last 20 kept, and then the home read "another Task under this id" as a new title
+// and dropped its own Task from its plan. It never came back.
+describe("an old copy whose id is another Task's by now", () => {
+  const made = (n: number, title: string, at: string) =>
+    task(n, { title, desc: `${title}'s text`, created: at });
+  const T_PC = "2026-12-25T11:00:00.000Z";
+  const T_MAC = "2026-12-25T11:00:01.000Z";
+  const both = (p: Plan) => {
+    expect(titles(p).sort()).toEqual(["Task 1", "mac 0", "pc 0"]);
+    expect(p.items.find((i) => i.title === "pc 0")?.desc).toBe("pc 0's text");
+    expect(p.items.find((i) => i.title === "mac 0")?.desc).toBe("mac 0's text");
+  };
+
+  test("the merge keeps both, whichever side has it and with no kept copy to go by", () => {
+    const base = planOf([task(1), made(2, "pc 0", T_PC)]);
+    const old = planOf([task(1), made(2, "mac 0", T_MAC)]);
+    const o = { machine: "pc", now: NOW };
+    for (const r of [
+      mergePlans(base, base, old, o),
+      mergePlans(base, old, base, o),
+    ]) {
+      both(r.plan);
+      expect(at(r.plan, T(2))?.title).toBe("pc 0"); // the one both had keeps its id
+      expect(r.added.map((c) => c.kind)).toContain("renumbered");
+    }
+  });
+
+  test("a new title alone is still a new title", () => {
+    const base = planOf([task(1), made(2, "pc 0", T_PC)]);
+    const next = planOf([task(1), made(2, "pc 0, renamed", T_PC)]);
+    const r = mergePlans(base, base, next, { machine: "pc", now: NOW });
+    expect(titles(r.plan)).toEqual(["Task 1", "pc 0, renamed"]);
+  });
+
+  test("a Task removed on purpose, its id given to a new one, stays removed", () => {
+    const base = planOf([task(1), made(2, "pc 0", T_PC)]) as SharedPlan;
+    const next = planOf([task(1), made(2, "mac 0", T_MAC)]) as SharedPlan;
+    next.conflicts = recordGone(base, planOf([task(1)]), [], {
+      machine: "mac",
+      now: NOW,
+    });
+    const r = mergePlans(base, base, next, { machine: "pc", now: NOW });
+    expect(titles(r.plan)).toEqual(["Task 1", "mac 0"]);
+  });
+
+  test("an old machine that stays on one copy while the home saves far more than 20 times", async () => {
+    const pc = checkout("pc", planOf([task(1)]));
+    await setItem(pc, T(1), { desc: "text 0" });
+    const stale = parseShared(homeText(pc)) as SharedPlan;
+    const add = { level: "task" as const, parent: SHIP };
+    for (let i = 1; i <= 60; i++) {
+      if (i <= 3) await addItem(pc, { ...add, title: `pc ${i}` });
+      await setItem(pc, T(1), { desc: `text ${i}` });
+      if (i % 15 !== 0) continue;
+      // The old machine: one more Task of its own on its old copy, written whole over the home's.
+      const k = stale.items.length - 3;
+      stale.items.push(made(1 + k, `mac ${k}`, `2026-12-25T12:00:0${k}.000Z`));
+      writeFileSync(sharedPlanPath(pc), `${JSON.stringify(stale, null, 1)}\n`);
+      const p = readPlan(pc);
+      expect(at(p, T(1))?.desc).toBe(`text ${i}`);
+      const macs = Array.from({ length: k }, (_, j) => `mac ${j + 1}`);
+      expect(titles(p).sort()).toEqual(
+        ["Task 1", ...macs, "pc 1", "pc 2", "pc 3"].sort(),
+      );
+    }
+  });
+
+  test("the home not read for a while: another machine's writes do not push that copy out", async () => {
+    const pc = checkout("pc", planOf([task(1)]));
+    const rog = checkout("rog", planOf([task(1)]));
+    await setItem(pc, T(1), { desc: "text 0" });
+    await newSync(rog, pc, "rog");
+    readPlan(rog);
+    const stale = homeText(pc);
+    await setItem(pc, T(1), { desc: "text 1" });
+    await addItem(pc, { level: "task", parent: SHIP, title: "pc 1" });
+    writeFileSync(sharedPlanPath(pc), stale);
+    for (let i = 1; i <= 25; i++) {
+      await addItem(rog, { level: "task", parent: SHIP, title: `rog ${i}` });
+      await newSync(rog, pc, "rog");
+    }
+    const p = readPlan(pc);
+    expect(at(p, T(1))?.desc).toBe("text 1");
+    expect(titles(p)).toHaveLength(27);
+    expect(titles(p)).toContain("pc 1");
   });
 });
 
