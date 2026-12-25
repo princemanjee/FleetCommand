@@ -2805,7 +2805,7 @@ The link itself, and how long an answer may take, is task P10.SS1.SH1.T227's (`m
 - **Old values say so.** Until the first poll has ended, the pages have a line with the time of their values, and the chat has it in its header. The status bar no longer starts on the last window's "Live".
 - **Plans** (`loadArtifacts`) lists nothing until the copy is in. It says "Loading plans…" meanwhile, and "No plans yet" only when the plans were read and there are none.
 
-Checks: `bun test test/t64-slow-store.test.ts`. In the real window, hidden, with a stand-in store: `bun dev/p30-t64-slow-store-window.ts <out folder>` stops and starts the store, and opens the window again with late answers and with no store. `--minutes <n>` first keeps every processor busy for that long with each answer 15 s late; `--src <another copy's src>` runs it on another build.
+Checks: `bun test test/t64-slow-store.test.ts`. In the real window, hidden, with a stand-in store: `bun dev/p30-t64-slow-store-window.ts <out folder>` stops and starts the store, and opens the window again with late answers and with no store. `--minutes <n>` first keeps every processor busy for that long with each answer 15 s late; `--src <another copy's src>` runs it on another build. A window hidden on a Mac draws only when a picture is taken, so a page's first picture shows its first draw; the script takes a frame every 250 ms before each picture it keeps.
 
 ### The live store's machine is away (task P30.SS1.SH1.T32)
 

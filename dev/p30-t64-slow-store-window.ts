@@ -103,6 +103,12 @@ const shot = (name: string) => {
   const r = run(["shot", join(out, `${name}.png`)]);
   if (r.status !== 0) check(false, `picture ${name}: ${r.stderr}`);
 };
+// A window hidden on a Mac draws a frame only when a picture is taken, so a page's first picture is its first draw, from
+// before anything it asked for came in. Frames nobody keeps, 250 ms apart, stand for the ones a window in view draws.
+const frames = async (ms: number) => {
+  for (const to = Date.now() + ms; Date.now() < to; await sleep(250))
+    run(["shot", join(out, ".frame.png")]);
+};
 // biome-ignore lint/suspicious/noExplicitAny: the window's shared values
 const shared = (): Record<string, any> => {
   try {
@@ -288,7 +294,7 @@ const PAGES: [string, string][] = [
 const pictures = async (prefix: string) => {
   for (const [name, to] of PAGES) {
     go(to);
-    await sleep(4000);
+    await frames(2500);
     shot(`${prefix}-${name}`);
   }
 };
@@ -365,13 +371,6 @@ try {
   await openWindow(1);
   run(["do", "layout.switch", "--name", "fleet-view"]);
   await until(() => phase() === "live", 90_000, "the window is live");
-  // The Dashboard's first draw in a new window takes seconds; before it there are no last values to keep.
-  go("go:dashboard");
-  await until(
-    () => Boolean(shared()["mp.dashRefresh"]),
-    60_000,
-    "the Dashboard is drawn for the first time",
-  );
   await pictures("0-live");
   await sleep(3000); // the pages' caches are saved
 
@@ -433,12 +432,12 @@ try {
     await sleep(1500);
     const at = await openWindow(n);
     for (const ms of [0, 1500, 3000]) {
-      while (Date.now() - at < ms) await sleep(20);
+      await frames(ms - (Date.now() - at));
       note(`picture ${Date.now() - at} ms after the start; ${phase()}`);
       shot(`${name}-plan-${ms}`);
     }
     go("go:artifacts");
-    await sleep(3000);
+    await frames(2500);
     shot(`${name}-plans`);
     note(`trace:\n${(shared()["mp.copyTrace"] ?? []).join("\n")}`);
   };
@@ -462,6 +461,7 @@ try {
   shot("error");
 } finally {
   await stop();
+  rmSync(join(out, ".frame.png"), { force: true });
   note(failed ? `${failed} check(s) FAILED` : "all checks passed");
 }
 process.exit(failed ? 1 : 0);
