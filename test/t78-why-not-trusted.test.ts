@@ -23,7 +23,11 @@ import type { MachineView } from "../src/herdr/types.ts";
 import { type HostKeyState, hostKeyCheckArgs } from "../src/host-key.ts";
 import { runSectorCommand } from "../src/sector.ts";
 import { forgetKeyCommand, whyNotTrusted } from "../src/tailnet-trust.ts";
-import { setRecordElements } from "./herdr-mod-mock.ts";
+import {
+  resetReadTextFileHandler,
+  setReadTextFileHandler,
+  setRecordElements,
+} from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -353,6 +357,36 @@ describe("T78: fleetctl and the machine's page name the rule that stopped it and
     expect(await page(home)).not.toContain("not trusted");
   });
 
+  test("the window reads the words itself from the fleet home, and draws again when they change", async () => {
+    const home = join(tmp, "window");
+    await fleetctl({ home, status: status({ Tags: ["tag:server"] }) }, [
+      "sector",
+      "sync",
+    ]);
+    const trouble = () =>
+      live.fleet.members.find((m: Any) => m.name === "studio").trouble;
+    const kept = { ...(globalThis as Any).__fvFleetHome };
+    Object.assign((globalThis as Any).__fvFleetHome, { dir: home });
+    setReadTextFileHandler(async (p) => {
+      try {
+        return readFileSync(p, "utf8");
+      } catch {
+        return null;
+      }
+    });
+    try {
+      expect(await lib.readFleetRoster()).toBe(true);
+      expect(trouble()).toContain("tag:server");
+      expect(await lib.readFleetRoster()).toBe(false);
+      rmSync(join(home, "fleet-member-failures.json"));
+      expect(await lib.readFleetRoster()).toBe(true);
+      expect(trouble()).toBeUndefined();
+    } finally {
+      resetReadTextFileHandler();
+      Object.assign((globalThis as Any).__fvFleetHome, kept);
+    }
+  });
+
   test("no rule is named for a plain machine, or when Tailscale does not say whose the machines are", async () => {
     const plain = await fleetctl(
       { home: join(tmp, "plain"), status: status({}) },
@@ -473,14 +507,14 @@ describe("T78: no login at an address whose key is held", () => {
         tailscale: () => LAPTOP,
         tailscaleStatus: () => status({}),
         checkHostKey: async (t) => {
-          // Another sync recorded it since the core was refused.
-          if (t !== AWAY) return "unknown";
+          // Another sync recorded it since the core was refused there.
+          if (t !== AWAY || !core.asked.includes(AWAY)) return "unknown";
           known.add(AWAY);
           return "held";
         },
         learnHostKey: async (t) => {
           learned.push(t);
-          return t !== AWAY ? false : true;
+          return t === AWAY;
         },
       },
     );
