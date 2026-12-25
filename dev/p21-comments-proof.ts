@@ -603,13 +603,14 @@ try {
   await wait(4000);
   w.shot("10-changes");
 
-  // The number on the card with its tab closed: the other card's tab is the open one.
+  // The number on the card with its tab closed: the other card's tab is the open one. The window reads the store every 5
+  // minutes and at once on a click, so the other card is clicked again after each change.
   w.do("go:project:dock@plan");
-  await wait(1500);
-  w.do(`plan-comments:${FAR_TASK}`);
   await wait(1500);
   const number = async (when: string, name: string) => {
     const want = comments(near, TASK).length;
+    await sleep(1500); // the feed's next pass
+    w.do(`plan-comments:${FAR_TASK}`);
     await until(`${want} on the card ${when}`, 20, () => drawn(TASK) === want);
     await wait(1500);
     say(`${when}: the card says ${drawn(TASK)}, its list has ${want}`);
