@@ -94,6 +94,11 @@ export interface MembersOptions extends SectorCommandOptions {
   tailscale?: ApplyOptions["tailscale"];
   /** Whether a host answers on a port (default: a TCP connect); tests pass their own. */
   dial?: ApplyOptions["dial"];
+  /** What `tailscale status --json` prints here (default: asked of it); tests pass their own. */
+  tailscaleStatus?: ApplyOptions["tailscaleStatus"];
+  /** A look at the ssh key held for an address, and the recording of one (default: ssh); tests pass their own. */
+  checkHostKey?: ApplyOptions["checkHostKey"];
+  learnHostKey?: ApplyOptions["learnHostKey"];
   /** How the secret store is replicated with the members (task P10.SS1.SH1.T65); tests pass stand-ins. */
   secrets?: Pick<ReplicateOptions, "backend" | "send" | "platform" | "home">;
 }
@@ -158,6 +163,9 @@ async function share(
       addresses: o.addresses,
       tailscale: o.tailscale,
       dial: o.dial,
+      tailscaleStatus: o.tailscaleStatus,
+      checkHostKey: o.checkHostKey,
+      learnHostKey: o.learnHostKey,
     });
   } catch (e) {
     o.err(
@@ -223,7 +231,7 @@ export function memberLine(r: MemberRow): string {
   const name = r.name.padEnd(24);
   if (r.how === "this_machine") return `${name} this machine`;
   if (r.how === "direct")
-    return `${name} ${(r.state ?? "").padEnd(12)} ${r.target ?? ""}`;
+    return `${name} ${(r.state ?? "").padEnd(12)} ${r.target ?? ""}${r.why === undefined ? "" : `  ${r.why}`}`;
   if (r.how === "through")
     return `${name} ${"through".padEnd(12)} ${r.through}${r.target === undefined ? "" : ` (${r.target} from there)`}`;
   return `${name} ${"not added".padEnd(12)} ${r.why ?? ""}`;
@@ -264,6 +272,9 @@ export async function runSectorSync(
         addresses: o.addresses,
         tailscale: o.tailscale,
         dial: o.dial,
+        tailscaleStatus: o.tailscaleStatus,
+        checkHostKey: o.checkHostKey,
+        learnHostKey: o.learnHostKey,
       });
       const secretLines = await shareSecrets(client, o);
       if (json) o.out(JSON.stringify({ ...syncJson(s), secrets: secretLines }));
@@ -333,6 +344,9 @@ export async function runSectorMerge(
         addresses: o.addresses,
         tailscale: o.tailscale,
         dial: o.dial,
+        tailscaleStatus: o.tailscaleStatus,
+        checkHostKey: o.checkHostKey,
+        learnHostKey: o.learnHostKey,
       });
       o.out(
         JSON.stringify({ roster: a.roster, done: a.done, failed: a.failed }),

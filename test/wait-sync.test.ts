@@ -573,6 +573,23 @@ describe("fleetctl sync", () => {
     ).not.toBe(0);
   });
 
+  // Task P30.SS1.SH1.T78. sshFetchUrl refuses such an address, so the `--` before it is a second guard: with it git
+  // takes the address for an address (and refuses it); without it git reads an option and fetches from the next word.
+  test("an address that looks like an option is given to git as an address, after --", async () => {
+    const m = machines("option-address");
+    const s = syncOpts(m, macCore(m), []);
+    const c = capture();
+    const code = await runSyncCommand([], {
+      ...c.o,
+      ...s.opts,
+      fetchUrl: () => "--upload-pack=made-up",
+    });
+    expect(code).toBe(1);
+    const said = c.err.join("\n");
+    expect(said).toContain("'--upload-pack=made-up'");
+    expect(said).not.toContain("'+refs/heads/main");
+  });
+
   test("this machine ahead: pushes origin and fast-forwards the other Sector from it", async () => {
     const m = machines("ahead");
     const mine = commit(m.here, "merged on the pc");

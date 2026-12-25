@@ -381,6 +381,10 @@ async function addMembersThrough(
   for (const r of members.rows) {
     if (r.how === "waiting")
       unreachable.push({ name: r.name, reason: r.why ?? "not added here" });
+    // Held here, not connected, and not reached through Tailscale for a reason that is known.
+    const held = unreachable.find((u) => u.name === r.name);
+    if (r.how === "direct" && r.why !== undefined && held !== undefined)
+      held.reason = `${held.reason}. ${r.why}`;
     if (r.how !== "through" || r.through === undefined) continue;
     // B43: a member this core already lists (a direct machine) is one row, not two.
     if (fleets.some((f) => f.name === r.name)) continue;
