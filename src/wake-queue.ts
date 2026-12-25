@@ -47,6 +47,8 @@ export const ROLE_LABEL = "fleet.role";
 export const BUDGET_KIND = "budget.exceeded";
 /** The wake reason and state of a timed sweep that found a change (src/change-check.ts). */
 export const SWEEP_REASON = "sweep";
+/** The wake reason of an owner's answer (src/answer-wakes.ts). */
+export const ANSWER_REASON = "owner-answer";
 
 export interface WakeEntry {
   id: string;
@@ -436,7 +438,7 @@ function summariseWakes(entries: WakeEntry[]): string {
     entries[0]?.ts ?? "",
   );
   // The owner's answers are never counted away: each is told with his words (task P10.SS1.SH1.T129).
-  const answers = entries.filter((e) => e.reason === "owner-answer");
+  const answers = entries.filter((e) => e.reason === ANSWER_REASON);
   const told =
     answers.length === 0
       ? ""
@@ -560,7 +562,8 @@ export interface DeliveryOptions {
 
 /**
  * Drop what must not be told: a stale-screen wake for a task that is now done, and an item
- * identical to an earlier one in the same batch (the same words from the same place).
+ * identical to an earlier one in the same batch (the same words from the same place). What the
+ * owner wrote is never dropped as identical: two answers with the same words are two answers.
  */
 export function pruneWakes(
   entries: WakeEntry[],
@@ -571,7 +574,7 @@ export function pruneWakes(
   for (const e of entries) {
     if (e.reason === "stale-screen" && closed?.(e.spacedock, e.actor)) continue;
     const key = JSON.stringify([e.spacedock, e.actor, e.ship, e.state, e.line]);
-    if (seen.has(key)) continue;
+    if (seen.has(key) && e.reason !== ANSWER_REASON) continue;
     seen.add(key);
     out.push(e);
   }

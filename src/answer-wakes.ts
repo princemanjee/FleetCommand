@@ -39,10 +39,14 @@ import { isPlanHome, planHome } from "./plan-home.ts";
 import { sharedPlanPath } from "./plan-share.ts";
 import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
-import { enqueueWake, type WakeEntry, wakeQueuePaths } from "./wake-queue.ts";
+import {
+  ANSWER_REASON,
+  enqueueWake,
+  type WakeEntry,
+  wakeQueuePaths,
+} from "./wake-queue.ts";
 
-/** The wake reason of an owner's answer. */
-export const ANSWER_REASON = "owner-answer";
+export { ANSWER_REASON };
 /** The wake state of an owner's answer. */
 export const ANSWER_STATE = "answered";
 /** How often the watcher looks for new answers. Default 5 s: a wake well inside a minute. */
