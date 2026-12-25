@@ -500,6 +500,8 @@ export async function acceptProof(
     owner?: boolean;
     /** Another machine that holds the Task's done report. */
     reportedOn?: string;
+    /** The work is proven to be on the default branch (`mergedProof`): a squash, or a branch that is not here, too. */
+    merged?: boolean;
   },
 ): Promise<AcceptProof> {
   const popts = { platform: o.platform, home: o.home };
@@ -573,15 +575,13 @@ export async function acceptProof(
       );
     // Reported done before a proof was asked for, and landed: only the owner or the First Mate puts work on origin's
     // default branch, so it was accepted then. A done report without a proof cannot be made any more.
-    if (done !== undefined && at !== undefined && onOriginMain(root, at.head))
+    const landed =
+      o.merged === true || (at !== undefined && onOriginMain(root, at.head));
+    if (done !== undefined && landed)
       return await passOver(
         `${task} was reported done before proofs were asked for, and its work is on ${originBase(root)} already`,
       );
-    if (
-      o.reportedOn !== undefined &&
-      at !== undefined &&
-      onOriginMain(root, at.head)
-    )
+    if (o.reportedOn !== undefined && landed)
       return await passOver(
         `${task} was reported done on ${o.reportedOn}, and its work is on ${originBase(root)} already`,
       );

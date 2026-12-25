@@ -916,8 +916,11 @@ function whereBranch(
   }
   if (base.startsWith("origin/")) return { kind: "unknown" };
   let machine: string | undefined;
+  let since: number | undefined;
   try {
-    machine = findItem(requirePlan(root, popts(o)), task).machine;
+    const item = findItem(requirePlan(root, popts(o)), task);
+    machine = item.machine;
+    since = Date.parse(item.started ?? "") || undefined;
   } catch {
     machine = undefined;
   }
@@ -925,6 +928,7 @@ function whereBranch(
     base,
     here: localLandSector(o),
     machine,
+    ...(since === undefined ? {} : { since }),
   });
 }
 

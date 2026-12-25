@@ -37,7 +37,7 @@ import {
   type AnswerSeen,
   answerWakePass,
 } from "./answer-wakes.ts";
-import { autoUnblockPass, realDeps, unprovedLine } from "./auto-unblock.ts";
+import { autoUnblockPass, realDeps, unprovenLine } from "./auto-unblock.ts";
 import {
   autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
@@ -141,6 +141,7 @@ import {
   watchLines,
 } from "./mac-services.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
+import { ORIGIN_READ_EVERY_MS, readOrigin } from "./origin-read.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   HOME_PULL_EVERY_MS,
@@ -194,6 +195,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -220,7 +222,6 @@ import {
   type WatcherEnd,
   wasStopping,
 } from "./watch-outage.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 /**
@@ -1416,6 +1417,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastLoops = 0;
   let looping: Promise<void> | undefined;
   let unblocking: Promise<void> | undefined;
+  let lastOriginRead = 0;
+  let originReading: Promise<void> | undefined;
   let lastAnswers = 0;
   let lastInbox = 0;
   const inboxTracker = newInboxTracker();
@@ -2047,6 +2050,30 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             servicing = undefined;
           });
       }
+      // Origin is read for the Tasks in review here, never by `fleetctl bearings` (task P30.SS1.SH1.T67): in
+      // the background, a few branches at a time, each finished group kept.
+      if (
+        o.unblockMs !== null &&
+        originReading === undefined &&
+        Date.now() - lastOriginRead >= ORIGIN_READ_EVERY_MS
+      ) {
+        lastOriginRead = Date.now();
+        originReading = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const r = await readOrigin(s.path);
+            if (!r.ok || r.left.length > 0)
+              o.log?.(
+                `${s.name}: origin read for ${r.read.length} Task branches, ${r.left.length} left for the next pass`,
+              );
+          }
+        })()
+          .catch(() => {})
+          .finally(() => {
+            lastOriginRead = Date.now();
+            originReading = undefined;
+          });
+      }
       // The recommended route never waits on the owner (task P10.SS1.SH1.T74). In the background: telling a
       // worker waits on the core.
       if (
@@ -2086,10 +2113,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
                   connect: o.liveFeed?.connect,
                   password: o.liveFeed?.password,
                 }),
-              unproved: (tasks) =>
+              unproven: (tasks) =>
                 tell(
                   `no-proof-${Bun.hash(tasks.join()).toString(36)}`,
-                  unprovedLine(tasks),
+                  unprovenLine(tasks),
                 ),
             }).catch((e) =>
               log(
@@ -2167,6 +2194,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     await feeds.stop();
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
+    await originReading?.catch(() => {});
     clearInterval(beating);
     clearInterval(guard);
     const reason = o.signal?.reason;

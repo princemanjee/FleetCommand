@@ -45,6 +45,7 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
+import { ownChangedFiles } from "./merged-proof.ts";
 import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   isAbsolutePath,
@@ -544,6 +545,28 @@ export async function report(
   if (options !== undefined) {
     data.options = options;
     data.multi = input.multi === true;
+  }
+  // The commit the berth is at (task P30.SS1.SH1.T67): what "merged" is later held to (src/merged-proof.ts).
+  if (berth?.startsWith(BERTH_PREFIX) === true) {
+    const at = git(
+      normalizePath(o.cwd ?? ".", {
+        platform: o.platform ?? (process.platform as Platform),
+        home: o.home,
+      }),
+      ["rev-parse", "--verify", "--quiet", "HEAD"],
+    );
+    if (at !== undefined && /^[0-9a-f]{40,64}$/.test(at.trim())) {
+      data.sha = at.trim();
+      // How many files the branch's own commits change (no merges, against origin's default branch fetched
+      // now, plan.json left out): a report from a branch with none is no sign of work. Left out when origin
+      // cannot be reached: this machine cannot know, and the commit alone is recorded.
+      try {
+        const c = ownChangedFiles(workFolder(o));
+        if (c !== undefined) data.changed = c;
+      } catch {
+        // the default branch cannot be found: the commit alone is recorded
+      }
+    }
   }
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
