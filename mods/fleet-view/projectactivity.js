@@ -10,8 +10,8 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, v_virtual_list, Scrollbar } from "gpui-base";
 import { cardHead, emptyLine, kbd } from "./ide.js";
-import { setShared } from "herdr";
-import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
+import { agents, setShared, terminals } from "herdr";
+import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, liveRevNow, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
 import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -53,9 +53,23 @@ export function openProjectActivity(ws, slug, { agent = null, run = null } = {})
 // Runs of the project (newest first); agent: only that agent's.
 // Task P9.SS2.SH3.T4: the terminal lists are read once per call (liveIndex) and each name is looked up once,
 // however many runs the project has; a long history with several live agents interrupted the view before.
+// Task P30.SS1.SH1.T64: every run was built again at each draw, for the five the Overview shows. They are kept while what they
+// are read from is the same: the items, the plan, the values, every terminal's state, and the minute.
+const RUNS = new Map();
 export function projectRuns(ws, p, agent) {
+  const items = projectItems(ws, p);
+  const read = { agents: agents(), terminals: terminals() };
+  const key = `${agent ?? ""}|${liveRevNow()}|${Math.floor(Date.now() / 60000)}|${JSON.stringify(read)}`;
+  const kept = RUNS.get(p.slug);
+  if (kept?.key === key && kept.items === items && kept.p === p) return kept.runs;
+  const runs = runsNow(items, p, agent, read);
+  if (RUNS.size > 8) RUNS.clear();
+  RUNS.set(p.slug, { key, items, p, runs });
+  return runs;
+}
+function runsNow(items, p, agent, read) {
   const names = (r) => r.names ?? [r.a];
-  const ix = liveIndex();
+  const ix = liveIndex(read);
   const lives = new Map();
   const live = (n) => { if (!lives.has(n)) lives.set(n, liveAgent(p, n, ix)); return lives.get(n); };
   // The first of the project's agents (in its order) that the run names.
@@ -63,7 +77,7 @@ export function projectRuns(ws, p, agent) {
   for (const [i, x] of (p.agents ?? []).entries()) if (!order.has(x.name)) order.set(x.name, [i, x]);
   const agentOf = (r) => { let best; for (const n of names(r)) { const o = order.get(n); if (o && (!best || o[0] < best[0])) best = o; } return best?.[1]; };
   const liveOf = (r) => names(r).reduce((f, n) => f ?? live(n) ?? null, null);
-  const runs = buildRuns(projectItems(ws, p), p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)), tags: r.a && r.a !== "ty" ? agentTags(a, l) : null }; });
+  const runs = buildRuns(items, p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)), tags: r.a && r.a !== "ty" ? agentTags(a, l) : null }; });
   return agent ? runs.filter((r) => names(r).some((n) => n.toLowerCase() === String(agent).toLowerCase())) : runs;
 }
 // Expanded runs (ids) live on the Workspace.
