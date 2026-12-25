@@ -208,9 +208,9 @@ export function claudeGlobalFiles(ctx: LimitsContext): string[] {
  * launch's environment (`claudeUserEnv`), never onto a command line.
  *
  * `noGlobal`: his global instruction files are named in `claudeMdExcludes`. Leaving the user
- * scope out is not enough for a Berth under the home folder (every one on the Mac): Claude Code
- * reads `CLAUDE.md` and `.claude/CLAUDE.md` of every folder above the Berth, and the home
- * folder is one of them (seen on a real launch, 25 Dec 2026).
+ * scope out is not enough for a Berth under the home folder (every one on the Mac): real
+ * launches on 25 Dec 2026 from a folder under the home folder still had `~/.claude/CLAUDE.md` with
+ * the user scope left out, and no longer had it once `claudeMdExcludes` named it.
  */
 export function claudeKeptSettings(
   ctx: LimitsContext,
