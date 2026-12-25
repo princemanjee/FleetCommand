@@ -31,6 +31,7 @@
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import { PLAN_FILE } from "./plan-store.ts";
 
 export type MergedProof = (
   | {
@@ -124,6 +125,54 @@ export function fetchDefaultBranch(
     ],
     timeoutMs,
   ).ok;
+}
+
+/**
+ * How many files the branch checked out at `top` changes by commits of its own: commits that are no merge and
+ * are not on origin's default branch, fetched just now (the machine's own copy of it trails, and a branch that
+ * only took origin's in would then seem to change files). A file counts when one of those commits touches it
+ * and the branch still differs in it from the place it left the default branch, so a commit and its revert
+ * count nothing. plan.json is left out. Undefined when this cannot be known: origin could not be reached, or
+ * there is no default branch. A repository with no origin is held to its own default branch.
+ */
+export function ownChangedFiles(
+  top: string,
+  timeoutMs = NET_MS,
+): number | undefined {
+  const name = defaultBranchName(top);
+  if (name === undefined) return undefined;
+  const fetched = fetchDefaultBranch(top, timeoutMs);
+  if (fetched === false) return undefined;
+  const base =
+    fetched === true ? `refs/remotes/origin/${name}` : `refs/heads/${name}`;
+  if (commitOf(top, base) === undefined) return undefined;
+  const fork = git(top, ["merge-base", base, "HEAD"]);
+  if (!fork.ok || fork.out === "") return undefined;
+  const names = (args: string[]): Set<string> | undefined => {
+    const r = git(top, args, 60_000);
+    if (!r.ok) return undefined;
+    return new Set(
+      r.out
+        .split("\0")
+        .map((f) => f.trim())
+        .filter((f) => f !== "" && (f.split("/").pop() ?? f) !== PLAN_FILE),
+    );
+  };
+  const own = names([
+    "log",
+    "--no-merges",
+    "--format=",
+    "--name-only",
+    "-z",
+    "HEAD",
+    "--not",
+    base,
+  ]);
+  const now = names(["diff", "--name-only", "-z", fork.out, "HEAD"]);
+  if (own === undefined || now === undefined) return undefined;
+  let count = 0;
+  for (const f of now) if (own.has(f)) count++;
+  return count;
 }
 
 function ancestor(root: string, a: string, b: string): boolean {
