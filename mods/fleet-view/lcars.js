@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { awayLine, wordText, fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown, crewNow, crewProjects, crewLive, sinceText, offText, machineShort, shortAgentName, showAgentTerminal, isWatcher } from "./lib.js";
+import { awayLine, groupText, seenText, wordText, fleetSize, moving, MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown, crewNow, crewProjects, crewLive, sinceText, offText, machineShort, shortAgentName, showAgentTerminal, isWatcher } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -34,7 +34,7 @@ const two = (n) => String(n).padStart(2, "0");
 // 18:04 on 29 Nov it read 01 beside the Dashboard's 13 (P10.SS1.SH1.T9, bug B7). Before the Mailbox is first
 // read, the agents stand in.
 export function statusCounts(F, crew, mailN) {
-  const byAgent = (s) => F ? ({ working: F.working, blocked: F.blocked + F.waiting, done: F.review })[s] ?? 0 : (crew ?? []).filter((a) => a.status === s).length;
+  const byAgent = (s) => F ? ({ working: F.working, blocked: (F.asks ?? 0) + F.waiting, done: F.review })[s] ?? 0 : (crew ?? []).filter((a) => a.status === s).length;
   return { working: byAgent("working"), blocked: Number.isFinite(mailN) ? mailN : byAgent("blocked"), done: byAgent("done") };
 }
 
@@ -285,14 +285,21 @@ class LcarsPart {
       () => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); }).on_mouse_down("right", onRight(() => menu("pane", { pane: a.pane, terminal: a.address })));
     // Before the agents are known the panel says so, never 00.
     const read = all.running.length > 0 || everyPageRead();
-    const open = Boolean(shared("mp.lcarsAsleep"));
+    const open = Boolean(shared("mp.lcarsAsleep")), openEnded = Boolean(shared("mp.lcarsEnded"));
+    const offLine = (r) => line(`lcars-off-${r.key}`, C.gray, false, shortAgentName(r.a.name), false, up([offText(r), machineShort(r.machine)].join(" · ")), null);
     const list2 = v_flex().id("lcars-crew").w_full().flex_1().min_h(0).gap(2).pr(4).overflow_y_scrollbar()
       .children(all.working.map(member))
       .when(other.length > 0, (el) => el.child(slab("lcars-standby-label", C.gray, `not working ${two(other.length)}`, 20)).children(other.map(member)))
-      .children(all.away.map((m) => line(`lcars-away-${m.machine}${m.old ? "-old" : ""}`, C.red, false, `${machineShort(m.machine)}${m.rows.length ? ` · ${m.rows.length} not counted` : ""}`, false, up(awayLine(m)), null)))
+      // One whose last live sign is old keeps its line, with what it was last seen doing and how long ago.
+      .children(all.away.filter((m) => m.old).flatMap((m) => m.rows.map((r) => line(`lcars-seen-${r.key}`, C.gray, false, shortAgentName(r.name), false, up([seenText(r), machineShort(m.machine), r.task].filter(Boolean).join(" · ")), null))))
+      .children(all.away.filter((m) => !m.old).map((m) => line(`lcars-away-${m.machine}`, C.red, false, `${machineShort(m.machine)}${m.rows.length ? ` · ${m.rows.length} not counted` : ""}`, false, up(awayLine(m)), null)))
       .when(all.asleep.length > 0, (el) => el
         .child(slab("lcars-asleep-label", C.gray, `${open ? "−" : "+"} asleep ${two(all.asleep.length)}`, 20, (e) => e.cursor_pointer().hover((st) => st.bg(C.violet)).on_click(() => setShared("mp.lcarsAsleep", !open))))
-        .when(open, (e) => e.children(all.asleep.map((r) => line(`lcars-asleep-${r.key}`, C.gray, false, shortAgentName(r.a.name), false, up([offText(r), machineShort(r.machine)].join(" · ")), null)))))
+        .when(open, (e) => e.children(all.asleep.map(offLine))))
+      // The ones that ended or stopped responding are in no count, so this group has no number.
+      .when(all.ended.length > 0, (el) => el
+        .child(slab("lcars-ended-label", C.gray, `${openEnded ? "−" : "+"} ${groupText(all.ended).toLowerCase()}`, 20, (e) => e.cursor_pointer().hover((st) => st.bg(C.violet)).on_click(() => setShared("mp.lcarsEnded", !openEnded))))
+        .when(openEnded, (e) => e.children(all.ended.map(offLine))))
       .when(own.length > 0, (el) => el.child(slab("lcars-own-label", C.gray, `in this window ${two(own.length)}`, 20)).children(own.map(ownMember)));
     return v_flex().id("lcars-side").size_full().bg(C.black).font_family(FONT).gap(GAP).on_mouse_down("right", onRight(globalMenu))
       .child(div().w_full().h(18).flex_none().bg(C.orange))

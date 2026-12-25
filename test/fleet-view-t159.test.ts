@@ -293,7 +293,7 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(zone("mac/t7")).toBe("waiting"); // left idle: waits for its next message
     expect(zone("t3")).toBe("waiting"); // stopped at a question or approval
     expect(zone("t2")).toBe("waiting");
-    expect(lib.shipCounts(all).waiting).toBe(3);
+    expect(lib.shipCounts(all)).toMatchObject({ waiting: 2, asks: 1 });
   });
 
   it("a project cloned on two machines counts each task once, naming both machines; one spacedock shows its own", () => {

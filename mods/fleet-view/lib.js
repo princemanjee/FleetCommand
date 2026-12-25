@@ -17,8 +17,9 @@ import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nam
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
-import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
-export { AGENT_WORDS, agentWord, seenText, wordText } from "./crew.js";
+import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
+import { AGENT_WORDS } from "./crew.js";
+export { AGENT_WORDS, agentWord, doesText, groupText, seenText, wordText } from "./crew.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
 // Design preview mode (set by the dev bridge): in-memory demo data, nothing on disk.
@@ -2635,41 +2636,42 @@ export const agentCount = (projects) => fleetAgents(projects).filter(({ a }) => 
 /**
  * Task P30.SS1.SH1.T63: every agent as the Map draws it and the "waiting, finished, asleep" figures count it, each once and
  * from the crew alone: [{ p, a, live, state, word, why, works }]. `state` is its place on the map, `word` what it does in the
- * one table of words (crew.js agentWord). Working is the crew's working, "stopped" the crew's Asleep group.
+ * one table of words (crew.js agentWord). Working is the crew's working, "stopped" the crew's asleep and ended ones. One whose
+ * last live sign is old has `say`, what it was last seen doing, and is in no count but "not counted".
  * An agent of a machine not heard from is in none of them (crewNow().away has it); one that ended is history ("gone"), or
  * still docked with its finished Task for a day.
  */
 export function fleetShips(projects) {
   const crew = crewNow(projects);
-  const ship = (p, a, live) => ({ p, a, live, word: a?.startReq?.state === "pending" && !live ? "waiting" : wordOf(p, a, live), ...shipState(p, a, live) });
+  const ship = (p, a, live) => ({ p, a, live, word: a?.startReq?.state === "pending" && !live ? "starting" : wordOf(p, a, live), ...shipState(p, a, live) });
   const runs = (r) => {
     const s = ship(r.p, r.a, crewLive(r)), works = r.state === "working";
     // Its place follows its word; only one that starts stands where it will work, and one whose Task is blocked in the nebula.
     const state = works ? "working" : s.state === "working" || s.state === "blocked" ? s.state : r.word === "finished" ? "review" : "waiting";
-    return { ...s, state, why: state === s.state ? s.why : r.word === "finished" ? "its turn ended and its work is finished" : "its turn ended", word: r.word, works };
+    const why = { asks: "it stopped at a question, prompt or approval", error: "its terminal reports an error", silent: "nothing says what its terminal does" }[r.word];
+    return { ...s, state, why: state !== "blocked" && why ? why : state === s.state ? s.why : r.word === "finished" ? "its turn ended and its work is finished" : "its turn ended", word: r.word, works };
   };
   return [
     ...crew.running.map(runs),
-    ...crew.asleep.map((r) => ({ p: r.p, a: r.a, live: null, state: "stopped", word: r.word, why: offText(r), works: false })),
+    ...[...crew.asleep, ...crew.ended].map((r) => ({ p: r.p, a: r.a, live: null, state: "stopped", word: r.word, why: offText(r), works: false })),
+    ...crew.away.filter((m) => m.old).flatMap((m) => m.rows).map((r) => ({ p: r.p, a: r.a, live: null, state: r.word === "working" ? "working" : r.word === "finished" ? "review" : "waiting", word: r.word, say: seenText(r),
+      why: "its machine has sent no newer sign, so it is not counted", works: false })),
     ...crew.rest.map(({ p, a }) => {
       const s = ship(p, a, liveAgent(p, a.name));
       return { ...s, works: false, ...(s.state === "stopped" && !a.starting ? { state: "gone", why: "it ended; no terminal" } : {}) };
     }),
   ];
 }
-/** How many agents of the fleet do what, by their word: `stopped` is the Asleep group, `gone` those that ended and are in no list. */
+/** Which figure an agent of fleetShips is in, or null for none: only the crew's working ones work, and one that ended is not counted. */
+export const countOfShip = ({ word, works, say, state, live }) => (works ? "working" : say || word === "working" || word === "ended" || (state === "gone" && word !== "starting") || (word === "silent" && !live) ? null : word === "finished" ? "review" : word === "asleep" ? "stopped" : word);
+/** How many agents of the fleet do what, by their word: `review` finished, `stopped` asleep, `unheard` those that cannot be seen now. */
 export function shipCounts(projects) {
-  const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0, unheard: 0 };
-  by.unheard = unheardOf(crewNow(projects)).length;
-  for (const { live, state, word, works } of fleetShips(projects)) {
-    if (works) { by.working++; continue; }
-    if (word === "working") continue; // started by hand: in no count of working agents
-    if (state === "stopped") by.stopped++;
-    else if (!live && word !== "waiting") by.gone++;
-    else by[word === "finished" ? "review" : "waiting"]++;
-  }
+  const by = { working: 0, waiting: 0, asks: 0, error: 0, starting: 0, silent: 0, review: 0, stopped: 0, unheard: unheardOf(crewNow(projects)).length };
+  for (const s of fleetShips(projects)) { const k = countOfShip(s); if (k) by[k]++; }
   return by;
 }
+/** The figures of agents that run and neither work nor wait for orders, each in its own word: ["1 asks a question"]. */
+export const otherCounts = (c) => ["asks", "error", "starting", "silent"].filter((k) => c[k] > 0).map((k) => `${c[k]} ${AGENT_WORDS[k]}`);
 /** Who runs, what each does and which machines are away, as one word that changes when any of it does (a page's "read again"). */
 export const crewSign = () => { try { return signOf(crewNow()); } catch { return ""; } };
 const signOf = (c) => [...c.running.map((r) => `${r.key}:${r.state}:${r.word}`), ...c.away.map((m) => `away:${m.machine}:${m.rows.length}`)].join(";");
@@ -2679,7 +2681,12 @@ function taskStatusOf(p, a) {
   return id ? taskIndexOf(p?.tasks).byId.get(id)?.[0]?.status ?? null : null;
 }
 /** The word (a key of crew.js AGENT_WORDS) for an agent whose live view is `live`: the crew's own rule. */
-export const wordOf = (p, a, live) => (live ? agentWord(live.starting ? "starting" : live.status, taskStatusOf(p, a)) : a?.asleep ? "asleep" : "ended");
+export function wordOf(p, a, live) {
+  if (live) return agentWord(live.starting ? "starting" : live.status, taskStatusOf(p, a));
+  if (a?.asleep) return "asleep";
+  const off = p && a && !demo() ? crewNow().ended.find((r) => r.p?.slug === p.slug && r.a?.name === a.name) : null;
+  return off?.word ?? "ended"; // it may have stopped responding, which is not the same
+}
 /**
  * What an agent does, as every page says it: "Working", "Waiting for orders", "Finished", "Asleep", "Ended"; for one nobody can
  * see now "Last seen working 3 min ago", as nothing says it ended.
@@ -3182,7 +3189,7 @@ export function terminalGone(t, ix = turnIndex()) {
   if (!ix.terminalsOn(mach)) return false;
   const x = ix.terminalAt(addr);
   // One that holds only a shell lost its agent (crew.js terminalState), as `fleetctl agent ls` says.
-  return !x || String(x.state ?? "live") !== "live" || (isLabelled(x) && terminalState(x) === "exited");
+  return !x || String(x.state ?? "live") !== "live" || (isLabelled(x) && noAgent(terminalState(x)));
 }
 const isLabelled = (x) => typeof x?.labels?.["fleet.class"] === "string";
 /**
@@ -4215,7 +4222,7 @@ export function liveAgent(project, name, ix = turnIndex()) {
   if (known?.task && (!held || othersTerminal(held, known))) {
     try { const x = ix.terminalOfTask(mach, project.name, String(known.task).replace(/@.*$/, "")); if (x) return coreLive(x, ix); } catch {}
   }
-  if (held && isLabelled(held) && terminalState(held) === "exited") return null;
+  if (held && isLabelled(held) && noAgent(terminalState(held))) return null;
   if (known?.address && !othersTerminal(held, known)) {
     const w = ix.agentAt(known.address);
     if (w) return w;
@@ -5353,7 +5360,7 @@ export function crewLive(r) {
 /** The crew of one project, on every machine that holds a copy of it. */
 export function crewOfProject(p, projects = crewProjects()) {
   const c = crewNow(projects), mine = (r) => (p?.loose ? r.p?.slug === p.slug : !r.p?.loose && String(r.p?.name).toLowerCase() === String(p?.name).toLowerCase());
-  return { running: c.running.filter(mine), working: c.working.filter(mine), asleep: c.asleep.filter(mine), away: c.away.map((m) => ({ ...m, rows: m.rows.filter(mine) })) };
+  return { running: c.running.filter(mine), working: c.working.filter(mine), asleep: c.asleep.filter(mine), ended: c.ended.filter(mine), away: c.away.map((m) => ({ ...m, rows: m.rows.filter(mine) })) };
 }
 /** "4 agents": how many of a project run now, for a list of projects (it was every row kept of it, the ended ones too). */
 export const agentsText = (p) => { const n = crewOfProject(p).running.length; return `${n} agent${n === 1 ? "" : "s"}`; };

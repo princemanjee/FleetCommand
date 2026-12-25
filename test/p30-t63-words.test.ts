@@ -32,6 +32,8 @@ const side = await load("sidebar.js");
 const status = await load("status.js");
 const topo = await load("topologyview.js");
 const agentsview = await load("agentsview.js");
+const toolbar = await load("toolbar.js");
+const dash = await load("dashboard.js");
 
 const G = globalThis as Any;
 const theme = new Proxy({}, { get: () => "#888888" });
@@ -227,8 +229,8 @@ describe("one table of words", () => {
       "cmd-t2": "waiting for orders",
       "cmd-t3": "waiting for orders",
       "cmd-b1": "working",
-      "cmd-t6": "waiting for orders",
-      "cmd-t7": "waiting for orders",
+      "cmd-t6": "asks a question",
+      "cmd-t7": "starting",
       "cmd-t8": "waiting for orders",
     });
     const want = { ...ls, "cmd-t3": "finished" };
@@ -299,7 +301,7 @@ describe("one table of words", () => {
       working: 2,
       waiting: 1,
       review: 1,
-      stopped: 2,
+      stopped: 1, // the one that sleeps; the one that ended is in no count
     });
     const at = (n: string) =>
       map.mapShipFacts(P).all.find((f: Any) => f.a.name === n);
@@ -494,7 +496,7 @@ describe("one test for each count", () => {
     const rows = explorer(P, "projects").rows;
     const under = (key: string) => rows.find((r: Any) => r.key === key);
     expect(under("p:local:Harbor/agents").right.count).toBe(4);
-    expect(under("p:local:Harbor/agents/asleep").right.count).toBe(2);
+    expect(under("p:local:Harbor/agents/asleep").right.count).toBe(1);
     const listed = rows
       .filter((r: Any) => r.parent === "p:local:Harbor/agents" && !r.group)
       .map((r: Any) => r.label);
@@ -530,7 +532,7 @@ describe("one test for each count", () => {
         P[0],
       ),
     );
-    expect(text).toContain("4 running · 2 working · 2 asleep");
+    expect(text).toContain("4 running · 2 working · 1 asleep");
   });
 
   it("lib.js: a project's agents are those that run, not those that sleep or work", async () => {
@@ -567,10 +569,10 @@ describe("one test for each count", () => {
 
   it("lib.js: what only a project's row says reaches every count within about a second", async () => {
     const P = await show(projects());
-    expect(names(lib.crewNow(P).asleep)).toEqual(["cmd-t4", "cmd-t5"]);
+    expect(names(lib.crewNow(P).ended)).toEqual(["cmd-t5"]);
     P[0].agents[4].ended = true; // the store said so meanwhile; no terminal moved
     await Bun.sleep(1100);
-    expect(names(lib.crewNow(P).asleep)).toEqual(["cmd-t4"]);
+    expect(names(lib.crewNow(P).ended)).toEqual([]);
   });
 });
 
@@ -600,5 +602,198 @@ describe("the chat strip", () => {
       join(import.meta.dir, "..", "mods", "fleet-view", "chat.js"),
     ).text();
     expect(src).toContain("Boolean(fLabel) && !this.fmTo, (el)");
+  });
+});
+
+describe("the third review", () => {
+  it("no word stands for two things an agent does", () => {
+    const words = {
+      working: "working",
+      idle: "waiting for orders",
+      blocked: "asks a question",
+      error: "stopped on an error",
+      starting: "starting",
+      lost: "stopped responding",
+      unknown: "stopped responding",
+      exited: "ended",
+      asleep: "asleep",
+    };
+    for (const [s, w] of Object.entries(words))
+      expect(`${s}: ${AGENT_WORDS[agentWord(s, "doing")]}`).toBe(`${s}: ${w}`);
+    const all = Object.values(AGENT_WORDS);
+    expect(new Set(all).size).toBe(all.length);
+    expect(crewMod.doesText("asks")).toBe("asks a question");
+    expect(crewMod.doesText("waiting")).toBe("is waiting for orders");
+  });
+
+  it("each state is counted in its own figure, only working ones as working, and an ended one in none", async () => {
+    const lost = {
+      ...terminal("t5", "cmd-t5", undefined, "T5"),
+      argv: ["pwsh.exe", "-NoExit"],
+    };
+    const list = [
+      ...terms(),
+      terminal("t6", "cmd-t6", "blocked", "T6"),
+      terminal("t7", "cmd-t7", undefined, "T7"),
+      terminal("t8", "cmd-t8", "error", "T8"),
+      lost,
+    ];
+    const P = await show(projects(), list);
+    expect(lib.shipCounts(P)).toEqual({
+      working: 2,
+      waiting: 1,
+      asks: 1,
+      error: 1,
+      starting: 1,
+      silent: 0,
+      review: 1,
+      stopped: 1,
+      unheard: 0,
+    });
+    expect(lib.otherCounts(lib.shipCounts(P))).toEqual([
+      "1 asks a question",
+      "1 stopped on an error",
+      "1 starting",
+    ]);
+    // Its program is gone and a shell is left: it is listed as such, with the ended ones.
+    const crew = lib.crewNow(P);
+    expect(crew.ended.map((r: Any) => [r.a.name, r.word])).toEqual([
+      ["cmd-t5", "silent"],
+    ]);
+    expect(lib.stateText(P[0], P[0].agents[4])).toBe("Stopped responding");
+    expect(lib.crewBrief().said.asleep).toBe(1);
+  });
+
+  it("the map says that a Task is blocked and waits on the owner", async () => {
+    const P = projects();
+    for (const l of [P[0].tasks, P[0].planItems])
+      for (const x of l)
+        if (x.id === "T2")
+          Object.assign(x, { status: "blocked", agent: "cmd-t2" });
+    await show(P);
+    const f = map.mapShipFacts(P).all.find((x: Any) => x.a.name === "cmd-t2");
+    expect(f.state).toBe("blocked");
+    expect(map.says(f)).toBe("Waiting for orders · Task blocked, waits on you");
+    const other = map
+      .mapShipFacts(P)
+      .all.find((x: Any) => x.a.name === "cmd-t1");
+    expect(map.says(other)).toBe("Working");
+  });
+
+  it("an agent reached through a relay stays in every list with last seen and the age, and in no count", async () => {
+    const p = project(
+      "box-c",
+      [row("box-c/t1", "cmd-c1", "C1")],
+      [["C1", "doing"]],
+      {
+        liveAgents: {
+          "cmd-c1": {
+            status: "working",
+            fleet: "box-c",
+            seenAt: Date.now() - 3 * MIN - 1000,
+          },
+        },
+      },
+    );
+    const P = await show([p], [terminal("t1", "cmd-t1", "working", "T1")]);
+    const says = "Last seen working 3 min ago";
+    expect(lib.runningAgents(P).working).toBe(1);
+    expect(lib.shipCounts(P)).toMatchObject({ working: 1, unheard: 1 });
+    const tab = agentsview.projectAgents({}, P[0]);
+    expect(tab.seen.map((f: Any) => [f.a.name, f.status])).toEqual([
+      ["cmd-c1", says],
+    ]);
+    expect([tab.away, tab.ended, tab.asleep]).toEqual([[], [], []]);
+    const ship = map
+      .mapShipFacts(P)
+      .all.find((x: Any) => x.a.name === "cmd-c1");
+    expect(map.says(ship)).toBe(says);
+    expect(ship.works).toBe(false);
+    const tree = Object.assign(new side.Sidebar(), {
+      projects: P,
+      q: "",
+      expanded: new Set(),
+      isOpen: () => false,
+    }).build(theme, {}, "agents");
+    const at = tree.rows.find((r: Any) => r.label === "cmd-c1");
+    expect(at.right.tip).toContain(says);
+    expect(
+      tree.rows.find((r: Any) => r.key === at.parent).right.count,
+    ).toBeNull();
+    expect(chat.stripAgents(P[0], [])).toContain("cmd-c1");
+    const fleets = lib.topologyWithCrew([
+      {
+        name: "box-c",
+        local: false,
+        reachable: true,
+        counts: {},
+        spacedocks: [],
+      },
+    ]);
+    const node = topo
+      .topologyRows(fleets)
+      .find((r: Any) => r.name === "cmd-c1");
+    expect(node.note).toBe(says.toLowerCase());
+    expect(fleets[0].counts.commanders).toBe(0);
+  });
+
+  it("the map's header line has the counts before the map has drawn", async () => {
+    await show(projects());
+    sharedStore.delete("mp.mapSub");
+    expect(toolbar.mapSub()).toBe("2 working · 1 waiting for orders");
+    sharedStore.set(
+      "mp.mapSub",
+      "9 working · 9 waiting for orders · 1 Task blocked, waits on you",
+    );
+    expect(toolbar.mapSub()).toBe(
+      "2 working · 1 waiting for orders · 1 Task blocked, waits on you",
+    );
+    sharedStore.delete("mp.mapSub");
+  });
+
+  it("the Dashboard's machines tile and the status bar say the same of a degraded machine", async () => {
+    const P = await show(projects());
+    const machines = [{ name: "box-b", fleet: "box-b" }];
+    const bar = Object.assign(new status.Status(), {
+      machines,
+      machinesRead: true,
+      projects: P,
+      history: {},
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    const full = {
+      ok: true,
+      cpu: 5,
+      ram: 99,
+      disk: 99,
+      memTotal: 1,
+      memUsed: 1,
+      diskTotal: 1,
+      diskUsed: 1,
+    };
+    for (const stats of [{}, { "box-b": full }]) {
+      sharedStore.set("mp.vmstats", stats);
+      const n = lib.machineCount(machines, stats).degraded.length;
+      const text = bar
+        .items({ dim: "", accent: "" })
+        .find((i: Any) => i.id === "vms").text;
+      const tile = dash.machinesTile(machines, theme);
+      expect(/(\d+) degraded/.exec(text)?.[1] ?? "0").toBe(String(n));
+      expect(/(\d+) degraded/.exec(tile.sub)?.[1] ?? "0").toBe(String(n));
+      expect(text).toStartWith(tile.value);
+    }
+    // Each machine's answer is shared as it comes, not when the whole round is in.
+    const src = await Bun.file(
+      join(import.meta.dir, "..", "mods", "fleet-view", "status.js"),
+    ).text();
+    expect(src).not.toMatch(/left === 0\)[^\n]*setSharedIf/);
+    sharedStore.delete("mp.vmstats");
+  });
+
+  it("the chat's text keeps a readable width while its column slides open", async () => {
+    const src = await Bun.file(
+      join(import.meta.dir, "..", "mods", "fleet-view", "chat.js"),
+    ).text();
+    expect(src).toMatch(/id\("mp-chat-body"\)\.flex_1\(\)\.min_w\(240\)/);
   });
 });

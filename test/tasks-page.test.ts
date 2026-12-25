@@ -243,10 +243,10 @@ describe("running agents with their task and state (ticket 19)", () => {
     const w = (state: string) => model.agentState(state);
     expect(w("working")).toBe("working");
     expect(w("idle")).toBe("waiting for orders");
-    expect(w("blocked")).toBe("waiting for orders");
+    expect(w("blocked")).toBe("asks a question");
     expect(model.agentState("idle", "review")).toBe("finished");
-    expect(w("starting")).toBe("waiting for orders");
-    expect(w("error")).toBe("waiting for orders");
+    expect(w("starting")).toBe("starting");
+    expect(w("error")).toBe("stopped on an error");
   });
 
   it("finds each agent's task by its terminal name, leaves out ended agents, and prefers a task fleetctl names", () => {
@@ -274,7 +274,7 @@ describe("running agents with their task and state (ticket 19)", () => {
     ).toEqual([
       ["a", "app", "P1.SS1.SH1.T1", "one", "working"],
       ["b", "app", "P1.SS1.SH1.T2", "two", "finished"],
-      ["d", null, null, "", "waiting for orders"],
+      ["d", null, null, "", "asks a question"],
     ]);
   });
 

@@ -229,7 +229,7 @@ function table(rows: ListedAgent[]): string[] {
     r.class,
     // What its terminal does now, in the words every page of the window uses; the last report stands beside it
     // (task P30.SS1.SH1.T63).
-    AGENT_WORDS[agentWord(r.state, r.task_status)],
+    AGENT_WORDS[agentWord(r.agent_missing ? "lost" : r.state, r.task_status)],
     r.report === undefined ? "-" : `${r.report.state} ${r.report.age}`,
     r.model ?? "-",
     String(r.turn),

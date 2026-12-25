@@ -33,33 +33,40 @@ function promptShell(argv) {
   return args.some((a) => /^-noexit$/i.test(a)) || args.every((a) => /^-(?:l|i|il|li|-login|-interactive|nologo|noprofile)$/i.test(a));
 }
 const statusWord = (t) => str(typeof t?.status === "object" ? t.status?.state : t?.status);
-/** What an agent's terminal does, in `fleetctl agent ls`'s words (src/adapters.ts agentState); "exited" is no agent. */
+/** What an agent's terminal does, in `fleetctl agent ls`'s words (src/adapters.ts agentState). "exited" and "lost" (only a shell is left in it) are no agent: noAgent. */
 export function terminalState(t) {
   if (str(t?.state || "live") !== "live") return "exited";
   const word = statusWord(t);
   // Its program was lost and the core put a shell in its place (src/adapters.ts agentMissing).
-  if (!word && t.labels?.["fleet.role"] !== "shell" && promptShell(t.argv) && (!t.foreground || promptShell(t.foreground.argv))) return "exited";
+  if (!word && t.labels?.["fleet.role"] !== "shell" && promptShell(t.argv) && (!t.foreground || promptShell(t.foreground.argv))) return "lost";
   if (!word) return "starting";
   return { idle: "idle", done: "idle", working: "working", blocked: "blocked", error: "error" }[word] ?? "unknown";
 }
+/** Whether a terminal in this state (terminalState) holds no agent any more. */
+export const noAgent = (state) => state === "exited" || state === "lost";
 /**
  * The one table of words for what an agent does (its twin for the command line is src/agent-words.ts, and a test holds the two
- * together). Every page and `fleetctl agent ls` say these and no others.
+ * together). Every page and `fleetctl agent ls` say these and no others, and no word stands for two of them.
  */
-export const AGENT_WORDS = { working: "working", waiting: "waiting for orders", finished: "finished", asleep: "asleep", ended: "ended" };
+export const AGENT_WORDS = { working: "working", waiting: "waiting for orders", asks: "asks a question", error: "stopped on an error", starting: "starting",
+  silent: "stopped responding", finished: "finished", asleep: "asleep", ended: "ended" };
 /**
- * Which of them fits: `status` is what the terminal says ("" or null: no terminal), `task` its Task's status in the plan. A
- * terminal that works is working whatever was reported; one at a question, just started or stopped by an error waits. Finished is
- * only for an agent that reported its Task done: a terminal's own "done" says no more than that its turn ended.
+ * Which of them fits: `status` is what the terminal says ("" or null: no terminal; "lost": only a shell is left in it), `task`
+ * its Task's status in the plan. A terminal that works is working whatever was reported. Finished is only for an agent that
+ * reported its Task done: a terminal's own "done" says no more than that its turn ended.
  */
 export function agentWord(status, task = null) {
-  if (status === "working") return "working";
-  if (status === "asleep") return "asleep";
   if (!status || status === "exited") return "ended";
-  return (status === "idle" || status === "done") && (task === "done" || task === "review") ? "finished" : "waiting";
+  if (status === "idle" || status === "done") return task === "done" || task === "review" ? "finished" : "waiting";
+  if (status === "blocked") return "asks";
+  return ["working", "error", "starting", "asleep"].includes(status) ? status : "silent";
 }
+/** The word in a sentence, after "its agent" or "its Commander": "is waiting for orders", "asks a question", "has ended". */
+export const doesText = (word) => (["asks", "error", "silent"].includes(word) ? "" : word === "ended" || word === "finished" ? "has " : "is ") + (AGENT_WORDS[word] ?? str(word));
 /** The word as a page shows it on its own: "Waiting for orders". */
 export const wordText = (word) => { const s = AGENT_WORDS[word] ?? str(word); return s.slice(0, 1).toUpperCase() + s.slice(1); };
+/** What a group of agents that do not run is called: the words of those in it, "Ended" or "Ended, stopped responding". */
+export const groupText = (l) => wordText(["ended", "silent"].filter((w) => arr(l).some((r) => (r.word ?? "ended") === w)).map((w) => AGENT_WORDS[w]).join(", "));
 /** "3 min ago", "2 h ago", "4 days ago"; "" when it is not known. */
 export function ageText(at, now = Date.now()) {
   if (!at) return "";
@@ -67,11 +74,11 @@ export function ageText(at, now = Date.now()) {
   return m < 1 ? "less than 1 min ago" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} days ago`;
 }
 /** What is known of an agent nobody can see now: "last seen working 3 min ago". */
-export const seenText = (r, now = Date.now()) => ["last seen", r?.word ? AGENT_WORDS[r.word] ?? r.word : "", ageText(r?.at, now)].filter(Boolean).join(" ");
+export const seenText = (r, now = Date.now()) => ["last seen", r?.word === "asks" ? "asking a question" : r?.word ? AGENT_WORDS[r.word] ?? r.word : "", ageText(r?.at, now)].filter(Boolean).join(" ");
 /** A live sign older than this says nothing of now. */
 export const SIGN_MS = 60000;
 /** Whether `fleetctl agent ls` lists this terminal as running: one started as an agent, the watcher left out. */
-export const isAgentTerminal = (t) => typeof t?.labels?.["fleet.class"] === "string" && t.labels["fleet.role"] !== "watcher" && terminalState(t) !== "exited";
+export const isAgentTerminal = (t) => typeof t?.labels?.["fleet.class"] === "string" && t.labels["fleet.role"] !== "watcher" && !noAgent(terminalState(t));
 
 const taskOf = (a) => str(a?.task).replace(/@.*$/, "");
 /** Since when an agent sleeps or is stopped (ms): when the watcher put it to sleep, else its last word; null when not known. */
@@ -84,11 +91,12 @@ const isMate = (a) => Boolean(a?.firstMate) || low(a?.name) === "first-mate";
 export const agentKey = (m, p, name, a = null) => `${m}\0${isMate(a) || low(name) === "first-mate" ? "" : low(p?.name)}\0${low(name)}`;
 
 /**
- * The fleet's agents, each once: { running, working, asleep, away }.
+ * The fleet's agents, each once: { running, working, asleep, ended, away, rest }.
  *  - running: [{ key, name, p, a, rows, listed, terminal, address, machine, task, state, word }], what `agent ls` lists as running,
  *    the First Mate first and then by name (`rows`: every project's row of that agent); working: those of them that work.
- *  - asleep: [{ key, p, a, machine, since, heard, word }], the ones that sleep or stopped and are still kept: `since` is when it
- *    was put to sleep or this window saw it end (null when neither is known), `heard` its last word.
+ *  - asleep: [{ key, p, a, machine, since, heard, word }], the ones that sleep: `since` is when it was put to sleep, `heard` its
+ *    last word. ended: the same for the ones that ended or stopped responding and are still kept: `since` is when this window
+ *    saw it (null when it did not). They are in no count, not in that of the sleeping ones either.
  *  - away: [{ machine, since, rows, old }], the machines not heard from; `rows` ({ key, name, p, a, task, word, at }) are their
  *    agents that did not sleep, the ones this window saw running last among them. They are in no other list: nothing says
  *    whether they run. `old`: the machine itself may be heard from, but these agents' last live sign is over SIGN_MS old.
@@ -127,8 +135,12 @@ export function crewOf({ rows = [], terminals = null, covers = () => true, away 
   const idOf = (address) => `${key(addrMachine(address))}\0${bare(address)}`;
   const alive = new Set(arr(terminals).filter(isAgentTerminal).map((t) => idOf(t.address)));
   // A live terminal that is not in `agent ls` (started by hand, no labels): its row neither runs for the fleet nor stopped.
-  const byHand = new Set(arr(terminals).filter((t) => t && !isAgentTerminal(t) && str(t.state || "live") === "live").flatMap((t) => [idOf(t.address), ...(t.name ? [`${key(addrMachine(str(t.address)))}\0${low(t.name)}`] : [])]));
-  const hand = (m, a) => byHand.has(`${m}\0${low(a.name)}`) || Boolean(a.term?.address ?? a.address) && byHand.has(`${m}\0${bare(a.term?.address ?? a.address)}`);
+  const idsOf = (l) => new Set(l.flatMap((t) => [idOf(t.address), ...(t.name ? [`${key(addrMachine(str(t.address)))}\0${low(t.name)}`] : [])]));
+  const isLost = (t) => typeof t?.labels?.["fleet.class"] === "string" && terminalState(t) === "lost";
+  const byHand = idsOf(arr(terminals).filter((t) => t && !isAgentTerminal(t) && !isLost(t) && str(t.state || "live") === "live"));
+  const shells = idsOf(arr(terminals).filter(isLost)); // an agent whose program is gone: only a shell is left in its terminal
+  const inSet = (set, m, a) => set.has(`${m}\0${low(a.name)}`) || Boolean(a.term?.address ?? a.address) && set.has(`${m}\0${bare(a.term?.address ?? a.address)}`);
+  const hand = (m, a) => inSet(byHand, m, a);
   for (const t of arr(terminals)) {
     if (!isAgentTerminal(t)) continue;
     const address = str(t.address), machine = addrMachine(address), m = key(machine), id = `${m}\0${bare(address)}`;
@@ -152,7 +164,7 @@ export function crewOf({ rows = [], terminals = null, covers = () => true, away 
       word: agentWord(terminalState(t), statusOf(best.p, task || taskOf(best.a))) });
   }
   const overBy = (p, a) => { const l = p?.fm ? arr(p.tasks).filter((x) => x?.agent === a.name) : []; return l.length > 0 && l.every((x) => x.status === "done"); }; // a firstmate worker is named by its Tasks
-  const asleep = [], unheard = new Map([...gone].map((m) => [m, []]));
+  const asleep = [], ended = [], unheard =new Map([...gone].map((m) => [m, []]));
   const olds = new Map(); // machine -> its agents whose last live sign is too old
   const oneOf = (m, p, a) => agentKey(m, p, a?.name, a);
   const known = new Set(running.map((r) => oneOf(key(r.machine), r.p, r.a)));
@@ -187,7 +199,7 @@ export function crewOf({ rows = [], terminals = null, covers = () => true, away 
         const g = olds.get(m);
         g.rows.push({ key: one, name: str(a.name), p, a, task: taskOf(a), word: agentWord(str(was.status), statusOf(p, taskOf(a))), at: was.at ?? null });
         g.since = Math.max(g.since ?? 0, was.at ?? 0) || null;
-      } else asleep.push({ key: one, p, a, machine: m === "" ? null : machine, since: seenAt(one), heard: sinceOf(a), word: "ended" });
+      } else ended.push({ key: one, p, a, machine: m === "" ? null : machine, since: seenAt(one), heard: sinceOf(a), word: inSet(shells, m, a) ? "silent" : "ended" });
     }
     known.add(one);
   }
@@ -196,16 +208,18 @@ export function crewOf({ rows = [], terminals = null, covers = () => true, away 
   running.sort(order);
   for (const l of [...unheard.values(), ...[...olds.values()].map((g) => g.rows)]) l.sort(order);
   const last = (r) => r.since ?? r.heard ?? 0;
-  asleep.sort((x, y) => last(y) - last(x) || order(x, y));
-  return { running, working: running.filter((r) => r.state === "working"), asleep, away: [...[...away].map(([machine, since]) => ({ machine, since, rows: unheard.get(key(machine)) ?? [] })), ...olds.values()], rest: [...rest.values()] };
+  for (const l of [asleep, ended]) l.sort((x, y) => last(y) - last(x) || order(x, y));
+  return { running, working: running.filter((r) => r.state === "working"), asleep, ended, away: [...[...away].map(([machine, since]) => ({ machine, since, rows: unheard.get(key(machine)) ?? [] })), ...olds.values()], rest: [...rest.values()] };
 }
 
 /**
  * The topology's fleets with the agents as the crew has them: one that does not run is left out, one that runs has its state
- * now, and one its fleet does not list yet is put under its spacedock. The counts follow.
+ * now, and one its fleet does not list yet is put under its spacedock. One whose last live sign is old stays, with what it was
+ * last seen doing (`say`), and is not counted. The counts follow.
  */
 export function topologyOfCrew(fleets, crew, here = []) {
-  const rest = new Map(arr(crew?.running).map((r) => [r.key, r]));
+  const olds = arr(crew?.away).filter((m) => m.old).flatMap((m) => m.rows.map((r) => ({ ...r, machine: m.machine, state: "unknown", say: seenText(r) })));
+  const rest = new Map([...arr(crew?.running), ...olds].map((r) => [r.key, r]));
   const out = arr(fleets).map((f) => {
     if (!f?.reachable) return f;
     const m = machKey(f.local ? null : f.name, here);
@@ -215,7 +229,7 @@ export function topologyOfCrew(fleets, crew, here = []) {
       const hit = rest.get(id) ?? [...rest.values()].find((r) => machKey(r.machine, here) === m && r.task && low(r.task) === low(a.task) && low(r.a?.name) === low(a.name));
       if (!hit) return null;
       rest.delete(hit.key);
-      return { ...a, state: hit.state, status: hit.state, word: hit.word };
+      return { ...a, state: hit.state, status: hit.state, word: hit.word, ...(hit.say ? { say: hit.say } : {}) };
     };
     const all = (l) => arr(l).map(take).filter(Boolean);
     return { ...f, ...(f.orchestrator ? { orchestrator: take(f.orchestrator) } : {}), ...(f.first_mate !== undefined ? { first_mate: take(f.first_mate) } : {}),
@@ -226,7 +240,7 @@ export function topologyOfCrew(fleets, crew, here = []) {
     const f = out.find((x) => x?.reachable && machKey(x.local ? null : x.name, here) === machKey(r.machine, here));
     if (!f) continue;
     const role = low(r.terminal?.labels?.["fleet.role"] ?? r.a?.role);
-    const agent = { address: r.address, name: r.name, rank: isMate(r.a) ? "first-mate" : ["captain", "fighter"].includes(role) ? role : "commander", task: r.task, state: r.state, status: r.state, word: r.word };
+    const agent = { address: r.address, name: r.name, rank: isMate(r.a) ? "first-mate" : ["captain", "fighter"].includes(role) ? role : "commander", task: r.task, state: r.state, status: r.state, word: r.word, ...(r.say ? { say: r.say } : {}) };
     if (agent.rank === "first-mate" && !f.first_mate) { f.first_mate = agent; continue; }
     const d = f.spacedocks.find((x) => low(x.name) === low(r.p?.name));
     const ship = d?.ships.find((s) => r.task && low(r.task).startsWith(`${low(s.id)}.`));
@@ -239,8 +253,9 @@ export function topologyOfCrew(fleets, crew, here = []) {
     if (!f?.reachable) continue;
     const c = { captains: 0, commanders: 0, fighters: 0 };
     for (const d of f.spacedocks) {
-      for (const a of d.loose) if (c[`${a.rank}s`] !== undefined) c[`${a.rank}s`]++;
-      for (const s of d.ships) { c.captains += s.captain ? 1 : 0; c.commanders += s.commanders.length; c.fighters += s.fighters.length; }
+      const n = (l) => l.filter((a) => a && !a.say).length;
+      for (const a of d.loose) if (!a.say && c[`${a.rank}s`] !== undefined) c[`${a.rank}s`]++;
+      for (const s of d.ships) { c.captains += n([s.captain]); c.commanders += n(s.commanders); c.fighters += n(s.fighters); }
     }
     f.counts = { ...f.counts, ...c };
   }

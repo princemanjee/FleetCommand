@@ -186,14 +186,14 @@ describe("P30.SS1.SH1.T63: the lists that still made their own answer", () => {
     expect(names(lib.crewNow(P).away[0].rows)).toEqual(["cmd-b1"]);
   });
 
-  it("the Map's Mothball Yard and the stood down figure are the crew's Asleep, cut off or not", async () => {
+  it("the Map's Mothball Yard and the asleep figure are the crew's, cut off or not", async () => {
     for (const cut of [false, true]) {
       const P = await open({ cut });
       const crew = lib.crewNow(P);
       const facts = map.mapShipFacts(P);
       const yard = facts.all.filter((f: Any) => f.state === "stopped");
-      expect(names(crew.asleep)).toEqual(["cmd-a8", "cmd-a9", "cmd-b7"]);
-      expect(names(yard)).toEqual(names(crew.asleep));
+      expect(names(crew.asleep)).toEqual(["cmd-a8", "cmd-b7"]);
+      expect(names(yard)).toEqual(names([...crew.asleep, ...crew.ended]));
       expect(lib.shipCounts(P).stopped).toBe(crew.asleep.length);
       expect(facts.all.filter((f: Any) => f.works)).toHaveLength(
         crew.working.length,

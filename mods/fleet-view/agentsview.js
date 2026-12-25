@@ -12,7 +12,7 @@ import {
   liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
   ENGINES, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
-  sendStartRequest, stateText, wordOf, wordText, awayLine,
+  sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
@@ -122,7 +122,7 @@ export function agentMachineAccess(p, a, live, allMachines = []) {
 // [key, label, width ("grow" = flexible), right-aligned, sort value, minimum view width to show]
 const COLS = [
   ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
-  ["status", "Status", 164, false, (f) => f.statusRank, 0],
+  ["status", "Status", 210, false, (f) => f.statusRank, 0],
   ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1020],
   ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 760],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
@@ -268,15 +268,18 @@ export function projectAgents(ws, p) {
   };
   const on = crew.running.map((r) => ({ ...factOf(r, crewLive(r)), works: r.state === "working", word: r.word, status: wordText(r.word) }));
   const asleep = crew.asleep.map((r) => ({ ...factOf(r, null), status: offText(r) }));
+  const ended = crew.ended.map((r) => ({ ...factOf(r, null), word: r.word, status: offText(r) }));
+  // One whose last live sign is old keeps its row, with what it was last seen doing: it is counted nowhere.
+  const seen = crew.away.filter((m) => m.old).flatMap((m) => m.rows).map((r) => ({ ...factOf(r, null), status: wordText(seenText(r)) }));
   // The ones of a machine not heard from: nothing says whether they run, so they are named with the machine and nowhere else.
-  const away = crew.away.filter((m) => m.rows.length);
+  const away = crew.away.filter((m) => !m.old && m.rows.length);
   for (const m of away) for (const r of m.rows) if (r.p?.slug === p.slug) mine.delete(r.a.name);
   for (const a of mine.values()) {
     const f = { ...agentFacts(ws, p, a), p, own: true, listed: true };
     if (f.live) on.push({ ...f, works: false }); // started by hand, or known to this page alone
-    else asleep.push({ ...f, status: offTextOf(a) });
+    else (a.asleep ? asleep : ended).push({ ...f, status: offTextOf(a) });
   }
-  return { on, asleep, away, working: crew.working.length };
+  return { on, seen, asleep, ended, away, working: crew.working.length };
 }
 
 // ------------------------------------------------------------ the tab
@@ -285,8 +288,8 @@ export function agentsTab(ws, t, p) {
   const W = ws.width;
   const cols = visibleCols(W);
   const A = projectAgents(ws, p);
-  const every = sortAgents(ws, p, A.on), slept = sortAgents(ws, p, A.asleep);
-  const agents = [...every, ...slept];
+  const every = sortAgents(ws, p, A.on), slept = sortAgents(ws, p, A.asleep), over = sortAgents(ws, p, A.ended);
+  const agents = [...every, ...A.seen, ...slept, ...over];
   const facts = agents.filter((f) => f.own); // the ones a selection can act on: this copy's
   const s = ws.agSort ?? { key: "status", dir: 1 };
   const all = facts.length > 0 && facts.every((f) => sel.has(f.a.name));
@@ -307,7 +310,12 @@ export function agentsTab(ws, t, p) {
       .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(s.key === c[0] ? t.foreground : t.dim).hover((x) => x.text_color(t.foreground)).child(c[1]))
       .when(s.key === c[0], (el) => el.child(iconEl(s.dir > 0 ? "chevron-up" : "chevron-down", t.muted, 10))), c)));
   const rowsOf = (l) => l.map((f) => row(ws, t, f.p, f, cols, f.own && sel.has(f.a.name), f.own ? () => toggle(f.a.name) : null));
-  const open = Boolean(ws.agAsleep);
+  // The ones that sleep, and the ones that ended: closed until opened. The ended ones are in no count, so theirs has no number.
+  const group = (key, id, label, l, n) => (!l.length ? [] : [h_flex().id(id).h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer().hover((x) => x.bg(t.hover))
+    .on_click((_e, cx) => { ws[key] = !ws[key]; cx.notify(); })
+    .child(iconEl(ws[key] ? "chevron-down" : "chevron-right", t.dim, 12))
+    .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
+    .when(n != null, (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)))), ...(ws[key] ? rowsOf(l) : [])]);
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
@@ -317,18 +325,14 @@ export function agentsTab(ws, t, p) {
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
     .child(card(t, "mp-agt").overflow_hidden()
       .when(agents.length === 0 && !A.away.length,(el) => el.child(emptyLine(t, "mp-agt-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
-      .when(agents.length > 0 || A.away.length > 0, (el) => el.child(head).children(rowsOf(every))
+      .when(agents.length > 0 || A.away.length > 0, (el) => el.child(head).children(rowsOf(every)).children(rowsOf(A.seen))
         .children(A.away.map((m) => h_flex().id(`mp-agt-away-${m.machine}`).h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center()
           .tooltip(m.rows.map((r) => r.a.name).join(", "))
           .child(iconEl("alert", WARN, 12))
           .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(machineShort(m.machine)))
           .child(div().text_size(T.text.xs).text_color(t.dim).child(`${awayLine(m)} · ${m.rows.length} agent${m.rows.length === 1 ? "" : "s"} not counted`))))
-        // The ones that sleep or stopped: closed until opened, and in no count of working agents.
-        .when(slept.length > 0, (e) => e.child(h_flex().id("mp-agt-asleep").h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer().hover((x) => x.bg(t.hover))
-          .on_click((_e, cx) => { ws.agAsleep = !open; cx.notify(); })
-          .child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 12))
-          .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child("Asleep"))
-          .child(div().text_size(T.text.xs).text_color(t.dim).child(String(slept.length)))).children(open ? rowsOf(slept) : []))))
+        .children(group("agAsleep", "mp-agt-asleep", "Asleep", slept, slept.length))
+        .children(group("agEnded", "mp-agt-ended", groupText(over), over))))
     .child(h_flex().gap(T.sp.lg).items_center().text_size(T.text.xs).text_color(t.dim)
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "Space")).child("select"))
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "↵")).child("open"))
@@ -400,7 +404,7 @@ export function agentsSummary(ws, t, p) {
   const A = projectAgents(ws, p);
   const agents = [...A.on, ...A.asleep], facts = A.on;
   const by = (k) => (k === "asleep" ? A.asleep.length : k === "working" ? A.working : facts.filter((f) => f.word === k).length);
-  const stats = [["working", OK], ["waiting", WARN], ["finished", INFO], ["asleep", t.dim]].map(([k, c]) => [by(k), wordText(k).toLowerCase(), c]).filter(([n]) => n);
+  const stats = [["working", OK], ["waiting", WARN], ["asks", WARN], ["error", BAD], ["starting", t.dim], ["silent", BAD], ["finished", INFO], ["asleep", t.dim]].map(([k, c]) => [by(k), wordText(k).toLowerCase(), c]).filter(([n]) => n);
   const tok = facts.reduce((s, f) => s + f.tok7, 0);
   const waiting = facts.filter((f) => f.live?.status === "blocked" || f.cur?.status === "blocked").slice(0, 3);
   const open = (_e, cx) => { openTab("agents"); cx?.notify?.(); };
@@ -428,7 +432,7 @@ export function agentsSummary(ws, t, p) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live?.status === "blocked" ? WARN : BAD))
         .child(div().flex_none().text_size(T.text.sm).font_medium().child(f.a.name))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-          .child(f.live?.status === "blocked" ? "is waiting for you" : `blocked: ${f.cur.title}${f.cur.blocked_reason ? " — " + f.cur.blocked_reason : ""}`))))
+          .child(f.live?.status === "blocked" ? "asks a question" : `blocked: ${f.cur.title}${f.cur.blocked_reason ? " — " + f.cur.blocked_reason : ""}`))))
       .when(waiting.length > 0, (e) => e.child(div().h(T.sp.md))));
 }
 

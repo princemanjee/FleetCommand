@@ -2,7 +2,7 @@
 // home, a private herdr-core, a second one that plays another machine and is really connected, and a store in this program's
 // memory. Both machines have made-up names (lighthouse, anchorage): the pictures are public.
 // The agents are real processes that do nothing (`sleep`), started in the two cores with the labels a dispatch gives.
-//   1. Agents work on both machines, one on each is idle, one sleeps, one ended: every place says `fleetctl agent ls`'s
+//   1. Agents work on both machines, one is idle on a blocked Task, one asks a question, one sleeps, one ended: every place says `fleetctl agent ls`'s
 //      number of working and of running agents, and the running ones are the agent processes there are.
 //   2. One starts and one ends: how long until the window says so, against 10 s.
 //   3. anchorage is cut off: no place counts its agents, and each that ran there is named, the ones in no project yet too.
@@ -222,7 +222,13 @@ const LOADED: Record<string, (w: number, r: number) => RegExp[]> = {
   // "asleep": the ships are placed. The reader takes 0 for ø or o, and g for q.
   map: (w) => [
     w > 1 ? /asleep/ : /not read since/,
-    new RegExp(`${w} working\\W+${w > 1 ? "2" : "[1iIl]"} waiting`, "i"),
+    // The header's line, on one line, with the blocked Task that waits on the owner; the ship of that Task says it too.
+    new RegExp(
+      `${w} working[^\\w\\n]+[1iIl] waiting for orders[^\\w\\n]+[1iIl] Task blocked, waits on you`,
+      "i",
+    ),
+    /^\W*Task blocked,/m, // the reader splits the small text over the picture
+    ...(w > 1 ? [/asks a .uestion/] : []),
   ],
   topology: (w) => [new RegExp(`${w} age`), /Fleet topology/],
   machines: (w) => [new RegExp(`${w} agents? working`)],
@@ -275,14 +281,17 @@ const pictures = async (
       else show(page);
       await sleep(round ? 2500 : 1300);
       const name = nameOf(page);
+      // A hidden window acts on a page change when it is drawn: once to let its panels slide, then the picture.
+      shot(`${step}-${name}`);
+      await sleep(700);
       shot(`${step}-${name}`);
       const text = await words(join(out, `${step}-${name}-${look}.png`));
       const want = [
         ...(LOADED[name]?.(w, r) ?? []),
         new RegExp(`${r} agents`), // the status bar
         new RegExp(`${w} worki`),
-        // The status bar again: every one that runs and does not work.
-        new RegExp(`${r - w === 1 ? "[1iIl]" : r - w} waiting for orders`),
+        // The status bar again: the idle one; the one at a question is not among them.
+        /[1iIl] waiting for orde/, // cut off on the Dashboard's tile, where the reader misses the bar's orange text
         ...(look.endsWith("lcars") ? [new RegExp(`CREW 0${w} WORKING`)] : []),
       ];
       const bad = [
@@ -292,6 +301,8 @@ const pictures = async (
         )
           ? ["still loading, or a notice"]
           : []),
+        // A text squeezed to a letter or two per line.
+        ...(/(?:^[A-Za-z]{1,2}\n){4}/m.test(text) ? ["a squeezed text"] : []),
         // The chat panel slides open: while it is narrow its first line breaks after two words.
         ...(/^Write to$/m.test(text) ? ["the chat panel still opens"] : []),
         ...(text
@@ -302,6 +313,13 @@ const pictures = async (
       ];
       if (!bad.length) continue;
       again.push(page);
+      // No text at all: what the app itself says, as its window may be gone or not answering.
+      if (!text.trim()) {
+        const a = run(["status"]);
+        note(
+          `   the app: status ${a.status} ${a.signal ?? ""} ${(a.stderr || a.stdout).trim().slice(0, 200)}; its process ${win?.pid} ${spawnSync("ps", ["-o", "state=,etime=", "-p", String(win?.pid ?? 0)], { encoding: "utf8" }).stdout.trim() || "is gone"}`,
+        );
+      }
       note(`   ${step} ${name}, round ${round + 1}: not yet ${bad.join(" ")}`);
     }
     left = again;
@@ -405,8 +423,8 @@ try {
   agent(c, "cmd-p1.ss1.sh1.t2", "P1.SS1.SH1.T2", "commander", "idle");
   agent(r, "cmd-p2.ss1.sh1.t1", "P2.SS1.SH1.T1");
   agent(r, "cmd-p2.ss1.sh1.t2", "P2.SS1.SH1.T2");
-  // Idle, and in no project's list: the store has no word of it.
-  agent(r, "cmd-p2.ss1.sh1.t3", "P2.SS1.SH1.T3", "commander", "idle");
+  // At a question, and in no project's list: the store has no word of it.
+  agent(r, "cmd-p2.ss1.sh1.t3", "P2.SS1.SH1.T3", "commander", "blocked");
   // One that really ran and ended, and that the store still says works.
   hcRun(["kill", agent(c, "cmd-p1.ss1.sh1.t7", "P1.SS1.SH1.T7")]);
   const live = { live: { status: "working", at: new Date().toISOString() } };
@@ -436,7 +454,7 @@ try {
     item("P1.SS1", "feature", "Lights and signals"),
     item("P1.SS1.SH1", "sprint", "Ship 1: the lighthouse"),
     item("P1.SS1.SH1.T1", "task", "Paint the lighthouse"),
-    item("P1.SS1.SH1.T2", "task", "Replace the lamp"),
+    item("P1.SS1.SH1.T2", "task", "Replace the lamp", "blocked"),
     item("P1.SS1.SH1.T7", "task", "Oil the hinges"),
     item("P2", "epic", "Harbor wall"),
     item("P2.SS1", "feature", "Stones and mortar"),
@@ -618,17 +636,19 @@ try {
     );
   };
 
-  note("---- 1. two machines: 4 work, 2 are idle, one sleeps, one ended");
+  note(
+    "---- 1. two machines: 4 work, 1 waits for orders on a blocked Task, 1 asks a question, one sleeps, one ended",
+  );
   check(working().length === 4, `agent ls says ${working().length} working`);
   await says(4, "the window says 4 working");
   check(crewNames() === listed(), `the same names: ${crewNames()}`);
   runs(6);
   // The window first reads this fleet's own records; the pictures are of what it says then.
   const read = Date.now();
-  while (crew().asleep !== 2 && Date.now() - read < 30_000) await sleep(200);
+  while (crew().asleep !== 1 && Date.now() - read < 30_000) await sleep(200);
   check(
-    crew().asleep === 2,
-    `the one that sleeps and the one that ended, which the store still says works, are in the Asleep group (${JSON.stringify(crew())})`,
+    crew().asleep === 1,
+    `one sleeps; the one that ended, which the store still says works, is not counted with it (${JSON.stringify(crew())})`,
   );
   await pictures("1", 4, 6);
 

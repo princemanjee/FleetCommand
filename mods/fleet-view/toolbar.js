@@ -6,7 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
-  crewOfProject, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  crewOfProject, everyPageRead, shipCounts, crewProjects, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
   terminalButton, activeSpace, stateText, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
@@ -18,10 +18,11 @@ import { decisionsHeader, mailboxHeader } from "./decisions.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
 /** The map's line for the header. How many work and wait is asked at this draw: the map's own word is from its last one (P30.SS1.SH1.T63). */
-const mapSub = () => {
+export const mapSub = () => {
   const said = shared("mp.mapSub");
-  if (!said) return null;
   const c = shipCounts(crewProjects());
+  // Before the map has drawn once it has said nothing yet: the same count stands here, or that it is being read.
+  if (!said) return c.working || everyPageRead() ? `${c.working} working · ${c.waiting} waiting for orders` : "reading…";
   return String(said).replace(/^\d+ working · \d+ waiting/, () => `${c.working} working · ${c.waiting} waiting`);
 };
 // ------------------------------------------------------------ collapsing panels
