@@ -49,6 +49,8 @@ export const RUN_NEEDS_CORES = 6;
 export const RUN_NEEDS_GB = 6;
 /** How long after a run started before another may start beside it: its load must show first. */
 export const RUN_SETTLE_MS = 60_000;
+/** How long the machine must have had room, at every look, before a run starts beside another. */
+export const RUN_STEADY_MS = 20_000;
 
 function priorityOf(v: unknown): RunPriority | undefined {
   return RUN_PRIORITIES.find((p) => p === v);

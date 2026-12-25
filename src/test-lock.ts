@@ -48,6 +48,7 @@ import {
   queueOrder,
   RUN_PLACES,
   RUN_SETTLE_MS,
+  RUN_STEADY_MS,
   type RunIdentity,
   type RunKind,
   type RunPriority,
@@ -105,6 +106,8 @@ export interface TestLockOptions {
   machine?: () => MachineNow | Promise<MachineNow>;
   /** How long after a run started before another may start beside it. */
   settleMs?: number;
+  /** How long the machine must have had room, at every look, before a run starts beside another. */
+  steadyMs?: number;
   /** How long a waiter may go without looking before it is passed over. */
   staleMs?: number;
 }
@@ -343,6 +346,8 @@ export async function takeTestLock(
     });
   const most = Math.max(1, o.most ?? mostRuns(env, root));
   const settleMs = o.settleMs ?? RUN_SETTLE_MS;
+  const steadyMs = o.steadyMs ?? RUN_STEADY_MS;
+  let roomSince: number | undefined;
   const staleMs = o.staleMs ?? Math.max(TEST_QUEUE_STALE_MS, pollMs * 20);
   const start = now();
   const dir = testQueueDir(path);
@@ -417,11 +422,21 @@ export async function takeTestLock(
           if (now() - newest < settleMs)
             why = `a run started ${Math.max(0, Math.round((now() - newest) / 1000))} s ago; the machine is measured ${Math.round(settleMs / 1000)} s after a start`;
           else {
+            // Room at one look is not enough: a running suite's load dips for a moment between
+            // its groups (seen on the PC on 25 Dec, where a second run then started beside one
+            // that used every core). The room must be there at every look for `steadyMs`.
             const m = await (o.machine ?? machineNow)();
-            fits = oneMoreFits(running.length, most, m);
-            why = whyNotOneMore(running.length, most, m);
+            if (oneMoreFits(running.length, most, m)) {
+              roomSince ??= now();
+              fits = now() - roomSince >= steadyMs;
+              if (!fits)
+                why = `the machine has room; a run starts beside another once it has had room for ${Math.round(steadyMs / 1000)} s`;
+            } else {
+              roomSince = undefined;
+              why = whyNotOneMore(running.length, most, m);
+            }
           }
-        }
+        } else roomSince = undefined;
         if (fits) {
           const holder: TestLockHolder = {
             pid,

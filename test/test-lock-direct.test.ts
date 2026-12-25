@@ -186,6 +186,37 @@ test("nested", () => {
     expect(await run.exit).toBe(0);
     expect(run.output()).not.toContain("waiting");
   }, 30_000);
+
+  // Seen on the PC on 25 Dec (task P30.SS1.SH1.T71): `bun run test` took its place, and each of its
+  // groups (more than 5 files) then stood in the queue behind that very run, for ever. On Windows
+  // a variable set on process.env after the start did not reach a group started with no
+  // environment of its own, so the group never learned its run held a place.
+  test("the groups of bun run test never wait behind their own run", async () => {
+    const dir = repo("groups", 80); // 12 groups of 6 or 7 files: each one a gated run
+    const lock = join(base, "groups.lock");
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      FLEET_TEST_LOCK: lock,
+      FLEET_TEST_LOCK_POLL_MS: "20",
+      FLEET_TEST_LOCK_WAIT_MINUTES: "0.2",
+      FLEET_TEST_RUNS: "1",
+    };
+    delete env[TEST_LOCK_HELD_ENV];
+    const runner = join(import.meta.dir, "..", "scripts", "test-all.ts");
+    const child = spawn(process.execPath, [runner], { cwd: dir, env });
+    let out = "";
+    child.stdout.on("data", (d) => {
+      out += String(d);
+    });
+    child.stderr.on("data", (d) => {
+      out += String(d);
+    });
+    const code = await new Promise<number | null>((r) => child.on("close", r));
+    expect(out).not.toContain("waiting for a test run");
+    expect(out).toContain("TOTAL: 80 pass, 0 skip, 0 fail across 12 groups");
+    expect(code).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  }, 120_000);
 });
 
 describe("checking the holder on Windows", () => {
