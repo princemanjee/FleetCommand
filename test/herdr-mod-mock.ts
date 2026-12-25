@@ -27,10 +27,13 @@ const defaultReadTextFile: ReadTextFileHandler = async (path: string) =>
 // Task P10.SS1.SH1.T234: the owner-input backup and the drafts are written and read back by the window; here they are
 // held in memory (never the real app home), so a send in a test is kept and goes on as in the window.
 export const memoryFiles = new Map<string, string>();
+// Task P10.SS1.SH1.T237: the answers every window shares (`<fleet home>/screen-reads.json`) too, so a test never reads
+// the real fleet home's copy; resetSharedStore forgets them.
+const SHARED_READS_FILE = /\/screen-reads\.json$/;
 const inMemory = (path: string) =>
   /\/mods\/fleet-view\/\.gen\/(owner-inputs\/|owner-inputs\.log$|drafts\.json$)/.test(
     String(path).replace(/\\/g, "/"),
-  );
+  ) || SHARED_READS_FILE.test(String(path).replace(/\\/g, "/"));
 
 const defaultHcHandler: HcHandler = async () => ({
   code: 0,
@@ -343,6 +346,8 @@ export function resetWindowState(): void {
 
 export function resetSharedStore(): void {
   sharedStore.clear();
+  for (const k of [...memoryFiles.keys()])
+    if (SHARED_READS_FILE.test(k.replace(/\\/g, "/"))) memoryFiles.delete(k);
   // A new app session too: the fleet choice made in this session (bug B27, lib.js sessionFleet) is forgotten.
   const fs = (globalThis as { __fvFleetSession?: { chosen: string | null } })
     .__fvFleetSession;
