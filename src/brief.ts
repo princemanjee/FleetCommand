@@ -66,8 +66,8 @@ export const BRIEF_TEMPLATES = {
   done: {
     build: [
       "The task's description says what done means for this task; meet it.",
-      "The work is committed on the berth's branch. The test files your change touches, the lint and the type check pass.",
-      "Do not run the project's whole check yourself: the landing runs it once, on your branch combined with the default branch.",
+      "The work is committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass.",
+      "A run of more than 5 test files waits its turn in the machine's test queue. Do not run the project's whole check yourself: the landing runs it once, on your branch combined with the default branch.",
       "Report done with a line that says what you delivered.",
     ],
     scout: [
@@ -205,7 +205,7 @@ function reaRunLines(findings: string): string[] {
 
 function scanDone(findings: string): string[] {
   return [
-    `The findings report is written at ${findings} and committed on the berth's branch; the test files your change touches, the lint and the type check pass (the landing runs the project's whole check, not you).`,
+    `The findings report is written at ${findings} and committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass. The landing runs the project's whole check, not you.`,
     "Report done with a line that says what you found. If you cannot or will not do the study, report failed in your own words.",
   ];
 }
@@ -240,7 +240,7 @@ function grillDone(): string[] {
 function reaDone(id: string): string[] {
   return [
     `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
-    "The implementation and the stage files are committed on the berth's branch; the test files your change touches, the lint and the type check pass (the landing runs the project's whole check, not you).",
+    "The implementation and the stage files are committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass. The landing runs the project's whole check, not you.",
     "Report done with a line that says what you found and built, plus the retro's findings, once the retro has run.",
   ];
 }
