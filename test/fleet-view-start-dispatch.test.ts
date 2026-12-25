@@ -219,6 +219,27 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(lib.startRefused(project(), "P1.SS1.SH1.T1")).toBe("");
   });
 
+  it("a refused review is not told to use builder", async () => {
+    const lib = await load("lib.js");
+    setExecHandler(
+      async (_command, args) =>
+        ({
+          code: (args ?? []).includes("dispatch") ? 1 : 0,
+          stdout: "",
+          stderr:
+            'fleetctl dispatch: cannot_write: P1.SS1.SH1.T10 must change files (its Files line names files) and template security-review can only read; if it writes no file, take the Files line out of its description (fleetctl plan set P1.SS1.SH1.T10 --desc "<text>"); if it must write, make a review template that can (fleetctl agent template new)',
+        }) as ExecResult,
+      { raw: true },
+    );
+    lib.startAgent(project(), { name: "dana" }, undefined, {
+      task: "P1.SS1.SH1.T10",
+    });
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(notifyCalls[0]?.title).toBe("security-review cannot write files");
+    expect(notifyCalls[0]?.body).toBe("Way out: the Terminal tab");
+  });
+
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
     const files = readdirSync(modDir).filter((f) => f.endsWith(".js"));
     for (const f of files.filter((f) => f !== "lib.js" && f !== "lcars.js")) {

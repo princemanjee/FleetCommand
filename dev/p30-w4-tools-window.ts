@@ -81,15 +81,18 @@ process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
 
 must("commission", repo);
 const TRY = "Try it: 1. Open it.";
-const addTask = (title: string) =>
+const addTask = (title: string, desc = TRY) =>
   /added (\S+)/.exec(
-    must("task", "add", title, "--desc", TRY, "--root", repo),
+    must("task", "add", title, "--desc", desc, "--root", repo),
   )?.[1] as string;
 // Accepted work first, so the plan gate lets the next build Task go on.
 const first = addTask("Built before");
 const { acceptItem } = await import("../src/plan-store.ts");
 await acceptItem(repo, first, "it works");
-const task = addTask("Build the camera");
+const FILES = `${TRY}\nFiles: src/camera.ts`;
+const task = addTask("Build the camera", FILES);
+const review = addTask("Review the login change", FILES);
+must("plan", "set", review, "--agent", "security-review", "--root", repo);
 must("agent", "join", "dana", "--class", "claude-code");
 must("task", "set", task, "--assignee", "dana", "--root", repo);
 must("plan", "set", task, "--agent", "researcher", "--root", repo);
@@ -154,7 +157,8 @@ try {
     await sleep(2000);
     shot("0-loading");
   }
-  const press = () => run(["do", `fleet-view.task-start:Lantern|${task}`]);
+  const press = (id = task) =>
+    run(["do", `fleet-view.task-start:Lantern|${id}`]);
   // A notice stays 5 seconds: frames every 2 seconds catch it.
   const frames = async (name: string) => {
     for (let i = 0; i < 8; i++) {
@@ -165,6 +169,8 @@ try {
   press();
   await frames("1-refused");
   log.push(`terminals after the read-only start:\n${terminals()}`);
+  press(review);
+  await frames("1b-review");
   must("plan", "set", task, "--agent", "builder", "--root", repo);
   await sleep(wait);
   press();
