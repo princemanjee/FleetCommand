@@ -19,9 +19,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { DIRECTOR_SENDER } from "./director-handoff.ts";
 import { DOCS_PUBLISH_FAILED_EVENT } from "./docs-publish-auto.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import { INBOX_ACCEPTED } from "./inbox.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { REPORT_KIND } from "./report.ts";
@@ -39,6 +41,35 @@ export const ROLE_LABEL = "fleet.role";
 export const BUDGET_KIND = "budget.exceeded";
 /** The wake reason and state of a timed sweep that found a change (src/change-check.ts). */
 export const SWEEP_REASON = "sweep";
+/** The wake reason of a question of the Director's (task P28.SS1.SH1.T3). */
+export const DIRECTOR_QUESTION_REASON = "director-question";
+
+/**
+ * The wake a new question of the Director's calls for, from the record its inbox line leaves on the machine
+ * whose First Mate reads that inbox, so that machine's own watcher wakes it. Any other message wakes no one.
+ */
+function questionWake(
+  spacedock: string,
+  record: LedgerRecord,
+): WakeEntry | undefined {
+  const { task, text } = record.data ?? {};
+  if (
+    record.actor !== DIRECTOR_SENDER ||
+    typeof task !== "string" ||
+    !task.startsWith("mate-") ||
+    typeof text !== "string"
+  )
+    return undefined;
+  return {
+    id: record.id,
+    ts: record.ts,
+    spacedock,
+    actor: record.actor,
+    state: "question",
+    line: text,
+    reason: DIRECTOR_QUESTION_REASON,
+  };
+}
 
 export interface WakeEntry {
   id: string;
@@ -76,6 +107,7 @@ export function wakeFromRecord(
   spacedock: string,
   record: LedgerRecord,
 ): WakeEntry | undefined {
+  if (record.kind === INBOX_ACCEPTED) return questionWake(spacedock, record);
   if (
     record.kind !== REPORT_KIND &&
     record.kind !== SHIP_STATUS_KIND &&
@@ -326,6 +358,11 @@ export interface IdleTracker {
 
 /** How long the First Mate must have been idle before the watcher wakes it. */
 export const WAKE_IDLE_MS = 60_000;
+/**
+ * The same for a question of the Director's, which must reach it within a minute: only long enough that the
+ * gap between two turns is not taken for idle. What else is queued goes with it, in the one message.
+ */
+export const QUESTION_IDLE_MS = 10_000;
 
 export interface DeliveryOptions {
   /**
@@ -408,7 +445,11 @@ export async function deliverWakes(
   if (o.idle !== undefined) {
     const now = (o.now ?? Date.now)();
     o.idle.since ??= now;
-    if (now - o.idle.since < (o.idleMs ?? WAKE_IDLE_MS))
+    const full = o.idleMs ?? WAKE_IDLE_MS;
+    const asked = listPending(paths).some(
+      (e) => e.reason === DIRECTOR_QUESTION_REASON,
+    );
+    if (now - o.idle.since < (asked ? Math.min(full, QUESTION_IDLE_MS) : full))
       return { held: "settling" };
   }
   const claimed = claimPending(paths, sendable);
