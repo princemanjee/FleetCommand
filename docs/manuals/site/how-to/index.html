@@ -123,7 +123,7 @@ fleetctl spacedock ls
 <li>Keep commissioned repositories under <code>~/Documents/GitHub/&lt;repo&gt;</code> so they sit under the default fleet root.</li>
 <li>Run commands in <code>zsh</code> (or bash). Verify <code>fleetctl</code> resolves cleanly with <code>which -a fleetctl</code>.</li>
 </ul>
-
+<p><img src="../../how-to/img/mac-spacedock-overview.png" alt="FleetCommand Spacedock overview in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
@@ -132,7 +132,7 @@ fleetctl spacedock ls
 <li>Run commands in PowerShell or Git Bash. Verify <code>fleetctl</code> resolves cleanly with <code>where.exe fleetctl</code>.</li>
 <li><code>fleetctl commission</code> sets <code>core.longpaths</code> in the repository's local git config (decision D14) so long paths inside agent Berths do not break git operations.</li>
 </ul>
-
+<p><img src="../../user/img/pc-project-overview.png" alt="Spacedock overview in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify"><a href="#how-to-verify">How to verify</a></h3>
 <ul>
@@ -198,7 +198,7 @@ fleetctl chain P1.SS1.SH1.T1
 </code></pre>
 </li>
 </ul>
-
+<p><img src="../../how-to/img/mac-plan-tree.png" alt="Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h3>
@@ -206,7 +206,7 @@ fleetctl chain P1.SS1.SH1.T1
 <li>In PowerShell, wrap multi-word <code>--title</code> and <code>--desc</code> strings in double quotes (<code>&quot;...&quot;</code>) so PowerShell passes each flag value as one argument.</li>
 <li>Open <strong>Plan breakdown</strong> in FleetView with <code>Ctrl+K</code> → <code>Plan breakdown</code>, or run <code>herdr-app do fleet-view.plan-tree</code>.</li>
 </ul>
-
+<p><img src="../../user/img/pc-artifacts.png" alt="Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-1"><a href="#how-to-verify-1">How to verify</a></h3>
 <ul>
@@ -375,7 +375,7 @@ fleetctl dispatch P1.SS1.SH1.T3 --class perplexity
 <li>oMLX runs locally on loopback (<code>http://127.0.0.1:8000/v1</code>), so <code>--local</code> connects directly with no SSH tunnel (<code>--local-on</code> is not needed).</li>
 <li>Open the <strong>Tasks</strong> view in FleetView (<code>Ctrl+K</code> → <code>Tasks</code>, or <code>herdr-app do fleet-view.tasks-page</code>) to watch dispatched Commanders live.</li>
 </ul>
-
+<p><img src="../../how-to/img/mac-tasks.png" alt="Tasks and running agents screen in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h3>
@@ -399,7 +399,7 @@ fleetctl dispatch P1.SS1.SH1.T3 --class perplexity
 <p>Open the <strong>Tasks</strong> page in FleetView (<code>Ctrl+K</code> → <code>Tasks</code>) to watch Commanders running across both Windows and macOS.</p>
 </li>
 </ul>
-
+<p><img src="../../user/img/pc-tasks.png" alt="Tasks and running agents screen in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="the-berth-sandbox"><a href="#the-berth-sandbox">The Berth sandbox</a></h3>
 <p>The Berth sandbox is off by default. It is a fleet setting that puts an operating-system boundary around each Berth. With it on, a Commander started by <code>fleetctl dispatch</code> can write only inside its own Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own state folders.</p>
@@ -479,7 +479,7 @@ fleetctl recover
 <ul>
 <li>View tasks and open the First Mate chat column side by side in FleetView (<code>Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
-
+<p><img src="../../how-to/img/mac-spacedock-tasks.png" alt="Spacedock Tasks board and First Mate chat panel in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-3"><a href="#on-windows-pc-3">On Windows (PC)</a></h3>
@@ -488,7 +488,7 @@ fleetctl recover
 <li>If a message contains literal double quotes, escape them with backticks (<code>`&quot;</code>) in PowerShell or wrap the message in single quotes (<code>'...'</code>).</li>
 <li>View tasks and the First Mate chat column side by side in FleetView (<code>Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
-
+<p><img src="../../user/img/pc-project-tasks.png" alt="Spacedock Tasks board and First Mate chat panel in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-3"><a href="#how-to-verify-3">How to verify</a></h3>
 <ul>
@@ -754,7 +754,7 @@ The UI form for adding a machine with SSH or <code>sudo</code> passwords stays h
 <li><code>~/.ssh/config</code> holds your SSH host entries. Use short, lowercase host aliases (for example <code>Host prince-desktop</code>) that match your Sector name.</li>
 <li>View all connected machines and fleets in FleetView via <code>Ctrl+K</code> → <code>Fleet topology</code> (<code>herdr-app do fleet-view.topology</code>).</li>
 </ul>
-
+<p><img src="../../how-to/img/mac-topology.png" alt="Fleet topology across two connected machines in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-6"><a href="#on-windows-pc-6">On Windows (PC)</a></h3>
@@ -781,7 +781,7 @@ The UI form for adding a machine with SSH or <code>sudo</code> passwords stays h
 <p>Run <code>fleetctl sector import --dry-run</code> and <code>fleetctl sector import</code> from PowerShell or Git Bash, then open <strong>Fleet topology</strong> (<code>Ctrl+K</code> → <code>Fleet topology</code>) in FleetView.</p>
 </li>
 </ul>
-
+<p><img src="../../user/img/pc-topology.png" alt="Fleet topology across both machines in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-6"><a href="#how-to-verify-6">How to verify</a></h3>
 <ul>
@@ -945,7 +945,7 @@ fleetctl usage --repo .
 <p>Open the <strong>Spend and usage</strong> screen in FleetView with <code>Ctrl+K</code> → <code>Spend and usage</code> (<code>herdr-app do fleet-view.spend</code>).</p>
 </li>
 </ul>
-
+<p><img src="../../how-to/img/mac-spend.png" alt="Spend and usage screen in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-8"><a href="#on-windows-pc-8">On Windows (PC)</a></h3>
@@ -963,7 +963,7 @@ Remove-Item .\value.txt
 <p>Open the <strong>Spend and usage</strong> screen in FleetView with <code>Ctrl+K</code> → <code>Spend and usage</code> (<code>herdr-app do fleet-view.spend</code>).</p>
 </li>
 </ul>
-
+<p><img src="../../user/img/pc-spend.png" alt="Spend and usage screen in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-8"><a href="#how-to-verify-8">How to verify</a></h3>
 <ul>
