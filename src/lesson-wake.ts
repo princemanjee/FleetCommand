@@ -21,6 +21,7 @@ import {
 } from "./lessons.ts";
 import { isLibraryLessonId } from "./library-lessons.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const LESSONS_SENT_FILE = "lessons-sent.json";
 /** A lesson's text in the wake is cut to this many characters. */
@@ -62,6 +63,7 @@ function writeLessonsSent(
   const file = lessonsSentPath(fleetHome);
   mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify({ v: 1, hashes } as SentState)}\n`);
   renameSync(tmp, file);
 }
