@@ -25,6 +25,7 @@ import {
   type Read,
   type Reading,
   rawError,
+  sayCovered,
   sayCut,
   sayUnseen,
   staleBesideLive,
@@ -1102,11 +1103,15 @@ export function provePage(
       if (c.read !== undefined)
         for (const p of c.parts) {
           if (p === page || p.part.split(" ")[0] === "dialog") continue;
-          const t = textsInPicture(c.read, p.words, [
-            ...FRAME_HIDDEN,
-            ...(spec.hidden ?? []),
-          ]);
+          const t = textsInPicture(
+            c.read,
+            p.words,
+            [...FRAME_HIDDEN, ...(spec.hidden ?? [])],
+            c.parts.flatMap((x) => x.words),
+          );
           if (t.cut.length) add("picture", c, p.part, sayCut(t.cut), "cut");
+          if (t.covered.length)
+            add("picture", c, p.part, sayCovered(t.covered), "covered");
           if (t.unseen.length) open("picture", c, p.part, sayUnseen(t.unseen));
         }
     } else if (c.withheld === undefined)

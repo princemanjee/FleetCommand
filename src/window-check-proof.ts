@@ -554,8 +554,14 @@ export function provePicture(
       `the picture's header does not say "${o.head}": the picture is of another page`,
     );
   else out.proven.push(`the picture's header says "${o.head}"`);
-  const { judged, cut, unseen } = textsInPicture(read, o.words, o.hidden);
-  const gone = cut.length + unseen.length;
+  const { judged, cut, covered, unseen } = textsInPicture(
+    read,
+    o.words,
+    o.hidden,
+    o.all,
+  );
+  const gone = cut.length + covered.length + unseen.length;
+  if (covered.length) out.wrong.push(sayCovered(covered));
   if (judged.length >= 3 && gone / judged.length > 0.4)
     out.wrong.push(
       `the picture shows ${judged.length - gone} of the page's ${judged.length} texts: it is not a picture of the words that were read`,
@@ -607,7 +613,9 @@ export function textsInPicture(
   read: Read,
   words: string[],
   hide: string[] = [],
-): { judged: string[]; cut: string[]; unseen: string[] } {
+  /** Every text of the window, of every part: an end that two texts share is not one text under another. */
+  every: string[] = words,
+): { judged: string[]; cut: string[]; covered: string[]; unseen: string[] } {
   const lines = read.lines.filter((l) => l.text.trim() !== "");
   // Every reading's texts: a text one reading left out, another found.
   const text = plain((read.texts ?? lines.map((l) => l.text)).join(" "));
@@ -654,7 +662,45 @@ export function textsInPicture(
       return false;
     });
   });
-  return { judged, cut, unseen: gone.filter((w) => !cut.includes(w)) };
+  // The end of a text, after letters that are not its beginning, on one line of the picture: something is drawn over
+  // its beginning. (Two texts on each other are read as one line of mixed letters, not as two boxes.) A text that
+  // wraps, or begins above what is shown, has its end at the start of a line: that is not this.
+  // The letters before that end must be mixed up, not the text's own beginning with a letter read wrongly: at least
+  // three wrong, and more than one in four. Looked for in every text the picture does not show letter for letter.
+  const all = (read.whole ?? lines).map((l) => plain(l.text));
+  const others = [...new Set([...words, ...every].map(plain))];
+  const covered = judged.filter((w) => {
+    if (cut.includes(w)) return false;
+    const p = plain(w);
+    if (text.includes(p)) return false;
+    const least = Math.max(12, Math.ceil(p.length / 2));
+    for (let k = p.length - 6; k >= least; k--) {
+      const tail = p.slice(-k);
+      const head = p.slice(0, p.length - k);
+      if (others.some((q) => q !== p && q.includes(tail.trim()))) return false;
+      for (const t of all) {
+        const at = t.indexOf(tail);
+        if (at < 4) continue;
+        const before = t.slice(Math.max(0, at - head.length), at);
+        let wrong = head.length - before.length;
+        for (let i = 0; i < before.length; i++)
+          if (
+            loose(before[before.length - 1 - i] as string) !==
+            loose(head[head.length - 1 - i] as string)
+          )
+            wrong++;
+        // The longest end that is there decides: its beginning is mixed up, or only read a little wrongly.
+        return wrong >= 3 && wrong > head.length / 4;
+      }
+    }
+    return false;
+  });
+  return {
+    judged,
+    cut,
+    covered,
+    unseen: gone.filter((w) => !cut.includes(w) && !covered.includes(w)),
+  };
 }
 
 const sayTexts = (list: string[]) =>
@@ -666,6 +712,9 @@ const sayTexts = (list: string[]) =>
 /** The finding for texts whose beginning only is in the picture. */
 export const sayCut = (cut: string[]) =>
   `text is cut off in the picture, only its beginning is shown: ${sayTexts(cut)}`;
+/** The finding for texts whose end is in the picture and whose beginning is under something else. */
+export const sayCovered = (covered: string[]) =>
+  `texts lie over each other in the picture: the end of a text is shown and its beginning is covered: ${sayTexts(covered)}`;
 /** The finding for texts that are not in the picture at all. */
 export const sayUnseen = (unseen: string[]) =>
   `the picture does not show ${unseen.length} text${unseen.length === 1 ? "" : "s"} that ${unseen.length === 1 ? "was" : "were"} drawn (covered, crushed, off the edge, or further down than the window shows): ${sayTexts(unseen)}`;

@@ -421,9 +421,19 @@ const SAMPLE_TASKS: [string, string][] = [
   ["P1.SS2.SH1.T3", "Check for outdated packages every night"],
 ];
 const doneOf = (id: string) => `{done:${id}}/{tasks:${id}} done`;
+/** A machine's line of totals on the Topology page, each from `fleetctl topology` on the made-up fleet. */
+const totalsOf = (machine: string) =>
+  ["spacedocks", "ships", "captains", "commanders", "fighters"]
+    .map((k) => `{topology:${machine}:${k}} ${k}`)
+    .join(" · ");
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
+  // The made-up fleet's two machines by the names the driver gives them (dev/window-check.ts HERE, AWAY).
+  topology: [
+    ["This fleet", totalsOf("sample-mac")],
+    ["sample-pc", totalsOf("sample-pc")],
+  ],
   "project-plan": [
     [
       "{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} Tasks",
