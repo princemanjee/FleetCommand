@@ -48,6 +48,8 @@ It stays current: the keeper reads one ref of the Mac's repository, `refs/fleet/
 
 The installer's one step that needs root, the Herdr app's desktop libraries, is in the image instead (`fleet` has no `sudo`, Kali aside); each Dockerfile installs the list `desktop_libraries()` in `scripts/install.sh` names, and the check `bun test test/linux-containers.test.ts` keeps the two in step. The charter's `sectors:` landing step does not reach the containers: it runs on the paired machines only (`paired_sectors`), which they are not, so they follow the Mac's `main` themselves.
 
+The keeper also keeps the watcher running, since a container has no systemd user session and so none of the timer other machines have: every 30 seconds (`FLEET_WATCHER_EVERY`), beside its own round, it starts a watcher when none runs. One stopped with `fleetctl watch stop` stays stopped. The keeper is part of the image, so a container gets a changed one when it is built again (`bun run linux:containers`). Check: `bun test test/t44-container-watcher.test.ts`, which kills the watcher in a throwaway container (task P30.SS1.SH1.T44).
+
 ## The test suite on each distribution
 
 ```sh

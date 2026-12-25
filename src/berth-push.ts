@@ -7,11 +7,11 @@
 // Nothing here writes a file of its own: the state is git's (the remote-tracking refs say what
 // origin already has) and the watcher's memory, so nothing lands on C: or in the profile.
 // Standard library only.
-import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { BERTH_BRANCH_PREFIX, listBerths } from "./berth.ts";
 import { readFleetSettings } from "./fleet-home.ts";
+import { runGitFree } from "./git-run.ts";
 import { sendInbox } from "./inbox.ts";
 import {
   publicPushProblem,
@@ -40,44 +40,34 @@ export const BERTH_PUSH_EVERY_MS = 5 * 60_000;
 /** How long a berth may hold uncommitted changes before its Commander is told to commit. */
 export const UNCOMMITTED_WARN_MS = 30 * 60_000;
 
-function git(
+async function git(
   cwd: string,
   args: string[],
   timeout?: number,
-): { code: number; out: string; err: string } {
-  const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
-    cwd,
-    encoding: "utf8",
-    windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    ...(timeout === undefined ? {} : { timeout }),
-    env: {
-      ...process.env,
-      // A push never waits on a prompt: no password asked, ssh in batch mode unless the
-      // repository or the caller already chose how ssh runs.
-      GIT_TERMINAL_PROMPT: "0",
-    },
+): Promise<{ code: number; out: string; err: string }> {
+  const r = await runGitFree(cwd, args, timeout, {
+    // A push never waits on a prompt: no password asked, ssh in batch mode unless the
+    // repository or the caller already chose how ssh runs.
+    GIT_TERMINAL_PROMPT: "0",
   });
-  const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code;
-  return {
-    code: r.error ? 127 : (r.status ?? 1),
-    out: (r.stdout ?? "").trim(),
-    err:
-      timedOut === "ETIMEDOUT"
-        ? `timed out after ${Math.round((timeout ?? 0) / 1000)} s`
-        : (r.stderr ?? "").trim() || (r.error?.message ?? ""),
-  };
+  return r.timedOut
+    ? {
+        ...r,
+        err: `timed out after ${Math.round((timeout ?? 0) / 1000)} s`,
+      }
+    : r;
 }
 
 /** True when the repository at `cwd` has a remote named origin. */
-export function hasOrigin(cwd: string): boolean {
-  return git(cwd, ["remote", "get-url", "origin"]).code === 0;
+export async function hasOrigin(cwd: string): Promise<boolean> {
+  return (await git(cwd, ["remote", "get-url", "origin"])).code === 0;
 }
 
 /** `-c core.sshCommand=...` in batch mode, unless ssh is already configured. */
-function sshArgs(cwd: string): string[] {
+async function sshArgs(cwd: string): Promise<string[]> {
   if (process.env.GIT_SSH_COMMAND || process.env.GIT_SSH) return [];
-  if (git(cwd, ["config", "--get", "core.sshCommand"]).code === 0) return [];
+  if ((await git(cwd, ["config", "--get", "core.sshCommand"])).code === 0)
+    return [];
   return ["-c", "core.sshCommand=ssh -o BatchMode=yes"];
 }
 
@@ -87,12 +77,12 @@ export type PushResult =
   | { error: string };
 
 /** Push the given local branches to the same names on origin, in one push. */
-export function pushBranches(
+export async function pushBranches(
   cwd: string,
   branches: string[],
   timeoutMs: number = PUSH_TIMEOUT_MS,
-): PushResult {
-  if (!hasOrigin(cwd)) return { skipped: "no origin" };
+): Promise<PushResult> {
+  if (!(await hasOrigin(cwd))) return { skipped: "no origin" };
   if (branches.length === 0) return { skipped: "nothing to push" };
   // Never the owner's plan or decisions to a public origin (task P8.SS1.SH1.T91).
   const refused = publicPushProblem(
@@ -101,9 +91,16 @@ export function pushBranches(
   );
   if (refused !== undefined) return { error: refused };
   const refspecs = branches.map((b) => `refs/heads/${b}:refs/heads/${b}`);
-  const r = git(
+  const r = await git(
     cwd,
-    [...sshArgs(cwd), "push", "--quiet", "--porcelain", "origin", ...refspecs],
+    [
+      ...(await sshArgs(cwd)),
+      "push",
+      "--quiet",
+      "--porcelain",
+      "origin",
+      ...refspecs,
+    ],
     timeoutMs,
   );
   if (r.code !== 0) {
@@ -114,8 +111,8 @@ export function pushBranches(
 }
 
 /** The branch a berth has checked out, or undefined when HEAD is detached or unreadable. */
-function currentBranch(cwd: string): string | undefined {
-  const r = git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+async function currentBranch(cwd: string): Promise<string | undefined> {
+  const r = await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   return r.code === 0 && r.out !== "" ? r.out : undefined;
 }
 
@@ -123,29 +120,29 @@ function currentBranch(cwd: string): string | undefined {
  * The push `fleetctl report` runs from a berth: its own `fleet/cmd/<task>` branch, only when
  * the branch is checked out and origin exists. Returns a warning line when the push failed.
  */
-export function pushBerthOnReport(
+export async function pushBerthOnReport(
   berthTop: string,
   task: string,
   timeoutMs: number = PUSH_TIMEOUT_MS,
-): { warning?: string; pushed?: string } {
+): Promise<{ warning?: string; pushed?: string }> {
   const branch = `${BERTH_BRANCH_PREFIX}${task}`;
-  if (currentBranch(berthTop) !== branch) return {};
-  const r = pushBranches(berthTop, [branch], timeoutMs);
+  if ((await currentBranch(berthTop)) !== branch) return {};
+  const r = await pushBranches(berthTop, [branch], timeoutMs);
   if ("error" in r)
     return { warning: `could not push ${branch} to origin: ${r.error}` };
   return "pushed" in r ? { pushed: branch } : {};
 }
 
 /** Every local `fleet/cmd/*` branch whose tip differs from origin's copy as git last saw it. */
-export function movedBerthBranches(root: string): string[] {
-  const r = git(root, [
+export async function movedBerthBranches(root: string): Promise<string[]> {
+  const r = await git(root, [
     "for-each-ref",
     "--format=%(refname:short)%00%(objectname)",
     `refs/heads/${BERTH_BRANCH_PREFIX}`,
   ]);
   if (r.code !== 0 || r.out === "") return [];
   const remote = new Map<string, string>();
-  const rr = git(root, [
+  const rr = await git(root, [
     "for-each-ref",
     "--format=%(refname)%00%(objectname)",
     `refs/remotes/origin/${BERTH_BRANCH_PREFIX}`,
@@ -165,8 +162,13 @@ export function movedBerthBranches(root: string): string[] {
 }
 
 /** Changed paths of a worktree (`git status --porcelain`); undefined when git cannot say. */
-function changedPaths(cwd: string): string[] | undefined {
-  const r = git(cwd, ["status", "--porcelain", "-z", "--untracked-files=all"]);
+async function changedPaths(cwd: string): Promise<string[] | undefined> {
+  const r = await git(cwd, [
+    "status",
+    "--porcelain",
+    "-z",
+    "--untracked-files=all",
+  ]);
   if (r.code !== 0) return undefined;
   const parts = r.out.split("\0").filter((p) => p !== "");
   const paths: string[] = [];
@@ -232,12 +234,14 @@ export interface BerthPushPassResult {
  * Refused on any branch but the Task's own, on main, and in a public repository. A failed commit leaves the index as
  * it was and returns why.
  */
-export function autocommitBerth(
+export async function autocommitBerth(
   berthPath: string,
   task: string,
   visibility: (root: string) => Visibility = repoVisibility,
-): { sha: string; files: string[]; branch: string } | { error: string } {
-  const branch = currentBranch(berthPath);
+): Promise<
+  { sha: string; files: string[]; branch: string } | { error: string }
+> {
+  const branch = await currentBranch(berthPath);
   if (branch === undefined) return { error: "HEAD is detached" };
   if (branch === "main" || branch === "master")
     return { error: `on ${branch}, never committed` };
@@ -245,31 +249,37 @@ export function autocommitBerth(
     return { error: `on ${branch}, not its Task branch` };
   if (visibility(berthPath) === "public")
     return { error: "the repository is public" };
-  const add = git(berthPath, ["add", "-A"]);
+  const add = await git(berthPath, ["add", "-A"]);
   if (add.code !== 0) return { error: `git add: ${add.err}` };
-  const staged = git(berthPath, ["diff", "--cached", "--name-only", "-z"]);
+  const staged = await git(berthPath, [
+    "diff",
+    "--cached",
+    "--name-only",
+    "-z",
+  ]);
   const files = staged.out.split("\0").filter((f) => f !== "");
   if (files.length === 0) {
-    git(berthPath, ["reset", "-q"]);
+    await git(berthPath, ["reset", "-q"]);
     return { error: "nothing to commit" };
   }
-  const c = git(
+  const c = await git(
     berthPath,
     ["commit", "-q", "-m", `WIP: ${task} autocommit`],
     PUSH_TIMEOUT_MS,
   );
   if (c.code !== 0) {
-    git(berthPath, ["reset", "-q"]);
+    await git(berthPath, ["reset", "-q"]);
     const why = `${c.err}\n${c.out}`.split(/\r?\n/).filter((l) => l.trim());
     return { error: why.slice(-2).join("; ") || `git commit exited ${c.code}` };
   }
-  return { sha: git(berthPath, ["rev-parse", "HEAD"]).out, files, branch };
+  const { out: sha } = await git(berthPath, ["rev-parse", "HEAD"]);
+  return { sha, files, branch };
 }
 
 /** The tip of a local branch, or "" when git cannot say. */
-export function branchSha(cwd: string, branch: string): string {
-  return git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
-    .out;
+export async function branchSha(cwd: string, branch: string): Promise<string> {
+  const ref = `refs/heads/${branch}`;
+  return (await git(cwd, ["rev-parse", "--verify", "--quiet", ref])).out;
 }
 
 /** The line a Commander is sent when its berth has held uncommitted work too long. */
@@ -302,14 +312,14 @@ export async function berthPushPass(
       await record(PUSH_EVENT, {
         task: branch.slice(BERTH_BRANCH_PREFIX.length),
         branch,
-        sha: branchSha(root, branch),
+        sha: await branchSha(root, branch),
         by,
       });
   };
   try {
-    const moved = movedBerthBranches(root);
+    const moved = await movedBerthBranches(root);
     if (moved.length > 0) {
-      const r = pushBranches(root, moved, o.timeoutMs);
+      const r = await pushBranches(root, moved, o.timeoutMs);
       if ("pushed" in r) {
         result.pushed = r.pushed;
         await recordPushes(r.pushed, "watcher");
@@ -329,7 +339,7 @@ export async function berthPushPass(
   for (const b of berths) {
     if (b.state !== "in-use") continue;
     live.add(b.path);
-    const paths = changedPaths(b.path);
+    const paths = await changedPaths(b.path);
     if (paths === undefined) continue;
     if (paths.length === 0) {
       tracker.delete(b.path);
@@ -352,7 +362,7 @@ export async function berthPushPass(
       if (quiet < afterMs) continue;
       // A refused or failed commit is tried again only once the nudge interval has passed.
       if (entry.warned !== undefined && now - entry.warned < warnMs) continue;
-      const c = autocommitBerth(b.path, b.task, o.visibility);
+      const c = await autocommitBerth(b.path, b.task, o.visibility);
       if ("sha" in c) {
         result.committed.push(b.task);
         tracker.delete(b.path);
@@ -361,7 +371,7 @@ export async function berthPushPass(
           files: c.files,
           sha: c.sha,
         });
-        const p = pushBranches(root, [c.branch], o.timeoutMs);
+        const p = await pushBranches(root, [c.branch], o.timeoutMs);
         if ("pushed" in p) {
           result.pushed.push(c.branch);
           await recordPushes([c.branch], "autocommit");
