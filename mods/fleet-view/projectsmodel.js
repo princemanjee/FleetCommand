@@ -290,12 +290,14 @@ export function sortRows(rows) {
 /**
  * The counts over the page: how many projects wait on the Fleet Admiral, wait on something else or sit idle (by
  * state), how many have a Commander working (whatever else they wait on: a project can work and wait on the Fleet
- * Admiral at once), and the items waiting on the Fleet Admiral.
+ * Admiral at once), and the items waiting on the Fleet Admiral. A project whose plan is not read whole is only in
+ * `unread`: its state is not known yet, so the other numbers are "at least" (task P30.SS1.SH1.T60).
  */
 export function pageCounts(rows) {
-  const out = { admiral: 0, working: 0, waiting: 0, idle: 0, asks: 0, total: 0 };
+  const out = { admiral: 0, working: 0, waiting: 0, idle: 0, asks: 0, total: 0, unread: 0 };
   for (const r of arr(rows)) {
     out.total++;
+    if (r.pending || r.part) { out.unread++; continue; }
     if (r.state !== "working") out[r.state]++;
     if (r.working.length) out.working++;
     out.asks += r.admiral.length;

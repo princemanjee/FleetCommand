@@ -407,6 +407,7 @@ describe("the page", () => {
       idle: 1,
       asks: 1,
       total: 4,
+      unread: 0,
     });
     // A project that works and waits on the Fleet Admiral at once is counted in both.
     const both = projectRows(
