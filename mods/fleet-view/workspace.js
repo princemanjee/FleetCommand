@@ -14,7 +14,7 @@ import {
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
-  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTree, showAgentTerminal, hcAddress, fmRefresh,
+  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
   liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
@@ -736,7 +736,7 @@ export class Workspace {
     } else this._otherActs = null;
     const actions = this._otherActs ?? h_flex().flex_none().gap(T.sp.sm).items_center()
       .child(live
-        ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); stopTree(live.address); }, { small: true, iconName: "square" })
+        ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); stopTreeSaid(live.address, name); }, { small: true, iconName: "square" })
         : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
       .when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" })))
       .child(button(t, "mp-ag-chat", "Chat", () => setShared("mp.chatGo", { name, text: "", at: Date.now() }), { small: true, ghost: true, iconName: "messages" }))

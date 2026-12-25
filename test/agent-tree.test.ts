@@ -430,11 +430,34 @@ describe("FleetView's Stop (source)", () => {
       expect(src(f)).not.toContain('"terminal.kill"');
     const lib = src("lib.js");
     expect(lib.split('"terminal.kill"').length - 1).toBe(1);
-    const fn = lib.slice(lib.indexOf("export function stopTree(address)"));
-    expect(fn.slice(0, 1200)).toContain('["agent", "stop", addr]');
-    // An older fleetctl has no `agent stop`: the terminal is then ended the old way.
-    expect(fn.slice(0, 1200)).toContain(
-      'run("terminal.kill", { terminal: addr })',
+    const fn = lib.slice(
+      lib.indexOf("export function stopTree(address)"),
+      lib.indexOf("export function stopTreeSaid("),
     );
+    expect(fn).toContain('["agent", "stop", addr]');
+    // An older fleetctl has no `agent stop`: the terminal is then ended the old way.
+    expect(fn).toContain('run("terminal.kill", { terminal: addr })');
+  });
+
+  test("an agent with no terminal named is never called stopped", () => {
+    // Seen in the window on 25 Dec: "terminal.kill failed" under a toast that said "Stopped".
+    const lib = src("lib.js");
+    const fn = lib.slice(
+      lib.indexOf("export function stopTree(address)"),
+      lib.indexOf("export function stopTreeSaid("),
+    );
+    const refusal = fn.indexOf('addr.startsWith("live:")');
+    expect(refusal).toBeGreaterThan(0);
+    expect(refusal).toBeLessThan(fn.indexOf('["agent", "stop", addr]'));
+    expect(fn).toContain("nothing was stopped");
+    // The Stop buttons that show no message of their own still say a failure.
+    expect(src("workspace.js")).toContain("stopTreeSaid(live.address, name)");
+    expect(src("agentsview.js")).toContain(
+      "stopTreeSaid(live.address, a.name)",
+    );
+  });
+
+  test("a check can press Stop in the real window", () => {
+    expect(src("palette.js")).toContain("/^agent-stop[:=]([^/]+)\\/(.+)$/");
   });
 });

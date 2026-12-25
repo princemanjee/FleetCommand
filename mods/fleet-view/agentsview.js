@@ -11,7 +11,7 @@ import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
   liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
   ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
-  isEngineProject, engineRefusal, stopAgentTerminal, stopTree, fmRefresh,
+  isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, fmRefresh,
   sendStartRequest, offWord,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf } from "./lib.js";
@@ -204,7 +204,7 @@ async function bulk(ws, cx, p, names, what, val) {
   for (const a of list) {
     const live = liveAgent(p, a.name);
     if (what === "start" && !live) { resetRestarts(p.slug, a.name); startAgent(p, a); }
-    else if (what === "stop" && live) { markManualStop(p.slug, a.name); stopTree(live.address); }
+    else if (what === "stop" && live) { markManualStop(p.slug, a.name); stopTreeSaid(live.address, a.name); }
     else if (what === "restart") {
       // The start waits for the stop: it ends the old program and all it started (ticket W5).
       if (live) { markManualStop(p.slug, a.name); await stopTree(live.address); }
