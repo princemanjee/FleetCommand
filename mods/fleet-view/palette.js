@@ -199,6 +199,22 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "task-start:<spacedock>|<task id>" opens the Task's Terminal tab and presses its Start agent button, so a check can
+  // show the real window without the pointer (task P30.SS2.SH5.T4).
+  const ts = /^task-start[:=]([^|]+)\|(.+)$/.exec(String(c));
+  if (ts) {
+    const slug = cachedSpacedock(ts[1].trim())?.slug ?? ts[1].trim();
+    const id = ts[2].trim();
+    selectProject(slug, "tasks");
+    modOf("taskpanel", () => import("./taskpanel.js")).then(async (m) => {
+      m.openTaskPanel(slug, id, "terminal");
+      const full = await loadProject(slug);
+      const x = full?.tasks?.find((y) => String(y.id) === id);
+      if (x) m.startTaskAgent(full, x);
+    }).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
   // "services:all" shows Machines > Services; "services:<machine>" a machine's Services tab, so a check can show
   // the real window without the pointer (task P27.SS1.SH1.T3).
   const sv = /^services[:=](.+)$/.exec(String(c));

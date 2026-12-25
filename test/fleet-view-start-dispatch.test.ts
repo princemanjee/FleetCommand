@@ -167,6 +167,58 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(calls.some((a) => a.includes("inbox"))).toBe(false);
   });
 
+  // Task P30.SS2.SH5.T4: a Task with an agent template shows the template's name as its worker, which is no agent
+  // card, so the panel drew no Start button and dispatch's refusal could never be seen there.
+  it("the task panel starts a Task whose worker is its template, with or without an agent card", async () => {
+    const tp = await load("taskpanel.js");
+    const x = {
+      id: "P1.SS1.SH1.T8",
+      title: "Build it",
+      status: "backlog",
+      agent: "researcher",
+    };
+    expect(tp.startableAgent(project([x]), x)).toEqual({ name: "researcher" });
+    const dana = { name: "dana", app: "claude" };
+    const assigned = { ...x, assignee: "dana" };
+    expect(
+      tp.startableAgent({ ...project(), agents: [dana] }, assigned),
+    ).toEqual(dana);
+    expect(tp.startableAgent(project(), { ...x, status: "done" })).toBeNull();
+    expect(tp.startableAgent(project(), { ...x, agent: "" })).toBeNull();
+    tp.startTaskAgent(project([x]), x);
+    const a = (await dispatches())[0] ?? [];
+    expect(a).toContain("P1.SS1.SH1.T8");
+    // No card, so no engine is forced: the template's own class is used.
+    expect(a).not.toContain("--class");
+  });
+
+  // A notice shows one short line of each, so a refusal for tools that cannot write leads with the template to use.
+  it("a refusal for tools that cannot write names the template first and keeps the whole text for the panel", async () => {
+    const lib = await load("lib.js");
+    const said =
+      "fleetctl dispatch: cannot_write: P1.SS1.SH1.T9 must change files and template researcher can only read; use template builder: fleetctl plan set P1.SS1.SH1.T9 --agent builder, then start it again.";
+    setExecHandler(
+      async (_command, args) =>
+        ({
+          code: (args ?? []).includes("dispatch") ? 1 : 0,
+          stdout: "",
+          stderr: said,
+        }) as ExecResult,
+      { raw: true },
+    );
+    lib.startAgent(project(), { name: "dana" }, undefined, {
+      task: "P1.SS1.SH1.T9",
+    });
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(notifyCalls[0]?.title).toBe("Use the builder template");
+    expect(String(notifyCalls[0]?.body)).toBe("researcher cannot write files");
+    expect(lib.startRefused(project(), "P1.SS1.SH1.T9")).toContain(
+      "--agent builder",
+    );
+    expect(lib.startRefused(project(), "P1.SS1.SH1.T1")).toBe("");
+  });
+
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
     const files = readdirSync(modDir).filter((f) => f.endsWith(".js"));
     for (const f of files.filter((f) => f !== "lib.js" && f !== "lcars.js")) {
