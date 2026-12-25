@@ -78,6 +78,7 @@ test("the forward is ssh -N -L on loopback, BatchMode, gone when it cannot bind"
     "ServerAliveCountMax=3",
     "-L",
     "127.0.0.1:5173:127.0.0.1:3000",
+    "--",
     "pc",
   ]);
 });

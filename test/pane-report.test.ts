@@ -166,10 +166,8 @@ describe.skipIf(process.platform === "win32")("herdr pane report", () => {
       { ...h.env, FAKE_HERDR_HANG: "1" },
       { timeoutMs: 120 },
     );
-    const started = Date.now();
-    // The probe itself hangs, so the timeout cuts it off.
-    await r?.report("blocked", "x");
-    expect(Date.now() - started).toBeLessThan(1500);
+    // The report itself hangs, for ten minutes: longer than this test may run, so only the timeout can have ended it.
+    expect(await r?.report("blocked", "x")).toBeUndefined();
   });
 
   test("release-agent releases the pane once with the same source and agent", async () => {
