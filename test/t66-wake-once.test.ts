@@ -115,6 +115,8 @@ function fleet() {
     failSend: false,
     /** The answer to a hand-over is lost on its way back. */
     loseReceipt: false,
+    /** The answer to a hand-over says of no wake where it is, and none was taken. */
+    emptyReceipt: false,
     asks: 0,
     mate: "idle",
   };
@@ -138,11 +140,13 @@ function fleet() {
     return answerWakeStands(offers, { fleetHome: m?.home as string });
   };
   const onMachine = async (to: string, args: string[], input: string) => {
-    expect(to).toBe("pc");
+    const m = [pc, mac].find((x) => x.name === to);
+    if (m === undefined) throw new Error(`no machine ${to}`);
     if (args[1] === "hand" && oldPc) throw new TooOld("exited 2");
     o.asks++;
     if (!o.linked) throw new Error("no link");
-    const there = { fleetHome: pc.home, machine: "pc", stands };
+    const there = { fleetHome: m.home, machine: m.name, stands };
+    if (args[1] === "hand" && o.emptyReceipt) return "{}\n";
     if (args[1] === "hand") {
       const states = answerWakeHand(JSON.parse(input), there);
       if (o.loseReceipt) throw new Error("timed out");
@@ -843,6 +847,71 @@ describe("a First Mate on another machine", () => {
     await f.pass(f.mac);
     expect(f.queued(f.mac)).toBe(1);
     expect(await f.deliver(f.mac)).toEqual({ delivered: 1 });
+  });
+
+  test("the First Mate moves to the Mac: what the Mac had handed over comes home, is judged there and told once", async () => {
+    const f = fleet();
+    f.o.mate = "working";
+    await f.report(f.mac, "done", "built it");
+    await f.report(f.mac, "blocked", "no key", "no-key");
+    expect(await f.pass(f.mac)).toEqual({ handed: 2 });
+    f.mac.mate = "t1";
+    f.pc.mate = "mac/t1";
+    // Only the Mac's own ledger can say that the second is over.
+    await f.report(f.mac, "resolved", "here it is", "no-key");
+    expect(await f.pass(f.pc)).toEqual({ handed: 2 });
+    const home = listPending(wakeQueuePaths(f.mac.home));
+    expect(home).toHaveLength(2);
+    for (const e of home) expect(e.from).toBeUndefined();
+    expect(listHanded(wakeQueuePaths(f.mac.home))).toEqual([]);
+    f.o.mate = "idle";
+    expect(await f.pass(f.mac)).toEqual({ delivered: 1 });
+    expect(f.got).toHaveLength(1);
+    expect(f.got[0]).toContain("built it");
+    expect(await f.pass(f.pc)).toEqual({ held: "nothing-queued" });
+    expect(listHanded(wakeQueuePaths(f.pc.home))).toEqual([]);
+    expect(await f.pass(f.mac)).toEqual({ held: "nothing-queued" });
+  });
+
+  test("a receipt that names no state: kept, said, and handed again a little later", async () => {
+    const f = fleet();
+    await f.report(f.mac, "done", "built it");
+    f.o.emptyReceipt = true;
+    const idle: IdleTracker = {};
+    const r = await f.pass(f.mac, idle);
+    expect(r).toEqual({ held: "not-taken" });
+    expect(whyWaiting(r).away).toBe(true);
+    expect(f.queued(f.mac)).toBe(1);
+    expect(listHanded(wakeQueuePaths(f.mac.home))).toEqual([]);
+    f.o.emptyReceipt = false;
+    const asks = f.o.asks;
+    expect(await f.pass(f.mac, idle)).toEqual({ held: "not-taken" });
+    expect(f.o.asks).toBe(asks); // not at once
+    idle.handAt = Date.now() - 1;
+    expect(await f.pass(f.mac, idle)).toEqual({ handed: 1 });
+    await f.pass(f.pc);
+    expect(f.got).toHaveLength(1);
+  });
+
+  test("two answers of the owner with the same words in one batch are both told, as items and in a count", async () => {
+    for (const others of [0, 6]) {
+      const f = fleet();
+      const wakes = wakeQueuePaths(f.pc.home);
+      const add = (id: string, reason: string, line: string) =>
+        enqueueWake(wakes, {
+          id,
+          ts: new Date().toISOString(),
+          spacedock: "dock",
+          state: "answered",
+          line,
+          reason,
+        });
+      add("answer-1", "owner-answer", "yes, go");
+      add("answer-2", "owner-answer", "yes, go");
+      for (let i = 0; i < others; i++) add(`o${i}`, "machine", `alert ${i}`);
+      expect(await f.pass(f.pc)).toEqual({ delivered: 2 + others });
+      expect(f.got.join().split("yes, go")).toHaveLength(3);
+    }
   });
 
   test("a wake of another kind is handed too, and this machine's sweep is not", async () => {
