@@ -420,6 +420,9 @@ export function planTab(host, t, p, cx) {
   const x = s.sel ? s.model.byId.get(s.sel) : null;
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
   const head = reading ? `Reading the plan: ${count.read} so far` : summaryLine(s.model);
+  // Task P30.SS1.SH1.T60: no board while the plan is read. It would hold a part of the Tasks only, and its cards (120 of
+  // wrapped text) are drawn again at every draw of the window.
+  const cards = reading ? null : board(host, t, p, s);
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
       .child(h_flex().gap(T.sp.md).items_center()
@@ -430,9 +433,7 @@ export function planTab(host, t, p, cx) {
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "The board shows once the whole plan is read." : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
-      // Not while the plan is read: it would hold a part of the Tasks only, and its cards (120 of wrapped text) made each draw
-      // of the window hold the store's read up for half a second (task P30.SS1.SH1.T60).
-      .when(!reading, (el) => el.child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s)))))
+      .when(Boolean(cards), (el) => el.child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(cards))))
     .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
 }
 
