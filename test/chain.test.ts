@@ -75,23 +75,39 @@ const PLAN: Plan = {
 } as unknown as Plan;
 
 describe("the ranks", () => {
+  test("the eight ranks under the Fleet Admiral are D31's, in order", () => {
+    expect([...CHAIN_RANKS]).toEqual([
+      "orchestrator",
+      "director",
+      "machine",
+      "admiral",
+      "commodore",
+      "captain",
+      "commander",
+      "fighter",
+    ]);
+  });
+
   test("each rank reports one link up, the Orchestrator to the Fleet Admiral", () => {
     expect(CHAIN_RANKS.map((r) => superiorOf(r))).toEqual([
       null,
       "orchestrator",
-      "first-mate",
+      "director",
+      "machine",
       "admiral",
+      "commodore",
       "captain",
       "commander",
     ]);
     expect(RANKS.admiral.one).toContain("each Planet");
+    expect(RANKS.commodore.one).toContain("each Space Station");
     expect(RANKS.captain.one).toContain("each Ship");
-    expect(RANKS["first-mate"].one).toContain("each fleet");
+    expect(RANKS.machine.one).toContain("each fleet");
   });
 
-  test("a level is held by its rank; a Space Station by its Planet's Admiral", () => {
+  test("a level is held by its rank; a Space Station by its Commodore", () => {
     expect(rankForLevel("epic")).toBe("admiral");
-    expect(rankForLevel("feature")).toBe("admiral");
+    expect(rankForLevel("feature")).toBe("commodore");
     expect(rankForLevel("sprint")).toBe("captain");
     expect(rankForLevel("task")).toBe("commander");
     expect(rankForLevel("item")).toBe("fighter");
@@ -99,12 +115,14 @@ describe("the ranks", () => {
 });
 
 describe("chainOf", () => {
-  test("a Target's chain runs Orchestrator, First Mate, Admiral, Captain, Commander, Fighter", () => {
+  test("a Target's chain names every rank, the Commodore of its Space Station too", () => {
     const c = chainOf(PLAN, "P1.SS1.SH1.T1.TG1");
     expect(c.map((l) => [l.rank, l.item])).toEqual([
       ["orchestrator", null],
-      ["first-mate", null],
+      ["director", null],
+      ["machine", null],
       ["admiral", "P1"],
+      ["commodore", "P1.SS1"],
       ["captain", "P1.SS1.SH1"],
       ["commander", "P1.SS1.SH1.T1"],
       ["fighter", "P1.SS1.SH1.T1.TG1"],
@@ -114,9 +132,16 @@ describe("chainOf", () => {
   test("a Planet's chain ends at its Admiral", () => {
     expect(chainOf(PLAN, "P2").map((l) => l.rank)).toEqual([
       "orchestrator",
-      "first-mate",
+      "director",
+      "machine",
       "admiral",
     ]);
+  });
+
+  test("a Space Station's chain ends at its Commodore", () => {
+    const c = chainOf(PLAN, "P1.SS1");
+    expect(c.at(-1)?.rank).toBe("commodore");
+    expect(c.at(-1)?.reportsTo).toBe("admiral");
   });
 
   test("an unknown item is refused", () => {
@@ -131,6 +156,22 @@ describe("scopedContext keeps each rank to its own scope", () => {
     expect(t).toContain("Ship P1.SS1.SH1  Ship one");
     expect(t).not.toContain("First task");
     expect(t).not.toContain("Another Planet");
+  });
+
+  test("the Commodore gets its Space Station and its Ships, no Task", () => {
+    const plan: Plan = {
+      ...PLAN,
+      items: [
+        ...PLAN.items.map((i) =>
+          i.id === "P1.SS1" ? { ...i, desc: "What the station is for" } : i,
+        ),
+        item("P1.SS2", "feature", "P1", "Station two"),
+        item("P1.SS2.SH1", "sprint", "P1.SS2", "Other ship"),
+      ],
+    };
+    expect(scopedContext(plan, "P1.SS1")).toBe(
+      "Space Station P1.SS1  Station one  [todo]\n  What the station is for\n  Ship P1.SS1.SH1  Ship one  [todo]\n",
+    );
   });
 
   test("the Captain gets its Ship's Tasks and what they wait on, not their detail", () => {
@@ -203,8 +244,10 @@ describe("fleetctl chain", () => {
     const order = [
       "Fleet Admiral",
       "Orchestrator",
+      "Director",
       "First Mate",
       "Admiral",
+      "Commodore",
       "Captain",
       "Commander",
       "Fighter",
@@ -218,6 +261,7 @@ describe("fleetctl chain", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("Admiral: P1  Command");
+    expect(r.out).toContain("Commodore: P1.SS1  Station one");
     expect(r.out).toContain("Captain: P1.SS1.SH1  Ship one");
     expect(r.out).toContain("Commander: P1.SS1.SH1.T1  First task");
     expect(r.out).toContain("Do the first thing in detail");

@@ -45,9 +45,16 @@ const EXTRA: Record<
     plan: "Every project",
     planSub: "all fleets",
     skills: "fleetctl orchestrator order and report",
-    handsDown: "Orders to each fleet's First Mate",
+    handsDown: "Goals, priorities and caps",
   },
-  "first-mate": {
+  director: {
+    role: "Places work on machines.",
+    plan: "Every machine",
+    planSub: "who has room",
+    skills: "fleetctl director, no model and no tokens",
+    handsDown: "Each machine's placed work to its First Mate",
+  },
+  machine: {
     role: "Plans, dispatches, reviews and answers.",
     plan: "Spacedocks",
     planSub: "the projects on its machine",
@@ -61,6 +68,13 @@ const EXTRA: Record<
     plan: "Epic and its Features",
     planSub: "Planet, Space Stations",
     skills: "fleetctl admiral and captain send, the plan health checks",
+    handsDown: "Each Space Station to its Commodore",
+  },
+  commodore: {
+    role: "Leads one feature.",
+    plan: "Feature",
+    planSub: "Space Station",
+    skills: "no agent is started for this rank yet",
     handsDown: "Ship orders to each Captain",
   },
   captain: {
@@ -393,7 +407,7 @@ ${heads.map(([k, label]) => text(COL[k].x + 2, top - 14, [label.toUpperCase()], 
 ${body.join("\n")}
 ${sectorsSvg(laid[1] as Laid, last)}
 ${text(24, foot, ["At every rank: \u201cI don\u2019t know\u201d is a better answer than a wrong one."], "quote")}
-${text(24, foot + 24, ["Ranks: decisions D4, D5 and D18. Drawn from src/chain.ts; fleetctl chain prints the same table."], "foot")}
+${text(24, foot + 24, ["Ranks: decisions D4, D5, D18 and D31. Drawn from src/chain.ts; fleetctl chain prints the same table."], "foot")}
 </svg>
 `;
 }
