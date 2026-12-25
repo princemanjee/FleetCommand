@@ -316,11 +316,9 @@ export async function askAboutWaiting(
     if (k.cause === undefined) continue;
     const key = `${k.task.spacedock}#${k.task.id}`;
     const had = book.tasks[key];
-    // A new cause is a new wait: the clock is the cause's, not the Task's.
-    const entry =
-      had !== undefined && had.cause === k.cause
-        ? had
-        : { since: iso, cause: k.cause };
+    // The clock is the Task's, from when it first could not start: it runs on while the cause
+    // changes (a machine dropping off and back) and stops only when the Task starts or can start.
+    const entry = { since: had?.since ?? iso, cause: k.cause };
     next.tasks[key] = entry;
     const waited = Math.max(0, now - Date.parse(entry.since));
     minutesOf.set(key, Math.floor(waited / 60_000));
@@ -334,13 +332,37 @@ export async function askAboutWaiting(
     byCause.set(k.cause, g);
   }
 
+  // A question follows its Tasks when what holds them back changes: it takes the new cause, so the
+  // same stuck Tasks are not asked about a second time.
+  const liveFor = (cause: string) =>
+    questions.find((x) => x.cause === cause && x.state !== "closed");
+  const sameTask = (a: QuestionTask, b: QuestionTask) =>
+    a.spacedock === b.spacedock && a.task === b.task;
+  for (const q of questions) {
+    if (q.state === "closed" || byCause.has(q.cause)) continue;
+    for (const [cause, g] of byCause) {
+      if (liveFor(cause) !== undefined) continue;
+      if (!g.tasks.some((t) => q.tasks.some((u) => sameTask(t, u)))) continue;
+      q.cause = cause;
+      q.prompt = promptOf(g.tasks, g.why);
+      break;
+    }
+  }
+
   for (const [cause, g] of byCause) {
-    const q = questions.find((x) => x.cause === cause && x.state !== "closed");
+    const q = liveFor(cause);
     if (q !== undefined) {
       q.tasks = g.tasks;
       continue;
     }
-    if (g.longest < limit) continue;
+    // Tasks a question already covers under another cause are not asked about again.
+    const covered = questions.some(
+      (x) =>
+        x.state !== "closed" &&
+        byCause.has(x.cause) &&
+        g.tasks.every((t) => x.tasks.some((u) => sameTask(t, u))),
+    );
+    if (covered || g.longest < limit) continue;
     const one: Asked = {
       cause,
       tasks: g.tasks.map((t) => ({ spacedock: t.spacedock, task: t.task })),
