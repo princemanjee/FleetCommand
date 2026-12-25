@@ -17,6 +17,7 @@
 //   slow <ms>             each save waits this long first (0: none)
 //   look <layout> [theme] fleet-view or fleet-view-lcars, with a theme of Herdr's (hyper-view-dark)
 //   size <width> <height>  the window closed and opened again at that size
+//   agent <name> <task or -> <role> <state>   (--live) an agent of Harbour: a real process that does nothing and says its state
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
@@ -24,6 +25,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -31,7 +33,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
@@ -41,7 +43,10 @@ const out = resolve(process.argv[2] ?? "p30-t62-shots");
 const steps = resolve(process.argv[3] ?? join(out, "steps"));
 mkdirSync(out, { recursive: true });
 mkdirSync(steps, { recursive: true });
-const root = realpathSync(mkdtempSync(join(tmpdir(), "ft62-")));
+// The pictures show paths: the system's temporary folder has no user's name in its own.
+const root = realpathSync(
+  mkdtempSync(join(process.env.SystemRoot ?? "C:\\Windows", "Temp", "ft62-")),
+);
 const appHome = mkdtempSync(join(tmpdir(), "fh-t62-"));
 const input = join(root, "input");
 const fleetHome = join(root, "fh");
@@ -63,6 +68,23 @@ const hc = spawnSync("where", ["hc"], { encoding: "utf8" })
   ?.trim() as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, fleetHome);
+// The core takes its name from its own file when it starts: the pictures do not show this computer's.
+{
+  const at = join(
+    (core.env.LOCALAPPDATA ?? core.env.XDG_STATE_HOME) as string,
+    "herdr-core",
+  );
+  const file = readdirSync(at, { recursive: true })
+    .map((x) => join(at, String(x)))
+    .find((x) => basename(x) === "core.json");
+  if (file === undefined) throw new Error(`no core.json under ${at}`);
+  const server = (what: string) =>
+    spawnSync(hc, ["server", what], { env: core.env, windowsHide: true });
+  server("stop");
+  const was = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...was, name: "harbour-pc" }));
+  if (server("start").status !== 0) throw new Error("the core did not start");
+}
 const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
 const run = (a: string[]) =>
   spawnSync(app, a, {
@@ -162,6 +184,7 @@ const OFF_LINE = `  if (!isLocalFleet(fleet) && ${isOff}) return { ok: false, ou
 const READ_ON_LINE =
   'r = await hc(["file", "read", ...(machine ? ["--on", String(machine)] : []), String(path)]);';
 let feedLag = 1000;
+let putAgent: ((task: string, name: string) => void) | undefined;
 let macHeardAt: number | null = null; // when it was last heard from, once it is off
 let beatNow: (() => void) | undefined;
 let storeOff: (() => void) | undefined;
@@ -265,6 +288,25 @@ async function startStore(): Promise<void> {
   const awayFile = join(away, ".fleet", "ledger", "plan.json");
   let seenAway = readFileSync(awayFile, "utf8");
   feed(seenAway, there);
+  putAgent = (task, name) => {
+    const key = `${machine}.Harbour.${task}`;
+    const at = new Date().toISOString();
+    const row = {
+      id: task,
+      task,
+      name,
+      class: "claude-code",
+      role: "commander",
+      rank: "build",
+      at,
+      live: { status: "working", at },
+    };
+    store.put("agents", key, row);
+    sums.note("agents", key, row);
+    for (const c of sums.changes())
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+    sums.sent();
+  };
   const beat = () => {
     for (const m of [machine, "mac"])
       store.put("fleet", `${m}._.machine`, {
@@ -504,6 +546,37 @@ async function step(line: string): Promise<string> {
       );
       await open();
       return "";
+    case "agent": {
+      const [name, task, role, state] = more as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      const labels = {
+        "fleet.class": "claude-code",
+        "fleet.role": role,
+        "fleet.model": "claude-opus-5-6",
+        ...(task === "-"
+          ? {}
+          : { "fleet.task": task, "fleet.spacedock": "Harbour" }),
+      };
+      const r = spawnSync(
+        hc,
+        [
+          ...["run", "--bg", "--json", "--no-parent", "--name", name],
+          ...Object.entries(labels).flatMap(([k, v]) => [
+            "--label",
+            `${k}=${v}`,
+          ]),
+          ...["--", "pwsh", "-NoProfile", "-Command"],
+          `[Console]::Write([char]27 + ']7501;state=${state}' + [char]7); Start-Sleep 900`,
+        ],
+        { env: core.env, encoding: "utf8", timeout: 30_000, windowsHide: true },
+      );
+      if (task !== "-") putAgent?.(task, name);
+      return check(r.status === 0, `${name} ${r.stderr}`.trim());
+    }
     case "away":
       renameSync(planFile, `${planFile}.away`);
       mkdirSync(planFile); // a folder of its name: neither read nor written
