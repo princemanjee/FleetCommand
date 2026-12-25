@@ -167,8 +167,6 @@ Rules from `AGENTS.md`:
 - Commit at each step; every report pushes your branch.
 - Never change a guarded file (the list is in the Technical Manual, section 9; it includes `biome.json`, `tsconfig.json` and `package.json` scripts) unless your Task names it; the merge guard refuses it.
 
-![Commanders at work in their berths, one per Task, on the Mac's FleetView Overview](img/mac-agents-in-berths.png)
-
 ## 5. Tests with a throwaway `FLEET_HOME`
 
 No test may touch the real fleet home.
@@ -207,6 +205,13 @@ flowchart TB
 ## 6. The test preload rules
 
 `bunfig.toml` loads `test/preload.ts` before every test file. It sets these rules for the whole run.
+Bun reads `bunfig.toml` only from the folder you start it in, so run `bun test` from the checkout's top folder (`test/` has a `bunfig.toml` of its own).
+
+The code itself refuses too, with or without the preload (`src/test-guard.ts`, task P30.SS1.SH1.T72).
+A test process, or a program a test starts, that would write a plan, a ledger, an inbox or a fleet home outside the temporary folder gets an error that names the test file, and the run ends as failed even if the test catches the error.
+A checkout's `.fleet/test-scratch/` is allowed as well.
+Reading is never refused, and nor is a program that is no part of a `bun test` run, whatever its `NODE_ENV` says.
+New code that writes such a file calls `refuseRealWrite(path, what)` first.
 
 1. **A temporary fleet home for the run.** Before any file loads, `FLEET_HOME` points at a fresh temporary folder. A test that forgets its own still writes into a temporary folder.
 2. **The real registry is guarded.** The real fleet home's `spacedocks.json` is read before the run and after it. If it changed, the run fails and names the file.
@@ -484,7 +489,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - The release build for this system is `dist/fleetctl-macos-arm64`.
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
-- Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
+- Pictures for the manuals are taken with `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`, and only of a made-up fleet (`docs/what-not-to-commit.md`).
 - The Linux containers run here and only here: `bun run linux:containers` rebuilds them, checks each over SSH and joins each to this Mac's fleet as a Sector (`containers/linux/README.md`). Never run Docker on the PC.
 - The macOS release binary is ad hoc signed (decision D24). When you test a browser download, follow the Gatekeeper steps in the Installation Guide.
 - The Berth sandbox is a fleet setting, off by default (decision D25). On a Mac, `fleetctl sandbox on` needs no setup; on Windows the Commander account must exist first (see On Windows).
@@ -492,9 +497,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 
 ## 16. On Windows (PC)
 
-This is the Board tab on the PC, the screen section 10 uses as its model, drawing `fleetctl board --json` with real data.
-
-![The Board tab on the PC: Planets, Ships and Targets read from the plan store](img/pc-project-board.png)
+The Board tab, the screen section 10 uses as its model, draws `fleetctl board --json` on the PC as on the Mac.
 
 ### Set up on the PC
 

@@ -6,6 +6,7 @@ import { flagString, parseArgs } from "./args.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const ROSTER_USAGE = `Usage: fleetctl agent join <name> [--role R] [--class C] [--risk LEVEL] [--machines a,b] [--sudo a,b] [--json]
        fleetctl agent set <name> [--risk LEVEL] [--lead on|off] [--autorestart on|off] [--desc TEXT] [--machines a,b] [--sudo a,b] [--json]
@@ -57,6 +58,7 @@ export function readRoster(fleetHome?: string): RosterAgent[] {
 
 function writeRoster(list: RosterAgent[]): void {
   mkdirSync(getFleetHome(), { recursive: true });
+  refuseRealWrite(rosterFile(), "the real fleet home");
   writeFileSync(rosterFile(), `${JSON.stringify(list, null, 2)}\n`);
 }
 

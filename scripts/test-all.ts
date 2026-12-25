@@ -24,6 +24,18 @@ import {
   takeTestLock,
   testLockPath,
 } from "../src/test-lock.ts";
+import {
+  findPassedRun,
+  ignoredMark,
+  PASSED_MAX_AGE_HOURS,
+  RECORD_ENV,
+  recordPassedRun,
+  runTools,
+  SKIP_PASSED_ENV,
+  SKIPPED_WORD,
+  skippedWords,
+  treeOfFolder,
+} from "../src/test-passed.ts";
 
 /**
  * More groups than run at once, so a free place takes the next group and the time evens out. The
@@ -329,6 +341,9 @@ export async function runCommandGroup(
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
+    // Passed on purpose: without it Bun hands on the environment this process started with, so the
+    // groups never saw that the lock is held and waited on it (task P10.SS1.SH1.T238).
+    env: process.env,
   });
   const started = Date.now();
   let timedOut = false;
@@ -403,8 +418,40 @@ if (import.meta.main) {
     console.error("no test files found");
     process.exit(1);
   }
-  // One suite at a time on a machine (task P10.SS1.SH1.T235): a landing check is never failed by
-  // load from other suites. The lock's holder tells its own children, so a nested run never waits.
+  // No run twice for the same code (task P30.SS1.SH1.T71, src/test-passed.ts). Only a landing's run
+  // (it hands its check's settings mark on) of every file, from a folder that is exactly its
+  // commit's tree, can be recorded or stand in for a run. A run started by hand or by an agent
+  // records nothing and always runs: its folder holds what git does not see.
+  const lockFile = testLockPath();
+  const whole =
+    named.length === 0 && !args.some((a) => a.startsWith("--slice"));
+  const settings = process.env[RECORD_ENV] ?? "";
+  const forLanding = whole && lockFile !== null && settings !== "";
+  const treeBefore = forLanding ? treeOfFolder(".") : undefined;
+  const tools = treeBefore?.clean ? runTools() : undefined;
+  // What git ignores in the folder (the installed packages, a `.env`), as the run begins.
+  const ignored = tools === undefined ? undefined : ignoredMark(".");
+  if (
+    lockFile !== null &&
+    treeBefore?.clean &&
+    tools !== undefined &&
+    ignored !== undefined &&
+    process.env[SKIP_PASSED_ENV] === "1"
+  ) {
+    const passed = findPassedRun(lockFile, treeBefore.tree, tools, {
+      settings,
+      ignored,
+    });
+    if (passed !== undefined) {
+      console.log(`${SKIPPED_WORD} ${skippedWords(passed)}`);
+      process.exit(0);
+    }
+  }
+  // The landing's two words are for this run only, never for a run one of its tests starts.
+  delete process.env[RECORD_ENV];
+  delete process.env[SKIP_PASSED_ENV];
+  // The machine's test queue (tasks P10.SS1.SH1.T235 and P30.SS1.SH1.T71): a landing check is never
+  // failed by load from other suites. The holder tells its own children, so a nested run never waits.
   let release: () => void;
   try {
     release = await takeTestLock({ log: (l) => console.log(l) });
@@ -470,5 +517,37 @@ if (import.meta.main) {
   );
   for (const n of s.notes) console.log(`NOTE: ${n}`);
   for (const p of [...s.problems, ...strays]) console.error(`FAILED: ${p}`);
-  process.exit(s.ok && strays.length === 0 ? 0 : 1);
+  const ok = s.ok && strays.length === 0;
+  if (
+    ok &&
+    lockFile !== null &&
+    treeBefore?.clean &&
+    tools !== undefined &&
+    ignored !== undefined
+  ) {
+    const treeAfter = treeOfFolder(".");
+    if (treeAfter?.clean && treeAfter.tree === treeBefore.tree) {
+      try {
+        recordPassedRun(lockFile, {
+          ...tools,
+          tree: treeBefore.tree,
+          at: new Date().toISOString(),
+          cwd: process.cwd(),
+          pass: s.pass,
+          skip: s.skip,
+          settings,
+          ignored,
+        });
+        console.log(
+          `RECORDED: tree ${treeBefore.tree.slice(0, 12)} passed whole in this landing's check; for ${PASSED_MAX_AGE_HOURS} hours a landing of this exact tree, with the same check, settings and packages, will not run the tests again`,
+        );
+      } catch (e) {
+        console.log(`NOTE: the pass was not recorded: ${(e as Error).message}`);
+      }
+    }
+  } else if (ok && forLanding && treeBefore?.clean === false)
+    console.log(
+      "NOTE: the pass was not recorded: the folder has changes git has not committed",
+    );
+  process.exit(ok ? 0 : 1);
 }

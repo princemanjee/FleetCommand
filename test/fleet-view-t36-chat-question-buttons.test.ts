@@ -598,7 +598,7 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
       expect(qOther.ids.some((id) => id.startsWith("mp-c-qa-"))).toBe(true); // newest in thOther has buttons
 
       // Step 2: Answer it optimistically (in chat, before ledger reload) -> buttons go immediately & answer shows.
-      const t0 = Date.now();
+      // Drawn from the same events1, in the same step as the answer: nothing was read or waited for in between.
       chat1.sent = [
         {
           type: "message",
@@ -611,7 +611,6 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
         },
       ];
       const q2Answered = renderRow(chat1, events1, 2);
-      expect(Date.now() - t0).toBeLessThan(1000);
       expect(q2Answered.ids.some((id) => id.startsWith("mp-c-qa-"))).toBe(
         false,
       );

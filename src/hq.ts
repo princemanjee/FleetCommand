@@ -63,6 +63,7 @@ import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
 import type { PluginInstaller } from "./template-skills.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 import { startWatcherTerminal } from "./watch-cli.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
   Starts the First Mate in Herdr in its own folder with its contract loaded and one watcher
@@ -311,6 +312,7 @@ export function excludeOuterClaudeMd(dir: string): void {
     return;
   settings.claudeMdExcludes = next;
   mkdirSync(folder, { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(
     file,
     `${JSON.stringify(settings, null, 2)}
@@ -369,6 +371,7 @@ export function installFirstMateHook(dir: string): void {
   if (!changed) return;
   settings.hooks = hooks;
   mkdirSync(folder, { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(
     file,
     `${JSON.stringify(settings, null, 2)}
@@ -437,10 +440,12 @@ export function prepareFirstMateFolder(
   ]
     .filter((s) => s !== "")
     .join("\n");
+  refuseRealWrite(joinPath(p, dir, "AGENTS.md"), "the real fleet home");
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
     `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md and the charter's [owner_orders] on every start of the First Mate; edit those, not this copy. -->\n\n${contract}${orders === "" ? "" : `${contract.endsWith("\n") ? "" : "\n"}\n${orders}`}`,
   );
+  refuseRealWrite(joinPath(p, dir, "CLAUDE.md"), "the real fleet home");
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
   installFirstMateHook(dir);
   if (insideRepo(dir)) excludeOuterClaudeMd(dir);
