@@ -27,6 +27,7 @@ import {
   withClient,
 } from "./sector.ts";
 import { type MembersOptions, shareChange } from "./sector-members.ts";
+import { sshDestinationProblem } from "./ssh-target.ts";
 import { seconds, withTimeLimit } from "./time-limit.ts";
 import { PATH_REFRESH } from "./windows-path.ts";
 
@@ -307,9 +308,17 @@ export async function runSectorAdd(
     return 1;
   };
   const { dest, port } = sshDestination(target);
+  // Never an option to ssh: refused here, and `--` goes before it below (review of task P30.SS1.SH1.T69).
+  const problem = sshDestinationProblem(dest);
+  if (problem !== undefined)
+    return fail(
+      "bad_target",
+      `${JSON.stringify(dest)} cannot be used as an ssh destination: ${problem}. Give it as user@host or user@host:port. Nothing was run.`,
+    );
   const sshArgv = (remote: string[]) => [
     ...SSH_OPTIONS,
     ...(port === undefined ? [] : ["-p", port]),
+    "--",
     dest,
     ...remote,
   ];
