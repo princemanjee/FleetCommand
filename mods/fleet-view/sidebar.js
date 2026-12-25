@@ -113,8 +113,18 @@ const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", s
 // tooltip and the page's banner. It showed "!" in place of the number then, so the badge said nothing of the
 // two decisions the page listed. "!" is left for an unsent answer with nothing waiting.
 export const decBadgeText = (dec) => (Number(dec?.n) > 0 ? String(Math.min(99, Number(dec.n))) : dec?.unsynced ? "!" : "");
+// The app's key list is copied into the script each time it is asked for: read for each icon of the activity bar it took 19 of
+// the 21 ms of a draw (task P30.SS1.SH1.T62). One reading serves the whole turn, as lib.js turnIndex does for the agents.
+let KEYS = null;
+function turnKeys() {
+  if (KEYS) return KEYS;
+  KEYS = new Map();
+  Promise.resolve().then(() => { KEYS = null; });
+  for (const b of keys()) if (["layout:fleet-view", "layout:fleet-view-lcars", "global"].includes(b.section) && !KEYS.has(b.action)) KEYS.set(b.action, b.keys);
+  return KEYS;
+}
 export function keyOf(cmd) {
-  try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
+  try { return turnKeys().get(`fleet-view.${cmd}`) ?? null; } catch { return null; }
 }
 const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
