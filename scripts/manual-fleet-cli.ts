@@ -2,7 +2,7 @@
 // runs on answers with the made-up machine's name and system. scripts/manual-pictures.ts compiles it into the
 // throwaway home, so no manual picture can carry this computer's name or account. It is never installed.
 //
-// FC_MANUAL_HOST names the machine, FC_MANUAL_OS its system (`win32` or `darwin`); both come from the made-up machine's
+// FC_MANUAL_HOST names the machine, FC_MANUAL_OS its system (`win32` or `darwin`), FC_MANUAL_HOME its home; all come from the made-up machine's
 // private herdr-core. Without them it refuses to run, so it can never answer for a real machine.
 //
 // Under two other kinds of name it does a job of its own:
@@ -88,10 +88,15 @@ if (argv.slice(0, 3).join(" ") === "screen editor list") {
 
 const host = process.env.FC_MANUAL_HOST;
 const system = process.env.FC_MANUAL_OS;
-if (!host || !system) {
+const home = process.env.FC_MANUAL_HOME;
+if (!host || !system || !home) {
   console.error("this fleetctl belongs to the made-up fleet of the manuals");
   process.exit(2);
 }
+// Windows gives a core's programs the account's own home again, whatever the core was started with.
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+os.homedir = () => home;
 // It asks the other made-up machine by its own full path: by name alone, Windows finds the fleetctl installed there.
 process.env.FLEETCTL_REMOTE_PROGRAM = process.execPath;
 if (argv[0] === "manual-check") {
