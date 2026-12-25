@@ -8,7 +8,14 @@
 //   antigravity   a running sum of each model step's tokens
 // The byte-offset cache of session-logs.ts (usage-cache.json) is not touched: it still serves
 // `fleetctl usage`. These readers are for the ledger's per-turn records.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import { codexReading, type Reading, sum, ZERO_TOKENS } from "./token-count.ts";
 
@@ -42,8 +49,51 @@ const n = (v: unknown): number =>
 const s = (v: unknown): string | undefined =>
   typeof v === "string" && v !== "" ? v : undefined;
 
-function* jsonLines(text: string): Generator<Record<string, unknown>> {
-  for (const line of text.split("\n")) {
+/** A transcript: its whole text, or its lines one at a time (`transcriptLines`), which never holds all of it. */
+export type Transcript = string | Iterable<string>;
+
+const CHUNK = 1024 * 1024;
+let bytesRead = 0;
+
+/** How many bytes of transcripts this process has read through `transcriptLines`; a test holds the watcher to it. */
+export function transcriptBytesRead(): number {
+  return bytesRead;
+}
+
+/**
+ * The lines of a transcript, read a megabyte at a time (task P30.SS1.SH1.T44: 150 transcripts, 1 GB together, each read
+ * whole every minute, took the Mac's watcher to 3 GB). Throws when the file cannot be opened, once the first is asked for.
+ */
+export function* transcriptLines(file: string): Generator<string> {
+  const fd = openSync(file, "r");
+  try {
+    const buf = Buffer.allocUnsafe(CHUNK);
+    let held: Buffer[] = []; // the start of a line that goes on in the next chunk
+    for (;;) {
+      const n = readSync(fd, buf, 0, CHUNK, null);
+      if (n === 0) break;
+      bytesRead += n;
+      let at = 0;
+      for (;;) {
+        const nl = buf.subarray(0, n).indexOf(0x0a, at);
+        if (nl < 0) break;
+        const end = buf.subarray(at, nl);
+        yield held.length === 0
+          ? end.toString("utf8")
+          : Buffer.concat([...held, end]).toString("utf8");
+        held = [];
+        at = nl + 1;
+      }
+      if (at < n) held.push(Buffer.from(buf.subarray(at, n)));
+    }
+    if (held.length > 0) yield Buffer.concat(held).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function* jsonLines(text: Transcript): Generator<Record<string, unknown>> {
+  for (const line of typeof text === "string" ? text.split("\n") : text) {
     if (line.trim() === "") continue;
     try {
       const o: unknown = JSON.parse(line);
@@ -56,7 +106,7 @@ function* jsonLines(text: string): Generator<Record<string, unknown>> {
 
 /** Claude Code. `skipIds`: reply ids an earlier session of the Task already counted (a resume copies them in). */
 export function readClaude(
-  text: string,
+  text: Transcript,
   skipIds: ReadonlySet<string> = new Set(),
 ): TurnReading[] {
   const out: TurnReading[] = [];
@@ -88,7 +138,7 @@ export function readClaude(
 }
 
 /** The reply ids of a Claude Code transcript, for `readClaude`'s `skipIds`. */
-export function claudeIds(text: string): Set<string> {
+export function claudeIds(text: Transcript): Set<string> {
   const ids = new Set<string>();
   for (const rec of jsonLines(text))
     if (
@@ -100,7 +150,7 @@ export function claudeIds(text: string): Set<string> {
   return ids;
 }
 
-export function readCodex(text: string): TurnReading[] {
+export function readCodex(text: Transcript): TurnReading[] {
   const out: TurnReading[] = [];
   let model = "unknown";
   for (const rec of jsonLines(text)) {
@@ -123,7 +173,7 @@ export function readCodex(text: string): TurnReading[] {
   return out;
 }
 
-export function readPi(text: string): TurnReading[] {
+export function readPi(text: Transcript): TurnReading[] {
   const out: TurnReading[] = [];
   let total: Reading = ZERO_TOKENS;
   for (const rec of jsonLines(text)) {
@@ -198,7 +248,7 @@ export function readGemini(text: string): TurnReading[] {
   return out;
 }
 
-export function readAntigravity(text: string): TurnReading[] {
+export function readAntigravity(text: Transcript): TurnReading[] {
   const out: TurnReading[] = [];
   let total: Reading = ZERO_TOKENS;
   for (const rec of jsonLines(text)) {
@@ -222,7 +272,7 @@ export function readAntigravity(text: string): TurnReading[] {
 
 export function readerFor(
   source: TokenSource,
-): (text: string) => TurnReading[] {
+): (text: Transcript) => TurnReading[] {
   switch (source) {
     case "claude-code":
       return (t) => readClaude(t);
@@ -231,7 +281,8 @@ export function readerFor(
     case "pi":
       return readPi;
     case "gemini":
-      return readGemini;
+      // One document, not lines: it is read whole.
+      return (t) => readGemini(typeof t === "string" ? t : [...t].join("\n"));
     case "antigravity":
       return readAntigravity;
   }
@@ -325,12 +376,4 @@ export function findTranscript(
   for (const f of filesUnder(join(o.berth, ".fleet", "pi-agent", "sessions")))
     if (f.endsWith(".jsonl") && f.includes(session)) return f;
   return undefined;
-}
-
-export function readTranscript(file: string): string | undefined {
-  try {
-    return readFileSync(file, "utf8");
-  } catch {
-    return undefined;
-  }
 }

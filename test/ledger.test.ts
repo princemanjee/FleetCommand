@@ -19,6 +19,7 @@ import { getFleetHome } from "../src/fleet-home.ts";
 import {
   appendEvent,
   defaultMirrorDir,
+  forgetLedger,
   LEDGER_SNAPSHOT_FILE,
   LedgerError,
   ledgerPath,
@@ -344,6 +345,7 @@ describe("hardening (fsync, torn tail, snapshots)", () => {
     const s = JSON.parse(readFileSync(snap, "utf8"));
     s.records[0].kind = "from-snapshot";
     writeFileSync(snap, JSON.stringify(s));
+    forgetLedger(file); // as a process that has not read it yet
     expect(readLedger(file).records[0]?.kind).toBe("from-snapshot");
     expect(readLedger(file).records).toHaveLength(40);
   });
