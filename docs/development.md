@@ -11,6 +11,7 @@ FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then 
 | Lint | `bun run lint` |
 | Format | `bun run format` |
 | Secrets check | `bun run check:secrets` |
+| Public check: no picture of a real fleet | `bun run check:public` |
 
 `bun run check` runs lint, the format check, the type check, the tests and `fleetctl --version` in one go. It is the same command in PowerShell, Git Bash and zsh.
 

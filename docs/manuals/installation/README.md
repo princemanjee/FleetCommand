@@ -344,10 +344,6 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
 
    You should now see the FleetCommand sidebar, activity bar, and main workspace inside the Herdr window.
 
-![FleetView Dashboard running on macOS with active agents and two connected machines](img/mac-fleetview-dashboard.png)
-
-*FleetView Dashboard on a Mac after running `fleetctl install ui` and switching to the `fleet-view` layout.*
-
 5. **(Optional) Install `hp` compatibility shims:** If you have scripts or agents that still call HyperView's `hp` command, install the shims beside `fleetctl`:
 
    ```zsh
@@ -516,19 +512,11 @@ If another machine already built `dist/`, you do not need Bun on the Windows PC:
    - `fleetctl` installs or checks REA (`rea-agents@6.5.0`) and free analysis tools (JDK and JADX via `winget`, Frida via `pip`). `winget` has no Ghidra package (download Ghidra from `https://ghidra-sre.org` and put `ghidraRun` on `PATH` if you need it), and if a `winget` install such as `Skylot.jadx` fails, the rest of the FleetCommand install still completes.
    - If a free oMLX provider answers on a connected Mac through `herdr-core`, `fleetctl` sets it up and prints `omlx provider: omlx answers on <host>`.
 
-![Running fleetctl install ui and herdr-app check on Windows in PowerShell](img/pc-install-ui.png)
-
-*Installing the FleetView UI and running `herdr-app check` in PowerShell on Windows.*
-
 4. Switch the Herdr window to **fleet-view** with `Ctrl+Shift+L` -> `fleet-view`, or run:
 
    ```powershell
    herdr-app do layout.switch --name fleet-view
    ```
-
-![FleetView Dashboard running on Windows with active agents and two connected machines](../user/img/pc-dashboard.png)
-
-*FleetView Dashboard on Windows after installing FleetView and switching to the `fleet-view` layout.*
 
 5. **(Optional) Install `hp` compatibility shims:**
 
@@ -648,25 +636,10 @@ fleetctl exec --on <sector> -- git --version
 
 Pass `--fleet-cwd <remote-repo-path>` whenever a remote `fleetctl` command acts on a repository folder.
 
-#### On a Mac
+In FleetView, on a Mac and on Windows alike:
 
-![Fleet topology on macOS showing both the local Mac fleet and the connected Windows PC fleet](img/mac-fleet-topology.png)
-
-*Fleet topology (`Ctrl+K` -> `Fleet topology`) on a Mac showing both fleets, their First Mates, Spacedocks, and active Commanders.*
-
-![Machines view on macOS showing the local Mac Sector and the connected Windows PC Sector](img/mac-machines-view.png)
-
-*Machines view (`Ctrl+Shift+H`) on a Mac listing both Sectors with live CPU, memory, disk, projects, and agents.*
-
-#### On Windows (PC)
-
-![Fleet topology on Windows showing both the local Windows PC fleet and the connected Mac fleet](../user/img/pc-topology.png)
-
-*Fleet topology (`Ctrl+K` -> `Fleet topology`) on Windows showing both fleets, their First Mates, Spacedocks, and active Commanders.*
-
-![Machines view on Windows showing the local Windows Sector and the connected Mac Sector](../user/img/pc-machine-windows.png)
-
-*Machines view (`Ctrl+Shift+H`) on Windows listing both Sectors with live CPU, memory, disk, projects, and agents.*
+- **Fleet topology** (`Ctrl+K` -> `Fleet topology`) shows both fleets, their First Mates, Spacedocks and active Commanders.
+- **Machines** (`Ctrl+Shift+H`) lists both Sectors with live CPU, memory, disk, projects and agents.
 
 ### Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)
 
@@ -768,10 +741,6 @@ Running `bun run upgrade` a second time on the same commit reports everything as
    ```
 
    Pass `--to <path>` if you are installing to a new folder for the first time.
-
-![Running fleetctl upgrade on Windows in PowerShell](img/pc-upgrade.png)
-
-*Upgrading `fleetctl` and FleetView in PowerShell on Windows, showing User `PATH` registration, screen checks, and `--version` verification.*
 
 ### Keeping Both Machines in Sync
 
@@ -880,10 +849,6 @@ fleetctl secret list
 
 Open FleetView and switch to the **Tasks** screen (top icon on the left activity bar, or `Ctrl+K` -> `Tasks`). If FleetView finds `fleetctl`, you will see your running agents and registered Spacedock tasks listed cleanly.
 
-![Tasks and agents screen on macOS confirming FleetView reads fleetctl](img/mac-tasks-screen.png)
-
-*Tasks screen (`Ctrl+K` -> `Tasks`) on a Mac confirming FleetView reads `fleetctl` and lists live agents across connected Sectors.*
-
 ### On Windows (PC)
 
 Run these Windows-specific checks in PowerShell to confirm `PATH`, Herdr mod, and Windows Credential Manager integration:
@@ -897,10 +862,6 @@ fleetctl secret list
 ```
 
 Two `WARN` lines during `herdr-app check` (about running `fleetctl` and unsettled reload timers) are normal on Windows. Open FleetView and switch to the **Tasks** screen (`Ctrl+K` -> `Tasks`) to confirm FleetView reads `fleetctl` and lists live agents across both Sectors.
-
-![Tasks and agents screen on Windows confirming FleetView reads fleetctl](../user/img/pc-tasks.png)
-
-*Tasks screen (`Ctrl+K` -> `Tasks`) on Windows confirming FleetView reads `fleetctl` and lists live agents across connected Sectors.*
 
 ## Uninstalling FleetCommand
 

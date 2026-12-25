@@ -268,16 +268,9 @@ You can also start an agent from FleetView. **Start** on an agent that has a Tas
 
 Open the **Tasks** page: the top icon of FleetView's activity bar, or `Ctrl+K` then `Tasks`. It lists every running agent with its task and state, then every repository's tasks. It reads them again every few seconds.
 
-### On a Mac
-
-![The Tasks page on a Mac: running agents at the top, then each repository's tasks with their state](img/mac-tasks-page.png)
-
-### On Windows (PC)
-
-![The Tasks page on a PC: the same list, with each agent's machine named on the right](../user/img/pc-tasks.png)
+The page is the same on a Mac and on Windows.
 
 ### Task states
-
 
 A task's state is in plain words:
 
@@ -305,16 +298,9 @@ When an agent needs your choice, it asks with options and a recommendation. The 
 
 The First Mate decides routine choices itself and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once.
 
-### On a Mac
-
-![The Decisions page on a Mac: each open question with its Open task and Decide buttons](img/mac-decisions.png)
-
-### On Windows (PC)
-
-![The Decisions page on a PC: the same questions, grouped by repository](../user/img/pc-decisions.png)
+The page is the same on a Mac and on Windows.
 
 ### Send an agent a message
-
 
 To send an agent a message yourself:
 
