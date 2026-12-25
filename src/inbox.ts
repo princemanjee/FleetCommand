@@ -280,7 +280,7 @@ export async function sendInbox(
   root: string,
   task: string,
   line: string,
-  o: InboxOptions & { from?: string } = {},
+  o: InboxOptions & { from?: string; note?: string } = {},
 ): Promise<{ num: number; file: string; request: string }> {
   checkInboxTask(task);
   checkInboxLine(line);
@@ -301,7 +301,14 @@ export async function sendInbox(
       kind: INBOX_ACCEPTED,
       actor: o.from ?? "supervisor",
       // The words too (task P30.SS1.SH1.T26): the live store's log then holds them for every machine's chat.
-      data: { task, num: r.num, request, text: line },
+      // `note`: the time of the Task note this message carries (task P21.SS2.SH1.T2), so the card shows its receipts.
+      data: {
+        task,
+        num: r.num,
+        request,
+        text: line,
+        ...(o.note === undefined ? {} : { note: o.note }),
+      },
     },
     o,
   );
