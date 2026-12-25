@@ -279,6 +279,10 @@ try {
     // Each distinct error the window's live connection reports, with when (why a read breaks off, if it does).
     const errors: { sec: number; error: string }[] = [];
     const states: { sec: number; state: string }[] = [];
+    // The Planet opened at 3 s (set below) and its tasks as drawn over time.
+    let openedId: string | null = null;
+    let openedClickSec: number | null = null;
+    const openHist: { sec: number; done: number; total: number }[] = [];
     const poll = () => {
       const live = shared()["mp.live"];
       if (live?.error) {
@@ -295,6 +299,18 @@ try {
           sec: Math.round((Date.now() - t0) / 100) / 10,
           state: st,
         });
+      // The opened Planet's tasks as drawn (done of total), each time they change.
+      const po = shared()["mp.planOpen"];
+      if (openedId && po?.plan === p.name && po.open?.[openedId]) {
+        const { done, total } = po.open[openedId];
+        const last = openHist.at(-1);
+        if (!last || last.done !== done || last.total !== total)
+          openHist.push({
+            sec: Math.round((Date.now() - t0) / 100) / 10,
+            done,
+            total,
+          });
+      }
       const d = shared()["mp.planDraw"];
       if (!d || d.plan !== p.name) return;
       if (first === null && d.planets > 0) first = (Date.now() - t0) / 1000;
@@ -312,12 +328,36 @@ try {
     shot(`${p.name}-1-plan-3s`);
     // A Planet (an epic) opened at 3 s: its selection draws at once, from the Planets already read.
     const early = JSON.parse(readFileSync(resolve(out, "..", p.file), "utf8"));
-    const planet = (Array.isArray(early.items) ? early.items : []).find(
+    // The Planet with the most tasks under it (the read order fills the first Planets soonest, so the first is no test).
+    const epics = (Array.isArray(early.items) ? early.items : []).filter(
       (x: { level?: string }) => x?.level === "epic",
     );
+    const all: { id: unknown; level?: string; parent?: unknown }[] =
+      Array.isArray(early.items) ? early.items : [];
+    const byId = new Map(all.map((x) => [String(x.id), x]));
+    // The Planet above an item, found by its parents (a task sits under a Space Station or a Ship, then a Planet).
+    const planetOf = (x: { parent?: unknown }) => {
+      let cur = x.parent == null ? undefined : byId.get(String(x.parent));
+      for (let n = 0; cur && n < 10; n++) {
+        if (cur.level === "epic") return String(cur.id);
+        cur = cur.parent == null ? undefined : byId.get(String(cur.parent));
+      }
+      return null;
+    };
+    const tasksUnder = (id: string) =>
+      all.filter((x) => x.level === "task" && planetOf(x) === id).length;
+    const planet = epics.reduce(
+      (best: { id: string } | undefined, e: { id: string }) =>
+        !best || tasksUnder(String(e.id)) > tasksUnder(String(best.id))
+          ? e
+          : best,
+      undefined,
+    );
     if (planet) {
+      openedId = String(planet.id);
+      openedClickSec = Math.round((Date.now() - t0) / 100) / 10;
       run(["do", `fleet-view.plan-select:${planet.id}`]);
-      await sleep(1500);
+      await until(Math.round(openedClickSec * 1000) + 1500); // polls the Planet's counts while it draws
       shot(`${p.name}-1b-planet-opened-3s`);
     }
     // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds.
@@ -329,10 +369,29 @@ try {
     }
     await sleep(1000);
     shot(`${p.name}-3-plan-end`);
+    // The opened Planet is whole when its count reaches the last value it drew (its tasks, all in).
+    const finalOpen = openHist.at(-1);
+    const openedWhole = finalOpen
+      ? openHist.find(
+          (h) => h.done === finalOpen.done && h.total === finalOpen.total,
+        )
+      : undefined;
     writeFileSync(
       join(out, `${p.name}-plan-timing.json`),
       JSON.stringify(
-        { firstPlanetsSec: first, fullPlanSec: full, errors, states },
+        {
+          firstPlanetsSec: first,
+          fullPlanSec: full,
+          openedPlanet: {
+            id: openedId,
+            clickSec: openedClickSec,
+            wholeSec: openedWhole?.sec ?? null,
+            final: finalOpen ?? null,
+            history: openHist,
+          },
+          errors,
+          states,
+        },
         null,
         2,
       ),
