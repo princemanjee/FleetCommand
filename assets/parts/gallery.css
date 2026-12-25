@@ -1,0 +1,106 @@
+/* The section parts gallery (docs/parts/index.html, task P24.SS2.SH1.T10), inside the docs theme (assets/css/fleet.css).
+   The parts themselves are drawn in frames, so nothing here touches them. */
+.parts-frame {
+  overflow: hidden;
+  margin: 12px 0;
+  border: 2px solid var(--slate);
+  border-radius: 10px;
+}
+.parts-frame iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+}
+.parts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.parts-row .pill,
+.parts-row .pill:hover {
+  background: var(--slate);
+  color: #fff;
+}
+.parts-row .pill[aria-pressed="true"],
+.parts-row .pill.parts-main {
+  background: var(--gold);
+  color: #000;
+}
+.parts-row .pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.parts-row .pill:focus-visible,
+#parts-tool :is(input, select, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.parts-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px 20px;
+  margin: 16px 0;
+}
+.parts-fields label {
+  display: block;
+  min-width: 0;
+  color: var(--peach);
+}
+.parts-fields :is(input, select) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--slate);
+  border-radius: 6px;
+  background: var(--code);
+  color: var(--fg);
+  font: inherit;
+}
+.parts-fields [hidden] {
+  display: none;
+}
+.parts-fields input[type="range"] {
+  padding: 0;
+  height: 34px;
+  accent-color: var(--gold);
+}
+.parts-fields .parts-hue {
+  appearance: none;
+  height: 16px;
+  margin-top: 13px;
+  border-radius: 8px;
+  background: linear-gradient(
+    to right in oklch longer hue,
+    oklch(0.7 0.14 0),
+    oklch(0.7 0.14 360)
+  );
+}
+#parts-tool summary {
+  cursor: pointer;
+  color: var(--link);
+}
+.parts-problem {
+  color: var(--rust);
+}
+.parts-problem:empty {
+  display: none;
+}
+.parts-file {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.parts-call {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.parts-code {
+  max-height: 300px;
+}
+.parts-part {
+  margin-bottom: 56px;
+}
