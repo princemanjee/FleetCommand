@@ -34,7 +34,7 @@ const joined = (bucket, key) => bucket === "fleet" || (bucket === "spacedocks" &
  * - sleep(ms), now(), id: this window's name for the program
  * Returns { read(), on(), turn(v), given(bucket, key), took(bucket, key), merge(bucket, key, value), state() }.
  */
-export function createOwnRead({ values, run, view, sleep, now = Date.now, id = `w${Math.floor(now()).toString(36)}${Math.random().toString(36).slice(2, 8)}` }) {
+export function createOwnRead({ values, run, view, sleep, now = Date.now, resync, id = `w${Math.floor(now()).toString(36)}${Math.random().toString(36).slice(2, 8)}` }) {
   let rev = null, on = true, running = null;
   let seen = new Set(); // what the answers since the last full one gave
   const mine = new Map(); // "<bucket> <key>" -> the last value given (kept only for the joined ones)
@@ -128,7 +128,11 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, id = `
     on: () => on,
     turn(v) {
       if (v && !on) { rev = null; views.clear(); }
+      const handBack = on && !v;
       on = Boolean(v);
+      // Task P10.SS1.SH1.T230: the values this read dropped are not in the store's incremental reads any more; they are
+      // asked for again, whole, when the store's values come back.
+      if (handBack) resync?.();
     },
     /** Whether the store's value for this key is left out: this machine's records say it, and the store may be behind. */
     given: (bucket, key) => on && !joined(bucket, key) && mine.has(`${bucket} ${key}`),
