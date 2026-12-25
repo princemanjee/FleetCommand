@@ -187,7 +187,6 @@ export const HELP_LINES: readonly string[] = [
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
   "  report <state> <line>       Report status from inside an agent's copy",
-  "  proof run | check <task>    Run a task's try-it commands, or run its proof again",
   "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
@@ -198,7 +197,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
-  "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
