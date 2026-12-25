@@ -2,6 +2,7 @@
 import { cardHead as cardHeader, section, emptyLine } from "./ide.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
+import { NOT_JOINED } from "./fleetroster.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
@@ -10,7 +11,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, agentTags, tagChips, machineShort,
-  machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
+  machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
 import { shared } from "herdr";
 import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
@@ -127,9 +128,10 @@ export function machineScope(allProjects, m) {
 }
 
 export function vmView(ws, t, v, cx) {
-  const m = ws.machines.find((x) => x.name === v.name);
+  const m = machinesNow(ws.machines).find((x) => x.name === v.name); // as it is now (task P30.SS1.SH1.T37)
   if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
-  const st = vmStats()[m.name];
+  const st = m.unheard ? undefined : vmStats()[m.name]; // what was measured before it fell silent says nothing of now
+  const lost = m.unheard ? `Not connected · ${m.state}` : null;
   const { attachable, projects, agents } = machineScope(ws.projects, m);
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
@@ -156,7 +158,7 @@ export function vmView(ws, t, v, cx) {
     return v_flex().gap(16)
       .when(herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "Connection"))
         .child(div().px(12).pb(12).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
-          .child(m.local ? "This computer. Fleet-View reads its stats directly; there is no SSH login to manage."
+          .child(lost ? `${m.name}: ${lost}. It stays on the list until fleetctl sector rm takes it off.` : m.local ? "This computer. Fleet-View reads its stats directly; there is no SSH login to manage."
             : `${m.name} is connected through Herdr (hc machine), not through Fleet-View's SSH list, so SSH key, password and sudo settings do not apply here. Manage it in Herdr's Settings → Machines, or add it with Add Machine to use them.`))))
       .when(!herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "SSH & sudo"))
         .child(v_flex().px(12).pb(12).gap(12)
@@ -202,7 +204,7 @@ export function vmView(ws, t, v, cx) {
 
   // overview
   const connText = m.here ? "This machine: the terminal core runs here"
-    : m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}` : null;
+    : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
   const showDesc = Boolean(m.desc) && m.desc !== connText;
   return v_flex().gap(16)
     .child(strip(ws, t, "mp-vm-og", [metric(ws, t, "mp-vm-o-cpu", "cpu", t.accent, "CPU", pct(st?.cpu), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
@@ -216,10 +218,10 @@ export function vmView(ws, t, v, cx) {
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
           .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
           .child(ws.metaRow(t, "Address", machineAddress(m)))
-          .child(connText ? ws.metaRow(t, "Connection", connText) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
+          .child(connText ? ws.metaRow(t, "Connection", connText, lost ? BAD : undefined) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
-          .when(showDesc, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
+          .when(showDesc && !lost, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
       .child(sideCol(card(t, "mp-vm-rel"), ws.contentW(), 340).child(cardHeader(t, `Projects (${projects.length})`))
         .child(v_flex().px(12).pb(12)
           .when(projects.length === 0, (el) => el.child(emptyLine(t, "mp-vm-ov-p-empty", "Not attached to a project.", ["Attach", () => openVm(m.name, "access")])))
@@ -262,7 +264,7 @@ const STATUS = [
   ["online", "Online", (r) => r.on && !r.degraded],
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished stays in the fleet, Degraded, not Offline.
   ["degraded", "Degraded", (r) => Boolean(r.degraded)],
-  ["offline", "Offline", (r) => r.on === false],
+  ["offline", "Not connected", (r) => r.on === false],
   ["hot", "High CPU", (r) => r.st?.ok && r.st.cpu >= HOT],
   ["locked", "Locked", (r) => Boolean(r.lock)],
 ];
@@ -280,7 +282,7 @@ export function machinesOverview(ws, t, cx) {
   // InputState cannot be created during render: make it in a task, then draw the field.
   // Workspace.init makes it (plan task 156: made inside cx.spawn it never appeared); a timer task is the fallback.
   if (!ws.msSearch && !ws.msSearchAsked) { ws.msSearchAsked = true; cx.timer.after(1, (cx) => { try { msInput(ws); } catch {} cx.notify(); }); }
-  const machines = MS.at ? MS.list : ws.machines ?? [];
+  const machines = machinesNow(MS.at ? MS.list : ws.machines); // as they are now, as the status bar has them (task P30.SS1.SH1.T37)
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
   const rows = machines.map((m) => {
@@ -318,6 +320,7 @@ export function machinesOverview(ws, t, cx) {
   const cw = ws.contentW();
   const showProj = cw >= 980, showDisk = cw >= 760, showRam = cw >= 640;
   const online = counts.online, offline = counts.offline;
+  const unjoined = rows.filter((r) => r.m.unjoined).map((r) => r.m.label ?? r.m.name); // members with no place in the live store (task P30.SS1.SH1.T37)
   const okSt = rows.filter((r) => r.st?.ok);
   const avg = (k) => (okSt.length ? Math.round(okSt.reduce((s, r) => s + (r.st[k] ?? 0), 0) / okSt.length) : null);
   const fullDisks = okSt.filter((r) => r.st.disk >= 85).length;
@@ -326,7 +329,7 @@ export function machinesOverview(ws, t, cx) {
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} offline` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
+      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
@@ -335,7 +338,7 @@ export function machinesOverview(ws, t, cx) {
     key: r.m.name,
     color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised,
     outline: r.degraded ? WARN : r.on === false ? BAD : r.lock ? WARN : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on === false ? "Offline" : r.on ? "Online, no figures yet" : "Checking"}${r.lock ? " · locked" : ""}`,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : r.on ? "Online, no figures yet" : "Checking"}${r.lock ? " · locked" : ""}`,
     onClick: () => openVm(r.m.name),
   }));
   const big = (label, value, color) => v_flex().flex_none().w(96).gap(T.sp.xxs)
@@ -345,14 +348,14 @@ export function machinesOverview(ws, t, cx) {
     .child(h_flex().gap(T.sp.lg).items_center()
       .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child("Load"))
       .child(div().flex_1())
-      .child(legend(t, [["< 20%", loadColor(10, t)], ["45%", loadColor(50, t)], ["70%", loadColor(75, t)], ["85%+", loadColor(90, t)], ["Offline", `${BAD}33`]])))
+      .child(legend(t, [["< 20%", loadColor(10, t)], ["45%", loadColor(50, t)], ["70%", loadColor(75, t)], ["85%+", loadColor(90, t)], ["Not connected", `${BAD}33`]])))
     .child(h_flex().w_full().gap(T.sp.xxl).items_start()
       .child(div().flex_1().min_w(0).child(heatGrid(t, "mp-mo-heat", cells, { size: rows.length > 120 ? 10 : 14, gap: 3 })))
       .when(cw >= 760, (e) => e.child(h_flex().flex_none().gap(T.sp.lg)
         .child(big("Avg CPU", avg("cpu") == null ? "–" : `${avg("cpu")}%`))
         .child(big("Avg RAM", avg("ram") == null ? "–" : `${avg("ram")}%`))
         .child(big("Disks ≥ 85%", String(fullDisks), fullDisks ? WARN : null))
-        .child(big("Offline", String(offline), offline ? BAD : null)))));
+        .child(big("Not connected", String(offline), offline ? BAD : null)))));
 
   // Toolbar: search, status filter (counts), grouping.
   const seg = (id, items, cur, pick) => h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
@@ -372,7 +375,7 @@ export function machinesOverview(ws, t, cx) {
     .child(seg("mp-mo-g", [["none", "None"], ["project", "Project"], ["prefix", "Prefix"]], MS.group, (k) => { MS.group = k; MS.closed = {}; }));
 
   // Table
-  const COLS = [["name", "Machine", "grow"], ["status", "Status", 84], ["cpu", "CPU", 120], ...(showRam ? [["ram", "RAM", 120]] : []), ...(showDisk ? [["disk", "Disk", 120]] : []),
+  const COLS = [["name", "Machine", "grow"], ["status", "Status", 104], ["cpu", "CPU", 120], ...(showRam ? [["ram", "RAM", 120]] : []), ...(showDisk ? [["disk", "Disk", 120]] : []),
     ...(showProj ? [[null, "Projects", 170]] : []), [null, "", 20]];
   const head = h_flex().h(T.h.rowDense).px(T.sp.md).gap(T.sp.lg).items_center().border_b_1().border_color(t.border)
     .children(COLS.map(([k, label, w], i) => {
@@ -390,8 +393,8 @@ export function machinesOverview(ws, t, cx) {
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
-      .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
+      .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(104).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))
       .when(showDisk, (e) => e.child(usage(t, r.st?.ok ? r.st.disk : NaN, 120)))
