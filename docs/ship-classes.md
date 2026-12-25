@@ -142,7 +142,6 @@ What FleetCommand does now:
 - **The check reads the store, never agy.** `fleetctl signin antigravity [--check] [--json]` (`src/agy-store.ts`) answers `signed-in`, `signed-out` (the store says the entry is not there: `security` exit 44, or no entry in the owner's own Windows session), `unreachable` (a Mac with the entry but no desktop session) or `unknown` (the store cannot be read from here, such as a Windows ssh logon). It never reads the secret and never starts agy, a sign-in or a browser. Exit codes 0, 1, 1, 2. `--code` is refused: FleetCommand never signs in for the owner.
 - **Probes.** `agy models` and any other agy command that could sign in runs only when the store is readable from that very process (`agySignedInHere`).
 - **The Director.** Its login check records the store's state; only `signed-out` and `unreachable` hold AGY work back and post the once-a-day chat line, which names the machine and what the store answered. An answer from an older fleetctl, which judged by the file alone, is recorded as `unknown`.
-- **FleetView.** The Log In button for Antigravity runs `fleetctl signin antigravity` instead of `agy`.
 - A launch that still meets agy's sign-in menu is blocked at once, as before (bug B24), and says to run agy in a terminal on that machine.
 
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
