@@ -20,7 +20,7 @@
 // One function for every caller: `stopTerminal` (close, teardown, sleep and the Stop button all
 // reach it through `closeAgent` or `fleetctl agent stop`), and `seeTree` + `endTree` for a
 // caller that ends a tree without a terminal.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   processEndExact,
   processJobs,
@@ -80,6 +80,11 @@ export interface TreeHost {
    * nothing. `end` afterwards lets them go again (asked: SIGTERM, then SIGCONT) or ends them.
    */
   freeze?(pids: number[]): Promise<void>;
+  /**
+   * What was held still has been told to end or let go: drop whatever `freeze` set up to let it
+   * go again should this program be ended half-way (see `holdGuard`).
+   */
+  release?(): void;
   /** A new `Family` for one ending, where the machine has a way to hold a tree together. */
   family?(): Family | undefined;
 }
@@ -327,7 +332,10 @@ async function tell(
       if (again === undefined) break;
       all = again.filter((p) => !not.has(p.pid));
     }
-    if (all.length === 0) return;
+    if (all.length === 0) {
+      e.host.release?.();
+      return;
+    }
   }
   if (hard) stamp(e, all);
   await e.host.end(
@@ -335,6 +343,8 @@ async function tell(
     hard,
     all,
   );
+  // They are told. Had the telling failed, what watches over them stays and lets them go again.
+  e.host.release?.();
   for (const p of all) e.told.add(p.pid);
 }
 
@@ -624,10 +634,46 @@ function localNames(pids: number[], direct: boolean): Map<number, string> {
   return out;
 }
 
+/**
+ * What `sh` runs to watch over processes held still: it waits until the program `$0` is gone,
+ * or `HOLD_MAX_S` seconds at most, and then lets `$@` go again (SIGCONT). A process that was
+ * ended meanwhile, or let go already, takes no harm from it.
+ */
+export const HOLD_MAX_S = 60;
+export const HOLD_GUARD = `n=0; while kill -0 "$0" 2>/dev/null && [ "$n" -lt ${HOLD_MAX_S * 5} ]; do sleep 0.2; n=$((n+1)); done; kill -CONT "$@" 2>/dev/null`;
+
+/**
+ * Start the watcher for processes this program is about to hold still (macOS and Linux), and
+ * give its number. A stop that is ended half-way (its process killed, the machine's session
+ * closed) would otherwise leave an agent's programs held still for ever: nothing else lets
+ * them go. The watcher is a program of its own, in its own session, so it outlives this one.
+ */
+export function holdGuard(
+  pids: number[],
+  self: number = process.pid,
+): number | undefined {
+  try {
+    const p = spawn(
+      "sh",
+      ["-c", HOLD_GUARD, String(self), ...pids.map(String)],
+      {
+        stdio: "ignore",
+        detached: true,
+      },
+    );
+    p.on("error", () => {});
+    p.unref();
+    return p.pid;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The processes of the machine this program runs on. */
 export function localTreeHost(): TreeHost {
   const windows = process.platform === "win32";
   const linux = process.platform === "linux";
+  const guards: number[] = [];
   const host: TreeHost = {
     parentsGoStale: windows,
     parents: async () => sampleParents(),
@@ -668,11 +714,23 @@ export function localTreeHost(): TreeHost {
       ? {}
       : {
           freeze: async (pids: number[]) => {
+            if (pids.length === 0) return;
+            // First what lets them go again, then the holding: never held with nothing watching.
+            const guard = holdGuard(pids);
+            if (guard !== undefined) guards.push(guard);
             for (const pid of pids)
               try {
                 process.kill(pid, "SIGSTOP");
               } catch {
                 // already gone
+              }
+          },
+          release: () => {
+            for (const pid of guards.splice(0))
+              try {
+                process.kill(pid, "SIGKILL");
+              } catch {
+                // it has done its work already
               }
           },
         }),
@@ -755,6 +813,9 @@ type ExecClient = Pick<HcClient, "call">;
 const WINDOWS_LIST =
   'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.Name)" } }';
 
+/** Hold `$@` still, and start what lets them go again after `HOLD_MAX_S` seconds, apart from this shell. */
+export const REMOTE_HOLD = `kill -STOP "$@" 2>/dev/null; (sleep ${HOLD_MAX_S}; kill -CONT "$@" 2>/dev/null) </dev/null >/dev/null 2>&1 &`;
+
 /** The processes of the machine `machine`, which runs Windows or not. */
 export function remoteTreeHost(
   client: ExecClient,
@@ -818,8 +879,10 @@ export function remoteTreeHost(
       ? {}
       : {
           freeze: async (pids: number[]) => {
+            // Held still, and let go again by that machine itself after `HOLD_MAX_S` seconds
+            // whatever becomes of this program: by then they are ended, or asked and let go.
             if (pids.length > 0)
-              await exec(["kill", "-STOP", ...pids.map(String)]);
+              await exec(["sh", "-c", REMOTE_HOLD, "sh", ...pids.map(String)]);
           },
         }),
     names: async (pids) => {
