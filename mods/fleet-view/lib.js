@@ -847,7 +847,8 @@ export async function readSecretValue(name, fleet, { urgent = false } = {}) {
   const prefix = !fleet || fleet === "local" ? [] : ["--fleet", String(fleet)];
   let r;
   try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000, ...(urgent ? { urgent: true } : {}) }); } catch (e) {
-    return { ok: false, missing: false, err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
+    // `slow`: it ran out of time, which says nothing of the secret (task P30.SS1.SH1.T64).
+    return { ok: false, missing: false, slow: isTimeoutError(e), err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
   }
   if (r?.code === 0) return { ok: true, value: stripBom(r.stdout).replace(/\r?\n$/, "") };
   const err = cleanFleetctlErr(stripBom(r?.stderr).trim()) || `exit code ${r?.code ?? 1}`;
