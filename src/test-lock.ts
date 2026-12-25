@@ -186,9 +186,31 @@ export function runningSuites(
     const holder = testLockHolder(file);
     if (holder !== undefined && alive(holder.pid))
       out.push({ ...holder, place });
-    else if (clear && exists(file)) rmSync(file, { force: true });
+    // A file that cannot be read may be one being written this moment: it is left a few seconds.
+    else if (clear && (holder !== undefined || olderThan(file, UNREAD_MS)))
+      drop(file);
   }
   return out;
+}
+
+/** How long a run place's file that cannot be read is left before it is emptied. */
+const UNREAD_MS = 5_000;
+
+/** Remove a file; one another process holds open this moment (Windows) is left for the next look. */
+function drop(file: string): void {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // Still open elsewhere: the next look removes it.
+  }
+}
+
+function olderThan(file: string, ms: number): boolean {
+  try {
+    return Date.now() - statSync(file).mtimeMs >= ms;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -213,8 +235,12 @@ export function waitingRuns(
   }
   const out: QueueTicket[] = [];
   for (const name of names) {
-    if (!name.endsWith(".json")) continue;
     const file = join(dir, name);
+    if (!name.endsWith(".json")) {
+      // A ticket a process was writing when it ended.
+      if (o.clear === true && olderThan(file, TEST_QUEUE_STALE_MS)) drop(file);
+      continue;
+    }
     let fresh = false;
     let ticket: QueueTicket | undefined;
     try {
@@ -227,8 +253,7 @@ export function waitingRuns(
       // Gone this moment, or half written: not in the queue yet.
     }
     if (ticket !== undefined && fresh && alive(ticket.pid)) out.push(ticket);
-    else if (o.clear === true && (!fresh || ticket !== undefined))
-      rmSync(file, { force: true });
+    else if (o.clear === true && (!fresh || ticket !== undefined)) drop(file);
   }
   return queueOrder(out);
 }
@@ -249,7 +274,9 @@ function tryCreate(path: string, holder: TestLockHolder): boolean {
   try {
     fd = openSync(path, "wx");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    // Taken; or, on Windows, a file just removed that another process still has open.
+    const code = (e as NodeJS.ErrnoException).code ?? "";
+    if (["EEXIST", "EPERM", "EBUSY", "EACCES"].includes(code)) return false;
     throw e;
   }
   try {
@@ -329,13 +356,27 @@ export async function takeTestLock(
   const writeTicket = (): void => {
     mkdirSync(dir, { recursive: true });
     const part = `${ticketFile}.${process.pid}.part`;
-    writeFileSync(part, `${JSON.stringify(ticket)}\n`);
-    renameSync(part, ticketFile);
+    const text = `${JSON.stringify(ticket)}\n`;
+    try {
+      writeFileSync(part, text);
+      renameSync(part, ticketFile);
+    } catch {
+      // Windows refuses to put a file over one another waiter is reading this moment. The ticket
+      // that is there stays good; with none there, write it straight.
+      drop(part);
+      if (!exists(ticketFile)) writeFileSync(ticketFile, text);
+    }
   };
-  const leaveQueue = (): void => rmSync(ticketFile, { force: true });
+  const leaveQueue = (): void => drop(ticketFile);
   const release = (place: number) => (): void => {
     const file = runPlacePath(path, place);
-    if (testLockHolder(file)?.pid === pid) rmSync(file, { force: true });
+    if (testLockHolder(file)?.pid !== pid) return;
+    drop(file);
+    // Windows may refuse while a waiter reads the file; a place never stays taken for that.
+    if (exists(file) && testLockHolder(file)?.pid === pid)
+      setTimeout(() => {
+        if (testLockHolder(file)?.pid === pid) drop(file);
+      }, 200).unref?.();
   };
 
   let said = start;
@@ -350,7 +391,11 @@ export async function takeTestLock(
         ticketAt = now();
       } else {
         const t = new Date();
-        utimesSync(ticketFile, t, t);
+        try {
+          utimesSync(ticketFile, t, t);
+        } catch {
+          writeTicket();
+        }
       }
       // The queue first, the run places after: a run leaves the queue only once it has its place,
       // so whoever is no longer ahead of us in the queue is already counted as running.
@@ -376,7 +421,7 @@ export async function takeTestLock(
             fits = oneMoreFits(running.length, most, m);
             why = whyNotOneMore(running.length, most, m);
           }
-        } else if (!fits) why = whyNotOneMore(running.length, most, undefined);
+        }
         if (fits) {
           const holder: TestLockHolder = {
             pid,
