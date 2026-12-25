@@ -906,6 +906,18 @@ describe("a Task that must change files needs a template that can write", () => 
     expect(files.errText).toContain("cannot_write");
   });
 
+  test("a findings or REA Task writes its report, so a template that can only read is refused", async () => {
+    for (const task of [
+      { kind: "rea" },
+      { kind: "rea", findings: "docs/camera.md" },
+    ]) {
+      const r = await cli(["--agent", "reader"], task, { reader });
+      expect(r.code).toBe(1);
+      expect(r.errText).toContain("it writes a findings report");
+      expectNothingCreated(r);
+    }
+  });
+
   test("a review is never told to use builder", async () => {
     const r = await cli([], { agent: "security-review", desc: FILES });
     expect(r.code).toBe(1);
