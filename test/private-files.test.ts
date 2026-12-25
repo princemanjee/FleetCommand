@@ -1,7 +1,13 @@
 // A publish of the site stops when the tree or the built folder holds a private file (task P24.SS3.SH1.T5).
 import { afterAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { REPO_ENV } from "../scripts/pages-publish.ts";
 import { privateInCommit, privateInSite } from "../scripts/private-files.ts";
@@ -72,17 +78,27 @@ test("a commit with no list may carry no picture", () => {
 test("a built site is judged too: the made-up question page passes, an old build's real one does not", () => {
   const d = folder({ ...LIST, [PAGE]: QUESTION });
   const at = commit(d);
-  const html = PAGE.replace(".md", ".html");
+  const html = "qpu/p0.8-test-set.html"; // docs/ is the root of the site
   const row = (q: string) => `<table><td>1</td><td>${q}</td></table>`;
   const site = folder({
     [PIC]: "made up",
     "index.html": "",
+    "docs/manuals/site/assets/mermaid.min.js": readFileSync(
+      join(import.meta.dir, "../node_modules/mermaid/dist/mermaid.min.js"),
+      "utf8",
+    ),
     [html]: row("where is the <em>map</em>?"),
   });
   expect(privateInSite(d, at, site)).toEqual([]);
-  put(site, { [html]: row("a real question"), [PIC]: "real" });
+  const b64 = Buffer.from(`GIF89a${"x".repeat(300)}`).toString("base64");
+  put(site, {
+    [html]: row("a real question"),
+    [PIC]: "real",
+    "docs/manuals/site/assets/mermaid.min.js": `x="${b64}"`,
+  });
   expect(privateInSite(d, at, site).sort()).toEqual([
     `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
+    "docs/manuals/site/assets/mermaid.min.js: a picture inside it is not in scripts/public-pictures.json",
     `${html}: the private question set`,
   ]);
 });

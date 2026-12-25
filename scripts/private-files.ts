@@ -30,6 +30,15 @@ const REAL_QUESTIONS = new Set([
   "fc39080c429251317105065334d21275204fe8db",
 ]);
 
+/**
+ * The pictures the mermaid library carries in its own code: two blank person icons. The build copies the library into
+ * the site; it is in no commit, so the list cannot name them.
+ */
+const LIBRARY_PICTURES = new Set([
+  "a478952c7c693ef3cdef58bcd2dfac5664701a8983aa9c935325790ec000159c",
+  "390c3f36e59095c27c3649341364583d33dda4b0e2c6947bd817f2a252a1693a",
+]);
+
 function gitBytes(repo: string, args: string[], input?: string): Buffer {
   const r = spawnSync("git", args, {
     cwd: repo,
@@ -102,7 +111,10 @@ function problems(
     )
       return [`${f.file}: the private question set`];
     const bad = picturesIn(f.file, f.bytes).flatMap(
-      (p) => pictureProblem(p, list.pictures) ?? [],
+      (p) =>
+        (p.inside && LIBRARY_PICTURES.has(p.sha256)
+          ? null
+          : pictureProblem(p, list.pictures)) ?? [],
     );
     return [...new Set(bad)].map((what) => `${f.file}: ${what}`);
   });
@@ -147,8 +159,10 @@ export function privateInSite(
     }));
   return problems(files, list, (f) => {
     if (isPage(list.pages, f.file, f.bytes)) return true;
+    // The site has the pages of docs/ at its root.
+    const md = f.file.replace(/\.html$/, ".md");
     const from = tree.find(
-      (t) => t.file === f.file.replace(/\.html$/, ".md") && t.file !== f.file,
+      (t) => md !== f.file && (t.file === md || t.file === `docs/${md}`),
     );
     return (
       from !== undefined &&
