@@ -812,7 +812,7 @@ export class Sidebar {
       .on_size_change(measure("side.limits"))
       .when(Boolean(down), (e) => e.child(h_flex().id("mp-side-live-asof").min_h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(down.text)
-        .child(iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
+        .child(down.kind === "reading" ? iconEl("clock", t.dim, 12) : iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
         .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(down.text))))
       .children(warn.map(({ r, signedOut, text }) => h_flex().id(`mp-lim-${r.key}`).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(`${r.name}\n${limitTip(r)}`)

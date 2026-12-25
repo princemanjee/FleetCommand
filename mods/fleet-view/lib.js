@@ -840,11 +840,13 @@ export const fleetctl = hp;
 // The value is returned to the caller alone. An error is a fixed sentence or fleetctl's own stderr, which names
 // the secret and never its value; standard output is dropped on a failure.
 export const NO_VALUE_STORED = "no value stored";
-export async function readSecretValue(name, fleet) {
+// `urgent`: starts at once, never queued behind the screens' reads (task P30.SS1.SH1.T64: the live store's password waited
+// for two slow programs at every start, and the link with it).
+export async function readSecretValue(name, fleet, { urgent = false } = {}) {
   if (demo()) return { ok: false, missing: false, err: "Demo data holds no secret values." };
   const prefix = !fleet || fleet === "local" ? [] : ["--fleet", String(fleet)];
   let r;
-  try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000 }); } catch (e) {
+  try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000, ...(urgent ? { urgent: true } : {}) }); } catch (e) {
     return { ok: false, missing: false, err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
   }
   if (r?.code === 0) return { ok: true, value: stripBom(r.stdout).replace(/\r?\n$/, "") };
@@ -1384,10 +1386,14 @@ export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
 export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
 /** Whether every list of this window comes from the local copy (joined to the store, loading page by page). */
 export const liveListed = () => !demo() && livePaged() && Boolean(LIVE.here) && LIVE.state?.phase !== "off";
-/** Waits (`ms` at most) until the projects are built from the copy. False: not yet, and what a caller read now would be empty. */
+/**
+ * Waits (`ms` at most) until the window knows whether it has a copy, and the projects are built from it. False: not yet,
+ * and what a caller read now would be empty. True at once without a store.
+ */
 export async function liveListReady(ms = 5000) {
   for (let left = ms; left > 0; left -= 50) {
-    if (liveUsable() && liveBaseReady()) {
+    if (!liveWaiting() && !liveListed()) return true;
+    if (!liveWaiting() && liveUsable() && liveBaseReady()) {
       if (liveProjectsReady()) return true;
       liveProjectsNow(); // asks for the build
     }
@@ -1563,7 +1569,7 @@ export function liveDown() {
   const p = LIVE.state?.phase;
   return p === "down" || p === "connecting" || p === "loading";
 }
-/** The note over every page while the store is down: { kind, text } or null (livestore-read.js downNote). */
+/** The note over every page while the store is down or not read yet: { kind, text } or null (livestore-read.js downNote). */
 export function liveDownNote(now = new Date()) {
   return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf,
     own: LIVE.own ? { at: ownCurrent(now.getTime()) ? LIVE.own.at : null, error: LIVE.own.error } : null }, (at) => asOfText(at, now));
@@ -5054,8 +5060,8 @@ export function liveDownBanner(t) {
   const n = liveDownNote();
   if (!n) return null;
   return h_flex().id("mp-live-asof").gap(10).items_center().px(T.pad.card).py(6).rounded(T.r.panel)
-    .bg(t.surface).border_1().border_color(n.kind === "last" ? WARN : BAD)
-    .child(div().flex_none().child(iconEl("alert", n.kind === "last" ? WARN : BAD, 14)))
+    .bg(t.surface).border_1().border_color(n.kind === "reading" ? t.border : n.kind === "last" ? WARN : BAD)
+    .child(div().flex_none().child(n.kind === "reading" ? iconEl("clock", t.dim, 14) : iconEl("alert", n.kind === "last" ? WARN : BAD, 14)))
     .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(n.text));
 }
 export function empty(t, text) {

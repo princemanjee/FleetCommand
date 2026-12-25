@@ -38,10 +38,12 @@ export const POLL_EVERY_MS = 300000;
 // Task P10.SS1.SH1.T230: 3 s, not 10 s: a store that came back after a drop was seen 5 to 10 s later, and the plan read
 // after it waited for that.
 export const POLL_DOWN_MS = 3000;
-/** A whole poll ends by this time, whatever happens. */
+/** A poll ends when the store has sent nothing for this long, whatever it waits for; one whose answers come goes on. */
+// Task P30.SS1.SH1.T64: counted from the last answer, not from the start: a dozen answers 15 s late are no broken link.
 export const POLL_LIMIT_MS = 120000;
 /** How long the store has to answer the sign-in, one request, or the next value of a page being read. */
-export const ANSWER_MS = 10000;
+// Task P30.SS1.SH1.T64: 30 s, not 10 s: on a PC with its processor loaded answers came 15 s late and the link was dropped.
+export const ANSWER_MS = 30000;
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
@@ -449,6 +451,7 @@ export function createLiveClient(o) {
   let pass = null;
   let stopped = false;
   let sock = null;
+  let heard = 0; // when the store last sent something (ms)
   let poke = null; // resolves the wait between polls (pollNow)
   // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
@@ -512,6 +515,7 @@ export function createLiveClient(o) {
         while (!failed) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
+          heard = now();
           for (const op of parser.push(data)) {
             if (op.op === "MSG") waiting.get(op.subject)?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
@@ -539,7 +543,7 @@ export function createLiveClient(o) {
       else send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`);
       const stall = async () => {
         for (;;) {
-          await sleep(answerMs);
+          await sleep(Math.max(1, at + answerMs - now()));
           if (!waiting.has(reply) || failed) return new Promise(() => {});
           if (now() - at >= answerMs) throw new StaleError(`no answer to ${subject} in ${answerMs} ms`);
         }
@@ -748,9 +752,18 @@ export function createLiveClient(o) {
   // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
   // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
   async function pollOne(reads = null, urgent = null) {
+    heard = now();
     setState({ polling: true, nextPollAt: null });
+    let over = false;
     try {
-      const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
+      const limit = async () => {
+        for (let left = pollLimitMs; left > 0; left = heard + pollLimitMs - now()) {
+          await sleep(left);
+          if (over) return new Promise(() => {});
+        }
+        throw new StaleError(`nothing came for ${pollLimitMs} ms`);
+      };
+      const t = limit();
       const changed = await Promise.race([pollOnce(reads, urgent), t]);
       values.complete = true;
       values.asOf = now();
@@ -765,7 +778,7 @@ export function createLiveClient(o) {
       const error = plainError(e, { host, user, pass });
       setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
-    }
+    } finally { over = true; }
   }
 
   async function run() {
@@ -784,6 +797,8 @@ export function createLiveClient(o) {
     run,
     pollOne,
     state: () => ({ ...state }),
+    /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
+    heardAt: () => heard,
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },
     /** Drop the socket of a poll that runs (it fails and the next one follows). */

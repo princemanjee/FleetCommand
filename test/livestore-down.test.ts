@@ -82,11 +82,14 @@ describe("downNote (D4)", () => {
     expect(n.kind).toBe("last");
     expect(n.text).toContain("as of 09:15");
   });
-  test("while a poll runs the held values draw with no note (task P10.SS1.SH1.T231)", () => {
+  test("while the first poll runs the held values say how old they are (task P30.SS1.SH1.T64)", () => {
     for (const phase of ["connecting", "loading"])
       expect(
         read.downNote({ joined: true, phase, held: true, asOf: AT }, word),
-      ).toBeNull();
+      ).toMatchObject({
+        kind: "reading",
+        text: expect.stringContaining("as of 09:15"),
+      });
   });
   test("down with no values and no file: says the store cannot be reached", () => {
     const n = read.downNote(
@@ -114,9 +117,7 @@ describe("the window while the store is down", () => {
       lib.setLiveState({ phase, error: null });
       expect(lib.liveUsable()).toBe(true);
       expect(lib.liveStale()).toBe(true);
-      if (phase === "down")
-        expect(lib.liveDownNote(new Date(AT))?.text).toContain("as of 09:15");
-      else expect(lib.liveDownNote(new Date(AT))).toBeNull();
+      expect(lib.liveDownNote(new Date(AT))?.text).toContain("as of 09:15");
     }
   });
 
