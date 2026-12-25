@@ -40,6 +40,7 @@ import {
   writeStdout,
 } from "./sector.ts";
 import { membersHere } from "./sector-members.ts";
+import { plainText } from "./tailnet-trust.ts";
 import { readUpgradeRecord, type UpgradeRecord } from "./upgrade-record.ts";
 import { getVersion } from "./version.ts";
 import { windowsShellArgv, windowsWhichScript } from "./windows-path.ts";
@@ -567,13 +568,13 @@ export async function runFleetCommand(
       else {
         for (const f of listing.fleets)
           o.out(
-            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (protocol break: not commanded)"}${f.degraded === undefined ? "" : ` DEGRADED: ${f.degraded}`}`,
+            `${plainText(f.name).padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (protocol break: not commanded)"}${f.degraded === undefined ? "" : ` DEGRADED: ${f.degraded}`}`,
           );
         for (const u of listing.unreachable)
           o.out(
             u.degraded === undefined
-              ? `${u.name.padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`
-              : `${u.name.padEnd(24)} ${"-".padEnd(30)} DEGRADED: ${u.degraded}`,
+              ? `${plainText(u.name).padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`
+              : `${plainText(u.name).padEnd(24)} ${"-".padEnd(30)} DEGRADED: ${u.degraded}`,
           );
       }
       return 0;

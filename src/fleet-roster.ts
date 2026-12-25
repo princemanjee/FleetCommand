@@ -71,8 +71,12 @@ import { readJoin } from "./livestore-health.ts";
 import { sshTargetProblem } from "./ssh-target.ts";
 import {
   forgetKeyCommand,
+  plainText,
   readTailnet,
+  shownHost,
+  shownName,
   type TailnetPeer,
+  whyNotKnown,
   whyNotTrusted,
 } from "./tailnet-trust.ts";
 import { withTimeLimit } from "./time-limit.ts";
@@ -1172,6 +1176,10 @@ interface HostKeys {
   changedAt: string[];
   /** Why the member is not trusted at a Tailscale target that was refused for its key; undefined for any other. */
   untrusted: (target: string) => string | undefined;
+  /** Whether Tailscale here is off or cannot be read, so that no rule can be named. */
+  noReason: () => boolean;
+  /** The first target that was refused for its key and is not trusted. */
+  refusedAt?: string;
   /** The plain words for the member's page and fleetctl. */
   say: string[];
 }
@@ -1228,14 +1236,21 @@ function hostKeysFor(
         ? undefined
         : whyNotTrusted(m.name, said, all, t);
     },
+    noReason: () => !onTailnet || tailnet() === undefined,
     say: [],
   };
+}
+
+/** With no rule and no changed key to name, a refusal while Tailscale here is off or unreadable says just that. */
+function sayNotKnown(name: string, keys: HostKeys): void {
+  if (keys.refusedAt !== undefined && keys.say.length === 0 && keys.noReason())
+    keys.say.push(whyNotKnown(name, keys.refusedAt));
 }
 
 /** What to do about a key that changed at `target`. */
 function changedKeyWords(name: string, target: string): string {
   const forget = forgetKeyCommand(target);
-  return `if ${name} was set up again, take the old key off with ${forget ?? "ssh-keygen -R and its address"} and run fleetctl sector sync`;
+  return `if ${shownName(name)} was set up again, take the old key off with ${forget ?? "ssh-keygen -R and its address"} and run fleetctl sector sync`;
 }
 
 /**
@@ -1258,7 +1273,7 @@ async function addAt(
     withTimeLimit(
       client.call("machine.add", { name, target }),
       ms,
-      `herdr-core adding ${name} at ${target}`,
+      `herdr-core adding ${shownName(name)} at ${target}`,
     );
   try {
     await add();
@@ -1269,12 +1284,13 @@ async function addAt(
     )
       throw e;
     if (!keys.trusted(target)) {
+      keys.refusedAt ??= target;
       const rule = keys.untrusted(target);
       if (rule !== undefined && keys.say.length === 0) keys.say.push(rule);
       if ((await keys.check(target)) !== "changed") throw e;
       keys.changedAt.push(target);
       throw new Error(
-        `${message(e)} (the host key recorded for ${targetHost(target)} has changed)`,
+        `${message(e)} (the host key recorded for ${shownHost(targetHost(target))} has changed)`,
       );
     } else {
       // A key held for this machine at any of its Tailscale addresses that differs from the one that answers
@@ -1283,7 +1299,7 @@ async function addAt(
       const stop = (host: string): never => {
         keys.changed = withHost(target, host) ?? host;
         throw new Error(
-          `${message(e)} (the host key recorded for ${host} has changed)`,
+          `${message(e)} (the host key recorded for ${shownHost(host)} has changed)`,
         );
       };
       let held = false;
@@ -1327,7 +1343,7 @@ async function addByFirstThatWorks(
       tried.push(`${target}: ${message(e)}`);
       if (keys.changed !== undefined) {
         keys.say = [
-          `The ssh key recorded here for ${name} at ${targetHost(keys.changed)} is not the one that answers there now, so no other address of ${name} was tried: ${changedKeyWords(name, keys.changed)}.`,
+          `The ssh key recorded here for ${shownName(name)} at ${shownHost(targetHost(keys.changed))} is not the one that answers there now, so no other address of ${shownName(name)} was tried: ${changedKeyWords(name, keys.changed)}.`,
         ];
         break;
       }
@@ -1336,9 +1352,10 @@ async function addByFirstThatWorks(
   keys.say.unshift(
     ...keys.changedAt.map(
       (t) =>
-        `The ssh key recorded here for ${targetHost(t)} is not the one that answers there now: ${changedKeyWords(name, t)}. If it was not, another machine has that address here, and the key is right as it is.`,
+        `The ssh key recorded here for ${shownHost(targetHost(t))} is not the one that answers there now: ${changedKeyWords(name, t)}. If it was not, another machine has that address here, and the key is right as it is.`,
     ),
   );
+  sayNotKnown(name, keys);
   throw new Error(
     tried.length === 1 ? (tried[0] as string) : `tried ${tried.join("; ")}`,
   );
@@ -1347,7 +1364,9 @@ async function addByFirstThatWorks(
 /** Said after an add that worked elsewhere: a home address of the member answers with another key than the one held. */
 function changedNote(keys: HostKeys): string {
   if (keys.changedAt.length === 0) return "";
-  const hosts = keys.changedAt.map((t) => targetHost(t)).join(" and ");
+  const hosts = keys.changedAt
+    .map((t) => shownHost(targetHost(t)))
+    .join(" and ");
   return `; the host key recorded for ${hosts} has changed: another machine may have that address here`;
 }
 
@@ -1423,7 +1442,7 @@ export async function applyRoster(
         );
         delete failures[a.id];
         if (used !== null)
-          done.push(`added ${a.name} (${used})${changedNote(keys)}`);
+          done.push(`added ${plainText(a.name)} (${used})${changedNote(keys)}`);
       } else if (a.kind === "move") {
         delete failures[a.id];
         const dial = o.dial ?? ((h, p) => canDial(h, p, 3000));
@@ -1440,7 +1459,7 @@ export async function applyRoster(
         try {
           await addAt(client, a.name, to, ms, keys);
           done.push(
-            `${a.name} did not answer at ${a.from}: reached through Tailscale (${to})`,
+            `${plainText(a.name)} did not answer at ${a.from}: reached through Tailscale (${to})`,
           );
         } catch (e) {
           await withTimeLimit(
@@ -1451,8 +1470,9 @@ export async function applyRoster(
           const changed = keys.changed ?? keys.changedAt[0];
           if (changed !== undefined)
             keys.say.unshift(
-              `The ssh key recorded here for ${a.name} at ${targetHost(changed)} is not the one that answers there now: ${changedKeyWords(a.name, changed)}.`,
+              `The ssh key recorded here for ${shownName(a.name)} at ${shownHost(targetHost(changed))} is not the one that answers there now: ${changedKeyWords(a.name, changed)}.`,
             );
+          sayNotKnown(a.name, keys);
           throw new Error(`${to}: ${message(e)} (kept ${a.from})`);
         }
       } else if (a.kind === "rename") {
@@ -1460,27 +1480,29 @@ export async function applyRoster(
           machine: a.from,
           new_name: a.to,
         });
-        done.push(`renamed ${a.from} to ${a.to}`);
+        done.push(`renamed ${plainText(a.from)} to ${plainText(a.to)}`);
       } else {
         await client.call("machine.rm", { machine: a.name });
-        done.push(`removed ${a.name}`);
+        done.push(`removed ${plainText(a.name)}`);
       }
     } catch (e) {
       const what =
         a.kind === "add"
-          ? `add ${a.name}`
+          ? `add ${shownName(a.name)}`
           : a.kind === "rename"
             ? `rename ${a.from} to ${a.to}`
             : a.kind === "move"
-              ? `reach ${a.name} through Tailscale`
+              ? `reach ${shownName(a.name)} through Tailscale`
               : `remove ${a.name}`;
       const say = keys.say.join(" ");
+      // What an address said holds the address, which is another machine's word.
+      const why = plainText(message(e));
       failed.push(
-        `could not ${what}: ${say === "" ? message(e) : `${message(e).replace(/\.+$/, "")}. ${say}`}`,
+        `could not ${what}: ${say === "" ? why : `${why.replace(/\.+$/, "")}. ${say}`}`,
       );
       if (a.kind === "add" || (a.kind === "move" && say !== ""))
         failures[a.id] = {
-          why: message(e),
+          why,
           at_ms: now(),
           ...(say === "" ? {} : { say }),
         };
