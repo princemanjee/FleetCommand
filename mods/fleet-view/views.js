@@ -23,7 +23,7 @@ import { startWatcherLook } from "./watcherdown.js";
 import { applyWindowTitle } from "./windowtitle.js";
 import { startLiveStore } from "./livestart.js";
 import { startBeacon } from "./beacon.js";
-import { DRAWS, drawTook, noteLater, flushNotes } from "./drawpace.js";
+import { DRAWS, drawTook, noteLater, flushNotes, wasCut, lightLeft } from "./drawpace.js";
 // Task P10.SS1.SH1.T234: the owner's inputs not yet delivered when the window last closed are sent again.
 import { startOwnerInputs } from "./ownerkeep.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
@@ -72,8 +72,14 @@ export default class MacProjects extends View {
     if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
     if (!this.part) return div().child("fleet-view: unknown role");
     const d = drawBegins(this, cx);
+    const left = lightLeft(this);
+    this.part.light = left > 0;
     const el = this.part.render(cx);
     drawEnds(this, d);
+    // Drawn short: all of it comes when that time is over.
+    if (left > 0 && !this.fullAt) {
+      try { cx.timer.after(left + 50, (c) => { this.fullAt = 0; (c ?? cx).notify(); }); this.fullAt = 1; } catch {}
+    }
     return el;
   }
 }
@@ -111,6 +117,7 @@ function drawBegins(v, cx) {
   lookAfter(v, cx);
   const name = drawName(v.roleName ?? "?");
   if (v.drawing) {
+    wasCut(v);
     DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
     if (v.drawing !== name && v.shown !== v.drawing) DRAWS.never[v.drawing] = (DRAWS.never[v.drawing] ?? 0) + 1;
   }

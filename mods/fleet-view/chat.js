@@ -171,9 +171,9 @@ export function sideAgents(project, events) {
 // How many of them one draw of the strip shows (task P30.SS1.SH1.T64: a project's ledger holds hundreds of agents, and
 // their icons took half of what a draw may); the rest are a click away, and the one in view is always there.
 export const STRIP_PAGE = 60;
-export function stripPage(names, all, on = null) {
-  if (all || names.length <= STRIP_PAGE) return { names, more: 0 };
-  const few = names.slice(0, STRIP_PAGE);
+export function stripPage(names, all, on = null, size = STRIP_PAGE) {
+  if (all || names.length <= size) return { names, more: 0 };
+  const few = names.slice(0, size);
   if (on && names.includes(on) && !few.includes(on)) few.push(on);
   return { names: few, more: names.length - few.length };
 }
@@ -183,10 +183,13 @@ const SHOW = 400;
 // How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
 // the chat stood empty). The rest are a click away.
 export const PAGE = 80;
+// While draws must be short (drawpace.js, task P30.SS1.SH1.T64): what fills a tall panel.
+export const PAGE_LIGHT = 20;
+export const STRIP_LIGHT = 15;
 /** The `PAGE` lines `back` lines before the end of `list`, with how many are earlier and newer. */
-export function chatPage(list, back = 0) {
-  const end = Math.max(Math.min(PAGE, list.length), list.length - Math.max(0, back));
-  const from = Math.max(0, end - PAGE);
+export function chatPage(list, back = 0, size = PAGE) {
+  const end = Math.max(Math.min(size, list.length), list.length - Math.max(0, back));
+  const from = Math.max(0, end - size);
   return { lines: list.slice(from, end), earlier: from, newer: list.length - end };
 }
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
@@ -684,7 +687,7 @@ export class Chat {
     // Another conversation, or a line just sent, goes back to the newest lines.
     const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
     if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
-    const page = chatPage(Chat.prototype.lines.call(this), this.back);
+    const page = chatPage(Chat.prototype.lines.call(this), this.back, this.light && !this.back ? PAGE_LIGHT : PAGE);
     this.page = page;
     return page.lines;
   }
@@ -1309,7 +1312,7 @@ export class Chat {
   agentStrip(t) {
     const p = this.project;
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
-    const { names, more } = stripPage(sideAgents(p, this.events), this.stripAll === p?.slug, on);
+    const { names, more } = stripPage(sideAgents(p, this.events), !this.light && this.stripAll === p?.slug, on, this.light ? STRIP_LIGHT : STRIP_PAGE);
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
@@ -1484,7 +1487,7 @@ export class Chat {
       .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }).child(label);
     return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
-      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + PAGE)))
+      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + lines.length)))
       .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", (this.back ?? 0) - PAGE)));
   }
   // The conversation: header, messages and composer (the side strip is beside it).
