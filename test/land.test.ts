@@ -861,9 +861,9 @@ describe("the landing queue", () => {
     expect(readFileSync(log, "utf8")).toContain("nothing to land");
   });
 
-  test("the catch-up worker's brief is the owner's fixed line", () => {
+  test("the catch-up worker's brief is the owner's fixed line, then the command that ends it", () => {
     expect(CATCHUP_BRIEF).toBe(
-      "merge main into this branch, keep both sides, run the check, report done",
+      'merge main into this branch, keep both sides, run the check, report done. The landing waits for that report, so end by running this one command: fleetctl report done "main merged in, the check passes"',
     );
   });
 });
