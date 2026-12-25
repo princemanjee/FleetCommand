@@ -4,6 +4,7 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -459,7 +460,8 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
         }
         return res.stdout.trim();
       };
-      spawnSync("mkdir", ["-p", fleetHome, dock]);
+      // Made here, not with a `mkdir` program: a Windows shell without Git Bash on PATH (ssh) has none (P30.SS1.SH1.T79).
+      for (const d of [fleetHome, dock]) mkdirSync(d, { recursive: true });
       spawnSync("git", ["init", "-q"], { cwd: dock });
       spawnSync("git", ["config", "user.name", "t"], { cwd: dock });
       spawnSync("git", ["config", "user.email", "t@example.invalid"], {

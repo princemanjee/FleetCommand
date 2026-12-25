@@ -91,6 +91,21 @@ async function run(
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
+/** Make a file link; false when this machine refuses it (Windows without the right: EPERM). */
+function fileLinkMade(target: string, at: string): boolean {
+  try {
+    symlinkSync(target, at, "file");
+    return true;
+  } catch (e) {
+    if (
+      process.platform === "win32" &&
+      (e as NodeJS.ErrnoException).code === "EPERM"
+    )
+      return false;
+    throw e;
+  }
+}
+
 describe("owner edit and commit", () => {
   test("the owner edits a line and commits it on the Task branch, with no co-author line", async () => {
     const { repo, berth, task } = setup();
@@ -230,8 +245,14 @@ describe("owner edit and commit", () => {
   test("paths stay inside the berth: .git, outside paths, links and missing files are refused", async () => {
     const { repo, berth, task } = setup();
     writeFileSync(join(base, "outside.txt"), "o\n");
-    symlinkSync(join(base, "outside.txt"), join(berth, "link.txt"));
-    for (const path of ["../outside.txt", "link.txt", "nope.txt", ".git"]) {
+    // A folder junction needs no rights on Windows, so the leave-through-a-link check is always
+    // measured. A file link needs Developer Mode or an administrator there (the ROG has neither:
+    // EPERM), so it is added only where this machine may make one.
+    symlinkSync(base, join(berth, "linkdir"), "junction");
+    const paths = ["../outside.txt", "linkdir/outside.txt", "nope.txt", ".git"];
+    if (fileLinkMade(join(base, "outside.txt"), join(berth, "link.txt")))
+      paths.push("link.txt");
+    for (const path of paths) {
       const w = await run(
         "fs-write",
         ["--task", task, "--repo", repo, "--path", path, "--owner"],
