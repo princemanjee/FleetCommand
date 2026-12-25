@@ -80,9 +80,11 @@ export default class MacProjects extends View {
 // Task P30.SS1.SH1.T13 (message 30): a draw the runtime cuts off runs no catch and is in no log; the view then says "could not
 // be re-rendered". So each draw is noted when it begins and when it ends: one that began and never ended was cut off. A proof
 // run reads the counts from the window's kept values (mp.drawCuts), and the longest draw of each view with them.
-// `open`: the views whose last draw did not end, so what they show is older than what they were asked to show.
+// `open`: the views whose last draw did not end, so what they show is older than what they were asked to show. `never`: the
+// pages left for another one while still cut off, so nobody saw them.
 const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
 DRAWS.open ??= new Map();
+DRAWS.never ??= {};
 /** "<view>" or, for the two that draw by page, "<view> <page>[/<tab>]". */
 function drawName(role) {
   if (role !== "view" && role !== "sidebar") return role;
@@ -109,8 +111,12 @@ function lookAfter(v, cx) {
 }
 function drawBegins(v, cx) {
   lookAfter(v, cx);
-  if (v.drawing) DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
-  v.drawing = drawName(v.roleName ?? "?");
+  const name = drawName(v.roleName ?? "?");
+  if (v.drawing) {
+    DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
+    if (v.drawing !== name) DRAWS.never[v.drawing] = (DRAWS.never[v.drawing] ?? 0) + 1;
+  }
+  v.drawing = name;
   DRAWS.open.set(v, Date.now());
   return Date.now();
 }
@@ -124,10 +130,10 @@ function drawEnds(v, from) {
 /** Says the counts in the window's kept values, when they moved. */
 export function sayDraws() {
   const left = [...DRAWS.open].filter(([v]) => v.drawing).map(([v]) => v.drawing);
-  const text = JSON.stringify([DRAWS.cut, DRAWS.slow, left]);
+  const text = JSON.stringify([DRAWS.cut, DRAWS.slow, left, DRAWS.never]);
   if (text === DRAWS.said) return;
   DRAWS.said = text;
-  setShared("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow }, left });
+  setShared("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow }, left, never: { ...DRAWS.never } });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

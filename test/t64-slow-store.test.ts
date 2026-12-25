@@ -18,6 +18,7 @@ const chat: Any = await import(mod("chat.js"));
 const views: Any = await import(mod("views.js"));
 const workspace: Any = await import(mod("workspace.js"));
 const activity: Any = await import(mod("projectactivity.js"));
+const decisions: Any = await import(mod("decisions.js"));
 
 /** A clock `by` times as fast as the real one. */
 function fast(by: number) {
@@ -281,6 +282,53 @@ describe("a view whose draw the runtime cut off", () => {
     const w = cutView(() => true);
     for (let i = 0; i < 20; i++) w.draw();
     expect(w.tick()).toHaveLength(1);
+  });
+});
+
+describe("the Decisions page with more decisions than a draw has time for", () => {
+  const list = (name: string, open: number, decided: number) => ({
+    g: name,
+    rows: [
+      ...Array.from({ length: open }, (_, i) => ({
+        open: true,
+        id: `${name} open ${i}`,
+      })),
+      ...Array.from({ length: decided }, (_, i) => ({
+        open: false,
+        id: `${name} decided ${i}`,
+      })),
+    ],
+  });
+  const ids = (p: Any) =>
+    p.lists.flatMap((l: Any) => l.rows.map((r: Any) => r.id));
+
+  test("draws one page of them, what waits first over every spacedock", () => {
+    const lists = [list("A", 1, 1000), list("B", 2, 1000)];
+    const p = decisions.decisionPage(lists, 0, 10);
+    expect(ids(p)).toHaveLength(10);
+    expect(ids(p).filter((x: string) => x.includes("open"))).toEqual([
+      "A open 0",
+      "B open 0",
+      "B open 1",
+    ]);
+    expect([p.before, p.after, p.total]).toEqual([0, 1993, 2003]);
+  });
+
+  test("every decision is on exactly one page, and a page past the end is the last", () => {
+    const lists = [list("A", 3, 20), list("B", 12, 4)];
+    const seen: string[] = [];
+    for (let n = 0; n < 4; n++)
+      seen.push(...ids(decisions.decisionPage(lists, n, 10)));
+    expect(seen).toHaveLength(39);
+    expect(new Set(seen).size).toBe(39);
+    expect(decisions.decisionPage(lists, 99, 10).page).toBe(3);
+  });
+
+  test("a list that fits is drawn as it is", () => {
+    const lists = [list("A", 1, 2), list("B", 0, 2)];
+    const p = decisions.decisionPage(lists, 0, 10);
+    expect(p.lists).toEqual(lists);
+    expect([p.before, p.after]).toEqual([0, 0]);
   });
 });
 
