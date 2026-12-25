@@ -13,8 +13,10 @@
 // branch that deletes or changes biome.json, tsconfig.json or the package.json scripts is
 // refused unless its Task names the file, and the merged tree must pass the repository's
 // check (the charter's `verify.check`, else the package.json `check` script) in a worktree
-// at `<root>/.fleet/merge-check/<task>`. `--skip-check "<the owner's words>"` skips both
-// and records the words.
+// at `<root>/.fleet/merge-check/<task>`, with the packages of its own lockfile. A step that fails
+// there is run on the plain target branch too: when it fails there as well, the refusal names that
+// branch or the machine, not the Task's branch (task P30.SS1.SH1.T49).
+// `--skip-check "<the owner's words>"` skips both and records the words.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -176,12 +178,19 @@ async function markDone(
   }
 }
 
+/**
+ * The check failed for a reason that is not in the Task's branch: the target branch fails the same
+ * step, or the machine could not run the check. No worker on the branch can fix it.
+ */
+export class NotTheBranchError extends ShipError {}
+
 /** Refuse a merge: record why in the ledger, then throw. Nothing has moved. */
 async function refuse(
   root: string,
   data: { ship: string; task: string; branch: string },
   reason: string,
   popts: { platform: Platform; home?: string },
+  notBranch = false,
 ): Promise<never> {
   try {
     await appendEvent(
@@ -196,7 +205,8 @@ async function refuse(
   } catch {
     // The refusal stands without its record.
   }
-  throw new ShipError(`${reason} (nothing was merged)`);
+  const text = `${reason} (nothing was merged)`;
+  throw notBranch ? new NotTheBranchError(text) : new ShipError(text);
 }
 
 /**
@@ -243,11 +253,15 @@ async function guardConfig(
   );
 }
 
-/** The second guard: the merged tree must pass the repository's check. */
+/**
+ * The second guard: the merged tree must pass the repository's check. A step that fails is run on
+ * `base`, the target branch without the Task, to say whose fault it is.
+ */
 async function guardCheck(
   root: string,
   data: { ship: string; task: string; branch: string },
   merged: string,
+  base: string,
   skip: string | undefined,
   popts: { platform: Platform; home?: string },
   result: MergeResult,
@@ -271,6 +285,28 @@ async function guardCheck(
     timeoutMs: checkTimeoutMs,
   });
   if (!c.ran || c.ok) return;
+  if (c.machine === true)
+    await refuse(
+      root,
+      data,
+      `this machine could not run the repository's check, at step \`${c.step}\` (exit ${c.code}); the branch is not at fault:\n${c.output}`,
+      popts,
+      true,
+    );
+  if (c.cancelled !== true) {
+    const plain = await runRepoCheck(root, base, data.task, charterCheck, {
+      timeoutMs: checkTimeoutMs,
+      until: c.step,
+    });
+    if (plain.ran && !plain.ok && (plain.step === c.step || plain.machine))
+      await refuse(
+        root,
+        data,
+        `${data.branch} itself (${base.slice(0, 12)}, without this branch) fails the check at the same step \`${c.step}\` (exit ${plain.code}), so ${data.branch} or this machine is at fault, not the branch; fix that, then merge again:\n${plain.output}`,
+        popts,
+        true,
+      );
+  }
   await refuse(
     root,
     data,
@@ -578,7 +614,16 @@ async function mergeIntoDefault(
     );
   }
 
-  await guardCheck(root, guard, next, skip, popts, result, checkTimeoutMs);
+  await guardCheck(
+    root,
+    guard,
+    next,
+    old.out,
+    skip,
+    popts,
+    result,
+    checkTimeoutMs,
+  );
 
   // The branch moves only while the owner's acceptance stands (ticket 13).
   const move = (): void => {
@@ -867,6 +912,7 @@ export async function mergeTask(
     root,
     guard,
     commit,
+    old.out,
     o.skipCheck,
     popts,
     result,

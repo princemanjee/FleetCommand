@@ -124,6 +124,20 @@ describe("merge check leftovers (P30.SS1.SH1.T22)", () => {
     expect(checkFolders(dir)).toEqual([]);
   });
 
+  test("the check's folder reads the same in a file URL, and older folders of the task are removed (P30.SS1.SH1.T49)", async () => {
+    const { dir, head } = repo("names", {
+      "check.js":
+        'const at = import.meta.url; if (at.includes("%") || !at.includes("/t1+")) { console.error(at); process.exit(5); }\n',
+    });
+    const home = join(dir, ".fleet", "merge-check");
+    for (const old of ["t1", "t1~abc", "t1+abc", "t10~abc", "t10+abc"])
+      mkdirSync(join(home, old), { recursive: true });
+    const r = await runRepoCheck(dir, head, "t1");
+    expect(r).toEqual({ ran: true, ok: true, steps: ["bun check.js"] });
+    // Another task's are left to that task.
+    expect(checkFolders(dir).sort()).toEqual(["t10+abc", "t10~abc"]);
+  });
+
   test("a cancel stops a running check and everything it started", async () => {
     const file = join(base, "live-pids");
     const { dir, head } = repo("live", hanging(file));
