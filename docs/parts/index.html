@@ -1,0 +1,16 @@
+---
+title: Section parts
+description: Ready-made page sections for Jekyll, Astro, plain HTML and Handlebars, with a tool that makes new ones from them.
+---
+<!-- The section parts gallery (task P24.SS2.SH1.T10). The parts' sources are in parts/; bun run parts:build writes
+     assets/parts/parts.data.js from them, and assets/parts/gallery.js draws this page with the same kit the
+     bun run parts:clone command uses. bun run parts:gallery opens this page on your own machine. -->
+<link rel="stylesheet" href="../../assets/parts/gallery.css">
+<h1>Section parts</h1>
+<p>Page sections you can paste into a Jekyll, Astro, plain HTML or Handlebars site. Each one is a single file with its own styles. Copy one as it is, or make a new one from it with your own colour, font and shape.</p>
+<noscript><p>The previews and the tool need JavaScript. The files themselves are in the <a href="https://github.com/princemanjee/FleetCommand/tree/main/parts">parts folder on GitHub</a>.</p></noscript>
+<div id="parts-tool"></div>
+<div id="parts-list"></div>
+<script defer src="../../assets/parts/kit.js"></script>
+<script defer src="../../assets/parts/parts.data.js"></script>
+<script defer src="../../assets/parts/gallery.js"></script>
