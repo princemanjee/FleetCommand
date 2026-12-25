@@ -223,15 +223,15 @@ Every ticket from stage 2 on has the same last step: the whole-app check passes 
 ## Stage 1. The whole-app check and the gate (first, before any other fix)
 
 ### G1. The check opens the real FleetView on a throwaway fleet and visits every page
-- **Fix:** one command, `fleetctl window check`. It builds a throwaway fleet that has something on every page: two machines, projects with plans, working, waiting, finished and sleeping agents, decisions, chat, mail, bugs, secrets by name only, spend, services. It has its own store and never touches the real fleet or the owner's windows. It opens a hidden real window, visits every page and records, at 1, 3 and 10 seconds, a picture and the words on the page. It writes one report page with a green or red row for each FleetView page, and closes everything it started.
+- **Fix:** one command, `fleetctl window check`, run from a source checkout as `bun src/cli.ts window check` (a compiled `fleetctl` holds no dev code and says so). It builds a throwaway fleet that has something on every page: two machines, projects with plans, working, waiting, finished and sleeping agents, decisions, chat, mail, bugs, secrets by name only, spend, services. It has its own store and never touches the real fleet or the owner's windows. It opens a hidden real window, visits every page and records, at 1, 3 and 10 seconds, a picture and the words on the page. It writes one report page with a green or red row for each FleetView page, and closes everything it started.
 - **Built on:** `dev/proof-window.ts`, `dev/t13-real-window.ts`, `dev/t32-store-away-window.ts`.
 - **Fails on:** "interrupted", "Updating…", a page still loading at its limit, a page that says "none" when the throwaway fleet has some, a count that differs from `fleetctl`.
-- **Try it:** 1. Run `fleetctl window check`. Nothing appears on your screen and your keyboard stays yours. 2. Open the report it names. *You should see* one row for each FleetView page with its picture, and red rows for today's known faults, such as the Dashboard and Tokens & Access.
+- **Try it:** 1. Run `bun src/cli.ts window check`. Nothing appears on your screen and your keyboard stays yours. 2. Open the report it names. *You should see* one row for each FleetView page with its picture, and red rows for today's known faults, such as the Dashboard and Tokens & Access.
 - **Needs:** nothing. **Model:** Opus.
 
 ### G2. The check presses every button
 - **Fix:** a hidden window has no pointer, so each button, menu item, field and key gets a name. In a proof window only, one command presses it through the same code as a click, and can type in a field. The check lists every button that is drawn; a button with no written expectation is a failure, so a new button cannot be added without one. The press command does not exist in the owner's window.
-- **Try it:** 1. Run `fleetctl window check --page decisions`. 2. Open the report. *You should see* each button on the Decisions page with a before and after picture, and for "Record decision" the decision shown as answered. 3. In your own window, run the press command: it is refused.
+- **Try it:** 1. Run `bun src/cli.ts window check --page decisions`. 2. Open the report. *You should see* each button on the Decisions page with a before and after picture, and for "Record decision" the decision shown as answered. 3. In your own window, run the press command: it is refused.
 - **Needs:** G1. **Model:** Opus.
 
 ### G3. The written list of what should happen
@@ -241,7 +241,7 @@ Every ticket from stage 2 on has the same last step: the whole-app check passes 
 
 ### G4. The check plays the bad days too
 - **Fix:** the same walk while the store is slow, silent, then back; after a restart of the window; while the machine is under load; and while the First Mate is busy. It also sends a message to an agent that sits idle at its prompt, with and without a grey suggested line, and expects it to arrive within a minute.
-- **Try it:** 1. Run `fleetctl window check --bad-days`. 2. Open the report. *You should see* the chat and every page keep their last content with its time while the store is away, never an empty page, and "Live" again after. 3. The row "message to an idle agent" is green.
+- **Try it:** 1. Run `bun src/cli.ts window check --bad-days`. 2. Open the report. *You should see* the chat and every page keep their last content with its time while the store is away, never an empty page, and "Live" again after. 3. The row "message to an idle agent" is green.
 - **Needs:** G1. Lands after T64, which fixes part of what it tests. **Model:** Sonnet.
 
 ### G5. No passed check, no accept, no merge
@@ -251,7 +251,7 @@ Every ticket from stage 2 on has the same last step: the whole-app check passes 
 
 ### G6. The check runs on the PC and the ROG
 - **Fix:** the check and the proof scripts find their programs on Windows the way `dev/t92-every-machine-window.ts` does. This closes T-1 and the chat proof's failure. The report names the machine it ran on.
-- **Try it:** 1. On the PC, run `fleetctl window check`. *You should see* the same report as on the Mac, and no window on your screen. 2. Look for leftovers in Task Manager: no extra `herdr-app`.
+- **Try it:** 1. On the PC, run `bun src/cli.ts window check`. *You should see* the same report as on the Mac, and no window on your screen. 2. Look for leftovers in Task Manager: no extra `herdr-app`.
 - **Needs:** G1. **Model:** Sonnet.
 
 ## Stage 2. Pages that draw at once and never claim "nothing"
@@ -308,7 +308,7 @@ Every ticket from stage 2 on has the same last step: the whole-app check passes 
 
 ### F4. A decision answered while the store is away shows as answered at once
 - **Fix (cause F):** first run `dev/t32-store-away-window.ts` on a quiet machine. If it passes there, the fault is only the time under load and moves to E1. If it fails, fix the answer's path.
-- **Try it:** 1. Run `fleetctl window check --bad-days`. *You should see*, with the store away, the decision change to "Decided" within a second of the press. 2. `fleetctl hold list` no longer has it.
+- **Try it:** 1. Run `bun src/cli.ts window check --bad-days`. *You should see*, with the store away, the decision change to "Decided" within a second of the press. 2. `fleetctl hold list` no longer has it.
 - **Needs:** G4. **Model:** Opus.
 
 ## Stage 5. Finished work reaches you, and nothing loops
