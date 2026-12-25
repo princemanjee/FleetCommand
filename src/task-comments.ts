@@ -101,9 +101,55 @@ export function taskComments(
   item: PlanItem,
   o: InboxOptions = {},
 ): TaskComment[] {
+  return commentsFrom(root, item, records(root, o), o);
+}
+
+/** The Task a ledger record is about, in lower case, by the ways the kinds shown on a card name it. */
+function taskOf(r: LedgerRecord): string | undefined {
+  const d = r.data ?? {};
+  const id =
+    r.kind === REPORT_KIND
+      ? r.actor?.replace(/^cmd-/i, "")
+      : r.kind === LESSON_PROPOSED_KIND
+        ? /^reject:(.+)$/i.exec(String(d.source ?? ""))?.[1]
+        : d.task;
+  return typeof id === "string" ? id.toLowerCase() : undefined;
+}
+
+/** How many comments each Task has, for the board's cards; a Task with none is left out. One read of the ledger. */
+export function commentCounts(
+  root: string,
+  items: readonly PlanItem[],
+  o: InboxOptions = {},
+): Record<string, number> {
+  const byTask = new Map<string, LedgerRecord[]>();
+  for (const r of records(root, o)) {
+    // The inbox's records add no row, and its receipts would be read again for every Task.
+    if (r.kind.startsWith("inbox.")) continue;
+    const id = taskOf(r);
+    if (id === undefined) continue;
+    const list = byTask.get(id);
+    if (list === undefined) byTask.set(id, [r]);
+    else list.push(r);
+  }
+  const out: Record<string, number> = {};
+  for (const item of items) {
+    if (item.level !== "task") continue;
+    const own = byTask.get(item.id.toLowerCase()) ?? [];
+    const n = commentsFrom(root, item, own, o).length;
+    if (n > 0) out[item.id] = n;
+  }
+  return out;
+}
+
+function commentsFrom(
+  root: string,
+  item: PlanItem,
+  all: readonly LedgerRecord[],
+  o: InboxOptions,
+): TaskComment[] {
   const same = (v: unknown, want: string) =>
     typeof v === "string" && v.toLowerCase() === want.toLowerCase();
-  const all = records(root, o);
   const notes = item.notes ?? [];
 
   const sentAs = new Map<string, { num: number; request: string }>();
@@ -138,7 +184,7 @@ export function taskComments(
       };
     }
     const why = kind === "owner" ? notSent.get(n.ts) : undefined;
-    if (why !== undefined) c.notSent = why;
+    if (why !== undefined && m === undefined) c.notSent = why;
     return c;
   });
 
@@ -300,24 +346,36 @@ export async function deliverComment(
   o: CommentOptions = {},
 ): Promise<string | undefined> {
   if (commentKind(note.by) !== "owner") return undefined;
-  const now = await agentNow(root, item, o);
-  if (!now.there) {
-    await appendEvent(
-      root,
-      {
-        kind: COMMENT_NOT_SENT,
-        data: { task: item.id, note: note.ts, why: now.why },
-      },
-      o,
-    );
-    return `not sent: ${now.why}`;
-  }
-  const { num } = await sendInbox(
-    root,
-    item.id,
-    commentMessage(item.id, note.text),
-    { ...o, from: note.by, note: note.ts },
+  // Sent again by a card that never heard the first answer: what became of it then still stands.
+  const before = taskComments(root, item, o).find(
+    (c) => c.source === "note" && c.ts === note.ts && c.text === note.text,
   );
+  if (before?.receipt !== undefined)
+    return `sent to ${item.id}'s agent as message ${formatNumber(before.receipt.num)}`;
+  const notSent = async (why: string): Promise<string> => {
+    try {
+      await appendEvent(
+        root,
+        { kind: COMMENT_NOT_SENT, data: { task: item.id, note: note.ts, why } },
+        o,
+      );
+    } catch {
+      // The comment stands on the card; the answer below still says that nobody got it.
+    }
+    return `not sent: ${why}`;
+  };
+  const now = await agentNow(root, item, o);
+  if (!now.there) return notSent(now.why);
+  // The note is saved by now, so a failure here is said, not thrown: sending the whole comment again would double it.
+  let num: number;
+  try {
+    const line = commentMessage(item.id, note.text);
+    const about = { ...o, from: note.by, note: note.ts };
+    ({ num } = await sendInbox(root, item.id, line, about));
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).split(/\r?\n/)[0];
+    return notSent(`the message could not be written (${why})`);
+  }
   return `sent to ${item.id}'s agent${now.machine === undefined ? "" : ` on ${now.machine}`} as message ${formatNumber(num)}${now.asleep ? "; it is asleep and wakes for it" : ""}`;
 }
 

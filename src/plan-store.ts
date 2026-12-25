@@ -2120,15 +2120,21 @@ export async function noteItem(
   id: string,
   text: string,
   by: string,
-  o: PlanOptions = {},
+  /** `once`: the note's time, given by a sender that may send it again: the same note is then not added twice. */
+  o: PlanOptions & { once?: string } = {},
 ): Promise<{ item: PlanItem; note: TaskNote }> {
   if (text.trim() === "") throw new PlanError("the note text is empty");
   checkAgentName(by, "the author");
   return updatePlan(root, o, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
     const before = requireTaskItem(current, id);
+    const had = before.notes?.find(
+      (n) => n.ts === o.once && n.by === by && n.text === text,
+    );
+    if (had !== undefined)
+      return { plan: current, result: { item: before, note: had } };
     const note: TaskNote = {
-      ts: (o.planNow?.() ?? new Date()).toISOString(),
+      ts: o.once ?? (o.planNow?.() ?? new Date()).toISOString(),
       by,
       text,
     };

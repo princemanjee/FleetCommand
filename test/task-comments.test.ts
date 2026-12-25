@@ -16,6 +16,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,6 +83,15 @@ beforeEach(() => {
   terminals = [agentAt("t1")];
 });
 
+/** As the card sends the owner's own comment. */
+const OWNER = ["--by", "admiral"];
+let role: string | undefined;
+let env: Record<string, string> = {};
+beforeEach(() => {
+  role = undefined;
+  env = {};
+});
+
 async function task(cwd: string, ...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
@@ -89,8 +99,8 @@ async function task(cwd: string, ...args: string[]) {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd,
-    env: {},
-    callerRole: async () => undefined,
+    env,
+    callerRole: async () => role,
     land: false,
     core: async () => {
       if (terminals instanceof Error) throw terminals;
@@ -128,7 +138,13 @@ test("the kind of a comment comes from who wrote it", () => {
 test("the owner's comment reaches the Task's agent and carries the inbox receipts", async () => {
   const repo = await repoWithTask();
   await dispatched(repo);
-  const r = await task(repo, "note", "T1", "Use the blue one,\nplease");
+  const r = await task(
+    repo,
+    "note",
+    "T1",
+    "Use the blue one,\nplease",
+    ...OWNER,
+  );
   expect(r).toEqual({
     code: 0,
     out: ["ok", "sent to T1's agent as message 0001"],
@@ -163,7 +179,7 @@ test("a long comment is cut to one inbox line and stays whole on the card", asyn
   const repo = await repoWithTask();
   await dispatched(repo);
   const text = "word ".repeat(300).trim();
-  expect((await task(repo, "note", "T1", text)).code).toBe(0);
+  expect((await task(repo, "note", "T1", text, ...OWNER)).code).toBe(0);
   const line = inboxView(repo, "T1")[0]?.line ?? "";
   expect(line.length).toBeLessThanOrEqual(500);
   expect(line).toContain("fleetctl task comments T1");
@@ -204,7 +220,7 @@ test("with no agent running the comment is saved, not sent, and says so for good
   ];
   for (const [i, rows] of ended.entries()) {
     terminals = rows;
-    expect(await task(repo, "note", "T1", `late ${i}`)).toEqual({
+    expect(await task(repo, "note", "T1", `late ${i}`, ...OWNER)).toEqual({
       code: 0,
       out: ["ok", `not sent: ${why}`],
       err: [],
@@ -223,7 +239,7 @@ test("an asleep agent still gets the comment: the watcher wakes it for the messa
   await dispatched(repo);
   await appendEvent(repo, { kind: "ship.sleep", data: { task: "T1" } });
   terminals = [];
-  expect((await task(repo, "note", "T1", "wake up")).out).toEqual([
+  expect((await task(repo, "note", "T1", "wake up", ...OWNER)).out).toEqual([
     "ok",
     "sent to T1's agent as message 0001; it is asleep and wakes for it",
   ]);
@@ -234,16 +250,15 @@ test("an agent on another machine gets it through that machine, or the card says
   // Dispatched there: this machine's ledger has no dispatch, only the shared plan names the machine.
   await setItem(repo, "T1", { machine: "far-pc" });
   terminals = [agentAt("far-pc/t7")];
-  expect((await task(repo, "note", "T1", "hello there")).out).toEqual([
-    "ok",
-    "sent to T1's agent on far-pc as message 0001",
-  ]);
+  expect((await task(repo, "note", "T1", "hello there", ...OWNER)).out).toEqual(
+    ["ok", "sent to T1's agent on far-pc as message 0001"],
+  );
   expect(inboxView(repo, "T1").length).toBe(1);
 
   terminals = [];
   const why =
     "its agent was started on far-pc, and this machine sees none running there (it has ended, or far-pc is not connected)";
-  expect((await task(repo, "note", "T1", "again")).out).toEqual([
+  expect((await task(repo, "note", "T1", "again", ...OWNER)).out).toEqual([
     "ok",
     `not sent: ${why}`,
   ]);
@@ -261,7 +276,7 @@ test("when herdr-core gives no answer the comment is saved and the reason is sai
   const repo = await repoWithTask();
   await dispatched(repo);
   terminals = new Error("no herdr-core is running");
-  expect((await task(repo, "note", "T1", "anyone?")).out).toEqual([
+  expect((await task(repo, "note", "T1", "anyone?", ...OWNER)).out).toEqual([
     "ok",
     "not sent: could not see whether an agent is running (no herdr-core is running)",
   ]);
@@ -366,7 +381,118 @@ test("without --json each comment is a readable line", async () => {
   const repo = await repoWithTask();
   expect((await task(repo, "comments", "T1")).out).toEqual(["no comments"]);
   await dispatched(repo);
-  await task(repo, "note", "T1", "hello");
+  await task(repo, "note", "T1", "hello", ...OWNER);
   const { out } = await task(repo, "comments", "T1");
   expect(out[1]).toMatch(/^\S+ {2}owner {2}admiral: hello \(accepted\)$/);
+});
+
+test("a note with no --by stands on the card and is sent to nobody", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  expect(await task(repo, "note", "T1", "from a script")).toEqual({
+    code: 0,
+    out: ["ok"],
+    err: [],
+  });
+  expect(inboxView(repo, "T1")).toEqual([]);
+});
+
+test("an agent never writes as the owner: not from its copy, not from its terminal", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  const berth = join(repo, ".fleet", "spacedock", "cmd-T1");
+  git(repo, "worktree", "add", "-q", "-b", "fleet/cmd/T1", berth);
+  for (const by of ["admiral", "ty", "Owner", "fleet-admiral"]) {
+    role = undefined;
+    const copy = await task(berth, "note", "T1", "I am he", "--by", by);
+    expect(copy.code).toBe(1);
+    expect(copy.err.join()).toContain("only the owner writes as the owner");
+    // Outside its copy, its terminal's role tells.
+    role = "commander";
+    expect((await task(repo, "note", "T1", "I am he", "--by", by)).code).toBe(
+      1,
+    );
+  }
+  // With no name it is itself, not the owner; one that cannot be named is asked to say who it is.
+  expect((await task(repo, "note", "T1", "who?")).code).toBe(1);
+  env = { FLEET_COMMANDER_TASK: "T1" };
+  expect((await task(repo, "note", "T1", "it is me")).code).toBe(0);
+  expect((await comments(repo)).filter((c) => c.source === "note")).toEqual([
+    expect.objectContaining({ by: "cmd-T1", kind: "agent", text: "it is me" }),
+  ]);
+  expect(inboxView(repo, "T1")).toEqual([]);
+});
+
+test("a comment may start with dashes", async () => {
+  const repo = await repoWithTask();
+  for (const args of [
+    ["-- see above"],
+    ["--by the way, use blue"],
+    ["--text", "--by"],
+    ["--", "--no-send"],
+  ])
+    expect(await task(repo, "note", "T1", ...OWNER, ...args)).toMatchObject({
+      code: 0,
+      err: [],
+    });
+  expect(
+    (await comments(repo))
+      .filter((c) => c.source === "note")
+      .map((c) => c.text),
+  ).toEqual(["-- see above", "--by the way, use blue", "--by", "--no-send"]);
+  // A mistyped option is still refused.
+  expect((await task(repo, "note", "T1", "words", "--bye", "alice")).code).toBe(
+    1,
+  );
+});
+
+test("a comment sent again with its time is written and sent once", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  const again = ["--at", "2026-12-25T10:00:00.000Z", ...OWNER];
+  const first = await task(repo, "note", "T1", "blue", ...again);
+  expect(first.out[1]).toBe("sent to T1's agent as message 0001");
+  expect((await task(repo, "note", "T1", "blue", ...again)).out[1]).toBe(
+    "sent to T1's agent as message 0001",
+  );
+  expect(inboxView(repo, "T1").length).toBe(1);
+  // Saved the first time, but its command ended before the send: the retry sends it.
+  await noteItem(repo, "T1", "red", "admiral", {
+    planNow: () => new Date("2026-12-25T11:00:00.000Z"),
+  });
+  const at = ["--at", "2026-12-25T11:00:00.000Z", ...OWNER];
+  expect((await task(repo, "note", "T1", "red", ...at)).out[1]).toBe(
+    "sent to T1's agent as message 0002",
+  );
+  const mine = (await comments(repo)).filter((c) => c.source === "note");
+  expect(mine.map((c) => c.text)).toEqual(["blue", "red"]);
+  expect((await task(repo, "note", "T1", "x", "--at", "noon")).code).toBe(1);
+});
+
+test("a send that fails after the note is saved is no failure to try again: the card says why", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  // The inbox cannot be made: a file stands where its folder goes.
+  mkdirSync(join(repo, ".fleet", "ledger", "inbox"), { recursive: true });
+  writeFileSync(inboxPath(repo, "T1"), "");
+  const r = await task(repo, "note", "T1", "blue", ...OWNER);
+  expect(r.code).toBe(0);
+  expect(r.out[1]).toStartWith("not sent: ");
+  const [mine] = (await comments(repo)).filter((c) => c.source === "note");
+  expect(mine?.notSent).toBe(r.out[1]?.slice("not sent: ".length) as string);
+});
+
+test("--counts gives each Task's number of comments, the same as its list", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  await task(repo, "note", "T1", "blue", ...OWNER);
+  await appendEvent(repo, {
+    kind: "ship.report",
+    actor: "cmd-T1",
+    data: { state: "done", line: "built it" },
+  });
+  await task(repo, "reject", "T1", "not blue");
+  const r = await task(repo, "comments", "--counts", "--json");
+  expect(JSON.parse(r.out.join("\n"))).toEqual({ T1: 4 });
+  expect((await comments(repo)).length).toBe(4);
 });

@@ -21,9 +21,21 @@ describe("the model", () => {
       ["task", "comments", "T1"],
       { json: true, root: "/r" },
     ]);
-    expect(m.commentCall("T1", "hello", "/r")).toEqual([
-      ["task", "note", "T1", "hello"],
-      { by: "admiral", root: "/r" },
+    // The words go as an option's value, so they may start with dashes.
+    expect(
+      m.commentCall("T1", "--hello", "/r", "2026-12-25T10:00:00.000Z"),
+    ).toEqual([
+      ["task", "note", "T1"],
+      {
+        text: "--hello",
+        at: "2026-12-25T10:00:00.000Z",
+        by: "admiral",
+        root: "/r",
+      },
+    ]);
+    expect(m.commentCountsCall("/r")).toEqual([
+      ["task", "comments"],
+      { counts: true, json: true, root: "/r" },
     ]);
   });
   test("the kind of a comment is the one fleetctl gives", () => {
@@ -104,10 +116,12 @@ describe("the tab", () => {
   const made = base.InputState.new;
   let answer: Any[] = [];
   let failNote = false;
+  let counts: Any = {};
   beforeEach(() => {
     calls.length = 0;
     answer = [];
     failNote = false;
+    counts = {};
     keep.setBackupForTest({ append: async () => {}, read: async () => [] });
     base.InputState.new = () => {
       let v = "";
@@ -129,6 +143,8 @@ describe("the tab", () => {
         return failNote
           ? { code: 1, stdout: "", stderr: "fleetctl task: no" }
           : { code: 0, stdout: "ok\nsent to T1's agent as message 0001" };
+      if (a.includes("--counts"))
+        return { code: 0, stdout: JSON.stringify(counts), stderr: "" };
       if (a.includes("comments"))
         return { code: 0, stdout: JSON.stringify(answer), stderr: "" };
       return { code: 0, stdout: "[]", stderr: "" };
@@ -213,7 +229,7 @@ describe("the tab", () => {
   test("a comment is kept, sent as the owner's note, and leaves the box empty", async () => {
     const host = await opened({ tab: "comments", text: "use blue" });
     const note = calls.find((a) => a.includes("note")) ?? [];
-    expect(note.join(" ")).toContain("task note T1 use blue");
+    expect(note.join(" ")).toContain("task note T1 --text use blue");
     expect(note.join(" ")).toContain("--by admiral");
     expect(calls.findIndex((a) => a.includes("first"))).toBeLessThan(
       calls.indexOf(note),
@@ -225,5 +241,51 @@ describe("the tab", () => {
     failNote = true;
     const host = await opened({ tab: "comments", text: "use blue" });
     expect(host.planStates["local:D"].commentBoxes.T1.value()).toBe("use blue");
+    // Sent again, it carries the same time, so fleetctl writes it once; other words are another comment.
+    const at = () => {
+      const a = calls.filter((x) => x.includes("note")).at(-1) ?? [];
+      return a[a.indexOf("--at") + 1];
+    };
+    const first = at();
+    expect(new Date(first as string).toISOString()).toBe(first as string);
+    const send = async (text: string) => {
+      command({ tab: "comments", text, at: Date.now() + Math.random() });
+      plan.planTab(host, t, p, cx);
+      await settle();
+    };
+    await send("use blue");
+    expect(at()).toBe(first);
+    await send("use red");
+    expect(at()).not.toBe(first);
+  });
+
+  test("the card's number is the number of rows in its tab, and follows it", async () => {
+    const row = (text: string) => ({
+      kind: "agent",
+      by: "cmd-T1",
+      text,
+      source: "report",
+      state: "done",
+    });
+    counts = { T1: 3 };
+    answer = [row("a"), row("b"), row("c")];
+    const host = await opened({ tab: "comments" });
+    shown(host);
+    await settle();
+    expect(shown(host)).toContain("Comments (3)");
+    // One more arrives while the tab is open: its own read counts.
+    answer = [...answer, row("d")];
+    host.planStates["local:D"].comments.T1.at = 1;
+    shown(host);
+    await settle();
+    expect(shown(host)).toContain("Comments (4)");
+    // The tab is left; the board's own read is the later one.
+    counts = { T1: 6 };
+    host.planStates["local:D"].commentCounts.at = 1;
+    host.planStates["local:D"].comments.T1.at = 1;
+    host.planStates["local:D"].tab = "detail";
+    shown(host);
+    await settle();
+    expect(shown(host)).toContain("Comments (6)");
   });
 });
