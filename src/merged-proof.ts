@@ -82,6 +82,21 @@ export interface MergedProofInput {
   since?: number;
   /** How long origin may take to answer. */
   timeoutMs?: number;
+  /** A sweep's one look at the repository (`repoSnapshot`), so each Task does not start git for the same names. */
+  snap?: RepoSnapshot;
+}
+
+/** The branch names a sweep needs, read once for all its Tasks. */
+export interface RepoSnapshot {
+  /** The default branch's name. */
+  name: string;
+  hasOrigin: boolean;
+  /** The default branch and every Task branch, here and as origin's names stand here: full name to commit. */
+  refs: Map<string, string>;
+  /** The commits among those that are in the default branch (origin's where there is an origin). */
+  inDefault: Set<string>;
+  /** Filled as the sweep goes: the commits made straight on a default branch commit, read once. */
+  direct?: Map<string, DirectCommit[]>;
 }
 
 /** How long origin may take to answer: a hung origin must not hold `fleetctl bearings` up for longer. */
@@ -187,6 +202,46 @@ export function ownChangedFiles(
   return count;
 }
 
+/** One look at the repository for a sweep over many Tasks: two git calls in place of several per Task. */
+export function repoSnapshot(root: string): RepoSnapshot | undefined {
+  const name = defaultBranchName(root);
+  if (name === undefined) return undefined;
+  const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
+  const task = [
+    `refs/heads/${BERTH_BRANCH_PREFIX}`,
+    `refs/remotes/origin/${BERTH_BRANCH_PREFIX}`,
+  ];
+  const all = git(
+    root,
+    [
+      "for-each-ref",
+      "--format=%(objectname) %(refname)",
+      `refs/heads/${name}`,
+      `refs/remotes/origin/${name}`,
+      ...task,
+    ],
+    60_000,
+  );
+  if (!all.ok) return undefined;
+  const refs = new Map<string, string>();
+  for (const l of all.out.split("\n")) {
+    const at = l.indexOf(" ");
+    if (at > 0) refs.set(l.slice(at + 1).trim(), l.slice(0, at));
+  }
+  const inDefault = new Set<string>();
+  const base = hasOrigin ? `refs/remotes/origin/${name}` : `refs/heads/${name}`;
+  if (refs.has(base)) {
+    const merged = git(
+      root,
+      ["for-each-ref", `--merged=${base}`, "--format=%(objectname)", ...task],
+      60_000,
+    );
+    if (!merged.ok) return undefined;
+    for (const l of merged.out.split("\n")) if (l !== "") inDefault.add(l);
+  }
+  return { name, hasOrigin, refs, inDefault };
+}
+
 function ancestor(root: string, a: string, b: string): boolean {
   return git(root, ["merge-base", "--is-ancestor", a, b]).ok;
 }
@@ -208,6 +263,43 @@ function nothingToMerge(root: string, tip: string, base: string): boolean {
   return tree.ok && tree.out !== "" && merged.out.split("\n")[0] === tree.out;
 }
 
+/** A commit made straight on the default branch (no merge): when (s), and the files it changes. */
+interface DirectCommit {
+  commit: string;
+  at: number;
+  files: Set<string>;
+}
+
+/** The newest 300 commits made straight on `range` that are no merge, newest first. */
+function directCommits(root: string, range: string): DirectCommit[] {
+  const log = git(
+    root,
+    [
+      "log",
+      "--first-parent",
+      "--no-merges",
+      "-n",
+      "300",
+      "--format=%x01%H %ct",
+      "--name-only",
+      range,
+    ],
+    60_000,
+  );
+  if (!log.ok) return [];
+  const out: DirectCommit[] = [];
+  for (const entry of log.out.split("\x01")) {
+    const [head, ...touched] = entry
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "");
+    const [commit, at] = (head ?? "").split(" ");
+    if (commit === undefined || commit === "") continue;
+    out.push({ commit, at: Number(at) || 0, files: new Set(touched) });
+  }
+  return out;
+}
+
 /**
  * A commit made straight on `base` since `from` (ms), not on `tip` and no merge, that changes every file `tip`
  * changes against the place it left `base`: it may be a squash of `tip` (one commit holding all its files)
@@ -219,35 +311,26 @@ function squashedThenChanged(
   tip: string,
   base: string,
   from: number,
+  snap?: RepoSnapshot,
 ): string | undefined {
-  const fork = git(root, ["merge-base", base, tip]);
-  if (!fork.ok || fork.out === "") return undefined;
-  const mine = git(root, ["diff", "--name-only", fork.out, tip], 60_000);
+  // The commits made straight on `base`: read once for a sweep, else those `tip` lacks.
+  let direct: DirectCommit[] | undefined;
+  if (snap !== undefined) {
+    snap.direct ??= new Map();
+    direct = snap.direct.get(base);
+    if (direct === undefined) {
+      direct = directCommits(root, base);
+      snap.direct.set(base, direct);
+    }
+  } else direct = directCommits(root, `${tip}..${base}`);
+  const since = Math.floor(from / 1000);
+  const made = direct.filter((c) => c.at >= since);
+  if (made.length === 0) return undefined;
+  // What the branch changes against the place it left `base`.
+  const mine = git(root, ["diff", "--name-only", `${base}...${tip}`], 60_000);
   if (!mine.ok || mine.out === "") return undefined;
   const files = mine.out.split("\n");
-  const log = git(
-    root,
-    [
-      "log",
-      "--first-parent",
-      "--no-merges",
-      `--since=@${Math.floor(from / 1000)}`,
-      "-n",
-      "300",
-      "--format=%x01%H",
-      "--name-only",
-      `${fork.out}..${base}`,
-    ],
-    60_000,
-  );
-  if (!log.ok) return undefined;
-  for (const entry of log.out.split("\x01")) {
-    const [commit, ...touched] = entry
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l !== "");
-    if (commit === undefined) continue;
-    const has = new Set(touched);
+  for (const { commit, files: has } of made) {
     // A squash leaves the branch's files as the branch had them: where they differ, it is another commit
     // that touched the same files, and the branch is plainly not merged.
     if (
@@ -525,27 +608,37 @@ export function mergedProof(
     why,
     origin,
   });
-  const name = input.base ?? defaultBranchName(root);
+  const snap = input.snap;
+  const name = input.base ?? snap?.name ?? defaultBranchName(root);
   if (name === undefined)
     return no(true, "this repository's default branch cannot be found");
-  const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
+  const hasOrigin =
+    snap?.hasOrigin ?? git(root, ["remote", "get-url", "origin"]).ok;
+  /** The commit a branch name stands at: from the sweep's one look when there is one. */
+  const tipOf = (ref: string): string | undefined =>
+    snap !== undefined ? snap.refs.get(ref) : commitOf(root, ref);
+  const seen = new Set(snap?.refs.values() ?? []);
   // Done needs origin's default branch: a merge that is only on this machine's own, never pushed, is on no
   // other machine. A repository with no origin has its own default branch alone.
+  const baseRef =
+    hasOrigin || input.originOnly === true
+      ? `refs/remotes/origin/${name}`
+      : `refs/heads/${name}`;
   const bases = (): string[] => {
-    const sha = commitOf(
-      root,
-      hasOrigin || input.originOnly === true
-        ? `refs/remotes/origin/${name}`
-        : `refs/heads/${name}`,
-    );
+    const sha = tipOf(baseRef);
     return sha === undefined ? [] : [sha];
   };
   let known = bases();
   /** The base `tip` is on, and whether it is in it (not only squashed into it). */
   const on = (tip: string): { base: string; inIt: boolean } | undefined => {
-    if (commitOf(root, tip) === undefined) return undefined;
+    if (!seen.has(tip) && commitOf(root, tip) === undefined) return undefined;
     for (const b of known)
-      if (ancestor(root, tip, b)) return { base: b, inIt: true };
+      if (
+        snap !== undefined && seen.has(tip) && b === snap.refs.get(baseRef)
+          ? snap.inDefault.has(tip)
+          : ancestor(root, tip, b)
+      )
+        return { base: b, inIt: true };
     for (const b of known)
       if (nothingToMerge(root, tip, b)) return { base: b, inIt: false };
     return undefined;
@@ -553,7 +646,7 @@ export function mergedProof(
   const notOn = (tip: string, what: string, origin = "none") => {
     // A squash of it that the default branch changed afterwards reads the same as work never merged.
     for (const b of known) {
-      const later = squashedThenChanged(root, tip, b, from);
+      const later = squashedThenChanged(root, tip, b, from, snap);
       if (later !== undefined)
         return no(
           true,
@@ -572,8 +665,8 @@ export function mergedProof(
   }
   const sent = lastSent(records, task);
   const reported = lastReportedCommit(records, task, sent);
-  const local = commitOf(root, `refs/heads/${branch}`);
-  const tracking = commitOf(root, `refs/remotes/origin/${branch}`);
+  const local = tipOf(`refs/heads/${branch}`);
+  const tracking = tipOf(`refs/remotes/origin/${branch}`);
 
   // Only work since the Task was last started counts: an earlier merge of it proves nothing about this round.
   const from = Math.max(sent, input.since ?? 0);

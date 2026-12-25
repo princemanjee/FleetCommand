@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
+import { gitStartCount } from "../src/git-run.ts";
 import { branchHome } from "../src/land-branch.ts";
 import { appendEvent, type LedgerRecord } from "../src/ledger.ts";
 import {
@@ -1031,7 +1032,7 @@ describe("a sweep over many Tasks", () => {
         "#!/bin/sh",
         `n=$(wc -l < "${fwd(log)}" | tr -d ' ')`,
         `echo asked >> "${fwd(log)}"`,
-        `if [ "$n" -ge "$(cat "${fwd(slow)}")" ]; then sleep 4 >/dev/null 2>&1; exit 1; fi`,
+        `if [ "$n" -ge "$(cat "${fwd(slow)}")" ]; then sleep 12 >/dev/null 2>&1; exit 1; fi`,
         'exec git upload-pack "$@"',
         "",
       ].join("\n"),
@@ -1051,7 +1052,10 @@ describe("a sweep over many Tasks", () => {
     const { rog, calls } = fleet();
     // Nothing read yet: the sweep asks nobody, closes nothing and says why.
     let t0 = performance.now();
+    const g0 = gitStartCount();
     const first = await sweep(rog);
+    // Git is started a few times for the whole sweep, not several times for each Task.
+    expect(gitStartCount() - g0).toBeLessThan(10);
     expect(performance.now() - t0).toBeLessThan(5000);
     expect(calls()).toBe(0);
     expect(first.closed).toEqual([]);
@@ -1065,7 +1069,9 @@ describe("a sweep over many Tasks", () => {
     const asked = calls();
     expect(asked).toBe(1 + 1 + COUNT / 5);
     t0 = performance.now();
+    const g1 = gitStartCount();
     const r = await sweep(rog);
+    expect(gitStartCount() - g1).toBeLessThan(120);
     expect(performance.now() - t0).toBeLessThan(5000);
     expect(calls()).toBe(asked);
     expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
@@ -1077,7 +1083,7 @@ describe("a sweep over many Tasks", () => {
     const { rog, calls, slowFrom } = fleet();
     // The ls-remote, main and the first two groups arrive; after that origin does not answer in time.
     slowFrom(4);
-    const cut = await readOrigin(rog, { timeoutMs: 1500, budgetMs: 2500 });
+    const cut = await readOrigin(rog, { timeoutMs: 5000, budgetMs: 6000 });
     expect(cut.ok).toBe(true);
     expect(cut.read).toEqual(ids.slice(0, 10));
     expect(cut.left.length).toBe(15);

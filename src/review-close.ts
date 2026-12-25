@@ -35,7 +35,11 @@ import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
-import { type MergedProofInput, mergedProof } from "./merged-proof.ts";
+import {
+  type MergedProofInput,
+  mergedProof,
+  repoSnapshot,
+} from "./merged-proof.ts";
 import { originFresh, readOriginRead } from "./origin-read.ts";
 import {
   acceptItem,
@@ -169,6 +173,7 @@ export async function settleReviews(
   // The sweep never asks origin (task P30.SS1.SH1.T67): the watcher reads it, and what it read says what may be
   // gone by here. With no reading, or an old one, a Task that is not proven merged is "cannot know".
   const seen = readOriginRead(root);
+  const snap = tasks.length > 0 ? repoSnapshot(root) : undefined;
   if (tasks.length > 0 && seen.main !== undefined) out.originRead = seen.main;
   for (const t of tasks) {
     // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
@@ -177,6 +182,7 @@ export async function settleReviews(
       records,
       since: Date.parse(t.started ?? "") || 0,
       ...originFresh(seen, t.id),
+      ...(snap === undefined ? {} : { snap }),
     });
     if (!proof.merged && proof.unknown)
       out.unproven.push({ task: t.id, why: proof.why });
