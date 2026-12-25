@@ -12,7 +12,7 @@ import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo, liveDownNote } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
-import { createPages } from "./pagecache.js";
+import { createPages, createSaves } from "./pagecache.js";
 import { drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
 import { liveSync } from "./decisions.js";
 import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
@@ -314,6 +314,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         onBatch: () => redraw.request(),
       });
       mine = client;
+      const saves = createSaves({ now: Date.now, sleep, onError: (e) => trace(`the page's copy was not saved: ${String(e?.message ?? e).split(/\r?\n/)[0]}`) });
       const fill = createFill({
         values: liveValues(),
         now: Date.now,
@@ -333,7 +334,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
               const first = !pages.ready() || !pages.chatsReady();
               const r = await client.pollOne(plan.reads, plan.urgent);
               if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
-              await plan.done();
+              await saves((x) => plan.done(x));
               changed ||= r.changed || first; // a page that turned out to hold nothing must stop saying "reading"
               if (pages.current() === plan.name && pages.chatsReady()) return changed;
               if (changed) copyChanged();
