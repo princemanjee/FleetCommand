@@ -4,12 +4,12 @@
 //
 // On Windows the timer is real too: a scheduled task under a name of its own, made by the same code as the installed
 // one (src/watch-autostart.ts) and removed at the end. Elsewhere this program runs the timer's own command,
-// `fleetctl watch --ensure`, once a minute. The account's own timer, core, watcher and window are never touched.
+// `fleetctl watch --ensure`, every 30 s. The account's own timer, core, watcher and window are never touched.
 //   1. The watcher is killed: back within a minute, by the timer alone.
 //   2. The core and all in it are ended the way it went on 24 Dec 2026 (the whole process tree at once), then the core
 //      is started again and its kept terminal comes back holding a shell: back within a minute, one watcher only.
 //   3. `fleetctl watch stop`: still stopped after the timer ran again; `fleetctl watch --terminal` starts it.
-// After 1 the timer is asked to run at once (`schtasks /run`), so the whole proof takes about two minutes.
+// 1 and 2 wait for the timer itself; in 3 it is asked to run at once (`schtasks /run`). About a minute and a half.
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -178,11 +178,11 @@ try {
   if (win) {
     const r = await enableAutostart(timer);
     check(r.ok && r.line.includes("scheduled task"), r.line);
-  } else ticking = setInterval(tick, 60_000);
+  } else ticking = setInterval(tick, 30_000);
 
   say("---- 1. the watcher is killed");
   processTreeEnd(pid);
-  pid = await back("back by the timer alone", pid, 65_000);
+  pid = await back("back by the timer alone", pid);
   await sleep(1000);
   check(watchers() === 1, `watchers running: ${watchers()}`);
   check(told().length === 1, `the First Mate is told: ${told()[0]?.line}`);
@@ -203,8 +203,7 @@ try {
   say(
     `kept terminals: ${kept.map((t) => `${t.name} running ${t.foreground?.argv?.join(" ")}`).join("; ")}`,
   );
-  tick();
-  pid = await back("back after the core's restart", pid);
+  pid = await back("back after the core's restart, by the timer alone", pid);
   await sleep(1000);
   check(watchers() === 1, `watchers running: ${watchers()}`);
 

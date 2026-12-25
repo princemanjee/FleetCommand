@@ -4,14 +4,14 @@
 // no machine ran `fleetctl watch`: only `fleetctl hq` started it, and nothing started it again after a reboot.
 // Now each machine has a per-user timer that runs `fleetctl watch --ensure`, which waits for herdr-core
 // and makes sure one watcher runs in its own kept terminal (`watch --terminal`):
-//   macOS    a LaunchAgent, ~/Library/LaunchAgents/com.fleetcommand.watcher.plist: at login and every minute.
+//   macOS    a LaunchAgent, ~/Library/LaunchAgents/com.fleetcommand.watcher.plist: at login and every 30 s.
 //            The watcher itself runs under herdr-core, which may read ~/Documents (where Mac spacedocks live);
 //            the agent only asks the core to start it.
-//   Windows  a scheduled task of the signed-in user (no administrator needed): every minute, on battery too,
+//   Windows  a scheduled task of the signed-in user (no administrator needed): every 30 s, on battery too,
 //            through `conhost.exe --headless`, so no console window opens. Where the task is refused, a value in
 //            HKCU\Software\Microsoft\Windows\CurrentVersion\Run, at login only.
 //   Linux    a systemd user timer, ~/.config/systemd/user/fleet-watcher.{service,timer}: at boot and every
-//            minute. A machine with no systemd user session gets a line saying so.
+//            30 s. A machine with no systemd user session gets a line saying so.
 // Each of the three starts no second run while one is still going (one waiting for the core, say).
 // Task P30.SS1.SH1.T38: Windows had only the Run value. On 24 Dec 2026 FleetCommand's window, its core and the
 // watcher (one process tree) were all ended at 16:46; the window was opened again at 19:21 and nothing started the
@@ -26,8 +26,11 @@ export const RUN_VALUE = "FleetCommand watcher";
 export const UNIT = "fleet-watcher";
 /** The Windows scheduled task. */
 export const TASK_NAME = "FleetCommand watcher";
-/** How often `watch --ensure` runs (a watcher that ended is started again). */
-export const EVERY_SECONDS = 60;
+/**
+ * How often `watch --ensure` runs (a watcher that ended is started again). Half a minute, so that with the start itself
+ * a watcher is back within a minute at worst.
+ */
+export const EVERY_SECONDS = 30;
 
 export type Platform = "darwin" | "win32" | "linux";
 export interface RunResult {
@@ -73,7 +76,7 @@ export const plistPath = (home: string) =>
 export const unitDir = (home: string) =>
   join(home, ".config", "systemd", "user");
 
-const every = EVERY_SECONDS === 60 ? "minute" : `${EVERY_SECONDS} s`;
+const every = `${EVERY_SECONDS} s`;
 
 /** The LaunchAgent: `fleetctl watch --ensure` at login and every EVERY_SECONDS. */
 export function launchAgentPlist(program: string, home: string): string {
@@ -108,29 +111,33 @@ export function runValue(program: string): string {
   return `conhost.exe --headless "${program}" watch --ensure`;
 }
 
+const TASK_STARTS = ["2026-01-01T00:00:00", "2026-01-01T00:00:30"];
 const TASK_PROGRAM = "conhost.exe";
 const taskArguments = (program: string) =>
   runValue(program).slice(TASK_PROGRAM.length + 1);
 
 /**
- * The scheduled task. The repetition has no end, a missed run (the machine was off or asleep) is made up, a run still
+ * The scheduled task. Windows repeats a trigger once a minute at most, so there are two, half a minute apart. The repetition has no end, a missed run (the machine was off or asleep) is made up, a run still
  * going is never joined by a second, and a laptop on battery is served too (Windows leaves it out by default).
  */
 export function taskXml(program: string): string {
+  const triggers = TASK_STARTS.map(
+    (at) => `    <TimeTrigger>
+      <Repetition>
+        <Interval>PT1M</Interval>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+      <StartBoundary>${at}</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>`,
+  ).join("\n");
   return `<?xml version="1.0"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Description>Keeps the FleetCommand watcher running (fleetctl watch autostart)</Description>
   </RegistrationInfo>
   <Triggers>
-    <TimeTrigger>
-      <Repetition>
-        <Interval>PT${EVERY_SECONDS / 60}M</Interval>
-        <StopAtDurationEnd>false</StopAtDurationEnd>
-      </Repetition>
-      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
-      <Enabled>true</Enabled>
-    </TimeTrigger>
+${triggers}
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -173,9 +180,9 @@ ExecStart=${q} watch --ensure
 Description=Keep the FleetCommand watcher running
 
 [Timer]
-OnBootSec=30
+OnBootSec=${EVERY_SECONDS}
 OnUnitActiveSec=${EVERY_SECONDS}
-AccuracySec=5
+AccuracySec=1
 
 [Install]
 WantedBy=timers.target
@@ -222,7 +229,9 @@ export async function autostartStatus(
         command,
         stale:
           command !== runValue(d.program) ||
-          part("Interval") !== `PT${EVERY_SECONDS / 60}M`,
+          !TASK_STARTS.every((at) =>
+            t.stdout.includes(`<StartBoundary>${at}<`),
+          ),
       };
     }
     const r = await d.run(["reg", "query", RUN_KEY, "/v", RUN_VALUE]);

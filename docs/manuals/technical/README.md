@@ -520,7 +520,7 @@ flowchart LR
 - A stop at any moment loses no record.
 - With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.
 
-- A timer outside herdr-core runs `fleetctl watch --ensure` every minute, so a watcher that ended is started again, once. `fleetctl watch stop` is kept until someone starts it.
+- A timer outside herdr-core runs `fleetctl watch --ensure` every 30 seconds, so a watcher that ended is started again, once. `fleetctl watch stop` is kept until someone starts it.
 - When it is back after being down, the First Mate is told how long it was gone.
 
 Commands: `fleetctl watch --terminal`, `watch --background`, `watch status`, `watch stop`, `watch restart`, `watch autostart`.

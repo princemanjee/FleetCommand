@@ -84,7 +84,7 @@ function fake(
 }
 
 describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machine", () => {
-  test("macOS: a LaunchAgent that runs `watch --ensure` at login and every minute, loaded with launchctl", async () => {
+  test("macOS: a LaunchAgent that runs `watch --ensure` at login and every 30 s, loaded with launchctl", async () => {
     const { d, files, ran } = fake("darwin");
     expect((await autostartStatus(d)).on).toBe(false);
     const r = await enableAutostart(d);
@@ -93,7 +93,7 @@ describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machin
     expect(plist).toContain("<string>/opt/fleet/bin/fleetctl</string>");
     expect(plist).toContain("<string>--ensure</string>");
     expect(plist).toContain("<key>RunAtLoad</key>");
-    expect(plist).toContain("<integer>60</integer>");
+    expect(plist).toContain("<integer>30</integer>");
     expect(ran).toContainEqual([
       "launchctl",
       "bootstrap",
@@ -120,11 +120,11 @@ describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machin
       const { d, files } = fake(platform);
       await enableAutostart(d);
       const [path, text] = [...files].find(([, t]) =>
-        /<integer>60<|OnUnitActiveSec=60/.test(t),
+        /<integer>30<|OnUnitActiveSec=30/.test(t),
       ) as [string, string];
       files.set(
         path,
-        text.replace(/(<integer>|OnUnitActiveSec=)60/, (_, k) => `${k}300`),
+        text.replace(/(<integer>|OnUnitActiveSec=)30/, (_, k) => `${k}300`),
       );
       expect((await autostartStatus(d)).stale).toBe(true);
       await enableAutostart(d);
@@ -132,13 +132,13 @@ describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machin
     }
   });
 
-  test("P30.SS1.SH1.T38, Windows: a scheduled task every minute, on battery too, one run at a time; the Run value goes", async () => {
+  test("P30.SS1.SH1.T38, Windows: a scheduled task every 30 s, on battery too, one run at a time; the Run value goes", async () => {
     const { d, files, ran } = fake("win32", "D:/R&D/bin/fleetctl.exe");
     await d.run(["reg", "add", RUN_KEY, "/d", runValue(d.program)]);
     expect(await autostartStatus(d)).toMatchObject({ on: true, stale: true });
     const r = await enableAutostart(d);
     expect(r).toMatchObject({ ok: true });
-    expect(r.line).toContain("every minute");
+    expect(r.line).toContain("every 30 s");
     expect(files.size).toBe(0); // the task's file is taken away again
     expect(await autostartStatus(d)).toMatchObject({
       on: true,
@@ -147,7 +147,10 @@ describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machin
     });
     expect((await d.run(["reg", "query", RUN_KEY])).code).toBe(1);
     const task = taskXml(d.program);
-    expect(task).toContain("<Interval>PT1M</Interval>");
+    // Windows repeats a trigger once a minute at most: two of them, half a minute apart.
+    expect(task.match(/<Interval>PT1M</g)).toHaveLength(2);
+    expect(task).toContain("T00:00:00</StartBoundary>");
+    expect(task).toContain("T00:00:30</StartBoundary>");
     expect(task).toContain("<MultipleInstancesPolicy>IgnoreNew<");
     expect(task).toContain("<DisallowStartIfOnBatteries>false<");
     expect(task).toContain("<RunLevel>LeastPrivilege<");
