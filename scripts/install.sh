@@ -24,7 +24,8 @@
 # `uname -m`) is downloaded when the latest release carries it (from 0.10.2).
 #
 # Safe to run again: each step skips what is already there, and a second run brings fleetctl and
-# FleetView up to date. A step that fails stops the install and says what to do.
+# FleetView up to date. A step that fails stops the install and says what to do; a clone or a
+# download this run made and could not finish is taken away again.
 set -eu
 
 # Everything runs from main, called on the last line, so a download cut short runs nothing.
@@ -63,7 +64,16 @@ main() {
   n=0
   title=start
   work=
-  trap 'if [ -n "$work" ]; then rm -rf "$work"; fi' EXIT
+  # What this run put there for FleetCommand and has not finished; empty once it is installed.
+  made_dir=
+  made_rel=
+  made_bin=
+  trap 'if [ -n "$work" ]; then rm -rf "$work"; fi; undo_half_made' EXIT
+  # A signal (an ssh session that ends) goes through the same clean-up.
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 141' PIPE
+  trap 'exit 143' TERM
 
   case "$(uname -s)" in
     Darwin) os=mac ;;
@@ -167,7 +177,14 @@ main() {
     fi
   fi
   herdr_app_check
+  if [ "$dry" = 0 ] && ! have fleetctl && [ ! -e "$HOME/.local/bin/fleetctl" ]; then
+    made_bin="$HOME/.local/bin/fleetctl"
+  fi
   if [ "$mode" = download ]; then install_release; else install_clone; fi
+  # FleetCommand is in: a later step that fails leaves it there.
+  made_dir=
+  made_rel=
+  made_bin=
 
   step "Agent programs"
   agent "Claude Code" claude bash https://claude.ai/install.sh
@@ -236,6 +253,23 @@ fail() {
   } >&2
   exit 1
 }
+
+# Take away the clone, the unpacked release and the fleetctl this run made when the install stops
+# before they work, so no half-made copy is left. What was there before the run is never touched.
+undo_half_made() {
+  for made in "$made_dir" "$made_rel" "$made_bin"; do
+    if [ -n "$made" ] && [ -e "$made" ]; then
+      if rm -rf "$made"; then
+        say "Removed the half-made copy: $made" >&2 || true
+      else
+        say "Could not remove the half-made copy: $made" >&2 || true
+      fi
+    fi
+  done
+}
+
+# absent <folder>: true when there is no such folder, or it is empty.
+absent() { [ ! -e "$1" ] || { [ -d "$1" ] && [ -z "$(ls -A "$1")" ]; }; }
 
 # run <command...>: run it, or in a dry run print it.
 run() {
@@ -384,6 +418,7 @@ install_release() {
     (cd "$work/release" && check_sum) ||
       fail "The download of $archive ($tag) does not match its checksum; nothing was installed." \
         "Run this again; if it happens twice, tell the maintainer."
+    if absent "$rel"; then made_rel=$rel; fi
     rm -rf "$rel"
     mkdir -p "$rel"
     tar -xzf "$work/release/$archive" -C "$rel"
@@ -411,6 +446,7 @@ install_clone() {
         "Commit or set aside the changes there (git -C $dir status), then run this again."
   else
     run mkdir -p "$(dirname "$dir")"
+    if [ "$dry" = 0 ] && absent "$dir"; then made_dir=$dir; fi
     run git clone "$repo_url" "$dir" ||
       fail "The repository could not be cloned." \
         "It is private for now: sign in to GitHub (gh auth login, then gh auth setup-git) and run this again."
