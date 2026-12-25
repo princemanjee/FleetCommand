@@ -484,7 +484,7 @@ export async function startCaptain(
     const lim =
       input.build === undefined
         ? undefined
-        : levelLaunch(input.shipClass, input.build);
+        : levelLaunch(input.shipClass, input.build, { ship: f.ship.id });
     built = lim?.report;
     const model = lim?.model ?? input.model;
     const env = { FLEET_SHIP: f.ship.id };

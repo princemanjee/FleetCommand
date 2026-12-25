@@ -38,7 +38,11 @@ import { CHAIN_RANKS } from "../src/chain.ts";
 import { commission } from "../src/commission.ts";
 import { claudeLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { bashPatterns, checkLevelCommand } from "../src/level-bash.ts";
+import {
+  bashPatterns,
+  checkLevelCommand,
+  runLevelHook,
+} from "../src/level-bash.ts";
 import { firstMateLaunchOptions, prepareFirstMateFolder } from "../src/hq.ts";
 import {
   builtBlockSection,
@@ -686,7 +690,8 @@ describe("a level's template for one run", () => {
       expect(args[6]).toBe("--settings");
       const hook = JSON.parse(args[7] as string).hooks.PreToolUse;
       expect(hook).toHaveLength(1);
-      expect(hook[0].matcher).toBe("Bash|Read|Grep");
+      // Every tool goes through the guard (review 0021, point 5).
+      expect(hook[0].matcher).toBe("*");
       expect(hook[0].hooks[0].type).toBe("command");
       // The guard, then a shell tail that turns every end but 0 into a refusal (exit 2).
       expect(hook[0].hooks[0].command).toStartWith(
@@ -695,7 +700,7 @@ describe("a level's template for one run", () => {
       expect(hook[0].hooks[0].command).toEndWith('" >&2; exit 2');
       expect(args).toHaveLength(8);
       expect(levelBuiltLines(b, "x").join("\n")).toContain(
-        "Edit, Write, MultiEdit, NotebookEdit, PowerShell are turned off, and a shell command outside field 5 is refused.",
+        "Every other tool is refused by name (Edit, Write, MultiEdit, NotebookEdit, PowerShell are off altogether), and so is a shell command outside field 5.",
       );
       expect(l.report.notSupported).toEqual([]);
     }
@@ -1165,5 +1170,67 @@ describe("each orchestrator's brief has the block naming its template", () => {
         commodore.replace(/^#.*$/gm, "").replace(/Bash\([^)]*\)/g, ""),
       ),
     ).toEqual([]);
+  });
+
+  // Review 0022, point 10: the guard of a Captain's launch is told its Ship, and reads the plan.
+  test("a Captain's launch names its Ship to the guard, which lets it set done only that Ship's Tasks", async () => {
+    const repo = await sampleRepo();
+    const b = loadLevelTemplate("captain", { ...LOAD, repoRoot: repo });
+    const args = levelLaunch(CLAUDE, b, {
+      probe: () => null,
+      program: ["fleetctl"],
+      ship: "ship",
+    }).extraArgs;
+    const line = JSON.parse(args[args.indexOf("--settings") + 1] as string)
+      .hooks.PreToolUse[0].hooks[0].command as string;
+    expect(line).toContain(" guard level --level captain --repo ");
+    expect(line).toContain(" --ship ship; c=$?;");
+    // An Admiral's has none.
+    const admiral = levelLaunch(
+      CLAUDE,
+      loadLevelTemplate("admiral", { ...LOAD, repoRoot: repo }),
+      { probe: () => null, program: ["fleetctl"] },
+    ).extraArgs.join(" ");
+    expect(admiral).not.toContain("--ship");
+    // Another Ship's Task, in the same plan.
+    await addItem(
+      repo,
+      { level: "sprint", id: "other", parent: "SS1", title: "Other" },
+      OPTS,
+    );
+    await addItem(
+      repo,
+      { level: "task", id: "other-t1", parent: "other", title: "theirs" },
+      OPTS,
+    );
+    const hook = (command: string, ship?: string) =>
+      runLevelHook(
+        JSON.stringify({
+          tool_name: "Bash",
+          tool_input: { command },
+          cwd: repo,
+        }),
+        {
+          level: "captain",
+          repoRoot: repo,
+          home: base,
+          fleetHome: join(base, "no-fleet-home"),
+          ...(ship === undefined ? {} : { ship }),
+        },
+      );
+    expect(hook("fleetctl task done ship-t1", "ship")).toEqual({ code: 0 });
+    expect(hook("fleetctl task set ship-t2 --status done", "ship").code).toBe(
+      0,
+    );
+    const theirs = hook("fleetctl task done other-t1", "ship");
+    expect(theirs.code).toBe(2);
+    expect(theirs.message).toContain(
+      "a Captain sets done only the Tasks of its own Ship, and other-t1 is not one of them",
+    );
+    expect(hook("fleetctl plan done ship", "ship").code).toBe(2);
+    expect(hook("fleetctl task done ship-t1", "other").code).toBe(2);
+    // With no Ship named, nothing is its own.
+    expect(hook("fleetctl task done ship-t1").code).toBe(2);
+    expect(hook("fleetctl task show other-t1", "ship").code).toBe(0);
   });
 });
