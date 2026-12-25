@@ -164,6 +164,8 @@ export function storeCaughtUp(machineValue, now, awayAt = 0) {
 
 /** A machine that put nothing for this long was not heard from. */
 export const HEARD_MS = 10 * 60 * 1000;
+/** One this machine's core is not connected to, whose watcher put nothing for this long either, was not heard from (T37). */
+export const CUT_MS = 2 * 60 * 1000;
 /** A store that answered and then does not for this long says nothing of the other machines (one failed poll is no news). */
 export const DOWN_SILENT_MS = 20000;
 
@@ -184,7 +186,7 @@ export function silentMachines(values, { here, now, live = false, downAt = null,
     if (m === here || connected.has(token(m))) continue;
     const at = Date.parse(values.get("fleet", k)?.watcher?.lastPassAt ?? "");
     const heard = Number.isFinite(at) ? at : null;
-    if (down || (!live && cut.has(token(m))) || (live && heard != null && now - heard > HEARD_MS)) out.set(m, heard);
+    if (down || (!live && cut.has(token(m))) || (live && heard != null && now - heard > (cut.has(token(m)) ? CUT_MS : HEARD_MS))) out.set(m, heard);
   }
   return out;
 }

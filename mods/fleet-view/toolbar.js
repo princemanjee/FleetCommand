@@ -6,7 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
-  moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
   terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
@@ -442,7 +442,7 @@ export class Header {
         actions, seg, sub);
     }
     if (v.kind === "vm") {
-      const m = this.machines.find((x) => x.name === v.name);
+      const m = machinesNow(this.machines).find((x) => x.name === v.name);
       const st = vmStats()[v.name];
       const [label, color] = vmHealth(st, m);
       const sub = m ? `${st?.os || m.os || "Unknown OS"} · ${machineAddress(m)}${m.here ? " · this machine" : ""}` : "";

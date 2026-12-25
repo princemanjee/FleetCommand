@@ -45,6 +45,8 @@ export interface HealthOptions {
   secrets?: SecretOptions;
   connect?: Connect;
   now?: () => number;
+  /** Names in the store to look for (task P30.SS1.SH1.T37): the ones it holds nothing of come back as `absent`. */
+  members?: readonly string[];
 }
 
 export function joinPath(fleetHome: string): string {
@@ -122,6 +124,11 @@ export interface SelfHealth {
   lagSeconds: number | null;
   /** Why not reachable, in plain words. */
   reason?: string;
+  /** This machine's name in the store, and the names asked for that it holds nothing of. */
+  machine?: string;
+  absent?: string[];
+  /** The members of the fleet that have not joined (src/livestore-members.ts). */
+  notJoined?: string[];
 }
 
 /** This machine's own place: joined (a join record), reachable (the feed user signs in over TCP), its lag. */
@@ -140,13 +147,31 @@ export async function selfHealth(o: HealthOptions): Promise<SelfHealth> {
     } catch {
       /* signed in, but the lag could not be read: still reachable */
     }
-    return { joined: true, reachable: true, lagSeconds: lag };
+    const names = o.members;
+    if (names === undefined)
+      return { joined: true, reachable: true, lagSeconds: lag };
+    let absent: string[] | undefined;
+    try {
+      const at: (number | null)[] = [];
+      for (const n of names) at.push(await lagOf(c, n, now()));
+      absent = names.filter((_, i) => at[i] === null);
+    } catch {
+      /* not read: nothing is said of the others */
+    }
+    return {
+      joined: true,
+      reachable: true,
+      lagSeconds: lag,
+      machine: j.machine,
+      ...(absent === undefined ? {} : { absent }),
+    };
   } catch (e) {
     return {
       joined: true,
       reachable: false,
       lagSeconds: null,
       reason: e instanceof Error ? e.message : String(e),
+      ...(o.members === undefined ? {} : { machine: j.machine }),
     };
   } finally {
     c?.close();
@@ -161,6 +186,13 @@ export function doctorLine(h: SelfHealth): string {
     return `live store: joined, NOT reachable (${h.reason ?? "no answer"})`;
   const lag = h.lagSeconds === null ? "lag unknown" : `lag ${h.lagSeconds} s`;
   return `live store: joined, reachable, ${lag}`;
+}
+
+/** The line for the members of the fleet that have not joined; none when all have. */
+export function notJoinedLine(h: SelfHealth): string | undefined {
+  const n = h.notJoined ?? [];
+  if (n.length === 0) return undefined;
+  return `live store: ${n.join(", ")} ${n.length === 1 ? "has" : "have"} not joined it (run fleetctl livestore join there); FleetView lists ${n.length === 1 ? "that machine" : "those machines"} without values`;
 }
 
 export interface LiveStoreSummary {
