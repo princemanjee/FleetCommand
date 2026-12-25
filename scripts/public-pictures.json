@@ -1,6 +1,444 @@
 {
-  "about": "Every picture on the public pages, its SHA-256 and what made it. Written by: bun scripts/public-names.ts --list <maker> <picture>...",
+  "about": "Every picture in this public repository, known by its content, and what made it or why it may be public. Written by: bun scripts/public-names.ts --list <maker, or why> <picture>...",
+  "pages": [
+    {
+      "file": "docs/qpu/p0.8-test-set.md",
+      "sha256": "2c21c79ff470bd0037feccb96a2fba32191510d729a53a0943f001260e438d50",
+      "why": "a page with three made-up questions in place of the real set"
+    }
+  ],
   "pictures": [
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/look-a-art-cards.png",
+      "sha256": "5fa32231427e9e76a809d47bd93091f26a53eae1ce65f7f30bd7f40b41cedda3",
+      "why": "a part of the home page, with a made-up shop's run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/look-b-bento.png",
+      "sha256": "eccfd22edc6b069b09b96cbad7b27e5f8e9f0ec3be3b62f4f22f688a8b968b90",
+      "why": "a part of the home page, with a made-up shop's run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/look-c-rows.png",
+      "sha256": "3db11f3b01bbd750441a8228fc79559da1803777d19c06412f2dda57a3ab167c",
+      "why": "a part of the home page, with a made-up shop's run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/product/shot-agents.png",
+      "sha256": "4f316cc57b4433d4d71ce6154d49a91df02438f3e0f17513f428697c2e95dd4f",
+      "why": "made-up fleet: sample-mac, sample-shop",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/product/shot-dashboard.png",
+      "sha256": "341bb39247fe735dc815318038306c37f3093872760053dab89573dc1fe0e1d8",
+      "why": "made-up fleet: sample-mac, sample-shop",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/product/shot-decisions.png",
+      "sha256": "7e2b7eebb61900a30af722de5b15c9d90e916cc443f1556df12d620abe9a507a",
+      "why": "made-up fleet: sample-mac, sample-shop",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/product/shot-map.png",
+      "sha256": "46199b06434f9e834a2c2d80ed6e6bd0ce45b88584ae3a8f9e0f56c07a5b3d26",
+      "why": "made-up fleet: sample-mac, sample-shop",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/product/shot-plans.png",
+      "sha256": "d06b18cbed971839ac7ea916dcfd0f37703a48d32d50f04e53fd07eb53de0361",
+      "why": "made-up fleet: sample-mac, sample-shop",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P24.SS2.SH1.T9/product/shot-spend.png",
+      "sha256": "499b504d382cd9c57ba38afdfae5c3dc5f0d9887491a8755e30d18521542e4c3",
+      "why": "made-up fleet: sample-mac, sample-shop",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/1-templates-list-with-new-agent-button.png",
+      "sha256": "cf33044fc8d04ff123669d8ce480184691346a2dd0b2c396a73daf300fc1b423",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/2-builder-blank.png",
+      "sha256": "3a1b5e4a859948c0e85b0ca242d8ee1ebc8af1a3bbfa2cd0eff726cae62f511a",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/3-back-end-test-first-opus-preview-and-checks.png",
+      "sha256": "14b60f448688a201913f5b845bd85f15972f3dcefa750867c6936a82d789a877",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/4-unknown-mcp-server-blocks-the-save.png",
+      "sha256": "0d6644d085af3f4a850fcc856207031fcd0ce9970c4b3b6adaebe3b36e0e36bb",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/5-saved-for-this-project.png",
+      "sha256": "142bbb4168e934bd28fbacf5eea47b6c01949a1d3477a3d56c3aaaa6a5aee376",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/6-used-on-a-task.png",
+      "sha256": "17f6d82cda786cb825242e7a2bc55bffb68cd83d8a706517346efa17f4d27d34",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/7-back-in-the-list.png",
+      "sha256": "88525d1840dcbb168d0ec85eb883a308a5a9a9d0fa4c4c3532870d05b5f09d49",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/pc/1-templates-list-with-new-agent-button.png",
+      "sha256": "11b7e52cd4d1ebcee595933d8455776adb8b88285cf26acfc7733f77dbbd27a2",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/pc/2-builder-blank.png",
+      "sha256": "b364742e1ca411fdb7a40708b8fc85108ccc054b4db99bc58e6818994ae88340",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/pc/3-back-end-test-first-opus-preview-and-checks.png",
+      "sha256": "1d3fa345ddcd70d540e5078bd637711b05d7db52d924c46806d8df0ff6e12162",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/pc/4-unknown-mcp-server-blocks-the-save.png",
+      "sha256": "664a367ecaa9ec8641102a95326f8ff8637311bbc4a28ea5f3b310ffa911cf8e",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P27.SS4.SH1.T3/pc/7-back-in-the-list.png",
+      "sha256": "55cdeb1bc2d61b007ff4554c874ced440a62180fd7176a6f234885818e19edbe",
+      "why": "a throwaway fleet: the built-in agent templates and one made-up agent",
+      "words": "tesseract",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T23/1-machines-services.png",
+      "sha256": "deb9cbfe36db99d7bbd6ebabb36e7763c5076e4391d76c261b802d995fa8adda",
+      "why": "an empty window: no machine or project shows",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/1-try-ask-twice-fleet-view.png",
+      "sha256": "74bc3497c20c41bfb3db77a7da7d9d1da7ef5482226625b2b875e23668163c37",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/2-try-answered-1s-fleet-view.png",
+      "sha256": "088ffda7ebb5fbddcabdcb08cf0479574f55a7750d007733da83e66478d9f471",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/2b-try-answered-settled-fleet-view.png",
+      "sha256": "2eb8ceefa601741e2b925c21596c5435812c63acbb991a0be78299c7d25f523b",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/3-try-marked-done-fleet-view.png",
+      "sha256": "e5d64e18a4e526ca176da575a9fb9150535278d6c0369d339b1a651111a4db50",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/chat-fleet-view.png",
+      "sha256": "89f3d1428a16cbeb9cae2d3a6302684fd70bc76990d01b42bbd37ab75503bdd8",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/chat-lcars.png",
+      "sha256": "4be7eed082b3e4fa7b718354f801a804d2fba55bb52e3edb222b02e9fbb1e39a",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/dashboard-fleet-view.png",
+      "sha256": "7a271cd9e9ff5219aef014720a28694904faa28528b304489bb9ec67eb6f5a27",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/dashboard-lcars.png",
+      "sha256": "7b93b88646bc7aa0ba0c5af2d84393ead3499161c3190fd78e70ea975960522e",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/decisions-fleet-view.png",
+      "sha256": "551b06cccdd09e7f43285bd5280a0c58e92ad6795d7f0dc339701d5de558aed5",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/decisions-lcars.png",
+      "sha256": "18ded26e99db9dc7918729690f09e5d435dd5f5f228ccb39f5fbbee6a39ddbb8",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/mailbox-fleet-view.png",
+      "sha256": "a53cc2ad659b2dd7151a4b95d546ce84c423860096ef3726202fd0deaa26542f",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/mailbox-lcars.png",
+      "sha256": "c56b6e46f3dc310c074917f9fb202f65091e113e0232785601ffb62934e6e26f",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/tasks-fleet-view.png",
+      "sha256": "47f569aeecf22b7583e8648deb8b8970ee44b88e9ed2af7f764e206070201dc4",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T36/tasks-lcars.png",
+      "sha256": "87f275400c54ea89e719530cca0621384eafe746ac850a858e17c2c964be2865",
+      "why": "made-up project demo-dock and its made-up chat",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T40/2-lantern-overview-held.png",
+      "sha256": "e91c7a96eea00ca422202c65f431756e906b9c70653aaed3be17ebc112d1481d",
+      "why": "made-up projects Lantern, Orchard and Harbour",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T40/3-orchard-overview-goes-on.png",
+      "sha256": "d258f80ec1fb9024f3914346aa1cc5ff68bad379c5f1b18a675ece14afc3824b",
+      "why": "made-up projects Lantern, Orchard and Harbour",
+      "words": "tesseract"
+    },
+    {
+      "file": ".fleet/shots/P30.SS1.SH1.T40/4-harbour-overview-has-its-plan.png",
+      "sha256": "e1a503c27c5a996dd467c60d52c6f3234e9303d18b9ef6d88968453d2305567b",
+      "why": "made-up projects Lantern, Orchard and Harbour",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P10.SS1.SH1.T222/B-map-opened-while-store-down.png",
+      "sha256": "e6c5d503ec086fb179cd95af98c391614e39291d82423454a122007e95c33da2",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P10.SS1.SH1.T222/B-spacedocks-opened-while-store-down.png",
+      "sha256": "f88cfad509e9acecfa91bba5c510caae05f9f8e876042ceceda7cc72d2383acc",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P10.SS1.SH1.T222/B-tasks-opened-while-store-down.png",
+      "sha256": "2494261aea7d4fa23554038a74f524c1dd71850523e815f99473d17d9f602fd4",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P26.SS5.SH1.T1/A3-decisions-store-back-banner-gone.png",
+      "sha256": "bdce2383b2a01367d31a602e4d9fe98bc32fbc053c63177156b5ce62c315e9ae",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P26.SS5.SH1.T1/B-decisions-opened-while-store-down.png",
+      "sha256": "55576a06510cbd6a74d2ecf5fbb7a10ebe7a972c1c08921f4c46fb028a181a04",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P26.SS5.SH1.T1/B-tasks-opened-while-store-down.png",
+      "sha256": "a6c7c7a52af62370e86c95109bbd10384c2604d38a8f9eecd0337faa793f4013",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/live-store/proof/P26.SS5.SH1.T1/C-no-last-json-cannot-be-reached.png",
+      "sha256": "2d1bfbc29046158fc6b30965d109d4a9c04443847a7efc25ce73ac06be0b01bc",
+      "why": "a throwaway fleet with the made-up project Proof",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/orchestration-layers/layers-today-vs-vision.svg",
+      "sha256": "664219863b15cc3701f142127f7a8af515ca4c7e75c97c1413f6348dd74d1558",
+      "why": "a drawing",
+      "words": "text",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/projects-page/t183/mac-first-try/run-1-3s.png",
+      "sha256": "5a15990acd278a02d68ed29288180911f144057354f91730f3cd7671dca858ad",
+      "why": "an empty Projects page: no project or machine shows",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/projects-page/t183/mac-first-try/run-2-3s.png",
+      "sha256": "bf8fa835559f6cc540a6e50d3ff51fb9e93368fd0774333f45f8a14e9194c77c",
+      "why": "an empty Projects page: no project or machine shows",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/T232/empty-fleet/2-after-clicking-agents.png",
+      "sha256": "8a5615d84427498a0776ba619bffb629a52a49a5c10bd38fabb6109eb964d14e",
+      "why": "an empty fleet: no machine name, project or spend shows",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/proof/T232/empty-fleet/3-new-loose-agent-from-its-own-button.png",
+      "sha256": "8ea0ac22f7958eea9ba95c4f09a3dbe0e1c67474faec4b6b73e83f47a3c3b486",
+      "why": "an empty fleet: no machine name, project or spend shows",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/settings-agents/mockups/1-placement.svg",
+      "sha256": "7370133f66915a217319763fcbccc660b1b68de3b716f3a149efa3364bd056a3",
+      "why": "a drawing",
+      "words": "text",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/settings-agents/mockups/2-services.svg",
+      "sha256": "cb015bcf9c65598a2641e533970737de1f0e2f538b232920205e669bbc75a8eb",
+      "why": "a drawing",
+      "words": "text",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/settings-agents/mockups/3-limits.svg",
+      "sha256": "11e65cc8e046d802de36c065e558c7d2168a0d525c87a4ce949e8abd463c8d0c",
+      "why": "a drawing",
+      "words": "text",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/settings-agents/mockups/4-templates.svg",
+      "sha256": "074957a3d1e4c269b33dba2c409955145d3a2af0be4e2408b99db155d9debcf6",
+      "why": "a drawing",
+      "words": "text"
+    },
+    {
+      "file": ".scratch/settings-agents/mockups/5-builder.svg",
+      "sha256": "cfd64e0c2e2cd73aed8374d8dfe857544e24ade242abeefcd6a7cf551d00bffd",
+      "why": "a drawing",
+      "words": "text",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/current-docs.png",
+      "sha256": "79a698e309152526a0eb76fec5073c40041f45020937b9c9d8965a27e1bda070",
+      "why": "the public site as it was: words only",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/current-home.png",
+      "sha256": "23c4a8cd3411c0c46734d7d0bf04a85464202b763421f15e4a523e28c1ac3766",
+      "why": "the public site as it was: words only",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/docs-terminal.png",
+      "sha256": "75b836b48aed2fceb21ca3514d2b882849fa772ceff63e2c3ae0e619593bcc14",
+      "why": "a mock-up of the home page with a made-up run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/hue-145-green.png",
+      "sha256": "9e8465d14f6bf78c04702e75760c941269c3ec035af2f6fadd6490299f1f98a8",
+      "why": "a mock-up of the home page with a made-up run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/hue-263-blue.png",
+      "sha256": "bd1586e060b70e749f072e8a3283749e7bc2175f80ffa45a4637d3c45a1081d7",
+      "why": "a mock-up of the home page with a made-up run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/hue-45-amber.png",
+      "sha256": "869900633a4e4e55d0ff4f6d479e3411b689598bb4343dbc84ec05861900d157",
+      "why": "a mock-up of the home page with a made-up run",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/mode-dark.png",
+      "sha256": "1389a991a87e44310e8d66cf94b00628eb3f41429744c92ec5109998caf5b995",
+      "why": "a mock-up of the home page with a made-up run",
+      "words": "tesseract",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/site-redo/mockups/img/mode-hybrid.png",
+      "sha256": "3c30837417e8fad52795729d16cf310289d418cdb42c7b894cd5c3dc92a89fe3",
+      "why": "a mock-up of the home page with a made-up run",
+      "words": "tesseract",
+      "names_ok": "the program's own built-in word for a machine (mods/fleet-view/templatesmodel.js)"
+    },
+    {
+      "file": ".scratch/site-redo/shots/layout-1440-dark.png",
+      "sha256": "1f0caa74337a5d7544a5a9b00eee144e51e07db3eac7ebae888bf12d4d676fe5",
+      "why": "the home page's layout with placeholder words",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/shots/layout-1440-hybrid.png",
+      "sha256": "32420d4ecc31ac03c8671822da80c54cfcfc8092ca2eae41753e652bd3edb8ea",
+      "why": "the home page's layout with placeholder words",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/shots/layout-1440-light.png",
+      "sha256": "7fc859c8131d90fbeab8024918fc861464b9e4da4a300502e5841d93955bbb32",
+      "why": "the home page's layout with placeholder words",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/shots/layout-390-dark.png",
+      "sha256": "27907b5998741709fd7d72814e36ce6c50974d7c140cb910e55547e310b57260",
+      "why": "the home page's layout with placeholder words",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/shots/layout-390-hybrid.png",
+      "sha256": "3ff25e1487ae0b90ec9002d664d6872764da7c25fa06e15da7dd3aec38a38a8e",
+      "why": "the home page's layout with placeholder words",
+      "words": "tesseract"
+    },
+    {
+      "file": ".scratch/site-redo/shots/layout-390-light.png",
+      "sha256": "160cbcb4b552f51280ac1bd163dc43f8c6e83aa8c8abb6fe2b2cb82353ed8760",
+      "why": "the home page's layout with placeholder words",
+      "words": "tesseract"
+    },
     {
       "file": "assets/demo/fleetview.mp4",
       "sha256": "ed96c175f690cc899656a641f26bc9e3ab98044c72728463edc8f0684bc451db",
@@ -32,18 +470,6 @@
       "words": "text"
     },
     {
-      "file": "assets/img/home/agents-own-copy.webp",
-      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/img/home/director-decisions.webp",
-      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
       "file": "assets/img/home/hero-cost-per-task.webp",
       "sha256": "4f059ab700c81238f379ec7a2b9be169757133ae1033ed6677e371c00142ea1d",
       "made_by": "_data/home_art.yml",
@@ -52,12 +478,6 @@
     {
       "file": "assets/img/home/one-tool-instead-of-eight.webp",
       "sha256": "dbadb3272bdcce348848936913a39decbcf1acc8dd3a2c22ba79b31a1167c5cf",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/img/home/ranks-chain-of-command.webp",
-      "sha256": "480b8b2a04b77e24b14f73348ae4d7530d975f9caeaecc7b3cb375f3aa93d4c5",
       "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
@@ -182,30 +602,6 @@
       "words": "tesseract"
     },
     {
-      "file": "assets/parts/img/five-jobs-bento/agents-own-copy.webp",
-      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/parts/img/five-jobs-bento/director-decisions.webp",
-      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/parts/img/five-jobs-cards/agents-own-copy.webp",
-      "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/parts/img/five-jobs-cards/director-decisions.webp",
-      "sha256": "92720afe2e6c1720a78acee0139841c12a8dbbac9f8a24345709975b154c562b",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
       "file": "assets/parts/img/five-jobs-rows/agents-own-copy.webp",
       "sha256": "0e50edee01d206517c97bd054ead07e19bf7205cf707488a99ea2a7cbb76cf5f",
       "made_by": "_data/home_art.yml",
@@ -272,12 +668,6 @@
       "words": "tesseract"
     },
     {
-      "file": "docs/manuals/how-to/img/mac-topology.png",
-      "sha256": "e91cc179b56228da565bc88167808611fc32c530ad20350d5eb49a866b1eb7e5",
-      "made_by": "scripts/manual-pictures.ts",
-      "words": "tesseract"
-    },
-    {
       "file": "docs/manuals/installation/img/mac-fleet-topology.png",
       "sha256": "e91cc179b56228da565bc88167808611fc32c530ad20350d5eb49a866b1eb7e5",
       "made_by": "scripts/manual-pictures.ts",
@@ -316,7 +706,7 @@
     {
       "file": "docs/manuals/instructions/img/chain-of-command.svg",
       "sha256": "38504604fb80e31b863879e8e1b30a42ccbabcca2aac1ae8940cadabb61bf7bd",
-      "made_by": "scripts/ranks-diagram.ts",
+      "why": "a drawing of the chain of command",
       "words": "text"
     },
     {
@@ -346,7 +736,7 @@
     {
       "file": "docs/manuals/instructions/img/ranks-chain-of-command.webp",
       "sha256": "480b8b2a04b77e24b14f73348ae4d7530d975f9caeaecc7b3cb375f3aa93d4c5",
-      "made_by": "_data/home_art.yml",
+      "why": "a drawing of the chain of command",
       "words": "tesseract"
     },
     {
@@ -370,12 +760,6 @@
     {
       "file": "docs/manuals/support/img/pc-machine-windows.png",
       "sha256": "ee3e0ad410dd7bceff332046720be016c3040b28a339a2e67d66042711c59f5f",
-      "made_by": "scripts/manual-pictures.ts",
-      "words": "tesseract"
-    },
-    {
-      "file": "docs/manuals/support/img/pc-topology.png",
-      "sha256": "01665ae1b0f299dfc7575b489f3d6f4e043072582d0def8a719e448713a3c27b",
       "made_by": "scripts/manual-pictures.ts",
       "words": "tesseract"
     },
@@ -743,6 +1127,1062 @@
       "file": "docs/manuals/user/img/pc-topology.png",
       "sha256": "318ba0432dea37c1c6bb09882b552866ee6887af22352b9b27b5ffaad371ab0a",
       "made_by": "scripts/manual-pictures.ts",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/readme.html",
+      "sha256": "1b18a2eb52c292c7530bf2cda15bdbe503843afa6cf680c5bc7ea07a8f2e6f47",
+      "why": "a drawing",
+      "words": "tesseract"
+    },
+    {
+      "file": "docs/readme.html",
+      "sha256": "96eebf7cda8de1b3e05d3b0df9c73a4e9e857d7433136fd547b6ebacfdb9987e",
+      "why": "a drawing",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/activity.svg",
+      "sha256": "28f5dd949521e9b9a83fc008543a57ff5a2e50de4cdf511760c65e3c553e7718",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/agent-map.jpg",
+      "sha256": "f759cf3cdfb263b009f0bee020a5b7df0375ba3562d59c5a797ef246d3e251cc",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/alert.svg",
+      "sha256": "c71fd2638df5ace7900d74c51f215cc4ddb96c37bda7d614c7bf774dc2bf9ec7",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/assimilations.png",
+      "sha256": "56ac7ebe64fd808560bbd91f4e90d73f0dd7f367386b6848bee71440bc813143",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/bell-off.svg",
+      "sha256": "d93dfdaddfeeba4b21107cfb1895bec236d83588f1347a3e9f66dec04ec4fa8e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/bell.svg",
+      "sha256": "505f250eac002a79a2565ca94420e7c446c424d45e835e5989ec270ade6076a2",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/borg-cube.png",
+      "sha256": "08fcd1aac52ac4ad4bb1b0cdf387c52a78576082bf5587278dde001f63a178ac",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/borg-sphere.png",
+      "sha256": "058f7499e995e108bb42cc8fb2d8384343a3160aef875c1a963ea03f99b1aa51",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/box.svg",
+      "sha256": "c6fdc356a6af1d490b51eefa0e61ceca8f0e7fcb77f49fa4be4d86e0728d3ad7",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/braces.svg",
+      "sha256": "8816e35d5f63b5073db9fba12d19cfcfe49ec298d2b72e021ef7a7c36d15ca50",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/brain.svg",
+      "sha256": "80a9f89e0d6525a61f4e5378f28c7ab09144052bfda086555caa887d5072bf20",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/bucket.svg",
+      "sha256": "952634de3b954fca81f8ddfa513d15d741322df103766e5bb372eacc22023222",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/bugs.png",
+      "sha256": "f1c83f998f5a6591985a77466a3064212870f12fc1e6b616325cf3dec2c3de05",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/calendar.svg",
+      "sha256": "0307dae78611002f58957fbaac19ad17016a5edb62be856d04509b482670bfe8",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/check-circle.svg",
+      "sha256": "082d91d78ba1bdbf596c5ccb45eefd050771c4d0abef474c262fb2a2ba5965fa",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/check-square.svg",
+      "sha256": "925680632737723a80ef1ff36509df39f596660e6f2097ec47941ab86cea5eaf",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/check.svg",
+      "sha256": "b530d60d6c39c3ff4aa172743239767ced4b2f1ebf3309c06dc15335a64076cc",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/chevron-down.svg",
+      "sha256": "197fa79b777d0e08a13d82005615716e9219b2cca04c0beff78d49593816fea2",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/chevron-left.svg",
+      "sha256": "dc7c29df20e2deb2e6da89f0baa12ccfa048e3e8119a5f55aa35621bfc65aa44",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/chevron-right.svg",
+      "sha256": "25097f0d049f4b24b4ba7880bbcd6853a65165c16021d3ee6f8123380aac4f80",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/chevron-up.svg",
+      "sha256": "79c4a9b094afdec51882efbb94d896aafe46fe222cfbe21346994ed19e1c4dfc",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/clock.svg",
+      "sha256": "16bcffe716b8f66395459cddd8eb3768521a81a2c310f8f4066523a17be4ca13",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/cloud.svg",
+      "sha256": "374b9a9a69c1ebf3fa5d115ae56cee812367a75e87cbfb0f1163edb99324940f",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/compass.svg",
+      "sha256": "9dd31ee63ac83797bb20d6f5cea235203a47c2882321c072decd712818516147",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/container.svg",
+      "sha256": "8b5f992a6d0c313a205110fc05a26c576305ad07ddd951c3bb8b949fcaf8a173",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/copy.svg",
+      "sha256": "b4dcc93b8b2adfb1107eb38aec749549bbe15a90150ae1877f466057adae9a5e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/cpu.svg",
+      "sha256": "a7c94e2d7db5776ec1c4d50639f8278398c3957e6e24a355601bc4418b955c64",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/cursor.svg",
+      "sha256": "14ab34b74fa1321b3c76208bd6c466d34df5b0acfc809c8e531c6d057d09efdd",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/database.svg",
+      "sha256": "b5caf489ec02b7d76d416741504897671399db0dbe070decfad2a2dcd353c944",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-command.svg",
+      "sha256": "697901d820333ab9462db1aafa8d7d3dee7511294f9d10d3c42f2f0a7d5dc811",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-communications.svg",
+      "sha256": "24bf464bee8bedfe274693b65d59a191caa61194c652b3394f7d46c66884c0e4",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-engineering.svg",
+      "sha256": "6305a9643d7b77c69b65ea9fa6e7f1e311ea64af07df45a9184b8b6747add1f2",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-medical.svg",
+      "sha256": "afd23c7457fc9e692181190d833dc299c247445c791ed45e7ad4d2b9cef4bfed",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-operations.svg",
+      "sha256": "476b9f1a26253a159f1af39690b512f918a560a2b0a2b0c3f3621f496f6e3f45",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-science.svg",
+      "sha256": "3223e27ee7ef1af41001b4a839d54a7aca8ee3a89b3c5c9a93767730d66f052d",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/div-security.svg",
+      "sha256": "ace104d66fc2f1d93480501e35fa1441863688f6b1413e5851311c85377c9b2c",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/external.svg",
+      "sha256": "a16407b222e31a5d893ae818d5f6d9e0321bf1a531030e49a3749b6406c12686",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/eye-off.svg",
+      "sha256": "82dbd089d4b9c2a633cae3838e510a86723cbf21d3033566bfd7eef266533f9c",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/eye.svg",
+      "sha256": "0f3e918f00ee09e3fa7a157c6859eecd3b9b2e52a123032e80296f1aa8ca01af",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/file-plus.svg",
+      "sha256": "b978b78b79d519337aee56c27f71721f04f5417532428856a6190ac69669ce6a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/file-text.svg",
+      "sha256": "f30151886f5792396c748b82f4328832042e439cfead4a41eaaf549d85622c64",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/first-mate-terminal.png",
+      "sha256": "59f30404c67acb9f4695981f49d8d89ad58d34e10414d31b75810acd8d5d181a",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/flame.svg",
+      "sha256": "4ef168546b892b4d47576ceca86716956d71de453ea7003b73d0413e004c15cf",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/flask.svg",
+      "sha256": "3f380283b9c31d179694c886ad643446bc87fbf22f86fab17ebf05af2082577d",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/gamepad.svg",
+      "sha256": "24094a5fda0d98406c5dd32fce6dc7c9a852030edd0f4aa66b83fda91f1f17c8",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghost.svg",
+      "sha256": "715ebf26ed226a399863d84fa1dadfa1512ce88533b21e0a01393a255e68a168",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/5fa89a-awake.svg",
+      "sha256": "224ac16f8865d82e527687b3adef0be14cc32b64d3ec601fa28838e969d6a980",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/5fa89a-sleep.svg",
+      "sha256": "1912e701dc1cf894a2e780af25207056e9fabe3b2e8a89c18c6cac6f355452b4",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/6f9fd0-awake.svg",
+      "sha256": "4d6b55904b4621b10fdefc5479948ca65d28251370c16ed39e4b155e6a35396e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/6f9fd0-sleep.svg",
+      "sha256": "1c547cd377b514a646442188890d31144b485018a307bf436e2d110fa3d5e6b4",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/6fb0bb-awake.svg",
+      "sha256": "44fcefe02e8659ae54bbdb8ef154d3c5c4a5c2232c030ed11021687a7c6ab992",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/6fb0bb-sleep.svg",
+      "sha256": "12eba9b2da93bc1ea2de78150fe9f958c1c4e83f03cf82aaf6908ccd82924ff5",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/7c8fb5-awake.svg",
+      "sha256": "cc4ea2bf584e15599edf9ba60ce87af82763d9d194a868810294a8c1abf29fb9",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/7c8fb5-sleep.svg",
+      "sha256": "1ccfa488018c4d0e9c11fdb99b26ee99eff4b4d7b4bbe0d59394028137d50094",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/7fb08a-awake.svg",
+      "sha256": "6cd5c997010a1e6093466407fd1eec4f8234eb6b961719fbf4c27a799cabdfc5",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/7fb08a-sleep.svg",
+      "sha256": "567353574e22d291130aa3868b3aa982d6ab748b02daee936954af8d165925e1",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/8aa4c8-awake.svg",
+      "sha256": "f0d6ccddc9a15ecd7ee600330ce488d5c09c40961090ce1287b6238143a2b44e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/8aa4c8-sleep.svg",
+      "sha256": "f25c4e2be8548abc794918ef2ff3538f157ebbc9a32ddd2221d0b368342641c7",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/9bb373-awake.svg",
+      "sha256": "ffb4c72d9dd3af3f0266d0ed0a769e0820886341c9a0d6e55b73ff15954d581e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/9bb373-sleep.svg",
+      "sha256": "18dc547e7c7f8069340b8d24097fae8139dd5699dd519753b50dce002b7eb48d",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/a593c2-awake.svg",
+      "sha256": "ea8a1675f426245cbb2a66edd9526f8a053d4f650dc22680ac3f845b22f7fcc7",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/a593c2-sleep.svg",
+      "sha256": "aec86bb2ffd7764e7555a06b3e5c724a35b9e2b224a9e1b5ba9a133fe5441153",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/c48aa3-awake.svg",
+      "sha256": "d75fc73a1337e0d83b2bd0cdc8775541404d036d274fe94f45468f5e2d6aa21c",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/c48aa3-sleep.svg",
+      "sha256": "ba2cd2ce9ecd292bc17aee92b6eb8f476e052cc0ed4e958fe9b1b40a59e2ad96",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/c97a7a-awake.svg",
+      "sha256": "66d7b82d123c99eb4295816e9851d8f24209c8f6d7fb99fdc11b8c37375c6724",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/c97a7a-sleep.svg",
+      "sha256": "13d4ee08062bd54c5c1a2670afc6189d45fc95d93d8622229e75e847771f75c2",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/c98a62-awake.svg",
+      "sha256": "61f92dd62d001790b646b9db50afddc0a40b615d8d55026e24150628047aec12",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/c98a62-sleep.svg",
+      "sha256": "55296ca20c8bf15727c7db2c74f8c58d192befebe10bafed2026ba5c3c4e7766",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/d4a35a-awake.svg",
+      "sha256": "962e92f480dcac6143ef156d7c70c64f49c241652a11dd5fec0242757944d28e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ghosts/d4a35a-sleep.svg",
+      "sha256": "243f17ce6461086dbcd901ec2f86dacd461407367e53b44827f2bf57c3ef9e0b",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/git-branch.svg",
+      "sha256": "e68bef36eb10d6a29d062f04779d8298ed1429b8dcf226d26506294a23745028",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/git-merge.svg",
+      "sha256": "c8eeaf72ce33386c6338a41d6e41ce12152b5ea35a49d1ff7f218b535f0fb9bf",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/git.svg",
+      "sha256": "f8e4a1fe342b35a1f95e24919e813a7f99d9884ce6b1bc231dba3c2c1100086b",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/globe.svg",
+      "sha256": "87c12628028629ce584ade8ca8247fe3ee19c0af40945994e35adcf67c662051",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/hard-drive.svg",
+      "sha256": "cecd19948dd1e7c861bd73b1e6ac351010a7ad43f1365edfd3f931f5a9a23195",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/hexagon.svg",
+      "sha256": "33c40c63cc53122bae530fc567001e65554181c1823430a52d184791fd8660fb",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/inbox.svg",
+      "sha256": "af7262b1f7e17928a3578d6ffe2e558bc770ed859c552da88f35b6621d39fc9a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/key.svg",
+      "sha256": "df20fc19f92b05e5231181ceeda4bf9db8a65f80a56ac63cb0413c8ee20f1d8e",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/layers.svg",
+      "sha256": "e7bf3739ce7a2a5442244b874f465336c9c5a76a305161caac4146f96fb8deae",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/layout.svg",
+      "sha256": "edc5f10a6281f9e44846ef6731c19bd93b26da3af5979963029d3f8f8d1fbb48",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/leaf.svg",
+      "sha256": "f2ff5524d2f4dd03847386b9b619322afefd8abe6cbcd7e9066a877d76756cbb",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/list.svg",
+      "sha256": "c00e84c546dd463242c930384035bb017714a9334385d129aa9cf9eda0c88258",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/loader.svg",
+      "sha256": "a2132eaa21d920e386f3009c2b2e23711e70aedff16a5934d1073bdf3b3972bc",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/lock.svg",
+      "sha256": "1ee38bada51bba09d2a1c0ecece02ac22b6c0fe1bbc17857bbc14e6783946fdc",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/logo.svg",
+      "sha256": "a11ce20e3dc79d94eb0d93b1d8f58ad00bd26da5cd3a476f0f015af69fc9f044",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/loop.svg",
+      "sha256": "5c987c10b1c8aa946e77b0e14148ad73f01884b62cd4b49d22526197360ca203",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/map-emblem.png",
+      "sha256": "84ffbb6c0d9dacc22d81fec49d150554829e6bf4eb7e5712f7c032820ccccdd7",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/map.svg",
+      "sha256": "42e5592043aefbf9aa4098273fbf1d4503d379084dcd4fa308bb7f743aa873ac",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/maximize.svg",
+      "sha256": "4395d14568a7562b85bbcbb724b07a8d12c6a536c06ecb223eb2482e80c64bfe",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/memory.svg",
+      "sha256": "df79d0fe87fde0c455007f87fff0f11a80508fbe4be0717f32d0a0b84be6d72a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/messages.svg",
+      "sha256": "538933ae179cf6ee1f8fd4e69bd458adb6a3a8f1e8d3efe31e9e6f0e1a0ed4bf",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/minimize.svg",
+      "sha256": "3e3b002facdc403077d3d49d505533fa9fa03c8a250ad8aae7cd6e0f2cbd1aa8",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/minus.svg",
+      "sha256": "f149a306efc953e3cbb3606d584f6633b2ea0ab2447a29ebac019572fc24a12d",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/monitor.svg",
+      "sha256": "c8657d76f233ac98a5751903e3ab4fa736053494cbdc15ba3c201eeabbf2e646",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/more.svg",
+      "sha256": "a2c861746ee7c4edbf9b0bb830803326e95105d75e6697a41a92d8907d29675b",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/network.svg",
+      "sha256": "b495f0062f3fd8dd6c1352e4c742ff5798dd2d7f1570e2ab1e709f1fcd9554e0",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/paperclip.svg",
+      "sha256": "906838c4f0fc32822be3ed231f252192d924f57d08d919df59a2fa9081ca5160",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/pause.svg",
+      "sha256": "d786d8ea7fc1e22dc4e188001825b439e16c1601b47349afcd85ba4ed263bbc3",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/pencil.svg",
+      "sha256": "a9868d2b623e268663fdef45f6b771bb5926a3f599e28b4bdb8baf31819914cc",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/pin.svg",
+      "sha256": "5b98f90b12f66c6468ff077605867045cdf6766be95d3378f9ce2c052a58afb5",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/debris.png",
+      "sha256": "02f4b3e316003ff3f3458f8112df3148c7977d7ab4ec1f64abb83301490b8a89",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/dogfight.png",
+      "sha256": "d4c88b62696595f2617a0101c5328b302a2d4ea604db0b9add6d6b04f4145566",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/feature-0.png",
+      "sha256": "c68fc89778012ea2a20da8ecc46c71cbae4732671a0c5b1b7869ec0d8168a911",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/feature-1.png",
+      "sha256": "97ef1716131360aa3d8264218e168ae263d6a4cd0c59f486604a347eae94281f",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/item-0.png",
+      "sha256": "3dc21fe59e3288571f6995eb8f5b2b323e081c20dd4cd34790af6da0065b3c33",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/item-1.png",
+      "sha256": "a02bdd435e1c5aecb4616e995db7da6bf54fb604e5b7caa6b72fea7762b7e74f",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/item-2.png",
+      "sha256": "e4934f036a204c6a07e217a50705392d982603cb787cd2945242d7437864bf22",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/item-3.png",
+      "sha256": "5f982fb20c51d0e1de4524ba0207d4e6720f942642e59bb4c3f2feb0f0d75f0f",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/item-4.png",
+      "sha256": "24e6fd4410a722696663a043c63bb5ecd0b9a20513e1de16bc3f1e525ced8955",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/planet.png",
+      "sha256": "e74e9805a2263a478c904f6b5ff160b5bd2fdcaef8869872c24a054500f814be",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/station.png",
+      "sha256": "96cc52e10f8cb58540358e26ccd3423eb620b740d095f6bad41b4f3da04c740f",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/task-0.png",
+      "sha256": "e73aacf616cb86f0fc9d985293c3325c90179dfbaeecba78bc62f53a5966c027",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/task-1.png",
+      "sha256": "2c8b07e4c505aef03a04ce1515fc81a71179885ea57211eb242ba58594fbf6d0",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/plan/task-2.png",
+      "sha256": "04297d27d29c85850a812ad2bddc89361441d7aff0f86b9b86edf2eca86c35a2",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/play.svg",
+      "sha256": "1b94209505af753387e26f7deb08c432c4b54a22b917a827a366849a0d14be74",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/plus.svg",
+      "sha256": "2b9a2e22b4c367eea96a8757ac9a358e59a5b05a435c0e12a30b27ae77ba26b4",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/rewind.svg",
+      "sha256": "f68a39f0c0d8a89dc73ae70cbbe6077ebb2e7831c56e7c8ecf9fc251eaab9a00",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/rocket.svg",
+      "sha256": "8d538357468a01d4c9c4f87755777218929ad6a37ae358d9220fbd9561600e73",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/search.svg",
+      "sha256": "168ce68763acd594b9590eeb35ea645450da0932cd2a619ceafb60cfe178e9ee",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/sectors/blocked.jpg",
+      "sha256": "4d4933b41e507e06cab1b4b6e32eb40ac86f6559c184961baf9d848f7d35f76b",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/sectors/idle.jpg",
+      "sha256": "fad46a8712e67608953511ab590bd15590483a987747e57379e2560553358ae1",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/sectors/rea.jpg",
+      "sha256": "3e0b3c141bff5f061cbff4a7afe559792fb0574c5eff0d724e7fb87275fba15b",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/sectors/review.jpg",
+      "sha256": "e47b68a1cea7094efcaa638426415d9785fa32e5ca0ec31cc8dc26750d81b770",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/sectors/waiting.jpg",
+      "sha256": "1435126bc94c038ab439ca941f7c34e77e03c4847e5f5844fd7f9243b35a3739",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/sectors/working.jpg",
+      "sha256": "5ad3d8f9ee203fa8f20c06297507c7a931be265826d4a5d3251a26c466ae3152",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/send.svg",
+      "sha256": "86879ea15d4b7c3c913ea46b6035bc4613226e3208379f17405318edd0f04169",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/server.svg",
+      "sha256": "66a3064e583002521ee16bef50f903f2804a8c80c64a549cc35533907c9117d3",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/settings.svg",
+      "sha256": "624d32fbe7eb22912893c520cebddeb7f7e864e1f233001e79f7d4069b489222",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/shield-check.svg",
+      "sha256": "80c78cd3bfb2d252fe3aae7b08ec7780d8344d8003736a82c8497abd657a8b5b",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/shield.svg",
+      "sha256": "c8e7c9c75f8a94b8a6726a163716f5bd51e700c76d5d4bb7d8702a8ed327fba1",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships-log.png",
+      "sha256": "c91938f415b488a01a0a0d0f3ff25e5642a620ba216d9af5abc531c241bd2e81",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-0-awake.png",
+      "sha256": "00d7234f01623d2439c1100e9cb7874c6187d0446a0d0a7857bd775f8c8cf39e",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-0-sleep.png",
+      "sha256": "8d190fd8dfc3e6db49df5144b0e6a47d92256c13b9aaf455b4b2c3d94413355d",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-1-awake.png",
+      "sha256": "a2ec181b89d72f1bff6d237264767c696e0b96a16aea4a568e55053765220ba8",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-1-sleep.png",
+      "sha256": "de1330d9c89bc6042ceed3526dbce7f708e7615f33ba92218885b44e821d5a0e",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-2-awake.png",
+      "sha256": "1f8469d00f00d10de39ecc6a633ec93d042bfc1965f6c1eec271647650c01ff8",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-2-sleep.png",
+      "sha256": "ea36e973e952e3608bf0a27bfebe0c00958dd689c7df2c18ff413f844fb3e8be",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-3-awake.png",
+      "sha256": "ef9c21ec8902fcb76c97021e0c09ab3bfda35286a98e7301c5095b39e3f96859",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/fed-3-sleep.png",
+      "sha256": "2c1c21637ed8fe1f4b97bdb3f938e175c7c26f227aeff6fb24122ba5e5d5153b",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/item-0.png",
+      "sha256": "2b2d193cda98b146e15061b3871ccc218b7a38fa7c289130133649350414e388",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/item-1.png",
+      "sha256": "bc5b509c5ec073537695cc9d3cf3a0aa5e6b49ee5666bb5774d3c64c46cde394",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/item-2.png",
+      "sha256": "221cfc508729314c2e4b927c3e1eadb1f78655d4ba68f5dd260a58a9ccda0862",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/item-3.png",
+      "sha256": "7de3a0ba694df55685d8da8d0dc448c129036972ad3ba544b5760d2cba133989",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/item-4.png",
+      "sha256": "3f31b9f0bd25dc564a8dc02a329d1e08fcda64917dfbf4b840de36163b04e5e3",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-0-awake.png",
+      "sha256": "d0da71f78db354d743340f3d3b08093c03f7295e3a56797ad644ea2c167653ff",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-0-sleep.png",
+      "sha256": "6f079c7c14953c633ccc89e56aaad5b81f60a258e2213fed36d895da44da0414",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-1-awake.png",
+      "sha256": "018c15b9546e7428fee5b5ed22453d423f7f0a7b4aaa7f71ca4c059689833b63",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-1-sleep.png",
+      "sha256": "31842697e22eb24011b98e2a292238888df3c33a3d0ae43c31d76ba31b976715",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-2-awake.png",
+      "sha256": "988b9ed59ab747868629efc156f9a260c5cd27f85d4a3a7f666b542737e269a4",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-2-sleep.png",
+      "sha256": "0683cd31247a826d5d316c2af411111afe48205316a6ad96865c8540cbd36c99",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-3-awake.png",
+      "sha256": "d1f1f60a5dbe7a735ef5c15d8f5b13c2ef9106bf655203b2742bc415248fdab3",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/kli-3-sleep.png",
+      "sha256": "2ea4bfdcd6a6bca7b106a2567b20f43da1bb8e65f9d0a9ce0f213c94b11c0fca",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/task-0.png",
+      "sha256": "91fbb1a98325bb9375462abdf8efca30c3655486d5386bc30e29d642540ae36a",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/task-1.png",
+      "sha256": "ea192055485e46ef702518d2d629b0beada53301d0b3c21c7cb35f7548b032a9",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/ships/task-2.png",
+      "sha256": "27395d2f3727769c392087886f3de0436ab7a0dca8b7f237d9a75903da683fc3",
+      "why": "the app's icons and ship art",
+      "words": "tesseract"
+    },
+    {
+      "file": "mods/fleet-view/icons/shopping.svg",
+      "sha256": "559a1ef49e6b381ba8d138f7e7f749fb3f78a8cd0a0d9f1c47f45b6d62cd312a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/sidebar.svg",
+      "sha256": "d10b914e1fd53c0f6740fcdec975a4758e0a93134742b48dc9f29c9d52808f79",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/arm-a.svg",
+      "sha256": "37bcf93ff71b70ca2c0114c2cba7e2335e17dcef9ceaaf462c3e4c39bbb58fda",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/arm-b.svg",
+      "sha256": "fb257630f3073e3fbc69916b5d8f3e7625719eea2b51c51bc293db405d7dcc7a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/body.svg",
+      "sha256": "956101ff76631f0fa6b7fcfee8b2f5f7b553e2181bb341070527204208ee2c49",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/eyes-happy.svg",
+      "sha256": "f53c0e8a36e572cafee826a0e057c165fef1bb52d6293c76b81f6081f99774c1",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/eyes.svg",
+      "sha256": "272f155bb631674e64c88098bdad24cfce039b4b23848488c77774d509a03642",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/mouth-smile.svg",
+      "sha256": "fc36ccb82609f9f0aaba3d6c74b4f37f7e67550498539a39098b85f1518f7386",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/splash/mouth.svg",
+      "sha256": "d6f218aa80a76380f5b984667f3e5c67c09ba1b0486804eacd23e4b228e851dd",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/square.svg",
+      "sha256": "2babebbf1e6ad0209522b8814af25cffa27e079257d3500a32e7476e02421524",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/terminal.svg",
+      "sha256": "88518b20f13ef2ab8b7a7c42da640504ae994f7b00690762ba54a84eb13a489b",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/unlink.svg",
+      "sha256": "93a34c58b6dd263ffe2ed140cc020ab415e50c77c5d3fa56abf281d2983b5baa",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/users.svg",
+      "sha256": "0e79faa09e2d128c137bbf048c76765d2c4f9d4db2330089fd0c0dcf79a6354a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/wallet.svg",
+      "sha256": "8c752b83b98f9a9759b7a5ca29cbf9a8573c633819e0542403e87246b3f6f5b0",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/webhook.svg",
+      "sha256": "bb5ba34d09464ea2567020d6023f7e1c056c611b5ce8e33fbf2193b486aaf7d5",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/wheel.svg",
+      "sha256": "eacd6a552e212ee07d07209f380f99127172f8728aa15d4306eafd2e13218da4",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/x.svg",
+      "sha256": "6d5f55b5752650c744c7044b2575a2319fed52a7294db62206680f95fbdabd43",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "mods/fleet-view/icons/zap.svg",
+      "sha256": "ea54df0dd683b9dfc4615ad21d627fd4c8680082b02b428dbe1c39edc1b64b6a",
+      "why": "the app's icons and ship art",
+      "words": "text"
+    },
+    {
+      "file": "preview.png",
+      "sha256": "d58ef77843ee40e7e5013ea3d4272f44fe2191848782ae40ed9b40c969acc24f",
+      "why": "an empty Dashboard: no machine or project shows",
       "words": "tesseract"
     }
   ]

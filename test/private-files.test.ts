@@ -1,0 +1,109 @@
+// A publish of the site stops when the tree or the built folder holds a private file (task P24.SS3.SH1.T5).
+import { afterAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { REPO_ENV } from "../scripts/pages-publish.ts";
+import { privateInCommit, privateInSite } from "../scripts/private-files.ts";
+import { scratchDir } from "../src/scratch.ts";
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+function put(dir: string, files: Record<string, string>) {
+  for (const [f, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    writeFileSync(join(dir, f), body);
+  }
+}
+function folder(files: Record<string, string>): string {
+  const d = scratchDir("private-files-");
+  dirs.push(d);
+  put(d, files);
+  return d;
+}
+function commit(dir: string): string {
+  const g = (...a: string[]) => {
+    const r = Bun.spawnSync(["git", ...a], { cwd: dir });
+    if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+    return r.stdout.toString().trim();
+  };
+  g("init", "--quiet");
+  g("add", "--all");
+  g("-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "x");
+  return g("rev-parse", "HEAD");
+}
+const sha = (body: string) => createHash("sha256").update(body).digest("hex");
+const PIC = "docs/manuals/user/img/a.png";
+const PAGE = "docs/qpu/p0.8-test-set.md";
+const QUESTION = "| # | Query |\n|---|---|\n| 1 | where is the *map*? |\n";
+const LIST = {
+  "scripts/public-pictures.json": JSON.stringify({
+    pages: [{ file: PAGE, sha256: sha(QUESTION), why: "made up" }],
+    pictures: [
+      { file: PIC, sha256: sha("made up"), why: "a drawing of nothing" },
+    ],
+  }),
+};
+
+test("a commit is refused for the question set and for a picture that is unlisted or changed, in any folder", () => {
+  const d = folder({ ...LIST, [PIC]: "made up", [PAGE]: QUESTION, "a.md": "" });
+  expect(privateInCommit(d, commit(d))).toEqual([]);
+  put(d, {
+    [PIC]: "real",
+    "media/b": "GIF89a real",
+    [PAGE]: "| 1 | a real question |",
+    ".scratch/qpu-test-set/spec.md": "q",
+  });
+  expect(privateInCommit(d, commit(d))).toEqual([
+    ".scratch/qpu-test-set/spec.md: the private question set",
+    `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
+    `${PAGE}: the private question set`,
+    "media/b: new picture not in scripts/public-pictures.json",
+  ]);
+});
+
+test("a commit with no list may carry no picture", () => {
+  const d = folder({ "a.png": "x" });
+  expect(privateInCommit(d, commit(d))).toHaveLength(1);
+});
+
+test("a built site is judged too: the made-up question page passes, an old build's real one does not", () => {
+  const d = folder({ ...LIST, [PAGE]: QUESTION });
+  const at = commit(d);
+  const html = PAGE.replace(".md", ".html");
+  const row = (q: string) => `<table><td>1</td><td>${q}</td></table>`;
+  const site = folder({
+    [PIC]: "made up",
+    "index.html": "",
+    [html]: row("where is the <em>map</em>?"),
+  });
+  expect(privateInSite(d, at, site)).toEqual([]);
+  put(site, { [html]: row("a real question"), [PIC]: "real" });
+  expect(privateInSite(d, at, site).sort()).toEqual([
+    `${PIC}: picture changed since it was listed in scripts/public-pictures.json`,
+    `${html}: the private question set`,
+  ]);
+});
+
+test("pages:publish --commit stops with a plain line and builds nothing", () => {
+  const d = folder({ "docs/qpu/p0.8-test-set.md": "q" });
+  const at = commit(d);
+  const r = Bun.spawnSync(
+    [
+      process.execPath,
+      resolve(import.meta.dir, "../scripts/pages-publish.ts"),
+      "--here",
+      "--dry-run",
+      "--commit",
+      at,
+    ],
+    { env: { ...process.env, [REPO_ENV]: d } },
+  );
+  expect(r.exitCode).toBe(1);
+  expect(r.stderr.toString()).toContain(
+    "holds 1 private file(s); nothing was published",
+  );
+  expect(existsSync(join(d, ".fleet/pages/site"))).toBe(false);
+});
