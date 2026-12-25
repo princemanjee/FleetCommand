@@ -6,7 +6,10 @@
 //   - the folder such projects sit in,
 //   - the name of a real machine of this fleet, this computer's host name and this user's account name,
 //   - a private network address (the examples are 192.0.2.x, 198.51.100.x and 203.0.113.x, RFC 5737); a whole range
-//     (`/12`) names no machine and may stand.
+//     (`/12`) names no machine and may stand,
+//   - words the owner typed: a quotation said to be the owner's, and any line of the owner's own input files here,
+//   - the file name of a session's transcript, and a MemPalace drawer's id,
+//   - a folder of this fleet's computers that is not one FleetCommand itself makes or documents (KNOWN_FOLDERS).
 // A path of a file in this repository (test/<name>.test.ts) may hold a machine's name: it is the file's own name.
 // The real names are read from this machine's fleet home when it runs and are never written down here, so what it
 // knows depends on the machine: `--fleet` also asks every machine this one reaches. A refused line is named by file,
@@ -22,6 +25,7 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -95,6 +99,124 @@ export interface Finding {
 
 const PRIVATE_ADDRESS =
   /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)(?!\/\d)/g;
+
+/** A session's transcript, as Claude Code and Codex name it, and the id alone. An id of one repeated digit is an example. */
+const SESSION =
+  /\brollout-\d{4}-\d{2}-\d{2}T[\w-]+|\b(?!([0-9a-f])\1{7}-)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
+/** A MemPalace drawer's id ends in a long hash; an example's (drawer_example_notes_0001) does not. */
+const DRAWER = /\bdrawer_\w*?[0-9a-f]{16,}\b/gi;
+
+/** The first folders a page may name: the systems' own, and those FleetCommand and its tools make or suggest. */
+export const KNOWN_FOLDERS = [
+  "C:/Code/FleetCommand",
+  "C:/Code/<",
+  "C:/fc-work",
+  "C:/fleet-demo",
+  "C:/fleetctl-release",
+  "C:/Program",
+  "C:/ProgramData",
+  "C:/Users/<",
+  "C:/Windows",
+  "C:/shots",
+  "~/.",
+  "~/<",
+  "~/AppData",
+  "~/Applications",
+  "~/bin",
+  "~/Desktop",
+  "~/Downloads",
+  "~/Code/FleetCommand",
+  "~/Code/<",
+  "~/Documents/GitHub/FleetCommand",
+  "~/Documents/GitHub/<",
+  "~/FleetCommand",
+  "~/fleetctl-release",
+  "~/Library",
+];
+const FOLDER =
+  /(?<![\w/:.])(?:[A-Za-z]:(?:\\{1,2}|\/)|~\/)[A-Za-z][^\s`"'|*?,;:()\]]*/g;
+const placeOf = (s: string) =>
+  s
+    .replace(/\\+/g, "/")
+    .replace(/[/.]+$/, "")
+    .toLowerCase();
+/** Known: under one of KNOWN_FOLDERS, or a folder on the way to one. */
+export function knownFolder(path: string): boolean {
+  const p = placeOf(path);
+  return KNOWN_FOLDERS.some((k) => {
+    const known = k.toLowerCase();
+    if (/[<.]$/.test(known))
+      return p.startsWith(known) || known.startsWith(`${p}/`);
+    return (
+      p === known || p.startsWith(`${known}/`) || known.startsWith(`${p}/`)
+    );
+  });
+}
+
+/** The owner named, then a word or mark that brings in what was said. */
+const OWNER =
+  /\b(?:(?:owner|fleet admiral)(?:'s)?\b.*?(?::|,|\(|\b(?:said|says?|ask(?:ed|s)?|wrote|typed|ordered|answer(?:ed)?|report(?:ed)?|words?|order|rule|request|quot\w+)\b)|his (?:own )?words\b)/i;
+/** The quotations of three words or more in a line. */
+const quotesIn = (l: string): string[] =>
+  [...l.matchAll(/"([^"]{8,})"|\u201c([^\u201d]{8,})\u201d/g)]
+    .map((m) => m[1] ?? m[2] ?? "")
+    .filter((q) => /^[^\s<>]/.test(q) && q.trim().split(/\s+/).length >= 3);
+/** Quotations a line says are the owner's own words: the owner is named shortly before the quotation. */
+export function ownerQuotes(l: string): string[] {
+  return quotesIn(l).filter((q) => {
+    const at = l.indexOf(q);
+    return OWNER.test(l.slice(Math.max(0, at - 80), at));
+  });
+}
+const plainWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Text that is private whatever this machine knows: the owner's words, session files, drawers and folders. */
+export function findPrivateText(
+  file: string,
+  text: string,
+  typed: string[] = [],
+): Finding[] {
+  const out: Finding[] = [];
+  const said = typed.map(plainWords);
+  text.split("\n").forEach((l, i) => {
+    const say = (what: string, t: string) =>
+      out.push({ file, line: i + 1, what, text: t });
+    for (const m of l.matchAll(SESSION)) say("session file or id", m[0]);
+    for (const m of l.matchAll(DRAWER)) say("memory drawer id", m[0]);
+    for (const m of l.matchAll(FOLDER))
+      if (!knownFolder(m[0])) say("folder of a real computer", m[0]);
+    const quotes = ownerQuotes(l);
+    for (const q of quotes) say("the owner's own words", q);
+    if (said.length && !quotes.length) {
+      const p = ` ${plainWords(l)} `;
+      const hit = said.find((s) => p.includes(` ${s} `));
+      if (hit) say("the owner's own words", hit);
+    }
+  });
+  return out;
+}
+
+/** The lines the owner typed that this machine's fleet home keeps (five words or more), read when the check runs. */
+export function typedHere(home: string): string[] {
+  const dir = join(home, "owner-inputs");
+  if (!existsSync(dir)) return [];
+  const out = new Set<string>();
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".jsonl")))
+    for (const l of readFileSync(join(dir, f), "utf8").split("\n")) {
+      let text: unknown;
+      try {
+        text = JSON.parse(l).text;
+      } catch {}
+      if (typeof text !== "string") continue;
+      for (const part of text.split(/\n|(?<=[.!?])\s/))
+        if (plainWords(part).split(" ").length >= 5) out.add(part);
+    }
+  return [...out];
+}
 
 const quoted = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -245,7 +367,8 @@ function namesOfFleet(): PrivateName[] {
 /** The text a picture file carries as text: an SVG's own, a PNG's text chunks, a JPEG's or WebP's comments. */
 export function textLayer(file: string, bytes: Buffer): string {
   const ext = extname(file).toLowerCase();
-  if (ext === ".svg") return bytes.toString("utf8");
+  if (ext === ".svg")
+    return bytes.toString("utf8").replace(/<\/?[a-z][^>]*>/gi, " ");
   const out: string[] = [];
   if (ext === ".png") {
     for (let at = 8; at + 12 <= bytes.length; ) {
@@ -369,7 +492,11 @@ export function readList(root: string): Listed[] {
 }
 
 /** Everything private or unlisted on the public pages of the repository at `root`. */
-export function checkPublic(root: string, names: PrivateName[]): Finding[] {
+export function checkPublic(
+  root: string,
+  names: PrivateName[],
+  typed: string[] = [],
+): Finding[] {
   const out: Finding[] = [];
   const pictures: { file: string; sha256: string }[] = [];
   for (const file of publicFiles(root)) {
@@ -384,13 +511,18 @@ export function checkPublic(root: string, names: PrivateName[]): Finding[] {
     const bytes = readFileSync(join(root, file));
     if (isPicture(file)) {
       pictures.push({ file, sha256: sha256(bytes) });
-      out.push(...findPrivate(file, textLayer(file, bytes), names));
-    } else
+      const layer = textLayer(file, bytes);
       out.push(
-        ...findPrivate(file, bytes.toString("utf8"), names, (p) =>
-          existsSync(join(root, p)),
-        ),
+        ...findPrivate(file, layer, names),
+        ...findPrivateText(file, layer, typed),
       );
+    } else {
+      const text = bytes.toString("utf8");
+      out.push(
+        ...findPrivate(file, text, names, (p) => existsSync(join(root, p))),
+        ...findPrivateText(file, text, typed),
+      );
+    }
   }
   out.push(
     ...pictureProblems(pictures, readList(root), (f) =>
@@ -464,7 +596,7 @@ if (import.meta.main) {
           args.slice(at + 2).filter((a) => !a.startsWith("--")),
           names,
         )
-      : checkPublic(root, names);
+      : checkPublic(root, names, typedHere(getFleetHome()));
   if (bad.length) {
     console.error(
       `Public pages check failed: ${bad.length} place(s) hold private text or an unlisted picture:`,
