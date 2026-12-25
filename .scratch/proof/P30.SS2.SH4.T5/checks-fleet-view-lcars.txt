@@ -1,28 +1,39 @@
 commission: mirrored the charter to the fleet home
-say: said 5a3117ec in thread 5a3117ec
-say: said 2de3fc3c in thread 2de3fc3c
-say: said 943d9f2c in thread 943d9f2c
+plan init: ok
+plan add --level epic: ok
+plan add --level feature: ok
+plan add --level sprint: ok
+plan add --level task: ok
+plan add --level task: ok
+say: said 127e563b in thread 127e563b
+say: said e8fccc2c in thread e8fccc2c
+say: said 28f51670 in thread 28f51670
 ---- 1. a line sent to the First Mate (fleet-view-lcars)
 PASS the First Mate's conversation is open (1 ms)
+frame: 0-first-seconds-reading-fleet-view-lcars.png 
 frame: 1-first-mate-chat-history-fleet-view-lcars.png 
 PASS the typed line is saved as the box's draft (753 ms)
 frame: 2-typed-with-a-file-fleet-view-lcars.png 
-PASS the sent line is in the window's backup (830 ms)
+PASS the sent line is in the window's backup (501 ms)
 PASS the line went with its file
-PASS the sent line's saved draft is cleared (505 ms)
+PASS the sent line's saved draft is cleared (754 ms)
 frame: 3-sent-fleet-view-lcars.png 
 window closed
 PASS after the restart no draft is saved for the box
 frame: 4-after-restart-box-empty-line-in-chat-fleet-view-lcars.png 
-PASS an unsent line is saved as the box's draft (753 ms)
+PASS an unsent line is saved as the box's draft (754 ms)
 window closed
 PASS after the restart the unsent line is still saved
 frame: 5-after-restart-unsent-line-back-fleet-view-lcars.png 
+---- the plan's words
+frame: 8-plan-tab-board-fleet-view-lcars.png 
+frame: 9-epics-page-fleet-view-lcars.png 
+frame: 10-artifacts-fleet-view-lcars.png 
 ---- 3. the Agents explorer
 ---- 2. Templates, then a terminal
 PASS the Templates page is open
 frame: 6-templates-page-fleet-view-lcars.png 
-spaces: { "spaces": [ { "id": "sp4c4d2bf2af65139d96ac29ee771115b7", "name": "fleet-hq", "folder": "W:\\Code\\Github\\FleetCommand\\.fleet\\spacedock\\cmd-P30.SS2.SH4.T5", "machine": null, "active": true, "tabs": [ { "id": "tb03a6351de7f02a59badb1e021750db7d", "name": "first-mate", "active": true, "settled": false, "terminals": [ { "terminal": "t4", "pane": "p41980d8735f69c170eedab8375401d39", "status": nu
+spaces: { "spaces": [ { "id": "sp2a4a67006a0d739511200f6ca90f10b1", "name": "fleet-hq", "folder": "W:\\Code\\Github\\FleetCommand\\.fleet\\spacedock\\cmd-P30.SS2.SH4.T5", "machine": null, "active": true, "tabs": [ { "id": "tbb2bc1e9160035106fbafff2b969fb933", "name": "shell", "active": true, "settled": false, "terminals": [ { "terminal": "t4", "pane": "p6d08f4e6c1ba7b544f405f23f2974d5c", "status": null, "
 PASS a terminal is on show
 PASS the page under it is still Templates
 frame: 7-terminal-over-templates-fleet-view-lcars.png 
@@ -31,9 +42,9 @@ window status: {
   "zoom": 1.2,
   "font_size": 15.6,
   "ui_font_size": 15.6,
-  "space": "sp4c4d2bf2af65139d96ac29ee771115b7",
-  "tab": "tb03a6351de7f02a59badb1e021750db7d",
-  "focused_pane": "p41980d8735f69c170eedab8375401d39",
+  "space": "sp2a4a67006a0d739511200f6ca90f10b1",
+  "tab": "tbb2bc1e9160035106fbafff2b969fb933",
+  "focused_pane": "p6d08f4e6c1ba7b544f405f23f2974d5c",
   "layout": "fleet-view-lcars",
   "agent": null,
   "floats": {},
