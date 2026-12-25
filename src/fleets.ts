@@ -26,6 +26,12 @@ import {
 } from "./fleet-protocol.ts";
 import { onlyFromReporter } from "./fleet-roster.ts";
 import { HcRpcError } from "./herdr/client.ts";
+import {
+  EXPECT_FLAG,
+  flagUnknown,
+  type KeptVersions,
+  versionChanged,
+} from "./kept-versions.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
@@ -63,6 +69,8 @@ export interface FleetsOptions extends SectorCommandOptions {
   commandTimeout?: number;
   /** Standard input of a chat attachment part passed on through a relay; default: this process's. */
   readStdin?: () => Uint8Array;
+  /** `--fleet`: each machine's kept `--version` answer (task P10.SS1.SH1.T237); none: asked before every command. */
+  keptVersions?: KeptVersions;
 }
 
 export interface FleetEntry {
@@ -760,39 +768,93 @@ export async function runInFleet(
       // A member reached through another machine is commanded through it (task P2.SS1.SH1.T65).
       const relay = await relayOf(client, fleet, o.fleetHome);
       const on = relay ?? fleet;
-      const asked = await askVersion(client, on, program);
-      if ("reason" in asked) {
-        o.err(
-          relay === undefined
-            ? `fleet ${fleet} is not reachable: ${asked.reason}`
-            : `fleet ${fleet} is reached through ${relay}, which is not reachable: ${asked.reason}`,
-        );
-        return 1;
-      }
-      const broken = protocolBreak(asked.version, mine);
-      if (broken !== null) {
-        o.err(`fleet ${fleet}: ${broken}: not commanding it`);
-        return 1;
-      }
-      let code = 0;
-      for (const [k, call] of calls.entries()) {
+      // Task P10.SS1.SH1.T237: that machine's version is kept (o.keptVersions) and asked again only when its program
+      // changed, which the first call learns from EXPECT_FLAG.
+      const kept = o.keptVersions;
+      let held = kept?.usable(on);
+      let asked: { version: string; program: string } | undefined = held;
+      const askNow = async (): Promise<boolean> => {
+        const a = await askVersion(client, on, program);
+        if ("reason" in a) {
+          kept?.drop(on);
+          o.err(
+            relay === undefined
+              ? `fleet ${fleet} is not reachable: ${a.reason}`
+              : `fleet ${fleet} is reached through ${relay}, which is not reachable: ${a.reason}`,
+          );
+          return false;
+        }
+        asked = a;
+        held = undefined;
+        kept?.set(on, { version: a.version, program: a.program });
+        return true;
+      };
+      if (asked === undefined && !(await askNow())) return 1;
+      const runCall = async (call: (typeof calls)[number], check: boolean) => {
+        const v = asked as { version: string; program: string };
+        const head = check ? [v.program, EXPECT_FLAG, v.version] : [v.program];
         const argv =
           relay === undefined
-            ? [asked.program, ...call.args]
+            ? [...head, ...call.args]
             : [
-                asked.program,
+                ...head,
                 "--fleet",
                 fleet,
                 ...(o.cwd === undefined ? [] : ["--fleet-cwd", o.cwd]),
                 ...call.args,
               ];
-        const r = await execOnSector(client, argv, {
+        return execOnSector(client, argv, {
           on,
           input: call.input ?? null,
           cwd: relay === undefined ? (o.cwd ?? null) : null,
           timeout: seconds,
           idempotent: readOnly && call.input == null,
         });
+      };
+      let code = 0;
+      for (const [k, call] of calls.entries()) {
+        const broken = protocolBreak(
+          (asked as { version: string }).version,
+          mine,
+        );
+        if (broken !== null) {
+          o.err(`fleet ${fleet}: ${broken}: not commanding it`);
+          return 1;
+        }
+        // Only the first call carries the check: it tells whether the kept answer still holds.
+        const check =
+          k === 0 && kept !== undefined && kept.get(on)?.checks !== false;
+        let r: Awaited<ReturnType<typeof execOnSector>>;
+        try {
+          r = await runCall(call, check);
+        } catch (e) {
+          // The kept program could not be started there (moved or removed): ask again and send once more.
+          if (k !== 0 || held === undefined || !isSpawnFailed(e)) throw e;
+          kept?.drop(on);
+          if (!(await askNow())) return 1;
+          r = await runCall(call, true);
+        }
+        if (check && !r.timedOut) {
+          const errText = () => Buffer.from(r.stderr).toString("utf8");
+          if (versionChanged(r.code, errText())) {
+            kept?.drop(on);
+            if (!(await askNow())) return 1;
+            const again = protocolBreak(
+              (asked as { version: string }).version,
+              mine,
+            );
+            if (again !== null) {
+              o.err(`fleet ${fleet}: ${again}: not commanding it`);
+              return 1;
+            }
+            r = await runCall(call, true);
+          }
+          if (!r.timedOut && flagUnknown(r.code, errText())) {
+            const v = asked as { version: string; program: string };
+            kept?.set(on, { ...v, checks: false });
+            r = await runCall(call, false);
+          }
+        }
         // Only the last part's answer names the whole file; an earlier part's is shown only when it failed.
         const last = k === calls.length - 1;
         if (r.timedOut || r.code !== 0 || last) {
