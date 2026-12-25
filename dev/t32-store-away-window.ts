@@ -472,9 +472,11 @@ try {
     shot("11-mailbox-back");
     note("---- one is blocked now");
     blockedAt.push(new Date().toISOString());
+    pass(live);
+    run(["do", "fleet-view.go:machines"]); // a page change asks the store at once; else it is asked every 5 minutes
     await until(
       () => shared()["mp.notice"]?.n === 1,
-      200_000,
+      130_000,
       "it is told, alone",
     );
     throw new Done();
