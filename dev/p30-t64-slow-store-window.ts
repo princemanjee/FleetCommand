@@ -51,7 +51,8 @@ const LATE = Number(flag("late") ?? 15_000);
 const LOAD = Number(flag("load") ?? Math.ceil(availableParallelism() / 2));
 // The Tasks of the plan on screen: with its Planets, Stations and Ships 2,400 items.
 const ITEMS = Number(flag("tasks") ?? 1930);
-// On a Mac the busy programs run at the hidden window's own low priority, or with --hard at an ordinary one, above it.
+// --hard: four busy programs for each processor and a frame every 20 ms, so that a hidden window on a Mac draws often and is
+// often kept waiting in the middle of a draw. Programs at an ordinary priority starve it instead: it cuts nothing, nor goes live.
 const HARD = process.argv.includes("--hard");
 const RESTARTS = Number(flag("restarts") ?? 5);
 const STEPS = (flag("steps") ?? "1,2,3,4").split(",");
@@ -180,7 +181,11 @@ const awake = async (ms: number) => {
 // A window hidden on a Mac draws a frame only when a picture is taken, so a page's first picture is its first draw, from
 // before anything it asked for came in. Frames nobody keeps, 250 ms apart, stand for the ones a window in view draws.
 const frames = async (ms: number) => {
-  for (const to = Date.now() + ms; Date.now() < to; await sleep(250))
+  for (
+    const to = Date.now() + ms;
+    Date.now() < to;
+    await sleep(HARD ? 20 : 250)
+  )
     await frame();
 };
 // biome-ignore lint/suspicious/noExplicitAny: the window's shared values
@@ -363,9 +368,7 @@ const load = (n: number) => {
     "const e=Date.now()+1800000;while(Date.now()<e);",
   ];
   const [program = "", ...rest] =
-    process.platform === "darwin" && !HARD
-      ? ["taskpolicy", "-b", ...spin]
-      : spin;
+    process.platform === "darwin" ? ["taskpolicy", "-b", ...spin] : spin;
   busy = Array.from({ length: n }, () =>
     spawn(program, rest, { stdio: "ignore", windowsHide: true }),
   );
@@ -662,9 +665,9 @@ if (a.includes("secret") && a.includes("get")) {
   }
 
   if (STEPS.includes("4")) {
-    const n = availableParallelism();
+    const n = availableParallelism() * (HARD ? 4 : 1);
     note(
-      `---- 4. ${RESTARTS} restarts with ${n} busy programs on ${n} processors`,
+      `---- 4. ${RESTARTS} restarts with ${n} busy programs on ${availableParallelism()} processors`,
     );
     load(n);
     for (let i = 1; i <= RESTARTS; i++) {
