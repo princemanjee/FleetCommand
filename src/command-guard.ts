@@ -247,21 +247,41 @@ interface Heredoc {
   quoted: boolean;
 }
 
-function heredocsOn(line: string, masked: string): Heredoc[] {
+/** The heredocs a line starts, or null when one of its `<<` has a delimiter this cannot be sure
+ * bash reads the same way (`E"O"F`, `E\OF`, `E:F`, `EOF$x`). */
+function heredocsOn(line: string, masked: string): Heredoc[] | null {
   const out: Heredoc[] = [];
   for (const m of masked.matchAll(/(?<!<)<<(?!<)(-?)[ \t]*/g)) {
-    const d = /^(['"]?)(\\?)([A-Za-z_][\w.-]*)\1/.exec(
-      line.slice(m.index + m[0].length),
-    );
-    if (d === null) continue;
+    const d =
+      /^(?:'([A-Za-z_][\w.-]*)'|"([A-Za-z_][\w.-]*)"|(\\?)([A-Za-z_][\w.-]*))(?=$|[ \t;&|<>])/.exec(
+        line.slice(m.index + m[0].length),
+      );
+    if (d === null) return null;
     out.push({
       at: m.index,
       strip: m[1] === "-",
-      delim: d[3] as string,
-      quoted: d[1] !== "" || d[2] !== "",
+      delim: (d[1] ?? d[2] ?? d[4]) as string,
+      quoted: d[4] === undefined || d[3] !== "",
     });
   }
   return out;
+}
+
+/**
+ * Whether the command around the heredoc bodies is plain enough to be read line by line. A
+ * substitution, a group or a compound command can run or pipe on what a heredoc wrote, and `$'`,
+ * `$[`, `((` or a continued line change what the quotes and `<<` mean.
+ */
+function isPlain(lines: string[], masked: string[]): boolean {
+  if (/`|\$(?![A-Za-z_]|\{[A-Za-z_]\w*\})/.test(lines.join("\n"))) return false;
+  if (lines.some((l) => /\\\s*$/.test(l))) return false;
+  return masked.every(
+    (l) =>
+      !/[(){}[\]]/.test(l.replace(/\$\{\w+\}/g, "")) &&
+      !/(^|[\s;&|])(if|for|while|until|case|select|function|coproc|alias|eval|trap)($|[\s;&|])/.test(
+        l,
+      ),
+  );
 }
 
 /**
@@ -270,7 +290,6 @@ function heredocsOn(line: string, masked: string): Heredoc[] {
  * it on, it goes to the terminal or a device), and then the text is judged as a command.
  */
 function filesWritten(line: string, masked: string, doc: Heredoc): string[] {
-  if (/[<>]\(|\\\s*$/.test(masked)) return [];
   let from = 0;
   for (const m of masked.slice(0, doc.at).matchAll(/[;&|()]/g))
     from = m.index + 1;
@@ -283,7 +302,10 @@ function filesWritten(line: string, masked: string, doc: Heredoc): string[] {
   const files: string[] = [];
   for (const [n, part] of pipeline.entries()) {
     const redirects = [
-      ...part.matchAll(/(?<![<>])>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s<>]+)/g),
+      // Standard output only: `2>err.log` leaves the text on the terminal or a pipe.
+      ...part.matchAll(
+        /(?<![<>]|(?:^|\s)[02-9])>>?\|?[ \t]*("[^"]*"|'[^']*'|[^\s<>]+)/g,
+      ),
     ].map((m) => m[1] as string);
     const words = (
       segments(
@@ -318,7 +340,7 @@ function segmentsOfPipeline(line: string, masked: string): string[] {
 
 /** Programs that run a file they are given (`chmod` is the step before running it). */
 const RUNS_FILES =
-  /^(sh|bash|zsh|dash|ksh|fish|source|\.|pwsh|powershell|cmd|chmod)$/;
+  /^(sh|bash|zsh|dash|ksh|fish|source|\.|pwsh|powershell|cmd|chmod|xargs)$/;
 
 /** Whether the command also runs one of these files: then what was written is a command. */
 function runsAny(command: string, files: string[]): boolean {
@@ -328,11 +350,23 @@ function runsAny(command: string, files: string[]): boolean {
     const w = stripToProgram(words);
     const first = w[0] ?? "";
     if (first.includes("/") && names.has(base(first))) return true;
-    const runner = first === "." ? "." : programName(first);
-    if (!RUNS_FILES.test(runner)) return false;
+    // `$SHELL x.sh`: a program named by a variable may be a shell.
+    if (first.startsWith("$") && w.slice(1).some((a) => names.has(base(a))))
+      return true;
+    // A shell may stand behind another program (`timeout 5 sh x.sh`); `.` only leads.
+    const at =
+      first === "."
+        ? 0
+        : w.findIndex((x) => x !== "." && RUNS_FILES.test(programName(x)));
+    if (at < 0) return false;
+    const runner = first === "." ? "." : programName(w[at] as string);
     // A shell with nothing named reads its input: `cat x.sh | sh`.
-    const args = w.slice(1).filter((a) => !isFlag(a));
-    return args.length === 0 || args.some((a) => names.has(base(a)));
+    const args = w.slice(at + 1).filter((a) => !isFlag(a));
+    return (
+      runner === "xargs" ||
+      args.length === 0 ||
+      args.some((a) => /[*?[]/.test(a) || names.has(base(a)))
+    );
   });
 }
 
@@ -341,8 +375,12 @@ function runsAny(command: string, files: string[]): boolean {
  * delimiter the shell still runs `$( )` and backticks, so such text is judged whole.
  */
 function withoutFileText(text: string): string {
+  // A carriage return is part of bash's delimiter: do not guess.
+  if (text.includes("\r")) return text;
   const lines = text.split("\n");
   const kept: string[] = [];
+  const outside: string[] = [];
+  const masked: string[] = [];
   const dropped: { files: string[]; body: string }[] = [];
   let quote: string | null = null;
   for (let i = 0; i < lines.length; i++) {
@@ -351,17 +389,22 @@ function withoutFileText(text: string): string {
     const scan = maskLine(line, quote);
     quote = scan.quote;
     kept.push(line);
-    for (const doc of heredocsOn(line, scan.masked)) {
+    outside.push(line);
+    masked.push(scan.masked);
+    const docs = heredocsOn(line, scan.masked);
+    if (docs === null) return text;
+    for (const doc of docs) {
       let end = i + 1;
       while (end < lines.length) {
-        const l = (lines[end] as string).replace(/\r$/, "");
+        const l = lines[end] as string;
         if ((doc.strip ? l.replace(/^\t+/, "") : l) === doc.delim) break;
         end++;
       }
       // No end line: nothing is certain, so nothing is left out.
       if (end === lines.length) return text;
       const body = lines.slice(i + 1, end).join("\n");
-      const expands = !doc.quoted && /\$\(|`/.test(body);
+      // Unquoted, the shell runs `$( )` in the text and joins lines ended by a backslash.
+      const expands = !doc.quoted && /\$[([]|`|\\(\n|$)/.test(body);
       const files =
         !expands && startedIn === null && quote === null
           ? filesWritten(line, scan.masked, doc)
@@ -372,6 +415,7 @@ function withoutFileText(text: string): string {
       i = end;
     }
   }
+  if (!isPlain(outside, masked)) return text;
   const out = kept.join("\n");
   const run = dropped.filter((d) => runsAny(out, d.files));
   return [out, ...run.map((d) => d.body)].join("\n");
@@ -710,7 +754,8 @@ function checkText(
   depth: number,
 ): GuardVerdict {
   if (depth > 4 || text.trim() === "") return ALLOWED;
-  if (appliesTo("posix", shell) && text.includes("<<"))
+  // Only the outermost command: a nested shell's output may be piped on by the one around it.
+  if (depth === 0 && appliesTo("posix", shell) && text.includes("<<"))
     text = withoutFileText(text);
   for (const [re, what] of FORK_BOMBS) {
     const m = re.exec(text);
