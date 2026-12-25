@@ -187,6 +187,9 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   };
 
   setLivePending(!liveUsable());
+  // Task P30.SS1.SH1.T64: the last window left "Live" in the shared values, and the status bar said it before the store was asked.
+  const was = shared("mp.live");
+  if (why === "open" && was?.phase && was.phase !== "off") setShared("mp.live", { ...was, phase: "loading", error: null, nextPollAt: null });
   spawn(async () => {
     try {
       const remembered = rememberedHome();
