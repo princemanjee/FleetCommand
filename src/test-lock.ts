@@ -38,7 +38,7 @@ import {
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { processAlive } from "./proc.ts";
 import {
   type MachineNow,
@@ -165,6 +165,43 @@ export function testLockHolder(path: string): TestLockHolder | undefined {
   } catch {
     return undefined;
   }
+}
+
+const waitFile = (path: string, pid: number): string => `${path}.wait-${pid}`;
+
+/**
+ * Say that `me` waits, in a file beside the lock, `<lock>.wait-<pid>`, so the watcher never takes a
+ * waiting suite for a hung command, on any system (task P10.SS1.SH1.T239); and clear what waiters
+ * that are gone left behind. Never stops the wait.
+ */
+function sayWaiting(
+  path: string,
+  me: TestLockHolder,
+  alive: (pid: number) => boolean,
+): void {
+  try {
+    writeFileSync(waitFile(path, me.pid), `${JSON.stringify(me)}\n`);
+    const prefix = `${basename(path)}.wait-`;
+    for (const f of readdirSync(dirname(path))) {
+      if (!f.startsWith(prefix)) continue;
+      const pid = Number(f.slice(prefix.length));
+      if (pid !== me.pid && !alive(pid))
+        rmSync(join(dirname(path), f), { force: true });
+    }
+  } catch {
+    // only the watcher reads it
+  }
+}
+
+/** Whether the process `pid`, started at `started` (ms), waits for the lock at `path` now. */
+export function waitsForLock(
+  path: string,
+  pid: number,
+  started: number,
+): boolean {
+  const since = Date.parse(testLockHolder(waitFile(path, pid))?.started ?? "");
+  // One left by an earlier process with the same number is older than this process.
+  return since >= started - 2_000;
 }
 
 function exists(path: string): boolean {
@@ -430,7 +467,11 @@ export async function takeTestLock(
       if (!exists(ticketFile)) writeFileSync(ticketFile, text);
     }
   };
-  const leaveQueue = (): void => drop(ticketFile);
+  let saidWaiting = false;
+  const leaveQueue = (): void => {
+    drop(ticketFile);
+    if (saidWaiting) drop(waitFile(path, pid));
+  };
   const release = (place: number) => (): void => {
     const file = runPlacePath(path, place);
     if (testLockHolder(file)?.pid !== pid) return;
@@ -533,6 +574,14 @@ export async function takeTestLock(
             break;
           }
         }
+      }
+      if (!saidWaiting) {
+        saidWaiting = true;
+        sayWaiting(
+          path,
+          { pid, cwd, started: new Date(now()).toISOString() },
+          alive,
+        );
       }
       const line = waitingLine(pid, waiting, running, most, why);
       // Said at once when its place or who is ahead changed, and each minute otherwise.
