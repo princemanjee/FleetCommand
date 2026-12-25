@@ -47,16 +47,17 @@ const cx: Any = {
 };
 
 // What the drawn elements say: every text child of the tree.
-const texts = (el: Any, out: string[] = [], seen = new Set()): string[] => {
-  if (typeof el === "string") out.push(el);
-  else if (el && (typeof el === "object" || typeof el === "function")) {
-    if (seen.has(el)) return out;
-    seen.add(el);
-    for (const c of el.kids ?? el.childs ?? []) texts(c, out, seen);
-  }
-  return out;
+const texts = (el: Any): string[] => {
+  if (typeof el === "string") return [el];
+  const ops: [string, Any[]][] = el?.__ops ?? [];
+  return ops.flatMap(([n, a]) =>
+    n === "child"
+      ? texts(a[0])
+      : n === "children"
+        ? [...a[0]].flatMap(texts)
+        : [],
+  );
 };
-// An element that keeps its text children; every other call only chains.
 const t = new Proxy({}, { get: () => "#000000" });
 
 let pages: Any;
@@ -148,6 +149,39 @@ describe("the Plan tab between the end of the read and the draw of it", () => {
     await draw();
     expect(s.model.levelCount.task).toBe(2);
     expect(drawn()).toMatchObject({ planets: 2, reading: false });
+  });
+
+  test("no count of a part is on the page: not in the header, a Planet's row or the board", async () => {
+    mock.setRecordElements(true);
+    try {
+      put(v, PLAN.slice(0, 5));
+      v.progress.set(`tasks|${HERE}.DeskCam.P1.>`, {
+        done: true,
+        at: v.revOf("tasks"),
+      });
+      await build();
+      await draw();
+      const part = texts(await draw());
+      expect(part).toContain("Reading the plan: 5 so far");
+      // P1 was opened and read whole: its count is true. P2 was not.
+      expect(part.filter((x) => / done$/.test(x))).toEqual([
+        "1/1 done",
+        "1/1 done",
+      ]);
+      expect(part).toContain("reading…");
+      expect(part.join("\n")).not.toMatch(/ · \d+ Task|Board: every task/);
+      put(v, PLAN.slice(5));
+      pages.end();
+      await build();
+      await draw();
+      const whole = texts(await draw());
+      expect(whole.join("\n")).toMatch(/2 Planets · .* · 2 Tasks/);
+      expect(whole).toContain("0/1 done");
+      expect(whole).not.toContain("reading…");
+      expect(whole).toContain("Board: every task");
+    } finally {
+      mock.setRecordElements(false);
+    }
   });
 
   test("a page still holding the project of before the last build draws the newest rows", async () => {
@@ -355,5 +389,3 @@ describe("the reads of a Plan page", () => {
     ]);
   });
 });
-
-void texts;
