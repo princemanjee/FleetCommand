@@ -57,6 +57,43 @@ The dry run was repeated on `90b6dd5c`: link check 0 problems, 354 files staged,
 
 The dry run was repeated (0 link problems, nothing pushed), and Home, About and Creator were captured again on both machines; their links below show the new pages.
 
+## After the second send-back (supervisor's messages 0004 and 0005)
+
+Home figures, one each:
+
+| Was | Now | Source |
+|---|---|---|
+| -92% on the card, 94% lower on the chart | 92% lower, 13-15 Dec to 18 Dec | `_data/home_value.yml`: $472 for 9 tasks, $331 for 85 |
+| "Same work" picture above a "not a controlled test" note | picture taken off the page | the chart shows the same totals |
+| "the last 30 days" | 13 to 20 December 2026 | the dates in `_data/home_value.yml` |
+| 281 merged against 18 merges | 281 merged tasks on three machines; the other count now says "merges by the merge command, on one machine" | `fleetctl usage` counts; this machine's ledger |
+| "five tools" against "One tool instead of eight" | the heading says "many tools" | the picture names eight |
+| "none is in money" beside dollar charts | "No figure in this section ... money" | the savings section itself |
+| five ranks beside a nine-rank diagram | the list says it names the ones met day to day | `src/chain.ts` draws the diagram |
+
+Also fixed: theme button no longer over text on a phone; the whole replay shows on a phone; glossary, verb map and design page tables stack on a phone; design page has a viewport and no provider count; manuals header at 390 is 112 px with contents folded; Escape closes the docs menu and theme panel (tried in Chrome); search says "422 results, showing the first 60" over 60 links; footer names Linux. Reading found two more, both fixed: the "time back" cards were one word per line (a fault from my first review fix), and the ratio table was cut off on a phone.
+
+Dry run after the last fix: 0 link problems, nothing pushed. 15 test files, one run: 163 pass, 0 fail.
+
+### What was read at full size (Mac Chrome)
+
+The site is 81 pages, 1,054 full-size images. **Not every page was read edge to edge.**
+
+- Every part, both widths: Home, About, Creator. Home's changed parts were read again after the fixes.
+- Every part: the design page (`docs/readme.html`) at 390; its first two screens at 1440.
+- First screen only, 390: glossary, verb map, development, manuals index, manuals site user manual, manuals site terms, QPU spec, section parts.
+- First screen only, 1440: docs index, glossary, verb map, development, QPU test set.
+- Not read: every other page, and the rest of the pages listed as first screen only. They were checked by script for sideways overflow: only `docs/qpu/spec.html` at 390 (8 px).
+- The PC was not viewed again after these fixes.
+
+Seen and left:
+
+- `docs/qpu/p0.8-test-set.html` publishes the owner's search questions and local drive paths. Worth settling before any publish.
+- The design page's architecture drawing has text running past its boxes.
+- Verb map cells show `--flag` as a dash (`–flag`), so a copied command is wrong.
+- The section parts page still previews the heading "Five jobs that usually take five tools".
+- Manual screenshots show a machine name (P24.SS3.SH1.T5).
+
 ## Found and fixed here
 
 1. Home, Light setting: the "FleetView" title on the picture frames was 2.04:1 (AA needs 4.5:1).
