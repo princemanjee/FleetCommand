@@ -138,7 +138,9 @@
 
   const tool = (() => {
     const from = el("select", {}, ...parts.map((p) => el("option", { value: p.name }, p.title)));
-    const name = el("input", { type: "text", value: "my-cards", spellcheck: false, autocomplete: "off" });
+    let free = "my-part";
+    for (let n = 2; parts.some((p) => p.name === free); n++) free = `my-part-${n}`;
+    const name = el("input", { type: "text", value: free, spellcheck: false, autocomplete: "off" });
     const hue = el("input", { type: "range", min: 0, max: 360, step: 1, className: "parts-hue" });
     const hueOut = el("output");
     const fonts = (first) =>

@@ -16,7 +16,7 @@
     sans: '"Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif',
     humanist: 'Optima, Candara, "Gill Sans", "Noto Sans", sans-serif',
     rounded:
-      'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, Nunito, sans-serif',
+      'ui-rounded, "SF Pro Rounded", Nunito, Quicksand, "Trebuchet MS", sans-serif',
     serif: 'Georgia, Charter, "Iowan Old Style", "Times New Roman", serif',
     slab: 'Rockwell, "Rockwell Nova", "Roboto Slab", "Courier New", serif',
     mono: 'ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace',
