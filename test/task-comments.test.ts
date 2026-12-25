@@ -14,7 +14,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
-import { INBOX_COMPLETED, INBOX_DELIVERED, inboxView } from "../src/inbox.ts";
+import {
+  INBOX_COMPLETED,
+  INBOX_DELIVERED,
+  inboxPath,
+  inboxView,
+} from "../src/inbox.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
@@ -119,6 +124,9 @@ test("the owner's comment reaches the Task's agent and carries the inbox receipt
   expect((await mine())?.receipt?.state).toBe("delivered");
   await appendEvent(repo, { kind: INBOX_COMPLETED, actor: "watcher", data });
   expect((await mine())?.receipt?.state).toBe("completed");
+  // The receipts are the ledger's: a message file that is gone changes nothing.
+  rmSync(inboxPath(repo, "T1"), { recursive: true });
+  expect((await mine())?.receipt).toMatchObject({ num: 1, state: "completed" });
 });
 
 test("a long comment is cut to one inbox line and stays whole on the card", async () => {

@@ -9,9 +9,10 @@ import {
   formatNumber,
   INBOX_ACCEPTED,
   type InboxOptions,
-  inboxView,
   type MessageState,
+  readReceipts,
   sendInbox,
+  stateOf,
 } from "./inbox.ts";
 import {
   appendEvent,
@@ -85,32 +86,33 @@ export function taskComments(
   const all = records(root, o);
   const notes = item.notes ?? [];
 
-  const requestOf = new Map<string, unknown>();
+  const sentAs = new Map<string, { num: number; request: string }>();
   for (const r of all)
     if (
       r.kind === INBOX_ACCEPTED &&
       same(r.data?.task, item.id) &&
       typeof r.data?.note === "string"
     )
-      requestOf.set(r.data.note, r.data.request);
-  const messages = requestOf.size > 0 ? inboxView(root, item.id, o) : [];
+      sentAs.set(r.data.note, {
+        num: Number(r.data.num),
+        request: String(r.data.request),
+      });
+  const receipts = sentAs.size > 0 ? readReceipts(root, o) : new Map();
 
   const out: TaskComment[] = notes.map((n) => {
     const kind = commentKind(n.by);
     const c: TaskComment = { ...n, kind, source: "note" };
-    const request = kind === "owner" ? requestOf.get(n.ts) : undefined;
-    const m =
-      request === undefined
-        ? undefined
-        : messages.find((x) => x.request === request);
-    if (m !== undefined)
+    const m = kind === "owner" ? sentAs.get(n.ts) : undefined;
+    if (m !== undefined) {
+      const got = receipts.get(m.request);
       c.receipt = {
         num: m.num,
-        state: m.state,
-        acceptedAt: m.acceptedAt,
-        deliveredAt: m.deliveredAt,
-        completedAt: m.completedAt,
+        state: stateOf(m.request, receipts),
+        acceptedAt: got?.accepted ?? null,
+        deliveredAt: got?.delivered ?? null,
+        completedAt: got?.completed ?? null,
       };
+    }
     return c;
   });
 
