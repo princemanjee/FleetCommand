@@ -6,7 +6,14 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { machineInbox } from "../src/chain.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
+import { LABEL_ROLE } from "../src/dispatch.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { FIRST_MATE_ROLE } from "../src/wake-queue.ts";
 import { makeStandinFleet, type StandinFleet } from "./director-standin.ts";
+
+// A plan write starts a detached `fleetctl hold commit --delay 10` in the project's folder; left running, it
+// keeps the throwaway folder busy and its removal fails (EBUSY on Windows). The try-it commits nothing.
+process.env.FLEETCTL_NO_DECISION_COMMIT = "1";
 
 const say = (s = "") => console.log(s);
 
@@ -63,15 +70,28 @@ async function director(
   });
 }
 
-say("1. Two machines, both signed in, two ready Tasks:");
+say(
+  "1. Two machines, both signed in, three ready Tasks; a First Mate runs on mac only:",
+);
 const a = await makeStandinFleet({
-  tasks: 2,
+  tasks: 3,
   charter: CHARTER,
   logins: { mac: { "claude-code": true }, rog: { "claude-code": true } },
 });
 try {
   a.machines.splice(1); // the stand-in core knows rog only; mac is this machine
+  a.terminals.push({
+    address: "fm1",
+    state: "live",
+    labels: { [LABEL_ROLE]: FIRST_MATE_ROLE },
+  } as unknown as Terminal);
   await director(a, "pass");
+  say(
+    "   (the third Task only waits for a slot: a full queue is no question, however long)",
+  );
+  await director(a, "pass", Date.now() + 120 * 60_000);
+  say("   $ fleetctl director questions");
+  for (const l of fleetctl(a, "director", "questions")) say(`     ${l}`);
   for (const m of ["mac", "rog"]) {
     say(`   $ fleetctl inbox list ${machineInbox(m)}`);
     for (const l of fleetctl(
@@ -93,7 +113,7 @@ say(
   "2. The class signed out on both machines; the wait (director_wait_minutes) is 1 minute:",
 );
 const b = await makeStandinFleet({
-  tasks: 1,
+  tasks: 3,
   charter: CHARTER,
   logins: { mac: { "claude-code": false }, rog: { "claude-code": false } },
 });
@@ -108,6 +128,19 @@ try {
   await director(b, "pass", t0 + 3 * 60_000);
   say("   $ fleetctl status");
   for (const l of fleetctl(b, "status", "--root", b.repo)) say(`     ${l}`);
+  say("   $ fleetctl bearings   (the owner's decisions: none)");
+  for (const l of fleetctl(b, "bearings", "--root", b.repo)) say(`     ${l}`);
+  say('   $ fleetctl director answer DQ1 "wait for the sign-in"');
+  for (const l of fleetctl(
+    b,
+    "director",
+    "answer",
+    "DQ1",
+    "wait for the sign-in",
+  ))
+    say(`     ${l}`);
+  say("   (an hour later: answered, it is not asked again)");
+  await director(b, "pass", t0 + 63 * 60_000);
 } finally {
   b.cleanup();
 }

@@ -1,31 +1,44 @@
 // The Director as a layer of the chain (task P28.SS1.SH1.T2, decision D34). Two things it does
 // beside placing work, both at zero tokens:
-//   - Each start is handed to the First Mate of the machine it was placed on: a `director.handed`
-//     record (the machine, the Task and the reason) and one line in that First Mate's inbox
-//     (`mate-<machine>`, read with `fleetctl inbox list mate-<machine>`).
-//   - A Task no machine can take for longer than the charter's `director_wait_minutes` is held as
-//     one question `with: orchestrator`, not skipped in silence. `<fleet home>/director/waiting.json`
-//     keeps when each Task was first seen waiting, so the clock survives a restart and a pass run
-//     by hand. The question is asked once: an open one is never asked again, and after an answer
-//     the clock starts over from the answer.
+//   - Each start is handed to the machine it was placed on: a `director.handed` record (the
+//     machine, the Task and the reason) and, where a First Mate runs on that machine, one line in
+//     its inbox (`mate-<machine>`, read with `fleetctl inbox list mate-<machine>`). A machine with
+//     no First Mate gets the record alone, so no line piles up unread.
+//   - A Task NO machine can take as things are (the class signed out on every machine it could go
+//     to, the machine down, the route turned off, the class with no cap) for longer than the
+//     charter's `director_wait_minutes` goes up to the Orchestrator as a question. A full queue is
+//     no question: a Task that only waits for a cap or a slot is never asked about. There is one
+//     question per cause, never one per Task, and one per episode: it stays while the cause stays,
+//     answered or not, and closes when no Task waits on that cause any more, whoever started them.
+// The questions are the Director's own (`<fleet home>/director/questions.json`, with
+// `director.asked` and `director.question_closed` records): they are not plan decisions, so they
+// never reach the owner's Decisions page, never gate a Task's done and add nothing to the shared
+// plan. `<fleet home>/director/waiting.json` keeps when each Task was first seen with no machine
+// to go to, so the clock survives a restart and a pass run by hand.
 // Standard library only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { machineInbox } from "./chain.ts";
-import type { DecisionOption } from "./decision-options.ts";
 import type { Skip, Start } from "./director.ts";
-import { closeNotNeeded, holdTask } from "./hold.ts";
 import { sendInbox } from "./inbox.ts";
-import { joinPath, type Platform } from "./paths.ts";
-import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { MAX_LINE } from "./report.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
 export const DIRECTOR_HANDED_KIND = "director.handed";
-/** The `source` of every question the Director holds for the Orchestrator. */
-export const DIRECTOR_QUESTION_SOURCE = "director:placement";
+export const DIRECTOR_ASKED_KIND = "director.asked";
+export const DIRECTOR_QUESTION_CLOSED_KIND = "director.question_closed";
+export const DIRECTOR_ANSWERED_KIND = "director.answered";
 /** Who the inbox line is from. */
 export const DIRECTOR_SENDER = "director";
+/** Closed questions kept in the file, newest last. */
+const CLOSED_KEPT = 50;
+
+type Note = (
+  root: string,
+  kind: string,
+  data: Record<string, unknown>,
+) => Promise<void>;
 
 const clip = (s: string, n: number): string =>
   s.length <= n ? s : `${s.slice(0, n - 1)}…`;
@@ -37,33 +50,31 @@ export function handedLine(s: Start): string {
 }
 
 /**
- * Hand one started Task to its machine's First Mate: the inbox line first, then the record that
- * names it. Returns the inbox and the message number; an inbox that cannot be written still leaves
- * the record, with the reason.
+ * Hand one started Task to its machine: the record always, and the inbox line only where a First
+ * Mate runs to read it. An inbox that cannot be written still leaves the record, with the reason.
  */
 export async function handToFirstMate(
   s: Start,
-  note: (
-    root: string,
-    kind: string,
-    data: Record<string, unknown>,
-  ) => Promise<void>,
+  hasFirstMate: boolean,
+  note: Note,
   log?: (line: string) => void,
-): Promise<{ inbox: string; num?: number }> {
+): Promise<{ inbox?: string; num?: number }> {
   const inbox = machineInbox(s.machine);
   let num: number | undefined;
   let problem: string | undefined;
-  try {
-    num = (
-      await sendInbox(s.task.root, inbox, handedLine(s), {
-        from: DIRECTOR_SENDER,
-      })
-    ).num;
-  } catch (e) {
-    problem = e instanceof Error ? e.message : String(e);
-    log?.(
-      `director: could not tell ${s.machine}'s First Mate about ${s.task.id}: ${problem}`,
-    );
+  if (hasFirstMate) {
+    try {
+      num = (
+        await sendInbox(s.task.root, inbox, handedLine(s), {
+          from: DIRECTOR_SENDER,
+        })
+      ).num;
+    } catch (e) {
+      problem = e instanceof Error ? e.message : String(e);
+      log?.(
+        `director: could not tell ${s.machine}'s First Mate about ${s.task.id}: ${problem}`,
+      );
+    }
   }
   await note(s.task.root, DIRECTOR_HANDED_KIND, {
     machine: s.machine,
@@ -72,19 +83,22 @@ export async function handToFirstMate(
     class: s.class,
     slot: s.slot,
     ...(s.model === undefined ? {} : { model: s.model }),
-    inbox,
+    ...(hasFirstMate ? { inbox } : { first_mate: false }),
     ...(num === undefined ? {} : { num }),
     ...(problem === undefined ? {} : { inbox_error: problem }),
   });
-  return { inbox, ...(num === undefined ? {} : { num }) };
+  return {
+    ...(hasFirstMate ? { inbox } : {}),
+    ...(num === undefined ? {} : { num }),
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Tasks that wait for a machine
+// Tasks no machine can take, and the questions about them
 
 export interface WaitingBook {
-  /** `<spacedock>#<task>` -> when the Director first could not place it (ISO time). */
-  tasks: Record<string, { since: string }>;
+  /** `<spacedock>#<task>` -> when the Director first found no machine for it (ISO time), and why. */
+  tasks: Record<string, { since: string; cause: string }>;
 }
 
 export function waitingBookPath(fleetHome: string): string {
@@ -97,9 +111,13 @@ export function readWaitingBook(fleetHome: string): WaitingBook {
     if (raw && typeof raw === "object" && typeof raw.tasks === "object") {
       const tasks: WaitingBook["tasks"] = {};
       for (const [k, v] of Object.entries(raw.tasks ?? {})) {
-        const since = (v as { since?: unknown })?.since;
-        if (typeof since === "string" && !Number.isNaN(Date.parse(since)))
-          tasks[k] = { since };
+        const e = v as { since?: unknown; cause?: unknown };
+        if (
+          typeof e?.since === "string" &&
+          !Number.isNaN(Date.parse(e.since)) &&
+          typeof e.cause === "string"
+        )
+          tasks[k] = { since: e.since, cause: e.cause };
       }
       return { tasks };
     }
@@ -109,205 +127,299 @@ export function readWaitingBook(fleetHome: string): WaitingBook {
   return { tasks: {} };
 }
 
-function writeWaitingBook(fleetHome: string, book: WaitingBook): void {
+function writeJson(fleetHome: string, file: string, value: unknown): void {
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
-  writeFileSync(
-    waitingBookPath(fleetHome),
-    `${JSON.stringify(book, null, 2)}\n`,
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+export interface QuestionTask {
+  spacedock: string;
+  /** The project's folder on the Director's machine. */
+  root: string;
+  task: string;
+}
+
+/** A question the Director holds for the Orchestrator: one per cause, while the cause lasts. */
+export interface DirectorQuestion {
+  /** `DQ<n>`. */
+  id: string;
+  /** The level that holds it (ticket 07's `with`). */
+  with: "orchestrator";
+  /** What keeps every machine from taking the Tasks, as the planner names it (`login:claude-code`). */
+  cause: string;
+  prompt: string;
+  /** The Tasks that wait on the cause, as of the last pass. */
+  tasks: QuestionTask[];
+  asked: string;
+  state: "open" | "answered" | "closed";
+  answer?: { words: string; at: string; by: string };
+  closed?: { at: string; why: string };
+}
+
+export function questionsPath(fleetHome: string): string {
+  return joinPath(PLAT, fleetHome, "director", "questions.json");
+}
+
+export function readQuestions(fleetHome: string): DirectorQuestion[] {
+  try {
+    const raw = JSON.parse(readFileSync(questionsPath(fleetHome), "utf8"));
+    if (Array.isArray(raw?.questions))
+      return (raw.questions as DirectorQuestion[]).filter(
+        (q) =>
+          q &&
+          typeof q.id === "string" &&
+          typeof q.cause === "string" &&
+          typeof q.prompt === "string" &&
+          Array.isArray(q.tasks) &&
+          ["open", "answered", "closed"].includes(q.state),
+      );
+  } catch {
+    // none yet
+  }
+  return [];
+}
+
+function writeQuestions(fleetHome: string, all: DirectorQuestion[]): void {
+  const live = all.filter((q) => q.state !== "closed");
+  const closed = all.filter((q) => q.state === "closed").slice(-CLOSED_KEPT);
+  writeJson(fleetHome, questionsPath(fleetHome), {
+    questions: [...closed, ...live],
+  });
+}
+
+const sameFolder = (a: string, b: string): boolean =>
+  normalizePath(a, PLAT).toLowerCase() === normalizePath(b, PLAT).toLowerCase();
+
+/** The open questions that name a Task of the project at `root` (what `fleetctl status` shows). */
+export function openQuestionsOf(
+  fleetHome: string,
+  root: string,
+): DirectorQuestion[] {
+  return readQuestions(fleetHome).filter(
+    (q) => q.state === "open" && q.tasks.some((t) => sameFolder(t.root, root)),
   );
 }
 
-/** A Task the Director asked, or would ask, the Orchestrator about. */
+export class DirectorQuestionError extends Error {}
+
+/** The Orchestrator's answer: kept on the question, which stays until its cause is gone. */
+export async function answerQuestion(
+  fleetHome: string,
+  id: string,
+  words: string,
+  o: { by?: string; now?: number; note?: Note } = {},
+): Promise<DirectorQuestion> {
+  if (words.trim() === "")
+    throw new DirectorQuestionError("the answer is empty");
+  const all = readQuestions(fleetHome);
+  const q = all.find((x) => x.id.toLowerCase() === id.toLowerCase());
+  if (q === undefined)
+    throw new DirectorQuestionError(
+      `no Director question ${id} (fleetctl director questions)`,
+    );
+  if (q.state === "closed")
+    throw new DirectorQuestionError(
+      `${q.id} is closed: ${q.closed?.why ?? "its cause is gone"}`,
+    );
+  q.state = "answered";
+  q.answer = {
+    words: words.trim(),
+    at: new Date(o.now ?? Date.now()).toISOString(),
+    by: o.by ?? "orchestrator",
+  };
+  writeQuestions(fleetHome, all);
+  for (const root of new Set(q.tasks.map((t) => t.root)))
+    await o.note?.(root, DIRECTOR_ANSWERED_KIND, {
+      question: q.id,
+      cause: q.cause,
+      words: q.answer.words,
+      by: q.answer.by,
+    });
+  return q;
+}
+
+/** What the Director asked, or would ask, the Orchestrator. */
 export interface Asked {
-  spacedock: string;
-  task: string;
-  /** The decision that holds the question; absent in a dry run. */
+  /** The question; absent in a dry run. */
   id?: string;
+  cause: string;
+  tasks: { spacedock: string; task: string }[];
   why: string;
-  /** Whole minutes it has waited. */
+  /** Whole minutes the longest-waiting Task has had no machine. */
   minutes: number;
 }
 
-/** A Task that waits, and how long, before the Orchestrator is asked. */
+/** A Task no machine can take as things are, and how long so far. */
 export interface WaitingFor {
   spacedock: string;
   task: string;
+  cause: string;
   minutes: number;
-  /** The open question about it, when one is held. */
+  /** The question that covers it, when one is held (answered or not). */
   question?: string;
-}
-
-const isQuestionFor = (i: PlanItem, task: string): boolean =>
-  i.hold !== undefined &&
-  i.hold.origin === task &&
-  i.hold.source === DIRECTOR_QUESTION_SOURCE;
-
-/** The open question the Director holds about a Task, if any. */
-export function openQuestionFor(
-  plan: Plan,
-  task: string,
-): PlanItem | undefined {
-  return plan.items.find(
-    (i) => isQuestionFor(i, task) && i.hold?.state !== "answered",
-  );
-}
-
-/** What the question offers. The recommended one follows what holds the Task back. */
-export function questionOptions(why: string): DecisionOption[] {
-  const login = /signed out|login check|login has not been checked/.test(why);
-  const machine =
-    !login &&
-    /degraded|not in herdr-core|is disconnected|is not connected/.test(why);
-  const orders = !login && !machine;
-  return [
-    {
-      text: "Get the class signed in on a machine",
-      recommended: login,
-      reason:
-        "the Director places it by itself on its next pass once a real login check passes",
-    },
-    {
-      text: "Change the Director's orders so it fits",
-      recommended: orders,
-      reason:
-        "fleetctl director set (a cap, a machine limit, the order) or director override gives it room",
-    },
-    {
-      text: "Bring a machine back",
-      recommended: machine,
-      reason:
-        "a machine that is connected and not marked degraded takes work again",
-    },
-    {
-      text: "Leave it waiting",
-      recommended: false,
-      reason:
-        "nothing changes; the Director asks again after another full wait",
-    },
-  ];
 }
 
 export interface WaitingInput {
   fleetHome: string;
   now: number;
   waitMinutes: number;
-  /** The Tasks planning could place on no machine this pass (never a Task dispatch itself refuses). */
+  /** This pass's skips; only one with a `cause` (no machine can take it as things are) counts. */
   skips: readonly Skip[];
   dryRun: boolean;
+  note: Note;
+  /** Tells the Orchestrator a question is held; called once per question. */
+  wake?: (q: DirectorQuestion) => void;
   log?: (line: string) => void;
 }
 
+function promptOf(tasks: readonly QuestionTask[], why: string): string {
+  const ids = tasks.slice(0, 5).map((t) => t.task);
+  const more = tasks.length - ids.length;
+  const what =
+    tasks.length === 1
+      ? `${ids[0]}`
+      : `${tasks.length} Tasks (${ids.join(", ")}${more > 0 ? ` and ${more} more` : ""})`;
+  return clip(
+    `The Director can place ${what} on no machine as things are: ${why}`.replace(
+      /\s+/g,
+      " ",
+    ),
+    1000,
+  );
+}
+
 /**
- * Keep the waiting book and hold one question for the Orchestrator for each Task that has waited
- * past the limit. A dry run reads the same book and writes nothing.
+ * Keep the waiting book and the questions: ask once for each cause that has kept a Task from every
+ * machine past the limit, keep each question's Tasks current, and close a question whose cause no
+ * Task waits on any more. A dry run reads the same files and writes nothing.
  */
 export async function askAboutWaiting(
   input: WaitingInput,
-): Promise<{ asked: Asked[]; waiting: WaitingFor[] }> {
+): Promise<{ asked: Asked[]; waiting: WaitingFor[]; closed: string[] }> {
   const { fleetHome, now, dryRun } = input;
   const limit = input.waitMinutes * 60_000;
+  const iso = new Date(now).toISOString();
   const book = readWaitingBook(fleetHome);
   const next: WaitingBook = { tasks: {} };
+  const questions = readQuestions(fleetHome);
+  const before = JSON.stringify(questions);
   const asked: Asked[] = [];
   const waiting: WaitingFor[] = [];
-  const plans = new Map<string, Plan | undefined>();
-  const planOf = (root: string): Plan | undefined => {
-    if (!plans.has(root)) {
-      try {
-        plans.set(root, readPlan(root));
-      } catch {
-        plans.set(root, undefined);
-      }
-    }
-    return plans.get(root);
-  };
+  const closed: string[] = [];
+
+  const byCause = new Map<
+    string,
+    { tasks: QuestionTask[]; why: string; longest: number }
+  >();
+  const minutesOf = new Map<string, number>();
   for (const k of input.skips) {
+    if (k.cause === undefined) continue;
     const key = `${k.task.spacedock}#${k.task.id}`;
-    const entry = book.tasks[key] ?? { since: new Date(now).toISOString() };
+    const had = book.tasks[key];
+    // A new cause is a new wait: the clock is the cause's, not the Task's.
+    const entry =
+      had !== undefined && had.cause === k.cause
+        ? had
+        : { since: iso, cause: k.cause };
     next.tasks[key] = entry;
-    const plan = planOf(k.task.root);
-    const open =
-      plan === undefined ? undefined : openQuestionFor(plan, k.task.id);
-    // After an answer the clock starts over, so a Task that still waits is asked about again in time.
-    const answered = (plan?.items ?? [])
-      .filter((i) => isQuestionFor(i, k.task.id))
-      .map((i) => Date.parse(i.hold?.answer?.at ?? ""))
-      .filter((t) => !Number.isNaN(t));
-    const from = Math.max(Date.parse(entry.since), ...answered);
-    const minutes = Math.max(0, Math.floor((now - from) / 60_000));
-    if (open !== undefined || now - from < limit) {
-      waiting.push({
-        spacedock: k.task.spacedock,
-        task: k.task.id,
-        minutes,
-        ...(open === undefined ? {} : { question: open.id }),
-      });
+    const waited = Math.max(0, now - Date.parse(entry.since));
+    minutesOf.set(key, Math.floor(waited / 60_000));
+    const g = byCause.get(k.cause) ?? { tasks: [], why: k.why, longest: 0 };
+    g.tasks.push({
+      spacedock: k.task.spacedock,
+      root: k.task.root,
+      task: k.task.id,
+    });
+    g.longest = Math.max(g.longest, waited);
+    byCause.set(k.cause, g);
+  }
+
+  for (const [cause, g] of byCause) {
+    const q = questions.find((x) => x.cause === cause && x.state !== "closed");
+    if (q !== undefined) {
+      q.tasks = g.tasks;
       continue;
     }
+    if (g.longest < limit) continue;
     const one: Asked = {
-      spacedock: k.task.spacedock,
-      task: k.task.id,
-      why: k.why,
-      minutes,
+      cause,
+      tasks: g.tasks.map((t) => ({ spacedock: t.spacedock, task: t.task })),
+      why: g.why,
+      minutes: Math.floor(g.longest / 60_000),
     };
     if (dryRun) {
       asked.push(one);
       continue;
     }
-    try {
-      const prompt = clip(
-        `The Director cannot place ${k.task.id} (${clip(k.task.title, 80)}) on any machine after ${minutes} minute${minutes === 1 ? "" : "s"}: ${k.why}`.replace(
-          /\s+/g,
-          " ",
-        ),
-        1000,
-      );
-      const item = await holdTask(k.task.root, {
-        origin: k.task.id,
-        prompt,
-        options: questionOptions(k.why),
-        reasons:
-          "A placement the Director cannot make goes up to the Orchestrator as a question, not a silent skip (decision D34).",
-        with: "orchestrator",
-        source: DIRECTOR_QUESTION_SOURCE,
-        // The Orchestrator's own answer is what is wanted: no standing order answers it first.
-        noAuto: true,
-        reuse: (p) => openQuestionFor(p, k.task.id),
+    const n = Math.max(
+      0,
+      ...questions.map((x) => Number(/^DQ(\d+)$/.exec(x.id)?.[1] ?? 0)),
+    );
+    const made: DirectorQuestion = {
+      id: `DQ${n + 1}`,
+      with: "orchestrator",
+      cause,
+      prompt: promptOf(g.tasks, g.why),
+      tasks: g.tasks,
+      asked: iso,
+      state: "open",
+    };
+    questions.push(made);
+    asked.push({ ...one, id: made.id });
+  }
+  for (const q of questions) {
+    if (q.state === "closed" || byCause.has(q.cause)) continue;
+    if (dryRun) continue;
+    q.state = "closed";
+    q.closed = { at: iso, why: "no Task waits on it any more" };
+    closed.push(q.id);
+  }
+
+  for (const [cause, g] of byCause) {
+    const q = questions.find((x) => x.cause === cause && x.state !== "closed");
+    for (const t of g.tasks)
+      waiting.push({
+        spacedock: t.spacedock,
+        task: t.task,
+        cause,
+        minutes: minutesOf.get(`${t.spacedock}#${t.task}`) ?? 0,
+        ...(q === undefined ? {} : { question: q.id }),
       });
-      plans.delete(k.task.root);
-      asked.push({ ...one, id: item.id });
-      input.log?.(
-        `director: asked the Orchestrator about ${k.task.id} (${item.id}): ${k.why}`,
-      );
+  }
+  if (dryRun) return { asked, waiting, closed };
+
+  if (JSON.stringify(book) !== JSON.stringify(next))
+    writeJson(fleetHome, waitingBookPath(fleetHome), next);
+  if (JSON.stringify(questions) !== before)
+    writeQuestions(fleetHome, questions);
+  for (const a of asked) {
+    const q = questions.find((x) => x.id === a.id) as DirectorQuestion;
+    for (const root of new Set(q.tasks.map((t) => t.root)))
+      await input.note(root, DIRECTOR_ASKED_KIND, {
+        question: q.id,
+        with: q.with,
+        cause: q.cause,
+        tasks: q.tasks.filter((t) => t.root === root).map((t) => t.task),
+        why: a.why.slice(0, 1000),
+      });
+    try {
+      input.wake?.(q);
     } catch (e) {
       input.log?.(
-        `director: could not hold the question about ${k.task.id}: ${e instanceof Error ? e.message : String(e)}`,
+        `director: could not wake the Orchestrator for ${q.id}: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
+    input.log?.(`director: asked the Orchestrator (${q.id}): ${q.prompt}`);
   }
-  if (!dryRun && JSON.stringify(book) !== JSON.stringify(next))
-    writeWaitingBook(fleetHome, next);
-  return { asked, waiting };
-}
-
-/** A Task that was placed after all: its open question is closed, in the Director's words. */
-export async function closeQuestionOnStart(
-  s: Start,
-  log?: (line: string) => void,
-): Promise<void> {
-  try {
-    const plan = readPlan(s.task.root);
-    const open =
-      plan === undefined ? undefined : openQuestionFor(plan, s.task.id);
-    if (open === undefined) return;
-    await closeNotNeeded(
-      s.task.root,
-      open.id,
-      `the Director started ${s.task.id} on ${s.machine} as ${s.class}`,
-    );
-  } catch (e) {
-    log?.(
-      `director: could not close the question about ${s.task.id}: ${e instanceof Error ? e.message : String(e)}`,
-    );
+  for (const id of closed) {
+    const q = questions.find((x) => x.id === id) as DirectorQuestion;
+    for (const root of new Set(q.tasks.map((t) => t.root)))
+      await input.note(root, DIRECTOR_QUESTION_CLOSED_KIND, {
+        question: q.id,
+        cause: q.cause,
+        why: q.closed?.why ?? "",
+      });
+    input.log?.(`director: closed ${q.id}: ${q.closed?.why ?? ""}`);
   }
+  return { asked, waiting, closed };
 }
