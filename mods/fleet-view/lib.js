@@ -1148,7 +1148,7 @@ export function withoutStopped(project) {
     const k = `${project.slug}:${a?.name}`;
     const mark = STOPPED.get(k);
     if (!mark) return true;
-    if (!a.commander && !a.term && !a.address) { STOPPED.delete(k); STOP_SEEN.ver++; return true; }
+    if (!a.commander && !a.term && !a.address && a.launched !== "fleetcommand") { STOPPED.delete(k); STOP_SEEN.ver++; return true; }
     let live = null;
     try { live = liveAgent(project, a.name); } catch { live = null; }
     // Running in a terminal other than the one stopped: it was started again.
