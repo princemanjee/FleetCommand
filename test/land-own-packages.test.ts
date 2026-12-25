@@ -5,7 +5,7 @@
 // names main and sends no worker. Throwaway repositories; the package is a folder in the repository, so
 // nothing is downloaded. The same command on macOS and Windows: bun test test/land-own-packages.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -255,10 +255,12 @@ describe("a check that fails on plain main too", () => {
     const dir = await repo();
     const lock = join(base, "suite.lock");
     // The machine's test lock, held by a live process for longer than the landing waits.
-    writeFileSync(
-      lock,
-      JSON.stringify({ pid: process.ppid, cwd: "elsewhere" }),
-    );
+    // Neither this process nor its parent: a child of the holder does not wait on it.
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    writeFileSync(lock, JSON.stringify({ pid: other.pid, cwd: "elsewhere" }));
     const env = {
       FLEET_TEST_LOCK: lock,
       FLEET_TEST_LOCK_WAIT_MINUTES: "0.001",
@@ -272,6 +274,7 @@ describe("a check that fails on plain main too", () => {
       );
       expect(workers).toEqual([]);
     } finally {
+      other.kill();
       for (const [k, v] of before)
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
