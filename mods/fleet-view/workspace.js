@@ -33,8 +33,8 @@ import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } 
 import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
-import { mailboxView } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, waitsOnYou, isClosedDuplicate } from "./counts.js";
+import { mailboxView, readLocalState } from "./mailbox.js";
+import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou, isClosedDuplicate } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
@@ -199,9 +199,10 @@ export class Workspace {
         // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
         // placeholder until every read of it had ended.
         if (p) { this.loadedKey = key; cx.notify(); }
-        const events = await loadEvents(p?.slug ?? v.slug);
+        const [events, marks] = await Promise.all([loadEvents(p?.slug ?? v.slug), readLocalState({ prime: false }).catch(() => null)]);
         if (gone()) return;
         this.events = events;
+        if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
         this.eventsOf = p?.slug ?? null;
         this.loadUsage(cx, false);
       }
@@ -559,7 +560,10 @@ export class Workspace {
     for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
     // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
     const ev = this.events;
-    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i));
+    const answerer = leadOf(p) ?? "first-mate";
+    const doneShared = shared("mp.mailboxDone");
+    const doneAll = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
+    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name]));
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
