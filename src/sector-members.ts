@@ -36,6 +36,7 @@ import {
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
+import { plainText } from "./tailnet-trust.ts";
 
 /** herdr-core's longest single exec: another machine's merge may dial machines it adds. */
 const MERGE_TIMEOUT = 300;
@@ -228,7 +229,7 @@ export async function membersHere(
 
 /** One `sector ls` line for a member. */
 export function memberLine(r: MemberRow): string {
-  const name = r.name.padEnd(24);
+  const name = plainText(r.name).padEnd(24);
   if (r.how === "this_machine") return `${name} this machine`;
   if (r.how === "direct")
     return `${name} ${(r.state ?? "").padEnd(12)} ${r.target ?? ""}${r.why === undefined ? "" : `  ${r.why}`}`;

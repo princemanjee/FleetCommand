@@ -107,6 +107,28 @@ const NOT_LISTED: TrustStop = {
   fix: "sign both machines in to Tailscale with the same account (tailscale login), until tailscale status here lists <machine>",
 };
 
+/**
+ * A member's name as it may stand in words a person acts on. The member list is another machine's word, and a name can
+ * carry a sentence, a command or a terminal's control characters, so only what a machine name is made of is repeated.
+ */
+export function shownName(name: string): string {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(name)
+    ? name
+    : "a machine with an invalid name";
+}
+
+/** The same for the host of an address in the list. */
+export function shownHost(host: string): string {
+  return /^[A-Za-z0-9:][A-Za-z0-9.:_-]{0,252}$/.test(host)
+    ? host
+    : "an invalid address";
+}
+
+/** Text that may hold another machine's words, without what a terminal obeys or what turns the text round. */
+export function plainText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "?");
+}
+
 /** `target`'s parts, when each may stand in a command a person copies: the member list is another machine's word. */
 function plainTarget(
   target: string,
@@ -139,12 +161,22 @@ export function whyNotTrusted(
     (ip === undefined ? undefined : peers.find((p) => p.ips.includes(ip)));
   const stops = peer === undefined ? [NOT_LISTED] : peer.stops;
   if (stops.length === 0) return undefined;
+  const who = shownName(name);
+  return `${who} is not trusted here, so its ssh key was not recorded: it ${stops.map((s) => s.is).join(", and it ")}. What to do: ${stops.map((s) => s.fix.replaceAll("<machine>", () => who)).join("; ")}.${byHand("To leave Tailscale as it is", who, target)} Then run fleetctl sector sync.`;
+}
+
+/** The way that needs no Tailscale: ssh there once, by a person who looks at the key. */
+function byHand(when: string, who: string, target: string): string {
   const at = plainTarget(target);
-  const byHand =
-    at === undefined
-      ? ""
-      : ` To leave Tailscale as it is: on this machine, run ssh ${at.port === undefined ? "" : `-p ${at.port} `}${at.user === undefined ? "" : `${at.user}@`}${at.host} once, and answer yes if the key it shows is ${name}'s own.`;
-  return `${name} is not trusted here, so its ssh key was not recorded: it ${stops.map((s) => s.is).join(", and it ")}. What to do: ${stops.map((s) => s.fix.replaceAll("<machine>", name)).join("; ")}.${byHand} Then run fleetctl sector sync.`;
+  return at === undefined
+    ? ""
+    : ` ${when}: on this machine, run ssh ${at.port === undefined ? "" : `-p ${at.port} `}${at.user === undefined ? "" : `${at.user}@`}${at.host} once, and answer yes if the key it shows is ${who}'s own.`;
+}
+
+/** Said when Tailscale here is off or cannot be read, so no rule can be named: that, and what to check. */
+export function whyNotKnown(name: string, target: string): string {
+  const who = shownName(name);
+  return `${who} was refused for its ssh key, and why it is not trusted here is not known: Tailscale on this machine is off, or did not say whose machines it lists. What to check: on this machine, run tailscale status. If it says Tailscale is stopped or signed out, run tailscale up; if it does not list ${who}, sign both machines in with the same account (tailscale login).${byHand("To do without Tailscale", who, target)} Then run fleetctl sector sync.`;
 }
 
 /** The command that takes the key held for `target` off, or undefined when its host cannot stand in one. */

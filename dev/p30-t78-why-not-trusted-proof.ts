@@ -1,12 +1,13 @@
 // Proof of task P30.SS1.SH1.T78 with the real fleetctl, a private herdr-core, a throwaway fleet home and the real
 // Herdr window, hidden:
 //
-//   bun dev/p30-t78-why-not-trusted-proof.ts [out folder]      (macOS or Linux; about a minute)
+//   bun dev/p30-t78-why-not-trusted-proof.ts [out folder]      (macOS or Linux; about two minutes)
 //
 // Two stand-ins come first on PATH: a `tailscale` that prints a made-up status, and an `ssh` that reaches nothing and
 // answers as ssh does for a host whose key it does not know, or holds another key of. For each case the made-up machine
 // `studio` is merged into the private core's list (`fleetctl sector merge`, the sync's own step on a machine), then
-// `fleetctl sector ls`, `fleetctl fleet ls` and a picture of the studio's page are taken. No real machine, Tailscale
+// `fleetctl sector ls`, `fleetctl fleet ls` are run. For a tagged machine, a changed key and a reason that is not known,
+// pictures of both tabs of the studio's page are taken in both looks. No real machine, Tailscale
 // or known_hosts is asked or changed.
 import { spawnSync } from "node:child_process";
 import {
@@ -19,6 +20,9 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { selfCore } from "../src/fleet-roster.ts";
+import { createHcClient } from "../src/herdr/client.ts";
+import { connectHc } from "../src/herdr/transport.ts";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { startCore } from "./dev-gate.ts";
@@ -81,7 +85,8 @@ process.env.FLEETCTL_NO_ICON = "1";
 process.env.FLEETCTL_NO_ROSTER_SYNC = "1";
 
 const STUDIO = { name: "studio.tail0000.ts.net", ip: "100.64.0.11" };
-const setStatus = (peer: object) =>
+const setStatus = (peer: object | null) => {
+  if (peer === null) return rmSync(status, { force: true });
   writeFileSync(
     status,
     JSON.stringify({
@@ -101,17 +106,21 @@ const setStatus = (peer: object) =>
       },
     }),
   );
+};
 const cases: {
   what: string;
-  peer: object;
+  /** null: Tailscale is off. */
+  peer: object | null;
   home: string;
   words: string[];
+  pictures?: true;
 }[] = [
   {
     what: "tagged",
     peer: { UserID: 99, Tags: ["tag:server"] },
     home: "192.168.50.14",
     words: ["is tagged in Tailscale (tag:server)", "with no tags"],
+    pictures: true,
   },
   {
     what: "exit-node",
@@ -136,15 +145,30 @@ const cases: {
       "The ssh key recorded here for 192.168.50.99 is not the one that answers there now",
       "ssh-keygen -R 192.168.50.99",
     ],
+    pictures: true,
+  },
+  {
+    what: "not-known",
+    peer: null,
+    home: "192.168.50.14",
+    words: [
+      "why it is not trusted here is not known",
+      "What to check: on this machine, run tailscale status",
+    ],
+    pictures: true,
   },
 ];
 
+const userHome = join(work, "user");
+mkdirSync(userHome);
 const core = startCore(hc, home);
 const env = {
   ...core.env,
   FLEET_HOME: home,
   HERDR_APP_HOME: appHome,
   HERDR_APP_PATH: app,
+  // Nothing of this account's (its spend, its agents' records) is in a picture.
+  HOME: userHome,
 } as NodeJS.ProcessEnv;
 const run = (program: string, args: string[], input?: string) => {
   const r = spawnSync(program, args, {
@@ -158,7 +182,37 @@ const run = (program: string, args: string[], input?: string) => {
 };
 const fleetctl = (args: string[], input?: string) =>
   run(process.execPath, [join(repo, "src", "cli.ts"), ...args], input);
+let selfId = "";
+let merged = 0;
+let shown = "fleet-view";
 let win: ProofWindow | undefined;
+const openWindow = async () => {
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t78-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  const from = Date.now();
+  while (spawnSync(app, ["status"], { env }).status !== 0) {
+    if (Date.now() - from > 30_000) throw new Error("no window");
+    await sleep(300);
+  }
+  await sleep(4000);
+};
+/** What the watcher would keep: this machine looked just now and is not connected to the studio. */
+const looked = () => {
+  writeFileSync(
+    join(home, "fleet-presence.json"),
+    JSON.stringify({
+      v: 1,
+      at_ms: Date.now(),
+      self: { id: selfId, name: "laptop" },
+      members: {},
+    }),
+  );
+};
 try {
   // The window's mod is this checkout's, not the installed one.
   const said: string[] = [];
@@ -176,21 +230,41 @@ try {
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished", layout: "fleet-view" }),
   );
-  for (const [i, c] of cases.entries()) {
-    say(`${i + 1}. ${c.what}`);
+  const session = await connectHc({ env });
+  const self = await selfCore(createHcClient(session));
+  session.close();
+  if (self === null) throw new Error("the private core says no id");
+  selfId = self.id;
+  const looks = cases.flatMap((c, i) =>
+    c.pictures === true ? [{ c, i, look: "lcars" }] : [],
+  );
+  for (const { c, i, look } of [
+    ...cases.map((c, i) => ({ c, i, look: "fleet-view" })),
+    ...looks,
+  ]) {
+    say(`${i + 1}. ${c.what} (${look})`);
     setStatus(c.peer);
     fleetctl(
       ["sector", "merge", "--json"],
       JSON.stringify({
         schema_version: 1,
         members: [
+          // This machine under a made-up name.
+          {
+            id: selfId,
+            name: "laptop",
+            removed: false,
+            changed_ms: 4e12,
+            changed_by: "desk",
+            reach: {},
+          },
           {
             id: "STUDIO",
             name: "studio",
             removed: false,
             changed_ms: 1,
             changed_by: "desk",
-            reach: { DESK: { target: `tester@${c.home}`, at_ms: i + 1 } },
+            reach: { DESK: { target: `tester@${c.home}`, at_ms: ++merged } },
             tailscale: { ...STUDIO, at_ms: 1 },
           },
         ],
@@ -210,26 +284,23 @@ try {
       c.words.every((w) => kept.includes(w)),
       "the words are in the file the page reads",
     );
-    if (win === undefined) {
-      win = openProofWindow({
-        app,
-        env,
-        appHome,
-        name: `fc-proof-t78-${process.pid}`,
-        show: showWindowFlag(),
-      });
-      const from = Date.now();
-      while (spawnSync(app, ["status"], { env }).status !== 0) {
-        if (Date.now() - from > 30_000) throw new Error("no window");
-        await sleep(300);
-      }
-      await sleep(4000);
+    if (c.pictures !== true) continue;
+    looked();
+    if (win === undefined) await openWindow();
+    if (look !== shown) {
+      shown = look;
+      run(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
+      await sleep(1000);
+      run(app, ["do", "fleet-view.go:vm:studio@overview"]);
+      await sleep(8000); // the pages start anew after a switch and read the machines again
     }
-    run(app, ["do", "fleet-view.go:vm:studio"]);
-    await sleep(6000); // the window reads the member list every few seconds
-    const png = join(out, `${i + 1}-${c.what}.png`);
-    run(app, ["shot", png]);
-    say(`  page: ${png}`);
+    for (const tab of ["overview", "access"]) {
+      run(app, ["do", `fleet-view.go:vm:studio@${tab}`]);
+      await sleep(5000); // the window reads the member list every few seconds
+      const png = join(out, `${i + 1}-${c.what}-${tab}-${look}.png`);
+      run(app, ["shot", png]);
+      say(`  page: ${png}`);
+    }
   }
 } finally {
   try {
