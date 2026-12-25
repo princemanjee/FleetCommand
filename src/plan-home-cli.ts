@@ -21,6 +21,7 @@ import {
   setPlanHome,
   syncWithHome,
 } from "./plan-home.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import type { OtherSide } from "./private-share.ts";
 import { listSectors, withClient } from "./sector.ts";
 
@@ -258,6 +259,8 @@ export async function runHomeSync(
   const run = async (side: OtherSide): Promise<number> => {
     const r = await syncWithHome(root, side, { machine, homeName: home });
     say(r.line, { plan: r.plan });
+    // A copy that could not be read and was left alone: the First Mate is told, once (task P30.SS1.SH1.T73).
+    await tellFirstMateOfUnreadable(root);
     return 0;
   };
   if (o.homeSide !== undefined) return run(await o.homeSide(home, dock));

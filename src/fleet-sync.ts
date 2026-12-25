@@ -24,10 +24,14 @@ import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
-import type { HcClient } from "./herdr/client.ts";
+import { type HcClient, HcRpcError } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
+import {
+  clearUnreadable,
+  tellFirstMateOfUnreadable,
+} from "./plan-unreadable.ts";
 import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
   hasGitHubOrigin,
@@ -45,6 +49,7 @@ import {
   withClient,
   writeSectorFile,
 } from "./sector.ts";
+import { safeSshDestination } from "./ssh-target.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import {
   psQuote,
@@ -131,7 +136,8 @@ export function sshFetchUrl(target: string, path: string): string {
   let p = path.replaceAll("\\", "/");
   if (p === "~") p = ".";
   else if (p.startsWith("~/")) p = p.slice(2);
-  return `${target}:${p}`;
+  // Never one git or ssh could read as an option (review of task P30.SS1.SH1.T69).
+  return `${safeSshDestination(target)}:${p}`;
 }
 
 /** The program and arguments that run `steps` in `dir` in the other Sector's own shell. */
@@ -217,18 +223,25 @@ function remoteFile(dir: string, rel: string): string {
 
 /** The other Sector's checkout through herdr-core: read, write and list its files (T91). */
 export function sectorSide(client: HcClient, remote: Remote): OtherSide {
+  // Why a read failed, when it was not "no such file" (task P30.SS1.SH1.T73): a plan that is there but did not
+  // come back must not be taken for a machine with no plan.
+  const failures = new Map<string, string>();
   return {
     read: async (rel) => {
+      failures.delete(rel);
       try {
         return (
           await readSectorFile(client, remoteFile(remote.path, rel), {
             on: remote.name,
           })
         ).text;
-      } catch {
+      } catch (e) {
+        if (!(e instanceof HcRpcError && e.kind === "not_found"))
+          failures.set(rel, e instanceof Error ? e.message : String(e));
         return undefined;
       }
     },
+    failed: (rel) => failures.get(rel),
     write: async (rel, text) => {
       await writeSectorFile(client, remoteFile(remote.path, rel), text, {
         on: remote.name,
@@ -455,6 +468,12 @@ export async function runSyncCommand(
   if (pending.code === 0 && pending.out !== "") {
     const c = commitDecisions(root);
     if (c.committed) o.out(c.line);
+    // A plan or decision file in conflict or unreadable is never added (task P30.SS1.SH1.T73): said, and to the
+    // First Mate once.
+    else if (c.blocked === true) {
+      o.out(c.line);
+      await tellFirstMateOfUnreadable(root);
+    }
   }
   const dirty = runGitHidden(root, [
     "status",
@@ -497,12 +516,17 @@ export async function runSyncCommand(
               homeName: home,
             });
             o.out(`plan: ${r.line}`);
+            // The home's copy reads: a record an earlier share made of this same machine goes too.
+            if (r.plan !== "unreadable")
+              clearUnreadable(root, `sector:${remote.name}`);
           }
           const shared = await shareWithOther(root, side, {
             otherName: remote.name,
             ...(toHome ? { plan: false } : {}),
           });
           o.out(shared.line);
+          // A copy that could not be read and was left alone: the First Mate is told, once (task P30.SS1.SH1.T73).
+          await tellFirstMateOfUnreadable(root);
         }
         const url = (o.fetchUrl ?? sshFetchUrl)(remote.target, remote.path);
 
@@ -519,6 +543,7 @@ export async function runSyncCommand(
             "fetch",
             "--quiet",
             "--no-tags",
+            "--",
             url,
             `+refs/heads/${branch}:${SYNC_REF}`,
           ],
