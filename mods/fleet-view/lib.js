@@ -4270,15 +4270,28 @@ export async function sendToFirstMate(f, text) {
     return { err: null, queued: j?.status === "working" };
   } catch (e) { return { err: String(e?.message ?? e), queued: false }; }
 }
+// Ticket W5 (task P30.SS2.SH5.T5): stopping an agent ends everything it started. The core's own
+// `terminal.kill` ends the terminal's program and leaves what that program started apart from it (a
+// test run), so every Stop, Restart and Remove goes through `fleetctl agent stop`: it notes the
+// program's tree, ends the terminal, then ends what is left of the tree, here or on the agent's machine.
+// It is started in the same turn as the click. A fleetctl that cannot do it (an older one, or one that
+// fails) leaves the old way: the terminal alone is ended. Resolves to null, or to why nothing was ended.
+const STOP_TREE_TIMEOUT = 40000;
+export function stopTree(address) {
+  const addr = String(address ?? "");
+  if (!addr) return Promise.resolve("no terminal to stop");
+  const plain = () => {
+    if (addr.includes("/")) return hc(["kill", addr]).then((r) => (r.code === 0 ? null : (r.stderr || r.stdout || `hc kill exited ${r.code}`).trim()), (e) => String(e?.message ?? e));
+    try { run("terminal.kill", { terminal: addr }); return null; } catch (e) { return String(e?.message ?? e); }
+  };
+  let started;
+  try { started = fleetctlUrgent(null, ["agent", "stop", addr], { timeout: STOP_TREE_TIMEOUT }); } catch { return Promise.resolve(plain()); }
+  return started.then((r) => (r?.ok ? null : plain()), () => plain());
+}
 export async function stopAgentTerminal(project, name, live) {
   if (!live?.address) return `${name} is not running.`;
-  if (!live.remote && !String(live.address).includes("/")) {
-    try { run("terminal.kill", { terminal: live.address }); return null; } catch (e) { return String(e?.message ?? e); }
-  }
-  try {
-    const r = await hc(["kill", hcAddress(project, name, live)]);
-    return r.code === 0 ? null : (r.stderr || r.stdout || `hc kill exited ${r.code}`).trim();
-  } catch (e) { return String(e?.message ?? e); }
+  if (!live.remote && !String(live.address).includes("/")) return stopTree(live.address);
+  return stopTree(hcAddress(project, name, live));
 }
 // The one way every control shows a worker's terminal, and it never shows another one.
 export function showAgentTerminal(project, name, live) {

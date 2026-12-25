@@ -345,6 +345,8 @@ export interface StopOptions {
   host?: TreeHostFor;
   /** Passed to `endTree`. */
   end?: EndTreeOptions;
+  /** The terminal as the caller just read it, to save reading it again; null: it could not be read. */
+  before?: Terminal | null;
 }
 
 /**
@@ -357,9 +359,12 @@ export async function stopTerminal(
   address: string,
   o: StopOptions = {},
 ): Promise<Terminal> {
-  const before = await client
-    .call("terminal.get", { terminal: address })
-    .catch(() => undefined);
+  const before =
+    o.before !== undefined
+      ? o.before
+      : await client
+          .call("terminal.get", { terminal: address })
+          .catch(() => undefined);
   let host: TreeHost | undefined;
   let seen: Seen[] | undefined;
   if (before?.state === "live" && typeof before.pid === "number") {
