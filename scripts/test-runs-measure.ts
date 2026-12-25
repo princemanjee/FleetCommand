@@ -6,28 +6,18 @@
 //
 // Each copy is its own checkout of this repository with its packages installed. Round n starts
 // `bun scripts/test-all.ts` in the first n copies at the same moment and waits for all of them.
-// The whole measurement holds the machine's test lock, so no other suite adds load, and tells its
-// runs the lock is held. For each run it prints the time, the totals and the failing tests; for
-// each round the highest load and the lowest free memory seen. Same command on macOS and Windows.
-import { spawnSync } from "node:child_process";
-import { cpus, freemem, loadavg } from "node:os";
+// The measurement waits in the machine's test queue until no suite runs, takes a run place and
+// tells its own runs the place is held. For each run it prints the time, the totals and the
+// failing tests; for each round the highest load and the lowest free memory seen. Other work on
+// the machine (agents, a run another copy starts beside it) is in the numbers: read the load
+// "before" each round. Same command on macOS and Windows.
+import { cpus, loadavg } from "node:os";
 import {
   TEST_LOCK_HELD_ENV,
   takeTestLock,
   testLockPath,
 } from "../src/test-lock.ts";
-
-function freeGb(): number {
-  if (process.platform === "darwin") {
-    const out = spawnSync("vm_stat", { encoding: "utf8" }).stdout ?? "";
-    const size = Number(/page size of (\d+) bytes/.exec(out)?.[1] ?? 16384);
-    const pages = (name: string) =>
-      Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(out)?.[1] ?? 0);
-    const free = pages("free") + pages("inactive") + pages("speculative");
-    if (free > 0) return (free * size) / 1024 ** 3;
-  }
-  return freemem() / 1024 ** 3;
-}
+import { freeGbNow as freeGb } from "../src/test-queue.ts";
 
 interface RunSeen {
   copy: string;
@@ -80,7 +70,7 @@ if (import.meta.main) {
   console.log(
     `${cpus().length} cores, ${freeGb().toFixed(1)} GB free, load ${loadavg()[0]?.toFixed(1)} before the lock`,
   );
-  const release = await takeTestLock({ log: (l) => console.log(l) });
+  const release = await takeTestLock({ log: (l) => console.log(l), most: 1 });
   process.on("exit", () => release());
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env))
