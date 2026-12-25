@@ -285,7 +285,9 @@ let linkSaid = "";
 const listening = setInterval(() => {
   const l = shared()["mp.live"];
   if (!l) return;
-  const s = [l.phase, l.error ?? l.fill?.error].filter(Boolean).join(": ");
+  const s = [l.phase, l.error ?? l.fill?.error, l.error && l.cause]
+    .filter(Boolean)
+    .join(": ");
   if (s === linkSaid) return;
   linkSaid = s;
   note(`  the link: ${s}`);

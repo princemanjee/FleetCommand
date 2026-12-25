@@ -802,7 +802,10 @@ export function createLiveClient(o) {
       // Task P10.SS1.SH1.T227: the sentence is set at the first failed poll (the status bar says it), but the phase, and
       // with it the link and the values, stays until DOWN_AFTER in a row (a sign-in that cannot work is down at once).
       const down = ++missed >= DOWN_AFTER || e instanceof AuthError || Boolean(e?.noPassword);
-      setState({ ...(down ? { phase: "down" } : {}), error, polling: false, polls: state.polls + 1 });
+      // Task P30.SS1.SH1.T64: the plain sentence hides which wait or socket failed; `cause` keeps the last one's own words.
+      const said = String(e?.message ?? e).split(/\r?\n/)[0];
+      const cause = `${pass ? said.replaceAll(pass, "…") : said}`.slice(0, 160);
+      setState({ ...(down ? { phase: "down" } : {}), error, cause, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
     } finally { over = true; }
   }
