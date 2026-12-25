@@ -23,6 +23,8 @@ import { clientOf, FakeStore } from "./fake-live-store.ts";
 // @ts-expect-error plain JS module of the FleetView mod
 const own: any = await import("../mods/fleet-view/ownread.js");
 // @ts-expect-error plain JS module of the FleetView mod
+const cache: any = await import("../mods/fleet-view/pagecache.js");
+// @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const lib: any = await import("../mods/fleet-view/lib.js");
@@ -415,6 +417,32 @@ describe("the window's values from this machine's records", () => {
     expect(v.get("tasks", "pc.Other.P9.T1")).toBeUndefined();
     expect(v.get("tasks", "pc.Other.P9.T9")).toBeTruthy();
     expect(v.get("tasks", "pc.FC.P1.T1")).toBeTruthy();
+  });
+
+  test("each page it holds everything for is ready, also one never opened here; a page that reads a project only with that project", () => {
+    let v: { kind: string } = { kind: "dashboard" };
+    const c = cache.createPages({
+      values: new store.LiveValues(),
+      cursors: new Map(),
+      view: () => v,
+      project: () => ({ name: "FC", machine: "pc" }),
+      meta: () => ({}),
+      sleep: async () => {},
+      readFile: async () => null,
+      writeFile: async () => {},
+      commit: async () => {},
+    });
+    expect(c.ready()).toBe(false);
+    c.ownRead(null, "pc");
+    expect(c.ready()).toBe(true);
+    v = { kind: "tasks-page" };
+    c.ownRead(null, "pc");
+    expect(c.ready()).toBe(false);
+    c.ownRead("FC", "pc");
+    expect(c.ready()).toBe(true);
+    v = { kind: "bugs" };
+    c.ownRead("FC", "pc");
+    expect(c.ready()).toBe(false);
   });
 
   test("a failed read keeps the values and says why", async () => {
