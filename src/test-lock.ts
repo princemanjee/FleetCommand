@@ -100,6 +100,8 @@ export interface TestLockHolder extends Partial<RunIdentity> {
   started: string;
   /** When the holder's process started, as the system names it: see `QueueTicket.born`. */
   born?: string;
+  /** The repository the run is for, when the caller named it (a landing does). */
+  repo?: string;
 }
 
 /** When the process with this number started, as the system names it, or undefined. */
@@ -177,6 +179,10 @@ export interface TestLockOptions {
   log?: (line: string) => void;
   pollMs?: number;
   sayMs?: number;
+  /** False: the waiting line is said at the start and each `sayMs` only, not at each change of place. */
+  sayOnChange?: boolean;
+  /** Told once, when the run has its place: which place, and how long it waited (ms). */
+  onPlace?: (place: number, waitedMs: number) => void;
   /** The Task the run is for; default from the environment and the folder (src/test-queue.ts). */
   task?: string;
   kind?: RunKind;
@@ -447,14 +453,49 @@ function keptDir(path: string): string {
   return `${path}.kept`;
 }
 
-/** What makes two tickets the same run: its folder, its Task and its kind. */
+/**
+ * What makes two tickets the same run: its Task and its kind. The folder does not say it: a
+ * landing check gets a new folder each time (`<task>+<unique>`), so a killed landing's retry
+ * would never have found its place. Only a run that names no Task goes by its folder.
+ */
 function runKey(t: { cwd: string; task?: string; kind?: string }): string {
+  const who =
+    t.task !== undefined && t.task !== ""
+      ? `task ${t.task.toLowerCase()}`
+      : `folder ${t.cwd.replaceAll("\\", "/").toLowerCase()}`;
   return createHash("sha256")
-    .update(
-      `${t.cwd.replaceAll("\\", "/").toLowerCase()}|${(t.task ?? "").toLowerCase()}|${t.kind ?? ""}`,
-    )
+    .update(`${who}|${t.kind ?? ""}`)
     .digest("hex")
     .slice(0, 32);
+}
+
+/** A kept note this old is removed, used or not. */
+export const KEPT_NOTE_MAX_MS = 24 * 3600_000;
+
+/** Remove kept notes older than a day (by when they were noted). */
+function dropOldKept(path: string, now: number): void {
+  let names: string[];
+  try {
+    names = readdirSync(keptDir(path));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const file = join(keptDir(path), name);
+    let at: unknown;
+    try {
+      at = (JSON.parse(readFileSync(file, "utf8")) as { at?: unknown }).at;
+    } catch {
+      at = undefined;
+    }
+    // One that cannot be read goes by its file's time.
+    if (
+      typeof at === "number"
+        ? now - at > KEPT_NOTE_MAX_MS
+        : olderThan(file, KEPT_NOTE_MAX_MS)
+    )
+      drop(file);
+  }
 }
 
 /** Keep since when a killed run had waited; the earliest stays when it is killed more than once. */
@@ -482,6 +523,7 @@ export function takeKeptPlace(
   const now = o.now ?? Date.now();
   // The killed run's ticket may still lie in the queue, if nobody has looked since.
   waitingRuns(path, { ...o, clear: true, now });
+  dropOldKept(path, now);
   const file = join(keptDir(path), `${runKey(me)}.json`);
   let v: { since?: unknown; at?: unknown };
   try {
@@ -692,6 +734,7 @@ export async function takeTestLock(
       takeKeptPlace(path, { cwd, ...who }, { alive, bornOf, now: start }) ??
       new Date(start).toISOString(),
     ...(born === undefined ? {} : { born }),
+    ...(o.root === undefined ? {} : { repo: o.root }),
   };
   const writeTicket = (): void => {
     mkdirSync(dir, { recursive: true });
@@ -829,6 +872,7 @@ export async function takeTestLock(
             cwd,
             started: new Date(now()).toISOString(),
             ...(born === undefined ? {} : { born }),
+            ...(o.root === undefined ? {} : { repo: o.root }),
             ...(ticket.task === undefined ? {} : { task: ticket.task }),
             priority: ticket.priority,
             kind: ticket.kind,
@@ -856,6 +900,7 @@ export async function takeTestLock(
               testLockHolder(runPlacePath(path, place))?.pid === pid;
             if (still && first.pid === pid) {
               noteStarted(path, ticket.kind);
+              o.onPlace?.(place, now() - start);
               return release(place);
             }
             release(place)();
@@ -876,7 +921,9 @@ export async function takeTestLock(
       const shape = line.split("; running, ")[0] as string;
       if (
         saidLine === "" ||
-        (shape !== saidLine && waiting.some((t) => t.pid === pid)) ||
+        (o.sayOnChange !== false &&
+          shape !== saidLine &&
+          waiting.some((t) => t.pid === pid)) ||
         now() - said >= (o.sayMs ?? TEST_LOCK_SAY_MS)
       ) {
         o.log?.(line);

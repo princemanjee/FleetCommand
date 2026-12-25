@@ -695,7 +695,12 @@ export interface RunCheckOptions {
   home?: string;
   /** Stop after this step; a check that does not have it runs nothing. */
   until?: string;
+  /** Where the lines of a check that waits for its test place go; default standard error. */
+  log?: (line: string) => void;
 }
+
+/** How often a landing check that waits for its test place says so. */
+export const CHECK_WAIT_SAY_MS = 5 * 60_000;
 
 /**
  * The command that installs exactly what a tree's own lockfile names (task P30.SS1.SH1.T49), or
@@ -1247,7 +1252,30 @@ export async function runRepoCheck(
     if (passed !== undefined) env[SKIP_PASSED_ENV] = "1";
     else {
       try {
-        release = await takeTestLock({ task, kind: "landing", root });
+        // A landing that waits says so (seen on 25 Dec: one waited 28 minutes behind agents' runs
+        // in silence and looked hung): a line when it starts to wait and every 5 minutes, and one
+        // when it has its place. From the landing run they go to its run log.
+        const say =
+          opts.log ??
+          ((line: string) => {
+            console.error(line);
+          });
+        const stamp = () => new Date().toISOString();
+        release = await takeTestLock({
+          task,
+          kind: "landing",
+          root,
+          sayMs: CHECK_WAIT_SAY_MS,
+          sayOnChange: false,
+          log: (line) => say(`${stamp()} landing of ${task}: ${line}`),
+          onPlace: (place, waitedMs) => {
+            // A landing that did not wait has nothing to say.
+            if (waitedMs >= 1_000)
+              say(
+                `${stamp()} landing of ${task}: testing since ${stamp()} (test place ${place}), after waiting ${Math.round(waitedMs / 60_000)} min`,
+              );
+          },
+        });
       } catch (e) {
         return {
           ran: true,
