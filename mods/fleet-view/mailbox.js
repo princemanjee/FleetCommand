@@ -232,7 +232,12 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
 const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
-const isDone = (it) => it.auto || isMarkedDone(it, S.done);
+const itemKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
+const doneSetNow = () => {
+  const s = shared("mp.mailboxDone");
+  return Array.isArray(s) && s.length ? new Set([...S.done, ...s]) : S.done;
+};
+const isDone = (it) => it.auto || isMarkedDone(it, doneSetNow(), itemKeys(it));
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
 const countOpen = () => S.items.filter(isOpen).length;
@@ -260,8 +265,8 @@ const slimProj = (p) => p && {
 /** The saved form of a load's result (pure): { at, items, done, snooze }. */
 export function compactMailbox(r, at = new Date()) {
   const items = (r?.items ?? []).slice(0, SAVED_ITEMS).map((it) => ({ ...it, text: String(it.text ?? "").slice(0, SAVED_TEXT), proj: slimProj(it.proj) }));
-  const ids = new Set(items.map((it) => it.id));
-  return { at: at.toISOString(), items, done: [...(r?.doneIds ?? [])].filter((id) => ids.has(id)), snooze: r?.snooze ?? {} };
+  const done = [...(r?.doneIds ?? [])].filter((id) => items.some((it) => isMarkedDone(it, new Set([id]), itemKeys(it))));
+  return { at: at.toISOString(), items, done, snooze: r?.snooze ?? {} };
 }
 /** The saved list as the page's state, or null. */
 export function savedMailbox(saved = shared(MAILBOX_SAVED_KEY)) {

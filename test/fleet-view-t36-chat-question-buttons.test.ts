@@ -742,4 +742,95 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
       setRecordElements(false);
     }
   });
+
+  it("mailbox list, tabs and count keep thread, legacy and <slug>:<id> done marks after compactMailbox/restoreMailbox", async () => {
+    setRecordElements(true);
+    const mb = await mod("mailbox.js");
+    const { needsYouCount } = await mod("counts.js");
+    try {
+      const proj = { slug: "local:dock", name: "dock", local: true };
+      const items = [
+        {
+          id: "dock:q2",
+          legacy: "local:dock:q2",
+          slug: "local:dock",
+          proj,
+          kind: "ask",
+          from: "first-mate",
+          text: "Install package v2 instead?",
+          thread: "th-install",
+          ts: "2026-12-25T07:01:00.000Z",
+          auto: false,
+        },
+        {
+          id: "dock:q2b",
+          legacy: "local:dock:q2b",
+          slug: "local:dock",
+          proj,
+          kind: "ask",
+          from: "first-mate",
+          text: "Deploy preview now?",
+          thread: "th-second",
+          ts: "2026-12-25T07:02:00.000Z",
+          auto: false,
+        },
+        {
+          id: "dock:qLegacy",
+          legacy: "local:dock:qLegacy",
+          slug: "local:dock",
+          proj,
+          kind: "ask",
+          from: "first-mate",
+          text: "Legacy done question?",
+          thread: "th-legacy",
+          ts: "2026-12-25T07:00:00.000Z",
+          auto: false,
+        },
+        {
+          id: "dock:qPref",
+          legacy: "local:dock:qPref",
+          slug: "local:dock",
+          proj,
+          kind: "ask",
+          from: "first-mate",
+          text: "Prefixed thread question?",
+          thread: "th-pref",
+          ts: "2026-12-25T06:59:00.000Z",
+          auto: false,
+        },
+      ];
+      // Three different mark shapes: bare thread id, legacy id, and <slug>:<thread>.
+      const doneIds = new Set([
+        "th-install",
+        "local:dock:qLegacy",
+        "local:dock:th-pref",
+      ]);
+      const saved = mb.compactMailbox({ items, doneIds, snooze: {} });
+      const restored = mb.savedMailbox(saved);
+      expect(saved.done).toContain("th-install");
+      expect(saved.done).toContain("local:dock:qLegacy");
+      expect(saved.done).toContain("local:dock:th-pref");
+      expect(needsYouCount(restored.items, restored.doneIds)).toBe(1);
+
+      // Verify what mailboxView actually draws on screen (tab counts and visible rows).
+      const { sharedStore } = await import("./herdr-mod-mock.ts");
+      sharedStore.set(mb.MAILBOX_SAVED_KEY, saved);
+      const tree = mb.mailboxView(
+        { navMark: (el: unknown) => el },
+        {},
+        { spawn() {}, notify() {} },
+      );
+      const texts: string[] = [];
+      for (const el of walk(tree)) {
+        const txt = ownText(el);
+        if (txt) texts.push(txt);
+      }
+      expect(texts).not.toContain("Install package v2 instead?");
+      expect(texts).not.toContain("Legacy done question?");
+      expect(texts).not.toContain("Prefixed thread question?");
+      expect(texts).toContain("Deploy preview now?");
+    } finally {
+      setRecordElements(false);
+    }
+  });
 });

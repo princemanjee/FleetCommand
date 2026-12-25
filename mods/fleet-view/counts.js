@@ -46,8 +46,9 @@ export function waitsOnYou(it) {
 }
 // Needs you, the Mailbox's part: questions and approvals not answered, done or snoozed. Task P30.SS1.SH1.T27: it said 72 with
 // no question open, for it held the watcher's notices and the Tasks in review (the First Mate's to look at).
+const itemDoneKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
 export function needsYouItems(items, inactive) {
-  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !isMarkedDone(it, inactive) && waitsOnYou(it));
+  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !isMarkedDone(it, inactive, itemDoneKeys(it)) && waitsOnYou(it));
 }
 export const needsYouCount = (items, inactive) => needsYouItems(items, inactive).length;
 /** Needs you: the Mailbox's part and the Decisions page's number, the one sum every badge shows.
