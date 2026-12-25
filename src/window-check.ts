@@ -195,6 +195,37 @@ const REQUIRED = [
   "lcars-bottom",
 ];
 
+/**
+ * A filter's count against the rows under it, on one page: a state word followed by a bare count ("Degraded", "0") is
+ * a filter; the same word followed by anything else is a row in that state. The two must agree (the reviewer read
+ * "Degraded" twice beside "Degraded 0"). Only the states named are held: tried on every word, the rule called a
+ * heading or a legend a row ("Working 3" beside the heading "Working").
+ */
+export function tabsAgainstRows(
+  words: string[],
+  states: string[] = ["Degraded"],
+): string[] {
+  const out: string[] = [];
+  const tabs = new Map<string, number>();
+  const rows = new Map<string, number>();
+  words.forEach((w, i) => {
+    const t = w.trim();
+    if (!states.includes(t)) return;
+    const next = (words[i + 1] ?? "").trim();
+    if (/^\d+$/.test(next)) {
+      if (!tabs.has(t)) tabs.set(t, Number(next));
+    } else rows.set(t, (rows.get(t) ?? 0) + 1);
+  });
+  for (const [t, n] of tabs) {
+    const r = rows.get(t) ?? 0;
+    if (r > 0 && r !== n)
+      out.push(
+        `"${t} ${n}" beside ${r} row${r === 1 ? "" : "s"} that say${r === 1 ? "s" : ""} "${t}"`,
+      );
+  }
+  return out;
+}
+
 /** The report's name for a part: "view bugs" is "page (bugs)". */
 export function partName(part: string): string {
   const [role = "", ...rest] = part.split(" ");
@@ -968,6 +999,9 @@ export function provePage(
       });
       right += n.right;
       for (const w of n.wrong) add("count", c, p.part, w);
+      if (atLimit && p.part.startsWith("view"))
+        for (const w of tabsAgainstRows(p.words))
+          add("count", c, p.part, `the ${partName(p.part)} shows ${w}`);
       if (n.open.length)
         open(
           "number",

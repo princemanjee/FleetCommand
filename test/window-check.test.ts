@@ -14,7 +14,38 @@ import {
   type Part,
   renderReport,
   rowVerdict,
+  tabsAgainstRows,
 } from "../src/window-check.ts";
+
+describe("a filter's count against the rows under it", () => {
+  const page = (degraded: string) => [
+    "All",
+    "2",
+    "Online",
+    "2",
+    "Degraded",
+    degraded,
+    "Not connected",
+    "0",
+    "Machine",
+    "Status",
+    "sample-mac",
+    "Degraded",
+    "35%",
+    "sample-pc",
+    "Degraded",
+    "29%",
+    "Showing 2 of 2",
+  ];
+  test("Degraded 0 above two rows that say Degraded is wrong", () => {
+    expect(tabsAgainstRows(page("0"))).toEqual([
+      '"Degraded 0" beside 2 rows that say "Degraded"',
+    ]);
+  });
+  test("Degraded 2 above two such rows is right; a state no row has may be 0", () => {
+    expect(tabsAgainstRows(page("2"))).toEqual([]);
+  });
+});
 import {
   runWindowCheckEntry,
   WINDOW_CHECK_SOURCE_ONLY,
