@@ -1,0 +1,19 @@
+[0.6s] seeded thInstall=e8770805-f8c6-4a31-b1ae-7004efd921ef thOther=c7cfab11-42a1-44f4-b9f5-362ddcd580ea
+[3.4s] PASS window connected to stand-in store (1119 ms)
+[8.0s] PASS shot 1-try-ask-twice-fleet-view.png
+[9.0s] PASS shot 2-try-answered-1s-fleet-view.png
+[11.6s] PASS shot 2b-try-answered-settled-fleet-view.png
+[19.8s] PASS shot 3-try-marked-done-fleet-view.png
+[27.0s] PASS shot 4-try-after-reload-fleet-view.png
+[29.6s] PASS shot chat-fleet-view.png
+[32.2s] PASS shot dashboard-fleet-view.png
+[34.8s] PASS shot decisions-fleet-view.png
+[39.9s] PASS shot mailbox-fleet-view.png
+[42.5s] PASS shot tasks-fleet-view.png
+[52.8s] PASS shot chat-lcars.png
+[55.4s] PASS shot dashboard-lcars.png
+[58.0s] PASS shot decisions-lcars.png
+[63.1s] PASS shot mailbox-lcars.png
+[65.7s] PASS shot tasks-lcars.png
+[65.7s] PASS window reports "errors": []
+[66.5s] all checks passed

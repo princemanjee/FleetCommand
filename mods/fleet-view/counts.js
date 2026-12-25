@@ -124,7 +124,15 @@ export function questionAnswer(events, i, opts = {}) {
     if (hit) return { kind: "approval", text: String(hit.text ?? "").trim() || "Decided", at: hit.ts ?? null, event: hit };
   } else {
     const th = replyThread(e);
-    const hit = later.find((x) => x.from === "ty" && (x.to === e.from || (th != null && replyThread(x) === th)));
+    const answerer = opts.answerer ? String(opts.answerer) : null;
+    const hit = later.find((x) => {
+      if (x.from !== "ty") return false;
+      if (x.to === e.from) return true;
+      if (th != null && replyThread(x) === th) return true;
+      // A line the owner writes to the whole team (not a reply to another thread) goes to the team answerer (first-mate or lead).
+      if (answerer && e.from === answerer && (!x.to || x.to === "all") && (!x.thread || x.thread === x.id || x.thread === th)) return true;
+      return false;
+    });
     if (hit) return { kind: "reply", text: String(hit.text ?? "").trim() || "Answered", at: hit.ts ?? null, event: hit };
   }
   const hold = findAnsweredHold(e, opts.holds);
