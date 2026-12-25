@@ -1068,7 +1068,8 @@ export class Chat {
   questionState(e, allEv) {
     const evIdx = this.eventIndex(allEv, e);
     const holds = this.project?.planItems ?? this.project?.holds ?? null;
-    const ans = evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done: this.doneIds, keys: this.doneKeys(e) }) : null;
+    const answerer = leadOf(this.project) ?? FIRST_MATE;
+    const ans = evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done: this.doneIds, keys: this.doneKeys(e), answerer }) : null;
     const superseded = !ans && evIdx >= 0 && supersededInThread(allEv, evIdx);
     return { ans, superseded, answered: Boolean(ans) || superseded };
   }

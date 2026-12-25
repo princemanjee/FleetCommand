@@ -81,6 +81,43 @@ describe("chat question buttons leave when answered, done, or superseded (P30.SS
     });
   });
 
+  it("shows the reply answer when the owner writes to the team (to: all) answering the team answerer", async () => {
+    const { questionAnswer } = await mod("counts.js");
+    const events = [
+      {
+        id: "m1",
+        type: "message",
+        from: "first-mate",
+        to: "ty",
+        thread: "t1",
+        ts: "2026-12-24T16:10:00.000Z",
+        text: "Install packages?",
+      },
+      {
+        id: "m2",
+        type: "message",
+        from: "ty",
+        to: "all",
+        thread: "m2",
+        ts: "2026-12-24T16:11:00.000Z",
+        text: "install all",
+      },
+    ];
+    expect(questionAnswer(events, 0)).toBeNull();
+    expect(questionAnswer(events, 0, { answerer: "first-mate" })).toMatchObject(
+      {
+        kind: "reply",
+        text: "install all",
+        at: "2026-12-24T16:11:00.000Z",
+      },
+    );
+    // A reply explicitly targeted to a different thread does not answer this thread.
+    const otherThread = [events[0], { ...events[1], thread: "t-other" }];
+    expect(
+      questionAnswer(otherThread, 0, { answerer: "first-mate" }),
+    ).toBeNull();
+  });
+
   it("answeredLater treats a reply from ty in the same thread as an answer to a message question", async () => {
     const { answeredLater } = await mod("counts.js");
     const events = [
