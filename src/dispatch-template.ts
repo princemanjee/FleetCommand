@@ -239,6 +239,30 @@ export function mustChangeFiles(
   );
 }
 
+/** A title that orders a change: "Build the camera", "Fix the chat". */
+const ORDERS_A_CHANGE =
+  /^\s*(add|build|change|create|fix|implement|make|refactor|remove|rename|update|write)\b/i;
+
+/**
+ * The kind a start is. A template that cannot write is a scout start by itself, because the
+ * Director, loops, workflows and FleetView name no kind. It stays a build, and is refused, when
+ * `--kind build` was named or the Task's title orders a change.
+ */
+export function startKind(o: {
+  kind: BriefKind;
+  named: boolean;
+  template: Pick<AgentTemplate, "tools"> | undefined;
+  title: string;
+}): BriefKind {
+  return o.kind === "build" &&
+    !o.named &&
+    o.template !== undefined &&
+    !canWrite(o.template) &&
+    !ORDERS_A_CHANGE.test(o.title)
+    ? "scout"
+    : o.kind;
+}
+
 /**
  * The template to name instead of one that cannot write: a Commander template that can, and runs
  * on this machine. `builder`, the general one, when it is such a template.

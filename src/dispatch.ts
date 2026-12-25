@@ -85,6 +85,7 @@ import {
   builtBlockLines,
   fighterTemplateLines,
   hasTryItSteps,
+  startKind,
   type TemplateSource,
   writingTemplateFor,
 } from "./dispatch-template.ts";
@@ -305,6 +306,8 @@ export interface DispatchInput {
   /** Folder inside the spacedock's repository. */
   repo: string;
   kind: BriefKind;
+  /** The kind was asked for (`--kind`), so a template that cannot write does not turn a build into a scout. */
+  kindNamed?: boolean;
   /** The harness. */
   shipClass: ShipClass;
   model?: string;
@@ -581,6 +584,12 @@ export async function dispatchTask(
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
   }
+  const kind = startKind({
+    kind: input.kind,
+    named: input.kindNamed === true,
+    template: input.template?.template,
+    title: item.title,
+  });
   // The agent template's refusals come before anything is made (task P23.SS1.SH1.T5).
   if (input.template !== undefined) {
     assertDispatchable(input.template.template, {
@@ -588,7 +597,7 @@ export async function dispatchTask(
       machine: deps.machine ?? thisSector(),
       item,
       tryIt: input.template.tryIt,
-      kind: input.kind,
+      kind,
       writingTemplate: () =>
         writingTemplateFor({
           repoRoot: repo,
@@ -604,7 +613,7 @@ export async function dispatchTask(
   }
   // The plan gate (task P30.SS1.SH1.T40): a new project builds only from a spec the owner approved and a real breakdown.
   const how: StartHow = {
-    kind: input.kind,
+    kind,
     ...(input.template === undefined
       ? {}
       : { readOnly: input.template.template.tools.read_only }),
@@ -725,7 +734,7 @@ export async function dispatchTask(
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
     message = renderBrief({
-      kind: input.kind,
+      kind,
       plan,
       item,
       charter,
@@ -1200,7 +1209,7 @@ export async function dispatchTask(
             task: item.id,
             ship,
             spacedock,
-            kind: input.kind,
+            kind,
             space,
             tab,
             show: input.show === true,
@@ -1311,7 +1320,7 @@ export async function dispatchTask(
           ...(ship === null ? {} : { ship }),
           spacedock,
           class: input.shipClass.name,
-          kind: input.kind,
+          kind,
           terminal: launched.address,
           name,
           berth: berth.path,

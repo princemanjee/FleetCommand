@@ -847,6 +847,43 @@ describe("a Task that must change files needs a template that can write", () => 
     expect(fits.code).toBe(0);
   });
 
+  // The Director, loops, workflows and FleetView's Start name no kind: a read-only template is a scout start by itself.
+  test("with no kind named, a read-only Task starts as a scout", async () => {
+    for (const title of [
+      "Research which camera to use",
+      "Security review of the login change",
+    ]) {
+      const r = await cli([], { agent: "reader", title }, { reader });
+      expect(r.errText).not.toContain("cannot_write");
+      expect(r.code).toBe(0);
+      expect(r.brief).toContain("(scout)");
+    }
+  });
+
+  test("an explicit --kind build is refused, whatever the Task is called", async () => {
+    const r = await cli(
+      ["--agent", "reader", "--kind", "build"],
+      { title: "Research which camera to use" },
+      { reader },
+    );
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+  });
+
+  test("an audit that writes a findings file is refused with no kind named too", async () => {
+    const r = await cli(
+      [],
+      {
+        agent: "reader",
+        title: "Audit the chat",
+        desc: `Write the findings file. ${WITH_TRY_IT}`,
+      },
+      { reader },
+    );
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+  });
+
   test("so is one whose own agent field names it", async () => {
     const r = await cli([], { agent: "reader" }, { reader });
     expect(r.code).toBe(1);
