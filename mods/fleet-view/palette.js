@@ -14,7 +14,7 @@ import { theme, props, closeOverlay, shared, setShared, keys, run, window as win
 import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
-  isEngineProject, toast, stopAgentTerminal, stopTree, agentStopped, fmRefresh,
+  isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
@@ -35,8 +35,8 @@ const goView = (fn) => () => { fn(); showCenter("mp-view"); };
 // What "Stop agent" does, for the palette's action and for a check's "agent-stop:" command: the agent's program
 // and everything it started end (ticket W5, stopTree in lib.js), and the outcome is said.
 function pressStop(p, name, live) {
-  const said = (err) => { if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, "", "success"); fmRefresh(); } };
-  if (isEngineProject(p)) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, name); return stopTree(live.address); }).then((err) => { if (!err) agentStopped(p, name, live.address); return err; }).then(said);
+  const said = (err) => { if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name); fmRefresh(); } };
+  if (isEngineProject(p)) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, name); return stopTreeFor(p, name, live.address); }).then(said);
   return stopAgentTerminal(p, name, live).then(said);
 }
 const firstProject = async () => {

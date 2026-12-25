@@ -6,7 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
-  moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  liveWord, moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
   terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
@@ -389,7 +389,8 @@ export class Header {
     const reveal = (sec) => () => setShared("mp.focus", { to: "sidebar", reveal: sec, at: Date.now() });
     const act = (id, ic, tip, onClick, opts) => iconButton(t, id, ic, onClick, tip, { size: 26, ...(opts ?? {}) });
     const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines", settings: "Settings", metrics: "Metrics" }[v.tab] ?? String(v.tab ?? "Overview"));
-    const agentPill = (la) => (la ? pill(t, { working: "Working", blocked: "Waiting for you", done: "Finished", idle: "Idle" }[la.status] ?? la.status, la.status === "working" ? OK : la.status === "blocked" ? WARN : "#9aa3ad") : pill(t, "Stopped", "#9aa3ad"));
+    // The same word as the agent's page and the Agents table (liveWord).
+    const agentPill = (la, p = null, name = null) => (la ? pill(t, liveWord(la, p, name), la.status === "working" && !la.starting ? OK : la.status === "blocked" ? WARN : "#9aa3ad") : pill(t, "Stopped", "#9aa3ad"));
 
     if (v.kind === "project") {
       const p = this.project;
@@ -401,7 +402,7 @@ export class Header {
         const lead = tile(a.name, { size: 16, glyph: "bot", color: "#5f7f76", radius: 8 });
         const items = p.loose || v.via === "agents" ? [["Agents", reveal("agents")], a.name]
           : [["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], ["Agents", () => pickTab("agents")], a.name];
-        return this.frame(t, crumbs(items, p.loose || v.via === "agents" ? lead : tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), agentPill(la)),
+        return this.frame(t, crumbs(items, p.loose || v.via === "agents" ? lead : tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), agentPill(la, p, a.name)),
           h_flex().gap(T.sp.xs).items_center().child(act("mp-h-amore", "more", "Agent actions  (.)", () => { const ref = this.ref(v); if (ref) modOf("actions", () => import("./actions.js")).then((m) => m.openActions(ref)); })),
           seg, null);
       }

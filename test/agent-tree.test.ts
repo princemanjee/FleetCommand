@@ -1316,6 +1316,56 @@ describe("FleetView's Stop", () => {
       "if (!err) agentStopped(project, name, live.address);",
     );
   });
+
+  test("a running agent has one word for its state: Starting for two minutes only, Stopping while a stop runs", async () => {
+    // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript.
+    const lib: any = await import(pathToFileURL(join(modDir, "lib.js")).href);
+    const now = 1_000_000_000;
+    // A terminal whose program has said nothing: starting at first, not for ever.
+    expect(lib.stillStarting({ created_ms: now - 5000 }, now)).toBe(true);
+    expect(lib.stillStarting({ created_ms: now - 10 * 60_000 }, now)).toBe(
+      false,
+    );
+    // A core that gives no creation time: as before.
+    expect(lib.stillStarting({}, now)).toBe(true);
+    expect(lib.liveWord({ status: "idle", starting: true })).toBe("Starting");
+    expect(lib.liveWord({ status: "idle", starting: false })).toBe("Idle");
+    expect(lib.liveWord({ status: "working" })).toBe("Working");
+    // The table and the agent's own page both read this one function.
+    expect(src("agentsview.js")).toContain("liveWord(live, p, a.name)");
+    expect(src("workspace.js")).toContain("liveWord(live, p, name)");
+    expect(src("agentsview.js")).not.toContain('"Starting"');
+    // While the stop runs the state reads Stopping, and the Stop button is not offered again.
+    const said = src("lib.js");
+    expect(said).toContain(
+      'if (p && agentStopping(p, name)) return "Stopping…";',
+    );
+    expect(said).toMatch(
+      /export function stopTreeSaid\(address, name, p = null\) \{\s*markStopping\(p, name, true\);/,
+    );
+    expect(said).toContain("markStopping(project, name, true);");
+    expect(src("workspace.js").split("stoppingButton(t)").length - 1).toBe(2);
+  });
+
+  test("a confirmed stop is said in the Agents page's own line, not in a notice over the chat box", async () => {
+    // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript.
+    const lib: any = await import(pathToFileURL(join(modDir, "lib.js")).href);
+    const p = { slug: "local:W5Note", name: "W5Note", agents: [] };
+    expect(lib.stopNote(p)).toBe("");
+    lib.agentStopped(p, "builder-one", "t1");
+    expect(lib.stopNote(p)).toBe(
+      "Stopped builder-one: its program and all it started have ended",
+    );
+    lib.agentStopped(p, "builder-two", "t2");
+    expect(lib.stopNote(p)).toContain("Stopped builder-one, builder-two:");
+    // Gone when its time is over, and never on another project's page.
+    expect(lib.stopNote(p, Date.now() + lib.STOP_NOTE_MS + 1)).toBe("");
+    expect(lib.stopNote({ slug: "local:Other" })).toBe("");
+    expect(src("agentsview.js")).toContain("stopNote(p)");
+    // No Stop in these files says "Stopped" in a notice of its own any more.
+    for (const f of ["workspace.js", "actions.js", "palette.js"])
+      expect(src(f)).not.toContain("toast(`Stopped ${name}`");
+  });
 });
 
 describe("one function for every tree that is ended", () => {
