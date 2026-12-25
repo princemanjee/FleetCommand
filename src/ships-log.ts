@@ -259,7 +259,7 @@ function supervisorEntryFromLedger(r: LedgerRecord): LogEntry | null {
     const mins =
       typeof d.quietMinutes === "number" ? d.quietMinutes : undefined;
     why =
-      stage === "escalated"
+      stage !== undefined && stage !== "asked"
         ? (str(d.line) ??
           (mins !== undefined
             ? `escalated as stuck after ${mins} min quiet`
