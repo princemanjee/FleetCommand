@@ -633,17 +633,6 @@ async function releaseLeaseFile(
 // ---------------------------------------------------------------------------
 // Pure helpers (direct ports of supervisor.js and chat.js helpers)
 
-/** Terminal tail without lines that change while a model is just thinking (spinners, tokens, timers). */
-export function normTail(s: string | undefined): string {
-  return String(s ?? "")
-    .split("\n")
-    .filter((l) => !/interrupt|tokens|thinking|\besc\b/i.test(l))
-    .join("\n")
-    .replace(/[^A-Za-z\n ]+/g, "")
-    .replace(/[ \t]+/g, " ")
-    .trim();
-}
-
 export const clip = (s: string, n: number): string =>
   s.length > n ? `…${s.slice(s.length - n)}` : s;
 
