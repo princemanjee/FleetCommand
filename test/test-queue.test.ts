@@ -74,6 +74,7 @@ function waiter(
   return takeTestLock({
     path,
     alive: () => true,
+    parents: () => new Map(),
     pollMs: 5,
     settleMs: 0,
     steadyMs: 0,
@@ -423,6 +424,7 @@ describe("waiting for a test run", () => {
       priority: "low",
       most: 1,
       alive: (pid) => !dead.has(pid),
+      parents: () => new Map(),
       pollMs: 5,
       env: {},
     });
@@ -492,6 +494,7 @@ describe("waiting for a test run", () => {
       priority: "low",
       most: 1,
       alive: () => true,
+      parents: () => new Map(),
       pollMs: 5,
       staleMs: 60,
       env: {},
@@ -528,6 +531,7 @@ describe("waiting for a test run", () => {
         priority: "low",
         most: 1,
         alive: () => true,
+        parents: () => new Map(),
         pollMs: 1_000,
         staleMs: 60_000,
         env: { FLEET_TEST_LOCK_WAIT_MINUTES: "600" },
@@ -652,6 +656,7 @@ describe("waiting for a test run", () => {
       cwd: "/elsewhere/patient",
       most: 1,
       alive: () => true,
+      parents: () => new Map(),
       env: {},
       now: () => t,
       sleep: async () => {
@@ -876,6 +881,73 @@ describe("waiting for a test run", () => {
     first();
   });
 
+  // The supervisor's finding on P10.SS1.SH1.T238 and the review's point 7: only a direct child of
+  // the holder was spared the wait. The whole chain of parents is walked.
+  test("a run started inside a running suite, at any depth, never waits on it; any other run does", async () => {
+    const path = lockFile();
+    const holder = 500;
+    writeFileSync(
+      path,
+      JSON.stringify({ pid: holder, cwd: "/a/suite", started: "then" }),
+    );
+    const inside = new Map([
+      [process.pid, 400],
+      [400, 300],
+      [300, holder],
+      [holder, 1],
+    ]);
+    const lines: string[] = [];
+    const release = await takeTestLock({
+      path,
+      most: 1,
+      alive: () => true,
+      parents: () => inside,
+      pollMs: 5,
+      env: {},
+      cwd: "/elsewhere/inside",
+      log: (l) => lines.push(l),
+    });
+    // No waiting, no place of its own, and the suite's place is left alone.
+    expect(lines).toEqual([]);
+    release();
+    expect(testLockHolder(path)?.pid).toBe(holder);
+    expect(readdirSync(testQueueDir(path))).toEqual([]);
+
+    // A run whose parents do not lead to the holder waits.
+    const outside = new Map([
+      [process.pid, 400],
+      [400, 1],
+      [holder, 1],
+    ]);
+    await expect(
+      takeTestLock({
+        path,
+        most: 1,
+        alive: () => true,
+        parents: () => outside,
+        pollMs: 5,
+        env: { FLEET_TEST_LOCK_WAIT_MINUTES: "0.001" },
+        cwd: "/elsewhere/outside",
+      }),
+    ).rejects.toThrow("nothing was run");
+    // Where the system cannot give the tree, a direct child is still known.
+    writeFileSync(
+      path,
+      JSON.stringify({ pid: process.ppid, cwd: "/a/suite", started: "then" }),
+    );
+    const direct = await takeTestLock({
+      path,
+      most: 1,
+      alive: () => true,
+      parents: () => undefined,
+      pollMs: 5,
+      env: {},
+      cwd: "/elsewhere/direct",
+    });
+    direct();
+    expect(testLockHolder(path)?.pid).toBe(process.ppid);
+  });
+
   test("a run that gave up waiting leaves the queue", async () => {
     const path = lockFile();
     const went: string[] = [];
@@ -888,6 +960,7 @@ describe("waiting for a test run", () => {
         cwd: "/elsewhere",
         most: 1,
         alive: () => true,
+        parents: () => new Map(),
         env: { FLEET_TEST_LOCK_WAIT_MINUTES: "1" },
         now: () => t,
         sleep: async () => {
@@ -935,6 +1008,7 @@ describe("fleetctl tests queue", () => {
       env: { FLEET_TEST_LOCK: path, FLEET_TEST_RUNS: "1" },
       cwd: base,
       alive: () => true,
+      parents: () => new Map(),
     };
     expect(runTestsCommand(["queue"], o)).toBe(0);
     expect(out[0]).toBe(

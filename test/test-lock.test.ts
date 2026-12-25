@@ -42,6 +42,7 @@ describe("the machine's test lock", () => {
       path,
       pid: 9,
       alive: () => true,
+      parents: () => new Map(),
       env: { [TEST_LOCK_HELD_ENV]: path },
     });
     inner();
@@ -59,6 +60,7 @@ describe("the machine's test lock", () => {
       path,
       pid: 2,
       alive: () => true,
+      parents: () => new Map(),
       pollMs: 5,
       most: 1,
       log: (l) => lines.push(l),
@@ -102,6 +104,7 @@ describe("the machine's test lock", () => {
         path,
         pid: 5,
         alive: () => true,
+        parents: () => new Map(),
         most: 1,
         env: { FLEET_TEST_LOCK_WAIT_MINUTES: "1" },
         now: () => t,
