@@ -26,8 +26,13 @@ import {
 /** What the task asks: under 500 MB at the peak, under 10 percent of a core on average once started. */
 const PEAK_MB = 500;
 const CORE_SHARE = 0.1;
+/** At least this long before measuring, and until the first pass over the transcripts is in the ledger. */
 const START_S = 8;
+/** The longest the first pass may take; under a full parallel test run on the ROG it took longer than START_S. */
+const START_LIMIT_S = 60;
 const MEASURE_S = 20;
+/** The `usage.tokens` records the first pass writes: 900 turns in one transcript and 20 in each of nine more. */
+const FIRST_PASS_TURNS = 900 + 9 * 20;
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-t44-limits-")));
 let child: ChildProcess | undefined;
@@ -193,7 +198,19 @@ await runWatcher({ fleetHome: ${JSON.stringify(fleetHome)}, connect: null, liveF
     if (last === undefined) throw new Error(`the watcher is gone: ${said}`);
     return last.cpu;
   };
-  const started = await look(START_S);
+  // "Once started" is when the first pass has written every transcript's turns, not a fixed time: on a
+  // loaded machine the first pass runs past START_S and its work was counted as the watcher at rest.
+  const tokenRecords = () =>
+    readFileSync(ledger, "utf8").split('"usage.tokens"').length - 1;
+  let started = await look(START_S);
+  const startBy = Date.now() + (START_LIMIT_S - START_S) * 1000;
+  while (tokenRecords() < FIRST_PASS_TURNS) {
+    if (Date.now() > startBy)
+      throw new Error(
+        `the watcher's first pass wrote ${tokenRecords()} of ${FIRST_PASS_TURNS} usage.tokens records in ${START_LIMIT_S} s: ${said}`,
+      );
+    started = await look(2);
+  }
   const from = Date.now();
   const spent = (await look(MEASURE_S)) - started;
   const share = spent / ((Date.now() - from) / 1000);
@@ -202,9 +219,8 @@ await runWatcher({ fleetHome: ${JSON.stringify(fleetHome)}, connect: null, liveF
   );
   expect(child.exitCode).toBeNull();
   // It did its work meanwhile: the first pass counted every transcript.
-  const counted = readFileSync(ledger, "utf8").split('"usage.tokens"').length;
-  expect(counted - 1).toBe(900 + 9 * 20);
+  expect(tokenRecords()).toBe(FIRST_PASS_TURNS);
   expect(readLedger(ledger).invalid).toEqual([]);
   expect(peak).toBeLessThan(PEAK_MB);
   expect(share).toBeLessThan(CORE_SHARE);
-}, 90_000);
+}, 150_000);

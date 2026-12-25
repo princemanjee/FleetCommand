@@ -16,7 +16,11 @@
     "ctrl-shift-m": "fleet-view.mailbox",
     "ctrl-shift-a": "fleet-view.tokens",
     "ctrl-/": "fleet-view.shortcuts",
-    "ctrl-,": "app.settings"
+    "ctrl-,": "app.settings",
+    "ctrl-=": "app.zoom_in",
+    "ctrl-+": "app.zoom_in",
+    "ctrl--": "app.zoom_out",
+    "ctrl-0": "app.zoom_reset"
   },
   "layout:fleet-view-lcars": {
     "ctrl-k": "fleet-view.palette",
@@ -35,6 +39,10 @@
     "ctrl-shift-m": "fleet-view.mailbox",
     "ctrl-shift-a": "fleet-view.tokens",
     "ctrl-/": "fleet-view.shortcuts",
-    "ctrl-,": "app.settings"
+    "ctrl-,": "app.settings",
+    "ctrl-=": "app.zoom_in",
+    "ctrl-+": "app.zoom_in",
+    "ctrl--": "app.zoom_out",
+    "ctrl-0": "app.zoom_reset"
   }
 }
