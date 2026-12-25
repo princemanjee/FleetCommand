@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  resetReadTextFileHandler,
+  keepModState,
   resetSharedStore,
   resetWindowState,
   setExecHandler,
@@ -415,6 +415,7 @@ const SCREENS: [string, Record<string, unknown>][] = [
 
 describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
   let base: string;
+  let putBack: () => void = () => {};
   beforeAll(async () => {
     base = mkdtempSync(join(tmpdir(), "fleetview-t157-"));
     home = join(base, "fleet-home");
@@ -423,12 +424,6 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     mkdirSync(join(appHome, "mods", "fleet-view", ".gen"), { recursive: true });
     for (const n of LOCAL)
       mkdirSync(join(home, "repos", n), { recursive: true });
-    setHomes({ home: base, appHome });
-    setReadTextFileHandler(async () => null);
-    setNextCommand(() => new Promise(() => {})); // no command comes while the screens run
-    resetWindowState();
-    setSystemTime(new Date(now));
-    setExecHandler(fakeExec, { raw: true });
     lib = await import(
       pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js"))
         .href
@@ -440,14 +435,20 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
         ).href
       )
     ).default;
-  });
-  afterAll(() => {
-    queue.length = 0;
-    setHomes({ home: null, appHome: null });
-    resetReadTextFileHandler();
-    setNextCommand(async () => null);
+    // Once the mod is loaded (on the real clock) and before anything of it runs.
+    putBack = keepModState();
+    setHomes({ home: base, appHome });
+    setReadTextFileHandler(async () => null);
+    setNextCommand(() => new Promise(() => {})); // no command comes while the screens run
     resetWindowState();
+    setSystemTime(new Date(now));
+    setExecHandler(fakeExec, { raw: true });
+  });
+  afterAll(async () => {
+    queue.length = 0;
+    await settle();
     setSystemTime();
+    putBack();
     rmSync(base, { recursive: true, force: true });
   });
 
@@ -546,4 +547,35 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     expect(lastMinute).toBeLessThanOrEqual(12);
     expect(peak).toBeLessThanOrEqual(2);
   }, 300000);
+});
+
+// Task P30.SS1.SH1.T42: the files after this one in the same Bun process share the mod's state. The timer this file's
+// sidebar lent, last ticked in 2031, held each step of the owner-input backup for a second, and the chat's tests failed.
+describe("after the simulated app, the next test file finds the mod as it was", () => {
+  it("has the real clock, no lent timer, no time from the simulated clock and a fleetctl that answers", async () => {
+    const g = globalThis as Mod;
+    expect(Date.now()).toBeLessThan(T0);
+    expect(g.__fvTimer?.pumpedAt ?? 0).toBeLessThan(T0);
+    const ahead: string[] = [];
+    const seen = new Set<unknown>();
+    const look = (v: unknown, path: string) => {
+      if (typeof v === "number" && v >= T0 && v <= now) ahead.push(path);
+      if (!v || typeof v !== "object" || seen.has(v)) return;
+      seen.add(v);
+      if (v instanceof Map || v instanceof Set)
+        for (const [k, x] of v.entries()) look(x, `${path}.${String(k)}`);
+      else for (const [k, x] of Object.entries(v)) look(x, `${path}.${k}`);
+    };
+    // The modules' own exports (__fvModNs: the demo's sample dates) are not state.
+    for (const k of Object.keys(g))
+      if (k.startsWith("__fv") && k !== "__fvModNs") look(g[k], k);
+    expect(ahead).toEqual([]);
+    const answered = await Promise.race([
+      lib
+        .freeTask(() => lib.fleetctlUrgent("local", ["fleet", "home"]))
+        .then(() => "answered"),
+      new Promise((r) => setTimeout(() => r("still waiting"), 900)),
+    ]);
+    expect(answered).toBe("answered");
+  });
 });
