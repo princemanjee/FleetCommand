@@ -119,6 +119,11 @@ export interface PageSpec {
   hidden?: string[];
   /** Numbers in a line of text, with the true value's name. */
   readings?: Reading[];
+  /**
+   * Rows of the page: words that follow each other, with `{name}` where a true value of the made-up fleet stands.
+   * Each value is compared; a row that is not on the page as written is not proven.
+   */
+  lines?: string[][];
   /** The true value's name for the figure drawn after a label. */
   under?: Record<string, string>;
   /** Texts of the product on this page that hold a digit. */
@@ -1032,6 +1037,7 @@ export function provePage(
             .map((e) => e.find),
         ],
         skip: NOT_JUDGED.map((x) => x.find),
+        ...(spec.lines && p === page ? { lines: spec.lines } : {}),
       });
       right += n.right;
       for (const w of n.wrong) add("count", c, p.part, w);

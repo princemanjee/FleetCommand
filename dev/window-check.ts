@@ -71,7 +71,9 @@ import {
 } from "../src/window-check-faults.ts";
 import {
   type AppPages,
+  type PlanRow,
   pagesFor,
+  planFacts,
   uncovered,
 } from "../src/window-check-pages.ts";
 import { interruptedIn } from "../src/window-proof.ts";
@@ -1642,6 +1644,8 @@ local_allowed = false
       tasksShopDoing: shopTasks.filter((t) => t.status === "doing").length,
       tasksShopTodo: shopTasks.filter((t) => t.status === "todo").length,
       tasksShopBlocked: shopTasks.filter((t) => t.status === "blocked").length,
+      // The open project's plan, item by item, as fleetctl lists it (src/window-check-pages.ts planFacts).
+      ...planFacts(json<PlanRow[]>(["plan", "list", "--json"], [], shop, env1)),
       spendToday: cost(dayOf(today)),
       spendWeek: cost(since(7)),
       spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),

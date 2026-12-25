@@ -15,7 +15,9 @@ export interface Reader {
 /** The reader of this machine, built into `dir`; or why there is none. */
 export function pictureReader(dir: string): Reader | { none: string } {
   if (process.platform !== "darwin")
-    return { none: `no text reader on ${process.platform} yet` };
+    return {
+      none: `there is no text reader on ${process.platform === "win32" ? "Windows" : process.platform === "linux" ? "Linux" : process.platform} yet, so every page is NOT PROVEN here. What is needed: a program that reads a picture and gives each line of text with its box (on Windows the system's own reader, Windows.Media.Ocr; on Linux tesseract), started from dev/window-check-read.ts as the Mac's is`,
+    };
   const bin = join(dir, "read-picture");
   if (!existsSync(bin)) {
     const made = spawnSync(

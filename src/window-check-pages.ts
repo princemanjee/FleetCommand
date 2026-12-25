@@ -292,8 +292,10 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
   return pages.map(inProject).map((p) => {
     const [view, head, app] = IDENT[p.id] ?? [];
     const must = MUST[p.id];
+    const lines = LINES[p.id];
     return {
       ...p,
+      ...(lines === undefined ? {} : { lines: [...(p.lines ?? []), ...lines] }),
       ...(must === undefined || p.must !== undefined ? {} : { must }),
       ...(view === undefined ? {} : { view }),
       ...(head === undefined ? {} : { head }),
@@ -345,6 +347,119 @@ const MUST: Record<string, string[]> = {
     "Pull requests",
     "#12",
     "Show the delivery date on the order page",
+  ],
+};
+
+/** One item of a plan, as `fleetctl plan list --json` gives it. */
+export interface PlanRow {
+  id?: string;
+  level?: string;
+  status?: string;
+  priority?: string;
+  ref?: number;
+  hold?: unknown;
+}
+
+/**
+ * The true values of one project's plan, from fleetctl's own list of it: how many items of each level
+ * (`plan:epic`), the Tasks under each item and how many of them are done (`tasks:P1`, `done:P1`), the Tasks in each
+ * state (`status:doing`) and each Task's number (`ref:P1.SS1.SH1.T1`). A decision is kept as a Task of its own
+ * ("P1.SS1.SH1.T2.D1"); the plan's pages count the Tasks of the work, so those are counted here, and the decisions
+ * apart (`plan:decision`, `status:blocked+decisions`).
+ */
+export function planFacts(rows: PlanRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (k: string, n = 1) => {
+    out[k] = (out[k] ?? 0) + n;
+  };
+  const isDecision = (r: PlanRow) =>
+    r.hold !== undefined || /\.D\d+$/.test(r.id ?? "");
+  const tasks = rows.filter((r) => r.level === "task" && !isDecision(r));
+  for (const level of ["epic", "feature", "sprint"])
+    out[`plan:${level}`] = rows.filter((r) => r.level === level).length;
+  out["plan:epic:doing"] = rows.filter(
+    (r) => r.level === "epic" && r.status === "doing",
+  ).length;
+  out["plan:task"] = tasks.length;
+  out["plan:decision"] = rows.filter(
+    (r) => r.level === "task" && isDecision(r),
+  ).length;
+  for (const s of ["backlog", "todo", "doing", "review", "blocked", "done"])
+    out[`status:${s}`] = tasks.filter((t) => t.status === s).length;
+  out["status:blocked+decisions"] = rows.filter(
+    (r) => r.level === "task" && r.status === "blocked",
+  ).length;
+  out["priority:high+"] = tasks.filter(
+    (t) =>
+      (t.priority === "high" || t.priority === "urgent") && t.status !== "done",
+  ).length;
+  for (const r of rows) {
+    if (r.id === undefined) continue;
+    if (r.level === "task") {
+      if (r.ref !== undefined) out[`ref:${r.id}`] = r.ref;
+      continue;
+    }
+    if (r.level === "item") continue;
+    out[`tasks:${r.id}`] = 0;
+    out[`done:${r.id}`] = 0;
+    for (const t of tasks)
+      if (t.id?.startsWith(`${r.id}.`)) {
+        add(`tasks:${r.id}`);
+        if (t.status === "done") add(`done:${r.id}`);
+      }
+  }
+  return out;
+}
+
+/** The sample plan's Tasks by title (assets/demo/sample-fleet.json): the rows of the plan's pages name them so. */
+const SAMPLE_TASKS: [string, string][] = [
+  ["P1.SS1.SH1.T1", "Add a cart summary to the payment page"],
+  ["P1.SS1.SH1.T2", "Fix: the payment page fails on an empty email"],
+  ["P1.SS1.SH1.T3", "Show the delivery date on the order page"],
+  ["P1.SS2.SH1.T1", "Deploy to staging on every merge"],
+  ["P1.SS2.SH1.T2", "Write the install notes for Linux"],
+  ["P1.SS2.SH1.T3", "Check for outdated packages every night"],
+];
+const doneOf = (id: string) => `{done:${id}}/{tasks:${id}} done`;
+
+/** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
+const LINES: Record<string, string[][]> = {
+  "project-plan": [
+    [
+      "{plan:epic} Planets · {plan:feature} Space Stations · {plan:sprint} Ships · {plan:task} Tasks",
+    ],
+    ["P1", "Sample Shop: launch the new checkout", doneOf("P1")],
+    ["P1.SS1", "Checkout", doneOf("P1.SS1")],
+    ["P1.SS2", "Operations", doneOf("P1.SS2")],
+    ["P2", "Bugs", doneOf("P2")],
+    ["P2.SS1", "Bugs", doneOf("P2.SS1")],
+    ["Backlog", "{status:backlog}"],
+    ["To Do", "{status:todo}"],
+    ["In Progress", "{status:doing}"],
+    ["Review", "{status:review}"],
+    ["Blocked", "{status:blocked}"],
+    ["Done", "{status:done}"],
+    ...SAMPLE_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
+  ],
+  "project-tasks": [
+    ["Blocked", "{status:blocked+decisions}", "Waiting"],
+    ["High+", "{priority:high+}"],
+    ["Backlog", "{status:backlog}"],
+    ["To Do", "{status:todo}"],
+    ["In Progress", "{status:doing}"],
+    ["Review", "{status:review}"],
+    [
+      "Blocked",
+      "{status:blocked+decisions}",
+      "Decision: where should the empty email be caught?",
+    ],
+    ["Done", "{status:done}"],
+    ["{plan:epic:doing} epics in progress"],
+    ...SAMPLE_TASKS.map(([id, title]) => [
+      title,
+      "↳ #P1 Sample Shop: launch the new checkout",
+      `#{ref:${id}}`,
+    ]),
   ],
 };
 

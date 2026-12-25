@@ -245,6 +245,12 @@ export function proveNumbers(
     /** Texts of the product itself that hold a digit: "Ctrl K", "30 days". */
     fixed: RegExp[];
     skip?: RegExp[];
+    /**
+     * Rows of the page: words that follow each other, with `{name}` where a true value stands
+     * (`["P1", "Checkout", "{done:P1}/{total:P1} done"]`). Where the words that are no values are found, each value
+     * is compared; a row that is not on the page is not proven.
+     */
+    lines?: string[][];
   },
 ): NumberProof {
   const out: NumberProof = { wrong: [], open: [], right: 0 };
@@ -271,10 +277,51 @@ export function proveNumbers(
         `${what}: the window says ${shown}, and the made-up fleet has ${want}`,
       );
   };
+  // The rows first: a word that is part of a row found is accounted for.
+  const inRow = new Set<number>();
+  for (const line of o.lines ?? []) {
+    const keys: string[][] = [];
+    const finds = line.map((el) => {
+      const ks: string[] = [];
+      const src = el
+        .split(/(\{[^}]+\})/)
+        .map((bit) => {
+          const k = /^\{([^}]+)\}$/.exec(bit);
+          if (k) ks.push(k[1] as string);
+          return k ? "(\\S+?)" : bit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        })
+        .join("");
+      keys.push(ks);
+      return new RegExp(`^${src}$`);
+    });
+    let found = 0;
+    for (let i = 0; i + line.length <= part.words.length; i++) {
+      const ms = finds.map((f, j) =>
+        f.exec((part.words[i + j] as string).trim()),
+      );
+      if (ms.some((m) => m === null)) continue;
+      found++;
+      ms.forEach((m, j) => {
+        inRow.add(i + j);
+        (keys[j] as string[]).forEach((key, n) => {
+          compare(
+            line.filter((el) => !el.includes("{")).join(", ") ||
+              (line[j] as string),
+            (m as RegExpExecArray)[n + 1] as string,
+            key,
+          );
+        });
+      });
+    }
+    if (found === 0)
+      out.open.push(
+        `the row "${line.join(" · ")}" is not on the page as written`,
+      );
+  }
   let bare = 0;
   part.words.forEach((raw, i) => {
     const word = raw.trim();
-    if (!/\d/.test(word)) return;
+    if (!/\d/.test(word) || inRow.has(i)) return;
     if (o.skip?.some((s) => s.test(word))) return;
     // A figure standing alone is the value of the label drawn before it.
     if (isFigure(word)) {
