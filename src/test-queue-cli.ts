@@ -58,7 +58,7 @@ export function queueLines(
   lines.push(
     q.waiting.length === 0
       ? "waiting: none"
-      : "waiting, in the order they go (landings first, then the most urgent, then the longest wait):",
+      : "waiting, in the order they go (landings first, then the most urgent, then the longest wait; each 30 minutes of waiting raises a turn):",
   );
   q.waiting.forEach((t, i) => {
     lines.push(
