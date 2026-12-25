@@ -11,7 +11,7 @@ import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck } from "./localcopy.js";
+import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
 import { liveSync } from "./decisions.js";
 
@@ -201,6 +201,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         if (h) setLiveWho({ home: h });
         redraw.request();
       });
+      const news = newsOnly(() => redraw.request());
       const client = createLiveClient({
         join,
         connect: (url) => WebSocket.connect(url),
@@ -209,7 +210,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         sleep,
         now: Date.now,
         cursors: FILL.cursors,
-        onState: (s) => { setLiveState(s); redraw.request(); },
+        onState: (s) => { setLiveState(s); news(s); },
         onBatch: () => redraw.request(),
       });
       mine = client;
@@ -218,7 +219,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         now: Date.now,
         sleep,
         onChange: () => { copyChanged(); },
-        onState: () => redraw.request(),
+        onState: () => news(liveState()),
         sources: [{
           name: "store",
           everyMs: POLL_EVERY_MS,
