@@ -415,7 +415,7 @@ describe("T78: fleetctl and the machine's page name the rule that stopped it and
 
   const running = JSON.parse(status({})) as object;
   for (const [what, off, printed] of [
-    ["not running", true, ""],
+    ["not running", true, status({})],
     [
       "off, with its last list still printed",
       false,
