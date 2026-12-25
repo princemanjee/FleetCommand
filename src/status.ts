@@ -25,8 +25,10 @@ import {
 } from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { planGateOf } from "./plan-gate.ts";
+import { countedPriority } from "./plan-order.ts";
 import {
   findSpacedockRoot,
+  type Plan,
   PlanError,
   type PlanItem,
   readPlan,
@@ -184,6 +186,7 @@ function lastOrder(
 
 function taskStatus(
   root: string,
+  plan: Plan,
   i: PlanItem,
   reports: LedgerRecord[],
   o: StatusOptions,
@@ -194,7 +197,7 @@ function taskStatus(
     id: i.id,
     title: i.title,
     status: i.status,
-    priority: i.priority ?? "normal",
+    priority: countedPriority(plan, i).priority,
     ...(i.blocked_reason ? { blockedReason: i.blocked_reason } : {}),
     ...(r === undefined
       ? {}
@@ -235,7 +238,7 @@ export function readStatus(
   const inFlight = tasks
     .filter((t) => IN_FLIGHT.includes(t.status))
     .sort((a, b) => (a.ref ?? 0) - (b.ref ?? 0))
-    .map((t) => taskStatus(root, t, byTask.get(t.id) ?? [], o));
+    .map((t) => taskStatus(root, plan as Plan, t, byTask.get(t.id) ?? [], o));
   const queued = tasks.filter(
     (t) => t.status === "todo" || t.status === "backlog",
   ).length;
@@ -329,7 +332,7 @@ export function readTimeline(
   entries.sort((a, b) => a.at.localeCompare(b.at));
   return {
     spacedock: nameOf(root),
-    task: taskStatus(root, item, reports, o),
+    task: taskStatus(root, plan as Plan, item, reports, o),
     desc: item.desc,
     entries,
   };
