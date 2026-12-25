@@ -9,8 +9,9 @@
 //              empty, task P10.SS1.SH1.T179): then it is `in-origin`
 //   in-origin  this machine does not hold the branch, and it is proven to be in origin's default branch
 //              (task P30.SS1.SH1.T67, src/merged-proof.ts: origin's branch as origin has it now is on
-//              it and once had a commit of its own, or the branch has left origin and a merge of it is
-//              there): another machine landed it. A name left here from dispatch time proves nothing
+//              it and had work of its own since the Task was last started, or the branch has left
+//              origin and a merge of it since then, with its changes, is there): another machine landed
+//              it. A name left here from dispatch time, or a merge from an earlier round, proves nothing
 //   origin     the branch is not here but origin has it, not yet in origin's default branch, and the
 //              plan names no other machine: this machine takes origin's branch and lands it (task
 //              P10.SS1.SH1.T163: a Task built on the ROG and pushed only to GitHub was marked done on the
@@ -86,25 +87,6 @@ function fetchInto(root: string, branch: string): void {
   );
 }
 
-/** Whether origin's default branch has a merge of `branch` (git's, or `fleetctl ship merge`'s words). */
-function mergeNamed(root: string, originBase: string, branch: string): boolean {
-  const r = git(
-    root,
-    [
-      "log",
-      "--format=%H",
-      "-n",
-      "1",
-      "--fixed-strings",
-      `--grep=Merge branch '${branch}'`,
-      `--grep=Merge ${branch} into `,
-      originBase,
-    ],
-    60_000,
-  );
-  return r.ok && r.out !== "";
-}
-
 /**
  * Whether `branch` adds nothing to `originBase`: its tip is in it, or `git diff originBase...branch`
  * (the branch's own changes since it last met the base, so a merge of main into it counts for
@@ -176,13 +158,9 @@ export function branchHome(
       ? undefined
       : commitOf(root, `refs/remotes/origin/${branch}`);
   if (proof !== undefined) {
-    const merged =
-      proof.merged ||
-      // Its branch has left origin (a landed branch is deleted there) and a merge of it is in the default branch.
-      (proof.origin === "gone" &&
-        local === undefined &&
-        mergeNamed(root, originBase, branch));
-    if (merged)
+    // The proof covers a branch that has left origin too (a landed branch is deleted there): a merge of it
+    // since the Task was last started, with its changes. A merge from an earlier round is not a landing.
+    if (proof.merged)
       return {
         kind: "in-origin",
         reason: `${branch} is not on this machine (${input.here}) and is already in origin's ${input.base}: another machine landed it`,

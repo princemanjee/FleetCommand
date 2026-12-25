@@ -8,13 +8,20 @@
 //     here, and its branch on origin as origin has it now (asked with `git ls-remote`, then fetched; the
 //     remote-tracking name left from dispatch time is never read as origin's branch). "On" is: the commit is in
 //     the default branch (a merge commit or a fast-forward), or merging it would change nothing (a squash);
-//   * and the branch once had a commit of its own: a commit the default branch lacks (the squash case), a
-//     merge of the branch on the default branch with that commit as a parent, a `ship.merge` record or a commit
-//     in the branch's own reflog since the dispatch, or a commit under it that names the Task.
+//   * and, since the Task was last started (its latest dispatch here, the plan's `started`, which a reopened
+//     Task gets anew), the branch had a commit of its own that holds a change. One of: commits the default
+//     branch lacks, made since then, that change files and change more than the branch did before (the squash
+//     case); a merge commit of the branch on the default branch made since then whose merged side holds a
+//     change; here, a `ship.merge` record that moved the default branch to other files, or a `ship.report`
+//     from a branch that changed files (`changed`), at a commit the tip holds.
 //
-// A machine that cannot know this (origin not reached and nothing recorded here, the branch gone from origin
-// and not here, a tip on main with no sign of a commit of its own) says so (`unknown`, with why) and the Task
-// is left as it is. Standard library only.
+// What is no proof: a merge from before the last start (the Task was merged, then started again with nothing
+// new), a commit message that names the Task (another Task's may), an empty commit, a commit and its revert.
+// A fast-forward leaves nothing in the commits to tell it from a branch moved up to the default branch, so it
+// is proven only where a record is: on the machine that built or landed it. A machine that cannot know (origin
+// not reached and nothing recorded here, the branch gone from origin and not here, no start time, a tip on main
+// with no sign of work of its own) says so (`unknown`, with why) and the Task is left as it is; its done status
+// then comes from the machine that landed it, through the shared plan. Standard library only.
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
@@ -134,43 +141,116 @@ export function lastReportedCommit(
   return undefined;
 }
 
-/** Whether the branch's own reflog here holds a commit made on it since `sent` (a plain update from main is none). */
-function committedHere(root: string, branch: string, sent: number): boolean {
-  const log = git(root, [
-    "reflog",
-    "show",
-    "--date=unix",
-    "--format=%gd %gs",
-    `refs/heads/${branch}`,
-    "--",
-  ]);
-  if (!log.ok) return false;
-  return log.out.split("\n").some((l) => {
-    const m = /@\{(\d+)\} (?:commit|cherry-pick)\b/.exec(l);
-    // git keeps whole seconds
-    return m !== null && Number(m[1]) >= Math.floor(sent / 1000);
-  });
+function treeOf(root: string, commit: string): string | undefined {
+  const r = git(root, ["rev-parse", "--verify", "--quiet", `${commit}^{tree}`]);
+  return r.ok && r.out !== "" ? r.out : undefined;
 }
 
-/** What shows that the branch, whose tip `tip` is in `base`, once had a commit of its own; undefined when nothing does. */
-function ownCommit(
+/** Whether `a` and `b` are both readable and hold different files. */
+function differ(root: string, a: string, b: string): boolean {
+  const x = treeOf(root, a);
+  const y = treeOf(root, b);
+  return x !== undefined && y !== undefined && x !== y;
+}
+
+/**
+ * What `tip` changes against the place it left `base`, as the changed lines alone (no positions, no object
+ * names), so the same work reads the same after the default branch was taken in. Undefined when git cannot say.
+ */
+function ownChange(
   root: string,
-  task: string,
   tip: string,
   base: string,
-  records: readonly LedgerRecord[],
-  sent: number,
-  since: number,
 ): string | undefined {
-  const branch = `${BERTH_BRANCH_PREFIX}${task}`;
-  const from = Math.max(sent, since);
-  // A merge of the branch (git's words, or `fleetctl ship merge`'s) with this tip as a parent, or, where it is
-  // known when the Task started, one made since then (the branch may have taken the default branch in after it).
+  const fork = git(root, ["merge-base", base, tip]);
+  if (!fork.ok || fork.out === "") return undefined;
+  const d = git(
+    root,
+    ["diff", "--no-ext-diff", "--no-color", "-U0", fork.out, tip],
+    60_000,
+  );
+  if (!d.ok) return undefined;
+  return d.out
+    .split("\n")
+    .filter((l) => !l.startsWith("index ") && !l.startsWith("@@"))
+    .join("\n");
+}
+
+/**
+ * Whether the commits `tip` has and `base` lacks hold a change made since `from` (ms): one of them, not a merge,
+ * was committed since then and changes a file; together they change something against the place the branch left
+ * `base`; and that is not what the branch already changed before `from` (a Task started again with nothing new,
+ * an empty commit, a commit and its revert).
+ */
+function changedSince(
+  root: string,
+  tip: string,
+  base: string,
+  from: number,
+): boolean {
+  const at = `@${Math.floor(from / 1000)}`;
+  const fresh = git(
+    root,
+    [
+      "rev-list",
+      "--no-merges",
+      `--since=${at}`,
+      "-n",
+      "200",
+      tip,
+      "--not",
+      base,
+    ],
+    60_000,
+  );
+  if (!fresh.ok || fresh.out === "") return false;
+  if (!fresh.out.split("\n").some((c) => differ(root, `${c}^`, c)))
+    return false;
+  const now = ownChange(root, tip, base);
+  if (now === undefined || now === "") return false;
+  // Where the branch stood before the start, if it had commits of its own then.
+  const before = git(
+    root,
+    [
+      "rev-list",
+      "--first-parent",
+      `--until=@${Math.floor(from / 1000) - 1}`,
+      "-n",
+      "1",
+      tip,
+      "--not",
+      base,
+    ],
+    60_000,
+  );
+  if (
+    before.ok &&
+    before.out !== "" &&
+    ownChange(root, before.out, base) === now
+  )
+    return false;
+  return true;
+}
+
+/**
+ * A merge of the branch into `base` made since `from` (ms) that brought a change in: a merge commit in git's
+ * words or `fleetctl ship merge`'s, committed since then, whose merged side holds files the side it was merged
+ * into did not have at the place they parted. An earlier merge (the Task was merged, then started again) and
+ * a merge of a side with no change are not one.
+ */
+function mergeSince(
+  root: string,
+  branch: string,
+  base: string,
+  from: number,
+): string | undefined {
   const merges = git(
     root,
     [
       "log",
-      "--format=%H %ct %P",
+      "--merges",
+      "--format=%H %P",
+      `--since=@${Math.floor(from / 1000)}`,
       "--fixed-strings",
       `--grep=Merge branch '${branch}'`,
       `--grep=Merge ${branch} into `,
@@ -178,46 +258,60 @@ function ownCommit(
     ],
     60_000,
   );
-  if (merges.ok)
-    for (const l of merges.out.split("\n")) {
-      const [commit, at, ...parents] = l.split(" ");
-      if (commit === undefined || commit === "") continue;
-      if (
-        parents.includes(tip) ||
-        (from > 0 && Number(at) >= Math.floor(from / 1000))
-      )
-        return `${short(commit)} merges ${branch}`;
+  if (!merges.ok) return undefined;
+  for (const l of merges.out.split("\n")) {
+    const [commit, first, ...others] = l.split(" ");
+    if (commit === undefined || commit === "" || first === undefined) continue;
+    for (const p of others) {
+      const change = ownChange(root, p, first);
+      if (change !== undefined && change !== "") return commit;
     }
-  if (
-    records.some(
-      (r) =>
-        r.kind === "ship.merge" &&
-        r.data?.task === task &&
-        (Date.parse(r.ts) || 0) >= sent,
+  }
+  return undefined;
+}
+
+/**
+ * What shows that the branch, whose tip `tip` is in `base`, had a commit of its own holding a change since the
+ * Task's last start `from` (ms); undefined when nothing does. Only a merge and this machine's own records count:
+ * a commit message that names the Task proves nothing (another Task's may), and a branch moved up to the
+ * default branch looks the same as one fast-forwarded into it.
+ */
+function ownWork(
+  root: string,
+  task: string,
+  tip: string,
+  base: string,
+  records: readonly LedgerRecord[],
+  from: number,
+): string | undefined {
+  const branch = `${BERTH_BRANCH_PREFIX}${task}`;
+  const merge = mergeSince(root, branch, base, from);
+  if (merge !== undefined)
+    return `${short(merge)} merged ${branch} with its changes`;
+  for (const r of records) {
+    if ((Date.parse(r.ts) || 0) < from) continue;
+    // `fleetctl ship merge` here moved the default branch to other files for this Task.
+    if (
+      r.kind === "ship.merge" &&
+      r.data?.task === task &&
+      typeof r.data.from === "string" &&
+      typeof r.data.to === "string" &&
+      differ(root, r.data.from, r.data.to) &&
+      ancestor(root, r.data.to, base)
     )
-  )
-    return "fleetctl merged it here";
-  if (committedHere(root, branch, sent))
-    return "its branch here has a commit of its own";
-  // A commit under the tip that names the Task (the branch's commits do), made since the Task started.
-  const id = task.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const named = git(
-    root,
-    [
-      "log",
-      "--no-merges",
-      "--extended-regexp",
-      `--grep=(^|[^0-9A-Za-z.])${id}([^0-9]|$)`,
-      "--format=%H",
-      "-n",
-      "1",
-      ...(from > 0 ? [`--since=@${Math.floor(from / 1000)}`] : []),
-      tip,
-    ],
-    60_000,
-  );
-  if (named.ok && named.out !== "")
-    return `its commit ${short(named.out.split("\n")[0] as string)} names the Task`;
+      return "fleetctl merged it here";
+    // Its agent reported from a branch that changed files, at a commit this tip holds.
+    if (
+      r.kind === "ship.report" &&
+      r.actor === `${BERTH_PREFIX}${task}` &&
+      typeof r.data?.changed === "number" &&
+      r.data.changed > 0 &&
+      typeof r.data.sha === "string" &&
+      commitOf(root, r.data.sha) !== undefined &&
+      ancestor(root, r.data.sha, tip)
+    )
+      return `its agent reported ${r.data.changed} changed file${r.data.changed === 1 ? "" : "s"} at ${short(r.data.sha)}`;
+  }
   return undefined;
 }
 
@@ -345,28 +439,66 @@ export function mergedProof(
     tips.push({ sha: local, what: `${branch} here, at` });
   if (remote !== undefined)
     tips.push({ sha: remote, what: `${branch} on origin, at` });
-  if (tips.length === 0)
+  // Only work since the Task was last started counts: an earlier merge of it proves nothing about this round.
+  const from = Math.max(sent, input.since ?? 0);
+  if (tips.length === 0) {
+    // A landed branch is deleted on origin: a merge of it since the start, with its changes, is what is left.
+    if (origin === "gone" && from > 0)
+      for (const b of known) {
+        const merge = mergeSince(root, branch, b, from);
+        if (merge !== undefined)
+          return {
+            merged: true,
+            why: `${branch} has left origin and ${short(merge)} merged it with its changes`,
+            origin,
+          };
+      }
     return no(
       true,
       `${branch} is gone from origin, is not on this machine and no commit is reported for it here, so what was merged is not known`,
       origin,
     );
-  let proof: string | undefined;
-  for (const t of tips) {
-    const at = on(t.sha);
-    if (at === undefined) return notOn(t.sha, t.what, origin);
-    if (proof !== undefined) continue;
-    proof = at.inIt
-      ? ownCommit(root, task, t.sha, at.base, records, sent, input.since ?? 0)
-      : `its changes are in ${name} (merging ${short(t.sha)} would change nothing)`;
-    if (proof !== undefined && at.inIt)
-      proof = `${short(t.sha)} is in ${name} and ${proof}`;
   }
-  if (proof === undefined)
+  const at = tips.map((t) => ({ ...t, at: on(t.sha) }));
+  for (const t of at)
+    if (t.at === undefined) return notOn(t.sha, t.what, origin);
+  const first = at[0] as { sha: string };
+  if (from <= 0)
     return no(
       true,
-      `${branch} is at ${short((tips[0] as { sha: string }).sha)}, which is in ${name}, but nothing shows the branch ever had a commit of its own (no merge of it, no commit naming the Task, no record here), so it is not counted as merged`,
+      `${branch} is at ${short(first.sha)}, which is on ${name}, but when the Task was last started is not known here (no started time in the plan, no dispatch recorded), so its work cannot be told from an earlier round's`,
       origin,
     );
-  return { merged: true, why: proof, origin };
+  let proof: string | undefined;
+  let empty: string | undefined;
+  for (const t of at) {
+    const where = t.at as { base: string; inIt: boolean };
+    if (!where.inIt) {
+      // Squashed: its own commits are not in the default branch, their changes are.
+      if (changedSince(root, t.sha, where.base, from))
+        proof = `its changes are in ${name} (merging ${short(t.sha)} would change nothing)`;
+      else {
+        const merge = mergeSince(root, branch, where.base, from);
+        if (merge !== undefined)
+          proof = `${short(merge)} merged ${branch} with its changes`;
+        else empty = t.sha;
+      }
+    } else {
+      const own = ownWork(root, task, t.sha, where.base, records, from);
+      if (own !== undefined) proof = `${short(t.sha)} is in ${name} and ${own}`;
+    }
+    if (proof !== undefined) break;
+  }
+  if (proof !== undefined) return { merged: true, why: proof, origin };
+  if (empty !== undefined)
+    return no(
+      true,
+      `${branch} is at ${short(empty)}, whose own commits hold no change made since the Task was last started (an empty commit, a change taken back, or work from an earlier round), so there is nothing of it to be merged`,
+      origin,
+    );
+  return no(
+    true,
+    `${branch} is at ${short(first.sha)}, which is in ${name}, but nothing shows the branch had a commit of its own with a change since the Task was last started (no merge of it since then, no report or merge recorded here), so it is not counted as merged`,
+    origin,
+  );
 }

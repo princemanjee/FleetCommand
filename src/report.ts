@@ -414,8 +414,17 @@ export async function report(
       }),
       ["rev-parse", "--verify", "--quiet", "HEAD"],
     );
-    if (at !== undefined && /^[0-9a-f]{40,64}$/.test(at.trim()))
+    if (at !== undefined && /^[0-9a-f]{40,64}$/.test(at.trim())) {
       data.sha = at.trim();
+      // How many files the branch changes against the default branch it left (plan.json left out): a report
+      // from a branch with none is no sign of work.
+      try {
+        const c = branchChanges(workFolder(o), root);
+        if (c !== undefined) data.changed = c.files.length;
+      } catch {
+        // the default branch cannot be found: the commit alone is recorded
+      }
+    }
   }
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
