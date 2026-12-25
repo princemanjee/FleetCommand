@@ -139,7 +139,7 @@ FleetCommand follows a strict single-line chain of command (decision D18). Every
 
 ```mermaid
 flowchart TD
-    FA["Fleet Admiral (Owner - Human)"] --> Orch["Orchestrator (1 at top)"]
+    FA["Fleet Admiral (Owner - Human)"] --> Orch[Orchestrator, one at the top]
     Orch --> FM1["First Mate (Fleet A - Mac)"]
     Orch --> FM2["First Mate (Fleet B - Windows PC)"]
     FM1 --> Adm["Admiral (1 per Planet / Epic)"]

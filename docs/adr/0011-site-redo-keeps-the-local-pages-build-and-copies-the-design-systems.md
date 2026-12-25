@@ -1,6 +1,6 @@
 # The site redo keeps the local Pages build and takes the design systems in as copied files
 
-Status: accepted. Decided for plan Task P10.SS1.SH1.T159 on 2026-12-19. The owner's words that day: "i want to re-do that site, using the hyperreal 3d and the terminal design systems i want to create a home page for marketing and demonstrating the FleetCommand Tool". Spec: `.scratch/site-redo/spec.md`. The look itself (how the two systems share a page, the hue, the story) is the owner's to choose on the Decisions page; this record covers only how the site is built.
+Status: accepted. Decided for plan Task P10.SS1.SH1.T159 on 2026-12-19. The owner asked that day for a new home page that markets and shows FleetCommand, made with the hyperreal 3D and the terminal design systems. Spec: `.scratch/site-redo/spec.md`. The look itself (how the two systems share a page, the hue, the story) is the owner's to choose on the Decisions page; this record covers only how the site is built.
 
 ## What was the choice
 

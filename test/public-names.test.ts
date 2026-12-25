@@ -175,6 +175,12 @@ describe("private text", () => {
       "the owner's own words",
     ]);
     expect(said('It prints "no tide table was found here".')).toEqual([]);
+    expect(
+      said(
+        "The owner's words, quoted exactly:\n\n> make it blue\n>\n> and big",
+      ),
+    ).toEqual(["the owner's own words", "the owner's own words"]);
+    expect(said("A note:\n\n> make it blue")).toEqual([]);
   });
 
   test("a line the owner typed is refused without quotation marks, from the inputs this machine keeps", () => {

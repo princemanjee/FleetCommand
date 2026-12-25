@@ -1,7 +1,7 @@
 # Named picture slots on the home page (_includes/home-art.html, task P24.SS2.SH1.T9). The supervisor makes the
 # pictures in Gemini and puts them in assets/img/home/.
 #
-# Each art slot has a main picture and an alternate (owner, 20 Dec 2026: "an alternate per image"). The alternate pivots
+# Each art slot has a main picture and an alternate (the owner's choice, 20 Dec 2026). The alternate pivots
 # on one theme, named in `pivot`:
 #   style      the same subject in a different visual style;
 #   metric     a measured figure (only ones in _data/home_value.yml, with their label), a KPI, a saving or the value;
@@ -295,7 +295,7 @@ slots:
     alt_file:
 
   # How it works: the ranks infographic beside the ranks diagram (task P10.SS1.SH1.T215). The supervisor made it in
-  # Gemini (~/fc-art/ranks/, 20 Dec 2026); the Chain of Command docs (docs/manuals/instructions/README.md) show a copy
+  # Gemini (20 Dec 2026); the Chain of Command docs (docs/manuals/instructions/README.md) show a copy
   # in their own img/ folder (the manuals site reaches only that; a test keeps the two equal). Its alt text carries the
   # words drawn in it.
   - id: ranks-infographic-4x5

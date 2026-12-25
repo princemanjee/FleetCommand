@@ -28,3 +28,7 @@ What `bun run check:public` found on 2026-12-25 when it began to refuse text (ta
 | `docs/qpu/phase0-report.md` | folder of a real computer | 135, 135, 157, 159, 197 |
 | `docs/qpu/spec.md` | folder of a real computer | 127 |
 | `docs/spikes/unlanded-branches.md` | folder of a real computer | 86 |
+
+Found after that day's list: `docs/decisions.md` 250, 252, 254, 264, 266 (block quotations, now a rule of the check); `docs/adr/0005-cloudroom-ideas-on-the-owners-own-resources.md` 3 and `docs/development.md` 2950, 3377 (found by hand; too far from the word owner for the rule).
+
+All of them are reworded. The old text is still in the git history and, until the next publish, on the published site.

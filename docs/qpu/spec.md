@@ -124,4 +124,4 @@ The owner sees fewer model calls and tokens per day, search results that stop su
 
 - Phase 0 is running (FleetCommand Task P8.SS1.SH1.T79). The P0.8 test set had only 8 real searches in 2,506 transcripts; the First Mate directed it to reach 50 with the owner's own past-event questions rewritten as searches, each row marked with its source, for the owner's one review.
 - The palace is 26 GB and a full mine is running; Phase 0 and C's evaluation use read-only queries or throwaway palaces.
-- The fleet's failure log is C:\Code\OwnerLibrary\wiki\FAILURE-LOG.md (the handoff's C: path is a pointer only).
+- The fleet's failure log is in the owner's own library (the handoff's C: path is a pointer only).

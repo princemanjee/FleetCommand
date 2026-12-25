@@ -2,7 +2,7 @@
 
 Status: proposed. Planned in Task P10.SS1.SH1.T166 on 2026-12-19. The owner answered D1 to D10 that day. Spec: `.scratch/live-store/spec.md`.
 
-The owner's words that day: "if it iwqas in a messaging servewr or a central database repository the information could be real time and easily managed and displayedf cutrting down on rendering times in these windows when a screen change occurs."
+The owner suggested that day a messaging server or a central database, so that the information is live and a screen change draws faster.
 
 His answers, quoted exactly:
 

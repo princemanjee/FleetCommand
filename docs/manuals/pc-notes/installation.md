@@ -62,5 +62,5 @@ Run the new build's own `upgrade`:
 ## PowerShell notes
 
 - Every `bun run …` and `fleetctl …` command in the manuals runs the same in PowerShell 7 and in Git Bash.
-- PowerShell's environment syntax differs from zsh: `$env:FLEET_HOME = 'D:\scratch\fleet'`, not `FLEET_HOME=… fleetctl …`.
+- PowerShell's environment syntax differs from zsh: `$env:FLEET_HOME = 'C:\fc-work\fleet'`, not `FLEET_HOME=… fleetctl …`.
 - The pre-commit hook for contributors is `git config core.hooksPath .githooks`, the same command as on the Mac.
