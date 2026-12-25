@@ -76,8 +76,11 @@ flowchart TB
   watcher -- wakes --> agents
 ```
 
-In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
+This is the FleetView window on a Mac, with a made-up fleet.
+The left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.
+
+![The FleetView window on a Mac: spend, open tasks, today's activity and the running agents](img/mac-fleetview-overview.png)
 
 ## 2. herdr-core
 
@@ -608,6 +611,8 @@ flowchart LR
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked "also on This fleet". `fleetctl shipslog --all` reads the Ship's Log of every spacedock in one call; `--root <path>` names one.
 
+![The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's](img/mac-two-fleets-rail.png)
+
 ### Sectors
 
 A Sector is named by its herdr-core machine name (`fleetctl sector ls` shows the names; [ADR 0003](../../adr/0003-sectors-past-two-machines.md)).
@@ -638,16 +643,19 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 
 ## 15. On Windows (PC)
 
-On the PC's Fleet topology panel, "This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
+This is the Fleet topology panel on the PC, with a made-up fleet.
+"This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
+
+![The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders](img/pc-topology.png)
 
 ### Paths on the PC
 
 | What | Windows path |
 | --- | --- |
-| Fleet root | `W:\Code\Github` |
-| Fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
-| First Mate folder | `W:\Code\Github\FleetCommand\.fleet\home\first-mate` |
-| Berths | `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>` |
+| Fleet root | `C:\Code` (an example; `$env:FLEET_ROOT` names it) |
+| Fleet home | `C:\Code\FleetCommand\.fleet\home` |
+| First Mate folder | `C:\Code\FleetCommand\.fleet\home\first-mate` |
+| Berths | `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>` |
 | Old fleet home (before task P8.SS1.SH1.T43) | `%LOCALAPPDATA%\FleetCommand`, still used while it holds the fleet |
 | Old work folder | `C:\fc-work`, copied by `fleetctl fleet move-home` to `<FleetCommand>\.fleet\fc-work` |
 | Herdr home | `%USERPROFILE%\.config\herdr-app` (`HERDR_APP_HOME` overrides) |
@@ -657,7 +665,7 @@ On the PC's Fleet topology panel, "This fleet" is the PC, with its own First Mat
 | Insignia backups | `<fleet home>\insignia\backups\` |
 | askpass helper for `fleetctl git` and `run` | `<fleet home>\tmp\` |
 
-The fleet root is looked for in `$FLEET_ROOT`, then `W:\Code\Github`.
+The fleet root is the folder `$FLEET_ROOT` names, else `~/Documents/GitHub`.
 The release build is `dist/fleetctl-windows-x64.exe`.
 
 ### The secret store on the PC
@@ -726,7 +734,7 @@ flowchart TD
 
 ### The failure log
 
-`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md` and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
+`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`) and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
 
 ### On a Mac
 
@@ -734,7 +742,7 @@ flowchart TD
 
 ### On Windows (PC)
 
-- With no `failure_log` setting, the log is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+- With no `failure_log` setting, the log is the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`).
 
 ## Index
 

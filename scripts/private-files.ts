@@ -1,175 +1,181 @@
-// What a publish of the site must never carry (task P24.SS3.SH1.T5): the private question set, and a picture under
-// docs/manuals that is not on the commit's own list of made-up ones. scripts/pages-publish.ts asks twice: of the
-// commit's tree before anything of it runs, so an old commit that still holds the files is refused, and of the built
-// folder before it is staged, so `--no-build` cannot push an old build.
-//
-// Nor may it carry a private network address, the owner's home folder or first name, or the name of a real machine
-// (P24.SS3.SH1.T7): the docs, the site pages and README use made-up ones (studio, workshop-pc, travel-laptop,
-// 192.0.2.x, C:\sample). `bun run check:public` runs this file, which asks the same of the checkout.
+// What a publish of the site must never carry (tasks P24.SS3.SH1.T5 and T6): the private question set, and a picture
+// that is not on the commit's own list of made-up ones (scripts/public-pictures.ts, the same code and the same list as
+// `bun run check:public`). scripts/pages-publish.ts asks twice: of the commit's tree before anything of it runs, so an
+// old commit that still holds the files is refused, and of the built folder before it is staged, so `--no-build`
+// cannot push an old build.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type ListedPage,
+  PICTURE_LIST,
+  type PublicList,
+  pageHash,
+  parseList,
+  pictureProblem,
+  picturesIn,
+} from "./public-pictures.ts";
 
-/** The lists a commit may carry: made-up-pictures.json, or public-pictures.json, which takes its place. */
-const LISTS = ["scripts/made-up-pictures.json", "scripts/public-pictures.json"];
 const QUESTIONS =
   /(^|\/)(p0\.8-test-set\.[^/]+$|p0\.8-test-set\/|qpu-test-set\/)/;
-const MANUAL_PICTURE =
-  /^docs\/manuals\/.*\.(png|apng|jpe?g|webp|gif|avif|heic|bmp|tiff?|ico|svg|pdf|mp4|m4v|webm|mov)$/i;
 
-/** The files of a commit whose text the site publishes: docs, the site's pages and theme, README, the installers. */
-const PUBLISHED =
-  /^(docs\/|_data\/|_includes\/|_layouts\/|assets\/|(README|GLOSSARY|index|about|creator)\.md$|_config\.yml$|scripts\/install\.(sh|ps1|cmd)$)/;
-const TEXT = /\.(md|html?|ya?ml|json|txt|css|js|xml|svg|sh|ps1|cmd)$/i;
-/** Minified libraries are not ours, and their short names would look like machine names. */
-const MINIFIED = /\.min\.(js|css)$/i;
-/** The About and Creator pages, as written and as built: the owner's public name as author stays on them. */
-const AUTHOR_PAGE = /^(about|creator)(\.md|\.html|\/index\.html)$/;
-const AUTHOR = /Prince Rehman Manjee/g;
-/** The owner's quoted words are never changed, so these quotes pass as they are, as written and as built. */
-const OWNER_WORDS = [
-  "on this compute ri only see the mac on the mac i can se all the docker containers and the ROG laptop. when i add a machine to the fleet it shuld replicate to every othe rmachine on the fleet.",
-  "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use",
-];
+/** The private question set's git blobs, every version the history holds: refused under any name. */
+const REAL_QUESTIONS = new Set([
+  "03848f66d354ba577316cb02c9e42966feb427f9",
+  "06ba77481f6ccf7de983421c2675e588573d0519",
+  "18631f643f81e129c14d3783a39a09f7d5d85622",
+  "2fff90dda2c614ed9d0f2711c5e20302af637218",
+  "80a84ec0ce987bf3c25f80b962fc70198ceac115",
+  "a1ec5ed75c68c560b13422f9216fb11796bc7bc2",
+  "fc39080c429251317105065334d21275204fe8db",
+]);
 
-const PRIVATE_TEXT: [RegExp, string][] = [
-  // A range such as 100.64.0.0/10 names no machine.
-  [
-    /(?<![\d.])(10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2})(?![\d/]|\.\d)/,
-    "a private network address",
-  ],
-  [/\b[A-Za-z]:[\\/]+Users[\\/]+princ/i, "the owner's home folder"],
-  [/\bprinc(e)?\b/i, "the owner's name"],
-  [/\brog\b|mac[- ]?studio/i, "a real machine's name"],
-  [/\b(LAPTOP|DESKTOP)-(?=[A-Z]*\d)[A-Z0-9]{7}\b/, "a real machine's name"],
-];
+/**
+ * The pictures the mermaid library carries in its own code: two blank person icons. The build copies the library into
+ * the site; it is in no commit, so the list cannot name them.
+ */
+const LIBRARY_PICTURES = new Set([
+  "a478952c7c693ef3cdef58bcd2dfac5664701a8983aa9c935325790ec000159c",
+  "390c3f36e59095c27c3649341364583d33dda4b0e2c6947bd817f2a252a1693a",
+]);
 
-const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
-
-function gitBytes(repo: string, ...args: string[]): Buffer {
+function gitBytes(repo: string, args: string[], input?: string): Buffer {
   const r = spawnSync("git", args, {
     cwd: repo,
-    maxBuffer: 256 << 20,
+    input,
+    maxBuffer: 1024 << 20,
     windowsHide: true,
   });
   if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
   return r.stdout;
 }
 
-const names = (repo: string, ...args: string[]) =>
-  gitBytes(repo, ...args)
+interface Blob {
+  file: string;
+  id: string;
+  bytes: Buffer;
+}
+
+/** Every file of a commit with its bytes, read by one git program. */
+function filesOf(repo: string, commit: string): Blob[] {
+  const tree = gitBytes(repo, ["ls-tree", "-r", "-z", commit])
     .toString("utf8")
     .split("\0")
-    .filter(Boolean);
-
-const treeOf = (repo: string, commit: string) =>
-  names(repo, "ls-tree", "-r", "-z", "--name-only", commit);
-
-function listedIn(repo: string, commit: string, tree: string[]) {
-  const by = new Map<string, string>();
-  for (const list of LISTS.filter((l) => tree.includes(l))) {
-    const j = JSON.parse(
-      gitBytes(repo, "show", `${commit}:${list}`).toString("utf8"),
-    ) as { pictures?: { file: string; sha256: string }[] };
-    for (const p of j.pictures ?? []) by.set(p.file, p.sha256);
-  }
-  return by;
-}
-
-/** One line for each line of a text file that names something private. */
-function privateLines(file: string, read: () => Buffer): string[] {
-  if (!TEXT.test(file) || MINIFIED.test(file)) return [];
-  return read()
-    .toString("utf8")
-    .split("\n")
-    .flatMap((line, i) => {
-      let s = AUTHOR_PAGE.test(file) ? line.replace(AUTHOR, "") : line;
-      for (const words of OWNER_WORDS) s = s.replaceAll(words, "");
-      const hit = PRIVATE_TEXT.find(([re]) => re.test(s));
-      return hit ? [`${file}:${i + 1}: ${hit[1]}`] : [];
+    .flatMap((l) => {
+      const m = /^(\d+) blob (\w+)\t([\s\S]+)$/.exec(l);
+      return m ? [{ id: m[2] as string, file: m[3] as string }] : [];
     });
-}
-
-function problems(
-  files: string[],
-  listed: Map<string, string>,
-  read: (file: string) => Buffer,
-  published: (file: string) => boolean,
-): string[] {
-  return files.flatMap((f) => {
-    if (QUESTIONS.test(f)) return [`${f}: the private question set`];
-    const text = published(f) ? privateLines(f, () => read(f)) : [];
-    if (!MANUAL_PICTURE.test(f)) return text;
-    const want = listed.get(f);
-    if (want === undefined)
-      return [`${f}: a picture not on the list of made-up ones`];
-    return want === sha256(read(f))
-      ? text
-      : [`${f}: a picture changed since it was listed as made up`];
+  const all = gitBytes(
+    repo,
+    ["cat-file", "--batch"],
+    tree.map((t) => `${t.id}\n`).join(""),
+  );
+  let at = 0;
+  return tree.map(({ file, id }) => {
+    const end = all.indexOf(10, at);
+    const size = Number(all.toString("latin1", at, end).split(" ")[2]);
+    const bytes = all.subarray(end + 1, end + 1 + size);
+    at = end + 1 + size + 1;
+    return { file, id, bytes };
   });
 }
 
-/** The private files and lines in a commit's tree, one line each. */
-export function privateInCommit(repo: string, commit: string): string[] {
-  const tree = treeOf(repo, commit);
-  return problems(
-    tree,
-    listedIn(repo, commit, tree),
-    (f) => gitBytes(repo, "show", `${commit}:${f}`),
-    (f) => PUBLISHED.test(f),
+/** The words of a page as it is read: no marks, no tags, no character codes. */
+const words = (s: string) =>
+  s
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&\w+;/g, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** A built page is the made-up one when every cell of its tables stands in the page it was made from. */
+function builtFrom(html: string, page: string): boolean {
+  const cells = [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) =>
+    words(m[1] ?? ""),
   );
+  const said = ` ${words(page)} `;
+  return cells.length > 0 && cells.every((c) => said.includes(` ${c} `) || !c);
 }
 
-/** The private files and lines in a built site, judged by the list of the commit it is published as. */
+/** A page at a doc's old address that only sends the reader on (scripts/site-redirects.ts): it says nothing else. */
+const isRedirect = (html: string): boolean =>
+  /^(redirecting )+click here if you are not redirected$/.test(
+    words(html.replace(/<script>location="[^"<]*"<\/script>/, " ")),
+  );
+
+function problems(
+  files: { file: string; id?: string; bytes: Buffer }[],
+  list: PublicList,
+  madeUp: (f: { file: string; bytes: Buffer }) => boolean,
+): string[] {
+  return files.flatMap((f) => {
+    if (
+      (f.id && REAL_QUESTIONS.has(f.id)) ||
+      (QUESTIONS.test(f.file) && !madeUp(f))
+    )
+      return [`${f.file}: the private question set`];
+    const bad = picturesIn(f.file, f.bytes).flatMap(
+      (p) =>
+        (p.inside && LIBRARY_PICTURES.has(p.sha256)
+          ? null
+          : pictureProblem(p, list.pictures)) ?? [],
+    );
+    return [...new Set(bad)].map((what) => `${f.file}: ${what}`);
+  });
+}
+
+const isPage = (pages: ListedPage[], file: string, bytes: Buffer) =>
+  pages.some((p) => p.file === file && p.sha256 === pageHash(bytes));
+
+/** The question pages among these files that are not the listed made-up one (`bun run check:public`). */
+export const isPrivatePage = (
+  file: string,
+  bytes: Buffer,
+  pages: ListedPage[],
+): boolean => QUESTIONS.test(file) && !isPage(pages, file, bytes);
+
+const listOf = (files: Blob[]) =>
+  parseList(
+    files.find((f) => f.file === PICTURE_LIST)?.bytes.toString("utf8") ?? null,
+  );
+
+/** The private files in a commit's tree, one line each. */
+export function privateInCommit(repo: string, commit: string): string[] {
+  const files = filesOf(repo, commit);
+  const list = listOf(files);
+  return problems(files, list, (f) => isPage(list.pages, f.file, f.bytes));
+}
+
+/** The private files in a built site, judged by the list and the pages of the commit it is published as. */
 export function privateInSite(
   repo: string,
   commit: string,
   site: string,
 ): string[] {
+  const tree = filesOf(repo, commit);
+  const list = listOf(tree);
   const files = readdirSync(site, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
-    .map((e) =>
-      join(e.parentPath, e.name)
-        .slice(site.length + 1)
-        .replaceAll("\\", "/"),
+    .map((e) => join(e.parentPath, e.name))
+    .map((path) => ({
+      file: path.slice(site.length + 1).replaceAll("\\", "/"),
+      bytes: readFileSync(path),
+    }));
+  return problems(files, list, (f) => {
+    if (isPage(list.pages, f.file, f.bytes)) return true;
+    if (isRedirect(f.bytes.toString("utf8"))) return true;
+    const from = tree.find(
+      (t) => t.file === f.file.replace(/\.html$/, ".md") && t.file !== f.file,
     );
-  return problems(
-    files,
-    listedIn(repo, commit, treeOf(repo, commit)),
-    (f) => readFileSync(join(site, f)),
-    () => true,
-  );
-}
-
-/** The private lines in a checkout: in what git holds there or would add. */
-export function privateInTree(repo: string): string[] {
-  return names(
-    repo,
-    "ls-files",
-    "-z",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-  )
-    .filter((f) => PUBLISHED.test(f) && existsSync(join(repo, f)))
-    .flatMap((f) => privateLines(f, () => readFileSync(join(repo, f))));
+    return (
+      from !== undefined &&
+      isPage(list.pages, from.file, from.bytes) &&
+      builtFrom(f.bytes.toString("utf8"), from.bytes.toString("utf8"))
+    );
+  });
 }
 
 export const refusal = (what: string, found: string[]) =>
-  `${what} holds ${found.length} private file(s); nothing was published. Take them out, use a made-up value, or list a picture that shows only a made-up fleet (docs/what-not-to-commit.md).`;
-
-if (import.meta.main) {
-  const found = privateInTree(resolve(import.meta.dir, ".."));
-  if (found.length) {
-    console.error(`Public check failed: ${found.length} private line(s):`);
-    for (const l of found) console.error(`  ${l}`);
-    console.error(
-      "Use a made-up value: studio, workshop-pc, travel-laptop, 192.0.2.x, C:\\sample. See docs/what-not-to-commit.md.",
-    );
-    process.exit(1);
-  }
-  console.log(
-    "Public check passed: no private address, folder or machine name.",
-  );
-}
+  `${what} holds ${found.length} private file(s); nothing was published. Take them out, or list a picture that shows only a made-up fleet (docs/what-not-to-commit.md).`;

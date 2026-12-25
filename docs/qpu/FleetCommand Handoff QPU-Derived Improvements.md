@@ -35,7 +35,7 @@ Every agent working this handoff follows these rules; they exist because earlier
 5. **Do not fork MemPalace casually.** Prefer its plugin points, MCP tools, config and backend interface. A change to upstream code needs the owner's yes first.
 6. **Ask when intent is unclear.** If a task can be read two ways, stop and ask the owner rather than picking one.
 7. **Report what was done, not what was intended.** If a step was skipped or partial, say so plainly.
-8. **Log your own mistakes.** Append each one to the owner's central error log (C:\\sample\\.claude\\FAILURE-LOG.md) the moment it is noticed, with date, project, what was claimed, what was true and the cause.
+8. **Log your own mistakes.** Append each one to the owner's central error log (`FAILURE-LOG.md`) the moment it is noticed, with date, project, what was claimed, what was true and the cause.
 9. **No em dashes** in any prose, docs, comments or commit messages.
 
 ## Phase 0: discovery before building
