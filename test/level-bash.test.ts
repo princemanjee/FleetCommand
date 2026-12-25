@@ -24,8 +24,8 @@ import {
   bashPatterns,
   checkLevelCommand,
   checkLevelRead,
-  commandParts,
-  commandWords,
+  PLAIN_FORM,
+  plainCommand,
   LEVEL_DENIED_COMMANDS,
   runLevelHook,
 } from "../src/level-bash.ts";
@@ -173,8 +173,8 @@ describe("what a Captain's shell may run", () => {
     expect(why("rm -rf src")).toContain(
       '"rm -rf src" is not one of the commands your template allows',
     );
-    expect(why("echo x > a.txt")).toContain("sends output to a file");
-    expect(why("ls $(rm x)")).toContain("runs another command inside itself");
+    expect(why("echo x > a.txt")).toContain("it uses > outside single quotes");
+    expect(why("ls $(rm x)")).toContain("it uses $ outside single quotes");
   });
 
   test("a quoted line is one argument: its separators and marks are text, a substitution in double quotes is not", () => {
@@ -183,11 +183,6 @@ describe("what a Captain's shell may run", () => {
     );
     expect(ok("fleetctl report working 'costs $(5) `each`'")).toBe(true);
     expect(ok('fleetctl report working "ran $(rm -rf src)"')).toBe(false);
-    expect(commandParts("a && b || c; d | e\nf")).toEqual({
-      parts: ["a", "b", "c", "d", "e", "f"],
-    });
-    expect(commandParts("  ")).toEqual({ parts: [] });
-    expect(ok("")).toBe(true);
   });
 });
 
@@ -566,16 +561,21 @@ describe("ordinary reading", () => {
     expect(why('fleetctl task "accept" T1 ok')).toContain(
       "fleetctl task accept is run only by the First Mate or the owner",
     );
-    expect(why("fleetctl task ac\\cept T1")).toContain(
+    expect(why("fleetctl task ac''cept T1")).toContain(
       "fleetctl task accept is run only",
+    );
+    expect(why("fleetctl task ac\\cept T1")).toContain(
+      "it uses \\ outside single quotes",
     );
     expect(why("fleetctl task --json accept T1")).toContain(
       "puts an option before the fleetctl verb is complete",
     );
     expect(why("fleetctl task $VERB T1")).toContain(
-      "it uses a shell variable ($)",
+      "it uses $ outside single quotes",
     );
-    expect(why("fleetctl task {accept,} T1")).toContain("it uses braces");
+    expect(why("fleetctl task {accept,} T1")).toContain(
+      "it uses { outside single quotes",
+    );
     expect(why("fleetctl task acc* T1")).toContain(
       "names its fleetctl verb with a pattern",
     );
@@ -586,32 +586,24 @@ describe("ordinary reading", () => {
       "fleetctl task set T1 --status todo",
       'fleetctl task set T1 --title "accept the offer"',
       "fleetctl inbox send T1 'costs $5 {each}'",
-      'fleetctl inbox send T1 "costs \\$5"',
       'fleetctl report working "half done"',
       "ls docs/*.md",
       "grep -n 'a[bc]' docs/development.md",
-      "git status # where are we",
     ])
       expect(`${c}: ${ok(c)}`).toBe(`${c}: true`);
-    expect(commandWords("fleetctl  \"task\" ac\\cept 'a b' x''y")).toEqual({
-      words: ["fleetctl", "task", "accept", "a b", "xy"].map((text) => ({
-        text,
-        glob: false,
-      })),
-    });
   });
 
   test("marks inside a quoted message: text in single quotes or escaped, refused with how to go on when the shell would run them", () => {
     expect(
       ok("fleetctl inbox send T1 'run `bun test` before you report'"),
     ).toBe(true);
+    // In double quotes the shell acts on the marks, and there is no escape in the plain form.
     expect(
       ok('fleetctl inbox send T1 "run \\`bun test\\` before you report"'),
-    ).toBe(true);
-    // In double quotes the shell runs what is between the marks, so this is not text.
+    ).toBe(false);
     const run = 'fleetctl inbox send T1 "run `bun test` before you report"';
     expect(ok(run)).toBe(false);
-    expect(why(run)).toContain("put the words in single quotes");
+    expect(why(run)).toContain("use single quotes to send them as text");
   });
 });
 
@@ -931,3 +923,148 @@ describe.skipIf(BASH === undefined)(
     });
   },
 );
+
+// Review 0015: imitating bash never ends, so nothing is parsed as bash. One small plain form is
+// accepted; everything else is refused with a line that says what form to use.
+describe("the plain form", () => {
+  test("the two bypasses of the fourth review, and their kin", () => {
+    for (const c of [
+      // A comment that hides a quote, then a second command on the next line.
+      "git log -1 # '\nrm -rf src\n#'",
+      "git log -1 #",
+      "git log -1 #x",
+      "git status\nrm -rf src",
+      "git status\r\nrm -rf src",
+      "git status\trm",
+      "fleetctl report working 'two\nlines'",
+      'fleetctl report working "two\nlines"',
+      "git status\u2028rm -rf src",
+      "git status\u0000",
+      "git status\u001b[0m",
+      // A redirect that only begins like an allowed one.
+      "git log >&1file",
+      "git log 2>&1file",
+      "git log >NUL.txt",
+      "git log 2>NUL",
+      "git log > /dev/null",
+      "git log >/dev/null",
+      "git log 2>/dev/nullx",
+      "git log 2>/dev/null.txt",
+      "git log 2> /dev/null",
+      "git log 2>>/dev/null",
+      "git log 1>&2",
+      "git log 2>&10",
+      "git log &>/dev/null",
+      "git log 2>$null",
+      "git log x2>&1",
+      "git log >x",
+      "git log <x",
+      "git log 2>&1>x",
+    ])
+      expect(`${JSON.stringify(c)}: ${ok(c)}`).toBe(
+        `${JSON.stringify(c)}: false`,
+      );
+    expect(why("git log -1 # '\nrm -rf src")).toContain(
+      "it holds a line break, a tab or another control character",
+    );
+    expect(why("git log >&1file")).toContain("it uses > outside single quotes");
+  });
+
+  test("everything a shell acts on is refused outside single quotes, with the form to use", () => {
+    for (const ch of [
+      "$",
+      "`",
+      "\\",
+      "#",
+      ";",
+      "<",
+      ">",
+      "(",
+      ")",
+      "{",
+      "}",
+      "[",
+      "]",
+      "!",
+      '"x',
+      "'x",
+    ]) {
+      const c = `git log ${ch}`;
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: false`);
+      expect(why(c)).toContain(
+        "write it in the plain form: a program and its words",
+      );
+    }
+    for (const c of [
+      "git log &",
+      "git log & git status",
+      "git log &&",
+      "&& git log",
+      "git log | | head",
+      "git log |& head",
+      "git log &&& git status",
+      "git log ||| head",
+      "git log; git status",
+      "git log ;; git status",
+      "git  log\u00a0-1",
+      "git log é",
+      "(git log)",
+      "git log -1 \\\n-2",
+      'git log "--format=$x"',
+      'git log "--format=`x`"',
+      'git log "a\\b"',
+    ])
+      expect(`${JSON.stringify(c)}: ${ok(c)}`).toBe(
+        `${JSON.stringify(c)}: false`,
+      );
+    expect(PLAIN_FORM).toContain("join commands with && or | only");
+    expect(PLAIN_FORM).toContain(
+      "the only redirects are the whole words 2>&1 and 2>/dev/null",
+    );
+  });
+
+  test("what the form reads: plain words, quoted text, && and |, the two fixed redirects", () => {
+    const w = (...texts: string[]) =>
+      texts.map((text) => ({ text, glob: false }));
+    expect(
+      plainCommand(
+        "git log --format=%h -n 5 2>&1 | head -3 && fleetctl status 2>/dev/null",
+      ),
+    ).toEqual({
+      parts: [
+        w("git", "log", "--format=%h", "-n", "5"),
+        w("head", "-3"),
+        w("fleetctl", "status"),
+      ],
+    });
+    expect(plainCommand("fleetctl  'task' ac''cept \"a b\" x'y z'")).toEqual({
+      parts: [w("fleetctl", "task", "accept", "a b", "xy z")],
+    });
+    expect(plainCommand("ls docs/*.md '*.md'")).toEqual({
+      parts: [
+        [
+          { text: "ls", glob: false },
+          { text: "docs/*.md", glob: true },
+          { text: "*.md", glob: false },
+        ],
+      ],
+    });
+    expect(plainCommand("a || b")).toEqual({ parts: [w("a"), w("b")] });
+    expect(plainCommand("  ")).toEqual({ parts: [] });
+    expect(ok("")).toBe(true);
+    for (const c of [
+      "fleetctl status 2>&1",
+      "fleetctl status 2>&1 | head",
+      "fleetctl task list 2>/dev/null | grep -c done",
+      "fleetctl report working 'costs $5 (each); see #12 & `notes` > all'",
+      'fleetctl report working "half done: T2, then T3!"',
+      "fleetctl inbox send T1 'é ü 日本'",
+      "git log --format='%h %s' -5",
+      "git show HEAD~2:docs/a.md",
+      "git diff main...HEAD -- src/a.ts",
+      "git log --author=a@b.c --since=2026-12-01",
+      "cat ~/notes.txt",
+    ])
+      expect(`${c}: ${ok(c)}`).toBe(`${c}: true`);
+  });
+});
