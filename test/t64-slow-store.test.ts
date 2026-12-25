@@ -1,7 +1,7 @@
-// Task P30.SS1.SH1.T64: on a slow or loaded PC the store's answers come 15 s late. The window's link holds through that,
-// however many answers one poll needs, and no page says "none" for what was not read.
+// Task P30.SS1.SH1.T64: on a slow or loaded PC the start waits for no program, a long read is not taken for a stalled one,
+// and no page says "none" for what was not read. The link itself (livestore.js) is task P10.SS1.SH1.T227's.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { FakeStore, forgetLive } from "./fake-live-store.ts";
+import { forgetLive } from "./fake-live-store.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -23,70 +23,7 @@ function fast(by: number) {
   };
 }
 
-/** The store, each of whose answers to a request comes `late` ms (of `clock`) after it. */
-function lateStore(
-  s: FakeStore,
-  clock: ReturnType<typeof fast>,
-  late: () => number,
-) {
-  return async () => {
-    const inner = s.connect();
-    return {
-      read: inner.read,
-      close: inner.close,
-      write: async (text: string) => {
-        if (/^(PING|PUB)/.test(text)) {
-          const ms = late();
-          if (Number.isFinite(ms))
-            void clock.sleep(ms).then(() => inner.write(text));
-        } else await inner.write(text);
-      },
-    };
-  };
-}
-
-function client(late: () => number) {
-  const s = new FakeStore();
-  for (let i = 0; i < 30; i++) s.put("tasks", `mac.Alpha.T${i}`, { id: i });
-  const clock = fast(200);
-  const values = new store.LiveValues();
-  const phases: string[] = [];
-  const c = store.createLiveClient({
-    join: { machine: "pc", host: "store", wsPort: 1 },
-    connect: lateStore(s, clock, late),
-    password: async () => ({ ok: true, value: "x" }),
-    values,
-    cursors: new Map(),
-    pageBatch: 3,
-    sleep: clock.sleep,
-    now: clock.now,
-    onState: (st: Any) => phases.push(st.phase),
-  });
-  return { c, values, phases, clock };
-}
-const reads = [{ bucket: "tasks", filter: "mac.Alpha.>" }];
-
-describe("answers that come 15 s late", () => {
-  test("a poll of a dozen of them ends well, though it takes three minutes", async () => {
-    const { c, values, phases, clock } = client(() => 15_000);
-    const from = clock.now();
-    const r = await c.pollOne(reads);
-    expect(r.error).toBeUndefined();
-    expect(r.ok).toBe(true);
-    expect(clock.now() - from).toBeGreaterThan(store.POLL_LIMIT_MS);
-    expect(values.keys("tasks").length).toBe(30);
-    expect(phases).not.toContain("down");
-  });
-
-  test("a store that stops answering part way is still found out within about a minute", async () => {
-    let n = 0;
-    const { c, clock } = client(() => (++n > 3 ? Infinity : 0));
-    const from = clock.now();
-    expect((await c.pollOne(reads)).ok).toBe(false);
-    expect(clock.now() - from).toBeLessThan(75_000);
-    expect(c.state().phase).toBe("down");
-  });
-
+describe("a long read whose answers keep coming", () => {
   test("the fill and its watchdog count a read's time limit from its last answer", async () => {
     const clock = fast(50);
     let heard = 0;
