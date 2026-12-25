@@ -3684,6 +3684,18 @@ function herdrChanged() {
 }
 // A hidden app window (not the active one) reads nothing on screen timers.
 export function windowHidden() { try { return herdrApp.window?.().active === false; } catch { return false; } }
+// Task P30.SS1.SH1.T33: an endless pulse (`loop`) redraws the whole window about 30 times a second while it is drawn. A
+// FleetCommand Linux container has no graphics card, so one pulse there costs about a core, seen or not: its window draws
+// them still. The mark is the keeper the containers' images install (src/container-self.ts). Kept in the window's shared
+// values, so the first frame after a restart knows, and every view draws again when it changes.
+const CONTAINER_KEEPER = "/usr/local/bin/fleet-install";
+/** Whether endless pulses run in this window: `.when(moving(), (e) => e.loop(...))`. */
+export const moving = () => shared("mp.still") !== true;
+export async function findStill() {
+  // The file alone decides: at a cold start the window does not say its platform yet.
+  const still = Boolean(await readTextFile(CONTAINER_KEEPER).catch(() => null));
+  if (still !== !moving()) setShared("mp.still", still);
+}
 // Decides, for one timer, whether this tick should read: while the window is hidden at most every
 // `hiddenEvery` ms (0 = never); otherwise every tick while answers keep changing and, after three quiet
 // reads in a row, every 2x, 4x, then 8x the base interval. An event (`woke`) or a changed answer ends the quiet.

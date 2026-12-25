@@ -239,6 +239,26 @@ describe("the redraw (a lost timer cannot freeze it)", () => {
   });
 });
 
+describe("a store that stays down (task P30.SS1.SH1.T33)", () => {
+  test("a retry that fails the same way draws nothing; any other news draws", () => {
+    let drawn = 0;
+    const news = copy.newsOnly(() => drawn++);
+    const told = (phase: string, error: string | null, polling = false) => {
+      const before = drawn;
+      news({ phase, error, polling });
+      return drawn > before;
+    };
+    expect(told("connecting", null)).toBe(true);
+    expect(told("down", "no answer")).toBe(true);
+    expect(told("down", "no answer", true)).toBe(false); // it tries again
+    expect(told("down", "no answer")).toBe(false);
+    expect(told("down", "wrong password")).toBe(true);
+    expect(told("live", null)).toBe(true);
+    expect(told("live", null, true)).toBe(true);
+    expect(told("down", "wrong password")).toBe(true); // down again after live is news
+  });
+});
+
 describe("the fill (the one interface stage 3 replaces)", () => {
   function clock() {
     let t = 0;
