@@ -285,19 +285,63 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
       go: "fleet-view.chat-full",
       after: ["fleet-view.chat-full"],
       chat: true,
+      full: true,
       none: [{ text: /^No messages yet/, truth: "chatLines", in: "chat" }],
     },
   ];
   return pages.map(inProject).map((p) => {
     const [view, head, app] = IDENT[p.id] ?? [];
+    const must = MUST[p.id];
     return {
       ...p,
+      ...(must === undefined || p.must !== undefined ? {} : { must }),
       ...(view === undefined ? {} : { view }),
       ...(head === undefined ? {} : { head }),
       ...(app === undefined ? {} : { app }),
     };
   });
 }
+
+/**
+ * Texts of the made-up fleet that must be on a page (dev/window-check.ts writes them: the sample plan's titles, the
+ * projects, the machines, the clipboard entries, the services). A page without one of them is red.
+ */
+const MUST: Record<string, string[]> = {
+  tasks: [
+    "Show the delivery date on the order page",
+    "Deploy to staging on every merge",
+    "Write the install notes for Linux",
+    "Tasks in sample-shop",
+    "Tasks in sample-docs",
+  ],
+  artifacts: ["sample-docs plan", "sample-shop plan", "sample-site plan"],
+  "plan-tree": ["sample-docs plan", "sample-shop plan", "sample-site plan"],
+  "plan-map": ["sample-docs plan", "sample-shop plan", "sample-site plan"],
+  map: ["sample-docs", "sample-shop", "sample-site"],
+  topology: ["sample-docs", "sample-shop", "sample-site", "sample-pc"],
+  clipboard: [
+    "Review checklist",
+    "Review the diff for missing tests, error handling and naming.",
+    "Staging rule",
+    "Never deploy to staging without a passing check.",
+  ],
+  machine: ["sample-mac", "sample-docs", "sample-shop"],
+  "machine-services": [
+    "Hosted on sample-mac",
+    "sample-gateway",
+    "sample-pc-link",
+  ],
+  "machine-access": ["sample-docs", "sample-shop", "cmd-p1.ss1.sh1.t3"],
+  "machine-settings": ["sample-mac", "sample-pc"],
+  spend: ["Spent today", "Spent this week", "Spent this month"],
+  settings: ["sample-mac", "sample-pc"],
+  chat: ["When will the delivery date show on the order page?"],
+  services: ["sample-gateway", "sample-pc-link"],
+  decisions: ["sample-shop", "sample-site"],
+  projects: ["sample-shop", "sample-docs", "sample-site"],
+  machines: ["sample-mac", "sample-pc"],
+  "project-prs": ["Pull requests"],
+};
 
 /**
  * Which page each row is: the window's own name for it (the page part is "view <name>"), the words its header must
@@ -340,7 +384,7 @@ const IDENT: Record<string, [string, string, string?]> = {
   spend: ["spend", "Spend", "view:spend"],
   tokens: ["secrets", "Tokens & Access", "view:tokens"],
   settings: ["settings", "Settings", "view:bridge-settings"],
-  chat: ["project/overview", "Overview"],
+  chat: ["chat", "Chat"],
 };
 
 /** The app's own list of pages, as the window says it (mods/fleet-view/palette.js, with its words). */

@@ -98,6 +98,8 @@ export interface PageSpec {
   after?: string[];
   /** The page is one whose layout shows the chat column (a project's pages, an agent's). */
   chat?: boolean;
+  /** The chat covers the page and its header (the team chat at full width): the chat is what this row judges. */
+  full?: boolean;
   expect?: Expect[];
   none?: NoneRule[];
   /** Its place in the app's own list of pages: "view:<command>", "project:<tab>", "vm:<tab>". */
@@ -418,6 +420,14 @@ export const UNDER: Record<string, string> = {
   "view machines:Online": "online",
   "view project/machines:Machines": "machines",
   "view mailbox:All open": "needYou",
+  // The side lists: projects of each fleet, agents of each project, the load of each machine.
+  "sidebar:This fleet": "projectsHere",
+  "sidebar:sample-pc": "projectsAway",
+  "sidebar:sample-shop": "agentsShop",
+  "sidebar:sample-docs": "agentsDocs",
+  "sidebar:sample-site": "agentsSite",
+  "sidebar:Mac": "range:0..100",
+  "sidebar:sample": "range:0..100",
   "view project/overview:Agents": "agentsShop",
   "view project/overview:In progress": "tasksShopDoing",
   "view project/overview:Blocked": "tasksShopBlocked",
@@ -487,10 +497,23 @@ const num = (v: number | string | undefined): number | undefined =>
  */
 export function provePage(
   spec: PageSpec,
-  captures: Capture[],
+  shots: Capture[],
   truth: Truth,
   known?: Known,
 ): { findings: Finding[]; proven: string[] } {
+  // At full width the chat covers the page and its header: what was last drawn of them is not on the screen. The chat
+  // is then the page of the row ("view chat"), and stays a part of the frame too.
+  const captures = spec.full
+    ? shots.map((c) => ({
+        ...c,
+        parts: c.parts
+          .filter((p) => !p.part.startsWith("view") && p.part !== "header")
+          .flatMap((p) =>
+            p.part === "chat" ? [p, { ...p, part: "view chat" }] : [p],
+          ),
+        hidden: [...(c.hidden ?? []), "header"],
+      }))
+    : shots;
   const out: Finding[] = [];
   const proven: string[] = [];
   const seen = new Set<string>();

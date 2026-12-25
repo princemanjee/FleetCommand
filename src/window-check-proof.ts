@@ -85,9 +85,9 @@ export function isLoading(word: string): boolean {
   );
 }
 
-/** A field's own hint ("Filter…", "Message the team… (@ to ask one agent)"): its dots are part of the text. */
+/** A field's own hint ("Filter…", "Message the team… (@ to ask one agent)") or a choice that opens something ("Custom…"): its dots are part of the text. */
 const HINT =
-  /^(Filter|Search|Find|Type|Message|Ask|Name|Add|Reply|Say|Write|Describe|Paste|Pick|Choose)\b[^….]*(…|\.{3})( \(.*)?$/;
+  /^(Custom|Browse|More|Rename|Import|Export|Open|New|Filter|Search|Find|Type|Message|Ask|Name|Add|Reply|Say|Write|Describe|Paste|Pick|Choose)\b[^….]*(…|\.{3})( \(.*)?$/;
 
 /** A word and then an ellipsis: three dots and no more. A run of bars and dots ("II...") is a small chart read as text. */
 const CUT =
