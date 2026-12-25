@@ -6,8 +6,10 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { machineInbox } from "../src/chain.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
+import { DIRECTOR_HANDED_KIND } from "../src/director-handoff.ts";
 import { LABEL_ROLE } from "../src/dispatch.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { FIRST_MATE_ROLE } from "../src/wake-queue.ts";
 import { makeStandinFleet, type StandinFleet } from "./director-standin.ts";
 
@@ -70,8 +72,28 @@ async function director(
   });
 }
 
+const FIRST_MATE = {
+  address: "fm1",
+  state: "live",
+  labels: { [LABEL_ROLE]: FIRST_MATE_ROLE },
+} as unknown as Terminal;
+
+/** What the First Mate on mac has to read. */
+function inbox(f: StandinFleet): void {
+  say(`   $ fleetctl inbox list ${machineInbox("mac")}`);
+  for (const l of fleetctl(
+    f,
+    "inbox",
+    "list",
+    machineInbox("mac"),
+    "--root",
+    f.repo,
+  ))
+    say(`     ${l}`);
+}
+
 say(
-  "1. Two machines, both signed in, three ready Tasks; a First Mate runs on mac only:",
+  "1. Two machines, both signed in, three ready Tasks; a First Mate runs on mac:",
 );
 const a = await makeStandinFleet({
   tasks: 3,
@@ -80,11 +102,7 @@ const a = await makeStandinFleet({
 });
 try {
   a.machines.splice(1); // the stand-in core knows rog only; mac is this machine
-  a.terminals.push({
-    address: "fm1",
-    state: "live",
-    labels: { [LABEL_ROLE]: FIRST_MATE_ROLE },
-  } as unknown as Terminal);
+  a.terminals.push(FIRST_MATE);
   await director(a, "pass");
   say(
     "   (the third Task only waits for a slot: a full queue is no question, however long)",
@@ -92,18 +110,12 @@ try {
   await director(a, "pass", Date.now() + 120 * 60_000);
   say("   $ fleetctl director questions");
   for (const l of fleetctl(a, "director", "questions")) say(`     ${l}`);
-  for (const m of ["mac", "rog"]) {
-    say(`   $ fleetctl inbox list ${machineInbox(m)}`);
-    for (const l of fleetctl(
-      a,
-      "inbox",
-      "list",
-      machineInbox(m),
-      "--root",
-      a.repo,
-    ))
-      say(`     ${l}`);
-  }
+  say("   the director.handed records in the ledger (machine, Task, why):");
+  for (const r of readLedger(ledgerPath(a.repo)).records)
+    if (r.kind === DIRECTOR_HANDED_KIND)
+      say(`     ${r.data?.machine}  ${r.data?.task}  ${r.data?.why}`);
+  say("   (a normal start puts no line in any inbox: only a question does)");
+  inbox(a);
 } finally {
   a.cleanup();
 }
@@ -121,11 +133,18 @@ try {
   b.machines.splice(1);
   const t0 = Date.now();
   await director(b, "pass", t0);
-  say("   (two minutes later)");
+  say("   (two minutes later; no First Mate runs anywhere yet)");
   await director(b, "plan", t0 + 2 * 60_000);
   await director(b, "pass", t0 + 2 * 60_000);
-  say("   (a minute later again: the one question stands, none is added)");
+  say(
+    "   (the question is kept, untold: nothing is queued where nobody looks)",
+  );
+  inbox(b);
+  say("   (a minute later a First Mate runs on mac: it is told, once)");
+  b.terminals.push(FIRST_MATE);
   await director(b, "pass", t0 + 3 * 60_000);
+  await director(b, "pass", t0 + 4 * 60_000);
+  inbox(b);
   say("   $ fleetctl status");
   for (const l of fleetctl(b, "status", "--root", b.repo)) say(`     ${l}`);
   say("   $ fleetctl bearings   (the owner's decisions: none)");
@@ -139,8 +158,11 @@ try {
     "wait for the sign-in",
   ))
     say(`     ${l}`);
-  say("   (an hour later: answered, it is not asked again)");
+  say(
+    "   (an hour later: answered, it is not asked again, and its line is cleared)",
+  );
   await director(b, "pass", t0 + 63 * 60_000);
+  inbox(b);
 } finally {
   b.cleanup();
 }

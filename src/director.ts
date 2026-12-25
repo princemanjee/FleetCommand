@@ -22,7 +22,6 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { CLASS_LABEL } from "./adapters.ts";
-import { machineInbox } from "./chain.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import {
@@ -30,6 +29,7 @@ import {
   postOwnerLine,
   warrantsNotice,
 } from "./agy-notice.ts";
+import { machineInbox } from "./chain.ts";
 import {
   type Charter,
   charterFile,
@@ -40,8 +40,12 @@ import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
 import {
   type Asked,
   askAboutWaiting,
+  DIRECTOR_SENDER,
   type DirectorQuestion,
-  handToFirstMate,
+  type FirstMateTarget,
+  questionLine,
+  recordHandOff,
+  type Told,
   type WaitingFor,
 } from "./director-handoff.ts";
 import {
@@ -73,6 +77,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import { ackInbox, sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -1083,8 +1088,16 @@ export interface DirectorDeps {
   closeWorker?: (address: string) => Promise<void>;
   /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
   releaseTask?: (root: string, id: string) => Promise<void>;
-  /** Tells the Orchestrator a question is held for it (task P28.SS1.SH1.T2); default: a wake in the fleet home's queue. */
-  askOrchestrator?: (q: DirectorQuestion) => void;
+  /**
+   * Puts a question's line in the inbox of the First Mate on a machine (task P28.SS1.SH1.T2) and rejects when it
+   * could not; default: this machine's inbox, or another machine's through its own fleetctl.
+   */
+  tellFirstMate?: (
+    target: FirstMateTarget,
+    q: DirectorQuestion,
+  ) => Promise<{ root: string; inbox: string; num: number }>;
+  /** Clears a line told earlier, once its question is answered or closed; default: an inbox acknowledge there. */
+  clearTold?: (told: Told) => Promise<void>;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
@@ -1120,8 +1133,6 @@ export interface PassResult {
   waiting?: WaitingFor[];
   /** Questions closed this pass because no Task waits on their cause any more. */
   closedQuestions?: string[];
-  /** The machines a First Mate runs on: a start there is also one line in its inbox. */
-  firstMates?: string[];
   /** The charter's `director_wait_minutes`. */
   waitMinutes?: number;
 }
@@ -1520,11 +1531,14 @@ export async function runDirectorPass(
   );
   const ready: ReadyTask[] = [];
   const unplanned: Skip[] = [];
+  const unread: { name: string; root: string }[] = [];
   for (const d of docks) {
     let plan: ReturnType<typeof readPlan>;
     try {
       plan = readPlan(d.root);
     } catch {
+      // Nothing is known of its Tasks this pass: what is held about them is left as it is.
+      unread.push({ name: d.name, root: d.root });
       continue;
     }
     if (plan === undefined) continue;
@@ -1579,18 +1593,76 @@ export async function runDirectorPass(
       waitMinutes: def.director_wait_minutes,
       skips: waiting,
       dryRun,
+      roots: docks.map((d) => d.root),
+      unread,
       note: (root, kind, data) => note(root, kind, data, fleetHome),
-      wake:
-        deps.askOrchestrator ??
-        ((q) => {
-          enqueueWake(wakeQueuePaths(fleetHome), {
-            id: `director-question-${q.id}`,
-            ts: new Date(now).toISOString(),
-            spacedock: q.tasks[0]?.spacedock ?? from ?? "",
-            state: "needs-decision",
-            line: `${q.id} is held for the Orchestrator: ${q.prompt} (answer: fleetctl director answer ${q.id} "<words>")`,
-            reason: "terminal-verb",
-          });
+      ...(firstMate === undefined ? {} : { firstMate }),
+      tell:
+        deps.tellFirstMate ??
+        (async (target, q) => {
+          const inbox = machineInbox(target.machine);
+          const first = q.tasks[0];
+          if (first === undefined) throw new Error(`${q.id} names no Task`);
+          const line = questionLine(q);
+          if (target.core === undefined) {
+            const sent = await sendInbox(first.root, inbox, line, {
+              from: DIRECTOR_SENDER,
+            });
+            return { root: first.root, inbox, num: sent.num };
+          }
+          // Another machine's inbox is written there, by its own fleetctl, in the folder it registered.
+          const where = await rootOn(target.core, first.spacedock);
+          if ("error" in where) throw new Error(where.error);
+          const r = await runProgram(
+            [
+              ...selfCommand(),
+              "--fleet",
+              target.core,
+              "inbox",
+              "send",
+              inbox,
+              line,
+              "--from",
+              DIRECTOR_SENDER,
+              "--root",
+              where.root,
+            ],
+            120_000,
+          );
+          const sent = /sent (\d+)/.exec(r.out);
+          if (r.code !== 0 || sent === null)
+            throw new Error(
+              lastLine(r.out) ||
+                `inbox send on ${target.core} ended with ${r.code ?? "a time-out"}`,
+            );
+          return { root: where.root, inbox, num: Number(sent[1]) };
+        }),
+      clear:
+        deps.clearTold ??
+        (async (told) => {
+          if (told.core === undefined) {
+            await ackInbox(told.root, told.inbox, told.num);
+            return;
+          }
+          const r = await runProgram(
+            [
+              ...selfCommand(),
+              "--fleet",
+              told.core,
+              "inbox",
+              "ack",
+              told.inbox,
+              String(told.num),
+              "--root",
+              told.root,
+            ],
+            120_000,
+          );
+          if (r.code !== 0)
+            throw new Error(
+              lastLine(r.out) ||
+                `inbox ack on ${told.core} ended with ${r.code ?? "a time-out"}`,
+            );
         }),
       ...(deps.log === undefined ? {} : { log: deps.log }),
     });
@@ -1598,15 +1670,23 @@ export async function runDirectorPass(
     result.waiting = w.waiting;
     result.closedQuestions = w.closed;
   };
-  // The machines a First Mate runs on: only there is the hand-off also an inbox line.
-  const firstMates = new Set<string>();
+  // Where a First Mate runs: this machine's first, else another machine's that takes work now. A
+  // question is told there; with none in reach it is kept and told on a later pass.
+  let firstMate: FirstMateTarget | undefined;
   for (const t of listed.terminals) {
     if (t.state === "finished" || t.labels?.[LABEL_ROLE] !== FIRST_MATE_ROLE)
       continue;
     const m = charterMachineOf(def, machineOfAddress(t.address, self));
-    if (m !== undefined) firstMates.add(m.name);
+    if (m === undefined) continue;
+    if (isSelfMachine(m, self)) {
+      firstMate = { machine: m.name };
+      break;
+    }
+    const up =
+      machines.find((s) => s.def.name === m.name)?.unavailable === undefined;
+    if (up && firstMate === undefined)
+      firstMate = { machine: m.name, core: coreName(m) };
   }
-  result.firstMates = [...firstMates];
   if (o.dryRun) {
     result.started = starts;
     await askWaiting(true);
@@ -1677,12 +1757,9 @@ export async function runDirectorPass(
         },
         fleetHome,
       );
-      // The start is that machine's work now: a record, and one inbox line where a First Mate runs.
-      await handToFirstMate(
-        s,
-        firstMates.has(s.machine),
-        (root, kind, data) => note(root, kind, data, fleetHome),
-        deps.log,
+      // The start is that machine's work now, on record. No inbox line: nobody has to act on it.
+      await recordHandOff(s, (root, kind, data) =>
+        note(root, kind, data, fleetHome),
       );
       deps.log?.(
         `director: started ${s.task.id} on ${s.machine} as ${s.class}`,
@@ -1750,11 +1827,7 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
     );
   for (const s of r.started)
     out.push(
-      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}, ${
-        r.firstMates?.includes(s.machine)
-          ? `${dryRun ? "handing it" : "handed"} to ${s.machine}'s First Mate (inbox ${machineInbox(s.machine)})`
-          : `${dryRun ? "recording" : "recorded"} the hand-off alone (no First Mate runs on ${s.machine})`
-      }: ${s.why}`,
+      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}: ${s.why}`,
     );
   for (const f of r.failed)
     out.push(

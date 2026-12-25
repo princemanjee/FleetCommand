@@ -68,7 +68,7 @@ const fleet = await makeStandinFleet({
   logins: { mac: { "claude-code": true }, rog: { "claude-code": true } },
 });
 fleet.machines.splice(1);
-// A First Mate runs on mac, so the start there is also a line in its inbox.
+// A First Mate runs on mac: the question is told there, as the one line in its inbox.
 fleet.terminals.push({
   address: "fm1",
   state: "live",
