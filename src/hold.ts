@@ -90,7 +90,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
-import { fromProofWindow } from "./proof-source.ts";
+import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";
@@ -798,6 +798,8 @@ export interface HoldCommandOptions {
   home?: string;
   /** The environment a proof window is told by (tests); this program's own by default. */
   env?: Record<string, string | undefined>;
+  /** The caller's terminal role; default asks herdr-core. Tests pass a stand-in. */
+  callerRole?: () => Promise<string | undefined>;
   /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
   suggest?: SuggestDeps;
   /** Starts the docs publish when the owner chooses it (tests); `bun run pages:publish` by default. */
@@ -964,6 +966,19 @@ function answeredBy(
 }
 
 /**
+ * Only the owner or the supervisor answers a decision (task P30.SS1.SH1.T47). An agent that proves the Decisions
+ * page in a proof window on a throwaway project still can: nothing real reads that answer.
+ */
+async function refuseAgentAnswer(
+  root: string,
+  o: HoldCommandOptions,
+): Promise<void> {
+  if (fromProofWindow(o.env) && temporaryFolder(root)) return;
+  const { refuseAgent } = await import("./agent-guard.ts");
+  await refuseAgent("answers a decision", o);
+}
+
+/**
  * `fleetctl answer <id> [--option <text|number>] [--words <words>]`: an option alone records the
  * option's text as the words; words alone are a custom decision; both are kept as given.
  */
@@ -976,6 +991,10 @@ export async function runAnswerCommand(
     if (f.positional.length !== 1)
       throw new PlanError("answer needs one argument: the decision id");
     const id = f.positional[0] as string;
+    await refuseAgentAnswer(
+      findRepoRoot(one(f, "root") ?? o.cwd ?? ".", pathOpts(o)),
+      o,
+    );
     // An owner input sent again after a restart (task P10.SS1.SH1.T234): answered by it already, nothing more.
     const inputId = one(f, "input");
     if (inputId !== undefined && inputId !== "") {
@@ -1449,6 +1468,7 @@ export async function runHoldCommand(
       const words = one(f, "words");
       if (option === undefined) throw new PlanError("answer needs --option");
       if (words === undefined) throw new PlanError("answer needs --words");
+      await refuseAgentAnswer(root, o);
       const item = await answerHold(
         root,
         { id: target, option, words, by: answeredBy(f, o.env) },
