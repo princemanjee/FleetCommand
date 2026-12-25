@@ -133,6 +133,7 @@ function machine(home: string, s: Side, name: string, gateway: string) {
   const manual = {
     FC_MANUAL_HOST: name,
     FC_MANUAL_OS: s === "pc" ? "win32" : "darwin",
+    FC_MANUAL_HOME: home,
     HOME: home,
     USERPROFILE: home,
     FLEET_HOME: fleetHome,
@@ -500,6 +501,7 @@ try {
         "FLEET_HOME",
         "FC_MANUAL_HOST",
         "FC_MANUAL_OS",
+        "FC_MANUAL_HOME",
         "PATH",
         "FLEETCTL_NO_LIBRARY",
       ]
