@@ -81,10 +81,10 @@ export function writeGuardSetting(
 
 // ---- Writing the hook into a Berth -----------------------------------------------------------
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 /** One word of a command line, quoted when it has a space; slashes forward so no shell eats them. */
-function word(w: string): string {
+export function shellWord(w: string): string {
   const s = w.replace(/\\/g, "/");
   return /[\s"'$`&|;()<>]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
 }
@@ -119,13 +119,13 @@ export function hookCommandLine(
   harness: GuardHarness,
   program: string[] = selfCommand(),
 ): string {
-  return hookArgv(repo, task, harness, program).map(word).join(" ");
+  return hookArgv(repo, task, harness, program).map(shellWord).join(" ");
 }
 
 /** What marks a hook entry as this guard's, so a second install replaces it and never doubles it. */
 const OWNED = /\bguard hook\b/;
 
-function readJson(file: string): Json {
+export function readJsonObject(file: string): Json {
   if (!existsSync(file)) return {};
   const v = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
   if (v === null || typeof v !== "object" || Array.isArray(v))
@@ -158,7 +158,7 @@ function withGuardHook(doc: Json, matcher: string, command: string): Json {
 }
 
 /** Keep the written files out of the Berth's commits: add them to the repository's exclude file. */
-function exclude(berth: string, patterns: string[]): void {
+export function excludeFromCommits(berth: string, patterns: string[]): void {
   try {
     const raw = execFileSync(
       "git",
@@ -276,9 +276,9 @@ export function installGuard(o: {
     refuseRealWrite(file, "the real fleet home");
     writeFileSync(
       file,
-      `${JSON.stringify(withAgyHook(readJson(file), command), null, 2)}\n`,
+      `${JSON.stringify(withAgyHook(readJsonObject(file), command), null, 2)}\n`,
     );
-    exclude(o.berth, [".agents/hooks.json"]);
+    excludeFromCommits(o.berth, [".agents/hooks.json"]);
     return { file, command };
   }
   if (o.harness === "opencode") {
@@ -292,13 +292,13 @@ export function installGuard(o: {
       writeFileSync(file, source);
       if (first === "") first = file;
     }
-    exclude(
+    excludeFromCommits(
       o.berth,
       OPENCODE_PLUGIN_DIRS.map(
         (d) => `${d.replace(/\\/g, "/")}/${OPENCODE_PLUGIN_FILE}`,
       ),
     );
-    return { file: first, command: argv.map(word).join(" ") };
+    return { file: first, command: argv.map(shellWord).join(" ") };
   }
   if (o.harness !== "claude-code" && o.harness !== "codex") return null;
   const file =
@@ -307,7 +307,7 @@ export function installGuard(o: {
       : join(o.berth, ".codex", "hooks.json");
   const command = hookCommandLine(o.repo, o.task, o.harness, o.program);
   const doc = withGuardHook(
-    readJson(file),
+    readJsonObject(file),
     o.harness === "claude-code"
       ? "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit"
       : "Bash|apply_patch",
@@ -316,7 +316,7 @@ export function installGuard(o: {
   mkdirSync(dirname(file), { recursive: true });
   refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
-  exclude(o.berth, [
+  excludeFromCommits(o.berth, [
     o.harness === "claude-code"
       ? ".claude/settings.local.json"
       : ".codex/hooks.json",
