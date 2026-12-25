@@ -3,7 +3,8 @@
 // file's import lines are changed as it is read. scripts/manual-mask-check.ts proves the result.
 //
 //   bun scripts/manual-build.ts <outfile>
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
+import os from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 
 const scripts = resolve(import.meta.dir);
@@ -26,9 +27,22 @@ const r = await Bun.build({
         b.onLoad({ filter: /\.(ts|js|mjs)$/ }, (a) => {
           const text = readFileSync(a.path, "utf8");
           const loader = extname(a.path) === ".ts" ? "ts" : "js";
-          // The stand-ins themselves read the real module.
-          if (/^manual-(os|fs)\.ts$/.test(basename(a.path)))
-            return { contents: text, loader };
+          // The stand-ins themselves read the real module. Bun 1.4 loses an `export *` of its own modules in a
+          // compiled program, so the names the stand-in does not make itself are written out.
+          const own = /^manual-(os|fs)\.ts$/.exec(basename(a.path))?.[1];
+          if (own) {
+            const real = own === "os" ? os : fs;
+            const rest = Object.keys(real).filter(
+              (k) => k !== "default" && !text.includes(`export const ${k} =`),
+            );
+            return {
+              contents: text.replace(
+                `export * from "node:${own}";`,
+                `export const { ${rest.join(", ")} } = real;`,
+              ),
+              loader,
+            };
+          }
           return {
             contents: text.replace(
               /(\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*)["'](?:node:)?(os|fs)["']/g,
