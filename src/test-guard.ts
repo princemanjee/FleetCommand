@@ -5,15 +5,21 @@
 // Task into the real plan, where the Director started an agent on it. So the rule cannot live in the preload alone:
 // the code that writes such a file asks here first (`refuseRealWrite`). Reading is never refused.
 //
-// A process counts as a test only when it is one: `bun test` running a test file, or a program that carries the
-// marker such a run gives what it starts and that descends from it. A test that loads none of this code sets no
-// marker; what it starts still inherits NODE_ENV=test, and then a `bun test` among its parents decides. NODE_ENV=test
-// alone (a shell, a project's .env) says nothing, and a marker left over from another run says nothing either.
+// A process counts as a test only when it is one: `bun test` running a test file, or a program that descends from
+// such a run while the run lives. The marker a run gives what it starts names the test file. A program without it (its
+// test loads none of this code, or gave it an environment of its own making) is known by a `bun test` among its
+// parents. NODE_ENV=test alone (a shell, a project's .env) says nothing, and a marker left over from another run, or
+// from one that has ended, says nothing either: a shell or a core that a test left running is no test.
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { isDescendant, sampleParents } from "./process-tree.ts";
+import {
+  commandLinesProc,
+  isDescendant,
+  programNamesWindows,
+  sampleParents,
+} from "./process-tree.ts";
 
 /** What a test run gives the programs it starts: `<its process id>|<its test file>`. */
 export const TEST_RUN_ENV = "FLEET_TEST_RUN";
@@ -82,7 +88,7 @@ if (ownTestFile() !== null) {
   passEnvironmentOn();
 }
 
-/** The test file of the run a marker names, when process `pid` descends from that run; else null. */
+/** The test file of the run a marker names, when that run lives and process `pid` descends from it; else null. */
 export function markedTest(
   marker: string | undefined,
   pid: number = process.pid,
@@ -91,13 +97,29 @@ export function markedTest(
   const m = marker?.match(/^(\d+)\|(.+)$/);
   if (!m) return null;
   const tree = parents();
-  // A system that cannot say who started whom: the marker is all there is.
-  if (tree !== undefined && !isDescendant(tree, pid, Number(m[1]))) return null;
+  const run = Number(m[1]);
+  // A system that cannot say who started whom: the marker is all there is. Windows still tells the number of a
+  // parent that has ended, so the run itself must be there too.
+  if (tree !== undefined && !(tree.has(run) && isDescendant(tree, pid, run)))
+    return null;
   return m[2] as string;
 }
 
 /** The command line of each of the processes `pids` the system tells of. */
-function commandLines(pids: number[]): Map<number, string> {
+function commandLines(all: number[]): Map<number, string> {
+  let pids = all;
+  if (process.platform === "linux") {
+    // Some images have no `ps`.
+    const fromProc = commandLinesProc(pids);
+    if (fromProc.size > 0) return fromProc;
+  }
+  if (process.platform === "win32") {
+    // Every program asks this before its first real write; PowerShell is started only when a parent is a Bun.
+    const names = programNamesWindows();
+    if (names !== undefined)
+      pids = pids.filter((p) => /^bun(\.exe)?$/i.test(names.get(p) ?? ""));
+    if (pids.length === 0) return new Map();
+  }
   const r =
     process.platform === "win32"
       ? spawnSync(
@@ -158,19 +180,22 @@ export function testAbove(
   return null;
 }
 
-let above: string | null | undefined;
-/** `testAbove` for this process, read once: it starts a program. */
+let noTestAbove = false;
+/**
+ * `testAbove` for this process. That there is none is read once (it starts a program, and a process gets no new
+ * parents of that kind); a test found is looked for again each time, because its run may have ended since.
+ */
 function testAboveHere(): string | null {
-  if (above === undefined) above = testAbove();
-  return above;
+  if (noTestAbove) return null;
+  const test = testAbove();
+  noTestAbove = test === null;
+  return test;
 }
 
 /** The test this process runs or was started by; null when it is no test. */
 export function runningTest(): string | null {
   return (
-    ownTestFile() ??
-    markedTest(process.env[TEST_RUN_ENV]) ??
-    (nodeEnvTest() ? testAboveHere() : null)
+    ownTestFile() ?? markedTest(process.env[TEST_RUN_ENV]) ?? testAboveHere()
   );
 }
 
@@ -202,8 +227,8 @@ export function freeForTests(path: string, tempRoots?: string[]): boolean {
  * so code that catches the error cannot hide it.
  */
 export function refuseRealWrite(path: string, what: string): void {
-  // Cheap for everyone else: outside a test there is neither.
-  if (!nodeEnvTest() && !process.env[TEST_RUN_ENV]) return;
+  // Cheap for everyone else: once this process knows it is under no test, nothing more is read.
+  if (noTestAbove && !nodeEnvTest() && !process.env[TEST_RUN_ENV]) return;
   if (freeForTests(path)) return;
   const test = runningTest();
   if (test === null) return;

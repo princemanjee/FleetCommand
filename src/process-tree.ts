@@ -66,11 +66,41 @@ export function sampleParentsProc(
   return parents.size > 0 ? parents : undefined;
 }
 
+/** Linux: the command line of each of `pids` from `/proc/<pid>/cmdline`, its words joined by spaces. */
+export function commandLinesProc(
+  pids: number[],
+  procDir = "/proc",
+): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const pid of pids) {
+    try {
+      const words = readFileSync(`${procDir}/${pid}/cmdline`, "utf8");
+      out.set(pid, words.split("\0").join(" ").trim());
+    } catch {
+      // the process has ended
+    }
+  }
+  return out;
+}
+
 /**
  * Windows: the process snapshot from kernel32 (`wmic` is gone from current Windows, and asking
  * PowerShell would start the very process the watch looks for).
  */
 function sampleParentsWindows(): Map<number, number> | undefined {
+  const all = processesWindows();
+  return all && new Map(all.map((p) => [p.pid, p.ppid]));
+}
+
+/** Windows: the program file's name (`bun.exe`) of every process, with no program started. */
+export function programNamesWindows(): Map<number, string> | undefined {
+  const all = processesWindows();
+  return all && new Map(all.map((p) => [p.pid, p.name]));
+}
+
+function processesWindows():
+  | { pid: number; ppid: number; name: string }[]
+  | undefined {
   try {
     // biome-ignore lint/style/noCommonJs: bun:ffi is loaded only on Windows.
     const { dlopen, FFIType, ptr } =
@@ -92,18 +122,24 @@ function sampleParentsWindows(): Map<number, number> | undefined {
     });
     const snap = k.symbols.CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
     if (snap === null || Number(snap) === -1) return undefined;
-    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32.
+    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32, the program
+    // file's name at 44 (260 UTF-16 characters, ended by a zero).
     const buf = new Uint8Array(568);
     const view = new DataView(buf.buffer);
     view.setUint32(0, 568, true);
-    const parents = new Map<number, number>();
+    const utf16 = new TextDecoder("utf-16le");
+    const all: { pid: number; ppid: number; name: string }[] = [];
     let ok = k.symbols.Process32FirstW(snap, ptr(buf));
     while (ok) {
-      parents.set(view.getUint32(8, true), view.getUint32(32, true));
+      all.push({
+        pid: view.getUint32(8, true),
+        ppid: view.getUint32(32, true),
+        name: utf16.decode(buf.subarray(44, 564)).split("\0")[0] as string,
+      });
       ok = k.symbols.Process32NextW(snap, ptr(buf));
     }
     k.symbols.CloseHandle(snap);
-    return parents.size > 0 ? parents : undefined;
+    return all.length > 0 ? all : undefined;
   } catch {
     return undefined;
   }
