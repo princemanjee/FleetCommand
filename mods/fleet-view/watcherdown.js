@@ -44,12 +44,32 @@ export function watcherNote({ beat = null, stopped = null, ended = null, outage 
   return null;
 }
 
+/**
+ * Task P30.SS1.SH1.T95: what to say of a First Mate whose program was lost, from `<fleet home>/watcher/first-mate.json`
+ * (src/first-mate-back.ts): { kind: "starting" | "back" | "failed" | "held", text } or null.
+ */
+export function firstMateNote(r, now = Date.now()) {
+  const lost = Date.parse(r?.lost), back = Date.parse(r?.back);
+  if (!Number.isFinite(lost)) return null;
+  const at = (ms) => { const d = new Date(ms); return d.toDateString() === new Date(now).toDateString() ? fmtTime(d.toISOString()) : fmtDate(d.toISOString()); };
+  const seen = `The First Mate on this machine stopped (a crash or a restart, seen at ${at(lost)})`;
+  if (r.state === "starting") return { kind: "starting", text: `${seen}. It is being started again${r.how === "fresh" ? "" : " in the same conversation"}.` };
+  if (r.state === "back") {
+    if (!(now - back < BACK_FOR)) return null;
+    return { kind: "back", text: `${seen} and was started again at ${at(back)}, ${r.how === "fresh" ? "in a new conversation: there was no earlier one to go on with" : "in the same conversation"}.` };
+  }
+  if (r.state === "failed") return { kind: "failed", text: `${seen} and could not be started again: ${r.why ?? "no reason was given"}. To start it yourself, run: fleetctl hq` };
+  // One that a person starts by hand is seen running within seconds.
+  if (r.state === "held" && now - lost > DOWN_AFTER) return { kind: "held", text: `${seen} and was not started again: ${r.why ?? "its terminal is in use"}. To start it now, run: fleetctl hq` };
+  return null;
+}
+
 async function look() {
   await primeFleetHome();
   const dir = `${fleetHome()}/watcher`;
   const json = async (name) => parseJson((await readTextFile(`${dir}/${name}`).catch(() => null)) ?? "") ?? null;
   const time = (v) => { const ms = Date.parse(v?.at); return Number.isFinite(ms) ? ms : null; };
-  return { beat: time(await json("beat.json")), stopped: time(await json("stopped.json")), ended: time(await json("ended.json")), outage: await json("outage.json") };
+  return { beat: time(await json("beat.json")), stopped: time(await json("stopped.json")), ended: time(await json("ended.json")), outage: await json("outage.json"), mate: await json("first-mate.json") };
 }
 
 /** Looks every LOOK_EVERY ms, from the status role; the pages draw again only when what they say changes. */
@@ -60,7 +80,11 @@ export function startWatcherLook(cx) {
     if (busy || !alive()) return;
     busy = true;
     cx.spawn(async () => {
-      try { setSharedIf("mp.watcher", watcherNote(await look())); } catch {}
+      try {
+        const seen = await look();
+        setSharedIf("mp.watcher", watcherNote(seen));
+        setSharedIf("mp.firstmate-back", firstMateNote(seen.mate));
+      } catch {}
       busy = false;
     });
   };
@@ -69,11 +93,15 @@ export function startWatcherLook(cx) {
 }
 
 /** The notice over every page, or null while the watcher runs. */
-export function watcherBanner(t) {
-  const n = demo() ? null : shared("mp.watcher");
-  if (!n?.text) return null;
-  const color = n.kind === "down" ? BAD : WARN;
-  return h_flex().id("mp-watcher-down").gap(10).items_start().px(T.pad.card).py(6).rounded(T.r.panel)
+export function watcherBanner(t) { return banner(t, "mp-watcher-down", shared("mp.watcher")); }
+
+/** The notice that the First Mate stopped, is back or could not be started; null when there is nothing to say. */
+export function firstMateBanner(t) { return banner(t, "mp-firstmate-back", shared("mp.firstmate-back")); }
+
+function banner(t, id, n) {
+  if (demo() || !n?.text) return null;
+  const color = ["down", "failed", "held"].includes(n.kind) ? BAD : WARN;
+  return h_flex().id(id).gap(10).items_start().px(T.pad.card).py(6).rounded(T.r.panel)
     .bg(t.surface).border_1().border_color(color)
     .child(div().flex_none().pt(1).child(iconEl("alert", color, 14)))
     .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(n.text));
