@@ -207,8 +207,12 @@ beforeAll(async () => {
   const V = getVersion();
   setExecHandler(async (_c, args = []) => {
     calls.push([...args]);
-    // The busy PC: fleetctl never answers.
-    if (hang) return new Promise(() => {});
+    // The busy PC: fleetctl never answers. The owner-input backup's own calls (its copy, its wait) still do: one left hanging
+    // would hold every later copy of this process (the next test file's too).
+    const own =
+      args[0] === "owner-inputs" ||
+      (args[0] === "screen" && args[1] === "sleep");
+    if (hang && !own) return new Promise(() => {});
     const ok = (o: unknown) => ({
       code: 0,
       stdout: JSON.stringify(o),
@@ -357,7 +361,9 @@ describe("T91: after a restart of the window, against a ledger with messages", (
         expect(texts(c)).toEqual([ASKED, TOLD]);
         // The owner-input backup copies its own lines in the background; the chat asks fleetctl nothing.
         expect(
-          calls.slice(before).filter((a) => a[0] !== "owner-inputs"),
+          calls
+            .slice(before)
+            .filter((a) => a[0] !== "owner-inputs" && a[1] !== "sleep"),
         ).toEqual([]);
       } finally {
         hang = false;
