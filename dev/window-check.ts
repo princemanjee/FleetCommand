@@ -82,6 +82,7 @@ import {
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
 import { pictureReader } from "./window-check-read.ts";
 
 /** The sample machine the window runs on, and the second machine. */
@@ -198,8 +199,14 @@ export async function runWindowCheck(
       return 2;
     }
   }
-  if (process.env[STORE]) return storeProgram();
-  if (process.env[INNER]) return inner(argv, io);
+  if (process.env[STORE] || process.env[INNER]) {
+    const named = nameNotHidden();
+    if (named !== null) {
+      io.err(named);
+      return 1;
+    }
+    return process.env[STORE] ? storeProgram() : inner(argv, io);
+  }
   const platform = process.platform as Platform;
   const hc = resolveProgram("hc", {
     platform,
@@ -259,7 +266,7 @@ export async function runWindowCheck(
     FLEET_WINDOW_CHECK_SECRETS: join(tree, "secret-values.json"),
     // Every program of the throwaway fleet loads the stand-ins first (dev/window-check-preload.ts): this computer goes
     // by the sample name, and secrets go to the file above, never to the system's store. None of it is in the product.
-    BUN_OPTIONS: `--preload ${join(import.meta.dir, "window-check-preload.ts")}`,
+    BUN_OPTIONS: preloadOption(),
     FLEET_WINDOW_CHECK_HOST: HERE,
     // What must be in no picture: this computer's name and the person's name and home folder. The driver looks for
     // them in every page's words.

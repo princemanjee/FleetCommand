@@ -19,6 +19,13 @@ This file says what `bun src/cli.ts window check` found in the real FleetView wi
 - The check tested on itself in the window: 9 of 9 faults seen, and 1 more not checked, as expected (Part 1).
 - Nothing was left behind: no folder, no process. The report's text holds no real host or user name.
 
+## The first run on Windows, 26 Dec 2026
+
+Run `2026-12-26T21-30-30` on the PC (Bun 1.4.2), two pages in the LCARS look (`--page templates,machines --look none`), 87 seconds. It ended by itself, its folder was gone afterwards, and the computer's real name was in none of the report's texts. 3 rows, all red. Two things are open there:
+
+- **"The live store is not answering"** stood on both pages, though the stand-in store ran and held 72 values, and the spend figures from the same program were shown. The cause is not known. No rule of the check turned a row red for this banner; one is needed.
+- **The self-test of the record saw 12 of 16 breaks.** The four it did not see are the old time beside "Live" and a label over another text, on each of the two pages. There is no text reader on Windows, and the status bar did not say "Live"; whether these explain all four was not checked.
+
 ## Part 1. The ten faults put into the window's own code
 
 Each is put into the throwaway copy of FleetView's code, one at a time; the window is opened again and the page visited. The check must show a new red finding for each.

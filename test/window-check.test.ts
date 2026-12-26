@@ -1,9 +1,20 @@
 // Task P30.SS2.SH1.T1 (ticket G1): what `fleetctl window check` holds against each page, and its report.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { standIn } from "../dev/window-check-preload.ts";
+import {
+  nameNotHidden,
+  preloadOption,
+  standIn,
+} from "../dev/window-check-preload.ts";
 import { osSecretBackend } from "../src/secret-store.ts";
 import {
   type Capture,
@@ -707,6 +718,73 @@ describe("window check: this computer's name is in no picture", () => {
       back();
     }
     expect(hostname()).toBe(real);
+  });
+
+  // Asks for the name in every way a program can, then starts another program that asks again.
+  const ASK = `
+import { hostname } from "node:os";
+import os from "node:os";
+import * as all from "os";
+import { spawnSync } from "node:child_process";
+const names = [hostname(), os.hostname(), all.hostname(), require("os").hostname()];
+const next = process.env.ASK_AGAIN
+  ? JSON.parse(spawnSync(process.execPath, ["-e", process.env.ASK_AGAIN], { env: { ...process.env, ASK_AGAIN: "" }, encoding: "utf8" }).stdout)
+  : [];
+console.log(JSON.stringify([...names, ...next]));
+`;
+  const ask = (env: Record<string, string>) => {
+    const r = spawnSync(process.execPath, ["-e", ASK], {
+      env: { ...process.env, ASK_AGAIN: ASK, ...env },
+      encoding: "utf8",
+    });
+    return r.status === 0 ? JSON.parse(r.stdout) : r.stderr;
+  };
+
+  test("a program the check starts, and one that program starts, get the stand-in name however they ask", () => {
+    expect(
+      ask({
+        BUN_OPTIONS: preloadOption(),
+        FLEET_WINDOW_CHECK_HOST: "sample-mac",
+      }),
+    ).toEqual(Array(8).fill("sample-mac"));
+    // with the preload and no name given nothing changes
+    expect(
+      ask({ BUN_OPTIONS: preloadOption(), FLEET_WINDOW_CHECK_HOST: "" }),
+    ).toEqual(Array(8).fill(hostname()));
+  });
+
+  test("the preload is found in a folder whose name has a space", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fc wc preload-"));
+    try {
+      const file = join(dir, "pre.ts");
+      writeFileSync(file, 'process.env.PRE = "loaded";\n');
+      const r = spawnSync(
+        process.execPath,
+        ["-e", "console.log(process.env.PRE)"],
+        {
+          env: { ...process.env, BUN_OPTIONS: preloadOption(file) },
+          encoding: "utf8",
+        },
+      );
+      expect(`${r.stdout}${r.stderr}`.trim()).toBe("loaded");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a run whose stand-in name did not take hold is refused before anything is opened", () => {
+    expect(nameNotHidden({ FLEET_WINDOW_CHECK_HOST: "sample-mac" })).toContain(
+      "nothing was opened",
+    );
+    expect(nameNotHidden({})).toContain("nothing was opened");
+    const back = standIn({ FLEET_WINDOW_CHECK_HOST: "sample-mac" });
+    try {
+      expect(nameNotHidden({ FLEET_WINDOW_CHECK_HOST: "sample-mac" })).toBe(
+        null,
+      );
+    } finally {
+      back();
+    }
   });
 
   test("a capture whose words held this computer's name has no picture, and the page is red", () => {
