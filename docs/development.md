@@ -1121,6 +1121,21 @@ Code: `src/plan-gate.ts`. `dispatchTask` asks `startRefusal` before anything is 
 
 The check is `bun test test/plan-gate.test.ts test/projects-model.test.ts`.
 
+## A Task that clashes with one ahead waits (task P30.SS1.SH1.T92)
+
+On 25 Dec the owner asked for a lock in the program: clashes are looked at before work starts and before a merge is scheduled. Code: `src/clashes.ts`; the command is `src/clashes-cli.ts`.
+
+- **Comparing.** `compareBranches` gives every pair of branches, and each branch with the default branch, to a few `git merge-tree --stdin` processes. git writes the trial merges into a temporary folder that is deleted, so the repository is only read. Origin is not asked; what this machine last fetched counts. 21 branches of this repository take about 3 seconds.
+- **What counts.** A file that git joins by a merge rule (`merge=union`, or a merge driver this checkout has) is no clash. Between two branches a file counts only when both changed it themselves, under either name when one renamed it. A branch that only carries another state of the default branch is in nobody's way.
+- **Before a merge is queued.** `mergeLineClash` in `src/land.ts`, asked by `task accept` before it records the words, by `enqueueLanding` (`land retry`), and by `settleReviews` before it accepts on its own. Ahead are the queue entries before the Task. Where nothing lands by itself, or another machine lands, they are the accepted Tasks that are not done. A Task whose catch-up worker is at work, or whose merge is done, is not asked again. A clash that appears after the Task was queued still gets its catch-up worker.
+- **Before a start.** `startClash` in `dispatchTask` (refusal kind `clash`), and the Director before it plans. The Task's files are the `Files:` line of its description, which `plan set --files` and `plan add --files` write. They are compared with the lists of the Tasks that are `doing`, `review` or accepted, and with what the unmerged branches of those and of `blocked` Tasks changed. Changes not yet committed are not seen.
+- **No list.** A start by hand goes on with a warning; the Director skips the Task and says which command adds the list. Two ready Tasks that name the same file do not start in one pass.
+- **Not asked.** `--kind scout` and read-only templates, a landing's catch-up worker, and a fork.
+- **Going on anyway.** `--despite-clash "<why>"` on `task accept`, `land retry` and `dispatch`. The reason is written as `task.clash_override` (task, command, reason, refusal) before anything else happens; an empty reason is refused.
+- **The table.** `fleetctl clashes [--root DIR] [--json]`. The order puts the largest group of branches that clash with nothing first (`bestOrder`), so the fewest have to be brought up to date.
+
+The check is `bun test test/clashes.test.ts`.
+
 ## The Director starts ready Tasks (task P10.SS1.SH1.T165)
 
 The Director is the supervisor pass that keeps every machine busy. Every minute the watcher on the supervisor's machine (`firstMateIsRemote` is false there) runs `runDirectorPass` (`src/director.ts`): it starts ready Tasks itself through `fleetctl [--fleet <machine>] dispatch <task> --class <c> [--model <m>]`, highest priority first, and records each start as a `supervisor.started` note (actor `director`) whose `why` says the machine, the route, the count against the cap and what was passed over. FleetView's supervisor log shows it as "started". A Task it cannot place is noted `supervisor.skipped` once, until the reason changes; a failed start is noted skipped and left alone for 10 minutes.
