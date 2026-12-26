@@ -13,7 +13,9 @@ import {
   templateSkills,
   toAgentTemplate,
   validateTemplateTable,
+  WRITE_TOOLS,
 } from "./agent-templates.ts";
+import type { BriefKind } from "./brief.ts";
 import { DispatchError } from "./dispatch.ts";
 import type { PlanItem } from "./plan-store.ts";
 import type { RosterAgent } from "./roster.ts";
@@ -213,11 +215,142 @@ export function machineMatches(templateMachine: string, here: string): boolean {
   return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
 }
 
+/**
+ * Whether a template's tools can change a file: not read-only, and its allow list (when it has
+ * one, the harness is held to it) names a write tool. A `Bash(...)` pattern is not one.
+ */
+export function canWrite(template: Pick<AgentTemplate, "tools">): boolean {
+  const { read_only, allow } = template.tools;
+  return (
+    !read_only &&
+    (allow.length === 0 || allow.some((t) => WRITE_TOOLS.includes(t)))
+  );
+}
+
+/** Why a Task must change files. */
+export type WritesBecause = "findings" | "files" | "build";
+
+/** A `Files:` line of a description that names something. */
+const FILES_LINE = /^[ \t]*files:[ \t]*(?!(?:none|no files?)\b)\S/im;
+
+/**
+ * Why a Task must change files (task P30.SS2.SH5.T4), or undefined when nothing says it must: a
+ * REA or findings Task writes its report, its `Files:` line names what it changes, or `--kind
+ * build` was asked for. The words of a description are never guessed from.
+ */
+export function mustChangeFiles(
+  item: Pick<PlanItem, "desc" | "findings" | "kind">,
+  buildNamed: boolean,
+): WritesBecause | undefined {
+  if (item.kind === "rea" || item.findings !== undefined) return "findings";
+  if (FILES_LINE.test(item.desc)) return "files";
+  return buildNamed ? "build" : undefined;
+}
+
+/**
+ * The kind a start is. A template that cannot write is a scout start by itself when nothing says
+ * the Task must change files: the Director, loops, workflows and FleetView name no kind.
+ */
+export function startKind(o: {
+  kind: BriefKind;
+  named: boolean;
+  template: Pick<AgentTemplate, "tools"> | undefined;
+  item: Pick<PlanItem, "desc" | "findings" | "kind">;
+}): BriefKind {
+  return o.kind === "build" &&
+    o.template !== undefined &&
+    !canWrite(o.template) &&
+    mustChangeFiles(o.item, o.named) === undefined
+    ? "scout"
+    : o.kind;
+}
+
+/** Whether a start of `item` from its own template, with no kind named, changes no file: a scout start. */
+export function startsAsScout(root: string, item: PlanItem): boolean {
+  if (item.agent === undefined) return false;
+  try {
+    const t = loadTemplates({ repoRoot: root }).find(
+      (x) => x.slug === item.agent,
+    );
+    if (t === undefined) return false;
+    const template = toAgentTemplate(t);
+    return (
+      startKind({ kind: "build", named: false, template, item }) === "scout"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The refusal of a template that cannot write, with the way out for this Task and this template. */
+function cannotWrite(
+  template: Pick<AgentTemplate, "slug" | "title">,
+  id: string,
+  why: WritesBecause,
+  writingTemplate: () => string | undefined,
+): DispatchError {
+  const because = {
+    findings: "it writes a findings report",
+    files: "its Files line names files",
+    build: "--kind build was asked for",
+  }[why];
+  const readsOnly = {
+    findings: undefined,
+    files: `if it writes no file, take the Files line out of its description (fleetctl plan set ${id} --desc "<text>")`,
+    build: `if it writes no file: fleetctl dispatch ${id} --kind scout`,
+  }[why];
+  const head = `${id} must change files (${because}) and template ${template.slug} can only read`;
+  // A review is not handed to a builder: whoever builds is not the one to review.
+  if (/review/i.test(`${template.slug} ${template.title}`))
+    return new DispatchError(
+      "cannot_write",
+      `${head}; ${readsOnly === undefined ? "" : `${readsOnly}; `}if it must write, make a review template that can (fleetctl agent template new)`,
+    );
+  const fit = writingTemplate();
+  const use =
+    fit === undefined
+      ? "no Commander template here can write; make one (fleetctl agent template new)"
+      : `use template ${fit}: fleetctl plan set ${id} --agent ${fit}, then start it again`;
+  return new DispatchError(
+    "cannot_write",
+    `${head}; ${use}${readsOnly === undefined ? "" : `. Or ${readsOnly}`}`,
+  );
+}
+
+/**
+ * The template to name instead of one that cannot write: a Commander template that can, and runs
+ * on this machine. `builder`, the general one, when it is such a template.
+ */
+export function writingTemplateFor(o: {
+  repoRoot: string;
+  home?: string;
+  machine: string;
+}): string | undefined {
+  const fits = loadTemplates({
+    repoRoot: o.repoRoot,
+    ...(o.home === undefined ? {} : { home: o.home }),
+  })
+    .filter((t) => t.table !== undefined)
+    .map((t) => toAgentTemplate(t))
+    .filter(
+      (t) =>
+        t.rank === "commander" &&
+        canWrite(t) &&
+        (t.machines.length === 0 ||
+          t.machines.some((m) => machineMatches(m, o.machine))),
+    );
+  return (fits.find((t) => t.slug === FALLBACK_TEMPLATE) ?? fits[0])?.slug;
+}
+
 export interface Refusals {
   shipClass: Pick<ShipClass, "name" | "limits">;
   /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
   machine: string;
-  item: Pick<PlanItem, "id" | "desc">;
+  item: Pick<PlanItem, "id" | "desc" | "findings" | "kind">;
+  /** Whether `--kind build` was asked for. */
+  buildNamed?: boolean;
+  /** The template to name in that refusal; asked only when it refuses. */
+  writingTemplate?: () => string | undefined;
   /** The template was named (not the builder fallback): then the try-it check is part of it. */
   tryIt: boolean;
 }
@@ -240,6 +373,14 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
       `${template.slug} is ${who}; fleetctl dispatch starts Commanders only`,
     );
   }
+  const writes = mustChangeFiles(r.item, r.buildNamed === true);
+  if (writes !== undefined && !canWrite(template))
+    throw cannotWrite(
+      template,
+      r.item.id,
+      writes,
+      r.writingTemplate ?? (() => undefined),
+    );
   if (template.tools.read_only && !enforcesReadOnly(r.shipClass))
     throw new DispatchError(
       "read_only_class",

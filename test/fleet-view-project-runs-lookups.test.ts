@@ -129,6 +129,35 @@ describe("project activity runs read the terminal lists once (task P9.SS2.SH3.T4
     }
   });
 
+  it("are kept between draws, and built again when a terminal's state changes or a message comes in (P30.SS1.SH1.T64)", async () => {
+    const { projectRuns } = await load("projectactivity.js");
+    const b = bigProject("local:FleetCommand-kept", 3, 2, 2, 0);
+    const now = Date.now;
+    const at = now();
+    Date.now = () => at; // the runs are built again each minute as well
+    try {
+      setTerminalsList(b.terminals);
+      setAgentsList(b.windowAgents);
+      const first = projectRuns(b.ws, b.project, null);
+      expect(projectRuns(b.ws, b.project, null)).toBe(first);
+      setAgentsList(b.windowAgents.map((a) => ({ ...a, status: "blocked" })));
+      const second = projectRuns(b.ws, b.project, null);
+      expect(second).not.toBe(first);
+      const more = {
+        type: "tool",
+        from: cmd(0),
+        text: "bun test",
+        ts: new Date(at).toISOString(),
+      };
+      const events = [...b.ws.events, more];
+      expect(projectRuns({ events }, b.project, null)).toHaveLength(
+        second.length + 1,
+      );
+    } finally {
+      Date.now = now;
+    }
+  });
+
   it("liveAgent alone still answers as before: a dispatched Commander by its terminal, a gone one as null", async () => {
     const lib = await load("lib.js");
     const b = bigProject("local:FleetCommand-one", 3, 1, 2, 0);

@@ -67,11 +67,11 @@ describe("Agents screens fixes (P1.SS2.SH1.T18 batch 2)", () => {
     });
   });
 
-  it("includes finished (done) agents in Project Overview summary and widens Name/Status columns", () => {
+  it("includes finished agents in Project Overview summary and widens Name/Status columns", () => {
     const av = src("agentsview.js");
-    expect(av).toContain('["done", "finished", INFO]');
+    expect(av).toContain('["finished", INFO]');
     expect(av).toContain('["name", "Name", 230,');
-    expect(av).toContain('["status", "Status", 124,');
+    expect(av).toContain('["status", "Status", 210,');
     expect(src("sidebar.js")).toContain("display: shortAgentName(a.name)");
     expect(src("dashboard.js")).toContain("shortAgentName(r.name)");
   });
