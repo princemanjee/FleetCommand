@@ -7,7 +7,14 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { findPublished, isPublic, siteExcludes } from "./public-names.ts";
+import { getFleetHome } from "../src/fleet-home.ts";
+import {
+  findPublished,
+  isPublic,
+  namesHere,
+  type PrivateName,
+  siteExcludes,
+} from "./public-names.ts";
 import {
   type ListedPage,
   PICTURE_LIST,
@@ -112,6 +119,7 @@ function problems(
   list: PublicList,
   madeUp: (f: { file: string; bytes: Buffer }) => boolean,
   published: (file: string) => boolean,
+  names: PrivateName[],
 ): string[] {
   return files.flatMap((f) => {
     if (
@@ -126,7 +134,7 @@ function problems(
           : pictureProblem(p, list.pictures)) ?? [],
     );
     const text = published(f.file)
-      ? findPublished(f.file, f.bytes.toString("utf8")).map(
+      ? findPublished(f.file, f.bytes.toString("utf8"), names).map(
           (t) => `${t.file}:${t.line}: ${t.what}`,
         )
       : [];
@@ -153,7 +161,11 @@ const listOf = (files: Blob[]) =>
   );
 
 /** The private files in a commit's tree, one line each. */
-export function privateInCommit(repo: string, commit: string): string[] {
+export function privateInCommit(
+  repo: string,
+  commit: string,
+  names: PrivateName[] = namesHere(getFleetHome()),
+): string[] {
   const files = filesOf(repo, commit);
   const list = listOf(files);
   const config = files.find((f) => f.file === "_config.yml");
@@ -163,6 +175,7 @@ export function privateInCommit(repo: string, commit: string): string[] {
     list,
     (f) => isPage(list.pages, f.file, f.bytes),
     (f) => INSTALLER.test(f) || isPublic(f, excluded),
+    names,
   );
 }
 
@@ -171,6 +184,7 @@ export function privateInSite(
   repo: string,
   commit: string,
   site: string,
+  names: PrivateName[] = namesHere(getFleetHome()),
 ): string[] {
   const tree = filesOf(repo, commit);
   const list = listOf(tree);
@@ -193,7 +207,7 @@ export function privateInSite(
       builtFrom(f.bytes.toString("utf8"), from.bytes.toString("utf8"))
     );
   };
-  return problems(files, list, madeUp, () => true);
+  return problems(files, list, madeUp, () => true, names);
 }
 
 export const refusal = (what: string, found: string[]) =>

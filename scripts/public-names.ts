@@ -77,7 +77,8 @@ const GENERIC_MACHINES =
 const PUBLIC =
   /^(docs\/|assets\/|_data\/|_includes\/|_layouts\/|_config\.yml$|README\.md$|[^/]+\.(md|html)$)/;
 /** Where the owner's decisions are recorded in the owner's own words (docs/supervisor-contract.md orders it). */
-const QUOTE_FILES = /^docs\/(decisions\.md|development\.md|adr\/[^/]+\.md)$/;
+const QUOTE_FILES =
+  /^(CHANGELOG\.md|docs\/(decisions\.md|development\.md|adr\/[^/]+\.md))$/;
 /**
  * The owner's exact words that hold a real name and stay as typed, by the start of their SHA-256 (the check prints it).
  * Only the owner or the First Mate adds one: the name in it is then public on purpose.
@@ -102,10 +103,14 @@ export function siteExcludes(config: string): string[] {
   return out;
 }
 
-/** README.md is not on the site but is the repository's front page, so it counts. */
+/**
+ * README.md and CHANGELOG.md are not on the site but count: one is the repository's front page, and the other gives
+ * each release its notes (scripts/publish-release.ts).
+ */
 export const isPublic = (file: string, excluded: string[] = []): boolean =>
   PUBLIC.test(file) &&
-  (file === "README.md" || !excluded.includes(file.normalize("NFC")));
+  (/^(README|CHANGELOG)\.md$/.test(file) ||
+    !excluded.includes(file.normalize("NFC")));
 
 export type NameKind =
   | "project name"
@@ -128,6 +133,15 @@ export interface Finding {
 
 const PRIVATE_ADDRESS =
   /(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|169\.254)\.\d{1,3}\.\d{1,3}(?![\d.]*\d)(?:\/\d{1,2}(?!\d))?/g;
+/** A private IPv6 address (fc00::/7 and link-local); a range such as fd7a:115c:a1e0::/48 names no machine. */
+const PRIVATE_IPV6 =
+  /(?<![\w:.])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?::[0-9a-f]{0,4}){2,7}(?:\/\d{1,3})?/gi;
+/** A machine's name on a tailnet, and the name macOS gives a Mac after its user. */
+const TAILNET_NAME = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b/gi;
+const MAC_NAME =
+  /\b(?!My-)[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*-(?:MacBook(?:-Pro|-Air)?|iMac|Mac-mini|Mac-Studio|Mac-Pro)(?:-\d+)?\.local\b/giu;
+const VOLUME = /\/Volumes\/(?!Macintosh HD\b)[\p{L}\p{N}_][^\s`"'/<>|)\]]*/gu;
+
 /** A whole range (a network's own address with its mask) names no machine; one machine's address with a mask does. */
 const isRange = (hit: string): boolean => {
   const [ip = "", mask] = hit.split("/");
@@ -241,11 +255,13 @@ interface TextRule {
 /** The About and Creator pages, as written and as built: the owner's public name as author stays on them. */
 const AUTHOR_PAGE = /^(about|creator)(\.md|\.html|\/index\.html)$/;
 const AUTHOR = /Prince Rehman Manjee/g;
+/** Words that hold a name and mean someone else. */
+const NOT_THE_OWNER = /The Little Prince/g;
 const CODE_FILE = /\b(?:test|dev|src|scripts|mods)\/[\w./-]*\.(?:ts|js)\b/g;
 
 /** The line without what a name may stand in. */
 function unnamed(file: string, l: string): string {
-  let out = l.replace(CODE_FILE, "");
+  let out = l.replace(CODE_FILE, "").replace(NOT_THE_OWNER, "");
   if (AUTHOR_PAGE.test(file)) out = out.replace(AUTHOR, "");
   for (const q of quotesIn(l))
     if (ALLOWED_QUOTES.includes(sha256(q).slice(0, 16)))
@@ -271,19 +287,33 @@ export const TEXT_RULES: TextRule[] = [
   // Written down, unlike the registered names: these must be refused on a machine whose fleet home knows none.
   {
     what: "the owner's name",
-    find: /\bprince?\b/gi,
+    find: /(?<![A-Za-z0-9])(?:prince?|manjee)(?![A-Za-z0-9])/gi,
     publish: true,
     named: true,
   },
   {
     what: "machine name of this fleet",
-    find: /\brog\b|\bmac[- ]?studio/gi,
+    find: /(?<![A-Za-z0-9])(?:rog(?![A-Za-z0-9])|mac[-_ ]?studio)/gi,
     publish: true,
     named: true,
   },
+  {
+    what: "private network address",
+    find: PRIVATE_IPV6,
+    allow: (m) => /::\/\d+$/.test(m),
+    publish: true,
+  },
+  { what: "machine name on a tailnet", find: TAILNET_NAME, publish: true },
+  { what: "machine name of a Mac", find: MAC_NAME, publish: true },
+  { what: "folder of a real computer", find: VOLUME, publish: true },
   { what: "session file or id", find: SESSION, drawn: true },
   { what: "memory drawer id", find: DRAWER, drawn: true },
-  { what: "folder of a real computer", find: FOLDER, allow: knownFolder },
+  {
+    what: "folder of a real computer",
+    find: FOLDER,
+    allow: knownFolder,
+    publish: true,
+  },
   { what: "folder of a real computer", find: HOME_FOLDER, publish: true },
   { what: "folder of a real computer", find: WINDOWS_HOME, publish: true },
   {
@@ -291,6 +321,7 @@ export const TEXT_RULES: TextRule[] = [
     find: EMAIL,
     allow: (m) => EXAMPLE_EMAIL.test(m),
     drawn: true,
+    publish: true,
   },
 ];
 
@@ -303,6 +334,13 @@ const uncoded = (l: string): string =>
       return c;
     }
   });
+
+/** A line as it is read: codes written out, and a space that does not break counted as a space. */
+const asRead = (l: string): string =>
+  uncoded(l.normalize("NFC")).replace(
+    /&nbsp;|&#160;|[\u00a0\u2007\u202f]/g,
+    " ",
+  );
 
 /** What the rules find in one line of `file`. */
 const ruled = (l: string, rules = TEXT_RULES, file = "") =>
@@ -317,17 +355,37 @@ const PUBLISHED_TEXT = /\.(md|html?|ya?ml|json|txt|css|js|xml|sh|ps1|cmd)$/i;
 /** A library's own code is not ours. */
 const MINIFIED = /\.min\.(js|css)$/i;
 
-/** What a publish refuses in one file's text, by the rules above that need no knowledge of this machine. */
-export function findPublished(file: string, text: string): Finding[] {
+/** What a publish refuses in one file's text: by the rules above, and the names this machine knows. */
+export function findPublished(
+  file: string,
+  text: string,
+  names: PrivateName[] = [],
+): Finding[] {
   if (!PUBLISHED_TEXT.test(file) || MINIFIED.test(file)) return [];
   const rules = PUBLISH_RULES();
-  return text.split("\n").flatMap((l, i) =>
-    ruled(uncoded(l.normalize("NFC")), rules, file).map((f) => ({
-      ...f,
-      file,
-      line: i + 1,
-    })),
-  );
+  const res = names.map((n) => ({ what: `real ${n.kind}`, find: matcher(n) }));
+  return text.split("\n").flatMap((whole, i) => {
+    const l = asRead(whole);
+    return [...ruled(l, rules, file), ...ruled(unnamed(file, l), res)].map(
+      (f) => ({ ...f, file, line: i + 1 }),
+    );
+  });
+}
+
+/** What a commit message may not carry, by the same rules as the public pages. Git's own comment lines are left out. */
+export function findInMessage(
+  message: string,
+  names: PrivateName[],
+  inRepo: (path: string) => boolean = () => false,
+): Finding[] {
+  const text = (message.split(/^# -+ >8 -+$/m)[0] ?? "")
+    .split("\n")
+    .map((l) => (l.startsWith("#") ? "" : l))
+    .join("\n");
+  return [
+    ...findPrivate("COMMIT_MSG", text, names, inRepo),
+    ...findPrivateText("COMMIT_MSG", text),
+  ];
 }
 
 /** The owner named, then a word or mark that brings in what was said. */
@@ -383,8 +441,7 @@ export function findPrivateText(
   text.split("\n").forEach((l, i) => {
     const say = (what: string, t: string) =>
       out.push({ file, line: i + 1, what, text: t });
-    for (const r of ruled(uncoded(l.normalize("NFC")), TEXT_RULES, file))
-      say(r.what, r.text);
+    for (const r of ruled(asRead(l), TEXT_RULES, file)) say(r.what, r.text);
     if (mayQuote) return;
     const quotes = theirs[i] ?? [];
     for (const q of quotes) say("the owner's own words", q);
@@ -447,9 +504,7 @@ export function findPrivate(
   const res = names.map((n) => ({ kind: n.kind, re: matcher(n) }));
   const theirs = QUOTE_FILES.test(file) ? quotesByLine(text) : [];
   text.split("\n").forEach((whole, i) => {
-    const l = uncoded(whole)
-      .normalize("NFC")
-      .replace(REPO_PATH, (p) => (inRepo(p) ? "" : p));
+    const l = asRead(whole).replace(REPO_PATH, (p) => (inRepo(p) ? "" : p));
     let own = l;
     const say = (what: string, text: string) =>
       out.push({ file, line: i + 1, what, text });
@@ -853,6 +908,21 @@ if (import.meta.main) {
     ...namesHere(getFleetHome()),
     ...(args.includes("--fleet") ? namesOfFleet() : []),
   ];
+  // The commit-msg hook (.githooks/commit-msg).
+  const message = args.indexOf("--message");
+  if (message >= 0) {
+    const found = findInMessage(
+      readFileSync(args[message + 1] ?? "", "utf8"),
+      names,
+      (p) => existsSync(join(root, p)),
+    );
+    if (found.length) {
+      console.error("Commit refused: the message holds private text:");
+      for (const f of found) console.error(line(f, show));
+      console.error("Use a made-up name. See docs/what-not-to-commit.md.");
+    }
+    process.exit(found.length ? 1 : 0);
+  }
   const ok = args.indexOf("--names-ok");
   const namesOk = ok < 0 ? "" : (args.splice(ok, 2)[1] ?? "");
   const at = args.indexOf("--list");

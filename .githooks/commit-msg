@@ -25,4 +25,10 @@ if [ -n "$bad" ]; then
   echo "Remove them. Write the commit message as plain English with no Key: value lines at the end." >&2
   exit 1
 fi
+
+# The same rules as the public pages (scripts/public-names.ts): the repository is public, and so is its history.
+if [ -f scripts/public-names.ts ]; then
+  command -v bun >/dev/null 2>&1 || PATH="$HOME/.bun/bin:$PATH"
+  bun scripts/public-names.ts --message "$msg" || exit 1
+fi
 exit 0
