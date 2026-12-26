@@ -6,6 +6,7 @@
 // A page fails on:
 //   interrupted  a part's draw was cut off by the runtime (the red "could not be re-rendered ... interrupted" bar)
 //   updating     "Updating…" anywhere in the window
+//   live store   "The live store is not answering" or "cannot be reached" anywhere in the window
 //   loading      a page with nothing but a loading line after 3 seconds, or any loading line after 10
 //   none         a page that says there is nothing when the throwaway fleet has some
 //   count        a count that differs from fleetctl's, here or in the header, status bar and bottom line
@@ -30,8 +31,8 @@ import {
   sayDotted,
   sayUnseen,
   staleBesideLive,
-  textsInPicture,
   type Truth,
+  textsInPicture,
 } from "./window-check-proof.ts";
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
@@ -144,6 +145,7 @@ export type Rule =
   | "content"
   | "interrupted"
   | "updating"
+  | "live store"
   | "loading"
   | "none"
   | "count"
@@ -152,6 +154,13 @@ export type Rule =
   | "failed"
   | "unstable"
   | "private";
+
+/** A line in which the window says that the live store gives it no answer (mods/fleet-view/livestore-read.js). */
+export function saysNoStore(word: string): boolean {
+  return /\blive store (is not answering|not answering|cannot be reached|stopped answering)/i.test(
+    word,
+  );
+}
 
 /** A line in which the window itself says that a read or a command failed. */
 export function saysFailed(word: string): boolean {
@@ -614,6 +623,7 @@ export const UNDER: Record<string, string> = {
   "sidebar:sample-docs": "agentsDocs",
   "sidebar:sample-site": "agentsSite",
   "sidebar:Mac": "range:0..100",
+  "sidebar:PC": "range:0..100",
   "sidebar:sample": "range:0..100",
   "view project/overview:Agents": "agentsShop",
   "view project/overview:In progress": "tasksShopDoing",
@@ -794,6 +804,17 @@ export function provePage(
           c,
           p.part,
           `a draw of the ${partName(p.part)} began and never ended: Herdr stopped it (a draw has about 50 ms of script time; the run notes say the longest draws)`,
+        );
+      // The made-up store runs for the whole check, so the window must always get its answers.
+      const noStore = [
+        ...new Set(p.words.filter(saysNoStore).map((w) => `"${w.trim()}"`)),
+      ];
+      if (noStore.length > 0)
+        add(
+          "live store",
+          c,
+          p.part,
+          `the ${partName(p.part)} says that the live store does not answer: ${noStore.join(", ")}`,
         );
       if (p.words.some((w) => w.trim() === "Updating…"))
         add("updating", c, p.part, `the ${partName(p.part)} says "Updating…"`);

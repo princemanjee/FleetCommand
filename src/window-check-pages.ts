@@ -16,7 +16,18 @@ const tile = (label: string, truth: string, where?: string): Expect => ({
 });
 
 /** `shop` is the throwaway fleet's main project, `here` its machine. */
-export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
+export function pagesFor(o: {
+  shop: string;
+  here: string;
+  /** The made-up fleet has this machine only: on Windows the second is left out (ticket G6), and nothing of it is asked for. */
+  alone?: boolean;
+  /** What FleetView calls this kind of computer: "Mac" when left out, "PC" on Windows. */
+  kind?: string;
+}): PageSpec[] {
+  const there = (text: string) =>
+    !(o.alone && /\bsample-(pc|site)\b/.test(text));
+  const named = (text: string) =>
+    o.kind === undefined ? text : text.replace(/ · Mac$/, ` · ${o.kind}`);
   const project = (tab: string) => `fleet-view.go:project:${o.shop}@${tab}`;
   // A project's pages and an agent's show the chat column beside them (toolbar.js MODES), and the side list of
   // projects with its count.
@@ -291,8 +302,10 @@ export function pagesFor(o: { shop: string; here: string }): PageSpec[] {
   ];
   return pages.map(inProject).map((p) => {
     const [view, head, app] = IDENT[p.id] ?? [];
-    const must = MUST[p.id];
-    const lines = LINES[p.id];
+    const must = MUST[p.id]?.filter(there);
+    const lines = LINES[p.id]
+      ?.filter((row) => row.every(there))
+      .map((row) => row.map(named));
     const fixed = FIXED_ON[p.id];
     return {
       ...p,

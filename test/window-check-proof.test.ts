@@ -536,6 +536,13 @@ describe("window check proofs: the picture is read", () => {
     expect(
       textsInPicture({ ...good, lines: [...shown, cutOne] }, words).dotted,
     ).toEqual(['sample-docs · This f… (of "This fleet")']);
+    // the chat field's hint, which is not among the window's words, is no cut "The First Mate is not running"
+    expect(
+      textsInPicture(
+        { ...good, lines: [line("Message the First Mate… (typed", 300, 240)] },
+        ["The First Mate is not running."],
+      ).dotted,
+    ).toEqual([]);
     // a field's own hint ends in dots in the window's words too: not cut
     expect(textsInPicture({ ...good, lines: shown }, words).dotted).toEqual([]);
   });

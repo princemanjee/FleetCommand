@@ -33,6 +33,7 @@ import {
   totalsAgainstRows,
   twoStates,
 } from "../src/window-check.ts";
+import { pagesFor } from "../src/window-check-pages.ts";
 
 describe("a filter's count against the rows under it", () => {
   const page = (degraded: string) => [
@@ -145,6 +146,7 @@ describe("a filter's count against the rows under it", () => {
     ]);
   });
 });
+
 import {
   runWindowCheckEntry,
   WINDOW_CHECK_SOURCE_ONLY,
@@ -232,6 +234,25 @@ describe("window check: what fails a page", () => {
     const c = cap(3, good);
     (c.parts[1] as Part).words = ["Updating…"];
     expect(rules([cap(1, good), c, cap(10, good)])).toEqual(["updating"]);
+  });
+
+  test("a page or a status bar that says the live store does not answer is red", () => {
+    for (const said of [
+      "The live store is not answering. This machine is current, from its own records; the other machines are as of earlier",
+      "as of 15:54 · the live store is not answering; these are the last values",
+      "The live store cannot be reached, and this window holds no earlier values to show.",
+      "Live store not answering, last values as of 15:54",
+    ]) {
+      const page = cap(3, [said, ...good]);
+      expect(rules([cap(1, good), page, cap(10, good)])).toContain(
+        "live store",
+      );
+    }
+    const bar = cap(10, good);
+    (bar.parts.find((p) => p.part === "status") as Part).words.push(
+      "Live store not answering",
+    );
+    expect(rules([cap(1, good), cap(3, good), bar])).toContain("live store");
   });
 
   test("a page with nothing but a loading line after 3 seconds, or any loading line after 10", () => {
@@ -701,6 +722,23 @@ describe("window check: the command", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("window check: a made-up fleet of one machine", () => {
+  test("nothing of the second machine is asked for, and all of the first still is", () => {
+    const o = { shop: "sample-shop", here: "sample-mac" };
+    const both = pagesFor(o);
+    const one = pagesFor({ ...o, alone: true, kind: "PC" });
+    expect(one.map((p) => p.id)).toEqual(both.map((p) => p.id));
+    const asked = (p: PageSpec) => JSON.stringify([p.must, p.lines]);
+    for (const p of one) expect(asked(p)).not.toMatch(/sample-(pc|site)/);
+    const of = (list: PageSpec[], id: string) =>
+      list.find((p) => p.id === id) as PageSpec;
+    expect(of(both, "machines").must).toEqual(["sample-mac", "sample-pc"]);
+    expect(of(one, "machines").must).toEqual(["sample-mac"]);
+    expect(asked(of(one, "map"))).toContain("sample-docs · PC");
+    expect(asked(of(both, "map"))).toContain("sample-docs · Mac");
   });
 });
 

@@ -54,6 +54,23 @@ export const BREAKS: Break[] = [
       ),
   },
   {
+    id: "no-live-store",
+    what: "the page says that the live store is not answering",
+    rule: "live store",
+    put: (c) =>
+      withParts(c, (p) =>
+        isPage(p.part)
+          ? {
+              ...p,
+              words: [
+                "The live store is not answering. This machine is current, from its own records; the other machines are as of earlier",
+                ...p.words,
+              ],
+            }
+          : p,
+      ),
+  },
+  {
     id: "raw-error",
     what: "a raw error is drawn on the page",
     rule: "raw error",

@@ -1,9 +1,11 @@
 // `fleetctl window check` (task P30.SS2.SH1.T1): the pictures are read, so that a page is not green over a picture of
-// another page, text lying over text, or text cut short. The reader is the Mac's own (the Vision framework, through the
-// small program in window-check-read.swift, built into the run's folder). On Windows and Linux there is no reader yet:
-// the pictures then prove nothing and every page is NOT PROVEN, which the report says.
+// another page, text lying over text, or text cut short. On a Mac the reader is the system's own (the Vision framework,
+// through the small program in window-check-read.swift, built into the run's folder). On Windows and Linux it is RapidOCR,
+// a Python package that holds its models itself (window-check-read.py). Without a reader the pictures prove nothing and
+// every page is NOT PROVEN, which the report says.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { mergeRead, type Read } from "../src/window-check-proof.ts";
 
@@ -12,12 +14,36 @@ export interface Reader {
   read(files: string[]): Promise<Map<string, Read>>;
 }
 
+/** The Python that has the reader's package, with the reader's file: ready to be given pictures. Or why there is none. */
+function pythonReader(): string[] | { none: string } {
+  const file = join(import.meta.dir, "window-check-read.py");
+  for (const python of process.platform === "win32"
+    ? [["python"], ["py", "-3"]]
+    : [["python3"]]) {
+    const [cmd, ...pre] = python as [string, ...string[]];
+    // With no picture named it loads its models and says "ready".
+    const r = spawnSync(cmd, [...pre, file], {
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    if (r.status === 0 && r.stdout.trim() === "ready")
+      return [cmd, ...pre, file];
+  }
+  return {
+    none: "there is no text reader on this computer, so every page is NOT PROVEN here. What is needed: Python 3 with the package rapidocr_onnxruntime (pip install rapidocr_onnxruntime)",
+  };
+}
+
 /** The reader of this machine, built into `dir`; or why there is none. */
 export function pictureReader(dir: string): Reader | { none: string } {
-  if (process.platform !== "darwin")
-    return {
-      none: `there is no text reader on ${process.platform === "win32" ? "Windows" : process.platform === "linux" ? "Linux" : process.platform} yet, so every page is NOT PROVEN here. What is needed: a program that reads a picture and gives each line of text with its box (on Windows the system's own reader, Windows.Media.Ocr; on Linux tesseract), started from dev/window-check-read.ts as the Mac's is`,
-    };
+  if (process.platform !== "darwin") {
+    const argv = pythonReader();
+    // Two threads to a reader (window-check-read.py), and half the computer's left for its other work.
+    return "none" in argv
+      ? argv
+      : readerOf(argv, Math.max(1, Math.floor(availableParallelism() / 4)));
+  }
   const bin = join(dir, "read-picture");
   if (!existsSync(bin)) {
     const made = spawnSync(
@@ -30,13 +56,22 @@ export function pictureReader(dir: string): Reader | { none: string } {
         none: `the text reader could not be built: ${(made.stderr || made.error?.message || "swiftc failed").trim().split("\n")[0]}`,
       };
   }
+  return readerOf([bin], 6);
+}
+
+/** Reads with the program `argv`, a picture to each run of it and `many` runs at a time. */
+function readerOf(argv: string[], many: number): Reader {
   return {
     async read(files) {
       const out = new Map<string, Read>();
-      // One picture to a reader, six readers at a time: a picture is read three times over (whole and in bands), which
+      // One picture to a reader, some readers at a time: a picture is read more than once (whole and in pieces), which
       // takes some seconds, and one bad picture costs only its own.
       const one = async (file: string): Promise<string> => {
-        const p = Bun.spawn([bin, file], { stdout: "pipe", stderr: "ignore" });
+        const p = Bun.spawn([...argv, file], {
+          stdout: "pipe",
+          stderr: "ignore",
+          windowsHide: true,
+        });
         const stop = setTimeout(() => p.kill(), 180_000);
         try {
           return await new Response(p.stdout).text();
@@ -44,24 +79,29 @@ export function pictureReader(dir: string): Reader | { none: string } {
           clearTimeout(stop);
         }
       };
-      for (let i = 0; i < files.length; i += 6) {
-        const said = await Promise.all(files.slice(i, i + 6).map(one));
-        for (const line of said.join("\n").split("\n")) {
-          if (!line.trim()) continue;
-          try {
-            const j = JSON.parse(line) as Read & {
-              file: string;
-              error?: string;
-            };
-            if (j.error === undefined && Array.isArray(j.lines))
-              // The reader's three readings of the picture, joined into one.
-              out.set(
-                j.file,
-                mergeRead({ width: j.width, height: j.height, lines: j.lines }),
-              );
-          } catch {
-            // a line that is not an answer
-          }
+      const left = [...files];
+      const said: string[] = [];
+      await Promise.all(
+        Array.from({ length: many }, async () => {
+          for (let f = left.shift(); f !== undefined; f = left.shift())
+            said.push(await one(f));
+        }),
+      );
+      for (const line of said.join("\n").split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const j = JSON.parse(line) as Read & {
+            file: string;
+            error?: string;
+          };
+          if (j.error === undefined && Array.isArray(j.lines))
+            // The reader's three readings of the picture, joined into one.
+            out.set(
+              j.file,
+              mergeRead({ width: j.width, height: j.height, lines: j.lines }),
+            );
+        } catch {
+          // a line that is not an answer
         }
       }
       return out;

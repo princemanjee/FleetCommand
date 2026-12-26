@@ -1433,6 +1433,7 @@ A hidden window draws only when a picture is asked for. So each picture is taken
 |---|---|
 | interrupted | a draw of a part began and never ended, or the count of cut-off draws rose |
 | updating | "Updating…" anywhere in the window |
+| live store | "The live store is not answering" or "cannot be reached", in the note over a page or in the status bar: the made-up store runs for the whole check |
 | loading | after 3 seconds: no words (grey bars), or little but a loading line; after 10 seconds: any loading line |
 | none | words that say there is nothing when the throwaway fleet has some |
 | count | a count that differs from `fleetctl` run on the throwaway fleet, or from the same count elsewhere in the window; a filter that says "Degraded 0" above rows that say "Degraded" |

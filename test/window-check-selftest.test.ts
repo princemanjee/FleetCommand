@@ -36,6 +36,7 @@ describe("window check: its test of itself", () => {
     expect(BREAKS.map((b) => b.id)).toEqual([
       "wrong-page",
       "never-loads",
+      "no-live-store",
       "raw-error",
       "wrong-count",
       "cut-off",

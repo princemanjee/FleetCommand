@@ -53,16 +53,16 @@ import {
   holdKnown,
   inLook,
   judgeRun,
-  type KnownFault,
   type Known,
+  type KnownFault,
   LIMITS,
   LOOKS,
   type Part,
   partName,
   renderReport,
-  sameTwice,
   rowVerdict,
   SECONDS,
+  sameTwice,
   type Truth,
 } from "../src/window-check.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
@@ -93,6 +93,18 @@ export const DOCS = "sample-docs";
 export const SITE = "sample-site";
 /** The Task whose agent sleeps. */
 const SLEEPING = "P1.SS2.SH1.T3";
+/** The throwaway fleet's failure log: one made-up entry, for the Dashboard's "Dollars wasted". */
+const FAILURE_LOG = `# Failure log
+
+Estimated dollars wasted: $1.50
+
+# Part 1. Central log
+
+## 2026-12-24, ${SHOP}: the order page went out with the wrong date
+
+- What happened: the date was a day early.
+- Est. cost: $1.50 (half an hour)
+`;
 const INNER = "FLEET_WINDOW_CHECK_TREE";
 const STORE = "FLEET_WINDOW_CHECK_STORE";
 const win = process.platform === "win32";
@@ -727,6 +739,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       const dir = env.FLEET_HOME as string;
       mkdirSync(dir, { recursive: true });
       const file = join(dir, "settings.json");
+      const failures = join(dir, "FAILURE-LOG.md");
+      writeFileSync(failures, FAILURE_LOG);
       const settings = existsSync(file)
         ? JSON.parse(readFileSync(file, "utf8"))
         : { schema_version: 1 };
@@ -740,6 +754,9 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
             ...settings,
             fleet_name: name,
             name,
+            // A made-up failure log. Unset, fleetctl on Windows reads the owner's real one at its fixed path: private
+            // lines in the pictures, and a value of 1.6 MB, past which the window read nothing more from the store.
+            failure_log: failures,
             ...more,
           },
           null,
@@ -1369,9 +1386,12 @@ local_allowed = false
     await sleep(10_000); // the window's first read of the store, as after a start
 
     // ---- every page
-    const pages = pagesFor({ shop: SHOP, here: HERE }).filter(
-      (p) => !only || only.includes(p.id),
-    );
+    const pages = pagesFor({
+      shop: SHOP,
+      here: HERE,
+      alone: !twoCores,
+      ...(win ? { kind: "PC" } : {}),
+    }).filter((p) => !only || only.includes(p.id));
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
     type PageOf = (typeof pages)[number];
     /** Open one page and record it at each second. `name` begins the pictures' file names. */

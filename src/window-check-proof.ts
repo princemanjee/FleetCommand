@@ -772,6 +772,8 @@ export function textsInPicture(
       const lead = plain(upTo);
       if (lead.length < 4 || own.some((q) => q.includes(lead.slice(-8))))
         continue;
+      // The chat field's own hint, which the window does not hand over: its dots are part of it.
+      if (/^message the (team|first mate)$/.test(lead)) continue;
       const of = whole.find((w) => {
         const p = plain(w);
         // Four letters are enough where the line is nothing else ("samp..."); after other words, six: the end of
