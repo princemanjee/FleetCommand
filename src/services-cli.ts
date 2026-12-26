@@ -7,7 +7,6 @@ import { createHcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import {
   type Answer,
-  agentLabel,
   checkAll,
   ensureService,
   formatCheck,
@@ -38,6 +37,7 @@ import {
 import type { DataDocker } from "./services-data.ts";
 import { openFleet, type ServicesFleet, syncList } from "./services-fleet.ts";
 import { migrate } from "./services-migrate.ts";
+import { startService, stopService } from "./services-program.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
 import { readList } from "./services-store.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
@@ -88,11 +88,12 @@ export async function runServicesCommand(
   const reaches = o.fleet !== undefined || o.fleetHome === undefined;
   if (sub !== undefined && CHOOSE_COMMANDS.includes(sub))
     return runChooseCommand(args, { ...o, fleetHome, fleet, run });
-  // A container goes the way of `services set`, which leaves the old one running until the new one answers.
-  if (
-    sub === "move" &&
-    readList(fleetHome)?.services.find((s) => s.name === args[1])?.container
-  ) {
+  // Containers go the way of `services set`, which leaves the old one running until the new one answers.
+  const moved =
+    sub === "move"
+      ? readList(fleetHome)?.services.find((s) => s.name === args[1])
+      : undefined;
+  if (moved?.container || moved?.read_from || moved?.with) {
     const to = args[args.indexOf("--to") + 1];
     if (args.includes("--to") && to)
       return runChooseCommand(
@@ -257,6 +258,13 @@ export async function runServicesCommand(
   if (sub === "check") {
     const answers: Answer[] = checkAll(file, run);
     recordCheck(fleetHome, answers, {}, undefined, all.machines);
+    // Where no launch agent keeps a program, the watcher does.
+    if (args.includes("--start"))
+      for (const a of answers) {
+        const def = file.services.find((s) => s.name === a.name);
+        if (!a.ok && def?.start && !def.container)
+          o.err(startService(def, fleetHome, { run }));
+      }
     // The watcher runs this every five minutes, which is what evens out the machines' lists.
     await exchange().catch((e) =>
       o.err(e instanceof Error ? e.message : String(e)),
@@ -293,28 +301,16 @@ export async function runServicesCommand(
       return a.ok ? 0 : 1;
     }
     if (sub === "start") {
-      o.out(ensureService(def, fleetHome, { run }));
+      o.out(startService(def, fleetHome, { run }));
       return 0;
     }
-    if (def.start === undefined) {
-      o.err(`${def.name} has no start command, so no launch agent to stop`);
+    try {
+      o.out(`${def.name}: ${stopService(def, { run })}`);
+      return 0;
+    } catch (e) {
+      o.err(e instanceof Error ? e.message : String(e));
       return 1;
     }
-    const r = run(
-      [
-        "launchctl",
-        "bootout",
-        `gui/${process.getuid?.() ?? 501}/${agentLabel(def.name)}`,
-      ],
-      30_000,
-    );
-    // 3 and 113: the agent was not loaded, which is already stopped.
-    if (r.code !== 0 && r.code !== 3 && r.code !== 113) {
-      o.err(`launchctl bootout failed (exit ${r.code}): ${r.stdout.trim()}`);
-      return 1;
-    }
-    o.out(`${def.name}: stopped`);
-    return 0;
   }
   if (sub === "ensure") {
     const def = file.services.find((s) => s.name === args[1]);

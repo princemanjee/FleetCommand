@@ -201,18 +201,11 @@ describe("moving a service with its data", () => {
     ).toContain("it also uses /etc/more on mac, which the list does not name");
     expect(
       await why((f) => {
-        box(f).diff = [
-          "C /opt",
-          "A /opt/notes.db",
-          "A /tmp/x",
-          "A /opt/__pycache__",
-          "A /opt/__pycache__/m.pyc",
-          "A /srv/data/seen.txt",
-        ];
+        const many = Array.from({ length: 61 }, (_x, i) => `/opt/${i}.db`);
+        box(f).diff = many.map((p) => `A ${p}`);
+        box(f).own = Object.fromEntries(many.map((p) => [p, "x"]));
       }),
-    ).toBe(
-      "it keeps files outside its volumes on mac, and they would be left behind: /opt/notes.db",
-    );
+    ).toContain("places outside its volumes on mac");
     expect(
       await why((f) => {
         f.pc.freeDisk = 2048;
@@ -221,6 +214,28 @@ describe("moving a service with its data", () => {
     expect(await why((f) => f.mac.boxes.clear())).toBe(
       "there is no container notes on mac, so its data cannot be found",
     );
+  });
+
+  it("files kept outside the volumes come along; caches and what a volume holds do not count", async () => {
+    const { plan, mac, pc } = await fleetWith();
+    Object.assign(mac.boxes.get("notes") as object, {
+      diff: [
+        "C /opt",
+        "A /opt/root.key",
+        "A /tmp/x",
+        "A /opt/__pycache__",
+        "A /opt/__pycache__/m.pyc",
+        "A /srv/data/seen.txt",
+      ],
+      own: { "/opt/root.key": "the key" },
+    });
+    const p = await plan({ primary: "pc" });
+    expect(p.notes.join("\n")).toContain(
+      "It also keeps files outside its volumes (/opt/root.key); they come along.",
+    );
+    const r = await runSteps(p.steps);
+    expect([r.ok, r.why]).toEqual([true, ""]);
+    expect(pc.boxes.get("notes")?.own).toEqual({ "/opt/root.key": "the key" });
   });
 
   it("says which files of the image were changed: they start as the image has them", async () => {
@@ -244,6 +259,7 @@ describe("one part on one machine", () => {
     run: async () => ({ code: 0, out: "", err: "" }),
     read: async function* () {},
     write: async () => {},
+    extract: async () => {},
   };
 
   it("a folder with files is refused and left alone; one it made is removed again", async () => {

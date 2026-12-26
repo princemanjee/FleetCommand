@@ -4,6 +4,10 @@
 // into steps, which are shown before anything is done; `runSteps` does them one after the other and, when one fails, puts
 // the ones before it back in the opposite order and says why.
 //
+// Some services are one thing: a group of containers from one compose file, or two sites that one container serves. They
+// are a `Unit` here, move together and are written into the list together (task P27.SS1.SH2.T3). How its containers are
+// made is read from what runs (services-read.ts) each time, unless FleetCommand made them.
+//
 // The order for a container: look again, get the image, make it, start it, wait until it answers, tell every machine,
 // and only then stop the old one. A container whose data must be kept is stopped before its data is copied, so nothing
 // is written meanwhile; the new one starts with the copy when every checksum is the same (services-data.ts). The old
@@ -11,49 +15,47 @@
 // A secret's value reaches Docker in its environment only (`fleetctl run --secret`): it is on no command line, in no
 // step's text and in no file.
 import {
+  boxesOf,
   type ContainerDef,
   EVERY,
   type ServiceDef,
   type ServicesFile,
 } from "./mac-services.ts";
-import { hostOf, noteAnswer } from "./services.ts";
+import { hostOf, noteAnswer, readCheck } from "./services.ts";
+import { Group, type InPlace } from "./services-boxes.ts";
 import {
   askData,
+  type Carried,
   clearCopy,
   copyData,
   count,
   type DataSeen,
-  isFolder,
   kept as keptOf,
   sameData,
   size,
   whyNoCopy,
 } from "./services-data.ts";
-import {
-  type ContainerSeen,
-  definitionId,
-  type Facts,
-  factsRequest,
-  ours,
-  whyNot,
-} from "./services-facts.ts";
+import { type Facts, factsRequest, whyNot } from "./services-facts.ts";
 import {
   type FleetMachine,
   machineNamed,
-  type Ran,
   type ServicesFleet,
   said,
   syncList,
 } from "./services-fleet.ts";
+import { machinesOf } from "./services-join.ts";
 import { moveService } from "./services-move.ts";
+import { lastPart, type ReadService } from "./services-read.ts";
 import { fleetNameOf, readList, stamped, writeList } from "./services-store.ts";
 import type { TarSum } from "./tar-sum.ts";
+
+export { createArgs } from "./services-boxes.ts";
 
 export interface SetupContext {
   fleetHome: string;
   fleet: ServicesFleet;
   sleep?: (ms: number) => Promise<void>;
-  /** How long the new one has to answer (default 90 s). */
+  /** How long the new one has to answer (default 90 s; five minutes for a group). */
   probeWithinMs?: number;
 }
 
@@ -73,6 +75,8 @@ export interface Change {
 
 export interface Plan {
   service: string;
+  /** Every service that this moves, the one asked for too. */
+  together: string[];
   from: string | null;
   to: string | null;
   backup: string | null;
@@ -100,7 +104,7 @@ export async function askFacts(
   });
   try {
     const v = JSON.parse(r.out) as Facts;
-    if (v.docker && v.programs) return v;
+    if (v.docker && v.programs && v.paths) return v;
   } catch {}
   return {
     away: `its fleetctl did not say what it has (${said(r)}); bring it to this version: fleetctl upgrade`,
@@ -112,6 +116,8 @@ export interface ChoiceRow {
   primary: string | null;
   backup: string | null;
   choices: { machine: string; ok: boolean; why: string }[];
+  /** The services that move with it. */
+  together: string[];
 }
 export interface ChoicesView {
   here: string;
@@ -119,14 +125,109 @@ export interface ChoicesView {
   services: ChoiceRow[];
 }
 
+/** What moves as one: a service, the ones that are part of it, and its containers as they are made now. */
+interface Unit {
+  /** The service that has the definition. */
+  lead: ServiceDef;
+  names: string[];
+  /** Its definition was just read, from containers FleetCommand did not make. */
+  read?: ReadService;
+  /** Why it is not known how it is made, with what to do. */
+  problem?: string;
+}
+
+const leadOf = (list: ServicesFile, s: ServiceDef): ServiceDef =>
+  (s.with && list.services.find((x) => x.name === s.with)) || s;
+
+/** These services' units, by the lead's name. Machines that run one whose definition is read are asked for it. */
+async function unitsOf(
+  c: SetupContext,
+  list: ServicesFile,
+  services: ServiceDef[] = list.services,
+): Promise<Map<string, Unit>> {
+  const leads = [...new Set(services.map((s) => leadOf(list, s)))];
+  const units = new Map(
+    leads.map((lead): [string, Unit] => [
+      lead.name,
+      {
+        lead,
+        names: list.services
+          .filter((s) => s === lead || s.with === lead.name)
+          .map((s) => s.name),
+      },
+    ]),
+  );
+  const ask = new Map<string, ServiceDef[]>();
+  for (const lead of leads) {
+    if (!lead.read_from || lead.container) continue;
+    const on = primaryOf(lead, list, c.fleetHome);
+    if (on === null)
+      (units.get(lead.name) as Unit).problem =
+        "how it is made is read from its running containers, and it runs nowhere; start it on one machine first";
+    else ask.set(on, [...(ask.get(on) ?? []), lead]);
+  }
+  await Promise.all(
+    [...ask].map(async ([on, defs]) => {
+      const got = await readOn(c, on, defs, false).catch((e) =>
+        String(e.message),
+      );
+      for (const lead of defs) {
+        const unit = units.get(lead.name) as Unit;
+        const r =
+          typeof got === "string"
+            ? undefined
+            : got.find((x) => x.name === lead.name);
+        // What FleetCommand made is in the list; what runs has this machine's own names for its volumes.
+        if (lead.containers && (r === undefined || r.ours)) continue;
+        if (r === undefined || r.problem) {
+          unit.problem = `how it is made could not be read on ${on}: ${r?.problem ?? got}`;
+          continue;
+        }
+        unit.read = r;
+        unit.lead = { ...lead, containers: r.containers, read_on: on };
+      }
+    }),
+  );
+  return units;
+}
+
+/** The definitions of these services, from the machine that runs them. */
+async function readOn(
+  c: SetupContext,
+  on: string,
+  defs: ServiceDef[],
+  store: boolean,
+): Promise<ReadService[]> {
+  const m = c.fleet.machines.find((x) => x.name === on);
+  if (m === undefined) throw new Error("it is not one of the fleet's machines");
+  if (m.away) throw new Error(m.away);
+  const r = await c.fleet.fleetctl(on, ["services", "read", "-"], {
+    timeoutMs: 60_000,
+    input: JSON.stringify({
+      services: defs.map((d) => ({ name: d.name, from: d.read_from })),
+      store,
+    }),
+  });
+  try {
+    const v = JSON.parse(r.out) as ReadService[];
+    if (r.code === 0 && Array.isArray(v)) return v;
+  } catch {}
+  throw new Error(
+    /^Usage/m.test(`${r.err}\n${r.out}`)
+      ? "its fleetctl is older than this; bring it to this version: fleetctl upgrade"
+      : said(r),
+  );
+}
+
 /** Every service with every machine: whether it can run it there, else the reason. */
 export async function choices(c: SetupContext): Promise<ChoicesView> {
   const list = readList(c.fleetHome) ?? { services: [] };
+  const units = await unitsOf(c, list);
+  const leads = [...units.values()].map((u) => u.lead);
   const answers = new Map(
     await Promise.all(
       c.fleet.machines.map(
-        async (m) =>
-          [m.name, await askFacts(c.fleet, m, list.services)] as const,
+        async (m) => [m.name, await askFacts(c.fleet, m, leads)] as const,
       ),
     ),
   );
@@ -138,18 +239,26 @@ export async function choices(c: SetupContext): Promise<ChoicesView> {
       away: m.away ?? null,
     })),
     services: list.services.map((s) => {
-      const primary = primaryOf(s, list, c.fleetHome);
+      const u = units.get(leadOf(list, s).name) as Unit;
+      const primary = primaryOf(u.lead, list, c.fleetHome);
       return {
         name: s.name,
         primary,
-        backup: s.backup ?? null,
+        backup: u.lead.backup ?? null,
         choices: c.fleet.machines.map((m) => {
           const why =
             m.name === primary
               ? undefined
-              : whyNot(s, m.name, answers.get(m.name) as Answer);
+              : (u.problem ??
+                whyNot(
+                  u.lead,
+                  m.name,
+                  answers.get(m.name) as Answer,
+                  u.read !== undefined,
+                ));
           return { machine: m.name, ok: why === undefined, why: why ?? "" };
         }),
+        together: u.names.filter((n) => n !== s.name),
       };
     }),
   };
@@ -168,229 +277,6 @@ function primaryOf(
 
 // ------------------------------------------------------------ the steps
 
-/** The arguments that make this container, not started. A secret is named only: Docker reads it from its environment. */
-export function createArgs(
-  service: string,
-  c: ContainerDef,
-  /** The machine's own name for a volume or folder, where it differs from the definition's. */
-  names: Record<string, string> = {},
-  /** Its volumes get a copy of the data: Docker must not put the image's own files in them first. */
-  copied = false,
-): string[] {
-  const pairs = (flag: string, xs: string[] = []) =>
-    xs.flatMap((x) => [flag, x]);
-  return [
-    "docker",
-    "create",
-    "--name",
-    c.name,
-    // Only the one that runs may come back by itself with Docker; `start` sets the list's own rule.
-    "--restart",
-    "no",
-    ...pairs("--label", [
-      `fleet.service=${service}`,
-      `fleet.definition=${definitionId(c)}`,
-    ]),
-    ...pairs("--publish", c.ports),
-    ...pairs(
-      "--volume",
-      (c.volumes ?? []).map((v) => {
-        const own = copied && v.data !== "fresh" && !isFolder(v.name);
-        return `${names[v.name] ?? v.name}:${v.path}${own ? ":nocopy" : ""}`;
-      }),
-    ),
-    ...pairs(
-      "--env",
-      Object.entries(c.env ?? {}).map(([k, v]) => `${k}=${v}`),
-    ),
-    ...pairs("--env", Object.keys(c.secrets ?? {})),
-    ...pairs("--add-host", c.extra_hosts),
-    c.image,
-    ...(c.args ?? []),
-  ];
-}
-
-/** One container on one machine, as the steps handle it. */
-class Container {
-  private made = false;
-  private roomFor: string | undefined;
-  private renamed: string | undefined;
-  private started = false;
-  private stopped: string | undefined;
-
-  constructor(
-    private readonly c: SetupContext,
-    private readonly def: ServiceDef,
-    readonly machine: string,
-    /** The move whose copy of the data this one gets; it then starts with volumes of its own. */
-    private readonly move?: string,
-  ) {}
-
-  private get box(): ContainerDef {
-    return this.def.container as ContainerDef;
-  }
-
-  private docker(args: string[], timeoutMs = 60_000): Promise<Ran> {
-    return this.c.fleet.run(this.machine, ["docker", ...args], { timeoutMs });
-  }
-
-  private async must(args: string[], timeoutMs?: number): Promise<Ran> {
-    const r = await this.docker(args, timeoutMs);
-    if (r.code !== 0) throw new Error(said(r));
-    return r;
-  }
-
-  /** The container of this name that is there now. */
-  async seen(): Promise<ContainerSeen | undefined> {
-    const r = await this.docker([
-      "container",
-      "inspect",
-      "--format",
-      '{{.State.Status}}\t{{.Config.Image}}\t{{index .Config.Labels "fleet.service"}}\t{{index .Config.Labels "fleet.definition"}}\t{{.HostConfig.RestartPolicy.Name}}',
-      this.box.name,
-    ]);
-    if (r.code !== 0) {
-      if (/no such container/i.test(r.err)) return undefined;
-      throw new Error(said(r));
-    }
-    const [state = "", image = "", service = "", definition = "", rule = ""] =
-      r.out.trim().split("\t");
-    this.rule = rule || "no";
-    return { name: this.box.name, state, image, service, definition };
-  }
-  private rule = "no";
-
-  async pull(): Promise<string> {
-    const had = await this.docker(["image", "inspect", this.box.image]);
-    if (had.code === 0) return "it is there already";
-    const r = await this.docker(["pull", "--quiet", this.box.image], 600_000);
-    if (r.code === 124)
-      throw new Error(
-        "it took longer than 10 minutes; what came is kept, so try again",
-      );
-    if (r.code !== 0) throw new Error(said(r));
-    return "it is there now";
-  }
-
-  async create(): Promise<string> {
-    const was = await this.seen();
-    if (was !== undefined) {
-      if (!ours(this.def, was))
-        throw new Error(
-          `a container called ${was.name} that FleetCommand did not make is there`,
-        );
-      // One made by hand from the same image, stopped by an earlier move, is used as it is.
-      if (
-        this.move === undefined &&
-        (was.service === "" || was.definition === definitionId(this.box))
-      )
-        return "it is there already";
-      if (was.state === "running")
-        throw new Error(`an older ${was.name} is running there`);
-      const old = `${was.name}-old-${Date.now()}`;
-      await this.must(["rename", was.name, old]);
-      this.renamed = old;
-    }
-    const volumes = this.box.volumes ?? [];
-    let names: Record<string, string> = {};
-    // A folder's path is the machine's own (`~` is its home), so that machine is asked.
-    if (
-      this.move !== undefined ||
-      volumes.some((v) => v.name.startsWith("~"))
-    ) {
-      this.roomFor = this.move ?? String(Date.now());
-      names = await askData(this.c.fleet, this.machine, {
-        op: "make",
-        id: this.roomFor,
-        volumes,
-        data: this.move !== undefined,
-      });
-    }
-    const args = createArgs(
-      this.def.name,
-      this.box,
-      names,
-      this.move !== undefined,
-    );
-    const secrets = Object.entries(this.box.secrets ?? {}).flatMap(
-      ([k, name]) => ["--secret", `${name}=${k}`],
-    );
-    const r = secrets.length
-      ? await this.c.fleet.fleetctl(
-          this.machine,
-          ["run", ...secrets, "--", ...args],
-          { timeoutMs: 60_000 },
-        )
-      : await this.docker(args.slice(1));
-    if (r.code !== 0) throw new Error(said(r));
-    this.made = true;
-    return this.renamed ? `made; the older one is ${this.renamed} now` : "made";
-  }
-
-  async uncreate(): Promise<string> {
-    const did: string[] = [];
-    if (this.made) {
-      await this.must(["rm", this.box.name]); // without --volumes: no volume goes with it
-      this.made = false;
-      did.push("the new container is removed");
-    }
-    if (this.roomFor !== undefined) {
-      const gone = await askData<string[]>(this.c.fleet, this.machine, {
-        op: "unmake",
-        id: this.roomFor,
-      });
-      this.roomFor = undefined;
-      if (gone.length) did.push("the copy of its data there is removed");
-    }
-    if (this.renamed) {
-      await this.must(["rename", this.renamed, this.box.name]);
-      this.renamed = undefined;
-      did.push("the older one has its name back");
-    }
-    return did.join("; ");
-  }
-
-  async start(): Promise<string> {
-    if ((await this.seen())?.state === "running") return "it runs already";
-    this.started = true;
-    await this.must([
-      "update",
-      "--restart",
-      this.box.restart ?? "unless-stopped",
-      this.box.name,
-    ]);
-    await this.must(["start", this.box.name]);
-    return "started";
-  }
-
-  async unstart(): Promise<string> {
-    if (!this.started) return "";
-    await this.must(["update", "--restart", "no", this.box.name]);
-    await this.must(["stop", this.box.name], 90_000);
-    this.started = false;
-    return "the new one is stopped";
-  }
-
-  async stop(): Promise<string> {
-    const was = await this.seen();
-    if (was === undefined) return "there is none";
-    if (was.state !== "running") return "it does not run";
-    this.stopped = this.rule;
-    // `always` would bring it back at Docker's next start, beside the new one.
-    await this.must(["update", "--restart", "no", this.box.name]);
-    await this.must(["stop", this.box.name], 90_000);
-    return "stopped; it and its data stay there";
-  }
-
-  async unstop(): Promise<string> {
-    if (this.stopped === undefined) return "";
-    await this.must(["update", "--restart", this.stopped, this.box.name]);
-    await this.must(["start", this.box.name]);
-    this.stopped = undefined;
-    return "the old one runs again";
-  }
-}
-
 /** Ask the new one until it answers. */
 async function untilAnswers(
   c: SetupContext,
@@ -398,7 +284,8 @@ async function untilAnswers(
   machine: string,
 ): Promise<string> {
   const sleep = c.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const within = c.probeWithinMs ?? 90_000;
+  const within =
+    c.probeWithinMs ?? (boxesOf(def).length > 1 ? 300_000 : 90_000);
   const t0 = Date.now();
   for (;;) {
     const r = await c.fleet.fleetctl(machine, ["services", "probe", "-"], {
@@ -414,29 +301,20 @@ async function untilAnswers(
   }
 }
 
-/** Write one service's machines into the list and tell every machine; `must`: the ones that have to know. */
+/** Change services in the list and tell every machine; `must`: the ones that have to know. */
 async function point(
   c: SetupContext,
-  name: string,
-  to: { host: string | null; backup: string | null },
+  names: string[],
+  change: (s: ServiceDef) => ServiceDef,
   must: string[],
 ): Promise<string> {
   const f = readList(c.fleetHome);
   if (f === undefined) throw new Error("the services list is gone");
   writeList(c.fleetHome, {
     ...f,
-    services: f.services.map((s) => {
-      if (s.name !== name) return s;
-      const { host: _h, primary: _p, backup: _b, ...rest } = s;
-      return stamped(
-        {
-          ...rest,
-          ...(to.host === null ? { primary: null } : { host: to.host }),
-          ...(to.backup === null ? {} : { backup: to.backup }),
-        },
-        c.fleet.here,
-      );
-    }),
+    services: f.services.map((s) =>
+      names.includes(s.name) ? stamped(change(s), c.fleet.here, s.changed) : s,
+    ),
   });
   const missed = await syncList(c.fleetHome, c.fleet);
   const bad = missed.filter((m) => must.includes(m.name));
@@ -447,8 +325,129 @@ async function point(
     : "every machine knows it";
 }
 
+/** `s` on these machines. */
+function placed(
+  s: ServiceDef,
+  to: { host: string | null; backup: string | null },
+): ServiceDef {
+  const { host: _h, primary: _p, backup: _b, ...rest } = s;
+  return {
+    ...rest,
+    ...(to.host === null ? { primary: null } : { host: to.host }),
+    ...(to.backup === null ? {} : { backup: to.backup }),
+  };
+}
+
 /** A move's own number, in names of volumes and folders. */
 const moveId = () => new Date().toISOString().replace(/\D/g, "").slice(0, 17);
+
+/** What a change of a unit needs to know, worked out once. */
+interface Way {
+  c: SetupContext;
+  plan: Plan;
+  unit: Unit;
+  from: string | null;
+  to: string;
+}
+
+/** Where its containers find what they reach on the machine they were made on. Undefined: on the new machine itself. */
+async function gatewayOf(
+  { c, plan, unit: { lead }, to }: Way,
+  list: ServicesFile,
+): Promise<{ address?: string; refused?: string }> {
+  const reaches = boxesOf(lead).some((b) =>
+    b.extra_hosts?.some((h) => h.endsWith(":host-gateway")),
+  );
+  if (!reaches || lead.read_on === undefined) return {};
+  const used = (lead.uses ?? []).flatMap((n) => {
+    const s = list.services.find((x) => x.name === n);
+    const on = s && primaryOf(s, list, c.fleetHome);
+    return s && on ? [{ s, on }] : [];
+  });
+  const machines = [...new Set(used.map((u) => u.on))];
+  if (machines.length > 1)
+    return {
+      refused: `it reaches ${used.map((u) => `${u.s.name} on ${u.on}`).join(" and ")}, and can find only one machine; put them on one machine first`,
+    };
+  const on = machines[0] ?? lead.read_on;
+  if (on === to) return {};
+  const m = c.fleet.machines.find((x) => x.name === on);
+  const facts: Answer = m
+    ? await askFacts(c.fleet, m, [])
+    : { away: "it is not one of the fleet's machines" };
+  const address = "away" in facts ? undefined : facts.address;
+  if (address === undefined)
+    return {
+      refused: `what it reaches on ${on} could not be found from ${to}: ${"away" in facts ? facts.away : `${on} has no address in a private network; connect it to one, for example with Tailscale`}`,
+    };
+  for (const { s } of used) {
+    const http = s.probe.http?.replace(
+      /\/\/(?:127\.0\.0\.1|localhost)(?=[:/]|$)/,
+      `//${address}`,
+    );
+    if (http === undefined || http === s.probe.http) continue;
+    const r = await c.fleet.fleetctl(to, ["services", "probe", "-"], {
+      timeoutMs: 30_000,
+      input: JSON.stringify({ ...s, probe: { ...s.probe, http } }),
+    });
+    if (r.code !== 0)
+      return {
+        refused: `it needs ${s.name}, which runs on ${on} and does not answer ${to} at ${new URL(http).host}; let ${s.name} listen on every address of ${on} (0.0.0.0, not 127.0.0.1) and let ${on}'s firewall pass it, or move ${s.name} to ${to} first`,
+      };
+  }
+  plan.notes.push(
+    used.length
+      ? `${used.map((u) => u.s.name).join(" and ")} stay on ${on}; it reaches them there, at ${address}.`
+      : `Programs of ${on} that it uses it goes on reaching there, at ${address}. One that listens for its own machine only (127.0.0.1) does not answer it.`,
+  );
+  return { address };
+}
+
+/** The images that no registry has: they come from the machine that runs it. */
+async function imagesToSend(
+  { c, plan, unit, from }: Way,
+  fresh: string[],
+): Promise<
+  { from: string; images: Set<string>; ids: Record<string, string> } | undefined
+> {
+  if (from === null || !fresh.length || !unit.lead.read_from) return undefined;
+  const on = async (m: string, args: string[]) =>
+    c.fleet.run(m, ["docker", ...args], { timeoutMs: 30_000 });
+  const ids = unit.read?.unnamed ?? {};
+  const all = [...new Set(boxesOf(unit.lead).map((b) => b.image))];
+  const sizes = await Promise.all(
+    all.map(async (image): Promise<[string, number] | undefined> => {
+      const there = await Promise.all(
+        fresh.map((m) => on(m, ["image", "inspect", image])),
+      );
+      if (there.every((r) => r.code === 0)) return undefined;
+      if (
+        !ids[image] &&
+        (await on(from, ["manifest", "inspect", image])).code === 0
+      )
+        return undefined;
+      const r = await on(from, [
+        ...["image", "inspect", "--format", "{{.Size}}"],
+        ids[image] ?? image,
+      ]);
+      // Neither there nor here: Docker's own words at the step say it best.
+      return r.code === 0 ? [image, Number(r.out.trim()) || 0] : undefined;
+    }),
+  );
+  const send = sizes.filter((x) => x !== undefined);
+  if (!send.length) return undefined;
+  const bytes = send.reduce((n, [, b]) => n + b, 0);
+  plan.notes.push(
+    `${send.length === all.length ? (all.length === 1 ? "Its image is" : "Its images are") : `${send.length} of its images ${send.length === 1 ? "is" : "are"}`} in no registry, so ${send.length === 1 ? "it is" : "they are"} copied from ${from} first, while it still runs there: at most ${size(bytes)}${long(bytes)}.`,
+  );
+  return { from, images: new Set(send.map(([i]) => i)), ids };
+}
+
+/** About how long this much takes between two machines at home, when that is long. */
+const long = (bytes: number) => {
+  const minutes = Math.round(bytes / (4 * 1024 ** 2) / 60);
+  return minutes >= 5 ? `, about ${minutes} minutes` : "";
+};
 
 /** What a choice means, step by step. Nothing is changed here. */
 export async function planChange(
@@ -457,9 +456,10 @@ export async function planChange(
   change: Change,
 ): Promise<Plan> {
   const list = readList(c.fleetHome);
-  const def = list?.services.find((s) => s.name === name);
+  const asked = list?.services.find((s) => s.name === name);
   const none = (refused: string): Plan => ({
     service: name,
+    together: [name],
     from: null,
     to: null,
     backup: null,
@@ -467,10 +467,11 @@ export async function planChange(
     notes: [],
     steps: [],
   });
-  if (list === undefined || def === undefined)
+  if (list === undefined || asked === undefined)
     return none(`no service named ${name} in the list`);
-  const from = primaryOf(def, list, c.fleetHome);
-  const wasBackup = def.backup ?? null;
+  const lead = leadOf(list, asked);
+  const from = primaryOf(lead, list, c.fleetHome);
+  const wasBackup = lead.backup ?? null;
   const wanted = (n: string) => machineNamed(c.fleetHome, c.fleet, n);
   for (const n of [change.primary, change.backup])
     if (n && wanted(n) === undefined)
@@ -486,6 +487,7 @@ export async function planChange(
         : (wanted(change.backup)?.name ?? null);
   const plan: Plan = {
     service: name,
+    together: [name],
     from,
     to,
     backup,
@@ -511,13 +513,35 @@ export async function planChange(
       ? [backup]
       : []),
   ];
-  const check = async (n: string): Promise<string | undefined> => {
-    const why = whyNot(def, n, await askFacts(c.fleet, machine(n), [def]));
-    return why && `${n} cannot run ${name}: ${why}`;
+  // To take a backup away, nobody has to be asked how it is made.
+  const unit: Unit = fresh.length
+    ? ((await unitsOf(c, list, [asked])).get(lead.name) as Unit)
+    : {
+        lead,
+        names: list.services
+          .filter((s) => s === lead || s.with === lead.name)
+          .map((s) => s.name),
+      };
+  const { lead: def, read } = unit;
+  const all = unit.names.join(", ");
+  plan.together = unit.names;
+  if (unit.problem) return refuse(unit.problem);
+  const secretsCome = (read?.secrets.length ?? 0) > 0;
+  const check = async (
+    n: string,
+    come = secretsCome,
+  ): Promise<string | undefined> => {
+    const facts = await askFacts(c.fleet, machine(n), [def]);
+    const why = whyNot(def, n, facts, come);
+    return why && `${n} cannot run ${def.name}: ${why}`;
   };
-  const whys = await Promise.all(fresh.map(check));
+  const whys = await Promise.all(fresh.map((n) => check(n)));
   const why = whys.find((w) => w !== undefined);
   if (why !== undefined) return refuse(why);
+  const boxes = boxesOf(def);
+  const many = boxes.length > 1;
+  if (unit.names.length > 1)
+    plan.notes.push(`${unit.names.join(", ")} move together: they are one.`);
 
   for (const n of fresh)
     plan.steps.push({
@@ -528,68 +552,119 @@ export async function planChange(
         return "it can";
       },
     });
-  const kept = keptOf(def.container?.volumes);
-  const move = moves && from !== null && kept.length ? moveId() : undefined;
-  /** What the new one answered. */
-  let saw: string | undefined;
+  const kept = boxes.flatMap((b) => keptOf(b.volumes));
+  const move =
+    moves && from !== null && boxes.length && (kept.length || def.read_from)
+      ? moveId()
+      : undefined;
+  const moveIds = boxes.map(
+    (_b, i) => `${move}${many ? String(i).padStart(2, "0") : ""}`,
+  );
+  /** What the new ones answered. */
+  const saw = new Map<string, string>();
+  const before = new Map(list.services.map((s) => [s.name, s]));
   const tell: Step = {
-    text: `Tell every machine: ${name} runs on ${to}${backup ? `, its backup is ${backup}` : ", without a backup"}`,
+    text: `Tell every machine: ${all} ${unit.names.length > 1 ? "run" : "runs"} on ${to}${backup ? `, its backup is ${backup}` : ", without a backup"}`,
     run: async () => {
       // The list says it is up at once, not only after the new machine's next check.
-      if (saw !== undefined)
-        noteAnswer(c.fleetHome, to, { name, ok: true, saw });
-      const told = await point(c, name, { host: to, backup }, [
-        to,
-        ...(from ? [from] : []),
-        ...(backup ? [backup] : []),
-      ]);
+      for (const [n, s] of saw)
+        noteAnswer(c.fleetHome, to, { name: n, ok: true, saw: s });
+      const told = await point(
+        c,
+        unit.names,
+        (s) => ({
+          ...placed(s, { host: to, backup }),
+          ...(s.name === def.name && read
+            ? { containers: def.containers, read_on: def.read_on }
+            : {}),
+        }),
+        [to, ...(from ? [from] : []), ...(backup ? [backup] : [])],
+      );
       // From here on the copy is the service's data: the notes for taking it back go.
       if (move !== undefined)
-        await clearCopy(c.fleet, to, move).catch(() => {});
+        for (const id of moveIds)
+          await clearCopy(c.fleet, to, id).catch(() => {});
       return told;
     },
     undo: async () => {
-      await point(c, name, { host: from, backup: wasBackup }, []);
+      await point(
+        c,
+        unit.names,
+        (s) => {
+          const was = before.get(s.name) as ServiceDef;
+          return s.name === def.name
+            ? was
+            : placed(s, { host: was.host ?? null, backup: was.backup ?? null });
+        },
+        [],
+      );
       return `every machine is told: ${from ? `it runs on ${from}` : "it is set up nowhere"}`;
     },
   };
-  if (def.container === undefined) {
+  if (!boxes.length) {
     if (moves) {
       const step = moveProgram(c, name, to, from);
       plan.steps.push({
         ...step,
         run: async () => {
-          saw = await step.run();
-          return saw;
+          const answer = await step.run();
+          saw.set(name, answer);
+          return answer;
         },
       });
+      const users = list.services.filter((s) => s.uses?.includes(name));
+      if (users.length)
+        plan.notes.push(
+          `${users.map((s) => s.name).join(", ")} ${users.length > 1 ? "look" : "looks"} for it on ${from ?? "its machine"} and will not find it on ${to}: move ${users.length > 1 ? "them" : "it"} to ${to} next.`,
+        );
     }
+    if (moves && def.after_move) plan.notes.push(def.after_move);
     plan.steps.push(tell);
     return plan;
   }
 
-  const image = def.container.image;
-  const boxes = new Map(
+  const way: Way = { c, plan, unit, from, to };
+  const gateway = moves ? await gatewayOf(way, list) : {};
+  if (gateway.refused) return refuse(gateway.refused);
+  const send = await imagesToSend(way, fresh);
+  if (read?.secrets.length && from !== null)
+    plan.steps.push(keepSecrets(way, fresh, check));
+  /** A read-only folder is used where it is on the machine its path belongs to. */
+  const inPlace =
+    (n: string): InPlace =>
+    (v) =>
+      v.place === "fleet" && v.read_only === true && n === def.read_on;
+  const groups = new Map(
     fresh.map((n) => [
       n,
-      new Container(c, def, n, n === to ? move : undefined),
+      new Group(c, def, n, boxes, {
+        ...(n === to && move ? { move } : {}),
+        ...(n === to && gateway.address ? { gateway: gateway.address } : {}),
+        ...(send ? { send } : {}),
+        inPlace: inPlace(n),
+      }),
     ]),
   );
-  const box = (n: string) => boxes.get(n) as Container;
+  const group = (n: string) => groups.get(n) as Group;
+  const its = many ? `its ${boxes.length} containers` : "its container";
+  const images = new Set(boxes.map((b) => b.image));
   for (const n of fresh)
     plan.steps.push({
-      text: `Get its image on ${n} (${image})`,
-      run: () => box(n).pull(),
+      text:
+        images.size > 1
+          ? `Get its ${images.size} images on ${n}`
+          : `Get its image on ${n} (${[...images][0]})`,
+      run: () => group(n).pull(),
     });
   // The backup first: nothing that runs is touched until everything that can fail beforehand is done.
   for (const n of [...fresh].reverse())
     plan.steps.push({
       text:
         n === backup
-          ? `Make its container on ${n}, ready but not started`
-          : `Make its container on ${n}`,
-      run: () => box(n).create(),
-      undo: () => box(n).uncreate(),
+          ? `Make ${its} on ${n}, ready but not started`
+          : `Make ${its} on ${n}`,
+      run: () => group(n).create(),
+      undo: () => group(n).uncreate(),
     });
   if (backup !== null && backup === from && moves)
     plan.notes.push(
@@ -618,27 +693,15 @@ export async function planChange(
     if (stuck)
       return refuse(`the one on ${from} could not be stopped: ${stuck}`);
   }
-  const old = from === null ? undefined : new Container(c, def, from);
+  const old = from === null ? undefined : new Group(c, def, from, boxes);
+  const theOld = many
+    ? `the old one on ${from} (${boxes.length} containers)`
+    : `the old one on ${from}`;
   const copy: Step[] = [];
   if (old !== undefined && from !== null && move !== undefined) {
-    const box = def.container.name;
-    let seen: DataSeen;
-    try {
-      if ((await old.seen()) === undefined)
-        return refuse(
-          `there is no container ${box} on ${from}, so its data cannot be found`,
-        );
-      seen = await askData<DataSeen>(
-        c.fleet,
-        from,
-        { op: "look", container: box, volumes: def.container.volumes ?? [] },
-        120_000,
-      );
-    } catch (e) {
-      return refuse(
-        `its data could not be looked at: ${e instanceof Error ? e.message : String(e)}`,
-      );
-    }
+    const looked = await lookAt(way, old, inPlace(to)).catch((e) => reason(e));
+    if (typeof looked === "string") return refuse(looked);
+    const { seen, carried } = looked;
     const target = await askFacts(c.fleet, machine(to), [def]);
     const no = whyNoCopy(
       seen,
@@ -649,69 +712,280 @@ export async function planChange(
     );
     if (no) return refuse(no);
     const much = `${size(seen.bytes)} in ${count(seen.files)}`;
-    plan.notes.push(
-      `${name} is away while its data is copied from ${from} to ${to}: ${much} (${kept.map((v) => v.name).join(", ")}).`,
-      `The old one and its data stay on ${from}, stopped.`,
-    );
+    const names = [
+      ...new Set(
+        carried
+          .flat()
+          .filter((v) => !v.inside)
+          .map((v) => (v.place ? lastPart(v.name) : v.name)),
+      ),
+    ];
+    if (names.length || seen.files)
+      plan.notes.push(
+        `${def.name} is away while its data is copied from ${from} to ${to}: ${much}${long(seen.bytes)}${names.length ? ` (${names.join(", ")})` : ""}.`,
+      );
+    plan.notes.push(`The old one and its data stay on ${from}, stopped.`);
+    const files = carried
+      .flat()
+      .filter((v) => v.place === "fleet" && v.read_only)
+      .map((v) => lastPart(v.name));
+    if (files.length)
+      plan.notes.push(
+        `${[...new Set(files)].join(", ")} ${new Set(files).size > 1 ? "come" : "comes"} from folders of ${def.read_on}. ${to} gets a copy as ${new Set(files).size > 1 ? "they are" : "it is"} now; what is changed on ${def.read_on} later does not reach it.`,
+      );
+    if (seen.outside.length)
+      plan.notes.push(
+        `It also keeps files outside its volumes (${seen.outside.slice(0, 3).join(", ")}${seen.outside.length > 3 ? ` and ${seen.outside.length - 3} more` : ""}); they come along.`,
+      );
     if (seen.changed.length)
       plan.notes.push(
         `${count(seen.changed.length)} of its image ${seen.changed.length === 1 ? "was" : "were"} changed inside the old one (${seen.changed.slice(0, 3).join(", ")}); the new one starts with the image's own.`,
       );
-    const o = { id: move, container: box, volumes: kept, from, to };
-    let packed: TarSum[] = [];
+    const parts = boxes.flatMap((b, i) =>
+      carried[i]?.length
+        ? [
+            {
+              id: moveIds[i] as string,
+              container: b.name,
+              volumes: carried[i],
+              from,
+              to,
+            },
+          ]
+        : [],
+    );
+    const packed: TarSum[][] = [];
     copy.push(
       {
-        text: `Stop the old one on ${from}`,
+        text: `Stop ${theOld}`,
         run: () => old.stop(),
         undo: () => old.unstop(),
       },
-      {
-        text: `Copy its data from ${from} to ${to} (${much})`,
-        run: async () => {
-          try {
-            packed = await copyData(c.fleet, o);
-          } finally {
-            await clearCopy(c.fleet, from, move).catch(() => {});
-          }
-          return "copied";
-        },
-      },
-      {
-        text: "Compare the copy with the old data: files, sizes and checksums",
-        run: () => sameData(c.fleet, o, packed),
-      },
+      ...(parts.length
+        ? [
+            {
+              text: `Copy its data from ${from} to ${to} (${much})`,
+              run: async () => {
+                for (const o of parts)
+                  try {
+                    packed.push(await copyData(c.fleet, o));
+                  } finally {
+                    await clearCopy(c.fleet, from, o.id).catch(() => {});
+                  }
+                return "copied";
+              },
+            },
+            {
+              text: "Compare the copy with the old data: files, sizes and checksums",
+              run: async () => {
+                let [files, bytes] = [0, 0];
+                for (const [i, o] of parts.entries()) {
+                  const same = await sameData(
+                    c.fleet,
+                    o,
+                    packed[i] as TarSum[],
+                  );
+                  files += same.files;
+                  bytes += same.bytes;
+                }
+                return `the same: ${count(files)}, ${size(bytes)}, every checksum`;
+              },
+            },
+          ]
+        : []),
     );
   }
-  const news = box(to);
-  for (const v of def.container.volumes ?? [])
+  const news = group(to);
+  for (const v of boxes.flatMap((b) => b.volumes ?? []))
     if (from !== null && v.data === "fresh")
       plan.notes.push(
         `${v.name} starts empty on ${to}; the one on ${from} stays as it is.`,
       );
-  plan.steps.push(
-    ...copy,
-    {
-      text: `Start it on ${to}`,
-      run: () => news.start(),
-      undo: () => news.unstart(),
-    },
-    {
-      text: `Wait until it answers on ${to}`,
+  if (def.after_move) plan.notes.push(def.after_move);
+  const join = def.fleet_user ? machinesOf(boxes) : [];
+  const inFleet = async (on: string, op: "join" | "leave") => {
+    const r = await c.fleet.fleetctl(on, ["services", op, "-"], {
+      timeoutMs: 600_000,
+      input: JSON.stringify({ user: def.fleet_user, machines: join }),
+    });
+    if (r.code !== 0) throw new Error(`${on}: ${said(r)}`);
+  };
+  // A service that did not answer before is not asked to answer now, but the unit's own always is.
+  const down = new Set(
+    (from === null ? undefined : readCheck(c.fleetHome, from))?.answers
+      .filter((a) => !a.ok)
+      .map((a) => a.name),
+  );
+  const answering = list.services.filter(
+    (s) =>
+      unit.names.includes(s.name) && (s.name === def.name || !down.has(s.name)),
+  );
+  if (join.length && from !== null)
+    plan.steps.push({
+      text: `Take ${join.map((m) => m.name).join(", ")} out of the machines of ${from}`,
       run: async () => {
-        saw = await untilAnswers(c, def, to);
-        return saw;
+        await inFleet(from, "leave");
+        return "done";
+      },
+      undo: async () => {
+        await inFleet(from, "join");
+        return `they are machines of ${from} again`;
+      },
+    });
+  plan.steps.push(...copy, {
+    text: many
+      ? `Start them on ${to}, one after the other`
+      : `Start it on ${to}`,
+    run: () => news.start(),
+    undo: () => news.unstart(),
+  });
+  if (join.length)
+    plan.steps.push({
+      text: `Add ${join.map((m) => m.name).join(", ")} to the machines of ${to}`,
+      run: async () => {
+        await inFleet(to, "join");
+        return "done";
+      },
+      undo: async () => {
+        await inFleet(to, "leave");
+        return `they are taken out of ${to}'s machines`;
+      },
+    });
+  plan.steps.push(
+    {
+      text: `Wait until ${answering.length > 1 ? `${answering.map((s) => s.name).join(", ")} answer` : "it answers"} on ${to}`,
+      run: async () => {
+        for (const s of answering)
+          saw.set(
+            s.name,
+            await untilAnswers(
+              c,
+              s.name === def.name
+                ? def
+                : { ...s, containers: def.containers as ContainerDef[] },
+              to,
+            ),
+          );
+        return [...new Set(saw.values())].join("; ");
       },
     },
     tell,
   );
   if (old !== undefined && move === undefined) {
     plan.steps.push({
-      text: `Stop the old one on ${from}`,
+      text: `Stop ${theOld}`,
       run: () => old.stop(),
       undo: () => old.unstop(),
     });
   }
   return plan;
+}
+
+/** What each of its containers takes along, and how much that is. A string: why it cannot be moved. */
+async function lookAt(
+  { c, unit: { lead }, from }: Way,
+  old: Group,
+  inPlace: InPlace,
+): Promise<{ seen: DataSeen; carried: Carried[][] } | string> {
+  const boxes = boxesOf(lead);
+  try {
+    const gone = await old.lacking();
+    if (gone.length)
+      return `there is no container ${gone.join(", ")} on ${from}, so its data cannot be found`;
+    // A volume that several of them use travels once, with the first.
+    const had = new Set<string>();
+    const carried = boxes.map((b) =>
+      keptOf(b.volumes).filter((v): v is Carried => {
+        if (v.place === "repo" || inPlace(v) || had.has(v.name)) return false;
+        had.add(v.name);
+        return true;
+      }),
+    );
+    const looks = await Promise.all(
+      boxes.map((b, i) => {
+        const its = carried[i] as Carried[];
+        return askData<DataSeen>(
+          c.fleet,
+          from as string,
+          {
+            op: "look",
+            container: b.name,
+            volumes: its,
+            also: (b.volumes ?? [])
+              .filter((v) => !its.includes(v))
+              .map((v) => v.path),
+            with: boxes.map((x) => x.name),
+          },
+          120_000,
+        );
+      }),
+    );
+    for (const [i, l] of looks.entries())
+      carried[i]?.push(
+        ...l.outside.map(
+          (path): Carried => ({ name: path, path, inside: true }),
+        ),
+      );
+    const every = <
+      K extends "outside" | "changed" | "unlisted" | "shared" | "single",
+    >(
+      k: K,
+    ) => [...new Set(looks.flatMap((l) => l[k]))];
+    return {
+      carried,
+      seen: {
+        bytes: looks.reduce((n, l) => n + l.bytes, 0),
+        files: looks.reduce((n, l) => n + l.files, 0),
+        counted: looks.every((l) => l.counted),
+        outside: every("outside"),
+        changed: every("changed"),
+        unlisted: every("unlisted"),
+        shared: every("shared"),
+        single: every("single"),
+        free_mb: looks[0]?.free_mb ?? null,
+      },
+    };
+  } catch (e) {
+    return `its data could not be looked at: ${reason(e)}`;
+  }
+}
+
+/** Its secret settings go from the containers into the secret store, there and on every machine that gets them. */
+function keepSecrets(
+  { c, unit, from }: Way,
+  fresh: string[],
+  check: (n: string, come?: boolean) => Promise<string | undefined>,
+): Step {
+  const { lead, read } = unit;
+  const secrets = (read as ReadService).secrets;
+  const on = from as string;
+  return {
+    text: `Keep its ${secrets.length === 1 ? "secret setting" : `${secrets.length} secret settings`} (passwords, keys) in the secret store of ${[on, ...fresh].join(", ")}`,
+    run: async () => {
+      const [now] = await readOn(c, on, [lead], true);
+      if (now?.problem) throw new Error(now.problem);
+      if (JSON.stringify(now?.containers) !== JSON.stringify(lead.containers))
+        throw new Error(
+          `it was changed on ${on} meanwhile; choose again to see the steps as they are now`,
+        );
+      // This machine reaches the others; a store that has a name already keeps it when the value is the same.
+      await c.fleet.fleetctl(c.fleet.here, ["secret", "sync"], {
+        timeoutMs: 120_000,
+      });
+      for (const n of fresh) {
+        const m = c.fleet.machines.find((x) => x.name === n) as FleetMachine;
+        const facts = await askFacts(c.fleet, m, [lead]);
+        for (const s of secrets)
+          if ("away" in facts || !facts.secrets[s])
+            await c.fleet.fleetctl(n, ["secret", "pull", s], {
+              timeoutMs: 60_000,
+            });
+        const w = await check(n, false);
+        if (w) throw new Error(w);
+      }
+      return "they are there; none is shown anywhere";
+    },
+  };
 }
 
 /** A service that is a program, not a container: `services move` does it, with its own way back. */
@@ -768,7 +1042,7 @@ export interface StepNow {
   result: string;
 }
 
-const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Do the steps in order; `see` is told after every change. A step that fails puts back what was done, last first. */
 export async function runSteps(
@@ -787,7 +1061,7 @@ export async function runSteps(
     try {
       set(i, "done", await s.run());
     } catch (e) {
-      const failed = why(e);
+      const failed = reason(e);
       set(i, "failed", failed);
       const left: string[] = [];
       for (let k = i; k >= 0; k--) {
@@ -798,7 +1072,7 @@ export async function runSteps(
           if (k < i && back) set(k, "undone", back);
           else if (back) set(k, "failed", `${failed}; ${back}`);
         } catch (e2) {
-          left.push(`${(steps[k] as Step).text}: ${why(e2)}`);
+          left.push(`${(steps[k] as Step).text}: ${reason(e2)}`);
         }
       }
       return {

@@ -90,6 +90,11 @@ export function alsoOn(choice) {
   const can = arr(choice.choices).filter((m) => m.ok && m.machine !== choice.primary).map((m) => m.machine);
   return can.length ? can.join(", ") : arr(choice.choices).some((m) => m.machine !== choice.primary) ? "no other now" : "there is no other machine";
 }
+/** What moves with a service, or "": the parts of a group, or two sites that one container serves. */
+export function movesWith(choice) {
+  const others = arr(choice?.together);
+  return others.length ? `Moves together with ${others.join(", ")}` : "";
+}
 /** The one reason every other machine has (a lock, or how it is made), or "" when they differ or one can. */
 export function sameReason(choice) {
   const others = arr(choice?.choices).filter((m) => m.machine !== choice.primary);
@@ -183,7 +188,7 @@ function openEdit(name, cx) {
 function askSteps(e, choice, cx) {
   e.asking = true; e.err = ""; cx.notify();
   cx.spawn(async (cx) => {
-    const r = await fleetctlNow("local", [...setArgs(choice, e.draft), "--dry-run"], { json: true }, 120000).catch((x) => ({ ok: false, err: String(x?.message ?? x) }));
+    const r = await fleetctlNow("local", [...setArgs(choice, e.draft), "--dry-run"], { json: true }, 240000).catch((x) => ({ ok: false, err: String(x?.message ?? x) }));
     e.asking = false;
     if (r.ok && r.json) e.plan = r.json; else e.err = r.err || "fleetctl gave no steps.";
     cx.notify();
@@ -290,7 +295,8 @@ function editPanel(t, row, cx) {
 
 function tableRow(t, row, cx) {
   const choice = CH.by[row.name];
-  const why = row.locked ?? sameReason(choice);
+  const why = sameReason(choice) || row.locked;
+  const others = movesWith(choice);
   const open = ED.open?.name === row.name;
   return v_flex().id(`mp-sv-r-${row.name}`).w_full().py(T.sp.sm).px(T.sp.md).rounded(T.r.ctrl).when(!open, (e) => e.hover((s) => s.bg(t.hover)))
     .child(h_flex().w_full().gap(T.sp.lg).items_center().min_h(T.h.row)
@@ -298,6 +304,7 @@ function tableRow(t, row, cx) {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(T.text.sm).font_medium().child(row.name))
         .child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(row.saw ? `${row.what} · ${row.saw}` : row.what))
+        .when(Boolean(others), (e) => e.child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(others)))
         .when(Boolean(why), (e) => e.child(lockLine(t, `mp-sv-r-${row.name}`, why, Boolean(row.locked)))))
       .child(hostCell(t, `mp-sv-h-${row.name}`, row.host === "every" ? "every machine" : row.host ?? "not set up", Boolean(row.host)))
       .child(hostCell(t, `mp-sv-b-${row.name}`, row.host === "every" ? "—" : row.backup ?? "none", Boolean(row.backup)))
