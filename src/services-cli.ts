@@ -37,8 +37,8 @@ import {
 import type { DataDocker } from "./services-data.ts";
 import { openFleet, type ServicesFleet, syncList } from "./services-fleet.ts";
 import { migrate } from "./services-migrate.ts";
-import { startService, stopService } from "./services-program.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
+import { startService, stopService } from "./services-program.ts";
 import { readList } from "./services-store.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";

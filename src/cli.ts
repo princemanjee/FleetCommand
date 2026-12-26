@@ -52,7 +52,6 @@ import { readOnlyRefusal } from "./deep-search.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
-import { runTestsCommand } from "./test-queue-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -157,6 +156,7 @@ import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
 import { runTermCommand } from "./term-cli.ts";
+import { runTestsCommand } from "./test-queue-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import {
   type InstalledPlace,

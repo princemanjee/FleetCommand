@@ -19,8 +19,8 @@ import { SHIP_CLASSES } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
 export const BRIDGE_LOG_SCHEMA_VERSION = 1;
 export const SHIP_BRANCH_PREFIX = "fleet/ship/sprint-";

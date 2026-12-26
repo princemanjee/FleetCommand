@@ -139,6 +139,26 @@ export const LEVEL_HOOK_TOOLS = "*";
 export const HOOK_DID_NOT_RUN =
   "Refused: the guard that holds your shell to your template's commands did not run (an older fleetctl has no `guard level`, or fleetctl could not be started). No shell command runs without it. Do not try another way: tell the rank above you in one line that fleetctl on this machine needs upgrading.";
 
+/** What the agent reads when the guard gave no answer in time. */
+export const HOOK_TOO_SLOW =
+  "Refused: the guard that checks each of your tool calls gave no answer in time, and nothing runs unchecked. Try the same call once more; if it is refused like this again, tell the rank above you in one line that fleetctl on this machine is too slow or stuck.";
+
+/**
+ * The guard's time limits, each inside the next. The guard stops its own look at git after
+ * LEVEL_GUARD_LIMIT_MS (src/level-bash.ts); the hook line stops a guard that does not end after
+ * HOOK_LIMIT_S and refuses; HOOK_TIMEOUT_S is Claude Code's own limit, which must never be
+ * reached: a hook that overruns it does not stop the call (seen on Claude Code 2.1.358).
+ */
+export const HOOK_LIMIT_S = 25;
+export const HOOK_TIMEOUT_S = 60;
+
+/** How the guard is told which plan item a level holds. */
+const HOLDS_FLAG: Readonly<Partial<Record<TemplateLevel, string>>> = {
+  captain: "--ship",
+  commodore: "--station",
+  admiral: "--planet",
+};
+
 /**
  * The settings that hold a launch's shell to its template (`fleetctl guard level`, run by
  * Claude Code before each shell command; src/level-bash.ts), as the JSON `--settings` takes.
@@ -147,9 +167,11 @@ export function levelHookSettings(
   level: TemplateLevel,
   repoRoot: string | undefined,
   program: string[] = selfCommand(),
-  /** The Ship a Captain holds: it sets done only that Ship's Tasks. */
-  ship?: string,
+  /** The plan item the level holds (a Ship, a Space Station, a Planet): it sets done only what is below it. */
+  holds?: string,
+  limitS: number = HOOK_LIMIT_S,
 ): string {
+  const flag = HOLDS_FLAG[level];
   const guard = [
     ...program,
     "guard",
@@ -157,20 +179,30 @@ export function levelHookSettings(
     "--level",
     level,
     ...(repoRoot === undefined ? [] : ["--repo", repoRoot]),
-    ...(ship === undefined ? [] : ["--ship", ship]),
+    ...(holds === undefined || flag === undefined ? [] : [flag, holds]),
   ]
     .map(hookWord)
     .join(" ");
   // Fails closed in the shell itself (review 0009, finding 4): only exit 0 lets a command run.
   // The guard's own refusal is exit 2 with its words; any other end (an older fleetctl that has
   // no `guard level`, a program that is not found) is turned into a refusal that says why.
-  const command = `${guard}; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo "${HOOK_DID_NOT_RUN.replace(/`/g, "'")}" >&2; exit 2`;
+  // The guard runs beside a clock that ends it after `limitS`: a killed program ends above 128.
+  // The clock's own sleep is stopped with it, and holds none of the hook's pipes open.
+  const timed = [
+    `exec 3<&0; ${guard} <&3 & g=$!`,
+    `{ sleep ${limitS} & s=$!; trap "kill $s; exit 0" TERM; wait $s; kill -9 $g; } >/dev/null 2>&1 3<&- & w=$!`,
+    "wait $g; c=$?; kill $w 2>/dev/null",
+  ].join("; ");
+  const command = `${timed}; [ "$c" = 0 ] && exit 0; if [ "$c" -gt 128 ]; then echo "${HOOK_TOO_SLOW}" >&2; elif [ "$c" != 2 ]; then echo "${HOOK_DID_NOT_RUN.replace(/`/g, "'")}" >&2; fi; exit 2`;
   return JSON.stringify({
     hooks: {
       // Every tool goes through the guard: the shell is held to the template, the reading tools
       // are kept off the secret files, and a tool that is not on the level's list is refused.
       PreToolUse: [
-        { matcher: LEVEL_HOOK_TOOLS, hooks: [{ type: "command", command }] },
+        {
+          matcher: LEVEL_HOOK_TOOLS,
+          hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_S }],
+        },
       ],
     },
   });
@@ -277,7 +309,7 @@ export function levelBuiltLines(
           "  The tools in field 5 are approved without a prompt. Your other built-in tools, your skills and your own MCP servers stay on.",
         ]
       : [
-          `  Only the tools in field 5 run, with your skills, ToolSearch and TodoWrite beside them; they are approved without a prompt. Every other tool is refused by name (${LOWER_LEVEL_OFF.join(", ")} are off altogether), and so is a shell command outside field 5.`,
+          `  Only the tools in field 5 run, with your skills, ToolSearch, your to-do list and BashOutput beside them; they are approved without a prompt. Every other tool is refused by name (${LOWER_LEVEL_OFF.join(", ")} are off altogether), and so is a shell command outside field 5.`,
           ...SHELL_FORM_LINES,
         ]),
   ];
@@ -328,8 +360,8 @@ export function levelLaunch(
     probe?: (argv: string[]) => string | null;
     /** The command that runs fleetctl, for the hook (tests); default: this program. */
     program?: string[];
-    /** The Ship a Captain holds. */
-    ship?: string;
+    /** The plan item the level holds: a Captain's Ship, an Admiral's Planet. */
+    holds?: string;
   } = {},
 ): LevelLaunch {
   const t = b.template;
@@ -354,7 +386,7 @@ export function levelLaunch(
     if (SHELL_HELD_CLASSES.includes(cls.name)) {
       limits.extraArgs.push(
         "--settings",
-        levelHookSettings(b.level, b.repoRoot, ctx.program, ctx.ship),
+        levelHookSettings(b.level, b.repoRoot, ctx.program, ctx.holds),
       );
       limits.applied.push(
         "shell: only the template's commands run (fleetctl guard level, a hook before each)",

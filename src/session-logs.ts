@@ -16,6 +16,7 @@ import {
 import { dirname } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import {
   codexReading,
   isZero,
@@ -24,7 +25,6 @@ import {
   type Tokens,
 } from "./token-count.ts";
 import { type LogCursor, linesInParts } from "./token-readings.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 
 export type AgentKind = "claude" | "codex";
 

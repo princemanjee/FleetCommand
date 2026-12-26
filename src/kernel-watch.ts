@@ -7,8 +7,8 @@
 // that started in that hour. It restarts and closes nothing. Off Windows it does nothing.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { joinPath, type Platform } from "./paths.ts";
-import { enqueueWake, type WakeQueuePaths } from "./wake-queue.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { enqueueWake, type WakeQueuePaths } from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 

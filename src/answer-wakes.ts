@@ -40,13 +40,13 @@ import { isPlanHome, planHome } from "./plan-home.ts";
 import { sharedPlanPath } from "./plan-share.ts";
 import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import {
   ANSWER_REASON,
   enqueueWake,
   type WakeEntry,
   wakeQueuePaths,
 } from "./wake-queue.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 
 export { ANSWER_REASON };
 /** The wake state of an owner's answer. */

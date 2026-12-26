@@ -32,8 +32,8 @@ import {
 } from "./level-template.ts";
 import { type Message, say } from "./mailbox.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { ROLE_LABEL } from "./wake-queue.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { ROLE_LABEL } from "./wake-queue.ts";
 
 export const ORCHESTRATOR_ROLE = "orchestrator";
 export const ORCHESTRATOR_NAME = "orchestrator";

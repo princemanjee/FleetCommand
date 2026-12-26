@@ -24,8 +24,8 @@ import {
 } from "node:fs";
 import { uptime } from "node:os";
 import { join } from "node:path";
-import type { WakeEntry } from "./wake-queue.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import type { WakeEntry } from "./wake-queue.ts";
 
 export interface Outage {
   /** The last sign of a running watcher, and when the next one started. */

@@ -7,7 +7,7 @@
 // describe the job come in P27.SS4.SH1.T5), so a user can switch way without losing a choice.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { demo, hp, button, card, cardHeader, iconEl, OK, WARN, BAD, liveHandle, pause } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
@@ -52,8 +52,15 @@ function sampleReply(call) {
 async function ensureInputs() {
   await null;
   const make = (k, placeholder) => { S.inputs[k] = liveHandle(S.inputs[k]); if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder }); } catch { S.ask = 0; } } };
-  make("slug", "Name, lower-case words joined by -"); make("title", "Title (optional)"); make("role", "What this agent does");
-  make("model", "Model"); make("done", "What done means"); make("skill", "Add a skill"); make("tool", "Add a tool");
+  // Long text: the box wraps and grows with it, from two rows to eight.
+  const makeLong = (k, placeholder) => {
+    S.inputs[k] = liveHandle(S.inputs[k]);
+    if (S.inputs[k]) return;
+    try { S.inputs[k] = TextareaState.new({ placeholder, rows: 2 }); } catch { S.ask = 0; return; }
+    try { S.inputs[k].set_soft_wrap(true); S.inputs[k].set_auto_grow(2, 8); } catch {}
+  };
+  make("slug", "Name, lower-case words joined by -"); make("title", "Title (optional)"); makeLong("role", "What this agent does");
+  make("model", "Model"); makeLong("done", "What done means"); make("skill", "Add a skill"); make("tool", "Add a tool");
   make("job", "For example: review pull requests for Godot netcode and report, change nothing");
   make("mcp", "Add an MCP server"); make("why", "Why (goes in the Task)"); make("task", "Task id, for example P27.SS4.SH1.T3");
 }
@@ -86,6 +93,8 @@ export async function loadBuilder() {
 // The live preview: fleetctl's dry run for the draft as it is now, after the user pauses (a typed name is not asked once a letter).
 const PAUSE_MS = 350;
 const callKey = (d) => JSON.stringify(B.newCall(d, { dryRun: true, root: S.root }));
+// The check's answer, only when it is for the draft as it is now: an older answer never lets a changed draft be saved.
+const checked = () => (S.preview && S.pvKey === callKey(S.draft) ? S.preview : null);
 async function runPreview(cx) {
   if (S.pvBusy) return;
   S.pvBusy = true;
@@ -143,7 +152,7 @@ export async function draftIt(cx) {
 
 export async function saveAgent(cx) {
   syncDraft();
-  if (S.saving || B.saveBlockers(S.draft, S.preview).length) return;
+  if (S.saving || B.saveBlockers(S.draft, checked()).length) return;
   S.saving = true; S.saved = null; S.saveErr = ""; cx?.notify();
   try {
     const call = B.newCall(S.draft, { dryRun: false, scope: S.scope, why: val("why"), root: S.root });
@@ -200,6 +209,7 @@ async function devBuilderNow(op, arg) {
     if (["rank", "class", "effort"].includes(k)) d[k] = v;
     else if (k === "model") { setVal("model", v); d.model = v; }
     else if (k === "role") { setVal("role", v); d.role = v; }
+    else if (k === "done") { setVal("done", v); d.done = v; }
     else if (k === "scope") S.scope = v === "fleet" ? "fleet" : "project";
   } else if (op === "badd") {
     if (k === "mcp") d.mcp = B.addTo(d, "mcp", S.preview, v);
@@ -229,8 +239,8 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
   wantPreview(cx);
   const d = S.draft, p = S.preview, f = p?.fields ?? null;
   const eff = (k) => d[k] || f?.[k] || "";
-  const blockers = B.saveBlockers(d, p);
-  const stale = !p || S.pvKey !== callKey(d);
+  const blockers = B.saveBlockers(d, checked());
+  const stale = !checked();
 
   const label = (text) => div().w(110).flex_none().pt(T.sp.sm).text_size(T.text.sm).text_color(t.muted).child(text);
   // In a very narrow window the label stands over its choices.
@@ -238,6 +248,7 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
   const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text)).child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
   const inputEl = (k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
     .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
+  const longEl = (k) => (S.inputs[k] ? Textarea.new(S.inputs[k]).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground) : div());
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .when(Boolean(tip), (e) => e.tooltip(tip))
@@ -273,9 +284,12 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
     .child(rowOf("Start from", wrap("mp-bld-from", startFrom.map(([slug, text]) => chip(`mp-bld-from-${safe(slug || "blank")}`, text, d.from === slug, () => { d.from = slug; })))))
     .child(rowOf("Name", inputEl("slug"), B.slugProblem(d.slug) && d.slug ? div().text_size(T.text.xs).text_color(BAD).child(B.slugProblem(d.slug)) : div().text_size(T.text.xs).text_color(t.dim).child("Used on the command line and in a Task's agent field")))
     .child(rowOf("Title", inputEl("title")));
+  const rankFrom = B.rankStart(eff("rank"), d.from, checked());
   const secRole = sect()
-    .child(rowOf("Rank", wrap("mp-bld-rank", B.RANKS.map(([r, text]) => chip(`mp-bld-rank-${r}`, text, eff("rank") === r, () => { d.rank = r; })))))
-    .child(rowOf("Role", inputEl("role"), div().text_size(T.text.xs).text_color(t.dim).child(d.role ? "" : `From ${d.from || "a blank template"} until you type one; {task} stands for the Task`)))
+    .child(rowOf("Rank", wrap("mp-bld-rank", B.RANKS.map(([r, text]) => chip(`mp-bld-rank-${r}`, text, B.rankId(eff("rank")) === r, () => { d.rank = r; }))),
+      div().id("mp-bld-rank-rule").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(B.rankRule(eff("rank"))),
+      ...(rankFrom ? [button(t, "mp-bld-rank-from", `Start from ${rankFrom}, whose tools fit this rank`, (_e, cx2) => { d.from = rankFrom; cx2.notify(); }, { small: true })] : [])))
+    .child(rowOf("Role", longEl("role"), div().text_size(T.text.xs).text_color(t.dim).child(d.role ? "" : `From ${d.from || "a blank template"} until you type one; {task} stands for the Task`)))
     .child(rowOf("Program", wrap("mp-bld-class", TM.CLASSES.map((c) => chip(`mp-bld-class-${c}`, c, eff("class") === c, () => { d.class = c; })))))
     .child(rowOf("Model", inputEl("model", 260), wrap("mp-bld-models", TM.MODEL_SUGGESTIONS.map((m) => chip(`mp-bld-model-${safe(m)}`, m, eff("model") === m, () => { d.model = m; setVal("model", m); })))))
     .child(rowOf("Effort", segmented(t, "mp-bld-effort", TM.EFFORTS.map((e) => [e, e]), eff("effort"), (cx2, v) => { d.effort = v; cx2.notify(); })))
@@ -292,7 +306,7 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
   const secMachines = sect()
     .child(rowOf("Machines", wrap("mp-bld-machines", TM.MACHINES.map((m) => chip(`mp-bld-machine-${m}`, m, machinesNow.includes(m), () => { d.machines = B.toggled(machinesNow, m); }))),
       div().text_size(T.text.xs).text_color(t.dim).child(machinesNow.length ? "Only on these machines" : "Any machine")))
-    .child(rowOf("Done means", inputEl("done"), div().text_size(T.text.xs).text_color(t.dim).child(d.done ? "" : "From the template until you type one")));
+    .child(rowOf("Done means", longEl("done"), div().text_size(T.text.xs).text_color(t.dim).child(d.done ? "" : "From the template until you type one")));
 
   // ---- Describe the job: a box and Draft it. The answer fills the one draft, so it can be adjusted on any way.
   const jobText = val("job").trim();
@@ -362,7 +376,8 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
       .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(l.ok ? t.muted : BAD).child(l.text))))
     .child(div().pl(21).text_size(T.text.sm).text_color(t.muted).child(f ? `Sent each turn: ${B.loadLine(B.loadOf(f))}` : ""));
 
-  const slugBlock = Boolean(B.slugProblem(d.slug));
+  // Why Save is off, beside the button; the check above lists every problem.
+  const whyNot = S.saving || !blockers.length ? "" : blockers.length > 1 ? `${blockers[0]} (and ${blockers.length - 1} more)` : blockers[0];
   const save = v_flex().id("mp-bld-save").px(T.pad.card).py(T.sp.lg).gap(T.sp.md).border_t_1().border_color(t.border)
     .child(h_flex().gap(T.sp.lg).items_center()
       .child(div().text_size(T.text.sm).text_color(t.muted).child("Save for"))
@@ -370,15 +385,12 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
       .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).whitespace_normal()
         .child(S.scope === "fleet" ? "Opens a Task that adds it to FleetCommand's built-in library; reviewed and shipped with the next upgrade." : `Writes ${sd?.name ?? "this project"}'s own copy in its repo now.`)))
     .when(S.scope === "fleet", (e) => e.child(h_flex().gap(T.sp.lg).items_center().child(div().text_size(T.text.sm).text_color(t.muted).child("Why")).child(div().flex_1().min_w(0).child(inputEl("why")))))
-    .when(blockers.length > 0 && !slugBlock, (e) => e.child(v_flex().id("mp-bld-blocked").gap(T.sp.xs).p(T.sp.lg).rounded(T.r.ctrl).bg(`${BAD}18`).border_1().border_color(BAD)
-      .child(div().text_size(T.text.sm).font_semibold().text_color(BAD).child("Not saved yet: fix this first"))
-      .children(blockers.map((l) => div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(l)))))
-    .when(slugBlock, (e) => e.child(div().id("mp-bld-needname").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(B.slugProblem(d.slug))))
     .when(Boolean(S.saveErr), (e) => e.child(div().id("mp-bld-saveerr").text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Not saved: ${S.saveErr}`)))
     .when(Boolean(S.saved), (e) => e.child(h_flex().id("mp-bld-saved").gap(T.sp.md).items_start().child(iconEl("check", OK, 14))
       .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(OK).whitespace_normal().child(S.saved.line))))
-    .child(h_flex().gap(T.sp.md).items_center()
-      .child(button(t, "mp-bld-save-btn", S.saving ? "Saving…" : "Save template", (_e, cx2) => { saveAgent(cx2); }, { primary: !blockers.length && !S.saving && !S.saved }))
+    .child(h_flex().gap(T.sp.md).items_start()
+      .child(button(t, "mp-bld-save-btn", S.saving ? "Saving…" : "Save template", (_e, cx2) => { saveAgent(cx2); }, { primary: !S.saved, disabled: S.saving || blockers.length > 0 }))
+      .child(div().id("mp-bld-save-why").flex_1().min_w(0).pt(T.sp.xs).text_size(T.text.sm).text_color(whyNot === "Checking…" ? t.muted : WARN).whitespace_normal().child(whyNot))
       .child(button(t, "mp-bld-reset", "Start over", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { ghost: true })));
 
   // "Use on a Task...": after a save for this project the template exists, so a Task can name it as its agent.

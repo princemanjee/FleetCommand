@@ -42,7 +42,6 @@ import {
   planFromText,
   pullFromHome,
 } from "./plan-home.ts";
-import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -60,9 +59,9 @@ import {
 import {
   acceptItem,
   addItem,
-  checkTitle,
   article,
   assignItem,
+  checkTitle,
   childrenOf,
   closeItemsUnderDone,
   findItem,
@@ -93,12 +92,13 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
-  TITLE_MAX,
   settleStatuses,
   statusWords,
   syncPlan,
+  TITLE_MAX,
   updatePlan,
 } from "./plan-store.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
