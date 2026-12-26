@@ -25,7 +25,7 @@ import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type HcClient, HcRpcError } from "./herdr/client.ts";
-import type { Platform } from "./paths.ts";
+import { type Platform, stripBom } from "./paths.ts";
 import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
 import { ensureMergeDriver, planTextHash } from "./plan-share.ts";
 import {
@@ -47,12 +47,14 @@ import {
 import {
   execOnSector,
   listSectors,
-  readSectorFile,
   type SectorCommandOptions,
   sectorSshHost,
   withClient,
-  writeSectorFile,
 } from "./sector.ts";
+import {
+  readWholeSectorFile,
+  writeWholeSectorFile,
+} from "./sector-large-file.ts";
 import { safeSshDestination } from "./ssh-target.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import {
@@ -225,6 +227,15 @@ function remoteFile(dir: string, rel: string): string {
   return `${d.startsWith("~/") ? d.slice(2) : d}/${rel}`;
 }
 
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(stripBom(text));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The other Sector's checkout through herdr-core: read, write and list its files (T91). */
 export function sectorSide(client: HcClient, remote: Remote): OtherSide {
   // Why a read failed, when it was not "no such file" (task P30.SS1.SH1.T73): a plan that is there but did not
@@ -234,11 +245,11 @@ export function sectorSide(client: HcClient, remote: Remote): OtherSide {
     read: async (rel) => {
       failures.delete(rel);
       try {
-        return (
-          await readSectorFile(client, remoteFile(remote.path, rel), {
-            on: remote.name,
-          })
-        ).text;
+        // The plan is larger than one file call gives (task P30.SS1.SH1.T108): read whole, or it is a failed read.
+        return await readWholeSectorFile(client, remoteFile(remote.path, rel), {
+          on: remote.name,
+          ...(rel.endsWith(".json") ? { parses: isJson } : {}),
+        });
       } catch (e) {
         if (!(e instanceof HcRpcError && e.kind === "not_found"))
           failures.set(rel, e instanceof Error ? e.message : String(e));
@@ -247,8 +258,9 @@ export function sectorSide(client: HcClient, remote: Remote): OtherSide {
     },
     failed: (rel) => failures.get(rel),
     write: async (rel, text) => {
-      await writeSectorFile(client, remoteFile(remote.path, rel), text, {
+      await writeWholeSectorFile(client, remoteFile(remote.path, rel), text, {
         on: remote.name,
+        os: remote.os,
       });
     },
     // The check and the write are one step under the plan's lock there, by that machine's own fleetctl (task

@@ -38,8 +38,11 @@ import { parseShared, sharedPlanPath } from "../src/plan-share.ts";
 import {
   acceptItem,
   addItem,
+  authorizeItems,
+  isAuthorized,
   type Plan,
   type PlanItem,
+  placeItem,
   planConflicts,
   planPath,
   readPlan,
@@ -311,6 +314,38 @@ describe("what an older machine sends", () => {
     const p = readPlan(dir);
     expect(byTitle(p, "Another")?.desc).not.toBe("meant for the first");
     expect(byTitle(p, "Task 3")?.desc).toBe("meant for the first");
+  });
+
+  test("the owner's word to start a Task and the order are never lost to it; its own edit stands over an earlier one", async () => {
+    if (before === undefined) return;
+    const dir = checkout();
+    const starts = (id: string) =>
+      isAuthorized(at(readPlan(dir), id) as PlanItem);
+    await setItem(dir, T(1), { status: "todo", desc: "at first" });
+    await setItem(dir, T(2), { status: "todo" });
+    await authorizeItems(dir, T(2), true);
+    const had = oldFile(dir);
+    await authorizeItems(dir, T(1), true);
+    await authorizeItems(dir, T(2), false);
+    await placeItem(dir, T(3), { top: true });
+    send(dir, had, (p) => {
+      item(p, T(1)).desc = "theirs";
+    });
+    expect(starts(T(1))).toBe(true);
+    expect(starts(T(2))).toBe(false);
+    expect(at(readPlan(dir), T(3))?.order).toBeDefined();
+    // Another machine on this build still has the text it replaced, with that edit's time: the later one stands.
+    const now = at(readPlan(dir), T(1)) as PlanItem;
+    expect(now.desc).toBe("theirs");
+    expect(
+      (now.edited?.desc ?? "") > (item(had, T(1)).edited?.desc ?? ""),
+    ).toBe(true);
+    // The build before, at work in the same checkout, passes the marks on.
+    await old.setItem(dir, T(1), { desc: "by the build before" });
+    expect(starts(T(1))).toBe(true);
+    expect(starts(T(2))).toBe(false);
+    expect(at(readPlan(dir), T(1))?.desc).toBe("by the build before");
+    expect(at(readPlan(dir), T(3))?.order).toBeDefined();
   });
 
   test("a Task made there in the same millisecond, under the same id, is another Task", async () => {

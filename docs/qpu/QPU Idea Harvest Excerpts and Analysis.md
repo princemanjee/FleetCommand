@@ -1,6 +1,6 @@
 # QPU Idea Harvest: Excerpts and Analysis
 
-Nov 29, 2026 · @Prince Rehman Manjee
+Nov 29, 2026 · the owner
 
 ## Purpose and sources
 
@@ -10,7 +10,7 @@ The companion doc, [FleetCommand Handoff: QPU-Derived Improvements](https://clau
 
 | Source | What it is | Status |
 | --- | --- | --- |
-| QPU.js (535 lines) | Prince's pseudocode schematic of the Quorum Processing Unit, written with JavaScript syntax for highlighting | Design sketch, not runnable |
+| QPU.js (535 lines) | The owner's pseudocode schematic of the Quorum Processing Unit, written with JavaScript syntax for highlighting | Design sketch, not runnable |
 | Prior conversation (65 lines) | Claude's evaluation of QPU for FleetCommand token savings and for MemPalace mining and search | Written without access to FleetCommand or MemPalace internals |
 
 Line numbers below refer to QPU.js as uploaded. Excerpts are quoted exactly, including original spelling.
@@ -146,7 +146,7 @@ The FleetCommand advice holds up; the MemPalace advice overstated the gap, becau
 | Feed SPO triples into a graph | MemPalace already has a temporal SPO knowledge graph in SQLite with add, query, invalidate and timeline ([docs](https://mempalace-docs.netlify.app/concepts/knowledge-graph)). The pages read do not say how triples get extracted | Graph exists; automatic extraction is the open gap |
 | QPU's thesaurus approach "predates" embeddings | QPU is recent; the technique (thesaurus expansion) is older than embedding retrieval | Imprecise wording, same conclusion |
 
-One thing remains unverified: whether Prince runs upstream MemPalace unchanged or a fork. The handoff makes this its first discovery task.
+One thing remains unverified: whether the owner runs upstream MemPalace unchanged or a fork. The handoff makes this its first discovery task.
 
 ## Keep, adapt, drop
 

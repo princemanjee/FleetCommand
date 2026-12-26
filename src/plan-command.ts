@@ -12,6 +12,7 @@ import {
   writeBackfillMarker,
 } from "./agent-suggest.ts";
 import { BerthError, listBerths } from "./berth.ts";
+import { ClashError, passClash, withFilesLine } from "./clashes.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
 import {
@@ -19,6 +20,7 @@ import {
   enqueueLanding,
   type LandDeps,
   landElsewhereAt,
+  mergeLineClash,
   runLandQueue,
 } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
@@ -34,7 +36,7 @@ import {
   runPlanMine,
   withTokenDetail,
 } from "./plan-detail-cli.ts";
-import { planState, setNeedsPlan } from "./plan-gate.ts";
+import { planState, setNeedsPlan, startRefusal } from "./plan-gate.ts";
 import {
   type HomePullResult,
   planFromText,
@@ -46,6 +48,7 @@ import {
   runPlanHomeEverywhere,
 } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
+import { countedPriority, type Place } from "./plan-order.ts";
 import {
   acknowledgedConflicts,
   clearedConflicts,
@@ -57,8 +60,10 @@ import {
 import {
   acceptItem,
   addItem,
+  checkTitle,
   article,
   assignItem,
+  authorizeItems,
   childrenOf,
   closeItemsUnderDone,
   findItem,
@@ -66,6 +71,7 @@ import {
   foldIntoPlan,
   type ItemChanges,
   importPlan,
+  isAuthorized,
   LEVELS,
   type Level,
   listItems,
@@ -76,6 +82,7 @@ import {
   type PlanItem,
   PRIORITIES,
   type Priority,
+  placeItem,
   planConflicts,
   readPlan,
   rejectItem,
@@ -88,6 +95,7 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
+  TITLE_MAX,
   settleStatuses,
   statusWords,
   syncPlan,
@@ -217,7 +225,7 @@ async function landAccepted(
     return;
   }
   try {
-    await enqueueLanding(root, id, opts);
+    await enqueueLanding(root, id, { ...opts, clashChecked: true });
     const r = await runLandQueue(root, opts);
     if (r.busy)
       o.out(
@@ -261,6 +269,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "program",
     "feature",
     "machine",
+    "files",
   ],
   set: [
     "title",
@@ -274,14 +283,18 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "agent",
     "machine",
     "no-items",
+    "files",
   ],
+  move: ["above", "below"],
+  next: [],
   list: ["level", "status", "parent"],
   show: [],
   start: [],
   done: [],
   block: ["reason"],
   note: ["by"],
-  accept: [],
+  authorize: [],
+  accept: ["despite-clash"],
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
@@ -308,6 +321,8 @@ const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
   import: ["replace"],
   health: ["json", "record"],
+  move: ["top", "bottom"],
+  next: ["json"],
   list: ["json"],
   init: [],
   assign: ["clear"],
@@ -321,23 +336,29 @@ const BOOL_FLAGS: Record<string, string[]> = {
   settle: ["json", "dry-run"],
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
+  authorize: ["off"],
 };
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>]",
+  "         (--files is the files and folders a Task will change, with commas between, or none: the Files: line of its description; the Director starts no Task without it, and no Task starts while an unmerged one changes the same files)",
+  "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
+  "       fleetctl plan move <id> (--above <sibling id> | --below <sibling id> | --top | --bottom)   (its place among the items under the same parent, or among the epics; the id never changes; plan list, plan next and the Director follow it)",
+  "       fleetctl plan next [--json]   (the ready Tasks in the order the Director starts them: the most urgent of the Task's own priority and its Ship's, Space Station's and Planet's, then your order; then the ready Tasks still in backlog, which it does not start)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
-  "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
+  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
+  "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
@@ -535,24 +556,72 @@ function pad(rows: string[][]): string[] {
   );
 }
 
-function showItem(
-  item: PlanItem,
-  labels: Record<Level, string>,
-  children: number,
-): string[] {
+/** The priority an item counts with, as `plan next` has it, with the item it comes from and its own when that differs. */
+function priorityLine(plan: Plan, item: PlanItem): string {
+  const p = countedPriority(plan, item);
+  if (p.from === item.id) return `priority: ${p.priority}`;
+  if (p.from === undefined) return `priority: ${p.priority} (none set)`;
+  return `priority: ${p.priority} (from ${p.from}${item.priority === undefined ? "" : `; its own is ${item.priority}`})`;
+}
+
+/**
+ * The ready Tasks in the order the Director picks them (`plan next`): first those it starts, then those still in
+ * backlog, which wait for someone to set them todo. `why` says what else stops a start.
+ */
+async function nextTasks(root: string, plan: Plan) {
+  const { readyForDirector } = await import("./director.ts");
+  // As if every backlog Task were set todo: the same rules say which of them could start.
+  const open: Plan = {
+    ...plan,
+    items: plan.items.map((i) =>
+      i.level === "task" && i.status === "backlog"
+        ? { ...i, status: "todo" }
+        : i,
+    ),
+  };
+  const rows = readyForDirector(
+    open,
+    "",
+    root,
+    () => false,
+    () => undefined,
+  ).map((t) => {
+    const item = findItem(plan, t.id);
+    const why = startRefusal(root, plan, item, { kind: "build" });
+    return {
+      id: t.id,
+      title: t.title,
+      status: item.status,
+      priority: t.priority,
+      from: countedPriority(plan, item).from ?? null,
+      starts:
+        (item.status === "todo" || t.authorized === true) && why === undefined,
+      ...(why === undefined ? {} : { why }),
+      ...(t.authorized === true ? { authorized: true } : {}),
+    };
+  });
+  // What the owner authorized goes first, a backlog Task too (task P30.SS1.SH1.T109).
+  return [
+    ...rows.filter((r) => r.authorized),
+    ...rows.filter((r) => !r.authorized && r.status === "todo"),
+    ...rows.filter((r) => !r.authorized && r.status !== "todo"),
+  ];
+}
+
+function showItem(item: PlanItem, plan: Plan, children: number): string[] {
   const lines = [
     `id: ${item.id}`,
-    `level: ${item.level} (${labels[item.level]})`,
+    `level: ${item.level} (${plan.labels[item.level]})`,
     `parent: ${item.parent ?? "none"}`,
     `title: ${item.title}`,
     `status: ${statusWords(item.status)}`,
+    priorityLine(plan, item),
   ];
   if (item.level === "task") {
     if (item.kind !== undefined) lines.push(`kind: ${item.kind}`);
     if (item.program !== undefined) lines.push(`program: ${item.program}`);
     if (item.feature !== undefined) lines.push(`feature: ${item.feature}`);
     if (item.machine !== undefined) lines.push(`machine: ${item.machine}`);
-    lines.push(`priority: ${item.priority}`);
     lines.push(`ref: ${item.ref}`);
     if (item.assignee !== undefined) lines.push(`assignee: ${item.assignee}`);
     if (item.skills && item.skills.length > 0)
@@ -569,6 +638,10 @@ function showItem(
   }
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
+  if (item.authorized !== undefined && isAuthorized(item))
+    lines.push(
+      `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (waits for ${item.authorized.waits})`}`,
+    );
   if (item.accepted !== undefined)
     lines.push(`accepted: ${item.accepted.at} "${item.accepted.words}"`);
   for (const n of item.notes ?? [])
@@ -726,6 +799,7 @@ export async function runPlanCommand(
     "assign",
     "delegate",
     "handoff",
+    "authorize",
     "accept",
     "reject",
   ];
@@ -737,6 +811,8 @@ export async function runPlanCommand(
             ![
               "import",
               "export",
+              "move",
+              "next",
               "health",
               "init",
               "sync",
@@ -1173,6 +1249,58 @@ export async function runPlanCommand(
           o.out(l);
         return 0;
       }
+      case "move": {
+        expectPositional(p, verb, 1);
+        const id = p.positional[0] as string;
+        const above = str(p, "above");
+        const below = str(p, "below");
+        const places: Place[] = [
+          ...(above === undefined ? [] : [{ above }]),
+          ...(below === undefined ? [] : [{ below }]),
+          ...(p.flags.get("top") === true ? [{ top: true as const }] : []),
+          ...(p.flags.get("bottom") === true
+            ? [{ bottom: true as const }]
+            : []),
+        ];
+        const place = places[0];
+        if (place === undefined || places.length > 1)
+          throw new PlanError(
+            "move needs one of --above <sibling id>, --below <sibling id>, --top or --bottom",
+          );
+        const r = await placeItem(root, id, place, so);
+        const at = r.siblings.findIndex((i) => i.id === id);
+        const where = `${at + 1} of ${r.siblings.length}`;
+        o.out(
+          r.changed
+            ? `moved ${id}: ${where}`
+            : `no change: ${id} is already ${where}`,
+        );
+        return 0;
+      }
+      case "next": {
+        expectPositional(p, verb, 0);
+        const rows = await nextTasks(root, requirePlan(root, so));
+        if (p.flags.get("json") === true) {
+          o.out(JSON.stringify(rows, null, 2));
+          return 0;
+        }
+        if (rows.length === 0) o.out("no Task is ready");
+        for (const l of pad(
+          rows.map((r, n) => [
+            `${n + 1}.`,
+            r.id,
+            r.priority,
+            r.status,
+            `${r.title}${r.from !== null && r.from !== r.id ? ` (${r.priority} from ${r.from})` : ""}${r.why === undefined ? "" : ` [waits: ${r.why}]`}`,
+          ]),
+        ))
+          o.out(l);
+        if (rows.some((r) => !r.authorized && r.status !== "todo"))
+          o.out(
+            "The Director starts Tasks in todo only; set a backlog Task todo with fleetctl plan set <id> --status todo.",
+          );
+        return 0;
+      }
       case "show": {
         expectPositional(p, verb, 1);
         const plan = requirePlan(root, so);
@@ -1180,7 +1308,7 @@ export async function runPlanCommand(
         requireTask(item, group);
         for (const l of showItem(
           { ...item, status: rolledStatus(plan, item) },
-          plan.labels,
+          plan,
           childrenOf(plan, item.id).length,
         ))
           o.out(l);
@@ -1210,9 +1338,11 @@ export async function runPlanCommand(
                 .split(/\r?\n/)
                 .find((l) => l.trim() !== "")
                 ?.trim()
+                .slice(0, TITLE_MAX)
             : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
+        checkTitle(title);
         let level: Level | undefined;
         if (group === "task") {
           if (str(p, "level") !== undefined)
@@ -1242,7 +1372,10 @@ export async function runPlanCommand(
             title,
             parent: str(p, "parent"),
             id: str(p, "id"),
-            desc: str(p, "desc"),
+            desc:
+              str(p, "files") === undefined
+                ? str(p, "desc")
+                : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
             status: pick(p, "status", STATUSES) ?? (adhoc ? "todo" : undefined),
             ref: int(p, "ref"),
             after: ids(p, "after"),
@@ -1273,13 +1406,23 @@ export async function runPlanCommand(
       case "set": {
         expectPositional(p, verb, 1);
         const id = p.positional[0] as string;
+        const files = str(p, "files");
         const changes: ItemChanges = {
           title: str(p, "title"),
-          desc: str(p, "desc"),
+          desc:
+            files === undefined
+              ? str(p, "desc")
+              : withFilesLine(
+                  str(p, "desc") ?? findItem(requirePlan(root, so), id).desc,
+                  files,
+                ),
           status: pick(p, "status", STATUSES) as Status | undefined,
           ref: int(p, "ref"),
           after: ids(p, "after"),
-          priority: pick(p, "priority", PRIORITIES) as Priority | undefined,
+          priority:
+            str(p, "priority") === "none"
+              ? ""
+              : (pick(p, "priority", PRIORITIES) as Priority | undefined),
           assignee: assigneeOf(p),
           skills: skillsOf(p, true),
           agent: agentOf(p, true),
@@ -1312,6 +1455,23 @@ export async function runPlanCommand(
         await assertNotAgent("accept", cwd, platform, o);
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
+        requireTask(findItem(requirePlan(root, so), id), "task");
+        // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).
+        const clash = await mergeLineClash(root, id, {
+          ...so,
+          ...(o.land === false ? {} : o.land),
+        });
+        if (clash !== undefined)
+          o.out(
+            await passClash(
+              root,
+              id,
+              "task accept",
+              clash,
+              str(p, "despite-clash"),
+              so,
+            ),
+          );
         const item = await acceptItem(root, id, words, so);
         o.out(`accepted ${id}: "${item.accepted?.words}"`);
         if (
@@ -1350,6 +1510,25 @@ export async function runPlanCommand(
           // the rejection stands without the proposal
         }
         o.out(`rejected ${id}: "${words}"`);
+        return 0;
+      }
+      case "authorize": {
+        expectPositional(p, verb, 1);
+        await refuseAgent("authorizes work to start", { ...o, cwd, platform });
+        const id = p.positional[0] as string;
+        const off = p.flags.get("off") === true;
+        const { tasks, of } = await authorizeItems(root, id, !off, so);
+        const n = `${tasks.length} Task${tasks.length === 1 ? "" : "s"}`;
+        // A work item stands for its Task: the answer names that Task.
+        const its = of && `${of.id} "${of.title}", the Task of ${id}`;
+        if (its && tasks.length > 0)
+          o.out(off ? `taken back for ${its}` : `authorized ${its}, to start`);
+        else if (tasks.length === 0)
+          o.out(
+            `no change: ${its ?? id} is ${off ? "not" : "already"} authorized`,
+          );
+        else if (off) o.out(`taken back for ${n}: ${tasks.join(", ")}`);
+        else o.out(`authorized ${n} to start: ${tasks.join(", ")}`);
         return 0;
       }
       case "note": {
@@ -1508,7 +1687,7 @@ export async function runPlanCommand(
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }
-    if (e instanceof MailboxError) {
+    if (e instanceof MailboxError || e instanceof ClashError) {
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }

@@ -14,6 +14,7 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -25,10 +26,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass, listAgents, type ShipClass } from "../src/adapters.ts";
 import { loadTemplates, toAgentTemplate } from "../src/agent-templates.ts";
-import { fighterTemplateLines } from "../src/dispatch-template.ts";
 import { getBerth, listBerths } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
+import { fighterTemplateLines } from "../src/dispatch-template.ts";
 import {
   FIGHTER_ACCEPT_EVENT,
   FIGHTER_LAUNCH_EVENT,
@@ -40,6 +41,7 @@ import {
   renderLieutenantBrief,
 } from "../src/fighter.ts";
 import { runFighterCommand } from "../src/fighter-cli.ts";
+import { defaultFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { createTerminalOps } from "../src/herdr/terminal.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
@@ -352,6 +354,67 @@ describe("launch checks against a scripted core", () => {
     ...over,
   });
   const deps = { home: base, ledger: LEDGER, ...noSleep };
+
+  test("with a rule card the brief carries it and the global instructions are off; with none, neither (task P29.SS5.SH1.T1)", async () => {
+    const CARD = [
+      "Rule card (Fighter: the owner's standing rules for your level)",
+      "  - A made-up rule for a work item agent.",
+    ];
+    const launch = async (ruleCard: () => string[] | null) => {
+      const { repo, core } = await withBerth();
+      await launchFighter(core.client, input(repo), { ...deps, ruleCard });
+      const run = core.calls.find((c) => c.method === "terminal.run")
+        ?.params as Record<string, unknown>;
+      const sent = core.calls.find((c) => c.method === "terminal.send")?.params
+        .text as string;
+      return { argv: run.argv as string[], sent };
+    };
+    const asked: string[] = [];
+    const withCard = await launch(((rank: string) => {
+      asked.push(rank);
+      return CARD;
+    }) as () => string[]);
+    expect(asked).toEqual(["fighter"]);
+    expect(withCard.sent).toContain(`\n\n${CARD.join("\n")}\n\nRules\n`);
+    const at = withCard.argv.indexOf("--setting-sources");
+    expect(at).toBeGreaterThan(-1);
+    expect(withCard.argv[at + 1]).toBe("project,local");
+    expect(
+      JSON.parse(
+        withCard.argv[withCard.argv.indexOf("--settings") + 1] as string,
+      ).claudeMdExcludes,
+    ).toHaveLength(2);
+
+    const without = await launch(() => null);
+    expect(without.sent).not.toContain("Rule card");
+    expect(without.sent).toContain("\n\nRules\n");
+    expect(without.sent).not.toContain("\n\n\n");
+    expect(without.argv).not.toContain("--setting-sources");
+    expect(without.argv).not.toContain("--settings");
+  });
+
+  test("the rule card comes from the fleet home the launch is given (task P29.SS5.SH1.T1)", async () => {
+    const fleetHome = join(base, `card-home-${Date.now()}`);
+    writeFleetSettings(fleetHome, {
+      ...defaultFleetSettings("linux"),
+      rule_pack: join(import.meta.dir, "fixtures", "rule-pack-sample.md"),
+    });
+    const { repo, core } = await withBerth();
+    await launchFighter(core.client, input(repo), { ...deps, fleetHome });
+    const sent = core.calls.find((c) => c.method === "terminal.send")?.params
+      .text as string;
+    expect(sent).toContain(
+      "Rule card (Fighter: the owner's standing rules for your level)",
+    );
+    expect(sent).toContain(
+      "  - Run the try-it steps yourself before you report done.",
+    );
+    // The card was made in that fleet home, nowhere else.
+    expect(existsSync(join(fleetHome, "rule-cards", "fighter.md"))).toBe(true);
+    const run = core.calls.find((c) => c.method === "terminal.run")
+      ?.params as Record<string, unknown>;
+    expect(run.argv as string[]).toContain("--settings");
+  });
 
   test("starts a child of the Commander in its berth with the labels, the brief and the files", async () => {
     const { repo, core, berth } = await withBerth();

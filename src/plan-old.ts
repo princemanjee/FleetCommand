@@ -40,6 +40,7 @@ import {
   GONE_FIELDS,
   HOLD_RANK,
   isBack,
+  laterMark,
   type PlanConflict,
   recordGone,
   type SharedPlan,
@@ -47,6 +48,7 @@ import {
   short,
   stable,
 } from "./plan-merge.ts";
+import { EDIT_FIELDS, type EditField, markEdited } from "./plan-order.ts";
 import { remember } from "./plan-seal.ts";
 import {
   parseShared,
@@ -674,8 +676,35 @@ export function takeOld(
     const its = fieldsOf(mapped(w));
     const created = hashOf(i.created);
     let out: Record<string, unknown> | undefined;
+    const editedAt = (x: PlanItem, f: string) =>
+      x.edited?.[f as EditField] ?? "";
     for (const f of new Set([...mine.keys(), ...its.keys()])) {
       let v = its.get(f);
+      // The edit times go with the fields they are of, below. An older build keeps none, and never takes an order off.
+      if (f === "edited" || (f === "order" && v === undefined)) continue;
+      if (f === "authorized") {
+        // The later press or take back stands, whatever any copy had (src/plan-merge.ts).
+        const mark = laterMark(i.authorized, w.authorized);
+        if (stable(mark) === stable(i.authorized)) continue;
+        out ??= { ...i };
+        out[f] = mark;
+        taken[id] = [...(taken[id] ?? []), f];
+        continue;
+      }
+      // A later edit made on this build, which the older one only passed on.
+      if (
+        (EDIT_FIELDS as readonly string[]).includes(f) &&
+        editedAt(w, f) > editedAt(i, f)
+      ) {
+        out ??= { ...i };
+        out[f] = v;
+        out.edited = {
+          ...(out.edited as PlanItem["edited"]),
+          [f]: editedAt(w, f),
+        };
+        taken[id] = [...(taken[id] ?? []), f];
+        continue;
+      }
       if (f === "after") {
         // What the copy left out is no change of theirs.
         const gone = (i.after ?? []).filter((a) => !visible.has(a));
@@ -692,6 +721,8 @@ export function takeOld(
         Object.assign(out, s.value);
       } else if (s.value === undefined) delete out[f];
       else out[f] = s.value;
+      // An older build gives its edit no time, and without one the edit it replaced would win at the next merge.
+      out = { ...markEdited(out as unknown as PlanItem, [f], at) };
       taken[id] = [...(taken[id] ?? []), f];
     }
     if (out !== undefined) items.set(id, out as unknown as PlanItem);
@@ -733,7 +764,7 @@ export function takeOld(
         last.old &&
         !log.ever(id, f, hashOf(c.other))
       ) {
-        items.set(id, { ...i, [f]: c.other } as PlanItem);
+        items.set(id, markEdited({ ...i, [f]: c.other } as PlanItem, [f], at));
         taken[id] = [...(taken[id] ?? []), f];
         list.push({ ...c, id, kept: c.other, other: c.kept });
         continue;

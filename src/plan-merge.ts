@@ -7,6 +7,9 @@
 //   * Items are matched by id. A field changed on one side only takes that side's value; a field changed on both
 //     sides to different values is a conflict: it is settled by a fixed rule (below) and listed for the First Mate
 //     with the value that was not kept, so nothing is lost.
+//   * A title, description, priority or order carries the time it was last edited (`edited`, src/plan-order.ts): of
+//     two values the later edit wins, so an older copy of the plan never puts back what the owner changed.
+//   * The owner's authorization of a Task (`authorized`) carries its own time: the later press or take back stands.
 //   * An id both sides added for different items (two machines each made the next task under one Ship, or the
 //     PC's P3 and the Mac's P3 are different Planets) is a collision: the item with the smaller subtree (ties: the
 //     incoming side) moves to the next free id, with its whole subtree and every reference to it, and the move is
@@ -22,6 +25,13 @@
 //   * A side an older FleetCommand wrote last has no such records (src/plan-seal.ts tells). What it changed counts and
 //     is listed; what it only wrote over, from an old copy, is put back and listed (`caughtUp`).
 import {
+  EDIT_FIELDS,
+  type EditField,
+  mergeEdited,
+  sameButRetitled,
+  tidyKeys,
+} from "./plan-order.ts";
+import {
   covers,
   isSealed,
   joinSeals,
@@ -32,6 +42,7 @@ import {
   versionOf,
 } from "./plan-seal.ts";
 import type {
+  Authorization,
   HoldState,
   Plan,
   PlanItem,
@@ -462,9 +473,12 @@ function norm(title: string): string {
   return title.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** One item, as two sides made it, is the same item: same level and same title. */
+/** One item, as two sides made it, is the same item: same level and same title, or one side changed its title. */
 function sameIdentity(a: PlanItem, b: PlanItem): boolean {
-  return a.level === b.level && norm(a.title) === norm(b.title);
+  return (
+    (a.level === b.level && norm(a.title) === norm(b.title)) ||
+    sameButRetitled(a, b)
+  );
 }
 
 export function short(v: unknown): string {
@@ -588,6 +602,22 @@ function later(a?: string, b?: string): string | undefined {
   return a >= b ? a : b;
 }
 
+/**
+ * Of two copies of an owner's authorization (task P30.SS1.SH1.T109) the later press or take back stands, whatever the
+ * base says: a take back is a mark of its own, so a copy with none is an older copy. Of one press, the Director's later
+ * word on it.
+ */
+export function laterMark(
+  a: Authorization | undefined,
+  b: Authorization | undefined,
+): Authorization | undefined {
+  if (a === undefined || b === undefined) return a ?? b;
+  const when = (x: Authorization) => [x.at, x.checked ?? "", stable(x)];
+  const [p, q] = [when(a), when(b)];
+  const i = p.findIndex((x, n) => x !== q[n]);
+  return i < 0 || (p[i] as string) > (q[i] as string) ? a : b;
+}
+
 /** Fields whose difference is bookkeeping, settled by rule and never listed. */
 const QUIET = new Set([
   "created",
@@ -600,6 +630,7 @@ const QUIET = new Set([
   "skills",
   "accepted",
   "blocked_reason",
+  "order",
 ]);
 
 function mergeItem(
@@ -625,7 +656,29 @@ function mergeItem(
     const vt = T[k];
     const vb = B?.[k];
     let v: unknown;
-    if (same(vo, vt)) v = vo;
+    const so = o.edited?.[k as EditField] ?? "";
+    const st = t.edited?.[k as EditField] ?? "";
+    if (k === "edited") v = mergeEdited(o.edited, t.edited);
+    else if (same(vo, vt)) v = vo;
+    else if (k === "authorized") v = laterMark(o.authorized, t.authorized);
+    else if ((EDIT_FIELDS as readonly string[]).includes(k) && so !== st) {
+      // The later edit wins, whatever the base says.
+      const keepT = st > so;
+      v = keepT ? vt : vo;
+      const lost = keepT ? vo : vt;
+      // Two real edits: the one not kept is listed.
+      if ((keepT ? so : st) !== "" && !same(lost, vb) && !QUIET.has(k))
+        conflict(ctx, {
+          kind: "field",
+          id: o.id,
+          field: k,
+          kept: v,
+          other: lost,
+          line: `${o.id} ${k}: kept ${short(v)} (${keepT ? ctx.theirs : ctx.ours}, the later edit) over ${short(lost)} (${keepT ? ctx.ours : ctx.theirs})`,
+        });
+    } else if (k === "order" && (vo === undefined || vt === undefined))
+      // An order is changed, never taken off: a copy without one is an older copy.
+      v = vo ?? vt;
     else if (B !== undefined && same(vo, vb)) {
       v = vt;
       if (k === "status") statusFrom = "t";
@@ -647,7 +700,7 @@ function mergeItem(
     else out.blocked_reason = from.blocked_reason;
   }
   if (out.status !== "blocked") delete out.blocked_reason;
-  return out as unknown as PlanItem;
+  return tidyKeys(out as unknown as PlanItem);
 }
 
 /** A field both sides changed to different values: the rule for it, and a listed conflict unless it is quiet. */

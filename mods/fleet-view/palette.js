@@ -16,6 +16,7 @@ import {
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
+  agentsText,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -196,6 +197,24 @@ export function runCommand(c) {
     selectProject(slug, "tasks");
     modOf("taskpanel", () => import("./taskpanel.js")).then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return modOf("review", () => import("./review.js")); })
       .then((m) => m.devChanges(slug, ch[2].trim(), ch[3], ch[4] ?? "")).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
+  // "task-start:<spacedock>|<task id>" opens the Task's Terminal tab and presses its Start agent button, so a check can
+  // show the real window without the pointer (task P30.SS2.SH5.T4).
+  // A third part, "|build", presses Start as build; "|use" presses the refusal's Use button.
+  const ts = /^task-start[:=]([^|]+)\|([^|]+)(?:\|(build|use))?$/.exec(String(c));
+  if (ts) {
+    const slug = cachedSpacedock(ts[1].trim())?.slug ?? ts[1].trim();
+    const id = ts[2].trim();
+    selectProject(slug, "tasks");
+    modOf("taskpanel", () => import("./taskpanel.js")).then(async (m) => {
+      m.openTaskPanel(slug, id, "terminal");
+      const full = await loadProject(slug);
+      const x = full?.tasks?.find((y) => String(y.id) === id);
+      if (x && ts[3] === "use") (await modOf("lib", () => import("./lib.js"))).useFitTemplate(full, x.id);
+      else if (x) m.startTaskAgent(full, x, ts[3]);
+    }).catch(() => {});
     showCenter("mp-view");
     return;
   }
@@ -443,7 +462,7 @@ export class Palette {
       const p = { ...raw, agents: (raw.agents ?? []).filter((a) => !isWatcher(a)) };
       // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
       const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(agentsText(p)), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
       for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {

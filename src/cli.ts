@@ -27,6 +27,7 @@ import {
   loadCharter,
 } from "./charter.ts";
 import { runChatCommand } from "./chat-files.ts";
+import { runClashesCommand } from "./clashes-cli.ts";
 import {
   cachedStraysFor,
   findStrayClones,
@@ -86,6 +87,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
+import { fileKeptVersions, takeExpectFlag } from "./kept-versions.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
@@ -195,7 +197,7 @@ export const HELP_LINES: readonly string[] = [
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
-  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
   "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
@@ -341,6 +343,14 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // Task P10.SS1.SH1.T237: another machine kept this fleetctl's version and sends it along; a different build refuses
+  // before doing anything, so that machine asks the version again and sends the command once more.
+  const expect = takeExpectFlag(args, getVersion());
+  if ("refusal" in expect) {
+    err(expect.refusal);
+    return expect.code;
+  }
+  args = expect.rest;
   // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
   const refusal = readOnlyRefusal(args);
   if (refusal !== undefined) {
@@ -375,6 +385,7 @@ export function main(
       out,
       err,
       cwd: fleetFlag.cwd,
+      keptVersions: fileKeptVersions(getFleetHome()),
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
@@ -861,6 +872,8 @@ export function main(
     return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "clashes")
+    return runClashesCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "delta") return runDeltaCommand(args.slice(1), { out, err });
   if (args[0] === "livestore")
     return runLiveStoreCommand(args.slice(1), { out, err });

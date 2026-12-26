@@ -1,7 +1,7 @@
 // `fleetctl git status|files|diff|show|log --task <id> [--file <path>] --json` (plan task
 // P22.SS1.SH1.T1). Every command reads only, and `--task` finds the Task's berth through the
 // spacedock registry so `--fleet <sector>` answers for another machine from any folder.
-import { BerthError, defaultBase } from "./berth.ts";
+import { BerthError, newestBase } from "./berth.ts";
 import { type BerthDiff, berthDiff } from "./berth-diff.ts";
 import {
   type GitCommitShow,
@@ -250,7 +250,7 @@ async function runLog(
   },
 ): Promise<number> {
   const target = reviewTarget(p, io);
-  const base = defaultBase(target.root);
+  const base = newestBase(target.root);
   const tip = target.live ? "HEAD" : `refs/heads/${target.branch}`;
   const commits = logCommits(target.dir, base, tip, {
     file: p.file,

@@ -28,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sectorSide } from "../src/fleet-sync.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { setPlanHome, syncWithHome } from "../src/plan-home.ts";
+import { homeBasePath, setPlanHome, syncWithHome } from "../src/plan-home.ts";
 import { runHomeSync } from "../src/plan-home-cli.ts";
 import { mergePlans, recordGone, type SharedPlan } from "../src/plan-merge.ts";
 import { withSeal } from "../src/plan-seal.ts";
@@ -45,6 +45,8 @@ import {
 import {
   acceptItem,
   addItem,
+  authorizeItems,
+  isAuthorized,
   moveItem,
   type Plan,
   type PlanItem,
@@ -600,6 +602,61 @@ describe("a save on the home does not write over what a machine just sent", () =
       expect(at(p, T1)?.accepted).toEqual(accepted);
       expect(at(p, T2)?.desc).toBe("home edit");
     }
+  });
+});
+
+describe("the owner's word to start a Task (P30.SS1.SH1.T109)", () => {
+  const starts = (dir: string, id: string) =>
+    isAuthorized(at(readPlan(dir), id) as PlanItem);
+
+  test("a press on one machine and a take back on another both reach every copy, through a merge", async () => {
+    const { pc, mac, rog } = await fleet(
+      planOf([task(1, { status: "todo" }), task(2, { status: "todo" })]),
+    );
+    await authorizeItems(pc, T2, true);
+    readPlan(pc);
+    await syncWithHome(mac, folderSide(pc), opts("mac"));
+    expect(starts(mac, T2)).toBe(true);
+    // The Mac presses one and takes the other back while the home and the ROG change the same Tasks.
+    await authorizeItems(mac, T1, true);
+    await authorizeItems(mac, T2, false);
+    await setItem(rog, T1, { desc: "by the rog" });
+    const both = during(pc, async () => {
+      await setItem(pc, T2, { desc: "by the home" });
+      await syncWithHome(rog, folderSide(pc), opts("rog"));
+    });
+    await syncWithHome(mac, both, opts("mac"));
+    readPlan(pc);
+    for (const [dir, name] of [
+      [rog, "rog"],
+      [mac, "mac"],
+    ] as const) {
+      await syncWithHome(dir, folderSide(pc), opts(name));
+      readPlan(pc);
+    }
+    for (const dir of [pc, mac, rog]) {
+      expect(starts(dir, T1)).toBe(true);
+      expect(starts(dir, T2)).toBe(false);
+      expect(at(readPlan(dir), T1)?.desc).toBe("by the rog");
+      expect(at(readPlan(dir), T2)?.desc).toBe("by the home");
+    }
+  });
+
+  test("an older copy put back, and a fold with no common text, do not lose it", async () => {
+    const { pc, mac } = await fleet(planOf([task(1, { status: "todo" })]));
+    const older = homeText(pc);
+    await authorizeItems(pc, T1, true);
+    writeFileSync(sharedPlanPath(pc), older);
+    expect(starts(pc, T1)).toBe(true);
+    // The Mac presses it and has lost what the two last agreed.
+    await authorizeItems(pc, T1, false);
+    await syncWithHome(mac, folderSide(pc), opts("mac"));
+    readPlan(mac);
+    await authorizeItems(mac, T1, true);
+    rmSync(homeBasePath(mac));
+    await syncWithHome(mac, folderSide(pc), opts("mac"));
+    expect(starts(pc, T1)).toBe(true);
+    expect(starts(mac, T1)).toBe(true);
   });
 });
 

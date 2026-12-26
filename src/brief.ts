@@ -12,6 +12,7 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import { countedPriority } from "./plan-order.ts";
 import {
   article,
   findItem,
@@ -22,6 +23,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { reaOfferLines } from "./rea-tool.ts";
+import { launchRuleCard } from "./rule-cards.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
@@ -123,6 +125,11 @@ export interface BriefInput {
   built?: string[];
   /** The Fighter templates this Commander may start with `fleetctl fighter launch --agent` (src/dispatch-template.ts). */
   fighters?: string[];
+  /**
+   * The Commander's rule card as brief lines (src/rule-cards.ts; task P29.SS5.SH1.T1); placed before
+   * the Rules. Absent: the brief says nothing about cards, and the launch keeps the global instructions.
+   */
+  card?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -264,7 +271,7 @@ export function renderBrief(input: BriefInput): string {
     `  ${rea ? "You are to study a program with REA's tools, plan, build and check what you find; the work ships from your berth." : BRIEF_TEMPLATES.aim[kind]}`,
     `  id: ${item.id}`,
     `  title: ${item.title}`,
-    `  priority: ${item.priority ?? "normal"}`,
+    `  priority: ${countedPriority(plan, item).priority}`,
     `  status: ${item.status}`,
     `  depends on: ${dependenciesOf(plan, item)}`,
   ];
@@ -284,6 +291,10 @@ export function renderBrief(input: BriefInput): string {
     lines.push("", ...input.built);
   if (input.fighters !== undefined && input.fighters.length > 0)
     lines.push("", ...input.fighters);
+  // The owner's standing rules for a Commander, in place of the whole rule pack: such a launch has
+  // the global instructions off (task P29.SS5.SH1.T1).
+  if (input.card !== undefined && input.card.length > 0)
+    lines.push("", ...input.card);
   lines.push(
     "",
     "Rules",
@@ -402,12 +413,19 @@ export async function runBriefCommand(
     )(plan, item, spacedock);
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       o.err(`fleetctl brief render: no Subspace Sitrep: ${sitrep.skipped}`);
+    // The card a launch on this machine would get for a Commander. Nothing is written here: a card that
+    // would be made again is made in memory only.
+    const card = launchRuleCard("commander", {
+      write: false,
+      ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+    });
     const text = renderBrief({
       kind,
       plan,
       item,
       charter,
       ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+      ...(card === null ? {} : { card }),
     });
     await recordSitrep(repo, item.id, sitrep, o.ledger ?? opts);
     for (const l of text.replace(/\n$/, "").split("\n")) o.out(l);
