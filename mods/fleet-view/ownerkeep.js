@@ -127,7 +127,7 @@ export const inputsVersion = () => S.version;
 /**
  * Keeps one input before anything else runs: resolves to its id once the backup holds it (read back), else rejects
  * with why. `fields`: { kind, text, to?, where?, task?, choice?, act? } — `act` is how to send it again:
- * { type: "fleetctl", argv } or { type: "decision", decision, pick, text }.
+ * { type: "fleetctl", argv }, { type: "decision", decision, pick, text } or { type: "first-mate", context } (mateline.js).
  */
 export async function keepInput(fields) {
   const now = Date.now();
@@ -347,7 +347,8 @@ async function resend(s) {
     s.busy = false;
   }
 }
-const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && !s.busy);
+// A line for a First Mate goes into its terminal, in order and only while it runs: the chat gives it those (mateline.js).
+const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && s.input.act.type !== "first-mate" && !s.busy);
 /** One pass: every input not yet delivered is sent again, and the copies brought up to date. */
 export async function retryNow() {
   await backUp();

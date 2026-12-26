@@ -31,6 +31,13 @@ export const LOG_TAIL = 200;
 export const LOG_KEEP = 1000;
 /** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
 export const LOG_LOOK_BACK = 2000;
+// A line of the main chat, as the log holds it: the owner's, the First Mate's or the Director's, or an approval.
+const isMainLine = (data) => {
+  try {
+    const v = JSON.parse(data || "null");
+    return /^approval\./.test(v?.kind) || (v?.kind === "message.say" && ["ty", "first-mate", "director"].includes(v.from));
+  } catch { return false; }
+};
 
 /** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
 export const POLL_EVERY_MS = 300000;
@@ -670,12 +677,14 @@ export function createLiveClient(o) {
       const id = `log|${r.filter}`, cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
       if (delta && cur.seq === last) return;
+      // Task P30.SS1.SH1.T96: with `r.main` the main chat's lines stay beyond the newest `r.last` (the third of a row says it is one).
+      const newest = (got) => (got.length <= r.last ? got : got.filter((x, i) => i >= got.length - r.last || x[2]));
       const read = async (start) => {
-        const got = [];
+        let got = [], cutAt = r.last * 2;
         for (let from = start; ;) {
           const p = await page(LOG_STREAM, "log.", from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
-            got.push([key, m.data]);
-            if (got.length > r.last * 2) got.splice(0, got.length - r.last);
+            got.push([key, m.data, Boolean(r.main) && isMainLine(m.data)]);
+            if (got.length > cutAt) { got = newest(got); cutAt = got.length + r.last; }
           }, r.filter);
           if (p.missing || p.left <= 0 || p.last === 0) return got;
           from = p.last + 1;
@@ -688,7 +697,7 @@ export function createLiveClient(o) {
         got = await read(start);
         if (got.length >= r.last || start <= first) break;
       }
-      for (const [key, data] of got.slice(-r.last)) put("log", key, data, false);
+      for (const [key, data] of newest(got)) put("log", key, data, false);
       cursors.set(id, { created, seq: last });
     }
     async function readLog() {
