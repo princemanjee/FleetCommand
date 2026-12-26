@@ -1,7 +1,7 @@
 // Task P30.SS1.SH1.T62: the window builds its list of projects a slice at a time, and the runtime ends a task whose slice runs
 // over its limit with nothing to catch. On a busy PC the loop ended so and the window listed 1 project of 14 for good. These
 // hold that the loop starts again and goes on, and that ordering a plan stays cheap. They count work, not time.
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import "./herdr-mod-mock.ts";
@@ -18,15 +18,31 @@ const edit = await load("planedit.js");
 
 const never = () => new Promise<void>(() => {}); // what a task the runtime ended looks like from outside
 const realNow = Date.now;
+// What the window holds is one object for every test file in the process: these use values of their own, and put it back.
+const LIVE = (globalThis as Any).__fvLive;
+let before: Any;
+beforeEach(() => {
+  before = { ...LIVE };
+  LIVE.values = new LIVE.values.constructor();
+});
 afterEach(() => {
   Date.now = realNow;
-  lib.setLiveStepper(null);
-  lib.setLiveState({ phase: "off" });
+  LIVE.dirty?.unsub?.();
+  for (const k of Object.keys(LIVE)) if (!(k in before)) delete LIVE[k];
+  Object.assign(LIVE, before);
 });
 
 describe("the loop that builds the projects", () => {
   /** Runs keepBuilding on a clock of its own; the first `cut` builds end as the runtime ends them. */
-  async function run(cut: number, seconds: number) {
+  async function run(
+    cut: number,
+    seconds: number,
+    work?: (
+      n: number,
+      sleep: (ms: number) => Promise<void>,
+      say: (line: string) => void,
+    ) => Promise<void>,
+  ) {
     let clock = 0;
     let done = false;
     let wanted = true;
@@ -40,8 +56,9 @@ describe("the loop that builds the projects", () => {
       alive: () => !done,
       wanted: () => wanted,
       lost: () => said.push("lost"),
-      build: async () => {
+      build: async (sleep: (ms: number) => Promise<void>) => {
         if (++builds <= cut) await never();
+        await work?.(builds, sleep, (line) => said.push(line));
         said.push("built");
         wanted = false;
       },
@@ -62,6 +79,16 @@ describe("the loop that builds the projects", () => {
   it("starts again after the runtime ended it, twice if need be", async () => {
     expect((await run(1, 20)).said).toEqual(["lost", "built"]);
     expect((await run(2, 20)).said).toEqual(["lost", "lost", "built"]);
+  });
+
+  it("lets a build that lost its turn write nothing more when it wakes", async () => {
+    // The PC slept, or paused for long: the first build was silent for 8 s but still lives, and a second one took over.
+    const { said } = await run(0, 20, async (n, sleep, say) => {
+      say(`begin ${n}`);
+      await sleep(n === 1 ? 8000 : 1);
+      say(`write ${n}`);
+    });
+    expect(said).toEqual(["begin 1", "lost", "begin 2", "write 2", "built"]);
   });
 
   it("is left alone while it runs", async () => {

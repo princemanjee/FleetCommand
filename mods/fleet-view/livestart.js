@@ -73,7 +73,13 @@ export function keepBuilding({ spawn, sleep, alive, wanted, build, lost, now = D
         await sleep(wanted() ? 1 : 100);
         if (!alive() || mine !== turn) return;
         beat = now();
-        if (wanted()) await build(async (ms) => { await sleep(ms); if (mine === turn) beat = now(); });
+        if (wanted()) await build(async (ms) => {
+          await sleep(ms);
+          // It was only silent (the PC slept) and another took over: it ends here, in a wait that never does, so that two
+          // builds never write the same list. An error thrown here would still run what the build does when it fails.
+          if (!alive() || mine !== turn) await new Promise(() => {});
+          beat = now();
+        });
       }
     });
   };
