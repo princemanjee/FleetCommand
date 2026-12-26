@@ -208,6 +208,16 @@ export function machineMatches(templateMachine: string, here: string): boolean {
   return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
 }
 
+/** Whether two machine names are one machine's, by any alias. */
+export function sameMachine(a: string, b: string): boolean {
+  return (
+    a.toLowerCase() === b.toLowerCase() ||
+    Object.keys(MACHINE_ALIASES).some(
+      (m) => machineMatches(m, a) && machineMatches(m, b),
+    )
+  );
+}
+
 /**
  * Whether a template's tools can change a file: not read-only, and its allow list (when it has
  * one, the harness is held to it) names a write tool. A `Bash(...)` pattern is not one.
