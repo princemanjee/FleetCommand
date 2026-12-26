@@ -51,6 +51,8 @@ export type MergedProof = (
       /** True when this machine cannot tell; false when it knows the work is not on the default branch. */
       unknown: boolean;
       why: string;
+      /** The merge since the start that took in an earlier part of the branch: a commit made after it is not on. */
+      partly?: string;
     }
 ) & {
   /** Origin's branch as origin has it now: its tip, `gone`, `unreachable`, or `none` (no origin, or not asked). */
@@ -97,6 +99,8 @@ export interface RepoSnapshot {
   inDefault: Set<string>;
   /** Filled as the sweep goes: the commits made straight on a default branch commit, read once. */
   direct?: Map<string, DirectCommit[]>;
+  /** Filled as the sweep goes: the subjects of the merge commits on a default branch commit, read once. */
+  merges?: Map<string, string>;
 }
 
 /** How long origin may take to answer: a hung origin must not hold `fleetctl bearings` up for longer. */
@@ -500,6 +504,25 @@ function mergeSince(
   return undefined;
 }
 
+/** Whether any merge commit on `base` names `branch`: one look for a whole sweep, before `mergeSince` is asked. */
+function mergeNamed(
+  root: string,
+  branch: string,
+  base: string,
+  snap: RepoSnapshot,
+): boolean {
+  snap.merges ??= new Map();
+  let subjects = snap.merges.get(base);
+  if (subjects === undefined) {
+    subjects = git(root, ["log", "--merges", "--format=%s", base], 60_000).out;
+    snap.merges.set(base, subjects);
+  }
+  return (
+    subjects.includes(`Merge branch '${branch}'`) ||
+    subjects.includes(`Merge ${branch} into `)
+  );
+}
+
 /**
  * What shows that the branch, whose tip `tip` is in `base`, had a commit of its own holding a change since the
  * Task's last start `from` (ms); undefined when nothing does. Only a merge and this machine's own records count:
@@ -654,7 +677,20 @@ export function mergedProof(
           origin,
         );
     }
-    return no(false, `${what} ${short(tip)} is not on ${name}`, origin);
+    const p = no(false, `${what} ${short(tip)} is not on ${name}`, origin);
+    // A merge of the branch since the start says the Task was merged and a commit came after it.
+    if (from > 0 && !p.merged)
+      for (const b of known) {
+        if (snap !== undefined && !mergeNamed(root, branch, b, snap)) continue;
+        const merge = mergeSince(root, branch, b, from);
+        if (merge !== undefined)
+          return {
+            ...p,
+            partly: merge,
+            why: `${p.why} (${short(merge)} merged an earlier part of the branch)`,
+          };
+      }
+    return p;
   };
 
   let records: readonly LedgerRecord[];
