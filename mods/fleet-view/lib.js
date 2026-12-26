@@ -5028,9 +5028,21 @@ export function currentTask(project, name) {
   const mine = taskIndexOf(project.tasks).byAgent.get(name) ?? [];
   return mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
 }
+const BY_ID = new WeakMap();
+/** The first of `tasks` with that id, a Planet too, or null: looked up, for each agent's row asks it (task P30.SS1.SH1.T98). */
+export function taskWithId(tasks, id) {
+  if (!Array.isArray(tasks)) return null;
+  let x = BY_ID.get(tasks);
+  if (!x || x.n !== tasks.length) {
+    x = { n: tasks.length, m: new Map() };
+    for (const t of tasks) if (t && !x.m.has(String(t.id))) x.m.set(String(t.id), t);
+    BY_ID.set(tasks, x);
+  }
+  return x.m.get(String(id)) ?? null;
+}
 export function nextTask(project, name) {
   const order = { urgent: 0, high: 1, normal: 2, low: 3 };
-  return project.tasks.filter((x) => x.agent === name && x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
+  return (taskIndexOf(project.tasks).byAgent.get(name) ?? []).filter((x) => x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
 }
 // The engines an agent can run on. `argv` starts it, `login` signs it in.
 export const ENGINES = {

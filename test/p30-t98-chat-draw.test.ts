@@ -190,11 +190,11 @@ describe("a draw of a conversation of 2,000 lines", () => {
 
   test("a read that brings nothing new keeps the list, and one that does replaces it", () => {
     const a = conversation(50);
-    expect(chat.sameLines(a, conversation(50))).toBe(true);
-    expect(chat.sameLines(a, conversation(51))).toBe(false);
+    expect(counts.sameLines(a, conversation(50))).toBe(true);
+    expect(counts.sameLines(a, conversation(51))).toBe(false);
     const other = conversation(50);
     other[10].text = "changed";
-    expect(chat.sameLines(a, other)).toBe(false);
+    expect(counts.sameLines(a, other)).toBe(false);
   });
 
   test("a new line, a line sent from here and its failure each show at the next draw", () => {

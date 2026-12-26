@@ -33,7 +33,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines } from "./counts.js";
+import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
@@ -118,16 +118,6 @@ export function answersOnce(list) {
     return true;
   });
   return out.length === list.length ? list : out;
-}
-/** Whether two reads gave the same lines: then the list on screen stays, with all that was worked out from it. */
-export function sameLines(a, b) {
-  if (a === b) return true;
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-  for (let i = a.length - 1; i >= 0; i--) {
-    const x = a[i], y = b[i];
-    if (x.id !== y.id || x.ts !== y.ts || x.src !== y.src || x.type !== y.type || x.text !== y.text) return false;
-  }
-  return true;
 }
 const NONE = [];
 /** `make()` once for as long as nothing in `parts` changes; kept on `o` under `name`. */
