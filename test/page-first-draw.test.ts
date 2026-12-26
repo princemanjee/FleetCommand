@@ -227,8 +227,10 @@ describe("the Plan page", () => {
     plan.planTab(host, t, p, cx);
     expect(calls).toEqual([]);
     expect(host.planStates["local:Alpha"].model).toBeNull();
-    for (let i = 0; i < 20; i++) await Promise.resolve();
     const s = host.planStates["local:Alpha"];
+    // The build pauses on a real timer every 10 ms of work, so a slow computer takes several turns.
+    const end = Date.now() + 4000;
+    while (s.model === null && Date.now() < end) await Bun.sleep(5);
     expect(s.model.levelCount.task).toBe(1400);
     plan.planTab(host, t, p, cx);
     expect(s.cols.find((c: Any) => c.status === "done").tasks).toHaveLength(
