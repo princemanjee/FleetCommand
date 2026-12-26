@@ -28,15 +28,17 @@ const loopback = (target) => {
 const parse = (text) => { try { return obj(JSON.parse(text)); } catch { return {}; } };
 
 /**
- * The two files as one: { members: [{ name, key, joined, hosted, via }], gone, presence, returns, stamp }, or null when there
+ * The files as one: { members: [{ name, key, joined, hosted, via, trouble }], gone, presence, returns, stamp }, or null when there
  * is no member list. `joined`: whether it said it is in the live store (null: it did not say). `hosted`: only the machine it
- * runs on reaches it (a container), named by `via`. `gone`: the names `sector rm` took off. A machine set up anew under its
+ * runs on reaches it (a container), named by `via`. `trouble`: why this machine does not trust it, or that its ssh key
+ * changed, and what to do (`say` in `fleet-member-failures.json`, src/fleet-roster.ts; task P30.SS1.SH1.T78). `gone`: the names `sector rm` took off. A machine set up anew under its
  * old name is in the list twice and is one member here.
  */
-export function readFleet(membersText, presenceText) {
+export function readFleet(membersText, presenceText, failuresText = null) {
   const list = arr(parse(membersText).members).filter((m) => m && typeof m.name === "string" && m.name);
   if (!list.length) return null;
   const nameOf = new Map(list.map((m) => [m.id, m.name]));
+  const failures = parse(failuresText);
   const by = new Map();
   const gone = new Set();
   for (const m of list) {
@@ -49,6 +51,8 @@ export function readFleet(membersText, presenceText) {
     const had = by.get(key);
     const row = had ?? { name: m.name, key, ids: [], joined: null, saidAt: -1, hosted, via: null };
     row.ids.push(m.id);
+    const say = obj(failures[m.id]).say;
+    if (typeof say === "string" && say) row.trouble = say;
     row.hosted = row.hosted && hosted;
     if (hosted) row.via ??= nameOf.get((reach.find(([, r]) => r?.via !== true) ?? reach[0])[0]) ?? null;
     if (said && said.at > row.saidAt) { row.joined = said.joined; row.saidAt = said.at; }
@@ -100,7 +104,7 @@ export function completeRows(rows, fleet, ctx) {
     const mine = here.has(mb.key);
     const at = out.indexOf(mine ? hereRow : have.get(mb.key));
     const outside = mine ? Boolean(ctx.store) && ctx.joined === false : notInStore(mb, ctx);
-    const note = outside ? { unjoined: true } : {};
+    const note = { ...(outside ? { unjoined: true } : {}), ...(!mine && mb.trouble && linkOf(mb, fleet, ctx).connected !== true ? { trouble: mb.trouble } : {}) };
     if (at >= 0) {
       const m = out[at];
       // The store's own row says whether it was heard from (`online`); a row of this machine's own reads does not say it.

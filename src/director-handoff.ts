@@ -13,11 +13,17 @@
 // A question is told to a First Mate as one inbox line (`mate-<machine>`), on the machine where a
 // First Mate runs: this one, or another through its own fleetctl. With none in reach the question
 // is kept and told on a later pass, never queued where nobody looks. The line is cleared by the
-// Director itself when the question is answered or its cause is gone.
+// Director itself when the question is answered or its cause is gone. The line carries the
+// question's own request id, so one whose reply was lost is sent again without a second line, and
+// its record wakes that First Mate (src/wake-queue.ts).
+// Each machine's Director holds its own questions, so an id names its machine (`DQ-mac-3`), and
+// `fleetctl director answer` on any machine takes the answer to the one that asked (task P28.SS1.SH1.T3).
 // The questions are the Director's own (`<fleet home>/director/questions.json`, with
 // `director.asked`, `director.answered` and `director.question_closed` records): they are not plan
 // decisions, so they never reach the owner's Decisions page, never gate a Task's done and add
-// nothing to the shared plan. `<fleet home>/director/waiting.json` keeps when each Task was first
+// nothing to the shared plan. `director.telling` and `director.line_cleared` say where a line was
+// put and that it is gone, so a lost file leaves no line behind.
+// `<fleet home>/director/waiting.json` keeps when each Task was first
 // seen with no machine to go to, so the clock survives a restart and a pass run by hand.
 // Standard library only.
 import {
@@ -28,7 +34,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import type { Skip, Start } from "./director.ts";
-import { ledgerPath, readLedger, withLedgerLock } from "./ledger.ts";
+import {
+  type LedgerRecord,
+  ledgerPath,
+  readLedger,
+  withLedgerLock,
+} from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { MAX_LINE } from "./report.ts";
 
@@ -38,6 +49,10 @@ export const DIRECTOR_HANDED_KIND = "director.handed";
 export const DIRECTOR_ASKED_KIND = "director.asked";
 export const DIRECTOR_QUESTION_CLOSED_KIND = "director.question_closed";
 export const DIRECTOR_ANSWERED_KIND = "director.answered";
+/** A question's line was sent to a First Mate (its reply may have been lost). */
+export const DIRECTOR_TELLING_KIND = "director.telling";
+/** That line is out of the inbox again. */
+export const DIRECTOR_LINE_CLEARED_KIND = "director.line_cleared";
 /** Who the inbox line is from. */
 export const DIRECTOR_SENDER = "director";
 /** Closed questions kept in the file, newest last. */
@@ -121,6 +136,16 @@ export interface FirstMateTarget {
   core?: string;
 }
 
+/** Where a question's line was sent: the inbox of that machine's First Mate, in this project. */
+export interface Tried extends FirstMateTarget {
+  spacedock: string;
+  /** The project's folder on the Director's machine; its ledger records the line. */
+  root: string;
+}
+
+/** Thrown by `tell` when nothing was sent for certain, so the question makes no claim on that inbox. */
+export class NotSentError extends Error {}
+
 /** The inbox line that told a First Mate of a question. */
 export interface Told extends FirstMateTarget {
   /** The project folder, on that machine, whose inbox holds the line. */
@@ -128,13 +153,15 @@ export interface Told extends FirstMateTarget {
   inbox: string;
   num: number;
   at: string;
+  /** The project's folder on the Director's machine, whose ledger records the line. */
+  home?: string;
   /** When the Director cleared the line (the question answered or closed). */
   cleared?: string;
 }
 
 /** A question the Director holds for the Orchestrator: one per cause, while the cause lasts. */
 export interface DirectorQuestion {
-  /** `DQ<n>`; a number is never used twice. */
+  /** `DQ-<machine>-<n>` (`DQ<n>` before task P28.SS1.SH1.T3); a machine never uses a number twice. */
   id: string;
   /** The level that holds it (ticket 07's `with`). */
   with: "orchestrator";
@@ -149,6 +176,8 @@ export interface DirectorQuestion {
   closed?: { at: string; why: string };
   /** Absent until a First Mate could be told. */
   told?: Told;
+  /** Inboxes the line was sent to without a reply: it may be there, and is cleared unless it becomes `told`. */
+  tried?: Tried[];
 }
 
 export function questionsPath(fleetHome: string): string {
@@ -174,6 +203,22 @@ export function readQuestions(fleetHome: string): DirectorQuestion[] {
   return [];
 }
 
+/** True when there is no readable questions file: none was ever written here, or it was lost. */
+function questionsMissing(fleetHome: string): boolean {
+  try {
+    return !Array.isArray(
+      JSON.parse(readFileSync(questionsPath(fleetHome), "utf8"))?.questions,
+    );
+  } catch {
+    return true;
+  }
+}
+
+/** Whether a line of a question may still stand in an inbox. */
+const lineStands = (q: DirectorQuestion): boolean =>
+  (q.tried?.length ?? 0) > 0 ||
+  (q.told !== undefined && q.told.cleared === undefined);
+
 /**
  * Read the questions, change them and write them back, under the file's lock: a pass and an answer
  * at the same moment never lose each other's change. `change` returns false to write nothing.
@@ -187,10 +232,13 @@ async function updateQuestions<T>(
     const all = readQuestions(fleetHome);
     const { write, result } = change(all);
     if (write) {
+      const recent = new Set(
+        all.filter((q) => q.state === "closed").slice(-CLOSED_KEPT),
+      );
+      const closed = all.filter(
+        (q) => q.state === "closed" && (recent.has(q) || lineStands(q)),
+      );
       const live = all.filter((q) => q.state !== "closed");
-      const closed = all
-        .filter((q) => q.state === "closed")
-        .slice(-CLOSED_KEPT);
       writeJson(fleetHome, questionsPath(fleetHome), {
         questions: [...closed, ...live],
       });
@@ -199,30 +247,116 @@ async function updateQuestions<T>(
   });
 }
 
-const numberOf = (id: unknown): number =>
-  typeof id === "string" ? Number(/^DQ(\d+)$/.exec(id)?.[1] ?? 0) : 0;
+/** A machine's name as a question id carries it. */
+export function questionMachine(machine: string): string {
+  return machine
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** The machine a question id names, as `questionMachine` writes it; undefined for `DQ<n>` or no id at all. */
+export function machineOfQuestion(id: string): string | undefined {
+  return /^dq-(.+)-\d+$/i.exec(id)?.[1]?.toLowerCase();
+}
+
+/** The number of an id this machine's Director gave out; 0 for another machine's. */
+function numberOf(id: unknown, machine: string): number {
+  if (typeof id !== "string") return 0;
+  const of = machineOfQuestion(id);
+  if (of !== undefined && of !== questionMachine(machine)) return 0;
+  return Number(/^DQ(?:-.+-)?(\d+)$/i.exec(id)?.[1] ?? 0);
+}
+
+/** The records of each project's ledger that can be read. */
+function recordsOf(
+  roots: readonly string[],
+): { root: string; records: LedgerRecord[] }[] {
+  const out: { root: string; records: LedgerRecord[] }[] = [];
+  for (const root of new Set(roots)) {
+    try {
+      const file = ledgerPath(root);
+      if (existsSync(file))
+        out.push({ root, records: readLedger(file).records });
+    } catch {
+      // a ledger that cannot be read adds nothing
+    }
+  }
+  return out;
+}
 
 /**
- * The highest question number ever given: in the file, and in the `director.asked` records of the
- * projects' ledgers, so a lost file does not hand DQ1 out a second time.
+ * The highest question number this machine ever gave: in the file, and in the `director.asked` records
+ * of the projects' ledgers, so a lost file does not hand a number out a second time.
  */
 function highestNumber(
   questions: readonly DirectorQuestion[],
   roots: readonly string[],
+  machine: string,
 ): number {
-  let n = Math.max(0, ...questions.map((q) => numberOf(q.id)));
-  for (const root of new Set(roots)) {
-    try {
-      const file = ledgerPath(root);
-      if (!existsSync(file)) continue;
-      for (const r of readLedger(file).records)
-        if (r.kind === DIRECTOR_ASKED_KIND)
-          n = Math.max(n, numberOf(r.data?.question));
-    } catch {
-      // a ledger that cannot be read adds no number
-    }
-  }
+  let n = Math.max(0, ...questions.map((q) => numberOf(q.id, machine)));
+  for (const { records } of recordsOf(roots))
+    for (const r of records)
+      if (r.kind === DIRECTOR_ASKED_KIND)
+        n = Math.max(n, numberOf(r.data?.question, machine));
   return n;
+}
+
+/**
+ * The questions of a lost file whose line may still stand in an inbox, from the ledgers: each comes back
+ * closed, so the pass clears its line. What still holds a Task back is asked about as a new question.
+ */
+function questionsWithLines(
+  roots: readonly string[],
+  machine: string,
+  at: string,
+): { questions: DirectorQuestion[]; closedNow: string[] } {
+  const found = new Map<string, DirectorQuestion>();
+  const wasClosed = new Set<string>();
+  for (const { root, records } of recordsOf(roots))
+    for (const r of records) {
+      const d = r.data ?? {};
+      const id = d.question;
+      if (typeof id !== "string" || numberOf(id, machine) === 0) continue;
+      const q = found.get(id);
+      if (r.kind === DIRECTOR_QUESTION_CLOSED_KIND) wasClosed.add(id);
+      else if (r.kind === DIRECTOR_LINE_CLEARED_KIND) {
+        if (q?.tried !== undefined)
+          q.tried = q.tried.filter(
+            (t) => t.machine !== d.machine || t.root !== root,
+          );
+      } else if (
+        r.kind === DIRECTOR_TELLING_KIND &&
+        typeof d.machine === "string" &&
+        typeof d.spacedock === "string" &&
+        typeof d.asked === "string"
+      ) {
+        const tried: Tried = {
+          machine: d.machine,
+          ...(typeof d.core === "string" ? { core: d.core } : {}),
+          spacedock: d.spacedock,
+          root,
+        };
+        if (q !== undefined) q.tried = [...(q.tried ?? []), tried];
+        else
+          found.set(id, {
+            id,
+            with: "orchestrator",
+            cause: typeof d.cause === "string" ? d.cause : "",
+            prompt: typeof d.prompt === "string" ? d.prompt : "",
+            tasks: [],
+            asked: d.asked,
+            state: "closed",
+            closed: { at, why: "the Director's questions file was lost" },
+            tried: [tried],
+          });
+      }
+    }
+  const questions = [...found.values()].filter(lineStands);
+  return {
+    questions,
+    closedNow: questions.map((q) => q.id).filter((id) => !wasClosed.has(id)),
+  };
 }
 
 const folderKey = (p: string): string => normalizePath(p, PLAT).toLowerCase();
@@ -278,6 +412,14 @@ export async function answerQuestion(
   return q;
 }
 
+/**
+ * The request id a question's inbox line carries, the same at every try. With the time it was asked, so a
+ * fleet home made anew over old inboxes never takes an old line for its own.
+ */
+export function questionRequest(q: DirectorQuestion): string {
+  return `${q.id}@${q.asked}`;
+}
+
 /** The one line a First Mate reads for a question held for the Orchestrator. */
 export function questionLine(q: DirectorQuestion): string {
   const tail = ` Answer: fleetctl director answer ${q.id} "<words>". It closes by itself when its cause is gone.`;
@@ -307,6 +449,8 @@ export interface WaitingFor {
 
 export interface WaitingInput {
   fleetHome: string;
+  /** The Director's own machine, as its charter names it: every question id carries it. */
+  machine: string;
   now: number;
   waitMinutes: number;
   /** This pass's skips; only one with a `cause` (no machine can take it as things are) counts. */
@@ -319,13 +463,19 @@ export interface WaitingInput {
   note: Note;
   /** Where a First Mate runs now; absent when none is in reach. */
   firstMate?: FirstMateTarget;
-  /** Puts the question's line in that First Mate's inbox; rejects when it could not. */
+  /**
+   * Puts the question's line in that First Mate's inbox, once however often it is called (its request id is
+   * `questionRequest`); rejects when it could not or cannot tell, with `NotSentError` when nothing was sent.
+   */
   tell: (
-    target: FirstMateTarget,
+    target: Tried,
     q: DirectorQuestion,
   ) => Promise<{ root: string; inbox: string; num: number }>;
-  /** Clears a line told earlier (the question answered or closed). */
-  clear: (told: Told) => Promise<void>;
+  /**
+   * Clears a line: one told earlier (the question answered or closed), or one sent without a reply, which
+   * is looked up by its request id and may not be there.
+   */
+  clear: (line: Told | Tried, q: DirectorQuestion) => Promise<void>;
   log?: (line: string) => void;
 }
 
@@ -400,6 +550,14 @@ export async function askAboutWaiting(
   const settle = (questions: DirectorQuestion[]): DirectorQuestion[] => {
     const liveFor = (cause: string) =>
       questions.find((x) => x.cause === cause && x.state !== "closed");
+    /** Whether a Task is stuck on another cause, one no question is held for. */
+    const stuckUnasked = (t: QuestionTask, cause: string) =>
+      [...byCause].some(
+        ([c, g]) =>
+          c !== cause &&
+          liveFor(c) === undefined &&
+          g.tasks.some((u) => sameTask(t, u)),
+      );
     // A question follows its Tasks when what holds them back changes: it takes the new cause, so
     // the same stuck Tasks are not asked about a second time.
     for (const q of questions) {
@@ -416,10 +574,14 @@ export async function askAboutWaiting(
     for (const [cause, g] of byCause) {
       const q = liveFor(cause);
       if (q !== undefined) {
+        // It keeps a Task whose own cause changed while others still wait on this one: dropped, that Task
+        // would be asked about a second time.
         q.tasks = [
           ...g.tasks,
           ...q.tasks.filter(
-            (t) => isUnread(t) && !g.tasks.some((u) => sameTask(t, u)),
+            (t) =>
+              !g.tasks.some((u) => sameTask(t, u)) &&
+              (isUnread(t) || stuckUnasked(t, cause)),
           ),
         ];
         continue;
@@ -442,9 +604,9 @@ export async function askAboutWaiting(
         asked.push(one);
         continue;
       }
-      n = (n ?? highestNumber(questions, input.roots)) + 1;
+      n = (n ?? highestNumber(questions, input.roots, input.machine)) + 1;
       const made: DirectorQuestion = {
-        id: `DQ${n}`,
+        id: `DQ-${questionMachine(input.machine)}-${n}`,
         with: "orchestrator",
         cause,
         prompt: promptOf(g.tasks, g.why),
@@ -471,14 +633,21 @@ export async function askAboutWaiting(
     ? settle(readQuestions(fleetHome))
     : await updateQuestions(fleetHome, (all) => {
         const before = JSON.stringify(all);
+        if (questionsMissing(fleetHome)) {
+          const lost = questionsWithLines(input.roots, input.machine, iso);
+          all.push(...lost.questions);
+          closed.push(...lost.closedNow);
+        }
         settle(all);
         return { write: JSON.stringify(all) !== before, result: all };
       });
 
   const waiting: WaitingFor[] = [];
   for (const [cause, g] of byCause) {
-    const q = questions.find((x) => x.cause === cause && x.state !== "closed");
-    for (const t of g.tasks)
+    const live = questions.filter((x) => x.state !== "closed");
+    const own = live.find((x) => x.cause === cause);
+    for (const t of g.tasks) {
+      const q = own ?? live.find((x) => x.tasks.some((u) => sameTask(t, u)));
       waiting.push({
         spacedock: t.spacedock,
         task: t.task,
@@ -486,6 +655,7 @@ export async function askAboutWaiting(
         minutes: minutesOf.get(`${t.spacedock}#${t.task}`) ?? 0,
         ...(q === undefined ? {} : { question: q.id }),
       });
+    }
   }
   if (dryRun) return { asked, waiting, closed };
 
@@ -505,7 +675,10 @@ export async function askAboutWaiting(
   }
   for (const id of closed) {
     const q = questions.find((x) => x.id === id) as DirectorQuestion;
-    for (const root of new Set(q.tasks.map((t) => t.root)))
+    for (const root of new Set([
+      ...q.tasks.map((t) => t.root),
+      ...(q.tasks.length === 0 ? (q.tried ?? []).map((t) => t.root) : []),
+    ]))
       await input.note(root, DIRECTOR_QUESTION_CLOSED_KIND, {
         question: q.id,
         cause: q.cause,
@@ -513,6 +686,25 @@ export async function askAboutWaiting(
       });
     input.log?.(`director: closed ${q.id}: ${q.closed?.why ?? ""}`);
   }
+
+  /** Change one question here and in the file, where an answer may have come in meanwhile. */
+  const edit = async (
+    q: DirectorQuestion,
+    change: (x: DirectorQuestion) => void,
+  ) => {
+    await updateQuestions(fleetHome, (all) => {
+      const mine = all.find((x) => x.id === q.id);
+      if (mine !== undefined) change(mine);
+      return { write: mine !== undefined, result: undefined };
+    });
+    change(q);
+  };
+  const sameLine = (a: Tried, b: Tried) =>
+    a.machine === b.machine && a.root === b.root;
+  const without = (x: DirectorQuestion, t: Tried) => {
+    x.tried = (x.tried ?? []).filter((y) => !sameLine(y, t));
+    if (x.tried.length === 0) delete x.tried;
+  };
 
   // Tell a First Mate of each open question not told yet. With none in reach, or when the line
   // could not be put, the question is kept as it is and told on a later pass.
@@ -525,45 +717,86 @@ export async function askAboutWaiting(
       );
       continue;
     }
-    try {
-      const put = await input.tell(target, q);
-      const told: Told = { ...target, ...put, at: iso };
-      await updateQuestions(fleetHome, (all) => {
-        const mine = all.find((x) => x.id === q.id);
-        if (mine === undefined) return { write: false, result: undefined };
-        mine.told = told;
-        return { write: true, result: undefined };
+    // Where it was sent before without a reply it is sent again, to the same project's inbox, whatever Task
+    // is first by now: the request id then finds the line that is already there.
+    const before = q.tried?.find((t) => t.machine === target.machine);
+    const first = q.tasks[0];
+    if (before === undefined && first === undefined) continue;
+    const to: Tried =
+      before ??
+      ({
+        ...target,
+        spacedock: first?.spacedock ?? "",
+        root: first?.root ?? "",
+      } satisfies Tried);
+    // On record before it is sent: from here on the line may be there.
+    if (before === undefined)
+      await edit(q, (x) => {
+        x.tried = [...(x.tried ?? []), to];
       });
-      q.told = told;
+    const sent = async () => {
+      if (before === undefined)
+        await input.note(to.root, DIRECTOR_TELLING_KIND, {
+          question: q.id,
+          asked: q.asked,
+          cause: q.cause,
+          prompt: q.prompt,
+          machine: to.machine,
+          ...(to.core === undefined ? {} : { core: to.core }),
+          spacedock: to.spacedock,
+        });
+    };
+    try {
+      const put = await input.tell(to, q);
+      await sent();
+      const told: Told = { ...target, ...put, at: iso, home: to.root };
+      await edit(q, (x) => {
+        x.told = { ...told };
+        without(x, to);
+      });
       input.log?.(
         `director: told ${target.machine}'s First Mate of ${q.id} (${put.inbox} ${put.num})`,
       );
     } catch (e) {
+      if (!(e instanceof NotSentError)) await sent();
+      else if (before === undefined) await edit(q, (x) => without(x, to));
       input.log?.(
         `director: could not tell ${target.machine}'s First Mate of ${q.id}; it is kept and told on a later pass: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
   }
-  // A question that is over takes its line with it.
+  // A question that is over takes its line with it, also one sent without a reply; once another First Mate
+  // was told, a line sent elsewhere goes too.
+  const clear = async (
+    q: DirectorQuestion,
+    line: Told | Tried,
+    home: string | undefined,
+    done: (x: DirectorQuestion) => void,
+  ) => {
+    try {
+      await input.clear(line, q);
+      await edit(q, done);
+      if (home !== undefined)
+        await input.note(home, DIRECTOR_LINE_CLEARED_KIND, {
+          question: q.id,
+          machine: line.machine,
+        });
+    } catch (e) {
+      input.log?.(
+        `director: could not clear the line of ${q.id} on ${line.machine}; tried again on a later pass: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  };
   for (const q of questions) {
+    if (q.state !== "open" || q.told !== undefined)
+      for (const t of [...(q.tried ?? [])])
+        await clear(q, t, t.root, (x) => without(x, t));
     const told = q.told;
     if (q.state === "open" || told === undefined || told.cleared !== undefined)
       continue;
-    try {
-      await input.clear(told);
-      await updateQuestions(fleetHome, (all) => {
-        const mine = all.find((x) => x.id === q.id);
-        if (mine?.told === undefined)
-          return { write: false, result: undefined };
-        mine.told.cleared = iso;
-        return { write: true, result: undefined };
-      });
-      told.cleared = iso;
-    } catch (e) {
-      input.log?.(
-        `director: could not clear the line of ${q.id} on ${told.machine}; tried again on a later pass: ${e instanceof Error ? e.message : String(e)}`,
-      );
-    }
+    await clear(q, told, told.home, (x) => {
+      if (x.told !== undefined) x.told.cleared = iso;
+    });
   }
   return { asked, waiting, closed };
 }
