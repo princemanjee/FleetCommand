@@ -17,6 +17,7 @@ import { pause,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
+  keepLists, keptLists,
   liveUsable, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
@@ -209,6 +210,9 @@ export class Workspace {
         const named = canonicalProjectView(v, p);
         if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); key = this.key(named); }
         if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; this.events = []; this.eventsOf = null; }
+        // Made anew by a switch of the look: the lines the page before it had, until its own read ends (task P30.SS1.SH1.T64).
+        const had = keptLists().lines;
+        if (p && this.eventsOf == null && had?.slug === p.slug) { this.events = had.events; this.eventsOf = p.slug; }
         this.project = p;
         // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
         // placeholder until every read of it had ended.
@@ -226,6 +230,7 @@ export class Workspace {
         }
         if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
         this.eventsOf = p?.slug ?? null;
+        if (p) keepLists({ lines: { slug: p.slug, events: this.events } });
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }

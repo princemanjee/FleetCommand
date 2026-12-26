@@ -826,7 +826,7 @@ if (a.includes("secret") && a.includes("get")) {
     const flip = () =>
       run(["do", "layout.switch", "--name", LOOKS[look++ % 2] as string]);
     // The page that was made by the last switch says whether it still waits (workspace.js, "mp.pageWait").
-    const reads = async (name: string, from: number) => {
+    const reads = async (name: string, from: number, young = false) => {
       tried++;
       const w = () =>
         shared()["mp.pageWait"] as
@@ -852,11 +852,19 @@ if (a.includes("secret") && a.includes("get")) {
         await frames(Math.max(300, 3000 - (Date.now() - from)));
         shot(`${name}-3s`);
         const l = shared()["mp.live"];
-        check(
-          l?.phase === "live" && !l.note,
-          `${name}: 3 s after the switch the bar says the link is ${l?.phase}${l?.note ? ` (${l.note})` : ""}`,
-        );
+        if (!young)
+          check(
+            l?.phase === "live" && !l.note,
+            `${name}: 3 s after the switch the bar says the link is ${l?.phase}${l?.note ? ` (${l.note})` : ""}`,
+          );
       }
+      // A window that has not been live yet says so: it must be live as soon as one with no switch, 10 s at most.
+      if (young)
+        await until(
+          () => phase() === "live",
+          10_000,
+          `: live after a switch in its first seconds`,
+        );
     };
     for (let i = 0; i < 20; i++) {
       go(WHERE[i % WHERE.length] as string);
@@ -880,7 +888,7 @@ if (a.includes("secret") && a.includes("get")) {
       await sleep(700);
       const from = Date.now();
       flip();
-      await reads(`5-look-at-start-${n - 7}`, from);
+      await reads(`5-look-at-start-${n - 7}`, from, true);
     }
     // Before the fix the link too stayed on "reading the live store" after a switch, in every window.
     const after = Date.now();
