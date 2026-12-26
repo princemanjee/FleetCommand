@@ -189,24 +189,43 @@ describe("the Start work button", () => {
     expect(p.mark("P1.SS1.SH1.T5")).toBeUndefined();
   });
 
-  test("a done Task, one at work, a decision, a REA task and a work item have none", () => {
+  const step = {
+    id: `${T1}.TG1`,
+    level: "item",
+    parent: T1,
+    title: "s",
+    status: "backlog",
+    desc: "",
+  };
+
+  test("a done Task, one at work, a decision and a REA task have none, nor has a Target of theirs or a done Target", () => {
     for (const more of [
       { status: "done" },
       { status: "doing" },
       { status: "review" },
       { held: "open" },
       { kind: "rea" },
-    ])
+    ]) {
       expect(page([task(1, more)], T1).part("start")).toBeUndefined();
-    const step = {
-      id: `${T1}.TG1`,
-      level: "item",
-      parent: T1,
-      title: "s",
-      status: "backlog",
-      desc: "",
-    };
-    expect(page([task(1), step], step.id).part("start")).toBeUndefined();
+      const its = page([task(1, more), step], step.id);
+      expect(its.part("start")).toBeUndefined();
+    }
+    const done = page([task(1), { ...step, status: "done" }], step.id);
+    expect(done.part("start")).toBeUndefined();
+  });
+
+  test("on a Target it starts its Task, and says that Task's line with Take back", async () => {
+    const p = page([task(1), step], step.id);
+    expect(texts(p.part("start"))).toEqual(["Start work"]);
+    expect(arg(p.part("start"), "tooltip")).toBe("Starts its Task Task 1");
+    await p.press("start");
+    expect(calls[0]?.slice(1, 3)).toEqual(["authorize", step.id]);
+    expect(p.part("start")).toBeUndefined();
+    expect(p.said()).toMatch(/^Authorized \d\d:\d\d · Starting Take back$/);
+    expect(p.mark(T1)).toBeDefined();
+    await p.press("take-back");
+    expect(calls[1]?.slice(1, 4)).toEqual(["authorize", step.id, "--off"]);
+    expect(texts(p.part("start"))).toEqual(["Start work"]);
   });
 
   test("a press that is not saved is said, and the button is back", async () => {

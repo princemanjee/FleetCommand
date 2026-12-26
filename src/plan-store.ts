@@ -2064,22 +2064,25 @@ const startedSince = (i: PlanItem): boolean =>
 
 /**
  * The owner authorizes the work of `id` to start, or takes that back (task P30.SS1.SH1.T109): a Task itself, and of
- * anything above one every Task inside that is not done. Returns the Tasks whose mark changed. Only the owner or the
- * supervisor runs this (`task authorize` refuses an agent).
+ * anything above one every Task inside that is not done. A work item stands for its Task, which is then also given back
+ * as `of`. Returns the Tasks whose mark changed. Only the owner or the supervisor runs this (`task authorize` refuses an
+ * agent).
  */
 export async function authorizeItems(
   root: string,
   id: string,
   on: boolean,
   o: PlanOptions = {},
-): Promise<{ tasks: string[] }> {
-  return updatePlan<{ tasks: string[] }>(root, o, (current) => {
+): Promise<{ tasks: string[]; of?: { id: string; title: string } }> {
+  type Done = { tasks: string[]; of?: { id: string; title: string } };
+  return updatePlan<Done>(root, o, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
-    const top = findItem(current, id);
-    if (top.level === "item")
-      throw new PlanError(
-        `${id} is a work item: it starts with its Task ${top.parent}`,
-      );
+    const asked = findItem(current, id);
+    let top = asked;
+    while (top.level === "item") top = findItem(current, top.parent ?? "");
+    const of = top === asked ? {} : { of: { id: top.id, title: top.title } };
+    if (on && asked !== top && asked.status === "done")
+      throw new PlanError(`${id} is done`);
     const kids = kidsOf(current);
     const inside: PlanItem[] = [];
     const walk = (i: PlanItem): void => {
@@ -2090,7 +2093,7 @@ export async function authorizeItems(
     let wanted: PlanItem[];
     if (on) {
       const why = top.level === "task" ? notAuthorizable(top) : undefined;
-      if (why !== undefined) throw new PlanError(`${id} ${why}`);
+      if (why !== undefined) throw new PlanError(`${top.id} ${why}`);
       const open = inside.filter((i) => notAuthorizable(i) === undefined);
       if (open.length === 0) throw new PlanError(`${id} has no Task to start`);
       wanted = open.filter((i) => !isAuthorized(i));
@@ -2099,11 +2102,12 @@ export async function authorizeItems(
       wanted = given.filter((i) => !startedSince(i));
       if (given.length > 0 && wanted.length === 0)
         throw new PlanError(
-          `${id} is not taken back: an agent has started on ${given.length === 1 ? "it" : "every authorized Task in it"}`,
+          `${top.id} is not taken back: an agent has started on ${given.length === 1 ? "it" : "every authorized Task in it"}`,
         );
     }
     const tasks = wanted.map((i) => i.id);
-    if (tasks.length === 0) return { plan: undefined, result: { tasks } };
+    if (tasks.length === 0)
+      return { plan: undefined, result: { tasks, ...of } };
     const at = (o.planNow?.() ?? new Date()).toISOString();
     return {
       plan: {
@@ -2112,7 +2116,7 @@ export async function authorizeItems(
           wanted.includes(i) ? { ...i, authorized: markAt(i, at, !on) } : i,
         ),
       },
-      result: { tasks },
+      result: { tasks, ...of },
     };
   });
 }

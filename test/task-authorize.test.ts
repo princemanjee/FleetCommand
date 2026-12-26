@@ -89,21 +89,45 @@ describe("the mark in the plan", () => {
     expect(item(f, "T1").authorized?.at).toBe("2026-12-26T10:00:00.000Z");
   });
 
-  test("a work item, a done Task and a running Task are refused with the reason", async () => {
+  test("a work item stands for its Task; a done one, or one of a Task at work, is refused", async () => {
     const f = await off(2);
-    await addItem(f.repo, {
-      level: "item",
-      id: "TG1",
-      parent: "T1",
-      title: "step",
+    for (const [id, parent] of [
+      ["TG1", "T1"],
+      ["TG2", "T1"],
+      ["TG3", "T2"],
+    ] as const)
+      await addItem(f.repo, { level: "item", id, parent, title: "step" });
+    await setItem(f.repo, "TG2", { status: "done" });
+    await setItem(f.repo, "T2", { status: "doing" });
+    await expect(authorizeItems(f.repo, "TG2", true)).rejects.toThrow(
+      "TG2 is done",
+    );
+    await expect(authorizeItems(f.repo, "TG3", true)).rejects.toThrow(
+      "T2 is already being worked",
+    );
+    const of = { id: "T1", title: "Stand-in task 1" };
+    expect(await authorizeItems(f.repo, "TG1", true)).toEqual({
+      tasks: ["T1"],
+      of,
     });
+    expect(item(f, "T1").authorized?.off).toBeUndefined();
+    expect(item(f, "TG1").authorized).toBeUndefined();
+    expect(await authorizeItems(f.repo, "TG1", true)).toEqual({
+      tasks: [],
+      of,
+    });
+    await authorizeItems(f.repo, "TG1", false);
+    expect(item(f, "T1").authorized?.off).toBe(true);
+  });
+
+  test("a done Task and a running Task are refused with the reason", async () => {
+    const f = await off(2);
     await setItem(f.repo, "T2", { status: "doing" });
     const say = (id: string) =>
       authorizeItems(f.repo, id, true).then(
         () => "",
         (e: Error) => e.message,
       );
-    expect(await say("TG1")).toContain("starts with its Task T1");
     expect(await say("T0")).toContain("is done");
     expect(await say("T2")).toContain("already being worked");
     expect(await say("nope")).toContain("no such item");
@@ -225,6 +249,18 @@ describe("fleetctl task authorize", () => {
       "no change: T1 is already authorized",
     );
     expect((await command(f, ["show", "T1"])).out).toContain("authorized: ");
+  });
+
+  test("of a work item it says which Task it authorized", async () => {
+    const f = await off(1);
+    const step = { level: "item", id: "TG1", parent: "T1", title: "step" };
+    await addItem(f.repo, { ...step, level: "item" });
+    const its = 'T1 "Stand-in task 1", the Task of TG1';
+    const say = async (...a: string[]) =>
+      (await command(f, ["authorize", "TG1", ...a])).out;
+    expect(await say()).toBe(`authorized ${its}, to start`);
+    expect(await say()).toBe(`no change: ${its} is already authorized`);
+    expect(await say("--off")).toBe(`taken back for ${its}`);
   });
 
   test("an agent is refused, by its terminal and by its isolated copy", async () => {

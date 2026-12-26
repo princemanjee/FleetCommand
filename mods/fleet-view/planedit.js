@@ -247,10 +247,14 @@ const toStart = (x) => x.level === "task" && !isDecision(x) && x.kind !== "rea" 
 const isAuthorized = (x) => Boolean(x.authorized?.at) && !x.authorized.off;
 function tasksIn(view, item) {
   if (item.level === "task") return [item];
-  return item.level === "item" ? [] : (view.kids.get(item.id) ?? []).flatMap((x) => tasksIn(view, x));
+  if (item.level === "item") { const up = view.byId.get(item.parent); return up ? tasksIn(view, up) : []; } // it stands for its Task
+  return (view.kids.get(item.id) ?? []).flatMap((x) => tasksIn(view, x));
 }
-/** The Tasks a press on Start work covers: the item, or every one inside it, that is to start and not authorized yet. */
-export const startable = (view, item) => tasksIn(view, item).filter((x) => toStart(x) && !isAuthorized(x));
+/**
+ * The Tasks a press on Start work covers: the item, the Task of a work item that is not done, or every one inside it, that is
+ * to start and not authorized yet.
+ */
+export const startable = (view, item) => (item.level === "item" && item.status === "done" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !isAuthorized(x)));
 /** With no word from the Director for this long, a Task is not said to be starting. */
 export const DIRECTOR_MS = 5 * 60 * 1000;
 /**

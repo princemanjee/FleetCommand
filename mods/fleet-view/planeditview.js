@@ -537,7 +537,7 @@ const MOST_WAITING = 5; // of a Ship's waiting Tasks, those named in its panel
 function authLine(o, t, item) {
   const all = o.ctx ? authorizedIn(o.view, item) : [];
   if (!all.length) return null;
-  const one = item.level === "task";
+  const one = item.level === "task" || item.level === "item"; // a work item says how its Task stands
   const count = (state) => all.filter((x) => x.state === state).length;
   const words = one ? all[0].words : `${all.length} ${plural(o.names("task"), all.length)}: ${["working", "starting", "waiting"].filter(count).map((s) => `${count(s)} ${s}`).join(", ")}`;
   const back = all.filter((x) => !x.started).map((x) => x.task);
@@ -696,8 +696,8 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
       .when(Boolean(progress), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).child(progress))))
     .when(!o.ctx && Boolean(o.why), (el) => el.child(div().id(`mp-pe-${o.ns}-why`).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(o.why)))
     .when(Boolean(o.ctx) && !f, (el) => el.child(h_flex().gap(T.sp.sm).flex_wrap()
-      .when(fresh.length > 0, (x) => x.child(button(t, `mp-pe-${o.ns}-start`, item.level === "task" ? "Start work" : `Start work on ${fresh.length} ${plural(o.names("task"), fresh.length)}`, (_e, cx) => authorize(o, item, fresh, true, cx), { small: true, primary: true, iconName: "play" })
-        .tooltip("The Director starts it as soon as it can")))
+      .when(fresh.length > 0, (x) => x.child(button(t, `mp-pe-${o.ns}-start`, item.level === "task" || item.level === "item" ? "Start work" : `Start work on ${fresh.length} ${plural(o.names("task"), fresh.length)}`, (_e, cx) => authorize(o, item, fresh, true, cx), { small: true, primary: true, iconName: "play" })
+        .tooltip(item.level === "item" ? `Starts its ${o.names("task")} ${fresh[0].title}` : "The Director starts it as soon as it can")))
       .child(act("edit", "pencil", "Edit", !reading, (_e, cx) => startEdit(o, item.id, cx), reading ? "Its details are still being read" : "Edit the title, details and priority (E)"))
       .child(act("up", "chevron-up", "Move up", mine && i > 0, step("up"), off ?? (i > 0 ? "Move up (Shift+Up on its row)" : "It is the first")))
       .child(act("down", "chevron-down", "Move down", mine && i >= 0 && i < ids.length - 1, step("down"), off ?? (i < ids.length - 1 ? "Move down (Shift+Down on its row)" : "It is the last")))
