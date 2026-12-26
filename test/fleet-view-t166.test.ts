@@ -138,7 +138,7 @@ describe("Mod reload (t166)", () => {
   it("drops the old copy's program slots, queued starts, merged reads and reads in flight", () => {
     const lib = src("lib.js");
     expect(lib).toMatch(
-      /export function dropOldRuns\(\) \{\s*SLOTS\.queue\.length = 0;\s*dropAskedRuns\(\);\s*\}[\s\S]{0,1400}export function dropAskedRuns\(\) \{[\s\S]{0,700}SLOTS\.held\.clear\(\); SLOTS\.same\.clear\(\);\s*RC\.flight\.clear\(\);\s*\}/,
+      /export function dropOldRuns\(\) \{\s*SLOTS\.held\.clear\(\); SLOTS\.queue\.length = 0;\s*dropAskedRuns\(\);\s*\}[\s\S]{0,1400}export function dropAskedRuns\(\) \{[\s\S]{0,700}SLOTS\.same\.clear\(\);\s*RC\.flight\.clear\(\);\s*\}/,
     );
   });
 });

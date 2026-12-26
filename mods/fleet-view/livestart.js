@@ -67,6 +67,8 @@ async function liveHome(sleep = pause) {
   const h = typeof r?.json?.home === "string" && r.json.home ? r.json.home.replace(/\\/g, "/") : null;
   return (HOME = h ?? fleetHome());
 }
+/** A test's own fleet home: the one an earlier test file was told is forgotten. */
+export function forgetHomeForTest() { HOME = null; }
 const rememberedHome = () => { try { const h = shared(COPY_HOME_KEY); return typeof h === "string" && h ? h : null; } catch { return null; } };
 export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome()}/live/last.json`; }
 
