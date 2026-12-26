@@ -1,6 +1,14 @@
 // Task P30.SS1.SH1.T26: on the Mac a PC agent's chat said "No messages yet": its read had failed. Every agent's chat reads the
 // store's log through the local copy (its inbox too), and a read that fails keeps the lines and says why they are not new.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import {
   existsSync,
   mkdtempSync,
@@ -105,6 +113,14 @@ const textOf = (el: Any) =>
     .filter(([n]: [string]) => n === "child")
     .map(([, x]: [string, unknown]) => String(x))
     .join("\n");
+
+// The chat puts its lines on disk: under a folder of its own, not the home folder.
+const appHome = mkdtempSync(join(tmpdir(), "t26-app-"));
+beforeAll(() => mock.setHomes({ appHome }));
+afterAll(() => {
+  mock.setHomes({ appHome: null });
+  rmSync(appHome, { recursive: true, force: true });
+});
 
 let calls: string[][] = [];
 beforeEach(() => {

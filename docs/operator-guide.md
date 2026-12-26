@@ -123,7 +123,7 @@ fleetctl install ui
 herdr-app do layout.switch --name fleet-view
 ```
 
-- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists each running agent with its task and state (the same as `fleetctl agent ls`; click an agent to open its terminal) and every registered repo's tasks with their state in plain words (waiting, working, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds. When it cannot read `fleetctl` it says why in plain words (for example that it cannot find `fleetctl`) instead of showing an empty list, and shows the tasks again by itself once `fleetctl` answers.
+- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists each running agent with its task and state (the same as `fleetctl agent ls`; click an agent to open its terminal) and every registered repo's tasks with their state in plain words (waiting, working only while an agent works on it, started, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds. When it cannot read `fleetctl` it says why in plain words (for example that it cannot find `fleetctl`) instead of showing an empty list, and shows the tasks again by itself once `fleetctl` answers.
 
 ### Upgrade FleetCommand (one command)
 
@@ -238,6 +238,15 @@ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --by fleet-admiral
 
 To start one Task without them, say so from your own terminal: `fleetctl dispatch <task> --owner-override "<your words>"`. The words are recorded on the Task.
 
+Say which files each Task will change, so two Tasks never change the same ones at once:
+
+```sh
+fleetctl plan set P1.SS1.SH1.T1 --files "src/camera.ts, docs/"   # none when it changes no file
+fleetctl clashes                                                  # which open branches clash, and the best merge order
+```
+
+A Task is not started while an unmerged Task changes the same files, and not accepted while its branch clashes with main or with a Task ahead of it in the merge line. The message names the Task and the files. Wait for that Task, or go on with a written reason, which the ledger keeps: `--despite-clash "<why>"` on `fleetctl dispatch`, `fleetctl task accept` or `fleetctl land retry`. The Director starts no build Task that has no list.
+
 ### Step 5: Launch the Ship and dispatch a Commander
 
 Launch the Ship (creates integration branch `fleet/ship/sprint-P1.SS1.SH1` without touching your checked-out working tree):
@@ -311,7 +320,7 @@ fleetctl waste               # what failures cost: the failure log's Est. cost l
 fleetctl wait --sector all   # wait until a report, a task state or an unmerged branch changes on either machine
 ```
 
-FleetView's Dashboard shows the same at a glance. On its Activity chart, click a project's name to see that project alone on its own scale; click it again or **All projects** to return. The Dollars wasted tile opens the list of failures; the fleet setting `failure_log` names the log (on Windows it defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`; on a Mac it has no default).
+FleetView's Dashboard shows the same at a glance. On its Activity chart, click a project's name to see that project alone on its own scale; click it again or **All projects** to return. The Dollars wasted tile opens the list of failures; the fleet setting `failure_log` names the log (on Windows it defaults to the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`); on a Mac it has no default).
 
 ### Supervisor log in the Ship's Log
 
@@ -365,7 +374,7 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
   fleetctl report resolved "Using v2 schema" --key schema-choice
   fleetctl report done "Implemented and verified"
   ```
-  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` and `fleetctl agent ls` (the plan status `review`); it never sets the task done, which needs `fleetctl task accept`.
+  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` (the plan status `review`), and its agent `finished` in `fleetctl agent ls` once it stops working; it never sets the task done, which needs `fleetctl task accept`.
 - **Hold and answer decisions for the Fleet Admiral:**
   ```sh
   fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --reason "Matches ops.toml" --option "JSON" --reason "Easier to parse" --recommend 1
@@ -585,9 +594,9 @@ fleetctl sector rm <machine> --yes       # removed everywhere
 
 Each machine keeps its own way of reaching the others. A machine reached at `127.0.0.1` from the Mac (the Linux containers) is shown on the others as `through <mac>` and is commanded through it, so `fleetctl --fleet fc-ubuntu ...` works from the PC too. Remove machines with `fleetctl sector rm`, not `hc machine rm`, or the next sync adds them back.
 
-An address one machine uses may not work from another: the Mac knows the PC as `PRINCE-Desktop.local`, a name the ROG laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays `not added` is one no address worked for; `fleetctl sector sync` prints `could not add <machine>: tried ...` with each address and why.
+An address one machine uses may not work from another: the Mac knows the PC as `MY-PC.local`, a name the laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays `not added` is one no address worked for; `fleetctl sector sync` prints `could not add <machine>: tried ...` with each address and why.
 
-When Tailscale runs on a machine, it also shares its Tailscale name and Tailscale address. Adding a member tries them after its home addresses. And when a machine stops answering at its home address (the ROG away from home), the next sync (the watcher runs one every five minutes, or `fleetctl sector sync`) moves it to its Tailscale name, or to its Tailscale address when the name cannot be looked up, as long as one of them answers. The sync says `<machine> did not answer at <old>: reached through Tailscale (<new>)`. A machine that is switched off is left as it is.
+When Tailscale runs on a machine, it also shares its Tailscale name and Tailscale address. Adding a member tries them after its home addresses. And when a machine stops answering at its home address (the laptop away from home), the next sync (the watcher runs one every five minutes, or `fleetctl sector sync`) moves it to its Tailscale name, or to its Tailscale address when the name cannot be looked up, as long as one of them answers. The sync says `<machine> did not answer at <old>: reached through Tailscale (<new>)`. A machine that is switched off is left as it is.
 
 `fleetctl sector add` and `fleetctl sector sync` never hang: an ssh or Herdr call that does not answer in time is stopped, and the command says which one and why (`timed_out`).
 
@@ -849,7 +858,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 | 8a | Break down and approve | `fleetctl plan add --level item --parent P1.SS1.SH1.T1 ...`, then `fleetctl hold ... "Approve the spec <file> at commit <commit>?"` and `fleetctl answer <id> --option 1 --by fleet-admiral` | `fleetctl doctor` prints no `plan: no spec ...` line; without this step the dispatch of step 10 is refused |
 | 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
 | 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
-| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`idle`/`working`), berth `in-use`, `git status --porcelain` empty |
+| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`working`, `waiting for orders` or `asks a question`), berth `in-use`, `git status --porcelain` empty |
 | 12 | Report & clean up (optional) | `fleetctl report done "..."` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
 
 ### Recorded Checklist Runs

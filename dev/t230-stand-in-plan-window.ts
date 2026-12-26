@@ -19,17 +19,17 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { getFleetHome } from "../src/fleet-home.ts";
+import { selfCore } from "../src/fleet-roster.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { connectHc } from "../src/herdr/transport.ts";
-import { selfCore } from "../src/fleet-roster.ts";
-import { getFleetHome } from "../src/fleet-home.ts";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { writeJoin } from "../src/livestore-health.ts";
-import { nameToken } from "../src/livestore-keys.ts";
 import {
   dockPassChanges,
-  planChanges,
   type KeyChange,
+  nameToken,
+  planChanges,
 } from "../src/livestore-keys.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { getVersion } from "../src/version.ts";

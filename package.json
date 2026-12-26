@@ -36,7 +36,7 @@
     "generate:agents": "bun scripts/generate-agents-manual.ts",
     "check:secrets": "bun src/secrets-check.ts",
     "check:secrets:all": "bun src/secrets-check.ts --all",
-    "check:public": "bun scripts/made-up-pictures.ts",
+    "check:public": "bun scripts/public-names.ts",
     "check:plain-words": "bun test test/agent-contract.test.ts",
     "test:targeted": "bun scripts/test-targeted.ts",
     "docs:site": "bun scripts/docs-site.ts",

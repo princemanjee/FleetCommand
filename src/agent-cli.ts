@@ -14,6 +14,7 @@ import {
   SHIP_CLASSES,
 } from "./adapters.ts";
 import { showAgent } from "./agent-window.ts";
+import { AGENT_WORDS, agentWord } from "./agent-words.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -28,7 +29,7 @@ import { asleepTasks } from "./idle-sleep.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
 import type { Platform } from "./paths.ts";
-import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
+import { type Plan, readPlan, type Status } from "./plan-store.ts";
 import {
   LOCAL_ROUTE_HARNESS,
   providerRouteProblem,
@@ -226,13 +227,9 @@ function table(rows: ListedAgent[]): string[] {
     r.address,
     r.name ?? "-",
     r.class,
-    // A task the agent reported finished waits for the owner, whatever the program is doing.
-    // An asleep Commander says so whatever its task's status (task P16.SS2.SH1.T1).
-    r.state !== "asleep" && r.task_status === "review"
-      ? statusWords(r.task_status)
-      : r.agent_missing
-        ? "stopped responding"
-        : r.state,
+    // What its terminal does now, in the words every page of the window uses; the last report stands beside it
+    // (task P30.SS1.SH1.T63).
+    AGENT_WORDS[agentWord(r.agent_missing ? "lost" : r.state, r.task_status)],
     r.report === undefined ? "-" : `${r.report.state} ${r.report.age}`,
     r.model ?? "-",
     String(r.turn),

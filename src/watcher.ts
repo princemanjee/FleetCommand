@@ -70,6 +70,11 @@ import {
   spacedockNameOf,
 } from "./dispatch.ts";
 import { startFeeds } from "./feeds.ts";
+import {
+  type BackDeps,
+  bringFirstMateBack,
+  FIRST_MATE_EVERY_MS,
+} from "./first-mate-back.ts";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import {
@@ -622,6 +627,10 @@ export interface WatchOptions {
   autocommitAfterMs?: number | null;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
   supervisorMs?: number | null;
+  /** How often a First Mate whose program was lost is looked for and started again (task P30.SS1.SH1.T95); `null` never. Default 5 s. */
+  firstMateMs?: number | null;
+  /** Its program and session files (tests). */
+  firstMateDeps?: BackDeps;
   /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
   supervisorInitialDelayMs?: number;
   /** How often queued owner task-change nudges are checked; `null` never. Default 2.5 s. */
@@ -1232,6 +1241,26 @@ async function supervisePass(
   }
 }
 
+/** Starts this machine's First Mate again when its program was lost (task P30.SS1.SH1.T95). */
+async function firstMatePass(dir: string, o: WatchOptions): Promise<void> {
+  if (o.connect === null) return;
+  // Long enough for a first message the core holds while the screen is still drawn.
+  const session = await connectHc({ timeoutMs: 90_000, ...o.connect });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await bringFirstMateBack(client, dir, o.firstMateDeps);
+    if (r.did === "started")
+      o.log?.(
+        `first mate: started again as ${r.terminal.address}, ${r.how === "resume" ? `in its conversation ${r.session}` : "in a new conversation: none was found to go on with"}${r.warnings.map((w) => `; ${w}`).join("")}`,
+      );
+    else if (r.did !== "nothing")
+      o.log?.(`first mate: not started again: ${r.why}`);
+  } finally {
+    session.close();
+  }
+}
+
 /**
  * One Director pass (task P10.SS1.SH1.T165): start ready Tasks within the charter's caps. Only the First
  * Mate's machine runs it, so two watchers never start the same Task.
@@ -1428,6 +1457,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const directorEvery = o.directorMs ?? DIRECTOR_EVERY_MS;
   let lastDirector = Date.now() - directorEvery + supDelay;
   let directorRun: Promise<void> | undefined;
+  let lastFirstMate = 0;
+  let firstMateRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
   // fleet settings, read again each minute, unless `sweepMs` sets it.
   const sweepHome = o.fleetHome ?? getFleetHome();
@@ -1646,6 +1677,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (o.supervisorMs !== null && Date.now() - lastSupervisor >= supEvery) {
         lastSupervisor = Date.now();
         await supervisePass(wakes, supervisorRuntime, o);
+      }
+      // In the background too: a long conversation takes a while to load.
+      if (
+        o.firstMateMs !== null &&
+        o.connect !== null &&
+        firstMateRun === undefined &&
+        Date.now() - lastFirstMate >= (o.firstMateMs ?? FIRST_MATE_EVERY_MS)
+      ) {
+        firstMateRun = firstMatePass(paths.dir, o)
+          .catch((e) =>
+            o.log?.(
+              `first mate: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            lastFirstMate = Date.now();
+            firstMateRun = undefined;
+          });
       }
       // The Director (task P10.SS1.SH1.T165) runs in the background: a start can take a minute.
       if (
