@@ -146,7 +146,11 @@ export class Workspace {
   // Task P30.SS1.SH1.T33: while the page waits for its values, one timer looks whether the answer changed and only then
   // draws. Each draw used to ask for the next one 100 ms later, for ever with the store down: 1 to 2 cores in a window
   // drawn in software. A timer that a mod reload dropped is not waited for: after a second of silence a draw starts another.
-  /** Whether this page has waited so long that it says why (task P30.SS1.SH1.T64). */
+  /** A page that has waited so long: why, and a press that starts the window's read again (task P30.SS1.SH1.T64). */
+  latePage(t) {
+    return emptyLine(t, "mp-page-late", `Still reading this page. ${pageWaitWhy()}`, ["Try again", () => { this.waitFrom = Date.now(); liveRetry(); }]);
+  }
+  /** Whether this page has waited so long that it says why. */
   waitedLong() { return Date.now() - (this.waitFrom ?? Date.now()) >= WAIT_SAID_MS; }
   watchWait(cx, said) {
     this.waitSaid = said;
@@ -345,7 +349,7 @@ export class Workspace {
     // Task P30.SS1.SH1.T64: the Plan tab's last rows, as fast as the chat's last lines.
     const last = wait && v.kind === "project" && v.tab === "plan" ? planLastView(t, v.slug) : null;
     if (last) body = last;
-    else if (wait && this.waitedLong()) body = emptyLine(t, "mp-page-late", `Still reading this page. ${pageWaitWhy()}`, ["Try again", () => { this.waitFrom = Date.now(); liveRetry(); }]);
+    else if (wait && this.waitedLong()) body = this.latePage(t);
     else if (wait) body = wait === "down"
       ? emptyLine(t, "mp-page-down", "The live store cannot be reached, and this page has not been read on this machine yet.")
       : v_flex().gap(T.sp.md).child(div().id("mp-page-reading").text_size(T.text.sm).text_color(t.dim).child("Reading this page…")).child(skeleton(t, 6));

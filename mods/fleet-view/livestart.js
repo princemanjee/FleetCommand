@@ -172,8 +172,12 @@ const FILE_ASKS = 4;
 const ASK_FIRST_MS = 300;
 /** The window waits this long at most to know whether this machine joined a store; then its own records are read. */
 export const PENDING_MAX_MS = 10000;
-export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LATE_MS, pendingMs = PENDING_MAX_MS, askMs = FILE_AGAIN_MS } = {}) {
+export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LATE_MS, pendingMs = PENDING_MAX_MS, askMs = FILE_AGAIN_MS, probeMs = PROBE_EVERY_MS } = {}) {
   if (demo()) return;
+  // A switch of the look makes the views anew, not the store: a link that was live says so until a poll fails. A new one had
+  // no answer yet, so after 3 s every other machine counted as silent: "reading" and "1/2 online" in red (T64).
+  const link = liveState();
+  const linked = why === "open" && link?.phase === "live" && link.liveAt && !link.error && !link.quiet && liveUsable() ? { liveAt: link.liveAt } : null;
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
   FILL.fill = null;
@@ -306,7 +310,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   }, FREE);
   // Task P30.SS1.SH1.T64: the last window left "Live" in the shared values, and the status bar said it before the store was asked.
   const was = shared("mp.live");
-  if (why === "open" && was?.phase && was.phase !== "off") setShared("mp.live", { ...was, phase: "loading", quiet: false, note: null, error: null, asOf: null, nextPollAt: null });
+  if (why === "open" && !linked && was?.phase && was.phase !== "off") setShared("mp.live", { ...was, phase: "loading", quiet: false, note: null, error: null, asOf: null, nextPollAt: null });
   spawn(async () => {
     try {
       if (liveUsable()) await sleep(ASK_FIRST_MS);
@@ -424,7 +428,9 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         sleep,
         now: Date.now,
         cursors: FILL.cursors,
-        onState: (s) => { setLiveState(s); news(s); },
+        linked,
+        probeEveryMs: probeMs,
+        onState: (s) => { if (!alive()) return; setLiveState(s); news(s); }, // not one a newer start took over from
         onBatch: () => redraw.request(),
       });
       mine = client;
@@ -464,7 +470,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       // An idle window asks the store nothing for five minutes: it looks whether the store is there, and polls if it is not.
       spawn(async () => {
         for (;;) {
-          await sleep(PROBE_EVERY_MS);
+          await sleep(probeMs);
           if (!alive()) return;
           if (liveState()?.phase === "live" && !(await client.probe())) fill.pollNow();
         }

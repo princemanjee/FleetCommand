@@ -483,7 +483,8 @@ export function createLiveClient(o) {
   // Task P10.SS1.SH1.T230: the scoped reads a poll cut off, where each goes on (readScoped).
   const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
-  const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
+  // `linked`: the link this one goes on from ({ liveAt }), after a switch of the look: it is live until a poll says otherwise.
+  const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
