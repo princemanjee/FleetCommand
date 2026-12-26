@@ -59,10 +59,28 @@ async function first(): Promise<FakeFleet> {
     web("short-links", "short addresses for long ones", 8092, "links:2"),
     {
       ...web("notes", "the notes, with their data", 8093, "notes:5"),
-      needs: { memory_mb: 32_000 },
+      container: {
+        name: "notes",
+        image: "notes:5",
+        ports: ["8093:80"],
+        volumes: [{ name: "notes-data", path: "/srv/data" }],
+      },
     },
   ];
   for (const r of rows) mac.boxes.set(r.name, box(r.container.image));
+  Object.assign(mac.boxes.get("notes") ?? {}, {
+    volumes: ["notes-data"],
+    mounts: { "/srv/data": "notes-data" },
+  });
+  mac.volumes.set(
+    "notes-data",
+    Object.fromEntries(
+      Array.from({ length: 240 }, (_, i) => [
+        `${i}.md`,
+        "a note. ".repeat(900),
+      ]),
+    ),
+  );
   writeList(mac.home, {
     services: [
       ...rows,
@@ -152,6 +170,13 @@ const run = fleet.run.bind(fleet);
 fleet.run = async (machine, argv) => {
   await sleep(slow);
   const r = await run(machine, argv);
+  save(fleet);
+  return r;
+};
+const ask = fleet.fleetctl.bind(fleet);
+fleet.fleetctl = async (machine, args, o) => {
+  if (args[1] === "data") await sleep(slow);
+  const r = await ask(machine, args, o);
   save(fleet);
   return r;
 };
