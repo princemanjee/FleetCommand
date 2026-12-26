@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv,
-  chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
+  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
 import { plainError } from "./ownerinputs.js";
@@ -33,7 +33,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer } from "./counts.js";
+import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
@@ -82,8 +82,71 @@ export function withTyped(list, typed) {
   if (!typed?.length) return list;
   const have = new Set(list.map((e) => e?.input).filter(Boolean));
   const more = typed.filter((e) => !have.has(e.input));
-  if (!more.length) return list;
-  return [...list, ...more].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  return more.length ? inTime(list, more) : list;
+}
+/**
+ * Two lists of lines, each oldest first, as one (task P30.SS1.SH1.T98: sorting the whole conversation with localeCompare at
+ * every draw took 17 ms of its 50 with ten times the owner's lines). At one time those of `a` come first.
+ */
+export function inTime(a, b) {
+  if (!a.length || !b.length) return a.length ? a : b;
+  const out = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) out.push(String(b[j].ts) < String(a[i].ts) ? b[j++] : a[i++]);
+  while (i < a.length) out.push(a[i++]);
+  while (j < b.length) out.push(b[j++]);
+  return out;
+}
+/** Of two lists oldest first, the newest `SHOW` lines of both together. */
+const newestOf = (a, b) => inTime(a.slice(-SHOW), b.slice(-SHOW)).slice(-SHOW);
+const byTime = (a, b) => { const x = String(a.ts), y = String(b.ts); return x < y ? -1 : x > y ? 1 : 0; };
+/** How far apart the copies of one answer are written (ms). */
+const ONE_ANSWER_MS = 60 * 1000;
+/**
+ * Task P30.SS1.SH1.T98: the owner's four lines waited in the First Mate's queue, and its one answer was written to the ledger
+ * four times within two seconds, once in the thread of each line ("Removing that one sentence, nothing else." four times at
+ * 20:23). An answer with the same words, from and to the same, in another thread within a minute is listed once. The owner's
+ * own lines are never left out: the same words sent twice are two lines.
+ */
+export function answersOnce(list) {
+  const last = new Map();
+  const out = list.filter((e) => {
+    if (e?.type !== "message" || e.from === "ty" || !e.thread) return true;
+    const k = `${e.from}|${e.to}|${String(e.text ?? "").trim()}`, at = Date.parse(e.ts), was = last.get(k);
+    if (was && was.thread !== e.thread && at - was.at <= ONE_ANSWER_MS) return false;
+    last.set(k, { at, thread: e.thread });
+    return true;
+  });
+  return out.length === list.length ? list : out;
+}
+/** Whether two reads gave the same lines: then the list on screen stays, with all that was worked out from it. */
+export function sameLines(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i], y = b[i];
+    if (x.id !== y.id || x.ts !== y.ts || x.src !== y.src || x.type !== y.type || x.text !== y.text) return false;
+  }
+  return true;
+}
+const NONE = [];
+/** `make()` once for as long as nothing in `parts` changes; kept on `o` under `name`. */
+function keptWhile(o, name, parts, make) {
+  const was = o[name];
+  if (was && was.parts.length === parts.length && was.parts.every((x, i) => Object.is(x, parts[i]))) return was.value;
+  const value = make();
+  o[name] = { parts, value };
+  return value;
+}
+// Who leads is looked for among every agent the project ever had, and each question on show asks it.
+const LEADS = new WeakMap();
+function leadFor(p) {
+  if (!p) return leadOf(p);
+  const was = LEADS.get(p);
+  if (was && was.agents === p.agents && was.n === p.agents?.length) return was.lead;
+  const lead = leadOf(p);
+  LEADS.set(p, { agents: p.agents, n: p.agents?.length, lead });
+  return lead;
 }
 // Agent names compare without case (task P10.SS1.SH1.T136): a Commander's terminal is `cmd-p16.ss1.sh1.t1`
 // (src/dispatch.ts terminalNameOf lower-cases it) while its reports are ledgered by `cmd-P16.SS1.SH1.T1`, so its box
@@ -366,7 +429,7 @@ export class Chat {
     const k = e.key, m = e.modifiers ?? {};
     if (m.control || m.alt || m.platform || !KC(this).fh?.is_focused?.()) return;
     const list = this.visible();
-    const allEv = withSent(this.events, this.sent).events;
+    const allEv = this.sentEvents();
     const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && ((st) => !st.answered && !st.page)(this.questionState(x, allEv)) ? i : -1)).filter((i) => i >= 0);
     const cur = this.hoverMsg != null && asks.includes(this.hoverMsg) ? this.hoverMsg : asks.includes(this.selMsg) ? this.selMsg : null;
     const q = QUICK.find(([key]) => key === k);
@@ -626,7 +689,9 @@ export class Chat {
       // A read that came back empty never draws over the lines on screen for the same project (task T176: at the
       // window's start the project list may not be in yet, and the conversation then reads nothing).
       const keep = key && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(key);
-      const events = keep ? this.events : conv.events;
+      const events = keep || sameLines(this.events, conv.events) ? this.events : conv.events;
+      // Gone through here once, in a step of its own, so that the draw finds it done (task P30.SS1.SH1.T98).
+      if (events !== this.events) { await pause(1); readyLines(events); await pause(1); }
       const wasSaved = Boolean(this.asOf);
       if (!keep) { this.asOf = null; this.eventsSlug = key; }
       this.sendSlug = conv.send;
@@ -822,7 +887,22 @@ export class Chat {
     const home = Chat.prototype.firstMateHome.call(this);
     // Task P30.SS1.SH1.T91: the First Mate conversation's lines belong to no other list: after the pill's ×, until the
     // next read, the space's own list is not drawn from them.
-    const events = this.eventsSlug === FM_CHAT && !home ? [] : withSent(this.events, this.sent).events;
+    const events = this.eventsSlug === FM_CHAT && !home ? NONE : Chat.prototype.sentEvents.call(this);
+    // Task P30.SS1.SH1.T98: the list is made when something it is made of changed, not at every draw (and more than once in
+    // one). The window's own lines change in place, so what counts of them is written out.
+    const p = this.project, mine = this.fmTo ? localChat(`fm:${this.fmTo.name}`) : NONE;
+    const typed = typedLines(home && this.eventsSlug === FM_CHAT ? [FIRST_MATE_SPACE_SLUG, p?.slug]
+      : isFirstMateHomeProject(p) ? [FIRST_MATE_SPACE_SLUG] : !this.fmTo && p && !isEngineProject(p) ? [p.slug] : []);
+    return keptWhile(this, "keptLines", [events, events.length, home, this.eventsSlug, this.homeVoices, this.savedVoices, p, p?.agents?.length, this.fmTo?.name, this.fmTo?.machine,
+      mine.map((l) => l.ids?.join() ?? "").join("|"), typed, this.tab, this.pair?.join("|"), this.filter, this.boxInbox?.[this.filter]?.lines],
+    () => answersOnce(Chat.prototype.listNow.call(this, home, events, mine, typed)));
+  }
+  // The conversation with the lines sent from here that the ledger does not show yet: one list for as long as neither changes.
+  sentEvents() {
+    const sent = this.sent ?? NONE;
+    return keptWhile(this, "keptSent", [this.events, this.events?.length, sent, sent.map((l) => `${l.failed ? 1 : 0}${l.before}${l.ts}`).join("|")], () => withSent(this.events, sent).events);
+  }
+  listNow(home, events, local, typed) {
     // The First Mate he is talking to is a main voice of that conversation, whatever its name: its answers are in it.
     const withIt = (voices) => (this.fmTo?.name ? new Set([...voices, this.fmTo.name]) : voices);
     if (home && this.eventsSlug === FM_CHAT) {
@@ -831,15 +911,12 @@ export class Chat {
       // to the First Mate until the ledger read has them.
       const voices = withIt(this.homeVoices ?? (this.savedVoices?.size ? this.savedVoices : mainVoices(null)));
       const led = events.filter((e) => CHAT_KINDS.has(e.type) && mainLine(e, voices));
-      const mine = this.fmTo ? unrecordedLocal(localChat(`fm:${this.fmTo.name}`), events) : [];
-      const typed = typedLines([FIRST_MATE_SPACE_SLUG, this.project?.slug]);
-      const all = mine.length ? [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))) : led;
-      return withTyped(all, typed).slice(-SHOW);
+      return withTyped(newestOf(unrecordedLocal(local, events), led), typed).slice(-SHOW);
     }
     if (this.fmTo) {
       const n = this.fmTo.name;
       // Lines kept in the ledger (task P10.SS1.SH1.T132) show from there; the window's copy only until then.
-      const mine = unrecordedLocal(localChat(`fm:${n}`), events);
+      const mine = unrecordedLocal(local, events);
       // Task P30.SS1.SH1.T91: in FleetCommand itself, talking to this machine's First Mate is the same conversation as in
       // its space: the main chat's voices only, with the lines typed there (the window's picture of 25 Dec: coming from the
       // space, the pill still on, this list had a Commander's line the space had not, and lacked the line typed there).
@@ -847,23 +924,20 @@ export class Chat {
       // The owner's lines to the team are lines to the First Mate when it is who answers the team (no lead on the
       // roster, src/supervisor.ts teamAnswerer), so they are in this conversation, in order with its answers (task
       // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
-      const answerer = leadOf(this.project) ?? FIRST_MATE;
+      const answerer = leadFor(this.project) ?? FIRST_MATE;
       const toIt = answerer === FIRST_MATE || answerer === n;
       const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
       if (same) {
         const voices = withIt(mainVoices(this.project));
-        const all = [...mine, ...led.filter((e) => mainLine(e, voices))].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
-        return withTyped(all, typedLines([FIRST_MATE_SPACE_SLUG])).slice(-SHOW);
+        return withTyped(newestOf(mine, led.filter((e) => mainLine(e, voices))), typed).slice(-SHOW);
       }
-      return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
+      return newestOf(mine, led);
     }
     let list = events;
     // Task P30.SS1.SH1.T91: a Herdr space has no log; the lines typed to its agents are in the owner-input backup, and
     // are listed from there (after a restart the list was empty over them). FleetCommand's own chat lists the lines
     // typed in the First Mate's space: it is the same conversation.
-    const p0 = this.project;
-    if (p0 && !isEngineProject(p0)) list = withTyped(list, typedLines([p0.slug]));
-    else if (isFirstMateHomeProject(p0)) list = withTyped(list, typedLines([FIRST_MATE_SPACE_SLUG]));
+    list = withTyped(list, typed);
     // A fleetctl approval request (ledger approval.ask) is a question to you like any message (task P8.SS1.SH1.T10:
     // the chat showed "No messages yet" over two asks, so its Approve / Reject never appeared).
     if (this.tab === "chat") list = list.filter((e) => e.type === "message" || e.type === "task" || e.type === "approval");
@@ -878,7 +952,7 @@ export class Chat {
       const f = this.filter, answers = f === (leadOf(this.project) ?? FIRST_MATE) || mainVoices(this.project).has(f);
       list = list.filter((e) => boxLine(e, f) || (answers && adminTeamLine(e)));
       const inbox = this.tab === "commands" ? [] : (this.boxInbox?.[f]?.lines ?? []);
-      if (inbox.length) list = [...list, ...inbox].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+      if (inbox.length) list = [...list, ...inbox].sort(byTime);
     }
     // The main chat: the First Mate and the Director only (task P10.SS1.SH1.T133); a loose agent's chat is its own.
     else if (this.project && !this.project.loose) { const voices = mainVoices(this.project); list = list.filter((e) => mainLine(e, voices)); }
@@ -1226,7 +1300,7 @@ export class Chat {
       if (r.ok && this.project?.slug === p.slug) {
         forgetConversation();
         const events = (await loadConversation(p.slug, { fresh: true })).events;
-        if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
+        if (this.project?.slug === p.slug && events.length >= this.events.length) { if (!sameLines(this.events, events)) this.events = events; this.sent = withSent(events, this.sent).left; }
         loadMailbox().then((m) => publishCount(m.open)).catch(() => {});
       }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
@@ -1241,16 +1315,16 @@ export class Chat {
     return [...new Set(out)];
   }
   eventIndex(allEv, e) {
-    const i = allEv.indexOf(e);
-    if (i >= 0) return i;
-    return e?.id ? allEv.findIndex((x) => x?.id === e.id) : -1;
+    return placeOf(allEv, e);
   }
   questionState(e, allEv) {
     const evIdx = this.eventIndex(allEv, e);
     const holds = this.project?.planItems ?? this.project?.holds ?? null;
-    const answerer = leadOf(this.project) ?? FIRST_MATE;
+    const answerer = leadFor(this.project) ?? FIRST_MATE;
     const doneShared = shared("mp.mailboxDone");
-    const done = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
+    // One set for every question on show, made again when either list changed (its words are compared: Herdr hands out a new copy).
+    const done = Array.isArray(doneShared) && doneShared.length
+      ? keptWhile(this, "keptDone", [this.doneIds, doneShared.join("|")], () => new Set([...(this.doneIds ?? []), ...doneShared])) : this.doneIds;
     const superseded = evIdx >= 0 && supersededInThread(allEv, evIdx);
     // Task P30.SS1.SH1.T91: a question that "is on the Decisions page" is answered there: once its decision is, the
     // line shows that answer and no buttons (the First Mate's of 25 Dec 17:25 kept Approve, Reject and Wait).
@@ -1305,7 +1379,7 @@ export class Chat {
     const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);
     // Answered already (in chat, via approval/hold/Decisions, or marked done) or superseded by a newer question in the
     // same thread: no quick answers left under it. Read against every event including optimistic sent lines (T36).
-    const allEv = askedMe ? withSent(this.events, this.sent).events : null;
+    const allEv = askedMe ? Chat.prototype.sentEvents.call(this) : null;
     const qState = askedMe ? this.questionState(e, allEv) : { ans: null, superseded: false, answered: false };
     const { ans, answered } = qState;
     const listKb = Boolean(KC(this).fh?.is_focused?.());
@@ -1671,7 +1745,7 @@ export class Chat {
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     const note = this.noted = this.note(list);
-    const home = this.firstMateHome();
+    const home = this.firstMateHome(), hint = p || this.fmTo ? this.teamHint(t) : null;
     const empty = list.length === 0 ? this.emptyText(note) : null;
     // While the column slides open it is a few pixels wide: the text keeps this width and is cut at the edge, where it broke
     // after every letter (task P30.SS1.SH1.T63).
@@ -1733,7 +1807,7 @@ export class Chat {
             .child(h_flex().id("mp-chat-send").flex_none().size(24).rounded(T.r.ctrl).bg(t.accent).tooltip("Send (Enter)").items_center().justify_center().cursor_pointer()
               .hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.send(cx))
               .child(svg(icon("send")).size(T.icon.row).text_color(t.accent_foreground)))))
-        .when(Boolean(this.teamHint(t)), (el) => el.child(this.teamHint(t))))));
+        .when(Boolean(hint), (el) => el.child(hint)))));
   }
 }
 

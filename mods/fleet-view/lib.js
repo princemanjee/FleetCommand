@@ -2083,8 +2083,8 @@ export function withChatKept(context, tag) {
 }
 // The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
 export function unrecordedLocal(local, events) {
-  const have = arr(events).map((e) => String(e?.id ?? ""));
-  const held = (id) => have.some((x) => x.startsWith(id));
+  let have = null; // read once a line has ids at all
+  const held = (id) => (have ??= arr(events).map((e) => String(e?.id ?? ""))).some((x) => x.startsWith(id));
   return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
 }
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
