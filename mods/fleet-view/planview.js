@@ -456,7 +456,7 @@ function planDrawn(p, s, reading) {
 const SEEN = (globalThis.__fvPlanSeen ??= []);
 function planSeen(what) {
   if (SEEN.at(-1)?.what === what || SEEN.length > 20) return;
-  SEEN.push({ what, at: Date.now() });
+  SEEN.push({ what, at: Date.now(), ms: Date.now() - (globalThis.__fvOpenedAt ?? Date.now()) }); // `ms`: since the window's script began
   noteLater("mp.planSeen", [...SEEN]);
 }
 const planNone = (el) => { planSeen("none"); return el; };
