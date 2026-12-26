@@ -1986,7 +1986,11 @@ export function stampStatus(
   else delete next.completed;
   if (status !== "blocked") delete next.blocked_reason;
   // A done task that is reopened needs the owner's acceptance again.
-  if (before.status === "done" && status !== "done") delete next.accepted;
+  if (before.status === "done" && status !== "done") {
+    delete next.accepted;
+    // It starts again now (task P30.SS1.SH1.T67): what was merged before this is not this round's work.
+    next.started = at;
+  }
   return next;
 }
 

@@ -6,6 +6,8 @@ Each agent works in its own isolated copy of your repository, on its own branch,
 
 It runs on macOS and Windows (Linux is smoke-tested), inside your existing project folders, with one command-line program, `fleetctl`, and one window, **FleetView**.
 
+![The FleetView Dashboard on a Mac](docs/manuals/user/img/mac-dashboard.png)
+
 The original design pitch, from before the build, is kept at [`docs/readme.html`](docs/readme.html).
 
 ## Contents
@@ -113,14 +115,16 @@ The owner's provider routes are fixed and enforced by dispatch: oMLX only throug
 
 FleetView is a mod for the Herdr desktop app. Every page reads its data from `fleetctl`.
 
-- **Agent map.** Where a ship sits says what its agent is doing.
-- **Decisions.** Pick an option or write your own words.
-- **Assimilations.** Each one's stage, Species and Scans.
-- **Bugs.** Each bug with its fix Task and that Task's live status.
-- **Dollars wasted** and the **Activity** chart. Click a project to see it alone.
-- **Topology.** Every machine's fleet, each with its own First Mate.
+| | |
+| --- | --- |
+| ![The Agent map: every agent as a ship, placed by what it is doing](docs/manuals/user/img/mac-agent-map.png) | ![Decisions waiting on you, by repository](docs/manuals/user/img/mac-decisions.png) |
+| **Agent map.** Where a ship sits says what its agent is doing. | **Decisions.** Pick an option or write your own words. |
+| ![The Assimilations list](docs/manuals/user/img/pc-assimilations.png) | ![The Bugs view](docs/manuals/user/img/pc-bugs-list.png) |
+| **Assimilations** (sample data). Each one's stage, Species and Scans. | **Bugs.** Each bug with its fix Task and that Task's live status. |
+| ![The Dollars wasted tile and the Activity chart](docs/manuals/user/img/pc-dollars-wasted.png) | ![Fleet topology: each machine's fleet with its First Mate](docs/manuals/user/img/mac-topology.png) |
+| **Dollars wasted** and the **Activity** chart; click a project to see it alone. | **Topology.** Both fleets, each with its own First Mate. |
 
-Every screen is described in the [User Manual](docs/manuals/user/README.md).
+The PC screenshots use the LCARS frame (`fleet-view-lcars` layout). Every screen is described in the [User Manual](docs/manuals/user/README.md).
 
 ## Install
 

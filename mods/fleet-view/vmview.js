@@ -156,9 +156,14 @@ export function vmView(ws, t, v, cx) {
   // Settings (task P27.SS2.SH1.T4): this machine's own agent limits, read from and written through `fleetctl director`.
   if (tab === "settings") return v_flex().gap(16).child(machineLimitsCard(t, m.name, cx));
 
+  // Which rule or changed key keeps this machine from it, and what to do (task P30.SS1.SH1.T78): whole, never cut short.
+  const trouble = m.trouble ? card(t, "mp-vm-trouble").child(cardHeader(t, "Why it is not reached from here"))
+    .child(div().px(12).pb(12).text_size(T.text.sm).text_color(WARN).whitespace_normal().child(m.trouble)) : null;
+
   if (tab === "access") {
     const herdrOnly = Boolean(m.herdr);
     return v_flex().gap(16)
+      .when(Boolean(trouble), (el) => el.child(trouble))
       .when(herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "Connection"))
         .child(div().px(12).pb(12).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
           .child(lost ? `${m.name}: ${lost}. It stays on the list until fleetctl sector rm takes it off.` : m.local ? "This computer. Fleet-View reads its stats directly; there is no SSH login to manage."
@@ -210,6 +215,7 @@ export function vmView(ws, t, v, cx) {
     : lost ?? (m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}${m.unjoined ? ` · ${NOT_JOINED}` : ""}` : null);
   const showDesc = Boolean(m.desc) && m.desc !== connText;
   return v_flex().gap(16)
+    .when(Boolean(trouble), (el) => el.child(trouble))
     .child(strip(ws, t, "mp-vm-og", [metric(ws, t, "mp-vm-o-cpu", "cpu", t.accent, "CPU", pct(st?.cpu), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
       metric(ws, t, "mp-vm-o-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} / ${fmtBytes(st.memTotal)}` : "", st?.ram),
       metric(ws, t, "mp-vm-o-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskTotal - st.diskUsed)} free` : "", st?.disk),

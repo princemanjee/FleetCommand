@@ -159,7 +159,7 @@ All of `docs/manuals/*/img/*.png`, as ordered. They showed the real fleet: machi
 
 ### Under docs, .scratch and .fleet/shots (75)
 
-The same list, with each file's SHA-256, is `scripts/made-up-pictures.json`, which `bun run check:public` reads.
+These are now in `scripts/public-pictures.json`, the one list of the whole repository, which `bun run check:public` and the publish read (task P24.SS3.SH1.T6). The manuals' pictures there are new ones of a made-up fleet; none of the removed ones is back.
 
 | File | Why it stays |
 | --- | --- |

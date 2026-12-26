@@ -271,6 +271,12 @@ export interface FleetSettings {
    */
   skills_dir?: string;
   /**
+   * The owner's rule pack, a markdown file (task P29.SS5.SH1.T1): `bun scripts/rule-cards.ts`
+   * reads it and writes one rule card per level of the chain. Unset: the script must be given
+   * the file.
+   */
+  rule_pack?: string;
+  /**
    * Minimum free disk space in GB required on the Berth's volume before dispatch (default 20;
    * task P17.SS2.SH1.T1, src/disk-guard.ts).
    */
@@ -285,6 +291,11 @@ export interface FleetSettings {
    * to sleep (task P16.SS2.SH1.T1; src/idle-sleep.ts). Unset: 30. 0 turns sleep off.
    */
   sleep_after_minutes?: number;
+  /**
+   * The most full test runs at once on this machine, 1 to 8 (task P30.SS1.SH1.T71; src/test-queue.ts). Unset: 2.
+   * The cores, load and free memory measured just before may allow fewer, never none.
+   */
+  test_runs?: number;
   /**
    * Minutes a working Commander may show no progress before it is asked if it is stuck (unset 20), minutes after
    * that before the First Mate is woken (unset 15), and minutes after that before its work is saved, its stuck
@@ -454,6 +465,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       parsed.skills_dir.trim() !== ""
         ? { skills_dir: parsed.skills_dir }
         : {}),
+      ...(typeof parsed.rule_pack === "string" && parsed.rule_pack.trim() !== ""
+        ? { rule_pack: parsed.rule_pack }
+        : {}),
       ...(typeof parsed.min_free_disk_gb === "number" &&
       Number.isFinite(parsed.min_free_disk_gb) &&
       parsed.min_free_disk_gb >= 0
@@ -468,6 +482,12 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.sleep_after_minutes) &&
       parsed.sleep_after_minutes >= 0
         ? { sleep_after_minutes: parsed.sleep_after_minutes }
+        : {}),
+      ...(typeof parsed.test_runs === "number" &&
+      Number.isInteger(parsed.test_runs) &&
+      parsed.test_runs >= 1 &&
+      parsed.test_runs <= 8
+        ? { test_runs: parsed.test_runs }
         : {}),
       ...(typeof parsed.stuck_ask_minutes === "number" &&
       Number.isFinite(parsed.stuck_ask_minutes) &&
