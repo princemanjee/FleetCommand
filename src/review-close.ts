@@ -20,7 +20,8 @@
 //   * work that waits for the owner is never accepted (task P4.SS1.SH1.T11, `ownerWait` in src/review-hold-back.ts):
 //     a Task whose desc or ticket asks for the owner's sign-off, play, approval or check-in, one with a decision
 //     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
-//     desc says never land on main. The first is not closed as done even when its branch is on main.
+//     desc says never land on main. The first is not closed as done even when its branch is on main, until it is
+//     accepted. A Task accepted or done is never named as waiting (task P30.SS1.SH1.T99).
 
 import { autoApproveHere } from "./auto-approve-home.ts";
 import {
@@ -189,7 +190,8 @@ export async function settleReviews(
     if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
       // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
-      const gate = ownerGate(root, t);
+      // Once it is accepted that wait is over: it closes and is not reported (P30.SS1.SH1.T99).
+      const gate = t.accepted === undefined ? ownerGate(root, t) : undefined;
       if (gate !== undefined) {
         out.waiting.push({ task: t.id, why: gate });
         continue;
@@ -246,6 +248,17 @@ export async function settleReviews(
     }
     await acceptItem(root, t.id, REVIEW_WORDS, o);
     out.accepted.push(t.id);
+  }
+  // A sweep over many Tasks takes a while. One accepted or done since the plan was read is not ready for review
+  // any more (task P30.SS1.SH1.T99).
+  if (out.waiting.length > 0) {
+    const now = readPlan(root, o);
+    const still = new Set(
+      (now === undefined ? [] : reviewTasks(now))
+        .filter((t) => t.accepted === undefined)
+        .map((t) => t.id),
+    );
+    out.waiting = out.waiting.filter((w) => still.has(w.task));
   }
   return out;
 }

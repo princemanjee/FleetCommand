@@ -56,17 +56,32 @@ function readText(p: string): string | undefined {
 const WORD = /[a-z]{3,}/g;
 
 /**
- * The ticket files task `t` names, from the repo at `root`: Markdown paths in its title or desc, and the issue
- * numbered like the Task ("14: The Queen", "ticket 14" in its title or desc) under `.scratch/<feature>/
- * issues/`. When several features have that number, the one whose file name shares most words with the Task is
- * taken; when none shares a word, all of them are (reading one too many only leaves the work for the owner).
+ * A ticket's path in the repo (docs/agents/issue-tracker.md): a numbered file in a feature's `issues` folder, or
+ * in an `issues-<name>` one. CHANGELOG.md, a spec or a doc holds words about many Tasks and is no Task's ticket
+ * (task P30.SS1.SH1.T99).
+ */
+const TICKET = /^\.scratch\/[^/]+\/issues(?:-[^/]+)?\/\d+-[^/]+\.md$/i;
+
+const slashed = (p: string) => p.replace(/\\/g, "/");
+
+/**
+ * The ticket files task `t` names, from the repo at `root`: paths of tickets (`TICKET`) in its title or desc,
+ * and the issue numbered like the Task ("14: The Queen", "ticket 14" in its title or desc) under
+ * `.scratch/<feature>/issues/`. When several features have that number, the one whose file name shares most
+ * words with the Task is taken; when none shares a word, all of them are (reading one too many only leaves the
+ * work for the owner).
  */
 export function ticketFiles(root: string, t: PlanItem): string[] {
   const out = new Set<string>();
   const own = `${t.title}\n${t.desc}`;
   for (const m of own.matchAll(/[-\w./\\]+\.md\b/g)) {
-    const p = join(root, m[0].replace(/\\/g, "/"));
-    if (inside(root, p) && existsSync(p)) out.add(p);
+    const p = join(root, slashed(m[0]));
+    if (
+      inside(root, p) &&
+      TICKET.test(slashed(relative(root, p))) &&
+      existsSync(p)
+    )
+      out.add(p);
   }
   const numbers = new Set<number>();
   const lead = /^\s*(\d{1,3})\s*[:.]/.exec(t.title);
