@@ -693,6 +693,7 @@ export const NO_INBOX_WORDS = "(sent with an older fleetctl: its words are not i
 /**
  * What was sent to the inbox of `task` of the project `name`, on every machine, from the `log` values, oldest first (task
  * P30.SS1.SH1.T26): the fields of `fleetctl inbox list --all --json` the chat draws, and the `machine` whose inbox holds it.
+ * One carried to its agent's machine is in both machines' inboxes under one request id, and is one message (T85).
  */
 export function liveInbox(values, name, task) {
   const sd = token(name), want = str(task).toLowerCase();
@@ -707,10 +708,17 @@ export function liveInbox(values, name, task) {
       if (!had || INBOX_STEP[s] > INBOX_STEP[had]) states.set(v.request, s);
     }
   }
-  return sent.map(({ v, machine }) => ({
-    id: str(v.id), machine, from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
+  sent.sort((a, b) => str(a.v.ts).localeCompare(str(b.v.ts)));
+  const seen = new Set();
+  return sent.filter(({ v }) => {
+    if (!v.request) return true;
+    if (seen.has(v.request)) return false;
+    seen.add(v.request);
+    return true;
+  }).map(({ v, machine }) => ({
+    id: str(v.id), machine, request: str(v.request), from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
     state: v.request ? states.get(v.request) ?? "accepted" : null,
-  })).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt));
+  }));
 }
 
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
