@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { onlyShellIn } from "./agent-here.ts";
 import { DIRECTOR_SENDER } from "./director-handoff.ts";
 import { DOCS_PUBLISH_FAILED_EVENT } from "./docs-publish-auto.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -28,9 +29,9 @@ import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { REPORT_KIND } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
 import { classifyWake } from "./wake.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -433,7 +434,8 @@ export async function deliverWakes(
     if (o.idle !== undefined) o.idle.since = undefined;
     return { held: "first-mate-elsewhere" };
   }
-  const state = agentState(mate);
+  // An agent that ended in a shell leaves its last status there: such a shell is never typed into (P30.SS1.SH1.T96).
+  const state = onlyShellIn(mate) ? "exited" : agentState(mate);
   if (state !== "idle") {
     if (o.idle !== undefined) o.idle.since = undefined;
     const hook =

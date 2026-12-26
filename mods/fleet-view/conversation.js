@@ -2,7 +2,8 @@
 // real machine's copy of the project and merges them (onechat.js says how, and where a line goes).
 // This machine's copies are read from their chat-only file (lib.js loadChatEvents, task P10.SS1.SH1.T176), never
 // through fleetctl.
-import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo, livePaged, liveUsable, livePollNow, later, firstMateHomeCopy, readChatFile } from "./lib.js";
+import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo, livePaged, liveUsable, livePollNow, later, firstMateHomeCopy, readChatFile, parseSpacedockSlug, unreadCopy } from "./lib.js";
+import { withKept } from "./chatkept.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onechat.js";
 
@@ -49,21 +50,26 @@ export async function conversationOf(slug) {
  * copies straight from them instead of their last snapshot. A slug that is no listed spacedock (a loose agent, a
  * Herdr space, demo mode) is its own log, as before.
  */
-export async function loadConversation(slug, { fresh = false } = {}) {
+export async function loadConversation(slug, { fresh = false, keep = null } = {}) {
   const one = await conversationOf(slug);
-  if (!one || one.copies.length < 2) {
-    const events = (await loadEvents(slug)).map((e) => ({ ...e, src: slug }));
-    return { events, send: one?.send?.slug ?? slug, copies: one?.copies?.map((sd) => sd.slug) ?? [slug], many: false, key: one?.key ?? null };
-  }
-  const parts = await Promise.all(one.copies.map(async (sd) => {
+  if (!one) return { events: (await loadEvents(slug)).map((e) => ({ ...e, src: slug })), send: slug, copies: [slug], many: false, key: null };
+  const read = await Promise.all(one.copies.map(async (sd) => {
     const local = isLocalFleet(sd.fleet);
     // With the local copy, another machine's lines come from it (lib.js loadEvents); no program runs there (message 29).
     const events = !local && fresh && !(livePaged() && liveUsable()) ? ((await freshEvents(sd)) ?? (await loadEvents(sd.slug))) : await loadEvents(sd.slug);
     return { slug: sd.slug, events };
   }));
+  // Task P30.SS1.SH1.T96: with the lines read before of each copy, also of one whose machine is not listed now.
+  const parts = await withKept(keep ?? one.key, read);
+  const more = parts.filter((p) => p.kept).map((p) => p.slug);
+  if (more.length) {
+    const fleets = arr((await fleetData().catch(() => null))?.fleets);
+    // A machine that answers and lists no such project has none any more: its lines stand, and nothing is wrong.
+    for (const s of more) if (!fleets.some((f) => f?.name === parseSpacedockSlug(s).fleet && f.reachable)) unreadCopy(s);
+  }
   // The send copy first: a record both hold is listed as the plan home's.
   parts.sort((a, b) => (a.slug === one.send.slug ? -1 : b.slug === one.send.slug ? 1 : 0));
-  return { events: mergeConversation(parts), send: one.send.slug, copies: one.copies.map((sd) => sd.slug), many: one.many, key: one.key };
+  return { events: mergeConversation(parts), send: one.send.slug, copies: [...one.copies.map((sd) => sd.slug), ...more], many: one.many, key: one.key, kept: keep ?? one.key };
 }
 
 /**
@@ -79,14 +85,20 @@ export async function loadFirstMateConversation({ fresh = false } = {}) {
   const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
   const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
   if (fc) {
-    const c = await loadConversation(fc.slug, { fresh });
+    const c = await loadConversation(fc.slug, { fresh, keep: MATE_KEEP });
     return { ...c, home: fc.slug, name: fc.name, path: fc.path, fleet: fc.fleet ?? null, why: null };
   }
   const copy = await firstMateHomeCopy().catch(() => null);
   if (!copy) return { ...none, why: "none" };
   const events = await readChatFile(copy.path).catch(() => null);
-  return { ...none, events: events ?? [], name: copy.name, path: copy.path, fleet: "local", why: events ? null : "unread" };
+  // The other machines are not known yet: their lines read before stand (task P30.SS1.SH1.T96).
+  const own = { slug: `local:${copy.name}`, events: events ?? [] };
+  // Found by a guess at the fleet home (before fleetctl named it), it may be another FleetCommand's: shown, never kept.
+  const parts = copy.sure ? await withKept(MATE_KEEP, [own]) : [own];
+  return { ...none, kept: copy.sure ? MATE_KEEP : null, events: mergeConversation(parts), name: copy.name, path: copy.path, fleet: "local", why: events ? null : "unread" };
 }
+/** The name the First Mate conversation's lines are kept under: known before any project is. */
+const MATE_KEEP = "first-mate-chat";
 
 /**
  * Task P26.SS4.SH1.T1: `loadConversation` from the live values: the copies of the project of `slug` among `projects` (the

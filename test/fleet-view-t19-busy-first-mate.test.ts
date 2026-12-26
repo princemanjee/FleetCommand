@@ -136,8 +136,12 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
       expect(sends.length).toBe(1);
       expect(lines().length).toBe(1);
 
-      // The composer is not blocked: another line goes out (and waits too).
+      // The composer is not blocked: another line is taken. It is typed after the first, never beside it, so the two
+      // arrive in the order they were written (task P30.SS1.SH1.T96).
       Chat.prototype.sendFirstMate.call(c.self, c.cx, "and the PC?");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(sends.length).toBe(1);
+      for (const r of held.splice(0)) r();
       await until(() => sends.length === 2);
       expect(sends.length).toBe(2);
       expect(sends[1]?.slice(0, 3)).toEqual(["send", "--json", "t9"]);
@@ -202,9 +206,11 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
     expect(lib.sentLineState({ ts })).toBeNull();
   });
 
-  it("a send that fails is marked not delivered and the line goes back into an empty composer", async () => {
+  it("a send that fails is marked not delivered, and the line stays kept for the next try", async () => {
     const mock = await import("./herdr-mod-mock.ts");
     const lib = await load("lib.js");
+    const keep = await load("ownerkeep.js");
+    const { mateLines } = await load("mateline.js");
     const { Chat } = await load("chat.js");
     const name = "fm-t19-fail";
     mock.setTerminalsList([
@@ -230,10 +236,13 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
       await Promise.all(c.pending.splice(0));
       expect(line.wait).toBeNull();
       expect(line.failed).toBe("terminal t9 is gone");
-      expect(c.input()).toBe("hello");
-      // Not waiting any more, so sending it again is allowed.
-      expect(lib.waitingLine(`fm:${name}`, "hello")).toBeNull();
+      // Task P30.SS1.SH1.T96: it is typed again by itself, so its words do not go back into the box as well.
+      expect(c.input()).toBe("");
+      expect(
+        mateLines().map((s: { input: { text: string } }) => s.input.text),
+      ).toEqual(["hello"]);
     } finally {
+      for (const s of mateLines()) keep.sentSuperseded(s.input.id, "test over");
       mock.resetHcHandler();
       mock.setTerminalsList([]);
     }
