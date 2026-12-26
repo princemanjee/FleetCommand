@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, showCenter, OK, WARN, BAD, INFO, liveHandle, pause } from "./lib.js";
-import { segmented, switchEl } from "./form.js";
+import { longBox, longBoxState, segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
 import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBuilderContext } from "./builderview.js";
@@ -43,7 +43,8 @@ export function openTemplates(slug = null) {
 async function ensureInputs() {
   await null;
   const make = (k, placeholder) => { S.inputs[k] = liveHandle(S.inputs[k]); if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder }); } catch { S.ask = 0; } } };
-  make("role", "What this agent does"); make("model", "Model"); make("done", "What done means");
+  const makeLong = (k, placeholder) => { try { S.inputs[k] = longBoxState(liveHandle(S.inputs[k]), placeholder); } catch { S.ask = 0; } };
+  makeLong("role", "What this agent does"); make("model", "Model"); makeLong("done", "What done means");
   make("skill", "Add a skill"); make("tool", "Add a tool"); make("why", "Why (goes in the Task)");
 }
 const val = (k) => { try { return String(S.inputs[k]?.value() ?? ""); } catch { return ""; } };
@@ -213,6 +214,7 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
     .child(div().text_size(T.text.sm).text_color(color ?? (on ? t.foreground : t.muted)).child(text))
     .when(x, (e) => e.child(iconEl("x", t.dim, 10)));
   const wrap = (id, kids) => h_flex().id(id).flex_wrap().gap(T.sp.sm).items_center().children(kids);
+  const longEl = (k) => (S.inputs[k] ? longBox(t, S.inputs[k]) : div());
   const addRow = (k, id, onAdd) => h_flex().gap(T.sp.md).items_center().child(inputEl(k, 220)).child(button(t, id, "Add", (_e, cx) => { onAdd(cx); cx.notify(); }, { small: true, iconName: "plus" }));
   const adder = (k, field) => (cx) => { d[field] = M.withWord(d[field], val(k)); setVal(k, ""); };
 
@@ -223,7 +225,7 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
     .child(badge(M.sourceWord(shw.source), SOURCE_COLOR[shw.source] ?? INFO));
 
   const fields = v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.lg)
-    .child(rowOf("Role", inputEl("role")))
+    .child(rowOf("Role", longEl("role")))
     .child(rowOf("Program", wrap("mp-tpl-class", M.CLASSES.map((c) => chip(`mp-tpl-class-${c}`, c, d.class === c, () => { d.class = c; })))))
     .child(rowOf("Model", inputEl("model", 260), wrap("mp-tpl-models", M.MODEL_SUGGESTIONS.map((m) => chip(`mp-tpl-model-${safe(m)}`, m, d.model === m, () => { d.model = m; setVal("model", m); })))))
     .child(rowOf("Effort", segmented(t, "mp-tpl-effort", M.EFFORTS.map((e) => [e, e]), d.effort, (cx, v) => { d.effort = v; cx.notify(); })))
@@ -235,7 +237,7 @@ function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
         .child(div().text_size(T.text.sm).text_color(t.muted).child(S.orig.readOnly ? "Read-only (fleetctl cannot turn this off yet)" : "Read-only: no tool that changes files"))))
     .child(rowOf("Machines", wrap("mp-tpl-machines", M.MACHINES.map((m) => chip(`mp-tpl-machine-${m}`, m, d.machines.includes(m), () => { d.machines = M.toggled(d.machines, m); }))),
       div().text_size(T.text.xs).text_color(t.dim).child(d.machines.length ? "Only on these machines" : "Any machine")))
-    .child(rowOf("Done means", inputEl("done"), div().text_size(T.text.xs).text_color(t.dim).child(`Checked by ${shw.fields?.done?.checked_by ?? "the First Mate"}`)));
+    .child(rowOf("Done means", longEl("done"), div().text_size(T.text.xs).text_color(t.dim).child(`Checked by ${shw.fields?.done?.checked_by ?? "the First Mate"}`)));
 
   const checkBox = v_flex().px(T.pad.card).py(T.sp.lg).gap(T.sp.xs).border_t_1().border_color(t.border).id("mp-tpl-check")
     .child(h_flex().gap(T.sp.md).items_start().child(div().flex_none().pt(2).child(iconEl(check.ok ? "check" : "alert", check.ok ? OK : BAD, 14)))
