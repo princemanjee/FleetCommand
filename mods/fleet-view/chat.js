@@ -803,11 +803,13 @@ export class Chat {
     // Task P30.SS1.SH1.T91: the First Mate conversation's lines belong to no other list: after the pill's ×, until the
     // next read, the space's own list is not drawn from them.
     const events = this.eventsSlug === FM_CHAT && !home ? [] : withSent(this.events, this.sent).events;
+    // The First Mate he is talking to is a main voice of that conversation, whatever its name: its answers are in it.
+    const withIt = (voices) => (this.fmTo?.name ? new Set([...voices, this.fmTo.name]) : voices);
     if (home && this.eventsSlug === FM_CHAT) {
       // What FleetCommand's main chat lists (the owner's lines and the main voices'), whatever agent's page is open; with
       // the lines typed in the First Mate's space, which only the owner-input backup holds; and this window's own lines
       // to the First Mate until the ledger read has them.
-      const voices = this.homeVoices ?? (this.savedVoices?.size ? this.savedVoices : mainVoices(null));
+      const voices = withIt(this.homeVoices ?? (this.savedVoices?.size ? this.savedVoices : mainVoices(null)));
       const led = events.filter((e) => CHAT_KINDS.has(e.type) && mainLine(e, voices));
       const mine = this.fmTo ? unrecordedLocal(localChat(`fm:${this.fmTo.name}`), events) : [];
       const typed = typedLines([FIRST_MATE_SPACE_SLUG, this.project?.slug]);
@@ -829,7 +831,7 @@ export class Chat {
       const toIt = answerer === FIRST_MATE || answerer === n;
       const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
       if (same) {
-        const voices = mainVoices(this.project);
+        const voices = withIt(mainVoices(this.project));
         const all = [...mine, ...led.filter((e) => mainLine(e, voices))].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
         return withTyped(all, typedLines([FIRST_MATE_SPACE_SLUG])).slice(-SHOW);
       }

@@ -378,7 +378,7 @@ describe("chat quick answers (t156)", () => {
     const ch = src("chat.js");
     expect(ch).toContain("this.item(t, e, i, list[i - 1], list)");
     expect(ch).toContain(
-      ".when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)",
+      ".when(askedMe && !answered && !onPage, (el) => el.child(h_flex().pt(4).pb(2).gap(6)",
     );
   });
 });
