@@ -83,30 +83,17 @@ describe("FleetView services page (P27.SS1.SH1.T3)", () => {
     expect(rows[1].keeper).toBe("local.omniroute.server");
   });
 
-  it("offers a move only to a movable row that is not locked", () => {
-    const rows = sv.serviceRows(listing);
-    const by = (n: string) => rows.find((r: Mod) => r.name === n);
-    expect(sv.moveTargets(by("omniroute"))).toEqual(["windows"]);
-    expect(sv.moveTargets(by("plan-home"))).toEqual(["macos"]);
-    expect(sv.moveTargets(by("live-store"))).toEqual([]);
-    expect(sv.moveTargets(by("fleet-watcher"))).toEqual([]);
-    expect(by("live-store").locked).toContain("ADR 0012");
-  });
-
-  it("a row marked movable but locked is still not movable", () => {
-    const [row] = sv.serviceRows({
+  it("keeps a lock's reason, and the machine that stands ready", () => {
+    const rows = sv.serviceRows({
       services: [
-        {
-          name: "x",
-          host: "macos",
-          may_run_on: ["macos", "windows"],
-          locked: "rule",
-          movable: true,
-          state: "up",
-        },
+        ...listing.services,
+        { name: "x", host: "macos", backup: "windows", state: "up" },
       ],
     });
-    expect(sv.moveTargets(row)).toEqual([]);
+    const by = (n: string) => rows.find((r: Mod) => r.name === n);
+    expect(by("live-store").locked).toContain("ADR 0012");
+    expect(by("x").backup).toBe("windows");
+    expect(by("omniroute").backup).toBeNull();
   });
 
   it("a machine's tab shows what it hosts, and the per-machine services", () => {
@@ -122,10 +109,10 @@ describe("FleetView services page (P27.SS1.SH1.T3)", () => {
     ]);
   });
 
-  it("reads fleetctl only: no file read, and Move runs `services move`", () => {
+  it("reads fleetctl only: no file read, and Save runs `services set`", () => {
     const src = readFileSync(joinPath(p, modDir, "servicesview.js"), "utf8");
     expect(src).not.toMatch(/readFile|safefs|services\.json"\)/);
     expect(src).toContain('["services", "list"]');
-    expect(src).toContain('["services", "move"');
+    expect(src).toContain('["services", "set"');
   });
 });

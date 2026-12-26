@@ -745,7 +745,7 @@ const READ_ONLY = [
   ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
-  ["services", "list"], ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
+  ["services", "list"], ["services", "choices"], ["services", "progress"], ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
   ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
   ["fs", "tree"], ["fs", "read"], ["fs", "stat"],

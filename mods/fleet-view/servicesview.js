@@ -1,12 +1,15 @@
-// Machines > Services and each machine's Services tab (task P27.SS1.SH1.T3; mock-up 2, the owner's D1 and D2).
-// Every value comes from `fleetctl services list --json` (the page reads no file); Move runs
-// `fleetctl services move <name> --to <machine>`. A locked row has no picker and no Move: it shows a lock and the
-// rule that ties it (ADR 0012, rule pack section 7).
+// Machines > Services and each machine's Services tab (tasks P27.SS1.SH1.T3 and P27.SS1.SH2.T1). Every value comes from
+// fleetctl on this machine; the page reads no file:
+//   services list      what each service is, where it runs, whether it answers
+//   services choices   which machines can run it, and why the others cannot (each machine is asked)
+//   services set       --dry-run: the steps, shown before anything is done; --background: does them, also when the
+//                      window is closed meanwhile
+//   services progress  each step with its result while they run
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
-import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, OK, WARN, BAD } from "./lib.js";
+import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, OK, WARN, BAD } from "./lib.js";
 import { ALL, targetFleets, fleetChoicesNow, loadFleetChoices } from "./fleetsel.js";
 import { cardHead } from "./ide.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
@@ -21,9 +24,8 @@ export function serviceRows(json) {
     name: s.name,
     what: String(s.what ?? ""),
     host: typeof s.host === "string" ? s.host : null,
-    mayRunOn: arr(s.may_run_on).map(String),
+    backup: typeof s.backup === "string" ? s.backup : null,
     locked: typeof s.locked === "string" && s.locked ? s.locked : null,
-    movable: s.movable === true && !(typeof s.locked === "string" && s.locked),
     state: ["up", "down", "planned", "unknown"].includes(s.state) ? s.state : "unknown",
     saw: String(s.saw ?? ""),
     keeper: typeof s.keeper === "string" ? s.keeper : null,
@@ -53,10 +55,45 @@ export function hostedOn(rows, machine) {
   return rows.filter((r) => r.host === machine || r.host === "every");
 }
 
-/** Where a row may be moved: the hosts it may run on other than its current one. Never for a locked row. */
-export function moveTargets(row) {
-  if (!row.movable || row.locked) return [];
-  return row.mayRunOn.filter((h) => h !== row.host && h !== "every");
+/**
+ * What the owner can choose for one service. `choice`: its row of `services choices`; `draft`: { primary, backup } as
+ * picked so far. Every machine is there: one that cannot run it is greyed (`ok` false) with its reason.
+ */
+export function pickList(choice, draft, here = null) {
+  const row = (m, now, picked) => ({ machine: m.machine, here: m.machine === here, ok: m.ok || m.machine === now, why: m.machine === now ? "" : m.why, now: m.machine === now, picked: m.machine === picked });
+  const all = arr(choice?.choices);
+  return {
+    primary: all.map((m) => row(m, choice.primary, draft.primary)),
+    backup: [{ machine: null, here: false, ok: true, why: "", now: choice?.backup === null, picked: draft.backup === null }, ...all.map((m) => {
+      const r = row(m, choice.backup, draft.backup);
+      // The primary stands behind nobody; choosing another primary first makes the old one free to be the backup.
+      return m.machine === draft.primary ? { ...r, ok: false, picked: false, why: "it is the primary" } : r;
+    })],
+  };
+}
+/** The draft with another primary; the machine that was its backup changes places with the old primary. */
+export function withPrimary(draft, machine) {
+  return { primary: machine, backup: draft.backup === machine ? (draft.primary ?? null) : draft.backup };
+}
+export const draftOf = (choice) => ({ primary: choice?.primary ?? null, backup: choice?.backup ?? null });
+export const isChanged = (choice, draft) => draft.primary !== (choice?.primary ?? null) || draft.backup !== (choice?.backup ?? null);
+/** The words of `services set` for a draft: only what differs from now. */
+export function setArgs(choice, draft) {
+  return ["services", "set", choice.name,
+    ...(draft.primary && draft.primary !== choice.primary ? ["--primary", draft.primary] : []),
+    ...(draft.backup !== (choice.backup ?? null) ? ["--backup", draft.backup ?? "none"] : [])];
+}
+/** The "Can also run on" cell: the machines that can, or that none can now; "" until the machines have answered. */
+export function alsoOn(choice) {
+  if (!choice) return "";
+  if (choice.primary === "every") return "every machine";
+  const can = arr(choice.choices).filter((m) => m.ok && m.machine !== choice.primary).map((m) => m.machine);
+  return can.length ? can.join(", ") : arr(choice.choices).some((m) => m.machine !== choice.primary) ? "no other now" : "there is no other machine";
+}
+/** The one reason every other machine has (a lock, or how it is made), or "" when they differ or one can. */
+export function sameReason(choice) {
+  const others = arr(choice?.choices).filter((m) => m.machine !== choice.primary);
+  return choice?.primary !== "every" && others.length && others.every((m) => !m.ok && m.why === others[0].why) ? others[0].why : "";
 }
 
 export const STATE_LABEL = { up: "up", down: "DOWN", planned: "planned", unknown: "not checked" };
@@ -64,8 +101,24 @@ const stateColor = (t, s) => (s === "up" ? OK : s === "down" ? BAD : s === "plan
 
 // ------------------------------------------------------------ data
 
-const SV = (globalThis.__fvServices ??= { at: 0, loading: 0, rows: [], err: "", pick: {}, moving: {}, thisHost: null });
+const SV = (globalThis.__fvServices ??= { at: 0, loading: 0, rows: [], err: "", thisHost: null });
+const CH = (globalThis.__fvServiceChoices ??= { at: 0, loading: 0, here: null, by: {}, err: "" });
+// The service whose machines are being chosen: { name, draft, plan, asking, run, err }. One at a time.
+const ED = (globalThis.__fvServiceEdit ??= { open: null });
 const FRESH = 15000;
+const CHOICES_FRESH = 60000;
+
+/** Ask every machine what it can run. It takes some seconds, so the list is drawn without it first. */
+function choicesRefresh(cx, force = false) {
+  if (demo() || (CH.loading && Date.now() - CH.loading < 90000)) return;
+  if (!force && CH.at && Date.now() - CH.at < CHOICES_FRESH) return;
+  CH.loading = Date.now();
+  cx.spawn(async (cx) => {
+    const r = await fleetctlNow("local", ["services", "choices"], { json: true }, 90000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
+    if (r.ok && r.json) { CH.here = r.json.here ?? null; CH.by = Object.fromEntries(arr(r.json.services).map((s) => [s.name, s])); CH.err = ""; } else CH.err = r.err || "fleetctl services choices gave no answer.";
+    CH.at = Date.now(); CH.loading = 0; cx.notify();
+  });
+}
 
 export function servicesRefresh(cx, force = false) {
   if (SV.loading && Date.now() - SV.loading < 30000) return;
@@ -96,77 +149,167 @@ export function servicesRefresh(cx, force = false) {
   });
 }
 
-function move(row, to, cx) {
-  if (demo()) { toast("Not moved", "Demo mode: nothing was changed.", "info"); return; }
-  SV.moving[row.name] = to;
+/** Follow a set-up until it ends, one look at a time. */
+function follow(name, cx) {
+  cx.spawn(async (cx) => {
+    for (let missed = 0; ;) {
+      const r = await fleetctlNow("local", ["services", "progress", name], { json: true }, 20000).catch(() => ({ ok: false }));
+      const e = ED.open;
+      if (e?.name !== name) return; // closed: the set-up itself goes on
+      if (r.ok && r.json) { missed = 0; e.run = r.json; cx.notify(); } else if (++missed > 20) { e.err = "fleetctl does not say how far it is."; cx.notify(); return; }
+      if (r.ok && r.json && r.json.state !== "running") {
+        if (r.json.state === "done") toast(`${name} is set up`, `It runs on ${r.json.primary}${r.json.backup ? `, its backup is ${r.json.backup}` : ""}.`, "success");
+        else toast(`${name} was not set up`, r.json.why || "fleetctl gave no reason.", "error");
+        servicesRefresh(cx, true); choicesRefresh(cx, true);
+        return;
+      }
+      await pause(700);
+    }
+  });
+}
+
+function openEdit(name, cx) {
+  const e = (ED.open = { name, draft: null, plan: null, asking: false, run: null, err: "" });
+  choicesRefresh(cx);
+  cx.notify();
+  if (demo()) return;
+  // One that is being set up now (this window was closed meanwhile) is shown where it is.
+  cx.spawn(async (cx) => {
+    const r = await fleetctlNow("local", ["services", "progress", name], { json: true }, 20000).catch(() => ({ ok: false }));
+    if (ED.open === e && !e.run && r.ok && r.json?.state === "running") { e.run = r.json; cx.notify(); follow(name, cx); }
+  });
+}
+
+function askSteps(e, choice, cx) {
+  e.asking = true; e.err = ""; cx.notify();
+  cx.spawn(async (cx) => {
+    const r = await fleetctlNow("local", [...setArgs(choice, e.draft), "--dry-run"], { json: true }, 120000).catch((x) => ({ ok: false, err: String(x?.message ?? x) }));
+    e.asking = false;
+    if (r.ok && r.json) e.plan = r.json; else e.err = r.err || "fleetctl gave no steps.";
+    cx.notify();
+  });
+}
+
+function save(e, choice, cx) {
+  if (demo()) { toast("Not changed", "Demo mode: nothing was changed.", "info"); return; }
+  e.run = { state: "running", why: "", steps: e.plan.steps.map((text) => ({ text, state: "waiting", result: "" })) };
   cx.notify();
   cx.spawn(async (cx) => {
-    const r = await hp(["services", "move", row.name], row.fleet && !isLocalFleet(row.fleet) ? { fleet: row.fleet, to } : { to }, 180000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
-    delete SV.moving[row.name];
-    delete SV.pick[row.name];
-    if (r.ok) toast(`${row.name} moved`, `${row.name} now runs on ${to}.`, "success");
-    else toast(`Could not move ${row.name}`, r.err || "fleetctl gave no reason.", "error");
-    SV.at = 0;
-    servicesRefresh(cx, true);
+    const r = await fleetctlUrgent("local", [...setArgs(choice, e.draft), "--background"], { timeout: 45000 }).catch((x) => ({ ok: false, err: String(x?.message ?? x) }));
+    if (!r.ok) { e.run = null; e.err = r.err || "fleetctl did not start it."; cx.notify(); return; }
+    follow(e.name, cx);
   });
 }
 
 // ------------------------------------------------------------ pieces
 
-const COL = { state: 92, host: 150, can: 170, action: 250 };
+const COL = { state: 92, host: 170, can: 190, action: 90 };
 
-function lockLine(t, id, row) {
+function lockLine(t, id, why, locked = true) {
   return h_flex().id(`${id}-rule`).gap(T.sp.sm).items_center().min_w(0)
-    .child(iconEl("lock", WARN, 12))
-    .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(WARN).child(row.locked));
+    .when(locked, (e) => e.child(iconEl("lock", WARN, 12)))
+    .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(locked ? WARN : t.dim).child(why));
 }
 
-function actionCell(t, row, cx) {
-  const id = `mp-sv-a-${row.name}`;
-  if (row.locked) return h_flex().id(`${id}-locked`).w(COL.action).flex_none().gap(T.sp.sm).items_center().child(iconEl("lock", WARN, 12))
-    .child(div().text_size(T.text.xs).text_color(WARN).child("locked: cannot move"));
-  const targets = moveTargets(row);
-  if (!targets.length) return div().w(COL.action).flex_none().text_size(T.text.xs).text_color(t.dim).child(row.host === "every" ? "runs on every machine" : "one machine only");
-  const moving = SV.moving[row.name];
-  const pick = SV.pick[row.name] ?? targets[0];
-  return h_flex().w(COL.action).flex_none().gap(T.sp.sm).items_center()
-    .children(targets.map((h) => h_flex().id(`${id}-p-${h}`).h(T.h.btnSm).px(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
-      .border_1().border_color(pick === h ? t.accent : t.border).bg(pick === h ? t.selected : t.raised)
-      .text_size(T.text.sm).text_color(pick === h ? t.foreground : t.muted)
-      .on_click((_e, cx2) => { SV.pick[row.name] = h; cx2.notify(); }).child(h)))
-    .child(moving
-      ? div().text_size(T.text.xs).text_color(t.muted).child(`moving to ${moving}…`)
-      : button(t, `${id}-move`, "Move", (_e, cx2) => move(row, pick, cx2 ?? cx), { small: true, primary: true }));
+function hostCell(t, id, name, now) {
+  return h_flex().id(id).w(COL.host).flex_none().min_w(0).child(div().truncate().text_size(T.text.sm).text_color(now ? t.foreground : t.dim).child(name));
 }
 
-function hostCell(t, row, cx) {
-  const host = row.host ?? "(unset)";
-  const el = h_flex().id(`mp-sv-h-${row.name}`).w(COL.host).flex_none().min_w(0).gap(T.sp.sm).items_center();
-  if (row.locked) {
-    return el.cursor_pointer().tooltip(row.locked)
-      .on_click(() => toast(`${row.name} is locked to ${host}`, row.locked, "info"))
-      .child(iconEl("lock", WARN, 12)).child(div().truncate().text_size(T.text.sm).child(host));
+/** One machine to choose: greyed with its reason when it cannot run the service. */
+function option(t, id, o, onPick) {
+  const label = o.machine === null ? "No backup" : `${o.machine}${o.here ? " (this machine)" : ""}`;
+  const mark = div().size(12).mt(2).flex_none().rounded_full().border_1().border_color(o.picked ? t.accent : o.ok ? t.muted : t.border).when(o.picked, (e) => e.bg(t.accent));
+  return h_flex().id(id).w_full().min_h(T.h.rowDense).px(T.sp.md).py(T.sp.xs).gap(T.sp.md).items_start().rounded(T.r.ctrl)
+    .when(o.picked, (e) => e.bg(t.selected))
+    .when(o.ok, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onPick(cx)))
+    .child(mark)
+    .child(v_flex().flex_1().min_w(0)
+      .child(div().text_size(T.text.sm).text_color(o.ok ? t.foreground : t.dim).child(`${label}${o.now ? " · now" : ""}`))
+      .when(!o.ok && Boolean(o.why), (e) => e.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(o.why))));
+}
+
+function optionList(t, id, title, options, onPick) {
+  return v_flex().flex_1().min_w(0).gap(T.sp.xxs)
+    .child(div().px(T.sp.md).pb(T.sp.xs).text_size(T.text.xs).text_color(t.dim).child(title))
+    .children(options.map((o) => option(t, `${id}-${o.machine ?? "none"}`, o, (cx) => onPick(o.machine, cx))));
+}
+
+const STEP_MARK = { waiting: ["clock", (t) => t.dim], running: ["loop", (t) => t.accent], done: ["check", () => OK], failed: ["alert", () => BAD], undone: ["loop", () => WARN] };
+export const STEP_WORD = { waiting: "", running: "now", done: "", failed: "failed", undone: "put back" };
+function stepRow(t, id, s, i) {
+  const [ico, color] = STEP_MARK[s.state] ?? STEP_MARK.waiting;
+  const word = STEP_WORD[s.state] ?? "";
+  const result = [word, s.result].filter(Boolean).join(": ");
+  return h_flex().id(`${id}-${i}`).w_full().gap(T.sp.md).items_start().py(T.sp.xxs)
+    .child(h_flex().w(16).h(18).flex_none().items_center().child(iconEl(ico, color(t), 12)))
+    .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(s.state === "waiting" ? t.muted : t.foreground).child(`${i + 1}. ${s.text}${result ? ` · ${result}` : ""}`));
+}
+
+function editPanel(t, row, cx) {
+  const e = ED.open;
+  const id = `mp-sv-e-${row.name}`;
+  const choice = CH.by[row.name];
+  const box = v_flex().id(id).w_full().mt(T.sp.sm).p(T.pad.card).gap(T.sp.lg).rounded(T.r.panel).bg(t.raised).border_1().border_color(t.border);
+  const line = (text, color = t.muted) => div().text_size(T.text.sm).text_color(color).whitespace_normal().child(text);
+  const close = (label = "Cancel") => button(t, `${id}-close`, label, (_e, cx2) => { ED.open = null; (cx2 ?? cx).notify(); }, { small: true, ghost: true });
+  if (e.run) {
+    const going = e.run.state === "running";
+    return box
+      .child(v_flex().children(arr(e.run.steps).map((s, i) => stepRow(t, `${id}-s`, s, i))))
+      .when(e.run.state === "failed", (b) => b.child(line(e.run.why, BAD)))
+      .when(Boolean(e.err), (b) => b.child(line(e.err, BAD)))
+      .child(h_flex().gap(T.sp.md).items_center().child(line(going ? "It goes on when you close this." : e.run.state === "done" ? "Done." : "Not done."))
+        .child(close("Close")));
   }
-  return el.child(div().truncate().text_size(T.text.sm).child(host));
+  if (!choice) return box.child(line(CH.err ? `Could not ask the machines: ${CH.err}` : demo() ? "Demo mode: no machine is asked." : "Asking each machine what it can run…", CH.err ? BAD : t.dim)).child(h_flex().child(close()));
+  e.draft ??= draftOf(choice);
+  if (e.plan) {
+    const p = e.plan;
+    return box
+      .when(Boolean(p.refused), (b) => b.child(line(p.refused, BAD)))
+      .children(arr(p.notes).map((n, i) => h_flex().id(`${id}-n-${i}`).w_full().gap(T.sp.md).items_start().child(h_flex().h(18).flex_none().items_center().child(iconEl("alert", WARN, 12))).child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(WARN).child(n))))
+      .when(arr(p.steps).length > 0, (b) => b.child(v_flex().child(line("This is what Save does. Nothing is changed yet."))
+        .children(p.steps.map((text, i) => stepRow(t, `${id}-p`, { text, state: "waiting", result: "" }, i)))))
+      .child(h_flex().gap(T.sp.md).items_center()
+        .when(!p.refused && arr(p.steps).length > 0, (b) => b.child(button(t, `${id}-save`, "Save", (_e, cx2) => save(e, choice, cx2 ?? cx), { small: true, primary: true })))
+        .child(button(t, `${id}-back`, "Choose again", (_e, cx2) => { e.plan = null; (cx2 ?? cx).notify(); }, { small: true }))
+        .child(close()));
+  }
+  const pick = pickList(choice, e.draft, CH.here);
+  const set = (draft, cx2) => { e.draft = draft; e.err = ""; cx2.notify(); };
+  return box
+    .child(h_flex().w_full().gap(T.sp.xl).items_start()
+      .child(optionList(t, `${id}-1`, "Primary: it runs here", pick.primary, (m, cx2) => set(withPrimary(e.draft, m), cx2)))
+      .child(optionList(t, `${id}-2`, "Backup: stands ready", pick.backup, (m, cx2) => set({ ...e.draft, backup: m }, cx2))))
+    .when(Boolean(e.err), (b) => b.child(line(e.err, BAD)))
+    .child(h_flex().gap(T.sp.md).items_center()
+      .when(isChanged(choice, e.draft) && !e.asking, (b) => b.child(button(t, `${id}-steps`, "Show the steps", (_e, cx2) => askSteps(e, choice, cx2 ?? cx), { small: true, primary: true })))
+      .when(e.asking, (b) => b.child(line("Asking the machines…", t.dim)))
+      .child(close()));
 }
 
 function tableRow(t, row, cx) {
-  return v_flex().id(`mp-sv-r-${row.name}`).w_full().py(T.sp.sm).px(T.sp.md).rounded(T.r.ctrl).hover((s) => s.bg(t.hover))
+  const choice = CH.by[row.name];
+  const why = row.locked ?? sameReason(choice);
+  const open = ED.open?.name === row.name;
+  return v_flex().id(`mp-sv-r-${row.name}`).w_full().py(T.sp.sm).px(T.sp.md).rounded(T.r.ctrl).when(!open, (e) => e.hover((s) => s.bg(t.hover)))
     .child(h_flex().w_full().gap(T.sp.lg).items_center().min_h(T.h.row)
       .child(h_flex().w(COL.state).flex_none().child(pill(t, STATE_LABEL[row.state], stateColor(t, row.state))))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(T.text.sm).font_medium().child(row.name))
         .child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(row.saw ? `${row.what} · ${row.saw}` : row.what))
-        .when(Boolean(row.locked), (e) => e.child(lockLine(t, `mp-sv-r-${row.name}`, row))))
-      .child(hostCell(t, row, cx))
-      .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(row.mayRunOn.join(", ") || "—"))
-      .child(actionCell(t, row, cx)));
+        .when(Boolean(why), (e) => e.child(lockLine(t, `mp-sv-r-${row.name}`, why, Boolean(row.locked)))))
+      .child(hostCell(t, `mp-sv-h-${row.name}`, row.host === "every" ? "every machine" : row.host ?? "not set up", Boolean(row.host)))
+      .child(hostCell(t, `mp-sv-b-${row.name}`, row.host === "every" ? "—" : row.backup ?? "none", Boolean(row.backup)))
+      .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(alsoOn(choice) || (CH.err ? "not known" : "asking…")))
+      .child(h_flex().w(COL.action).flex_none().when(row.host !== "every" && !open, (e) => e.child(button(t, `mp-sv-a-${row.name}`, "Change", (_e, cx2) => openEdit(row.name, cx2 ?? cx), { small: true })))))
+    .when(open, (e) => e.child(editPanel(t, row, cx)));
 }
 
 function headRow(t) {
   const h = (label, w) => (w ? div().w(w).flex_none() : div().flex_1().min_w(0)).text_size(T.text.xs).text_color(t.dim).child(label);
   return h_flex().h(T.h.rowDense).px(T.sp.md).gap(T.sp.lg).items_center().border_b_1().border_color(t.border)
-    .child(h("State", COL.state)).child(h("Service")).child(h("Host", COL.host)).child(h("Can run on", COL.can)).child(h("Action", COL.action));
+    .child(h("State", COL.state)).child(h("Service")).child(h("Primary", COL.host)).child(h("Backup", COL.host)).child(h("Can also run on", COL.can)).child(h("", COL.action));
 }
 
 function summary(rows) {
@@ -193,11 +336,12 @@ function loadingOrError(t, id, rows) {
 
 export function servicesOverview(ws, t, cx) {
   servicesRefresh(cx);
+  choicesRefresh(cx);
   const rows = SV.rows;
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Services"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(rows.length ? `${summary(rows)}${keptOn(rows)}` : ""))
-    .child(button(t, "mp-sv-refresh", "Refresh", (_e, cx2) => servicesRefresh(cx2 ?? cx, true), { small: true, iconName: "loop" }));
+    .child(button(t, "mp-sv-refresh", "Refresh", (_e, cx2) => { servicesRefresh(cx2 ?? cx, true); choicesRefresh(cx2 ?? cx, true); }, { small: true, iconName: "loop" }));
   const note = loadingOrError(t, "mp-sv-note", rows);
   const table = v_flex().w_full().px(T.sp.xs).pb(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .child(headRow(t))
@@ -218,7 +362,7 @@ export function machineServices(ws, t, m, cx) {
       .child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(r.what)))
     .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.xs).text_color(t.dim).child("Keeper"))
       .child(div().truncate().text_size(T.text.xs).text_color(t.muted).child(r.keeper ?? "none")))
-    .when(Boolean(r.locked), (e) => e.child(h_flex().w(260).flex_none().min_w(0).child(lockLine(t, `mp-sv-m-${r.name}`, r))));
+    .when(Boolean(r.locked), (e) => e.child(h_flex().w(260).flex_none().min_w(0).child(lockLine(t, `mp-sv-m-${r.name}`, r.locked))));
   return v_flex().gap(16)
     .child(card(t, "mp-sv-m-card").child(cardHead(t, `Hosted on ${m.name} (${mine.length})`, null, SV.at ? `from fleetctl services list${keptOn(SV.rows)}` : ""))
       .child(v_flex().px(T.sp.sm).pb(T.sp.md)
