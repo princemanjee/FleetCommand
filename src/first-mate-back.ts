@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   agentMissingHere,
   CLASS_LABEL,
@@ -30,7 +31,7 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { waitForSession } from "./native-session.ts";
-import { sampleParents } from "./process-tree.ts";
+import { childNames } from "./process-tree.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 import { readJson, writeJson } from "./watch-outage.ts";
 
@@ -69,7 +70,8 @@ export interface MateRecord {
 
 export type BackResult =
   | { did: "nothing" }
-  | { did: "held" | "failed"; why: string }
+  | { did: "held"; why: string; terminal: Terminal }
+  | { did: "failed"; why: string }
   | {
       did: "started";
       how: "resume" | "fresh";
@@ -83,12 +85,17 @@ export interface BackDeps {
   now?: () => number;
   /** A program to run in place of the class's own (tests use a stand-in harness). */
   harness?: { program: string; args: string[] };
-  /** The parent of every process; tests pass a fake. */
-  parents?: () => Map<number, number> | undefined;
+  /** The names of the programs a process started; tests pass a fake. */
+  children?: (pid: number) => string[] | undefined;
   launch?: typeof launchAgent;
   launchDeps?: LaunchDeps;
-  /** `fleetctl hq`: a person asked for it, so neither the limit on starts nor a program in the shell holds it. */
+  /** `fleetctl hq`: a person asked for it, so the limit on starts does not hold it. */
   asked?: boolean;
+  /**
+   * How long a program in the shell is given to end when asked: a shell that just opened runs a helper for its prompt
+   * for a moment. The watcher only looks again on its next pass. Default 3 s.
+   */
+  settleMs?: number;
 }
 
 /** The instruction that loads the contract, for a First Mate in a new conversation. */
@@ -213,17 +220,20 @@ function resuming(cls: ShipClass): ShipClass {
   };
 }
 
-/** Another program was started in the shell. On Windows the core can name the shell while one runs in it. */
-function inUse(
+/**
+ * What keeps the shell from being closed, or undefined when nothing runs in it. On Windows the core can name the shell
+ * while a program a person started in it runs, so the system is asked; where it cannot tell, the shell stays.
+ */
+function runsIn(
   shell: Terminal,
-  parents: Map<number, number> | undefined,
-): boolean {
+  children: NonNullable<BackDeps["children"]>,
+): string | undefined {
   const pid = shell.foreground?.pid ?? shell.pid;
-  return (
-    typeof pid === "number" &&
-    parents !== undefined &&
-    [...parents.values()].includes(pid)
-  );
+  const names = typeof pid === "number" ? children(pid) : undefined;
+  if (names === undefined)
+    return "it cannot be told whether a program runs in the shell in its terminal";
+  if (names.length === 0) return undefined;
+  return `${names.join(" and ")} ${names.length === 1 ? "runs" : "run"} in the shell in its terminal`;
 }
 
 /**
@@ -278,23 +288,28 @@ export async function bringFirstMateBack(
     labels,
   };
 
-  if (deps.asked !== true) {
-    if (
-      shell !== undefined &&
-      inUse(shell, (deps.parents ?? sampleParents)())
-    ) {
-      const why = "another program runs in the shell in its terminal";
-      if (open?.state !== "held") save({ ...rec, state: "held", why });
-      return { did: "held", why };
+  // Asked or not: a shell with a program in it is never closed.
+  const heldBy = async (t: Terminal): Promise<BackResult | undefined> => {
+    const look = () => runsIn(t, deps.children ?? childNames);
+    let why = look();
+    const until = Date.now() + (deps.settleMs ?? 3000);
+    while (why !== undefined && deps.asked === true && Date.now() < until) {
+      await sleep(100);
+      why = look();
     }
-    if (recent.length >= MAX_STARTS) {
-      const last =
-        open?.state === "failed" ? open.why : "it was lost again each time";
-      const why = `${last} (${MAX_STARTS} starts in ${STARTS_WITHIN_MS / 60_000} min)`;
-      if (open?.state === "failed") return { did: "failed", why };
-      save({ ...rec, state: "failed", why });
-      return { did: "failed", why };
-    }
+    if (why === undefined) return undefined;
+    if (open?.state !== "held" || open.why !== why)
+      save({ ...rec, starts: recent, state: "held", why });
+    return { did: "held", why, terminal: t };
+  };
+  const held = shell === undefined ? undefined : await heldBy(shell);
+  if (held !== undefined) return held;
+  if (deps.asked !== true && recent.length >= MAX_STARTS) {
+    const last =
+      open?.state === "failed" ? open.why : "it was lost again each time";
+    const why = `${last} (${MAX_STARTS} starts in ${STARTS_WITHIN_MS / 60_000} min)`;
+    if (open?.state !== "failed") save({ ...rec, state: "failed", why });
+    return { did: "failed", why };
   }
 
   rec.starts = [...recent, now()];
@@ -314,7 +329,17 @@ export async function bringFirstMateBack(
     session = await lastSession(cls, rec.cwd, deps.home);
     const how = session === null ? "fresh" : "resume";
     save({ ...rec, how, ...(session === null ? {} : { session }) });
-    if (shell !== undefined) await closeIfAgentMissing(client, shell.address);
+    if (shell !== undefined) {
+      // Looking for the conversation took a moment: a person may have started something meanwhile.
+      const last = await client.call("terminal.get", {
+        terminal: shell.address,
+      });
+      if (agentMissingHere(last)) {
+        const now = await heldBy(last);
+        if (now !== undefined) return now;
+      }
+      await closeIfAgentMissing(client, shell.address);
+    }
     const { [CLASS_LABEL]: _class, ...own } = labels;
     const l = await (deps.launch ?? launchAgent)(
       client,

@@ -31,8 +31,10 @@ import {
   STARTS_WITHIN_MS,
 } from "../src/first-mate-back.ts";
 import { createHcClient, type HcClient } from "../src/herdr/client.ts";
+import { createTerminalOps } from "../src/herdr/terminal.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { firstMateLabels, runHqCommand } from "../src/hq.ts";
+import { childNames } from "../src/process-tree.ts";
 import { runWatcher, watcherPaths } from "../src/watcher.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
 
@@ -124,7 +126,7 @@ function scripted(terminals: Terminal[]) {
   }) as typeof launchAgent;
   return { state, client, launch };
 }
-const quiet: BackDeps = { parents: () => new Map() };
+const quiet: BackDeps = { children: () => [] };
 
 describe("the last conversation", () => {
   test("is the newest one with an answer, never a `claude -p` run", async () => {
@@ -205,24 +207,85 @@ describe("a First Mate whose program was lost", () => {
     expect(readMateRecord(p.watcher)).toBeUndefined();
   });
 
-  test("a program someone started in the shell is not closed; `fleetctl hq` starts it all the same", async () => {
+  test("a shell with a program in it is never closed, asked or not; it is started when that program ends", async () => {
     const p = place();
     session(p, "last", 1);
     const c = scripted([terminal(p.cwd)]);
-    const deps = {
+    let names: string[] | undefined = ["claude.exe"];
+    const deps: BackDeps = {
       home: p.home,
       launch: c.launch,
-      parents: () => new Map([[99, 7]]),
+      settleMs: 0,
+      children: (pid) => (pid === 7 ? names : []),
     };
+    for (const asked of [false, true]) {
+      const r = await bringFirstMateBack(c.client, p.watcher, {
+        ...deps,
+        asked,
+      });
+      expect(r).toMatchObject({
+        did: "held",
+        why: "claude.exe runs in the shell in its terminal",
+      });
+      expect(c.state.terminals.map((t) => t.address)).toEqual(["t1"]);
+      expect(readMateRecord(p.watcher)?.state).toBe("held");
+    }
+    // Where the system cannot tell, the shell stays too.
+    names = undefined;
     const r = await bringFirstMateBack(c.client, p.watcher, deps);
     expect(r.did).toBe("held");
-    expect(c.state.terminals.map((t) => t.address)).toEqual(["t1"]);
-    expect(readMateRecord(p.watcher)?.state).toBe("held");
-    const asked = await bringFirstMateBack(c.client, p.watcher, {
-      ...deps,
-      asked: true,
+    names = [];
+    expect(await bringFirstMateBack(c.client, p.watcher, deps)).toMatchObject({
+      did: "started",
+      how: "resume",
     });
-    expect(asked).toMatchObject({ did: "started", how: "resume" });
+  });
+
+  test("a program started while the conversation is looked for is not closed", async () => {
+    const p = place();
+    session(p, "last", 1);
+    const c = scripted([terminal(p.cwd)]);
+    let looks = 0;
+    const r = await bringFirstMateBack(c.client, p.watcher, {
+      home: p.home,
+      launch: c.launch,
+      asked: true,
+      settleMs: 0,
+      children: () => (++looks === 1 ? [] : ["claude.exe"]),
+    });
+    expect(r.did).toBe("held");
+    expect(c.state.launches).toHaveLength(0);
+    expect(c.state.terminals.map((t) => t.address)).toEqual(["t1"]);
+    expect(readMateRecord(p.watcher)?.starts).toEqual([]);
+  });
+
+  test("asked, a helper of the shell's prompt that ends at once holds nothing", async () => {
+    const p = place();
+    session(p, "last", 1);
+    const c = scripted([terminal(p.cwd)]);
+    let looks = 0;
+    const r = await bringFirstMateBack(c.client, p.watcher, {
+      home: p.home,
+      launch: c.launch,
+      asked: true,
+      children: () => (++looks < 3 ? ["oh-my-posh.exe"] : []),
+    });
+    expect(r).toMatchObject({ did: "started", how: "resume" });
+  });
+
+  test("asked, it passes over the limit on starts", async () => {
+    const p = place();
+    session(p, "last", 1);
+    const c = scripted([terminal(p.cwd)]);
+    c.state.fail = "no";
+    const deps = { ...quiet, home: p.home, launch: c.launch };
+    for (let i = 0; i <= MAX_STARTS; i++)
+      await bringFirstMateBack(c.client, p.watcher, deps);
+    expect(c.state.launches).toHaveLength(MAX_STARTS);
+    c.state.fail = undefined;
+    expect(
+      await bringFirstMateBack(c.client, p.watcher, { ...deps, asked: true }),
+    ).toMatchObject({ did: "started", session: "last" });
   });
 
   test("a start that fails is tried again with the shell gone, a few times, then again later", async () => {
@@ -351,6 +414,28 @@ describe.skipIf(hc === undefined)("in a private core", () => {
     try {
       expect(await hq()).toContain("started the First Mate as");
       await crash();
+      // A program a person runs in that shell: attached to, named, and never ended.
+      const [shell] = await mates();
+      const s = await core.connect();
+      try {
+        await createTerminalOps(createHcClient(s)).send(
+          shell?.address as string,
+          `${process.platform === "win32" ? "& " : ""}"${process.execPath}" -e "setTimeout(() => {}, 9000)"`,
+          { force: true },
+        );
+      } finally {
+        s.close();
+      }
+      const pid = shell?.pid as number;
+      await until("the program in the shell", async () =>
+        Boolean(childNames(pid)?.some((x) => /^bun/.test(x))),
+      );
+      const left = await hq();
+      expect(left).toContain("started nothing");
+      expect(left).toMatch(/bun(\.exe)? runs in the shell/);
+      expect((await mates())[0]?.address).toBe(shell?.address as string);
+      expect(childNames(pid)?.some((x) => /^bun/.test(x))).toBe(true);
+      await until("its end", async () => childNames(pid)?.length === 0);
       // Asked by hand: before this task it said "attached" to the empty shell.
       expect(await hq()).toContain("in its last conversation");
       const [byHand] = await mates();

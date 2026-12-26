@@ -81,6 +81,10 @@ describe("firstMateNote", () => {
   test("a program in its shell is told only when it stays", () => {
     const held = rec("held", { why: "another program runs in the shell" });
     expect(w.firstMateNote(held, NOW - 90_000)).toBeNull();
-    expect(w.firstMateNote(held, NOW).text).toContain("another program runs");
+    const { text } = w.firstMateNote(held, NOW);
+    expect(text).toContain("another program runs");
+    // `fleetctl hq` does not close it either.
+    expect(text).toContain("End that program");
+    expect(text).not.toContain("fleetctl hq");
   });
 });
