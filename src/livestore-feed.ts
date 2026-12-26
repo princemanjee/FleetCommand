@@ -29,7 +29,13 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
+  acceptStoreTerm,
+  activeLiveStoreFromDisk,
+  readStoreTerm,
+} from "./livestore-backup.ts";
+import {
   type Connect,
+  FLEET_BUCKET,
   feedUser,
   type JoinRecord,
   readJoin,
@@ -493,6 +499,21 @@ class LiveFeed implements Feed {
       user: feedUser(joined.machine),
       pass,
     });
+    // Store term fencing (P27.SS1.SH2.T2): refuse a store whose term is lower than the one services.json knows.
+    const knownTerm = activeLiveStoreFromDisk(this.o.fleetHome)?.term ?? 0;
+    if (knownTerm > 0) {
+      try {
+        const storeTerm = await readStoreTerm(c, FLEET_BUCKET);
+        const check = acceptStoreTerm(storeTerm, knownTerm);
+        if (!check.ok) {
+          c.close();
+          throw new Error(check.why);
+        }
+      } catch (e) {
+        c.close();
+        throw e;
+      }
+    }
     // The buckets and the log stream are made if they are not there; a refusal here shows at the first put.
     try {
       for (const b of BUCKETS) if (b !== "log") await ensureBucket(c, b);

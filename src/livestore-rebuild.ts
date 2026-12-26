@@ -30,7 +30,13 @@ import {
   writeJson,
 } from "./livestore-feed.ts";
 import {
+  acceptStoreTerm,
+  activeLiveStoreFromDisk,
+  readStoreTerm,
+} from "./livestore-backup.ts";
+import {
   type Connect,
+  FLEET_BUCKET,
   feedUser,
   readJoin,
   SECRET_FEED,
@@ -237,6 +243,13 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
     pass,
   });
   try {
+    // Store term fencing (P27.SS1.SH2.T2): never rebuild into a store whose term is lower than known.
+    const knownTerm = activeLiveStoreFromDisk(o.fleetHome)?.term ?? 0;
+    if (knownTerm > 0) {
+      const storeTerm = await readStoreTerm(c, FLEET_BUCKET);
+      const check = acceptStoreTerm(storeTerm, knownTerm);
+      if (!check.ok) throw new Error(check.why);
+    }
     if (!dryRun) {
       for (const b of BUCKETS) if (b !== "log") await ensureBucket(c, b);
       await ensureLogStream(c);

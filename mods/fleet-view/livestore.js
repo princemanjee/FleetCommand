@@ -123,6 +123,24 @@ export function utf8Decode(bytes, start = 0, end = bytes.length) {
   return out;
 }
 
+const B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Decode base64 text to UTF-8 (no Buffer/atob in the Herdr mod runtime). */
+export function decodeBase64Utf8(b64) {
+  const s = String(b64 || "").replace(/[^A-Za-z0-9+/]/g, "");
+  const out = [];
+  for (let i = 0; i < s.length; i += 4) {
+    const a = B64_CHARS.indexOf(s[i]);
+    const b = B64_CHARS.indexOf(s[i + 1]);
+    const c = i + 2 < s.length ? B64_CHARS.indexOf(s[i + 2]) : -1;
+    const d = i + 3 < s.length ? B64_CHARS.indexOf(s[i + 3]) : -1;
+    if (a < 0 || b < 0) break;
+    out.push((a << 2) | (b >> 4));
+    if (c >= 0) out.push(((b & 15) << 4) | (c >> 2));
+    if (d >= 0) out.push(((c & 3) << 6) | d);
+  }
+  return utf8Decode(Uint8Array.from(out));
+}
+
 function asBytes(data) {
   if (data instanceof Uint8Array) return data;
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
@@ -759,6 +777,22 @@ export function createLiveClient(o) {
       await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), silent(() => written || failed, () => new Error("no answer to CONNECT"))]);
       written = true;
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
+      // Store term fencing (P27.SS1.SH2.T2): refuse a store whose term is lower than the highest known term.
+      const expectedTerm = Number(typeof o.knownTerm === "function" ? o.knownTerm() : (o.knownTerm ?? 0));
+      if (expectedTerm > 0) {
+        const tm = await ask("$JS.API.STREAM.MSG.GET.KV_fleet", JSON.stringify({ last_by_subj: "$KV.fleet._.term" }), (m) => m);
+        let actualTerm = 0;
+        try {
+          const j = JSON.parse(tm.data || "{}");
+          if (j.message?.data) {
+            const rec = JSON.parse(decodeBase64Utf8(j.message.data));
+            if (typeof rec?.term === "number") actualTerm = rec.term;
+          }
+        } catch {}
+        if (actualTerm < expectedTerm) {
+          throw new Error(`refusing stale store: term ${actualTerm} is lower than known term ${expectedTerm}`);
+        }
+      }
       // Task P30.SS1.SH1.T64: a store that answers again is being read, not down, though all of it may take a while.
       if (state.phase === "down") setState({ phase: "loading", error: null });
       if (reads) {
