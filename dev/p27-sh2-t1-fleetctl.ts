@@ -121,12 +121,8 @@ async function first(): Promise<FakeFleet> {
           ...rows.map((r) => up(r.name, "HTTP 200")),
           up("models", "HTTP 200"),
           up("live-store", "running"),
+          up("fleet-watcher", "running, pid 4242"),
         ],
-      },
-      {
-        host: "sector-mac",
-        at,
-        answers: [up("fleet-watcher", "running, pid 4242")],
       },
     ],
   });
@@ -194,5 +190,5 @@ process.exitCode = await runServicesCommand(words.slice(1), {
     code: 0,
     stdout: argv[0] === "curl" ? "200" : "running 0",
   }),
-  probeWithinMs: 0,
+  probeWithinMs: 3000,
 });
