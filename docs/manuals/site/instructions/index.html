@@ -176,6 +176,7 @@
 <li>Start or focus the First Mate from <code>zsh</code> with <code>fleetctl hq</code>.</li>
 <li>Disable OS blocked-work notifications during quiet work by setting <code>FLEETCTL_NO_ALERTS=1</code> in your environment.</li>
 </ul>
+<p><img src="../../instructions/img/mac-dashboard.png" alt="Dashboard screen showing daily overview across fleets in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
@@ -201,12 +202,13 @@
 <tr><td>See what the window shows</td><td><code>herdr-app status</code> and <code>herdr-app ls</code></td></tr>
 </tbody>
 </table>
+<p><img src="../../user/img/pc-dashboard.png" alt="Dashboard screen showing daily overview across fleets in FleetView on Windows (PC)" /></p>
 <hr />
 </section>
 <h2 id="2-chain-of-command"><a href="#2-chain-of-command">2. Chain of Command</a></h2>
 <p>FleetCommand follows a strict single-line chain of command (decision D18). Every rank reports <strong>one link up</strong> and holds <strong>only its own scope</strong>. Keeping each rank's scope narrow keeps context windows small, reduces token spend, and prevents drift.</p>
 <pre class="mermaid">flowchart TD
-    FA[&quot;Fleet Admiral (Owner - Human)&quot;] --&gt; Orch[&quot;Orchestrator (1 at top)&quot;]
+    FA[&quot;Fleet Admiral (Owner - Human)&quot;] --&gt; Orch[Orchestrator, one at the top]
     Orch --&gt; FM1[&quot;First Mate (Fleet A - Mac)&quot;]
     Orch --&gt; FM2[&quot;First Mate (Fleet B - Windows PC)&quot;]
     FM1 --&gt; Adm[&quot;Admiral (1 per Planet / Epic)&quot;]
@@ -271,6 +273,8 @@
 <li>Open <strong>Ship's Log</strong> (<code>Ctrl+K</code> → <code>Ship's Log</code> or <code>herdr-app do fleet-view.shipslog</code>) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets. Its <strong>Fleet</strong> and <strong>Spacedock</strong> pickers narrow the log. In a terminal, <code>fleetctl shipslog --all</code> reads every spacedock in one call.</li>
 <li>Open <strong>Fleet topology</strong> (<code>Ctrl+K</code> → <code>Fleet topology</code> or <code>herdr-app do fleet-view.topology</code>) to verify which First Mates and Commanders are active on macOS and connected machines.</li>
 </ul>
+<p><img src="../../instructions/img/mac-shipslog.png" alt="Ship's Log showing chain of command and live orders in FleetView on macOS" /></p>
+<p><img src="../../instructions/img/mac-topology.png" alt="Fleet topology showing fleets, First Mates, and Commanders in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h3>
@@ -283,10 +287,10 @@
 </li>
 <li>
 <p><strong>SSH from the PC to the Mac:</strong> Windows reaches the Mac using its built-in OpenSSH client (<code>C:\Windows\System32\OpenSSH\ssh.exe</code>) with a host block in <code>%USERPROFILE%\.ssh\config</code>:</p>
-<pre><code class="language-sshconfig">Host macstudios-mac-studio
+<pre><code class="language-sshconfig">Host my-mac
   HostName &lt;mac-lan-ip&gt;
   User &lt;mac-user&gt;
-  HostKeyAlias MacStudios-Mac-Studio.local
+  HostKeyAlias my-mac.local
   BatchMode yes
 </code></pre>
 <ul>
@@ -300,16 +304,18 @@
 <p><code>BatchMode yes</code> requires key-based login (default keys such as <code>%USERPROFILE%\.ssh\id_ed25519</code> authorized in the Mac's <code>~/.ssh/authorized_keys</code>) with no password prompts.</p>
 </li>
 <li>
-<p>Verify from PowerShell with <code>ssh macstudios-mac-studio &quot;echo ok&quot;</code> and <code>hc machine ls</code>.</p>
+<p>Verify from PowerShell with <code>ssh my-mac &quot;echo ok&quot;</code> and <code>hc machine ls</code>.</p>
 </li>
 <li>
 <p>When running a Mac command from PowerShell over <code>ssh</code>, wrap the remote command in single quotes (<code>'...'</code>) so <code>$HOME</code> and <code>$PATH</code> reach the Mac shell unexpanded:</p>
-<pre><code class="language-powershell">ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'
+<pre><code class="language-powershell">ssh my-mac 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'
 </code></pre>
 </li>
 </ul>
 </li>
 </ul>
+<p><img src="../../user/img/pc-ships-log.png" alt="Ship's Log showing chain of command and live orders in FleetView on Windows (PC)" /></p>
+<p><img src="../../user/img/pc-topology.png" alt="Fleet topology showing fleets, First Mates, and Commanders in FleetView on Windows (PC)" /></p>
 <hr />
 </section>
 <h2 id="3-what-needs-the-owner"><a href="#3-what-needs-the-owner">3. What Needs the Owner</a></h2>
@@ -401,6 +407,7 @@ orders = [
 <ul>
 <li>Open the <strong>Decisions</strong> screen (<code>Ctrl+K</code> → <code>Decisions</code> or <code>herdr-app do fleet-view.decisions</code>) to see every held decision grouped by Spacedock, with options and recommendations ready for one click.</li>
 </ul>
+<p><img src="../../instructions/img/mac-decisions.png" alt="Decisions screen showing held questions waiting on the owner in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h3>
@@ -408,6 +415,7 @@ orders = [
 <li>Open the <strong>Decisions</strong> screen (<code>Ctrl+K</code> → <code>Decisions</code>) in FleetView on Windows, or run <code>fleetctl hold list</code> and <code>fleetctl hold answer</code> in PowerShell.</li>
 <li>Use <code>fleetctl bearings</code> in PowerShell to inspect open decisions and held Ships across all registered Spacedocks in one view.</li>
 </ul>
+<p><img src="../../user/img/pc-decisions.png" alt="Decisions screen showing held questions waiting on the owner in FleetView on Windows (PC)" /></p>
 <hr />
 </section>
 <h2 id="4-safety-rules"><a href="#4-safety-rules">4. Safety Rules</a></h2>
@@ -479,7 +487,7 @@ orders = [
 <h3 id="on-windows-pc-3"><a href="#on-windows-pc-3">On Windows (PC)</a></h3>
 <ul>
 <li><strong>Secret store:</strong> Windows Credential Manager (service <code>fleetctl</code>). Never store raw tokens in PowerShell profiles or repo files. Pipe secrets in via <code>Get-Clipboard | fleetctl secret set &lt;name&gt; -</code> or <code>Get-Content .\value.txt -Raw | fleetctl secret set &lt;name&gt; -</code> (then delete <code>value.txt</code>).</li>
-<li><strong>Repos folder:</strong> <code>W:\Code\Github\</code> (fleet home at <code>W:\Code\Github\FleetCommand\.fleet\home</code>). Do not write new files to <code>C:\fc-work</code> or <code>%LOCALAPPDATA%\FleetCommand</code>.</li>
+<li><strong>Repos folder:</strong> <code>C:\Code\</code> (fleet home at <code>C:\Code\FleetCommand\.fleet\home</code>). Do not write new files to <code>C:\fc-work</code> or <code>%LOCALAPPDATA%\FleetCommand</code>.</li>
 <li><strong>Insignia control:</strong> Set <code>$env:FLEETCTL_NO_ICON = '1'</code> to disable icon updates in a PowerShell session, or run <code>fleetctl icon restore</code> to restore the original Herdr icon.</li>
 <li><strong>Line endings:</strong> Keep LF (<code>\n</code>) everywhere (<code>.gitattributes</code>). Run <code>bun run check:secrets</code> and <code>bun run check</code> in PowerShell or Git Bash.</li>
 </ul>

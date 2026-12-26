@@ -102,8 +102,10 @@ Each machine is its own fleet (decision D17).</p>
   watcher -- subscribes --&gt; core
   watcher -- wakes --&gt; agents
 </pre>
-<p>In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
+<p>This is the FleetView window on a Mac, with a made-up fleet.
+The left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.</p>
+<p><img src="../../technical/img/mac-fleetview-overview.png" alt="The FleetView window on a Mac: spend, open tasks, today's activity and the running agents" /></p>
 <h2 id="2-herdr-core"><a href="#2-herdr-core">2. herdr-core</a></h2>
 <p>herdr-core is the terminal server. Its command is <code>hc</code>.
 It starts programs in terminals, keeps them alive when the window closes, and reports each terminal's state.</p>
@@ -316,6 +318,7 @@ Running it twice changes nothing.</p>
 <tr><td><code>[routes] omlx</code>, <code>antigravity</code>, <code>perplexity</code></td><td>May restate the owner's fixed provider routes: <code>&quot;opencode&quot;</code>, <code>&quot;login&quot;</code>, <code>&quot;chrome&quot;</code>. Any other value is a charter error.</td></tr>
 <tr><td><code>[verify] check</code></td><td>Also the check the merge guard runs on the merged tree, when set. Each repository file a step of it runs (a check script, or a makefile behind a <code>make</code> step) is a guarded file too.</td></tr>
 <tr><td><code>[verify] guarded</code></td><td>Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as <code>[&quot;ruff.toml&quot;, &quot;config/*.ini&quot;]</code>. An entry without a <code>/</code> matches that file name at any depth; an entry with a <code>/</code> matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a <code>..</code> segment is a charter error.</td></tr>
+<tr><td><code>test_runs</code> in the fleet's <code>settings.json</code></td><td>The most full test runs at once on this machine: a whole number from 1 to 8 (2 when not set). It belongs to the machine, not to a repository's charter. With a run going, one more starts only when a place is left under this number and the machine has 6 idle cores and 6 GB of free memory, measured just before; with none going, one always starts. <code>FLEET_TEST_RUNS</code> overrides it for one command. <code>fleetctl tests queue</code> shows what runs and what waits.</td></tr>
 <tr><td><code>[merge] policy</code></td><td><code>fast-forward</code>, <code>merge-commit</code>, <code>squash</code> or <code>pull-request</code> (refused by <code>ship merge</code> and <code>berth merge</code>).</td></tr>
 </tbody>
 </table>
@@ -579,6 +582,7 @@ FleetCommand keeps no machine list of its own. herdr-core's machines are the onl
 <p><code>fleetctl topology</code> shows every fleet in one tree, each starting with its own First Mate.
 FleetView's left rail shows both fleets the same way: &quot;This fleet&quot; is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked &quot;also on This fleet&quot;. <code>fleetctl shipslog --all</code> reads the Ship's Log of every spacedock in one call; <code>--root &lt;path&gt;</code> names one.</p>
+<p><img src="../../technical/img/mac-two-fleets-rail.png" alt="The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's" /></p>
 <h3 id="sectors"><a href="#sectors">Sectors</a></h3>
 <p>A Sector is named by its herdr-core machine name (<code>fleetctl sector ls</code> shows the names; <a href="../../../adr/0003-sectors-past-two-machines.html">ADR 0003</a>).
 This machine's own Sector name is the fleet setting <code>sector</code>. When it is unset, the name is <code>windows</code> on a PC, <code>macos</code> on a Mac, and otherwise the fleet's <code>name</code> or the host name.
@@ -606,17 +610,19 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 <li>The macOS release binary is ad hoc signed, with no Apple Developer ID and no notarization (decision D24). A binary downloaded in a browser is stopped by Gatekeeper. Open it with Open Anyway in System Settings, or remove its quarantine mark with <code>xattr -d com.apple.quarantine &lt;file&gt;</code>. The one-line installer <code>scripts/install.sh</code> fetches with <code>gh release download</code>, which sets no quarantine mark.</li>
 </ul>
 <h2 id="15-on-windows-pc"><a href="#15-on-windows-pc">15. On Windows (PC)</a></h2>
-<p>On the PC's Fleet topology panel, &quot;This fleet&quot; is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
+<p>This is the Fleet topology panel on the PC, with a made-up fleet.
+&quot;This fleet&quot; is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
+<p><img src="../../technical/img/pc-topology.png" alt="The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders" /></p>
 <h3 id="paths-on-the-pc"><a href="#paths-on-the-pc">Paths on the PC</a></h3>
 <table>
 <thead>
 <tr><th>What</th><th>Windows path</th></tr>
 </thead>
 <tbody>
-<tr><td>Fleet root</td><td><code>W:\Code\Github</code></td></tr>
-<tr><td>Fleet home</td><td><code>W:\Code\Github\FleetCommand\.fleet\home</code></td></tr>
-<tr><td>First Mate folder</td><td><code>W:\Code\Github\FleetCommand\.fleet\home\first-mate</code></td></tr>
-<tr><td>Berths</td><td><code>W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code></td></tr>
+<tr><td>Fleet root</td><td><code>C:\Code</code> (an example; <code>$env:FLEET_ROOT</code> names it)</td></tr>
+<tr><td>Fleet home</td><td><code>C:\Code\FleetCommand\.fleet\home</code></td></tr>
+<tr><td>First Mate folder</td><td><code>C:\Code\FleetCommand\.fleet\home\first-mate</code></td></tr>
+<tr><td>Berths</td><td><code>C:\Code\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code></td></tr>
 <tr><td>Old fleet home (before task P8.SS1.SH1.T43)</td><td><code>%LOCALAPPDATA%\FleetCommand</code>, still used while it holds the fleet</td></tr>
 <tr><td>Old work folder</td><td><code>C:\fc-work</code>, copied by <code>fleetctl fleet move-home</code> to <code>&lt;FleetCommand&gt;\.fleet\fc-work</code></td></tr>
 <tr><td>Herdr home</td><td><code>%USERPROFILE%\.config\herdr-app</code> (<code>HERDR_APP_HOME</code> overrides)</td></tr>
@@ -627,7 +633,7 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 <tr><td>askpass helper for <code>fleetctl git</code> and <code>run</code></td><td><code>&lt;fleet home&gt;\tmp\</code></td></tr>
 </tbody>
 </table>
-<p>The fleet root is looked for in <code>$FLEET_ROOT</code>, then <code>W:\Code\Github</code>.
+<p>The fleet root is the folder <code>$FLEET_ROOT</code> names, else <code>~/Documents/GitHub</code>.
 The release build is <code>dist/fleetctl-windows-x64.exe</code>.</p>
 <h3 id="the-secret-store-on-the-pc"><a href="#the-secret-store-on-the-pc">The secret store on the PC</a></h3>
 <p>Secret values are kept in Windows Credential Manager. One value can be at most 2560 bytes, Credential Manager's limit.
@@ -688,7 +694,7 @@ The ssh settings are in the <a href="../instructions/index.html">Instructions ma
 <h3 id="bugs"><a href="#bugs">Bugs</a></h3>
 <p><code>fleetctl bug add</code> (<code>src/bugs.ts</code>) records a bug (<code>B1</code>, <code>B2</code>, ...) in <code>&lt;project&gt;/.fleet/ledger/bugs.json</code> and, in the same plan write, adds its fix Task (<code>Fix bug &lt;id&gt;: &lt;title&gt;</code>) to the project's standing Bugs Ship, under an epic and feature named Bugs made on first use. The severity sets the Task's priority (critical is urgent). A bug's state is read from its Task every time: open while it waits, fixing while worked or in review, closed once done. <code>fleetctl bug list|show</code> read them; the Bugs view runs them on each machine.</p>
 <h3 id="the-failure-log"><a href="#the-failure-log">The failure log</a></h3>
-<p><code>fleetctl waste</code> (<code>src/waste.ts</code>) sums every <code>Est. cost</code> line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a <code># Part</code> of the log). The file is the fleet setting <code>failure_log</code>; unset, Windows uses <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code> and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs <code>fleetctl waste --json</code> again only when they change, else every 5 minutes.</p>
+<p><code>fleetctl waste</code> (<code>src/waste.ts</code>) sums every <code>Est. cost</code> line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a <code># Part</code> of the log). The file is the fleet setting <code>failure_log</code>; unset, Windows uses the path built into <code>src/waste.ts</code> (<code>DEFAULT_FAILURE_LOG_PC</code>) and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs <code>fleetctl waste --json</code> again only when they change, else every 5 minutes.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
 <ul>
@@ -698,7 +704,7 @@ The ssh settings are in the <a href="../instructions/index.html">Instructions ma
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
 <ul>
-<li>With no <code>failure_log</code> setting, the log is <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+<li>With no <code>failure_log</code> setting, the log is the path built into <code>src/waste.ts</code> (<code>DEFAULT_FAILURE_LOG_PC</code>).</li>
 </ul>
 </section>
 <h2 id="index"><a href="#index">Index</a></h2>

@@ -183,11 +183,15 @@
   <li><a href="#step-7-dispatch-an-agent">Step 7: Dispatch an agent</a></li>
   <li><a href="#step-8-watch-the-work">Step 8: Watch the work</a>
     <ul>
+      <li><a href="#on-a-mac-2">On a Mac</a></li>
+      <li><a href="#on-windows-pc-2">On Windows (PC)</a></li>
       <li><a href="#task-states">Task states</a></li>
     </ul>
   </li>
   <li><a href="#step-9-answer-a-decision">Step 9: Answer a decision</a>
     <ul>
+      <li><a href="#on-a-mac-3">On a Mac</a></li>
+      <li><a href="#on-windows-pc-3">On Windows (PC)</a></li>
       <li><a href="#send-an-agent-a-message">Send an agent a message</a></li>
     </ul>
   </li>
@@ -474,7 +478,13 @@ fleetctl task list
 
 <p>Open the <strong>Tasks</strong> page: the top icon of FleetView’s activity bar, or <code class="language-plaintext highlighter-rouge">Ctrl+K</code> then <code class="language-plaintext highlighter-rouge">Tasks</code>. It lists every running agent with its task and state, then every repository’s tasks. It reads them again every few seconds.</p>
 
-<p>The page is the same on a Mac and on Windows.</p>
+<h3 id="on-a-mac-2">On a Mac</h3>
+
+<p><img src="img/mac-tasks-page.png" alt="The Tasks page on a Mac: running agents at the top, then each repository's tasks with their state" /></p>
+
+<h3 id="on-windows-pc-2">On Windows (PC)</h3>
+
+<p><img src="../user/img/pc-tasks.png" alt="The Tasks page on a PC: the same list, with each agent's machine named on the right" /></p>
 
 <h3 id="task-states">Task states</h3>
 
@@ -525,11 +535,17 @@ fleetctl status
 
 <h2 id="step-9-answer-a-decision">Step 9: Answer a decision</h2>
 
-<p>When an agent needs your choice, it asks with options and a recommendation. The <strong>Decisions</strong> page lists every open question, grouped by repository. Click <strong>Decide</strong> to answer, or <strong>Open task</strong> to see the task first. Once decided, the row clears; deciding it again does not make a second decision. A long reason scrolls in its own box, so <strong>Record decision</strong> stays in view.</p>
+<p>When an agent needs your choice, it asks with options and a recommendation. The <strong>Decisions</strong> page lists every open question, grouped by repository. Click <strong>Decide</strong> to answer. A blocked task with no question of its own also has <strong>Open task</strong>. Once decided, the row clears; deciding it again does not make a second decision. A long reason scrolls in its own box, so <strong>Record decision</strong> stays in view.</p>
 
 <p>The First Mate decides routine choices itself and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once.</p>
 
-<p>The page is the same on a Mac and on Windows.</p>
+<h3 id="on-a-mac-3">On a Mac</h3>
+
+<p><img src="img/mac-decisions.png" alt="The Decisions page on a Mac: each open question with its recommended answer and its Decide button" /></p>
+
+<h3 id="on-windows-pc-3">On Windows (PC)</h3>
+
+<p><img src="../user/img/pc-decisions.png" alt="The Decisions page on a PC: the same questions, grouped by repository" /></p>
 
 <h3 id="send-an-agent-a-message">Send an agent a message</h3>
 

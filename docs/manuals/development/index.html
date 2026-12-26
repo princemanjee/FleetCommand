@@ -420,6 +420,8 @@ Only the owner or the First Mate accepts work. An agent never accepts its own.</
   <li>Never change a guarded file (the list is in the Technical Manual, section 9; it includes <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> and <code class="language-plaintext highlighter-rouge">package.json</code> scripts) unless your Task names it; the merge guard refuses it.</li>
 </ul>
 
+<p><img src="img/mac-agents-in-berths.png" alt="Commanders at work in their berths, one per Task, on the Mac's FleetView Overview" /></p>
+
 <h2 id="5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway <code class="language-plaintext highlighter-rouge">FLEET_HOME</code></h2>
 
 <p>No test may touch the real fleet home.
@@ -457,7 +459,14 @@ The <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> variabl
 
 <h2 id="6-the-test-preload-rules">6. The test preload rules</h2>
 
-<p><code class="language-plaintext highlighter-rouge">bunfig.toml</code> loads <code class="language-plaintext highlighter-rouge">test/preload.ts</code> before every test file. It sets these rules for the whole run.</p>
+<p><code class="language-plaintext highlighter-rouge">bunfig.toml</code> loads <code class="language-plaintext highlighter-rouge">test/preload.ts</code> before every test file. It sets these rules for the whole run.
+Bun reads <code class="language-plaintext highlighter-rouge">bunfig.toml</code> only from the folder you start it in, so run <code class="language-plaintext highlighter-rouge">bun test</code> from the checkout’s top folder (<code class="language-plaintext highlighter-rouge">test/</code> has a <code class="language-plaintext highlighter-rouge">bunfig.toml</code> of its own).</p>
+
+<p>The code itself refuses too, with or without the preload (<code class="language-plaintext highlighter-rouge">src/test-guard.ts</code>, task P30.SS1.SH1.T72).
+A test process, or a program a test starts, that would write a plan, a ledger, an inbox or a fleet home outside the temporary folder gets an error that names the test file, and the run ends as failed even if the test catches the error.
+A checkout’s <code class="language-plaintext highlighter-rouge">.fleet/test-scratch/</code> is allowed as well.
+Reading is never refused, and nor is a program that is no part of a <code class="language-plaintext highlighter-rouge">bun test</code> run, whatever its <code class="language-plaintext highlighter-rouge">NODE_ENV</code> says.
+New code that writes such a file calls <code class="language-plaintext highlighter-rouge">refuseRealWrite(path, what)</code> first.</p>
 
 <ol>
   <li><strong>A temporary fleet home for the run.</strong> Before any file loads, <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> points at a fresh temporary folder. A test that forgets its own still writes into a temporary folder.</li>
@@ -809,7 +818,7 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
   <li>The release build for this system is <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code>.</li>
   <li>A private herdr-core keeps its state folder under <code class="language-plaintext highlighter-rouge">/tmp</code>, so the socket path stays under macOS’s 104-byte limit.</li>
   <li>macOS links <code class="language-plaintext highlighter-rouge">/var</code> to <code class="language-plaintext highlighter-rouge">/private/var</code>. Compare paths with <code class="language-plaintext highlighter-rouge">realpathSync</code> (the preload keeps both spellings of the temporary folder).</li>
-  <li>Pictures for the manuals are taken with <code class="language-plaintext highlighter-rouge">herdr-app shot docs/manuals/&lt;slug&gt;/img/mac-&lt;name&gt;.png</code>, and only of a made-up fleet (<code class="language-plaintext highlighter-rouge">docs/what-not-to-commit.md</code>).</li>
+  <li>Pictures for the manuals are taken by <code class="language-plaintext highlighter-rouge">bun scripts/manual-pictures.ts</code>, and only of its made-up fleet (<code class="language-plaintext highlighter-rouge">docs/what-not-to-commit.md</code>).</li>
   <li>The Linux containers run here and only here: <code class="language-plaintext highlighter-rouge">bun run linux:containers</code> rebuilds them, checks each over SSH and joins each to this Mac’s fleet as a Sector (<code class="language-plaintext highlighter-rouge">containers/linux/README.md</code>). Never run Docker on the PC.</li>
   <li>The macOS release binary is ad hoc signed (decision D24). When you test a browser download, follow the Gatekeeper steps in the Installation Guide.</li>
   <li>The Berth sandbox is a fleet setting, off by default (decision D25). On a Mac, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> needs no setup; on Windows the Commander account must exist first (see On Windows).</li>
@@ -818,12 +827,14 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
 
 <h2 id="16-on-windows-pc">16. On Windows (PC)</h2>
 
-<p>The Board tab, the screen section 10 uses as its model, draws <code class="language-plaintext highlighter-rouge">fleetctl board --json</code> on the PC as on the Mac.</p>
+<p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code class="language-plaintext highlighter-rouge">fleetctl board --json</code> of a made-up fleet.</p>
+
+<p><img src="img/pc-project-board.png" alt="The Board tab on the PC: Planets, Ships and Targets read from the plan store" /></p>
 
 <h3 id="set-up-on-the-pc">Set up on the PC</h3>
 
 <ul>
-  <li>The checkout is <code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand</code>. Commanders work in <code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code>, each a git worktree on <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code>.</li>
+  <li>The checkout is <code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand</code>. Commanders work in <code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code>, each a git worktree on <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code>.</li>
   <li>The owner’s PC has Bun 1.4.2 at <code class="language-plaintext highlighter-rouge">%USERPROFILE%\.bun\bin\bun.exe</code>, Git 2.53 for Windows and PowerShell 7.7.</li>
   <li>The same commands work in PowerShell and Git Bash.</li>
   <li>Keep LF line endings. Do not let an editor turn them into CRLF.</li>
