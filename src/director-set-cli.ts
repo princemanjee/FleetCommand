@@ -23,6 +23,7 @@ export const DIRECTOR_SET_USAGE = [
   "       fleetctl director set machine <name> [--min-cloud <n>] [--max-cloud <n>] [--min-local <n>] [--max-local <n>] [--min-free-gb <n>] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]",
   "       fleetctl director set order <name,name,...>",
   "       fleetctl director set primary <name>",
+  "       fleetctl director set wait <minutes>      (how long a Task may wait for a machine before the Orchestrator is asked)",
   "       fleetctl director show [--json]      (all take --file <ops.toml> to name the charter)",
 ].join("\n");
 
@@ -62,6 +63,10 @@ function parseEdit(args: string[]): DirectorEdit {
   if (what === "primary") {
     if (r.length !== 1) throw new Usage("primary wants one machine name");
     return { kind: "primary", name: r[0] as string };
+  }
+  if (what === "wait") {
+    if (r.length !== 1) throw new Usage("wait wants <minutes>");
+    return { kind: "wait", minutes: whole(r[0], "the wait") };
   }
   if (what === "order") {
     if (r.length !== 1) throw new Usage("order wants name,name,...");
@@ -140,6 +145,8 @@ function resolveFile(file: string | undefined, home: string): string {
 function describeEdit(e: DirectorEdit): string {
   if (e.kind === "cap") return `${e.target} cap is ${e.value}`;
   if (e.kind === "primary") return `primary machine is ${e.name}`;
+  if (e.kind === "wait")
+    return `a Task may wait ${e.minutes} minute${e.minutes === 1 ? "" : "s"} for a machine before the Orchestrator is asked`;
   if (e.kind === "order") return `spawn order is ${e.names.join(", ")}`;
   return `machine ${e.name}: ${Object.entries(e.set)
     .map(([k, v]) => (v === null ? "not degraded" : `${k} = ${v}`))
@@ -212,6 +219,7 @@ export function directorView(path: string, fleetHome: string) {
     primary: d.primary ?? null,
     fallback: d.fallback ?? null,
     login_check_minutes: d.login_check_minutes,
+    director_wait_minutes: d.director_wait_minutes,
     machines: d.machines,
     overrides: Array.isArray(raw) ? raw : [],
     // Routes with empty done reports (task P10.SS1.SH1.T189); an off one gets no new build Task.

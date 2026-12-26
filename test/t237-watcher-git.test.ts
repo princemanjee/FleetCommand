@@ -1,7 +1,8 @@
-// Task P10.SS1.SH1.T237: the watcher's review pass (`settleReviews`, src/review-close.ts) asked git, for every Task in
-// review, where the default branch and the Task's branch point (`rev-parse --verify`, up to five starts) and whether one
-// is in the other (`merge-base --is-ancestor`), again on every pass. Refs are now read from disk (src/git-refs.ts) and an
-// ancestry answer for two commits is kept (it never changes), so a repeat pass over the same branches starts no git.
+// Task P10.SS1.SH1.T237: the watcher's review pass (`settleReviews`, src/review-close.ts) asked git where the default
+// branch points (`symbolic-ref`, then `rev-parse --verify` for main and origin's main) for every Task in review, on
+// every pass. Those refs are now read from disk (src/git-refs.ts), with git asked only when the disk cannot say.
+// Whether a Task's branch is merged is the proof of task P30.SS1.SH1.T67/T89 (src/merged-proof.ts), which asks git
+// itself on purpose; it is not covered here.
 // bun test test/t237-watcher-git.test.ts
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -10,7 +11,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitStartCount } from "../src/git-run.ts";
-import { branchMerged } from "../src/review-close.ts";
+import { defaultTips } from "../src/review-close.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "t237-git-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -25,43 +26,48 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.trim();
 }
 
+function commit(dir: string, file: string): string {
+  writeFileSync(join(dir, file), `${file}\n`);
+  git(dir, "add", file);
+  git(dir, "commit", "-q", "-m", file);
+  return git(dir, "rev-parse", "HEAD");
+}
+
 describe("the watcher's review pass", () => {
-  test("a repeat pass over unchanged branches starts no git; a moved branch is seen", () => {
+  test("the default branch's tips are read from disk: no git, and a moved main is seen", () => {
     const dir = join(base, "repo");
     spawnSync("git", ["init", "-q", "-b", "main", dir]);
     git(dir, "config", "user.email", "t@example.invalid");
     git(dir, "config", "user.name", "t");
-    writeFileSync(join(dir, "a.txt"), "a\n");
-    git(dir, "add", "a.txt");
-    git(dir, "commit", "-q", "-m", "init");
-    const ids = ["T1", "T2", "T3", "T4"];
-    for (const id of ids) git(dir, "branch", `fleet/cmd/${id}`);
-    // T4 gets a commit of its own: not merged.
-    git(dir, "checkout", "-q", "fleet/cmd/T4");
-    writeFileSync(join(dir, "b.txt"), "b\n");
-    git(dir, "add", "b.txt");
-    git(dir, "commit", "-q", "-m", "t4");
-    git(dir, "checkout", "-q", "main");
+    const first = commit(dir, "a.txt");
 
-    const pass = () => ids.map((id) => branchMerged(dir, id));
     const before = gitStartCount();
-    expect(pass()).toEqual([true, true, true, false]);
-    const first = gitStartCount() - before;
-    // At most one ancestry question per branch and base, no ref reads.
-    expect(first).toBeLessThanOrEqual(ids.length);
+    expect(defaultTips(dir)).toEqual([first]);
+    expect(gitStartCount() - before).toBe(0);
+
+    // A packed ref is read too.
+    git(dir, "pack-refs", "--all");
     const mid = gitStartCount();
-    expect(pass()).toEqual([true, true, true, false]);
+    expect(defaultTips(dir)).toEqual([first]);
     expect(gitStartCount() - mid).toBe(0);
 
-    // T4 lands on main: the next pass sees it.
-    git(dir, "merge", "-q", "--ff-only", "fleet/cmd/T4");
-    expect(pass()).toEqual([true, true, true, true]);
+    // main moves: the next pass sees it at once.
+    const second = commit(dir, "b.txt");
+    expect(defaultTips(dir)).toEqual([second]);
   });
 
-  test("a branch that does not exist is not merged and starts no git", () => {
+  test("origin's HEAD names the default branch, read from disk", () => {
     const dir = join(base, "repo");
+    const tip = git(dir, "rev-parse", "HEAD");
+    git(dir, "update-ref", "refs/remotes/origin/trunk", tip);
+    git(
+      dir,
+      "symbolic-ref",
+      "refs/remotes/origin/HEAD",
+      "refs/remotes/origin/trunk",
+    );
     const before = gitStartCount();
-    expect(branchMerged(dir, "NOPE")).toBe(false);
+    expect(defaultTips(dir)).toEqual([tip]);
     expect(gitStartCount() - before).toBe(0);
   });
 });

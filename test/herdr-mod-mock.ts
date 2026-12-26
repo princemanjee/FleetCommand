@@ -74,7 +74,13 @@ let currentWindowState: {
 
 export const sharedStore = new Map<string, unknown>();
 /** How many times the mod read each of Herdr's lists (reset by the test that counts them). */
-export const herdrReads = { agents: 0, terminals: 0, spaces: 0, panes: 0 };
+export const herdrReads = {
+  agents: 0,
+  terminals: 0,
+  spaces: 0,
+  panes: 0,
+  keys: 0,
+};
 export const notifyCalls: Array<Record<string, unknown>> = [];
 export const runCalls: Array<{ name: string; args: unknown }> = [];
 export const openOverlayCalls: Array<Record<string, unknown>> = [];
@@ -403,7 +409,11 @@ export function keepModState(): () => void {
       const was = { ...o };
       undo.push(() => {
         for (const k of Object.keys(o)) if (!(k in was)) delete o[k];
-        Object.assign(o, was);
+        // What has only a getter (the live values' own view) cannot be written, and never needs to be.
+        for (const [k, x] of Object.entries(was)) {
+          const d = Object.getOwnPropertyDescriptor(o, k);
+          if (!d || d.writable || d.set) o[k] = x;
+        }
       });
       Object.values(was).forEach(keep);
     }
@@ -699,6 +709,9 @@ mock.module("herdr", () => ({
   },
   closeOverlay: () => {},
   settings: () => ({ zoom: currentZoom }),
-  keys: () => [],
+  keys: () => {
+    herdrReads.keys++;
+    return [];
+  },
   window: () => currentWindowState,
 }));

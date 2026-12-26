@@ -8,10 +8,10 @@ Words such as Spacedock, Commander and First Mate are defined in [the Glossary](
 How the parts work underneath is in the [Technical Manual](../technical/README.md).
 How to install FleetCommand is in the [Installation Manual](../installation/README.md).
 
-Each screen has a Mac screenshot taken from the real window with real data.
+Each screen has a Mac screenshot taken from the real window. The fleet in it is made up: its projects, tasks, decisions, spend and machines.
 Home-folder paths are greyed out in four of them (Dashboard, Topology, Settings and Editor).
 Windows differences sit under the heading "On Windows (PC)" in each section.
-The Windows screenshots were taken on the PC in the LCARS frame (`fleet-view-lcars` layout), dark theme, window zoom 1.5.
+The Windows screenshots were taken on a PC in the LCARS frame (`fleet-view-lcars` layout), dark theme, with the same made-up fleet.
 
 ## Contents
 
@@ -199,7 +199,7 @@ The Vulcan salute button beside it opens the First Mate's terminal itself.
 The header is the same on Windows.
 The window's own close, minimise and maximise buttons are drawn by Herdr.
 
-![The header and First Mate button on the PC, with the First Mate's terminal open](img/pc-explorer-agents.png)
+![The header and First Mate button on the PC, at the top right](img/pc-explorer-agents.png)
 
 In the LCARS frame the frame's own MIN, RESTORE and CLOSE buttons sit at the top right, in place of the Windows title bar.
 
@@ -286,13 +286,13 @@ The **Dollars wasted** tile adds up what went wrong.
 It reads the owner's failure log through `fleetctl waste --json`.
 Each entry in the log carries an "Est. cost" line, and the tile sums them.
 
-![The Dollars wasted tile and the Activity chart on the PC](img/pc-dollars-wasted.png)
+![The Dollars wasted tile, what needs you and the Activity chart on the PC](img/pc-dollars-wasted.png)
 
 - Click the tile to open **Failures**: every failure, newest first, with a search box. Every word you type must match the date, project, title, part or text.
 - Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.
 - The palette has **Failures and dollars wasted**.
 - The tile reads the log again as soon as the file changes. Otherwise it reads it every 5 minutes.
-- The fleet setting `failure_log` names the file. Unset on Windows, it is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`. A machine with no failure log of its own shows the log of the machine that has one, and the tile says "log on" and that machine's name. It reads that log again every minute. Only when no machine has a log does the tile say there is no failure log on this machine.
+- The fleet setting `failure_log` names the file. Unset on Windows, it is the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`). A machine with no failure log of its own shows the log of the machine that has one, and the tile says "log on" and that machine's name. It reads that log again every minute. Only when no machine has a log does the tile say there is no failure log on this machine.
 
 Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows actions, A approves, Esc clears.
 
@@ -362,7 +362,7 @@ The other spacedock tabs on the PC:
 - ![Pull requests tab on the PC](img/pc-project-prs.png)
 - ![A spacedock's Settings tab on the PC](img/pc-project-settings.png)
 
-On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `macstudios-mac-studio:FleetCommand`.
+On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `my-mac:FleetCommand`.
 
 ## 7. Tasks
 
@@ -474,7 +474,7 @@ Open a spacedock, then **Activity**, or click **Open full activity** on the Over
 
 The Activity tab is the same on Windows.
 
-![The Activity tab on the PC, for a spacedock with no runs yet](img/pc-project-activity.png)
+![The Activity tab on the PC](img/pc-project-activity.png)
 
 ## 11. Decisions
 
@@ -488,7 +488,7 @@ Open it with the warning-sign icon.
 - Each spacedock heading says how many wait and how many you decided.
   "Red alert · work is stopped waiting on you" means nothing in that spacedock is working.
 - **From the plan** marks a blocked plan task with no decision of its own.
-- **Open task** opens the task.
+- **Open task**, on a **From the plan** row, opens the task.
 - **Decide** opens the decision form. Pick an option, or type your own words, or both. FleetView sends it with `fleetctl answer`.
 - The dialog closes only once the decision's spacedock no longer lists it as open. If it still does, the dialog stays open and says why, and gives the `fleetctl answer` command to run by hand.
 - Once the answer is confirmed, the row shows **Decided** with your words, and it no longer counts as waiting, even before the list catches up. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
@@ -545,7 +545,7 @@ The Mailbox is the same on Windows.
 The Clipboard holds your own notes, prompts and snippets.
 Open it with the paper-clip icon, or press G then C.
 
-![The Clipboard on the Mac, still empty](img/mac-clipboard.png)
+![The Clipboard on the Mac](img/mac-clipboard.png)
 
 - **New snippet** (or the **+** in the header) adds one.
 - In the list, **E** edits a snippet.
@@ -577,14 +577,14 @@ Open them with the page icon.
 
 The Artifacts page is the same on Windows.
 
-![Artifacts on the PC](img/pc-artifacts.png)
+![Artifacts on the PC, showing a plan's breakdown](img/pc-artifacts.png)
 
 ## 15. Tokens and Access
 
 Tokens & Access lists the secrets your agents may use.
 Open it with the key icon, or Ctrl+Shift+A.
 
-![Tokens & Access on the Mac, with no secrets yet](img/mac-tokens-access.png)
+![Tokens & Access on the Mac](img/mac-tokens-access.png)
 
 - **Add a secret** (or the **+** in the header) starts the secret wizard.
 - Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.
@@ -632,7 +632,7 @@ A Windows machine's figures come from its own `fleetctl stats --json`.
 
 ![The PC's own machine page](img/pc-machine-windows.png)
 
-On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `macstudios-mac-studio`.
+On the PC in the picture this machine is called `pc-desk` (Windows, "this machine"). The Mac shows as `my-mac`.
 
 ## 17. Agents
 
@@ -898,7 +898,7 @@ An Assimilation studies one or more programs and turns what it learns into work 
 Each program it studies is a **Species**: one program at one path on one machine.
 Open Assimilations with the green cube on the activity bar, the palette (**Assimilations**), or the REA box on the Agent map.
 
-![The Assimilations list on the PC, with the sample data on](img/pc-assimilations.png)
+![The Assimilations list on the PC](img/pc-assimilations.png)
 
 The list shows every Assimilation on both machines with its stage:
 Scanning, Grilling, Spec, Tickets, Awaiting build, Building, Done (or Stopped).
@@ -941,7 +941,7 @@ Click an Assimilation to open its page. Its header shows the stages, What to und
 
 ![The Tickets tab on the PC](img/pc-assimilation-tickets.png)
 
-**Sample data.** The palette's **Assimilations: sample data on** shows a built-in sample set under a banner that says so; nothing you do there is sent. **Show the real ones** (or **Assimilations: sample data off**) goes back. The pictures here use the sample set.
+**Sample data.** The palette's **Assimilations: sample data on** shows a built-in sample set under a banner that says so; nothing you do there is sent. **Show the real ones** (or **Assimilations: sample data off**) goes back.
 
 A machine whose `fleetctl` has no `assimilation` command yet is named in a banner.
 
@@ -955,7 +955,7 @@ Bugs is where you report a fault in one of your projects.
 Each bug becomes, at once, a fix Task in that project's **Bugs** Ship, and the First Mate dispatches it on the normal path.
 Open Bugs with the small craft on the activity bar, or the palette (**Bugs**, **Report a bug**).
 
-![The Bugs view, with sample bugs](img/pc-bugs-list.png)
+![The Bugs view](img/pc-bugs-list.png)
 
 - **Report a bug** (or the header's **+**) opens the form: the project (from either machine), a title, what happens, what should happen, the steps, the severity (Critical, High, Normal, Low) and an optional screenshot path. **Report bug** sends it.
 - The list shows every bug on both machines, newest first. Filter by **Project** and by **State** (Open, Fixing, Closed).
@@ -984,14 +984,14 @@ The Bugs view is the same on Windows.
 - A Windows machine has no `sh`. FleetView reads its figures through its `fleetctl stats --json`.
 - The Editor's Neovim uses a named pipe.
 - The Agent command card on the Settings page shows the Windows paths.
-- This machine is called `windows`; the Mac shows as `macstudios-mac-studio`. Agents carry a **PC** or **Mac** badge.
-- The PC's spacedock is `local:FleetCommand`, in `W:\Code\Github\FleetCommand`. Commanders' isolated copies sit under its `.fleet\spacedock\cmd-<task>`; each is a Herdr tab in the FleetCommand space.
+- This machine is called `windows`; the Mac shows as `my-mac`. Agents carry a **PC** or **Mac** badge.
+- The PC's spacedock is `local:FleetCommand`, in `C:\Code\FleetCommand`. Commanders' isolated copies sit under its `.fleet\spacedock\cmd-<task>`; each is a Herdr tab in the FleetCommand space.
 - The First Mate's folder is `.fleet\home\first-mate` in that spacedock, so its terminal header shows that path.
 - Herdr gives Windows no default key for select all; Ctrl+A stays with the shell.
 - The LCARS frame draws its own MIN, RESTORE and CLOSE buttons in place of the Windows title bar.
 - Until Codex is signed in on the PC, the sidebar foot shows "Codex: login needed" with **Log In**.
 - To take your own picture: `herdr-app shot "$env:TEMP\fleetview.png"` in PowerShell. Close any dialog first.
-- The PC screenshots are in the LCARS frame, dark theme, zoom 1.5.
+- The PC screenshots are in the LCARS frame, dark theme.
 
 ## Index
 

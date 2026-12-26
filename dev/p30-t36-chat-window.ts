@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getFleetHome } from "../src/fleet-home.ts";
+import { selfCore } from "../src/fleet-roster.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { connectHc } from "../src/herdr/transport.ts";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
@@ -29,7 +30,6 @@ import {
   type ProofWindow,
   showWindowFlag,
 } from "./proof-window.ts";
-import { selfCore } from "../src/fleet-roster.ts";
 
 const out = resolve(process.argv[2] ?? ".fleet/shots/P30.SS1.SH1.T36");
 mkdirSync(out, { recursive: true });

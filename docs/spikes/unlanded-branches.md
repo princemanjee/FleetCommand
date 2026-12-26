@@ -83,4 +83,4 @@ Recommendation: rebase and land, with the Windows run above as its check. One th
 ## Not checked
 
 - No tests were run for any branch. The verdicts rest on reading the diffs and the tests' names and bodies.
-- The worktrees under `~/fc-omlx` were not opened. If any of them holds uncommitted work beyond these three commits, this note does not cover it.
+- The worktrees in the folder of that work were not opened. If any of them holds uncommitted work beyond these three commits, this note does not cover it.

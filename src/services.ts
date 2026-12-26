@@ -18,6 +18,7 @@ import {
   type ServicesFile,
 } from "./mac-services.ts";
 import { isPlanHome } from "./plan-home.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const canon = (s: string) =>
   s
@@ -84,6 +85,7 @@ export function recordCheck(
   mkdirSync(dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
   const v: LastCheck = { host, at: now().toISOString(), answers };
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(v));
   renameSync(tmp, f);
 }

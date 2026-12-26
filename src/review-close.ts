@@ -5,9 +5,11 @@
 // had not landed it. `fleetctl bearings` (which the Decisions page reads, on every machine) now runs
 // `settleReviews` on each spacedock first:
 //
-//   * a Task in review whose branch (`fleet/cmd/<task>`, local or origin's) is already in the default branch is
-//     accepted and marked done here, so its done status is written to the shared plan (`updatePlan`) and travels
-//     to the other machines like any plan change;
+//   * a Task in review whose work is proven to be in the default branch (task P30.SS1.SH1.T67, src/merged-proof.ts:
+//     the commit its agent last reported, its branch here and its branch on origin now are all on it, and the
+//     branch once had a commit of its own) is accepted and marked done here, so its done status is written to the
+//     shared plan (`updatePlan`) and travels to the other machines like any plan change; one this machine
+//     cannot tell about is left in review and named in `unproven` with why;
 //   * landing starts only on `fleetctl task accept` (task P30.SS1.SH1.T16): when the charter lands accepted
 //     work (`[land] auto`), no other Task in review is accepted or queued here; it is left waiting for that;
 //   * where the charter does not, any other Task in review gets its decision held with the fixed fallback
@@ -21,7 +23,6 @@
 //     desc says never land on main. The first is not closed as done even when its branch is on main.
 
 import { autoApproveHere } from "./auto-approve-home.ts";
-import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
@@ -33,7 +34,16 @@ import {
 import { readRefQuick, symbolicRefQuick } from "./git-refs.ts";
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
-import { autoLandOn } from "./land.ts";
+import { autoLandOn, mergeLineClash } from "./land.ts";
+import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import {
+  type MergedProof,
+  type MergedProofInput,
+  mergedProof,
+  type RepoSnapshot,
+  repoSnapshot,
+} from "./merged-proof.ts";
+import { originFresh, readOrigin, readOriginRead } from "./origin-read.ts";
 import {
   acceptItem,
   moveItem,
@@ -58,13 +68,24 @@ export const REVIEW_PROMPT = "Ready for review";
 export const ACCEPT_WAIT =
   "it lands only on fleetctl task accept, which has not been given";
 
+/** How long origin may take to answer about the Tasks a sweep is about to close; `fleetctl bearings` waits on it. */
+const CLOSE_READ_MS = 10_000;
+
 export interface SettleResult {
-  /** Tasks whose branch was on the default branch already: accepted and done. */
+  /** Tasks whose work is proven to be on the default branch already: accepted and done. */
   closed: string[];
   /** Tasks whose fixed-option decision was answered automatically and that were accepted. */
   accepted: string[];
   /** Tasks left for the owner (outward work, their sign-off, holds, stacked or integration branches), with why. */
   waiting: Array<{ task: string; why: string }>;
+  /**
+   * Tasks whose branch looks merged here but is not proven to be (task P30.SS1.SH1.T67), or was merged and has a
+   * commit made after that which is not on the default branch (task P30.SS1.SH1.T89): not closed, with why.
+   * They go on through the other rules like any Task in review.
+   */
+  unproven: Array<{ task: string; why: string }>;
+  /** When the watcher last read origin's default branch here, ISO; left out when it never did. */
+  originRead?: string;
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
@@ -72,9 +93,8 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
   return { ok: r.code === 0, out: r.out.trim() };
 }
 
-// Task P10.SS1.SH1.T237: the watcher runs this for every Task in review on every pass. A branch ref is read from disk
-// (src/git-refs.ts) and git is asked only when the disk cannot say; an ancestry answer for two commits never changes,
-// so it is kept.
+// Task P10.SS1.SH1.T237: the watcher runs this for every Task in review on every pass. A ref is read from disk
+// (src/git-refs.ts) and git is asked only when the disk cannot say.
 function refSha(root: string, ref: string): string | undefined {
   const quick = readRefQuick(root, ref);
   if (quick !== null) return quick;
@@ -82,28 +102,8 @@ function refSha(root: string, ref: string): string | undefined {
   return r.ok && r.out !== "" ? r.out : undefined;
 }
 
-const ANCESTRY = new Map<string, boolean>();
-const ANCESTRY_MAX = 4000;
-const FULL_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-
-/** Whether commit `a` is in `b`'s history; kept per pair of commits (an answer git could not give is not kept). */
-function isAncestor(root: string, a: string, b: string): boolean {
-  if (a === b) return true;
-  const key = `${a} ${b}`;
-  const kept = ANCESTRY.get(key);
-  if (kept !== undefined) return kept;
-  const r = runGitHidden(root, ["merge-base", "--is-ancestor", a, b], 15000);
-  const answer = r.code === 0;
-  // Exit 1 is a real "no"; anything else (a missing object, a time limit) is asked again next time.
-  if (FULL_SHA.test(a) && FULL_SHA.test(b) && (r.code === 0 || r.code === 1)) {
-    if (ANCESTRY.size >= ANCESTRY_MAX) ANCESTRY.clear();
-    ANCESTRY.set(key, answer);
-  }
-  return answer;
-}
-
 /** The default branch's tips (local and origin's), whichever exist. */
-function defaultTips(root: string): string[] {
+export function defaultTips(root: string): string[] {
   let name: string | undefined;
   const quick = symbolicRefQuick(root, "refs/remotes/origin/HEAD");
   const head =
@@ -123,19 +123,15 @@ function defaultTips(root: string): string[] {
 }
 
 /**
- * Whether task `id`'s work is already on the default branch: its branch (local, else origin's) exists and its
- * tip is reachable from the default branch here or on origin. A Task with no branch is not known to be merged.
+ * Whether task `id`'s work is proven to be on the default branch (task P30.SS1.SH1.T67, src/merged-proof.ts):
+ * every commit known for it (reported, here, on origin now) is on it, and the branch once had a commit of its own.
  */
-export function branchMerged(root: string, id: string): boolean {
-  const branch = `${BERTH_BRANCH_PREFIX}${id}`;
-  const tips = [
-    refSha(root, `refs/heads/${branch}`),
-    refSha(root, `refs/remotes/origin/${branch}`),
-  ].filter((x): x is string => x !== undefined);
-  if (tips.length === 0) return false;
-  const bases = defaultTips(root);
-  // A tip that is a base itself counts too: the branch was fast-forwarded into it.
-  return tips.some((tip) => bases.some((b) => isAncestor(root, tip, b)));
+export function branchMerged(
+  root: string,
+  id: string,
+  input: MergedProofInput = {},
+): boolean {
+  return mergedProof(root, id, input).merged;
 }
 
 /** The Tasks in review that are work (not decisions themselves). */
@@ -170,12 +166,88 @@ export async function settleReviews(
   root: string,
   o: DecisionFileOptions = {},
 ): Promise<SettleResult> {
-  const out: SettleResult = { closed: [], accepted: [], waiting: [] };
-  const plan = readPlan(root, o);
+  const out: SettleResult = {
+    closed: [],
+    accepted: [],
+    waiting: [],
+    unproven: [],
+  };
+  let plan = readPlan(root, o);
   if (plan === undefined) return out;
-  for (const t of reviewTasks(plan)) {
-    // (1) Already on main: done everywhere, whatever else.
-    if (branchMerged(root, t.id)) {
+  let records: readonly LedgerRecord[] = [];
+  try {
+    records = readLedger(ledgerPath(root, o)).records;
+  } catch {
+    // no ledger here: the branches alone say what is known
+  }
+  let tasks = reviewTasks(plan);
+  // The sweep does not ask origin about every Task (task P30.SS1.SH1.T67): the watcher reads it, and what it read
+  // says what may be gone by here. With no reading, or an old one, a Task not proven merged is "cannot know".
+  const seen = readOriginRead(root);
+  const snap = tasks.length > 0 ? repoSnapshot(root) : undefined;
+  if (tasks.length > 0 && seen.main !== undefined) out.originRead = seen.main;
+  const prove = (
+    t: PlanItem,
+    origin: { fresh: boolean; unreached?: string },
+    at: RepoSnapshot | undefined,
+  ) =>
+    mergedProof(root, t.id, {
+      records,
+      since: Date.parse(t.started ?? "") || 0,
+      ...origin,
+      ...(at === undefined ? {} : { snap: at }),
+    });
+  const proofs = new Map<string, MergedProof>();
+  for (const t of tasks)
+    proofs.set(t.id, prove(t, originFresh(seen, t.id), snap));
+  // That reading may be minutes old, and a commit pushed after the merge is not in it (task P30.SS1.SH1.T89): the
+  // Tasks about to be closed are read on origin once more, together, and judged on that.
+  const held = plan;
+  const closing = tasks.filter(
+    (t) =>
+      proofs.get(t.id)?.merged === true &&
+      openHoldsFor(held, t.id).length === 0 &&
+      ownerGate(root, t) === undefined,
+  );
+  /** Tasks that looked merged on the old reading and are not closed on the new one. */
+  const kept = new Set<string>();
+  if (closing.length > 0 && snap?.hasOrigin !== false) {
+    const again = await readOrigin(root, {
+      tasks: closing.map((t) => t.id),
+      timeoutMs: CLOSE_READ_MS,
+      budgetMs: CLOSE_READ_MS,
+      record: false,
+    });
+    const now = repoSnapshot(root);
+    // Asking origin takes a moment: a Task moved, or a question put on it, meanwhile is as the plan has it now.
+    plan = readPlan(root, o);
+    if (plan === undefined) return out;
+    tasks = reviewTasks(plan).filter((t) => proofs.has(t.id));
+    for (const t of closing) {
+      const old = proofs.get(t.id) as MergedProof;
+      const proof: MergedProof = again.read.includes(t.id)
+        ? prove(t, { fresh: true }, now)
+        : {
+            merged: false,
+            unknown: true,
+            origin: "unreachable",
+            why: `it looked merged (${old.why}), but origin did not answer when its branch was read once more before closing it`,
+          };
+      proofs.set(t.id, proof);
+      if (!proof.merged) kept.add(t.id);
+    }
+  }
+  for (const t of tasks) {
+    // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
+    // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67), and
+    // one merged in part, with a commit after the merge, is named with that commit (task P30.SS1.SH1.T89).
+    const proof = proofs.get(t.id) as MergedProof;
+    if (
+      !proof.merged &&
+      (proof.unknown || proof.partly !== undefined || kept.has(t.id))
+    )
+      out.unproven.push({ task: t.id, why: proof.why });
+    if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
       // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
       const gate = ownerGate(root, t);
@@ -183,6 +255,8 @@ export async function settleReviews(
         out.waiting.push({ task: t.id, why: gate });
         continue;
       }
+      // Not among those read again (its question was answered while origin was asked): the next sweep closes it.
+      if (!closing.some((c) => c.id === t.id)) continue;
       if (t.accepted === undefined)
         await acceptItem(root, t.id, MERGED_WORDS, o);
       await moveItem(root, t.id, "done", o);
@@ -228,6 +302,12 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
       continue;
     }
+    // (2) One that clashes with main or an accepted Task ahead of it waits for that (P30.SS1.SH1.T92).
+    const clash = await clashWait(root, t.id, o);
+    if (clash !== undefined) {
+      out.waiting.push({ task: t.id, why: clash });
+      continue;
+    }
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
     if (last === undefined) {
       const held = await holdTask(root, { origin: t.id, ...d }, o);
@@ -237,6 +317,19 @@ export async function settleReviews(
     out.accepted.push(t.id);
   }
   return out;
+}
+
+/** Why `task` waits for the merge line, or undefined; a repository git cannot compare holds nothing up. */
+async function clashWait(
+  root: string,
+  task: string,
+  o: DecisionFileOptions,
+): Promise<string | undefined> {
+  try {
+    return await mergeLineClash(root, task, o);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Why `task` waits for window proof before it can be accepted automatically, or undefined. */

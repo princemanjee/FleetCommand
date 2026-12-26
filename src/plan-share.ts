@@ -54,12 +54,15 @@ import {
   type SharedPlan,
   stable,
 } from "./plan-merge.ts";
+import { withNewerEdits } from "./plan-order.ts";
 import {
   type Plan,
   PlanError,
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
+import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
 export const PLAN_DIR = ".fleet-plan";
@@ -121,6 +124,27 @@ export function parseShared(text: string | undefined): SharedPlan | undefined {
   };
 }
 
+/**
+ * Why a shared plan's text cannot be read as a plan (task P30.SS1.SH1.T73); undefined when it can, and when there
+ * is no text at all (no file, or an empty one: nothing there to keep). A text this names must never be overwritten.
+ */
+export function planTextProblem(text: string | undefined): string | undefined {
+  if (text === undefined || text.trim() === "") return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    return `not valid JSON: ${(e as Error).message}`;
+  }
+  if (v === null || typeof v !== "object" || Array.isArray(v))
+    return "not a JSON object";
+  const { conflicts: _c, ...plan } = v as SharedPlan;
+  const problems = validatePlan(plan);
+  if (problems.length === 0) return undefined;
+  const more = problems.length - 3;
+  return `${problems.slice(0, 3).join("; ")}${more > 0 ? `; and ${more} more` : ""}`;
+}
+
 export function stripConflicts(p: SharedPlan): Plan {
   const { conflicts: _c, ...plan } = p;
   return plan;
@@ -137,6 +161,7 @@ export function serializeShared(
 }
 
 function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, "a real project's shared plan");
   mkdirSync(join(file, ".."), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
   try {
@@ -211,6 +236,30 @@ function renamesSince(
     }));
 }
 
+/**
+ * The shared plan with every title, description, priority and order this machine has a later edit of (task
+ * P30.SS1.SH1.T61): an older shared file put back (a git checkout, a restored copy) does not undo them. An id the
+ * incoming file's merge gave to other work is left alone.
+ */
+function withLocalEdits(
+  shared: Plan,
+  local: Plan,
+  renamed: MergeResult["renamed"],
+): Plan {
+  const mine = new Map(local.items.map((i) => [i.id, i]));
+  const other = (id: string) =>
+    renamed.some((r) => id === r.from || id.startsWith(`${r.from}.`));
+  return {
+    ...shared,
+    items: shared.items.map((i) => {
+      const m = mine.get(i.id);
+      return m === undefined || m.level !== i.level || other(i.id)
+        ? i
+        : withNewerEdits(i, m);
+    }),
+  };
+}
+
 export function thisMachine(): string {
   return hostname();
 }
@@ -231,7 +280,13 @@ export function incoming(
   if (readText(seenPath(root)) === key && local !== undefined) return undefined;
   const text = readText(file);
   const shared = parseShared(text);
-  if (shared === undefined) return undefined;
+  if (shared === undefined) {
+    // It exists and cannot be read: it stays as it is, and so does this machine's plan (task P30.SS1.SH1.T73).
+    const why = planTextProblem(text);
+    if (why !== undefined) noteUnreadable(root, { where: "here", file, why });
+    return undefined;
+  }
+  clearUnreadable(root, "here");
   const baseText = readText(basePath(root));
   if (baseText === text && local !== undefined) {
     noteSeen(root, key);
@@ -248,7 +303,7 @@ export function incoming(
     };
   if (base !== undefined && stable(stripConflicts(base)) === stable(local))
     return {
-      plan: stripConflicts(shared),
+      plan: withLocalEdits(stripConflicts(shared), local, renamed),
       conflicts: shared.conflicts ?? [],
       first: false,
       renamed,
@@ -337,6 +392,10 @@ export function ensureMergeDriver(root: string): void {
 /**
  * Write the shared file (and the base it now is) for `plan`, then commit it in the background. Called under the
  * plan's lock with the plan just stored locally.
+ *
+ * Task P30.SS1.SH1.T73: a shared file that exists and cannot be read as a plan (a newer fleetctl's, a damaged one,
+ * one git left half merged) is never written over: it and the base stay, the plan just stored locally stays, and
+ * the file is recorded for doctor and the First Mate. The next read that can read it merges the two.
  */
 export function writeShared(
   root: string,
@@ -346,7 +405,16 @@ export function writeShared(
   const file = sharedPlanPath(root);
   const text = serializeShared(plan, conflicts);
   ensureMergeDriver(root);
-  const changed = readText(file) !== text;
+  const had = readText(file);
+  const changed = had !== text;
+  // The copy this machine last wrote or took is a plan; anything else is checked before it is replaced.
+  if (changed && had !== readText(basePath(root))) {
+    const why = planTextProblem(had);
+    if (why !== undefined) {
+      noteUnreadable(root, { where: "here", file, why });
+      return false;
+    }
+  }
   if (changed) writeAtomic(file, text);
   if (readText(basePath(root)) !== text) writeAtomic(basePath(root), text);
   noteSeen(root);
@@ -510,6 +578,7 @@ export async function finishUnmergedPlan(
       const file = sharedPlanPath(root);
       writeAtomic(file, withLateWrites(ours, merged, readText(file), o));
     });
+    clearUnreadable(root, "here");
     runGitHidden(root, ["add", "--", SHARED_REL]);
     const left = runGitHidden(root, ["diff", "--name-only", "--diff-filter=U"]);
     const inMerge =

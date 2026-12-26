@@ -46,6 +46,7 @@ import {
   writeStdout,
 } from "./sector.ts";
 import { membersHere } from "./sector-members.ts";
+import { plainText } from "./tailnet-trust.ts";
 import { readUpgradeRecord, type UpgradeRecord } from "./upgrade-record.ts";
 import { getVersion } from "./version.ts";
 import { windowsShellArgv, windowsWhichScript } from "./windows-path.ts";
@@ -389,6 +390,10 @@ async function addMembersThrough(
   for (const r of members.rows) {
     if (r.how === "waiting")
       unreachable.push({ name: r.name, reason: r.why ?? "not added here" });
+    // Held here, not connected, and not reached through Tailscale for a reason that is known.
+    const held = unreachable.find((u) => u.name === r.name);
+    if (r.how === "direct" && r.why !== undefined && held !== undefined)
+      held.reason = `${held.reason}. ${r.why}`;
     if (r.how !== "through" || r.through === undefined) continue;
     // B43: a member this core already lists (a direct machine) is one row, not two.
     if (fleets.some((f) => f.name === r.name)) continue;
@@ -571,13 +576,13 @@ export async function runFleetCommand(
       else {
         for (const f of listing.fleets)
           o.out(
-            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (protocol break: not commanded)"}${f.degraded === undefined ? "" : ` DEGRADED: ${f.degraded}`}`,
+            `${plainText(f.name).padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (protocol break: not commanded)"}${f.degraded === undefined ? "" : ` DEGRADED: ${f.degraded}`}`,
           );
         for (const u of listing.unreachable)
           o.out(
             u.degraded === undefined
-              ? `${u.name.padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`
-              : `${u.name.padEnd(24)} ${"-".padEnd(30)} DEGRADED: ${u.degraded}`,
+              ? `${plainText(u.name).padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`
+              : `${plainText(u.name).padEnd(24)} ${"-".padEnd(30)} DEGRADED: ${u.degraded}`,
           );
       }
       return 0;
