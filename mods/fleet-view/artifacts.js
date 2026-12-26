@@ -245,6 +245,9 @@ export function cardText(r) {
 // open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
 // click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
+// The Tasks an "n of m done" holds, as the Plan page counts them (buildPlanModel): no decision kept in the plan and no
+// Task closed as a duplicate (task P30.SS1.SH1.T103). Both are still listed and drawn.
+const isCounted = (x) => isTaskItem(x) && !isClosedDuplicate(x);
 // Each item's Tasks (all, done) and how many items each level has, counted once per view of the plan (task P30.SS1.SH1.T98).
 const TALLIED = new WeakMap();
 function tallied(view) {
@@ -256,7 +259,7 @@ function tallied(view) {
     let r;
     // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
     // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
-    if (x.level === "task") r = { n: 1, d: x.status === "done" ? 1 : 0 };
+    if (x.level === "task") r = isCounted(x) ? { n: 1, d: x.status === "done" ? 1 : 0 } : { n: 0, d: 0 };
     else if (!c.length) r = { n: 0, d: 0 };
     else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
     roll.set(x.id, r);
@@ -264,7 +267,7 @@ function tallied(view) {
   };
   (kids.get("") ?? []).forEach(count);
   if (kids.size) for (const x of items) if (x.level === "item") count(x);
-  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]));
   const x = { roll, totals };
   TALLIED.set(view, x);
   return x;
@@ -391,9 +394,10 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const o = planObj(items, ns, labels, edit);
   items = o.view.items;
   const name = o.names, { kids, byId } = o.view;
+  // What is drawn and listed under an item; its numbers are those of them that count (isCounted).
   const tasksOf = function tasksOf(x) { return x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)); };
   const hot = (s) => s === "doing" || s === "review";
-  const sum = (x) => mapSum(x, tasksOf(x));
+  const sum = (x) => mapSum(x, tasksOf(x).filter(isCounted));
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
   const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
@@ -402,12 +406,12 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
   const path = (x) => { const out = []; for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) out.unshift(`${name(p.level)} ${short(p)}`); return out.join(" \u203a "); };
   const roots = kids.get("") ?? [];
-  const allTasks = items.filter((x) => x.level === "task");
+  const allTasks = items.filter(isCounted);
   const attacked = allTasks.filter((x) => hot(x.status));
   const done = allTasks.filter((x) => x.status === "done").length;
   const selX = sel ? byId.get(sel) : null;
   const selShip = !selX ? null : selX.level === "task" ? byId.get(selX.parent) : tasksOf(selX).length ? selX : null;
-  const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX) : [];
+  const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX).filter(isCounted) : [];
   const panel = openPanel(o, t, selTasks.length ? doneText(selTasks.filter((x) => x.status === "done").length, selTasks.length) : "");
 
   // ---- geometry: one cell for each Planet
