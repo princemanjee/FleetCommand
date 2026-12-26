@@ -1205,6 +1205,14 @@ The Director is the supervisor pass that keeps every machine busy. Every minute 
 
 The check is `bun test test/director.test.ts`. The try-it is `bun scripts/try-director.ts`: a throwaway home with stand-in machines (mac, my-laptop, pc), stand-in classes and logins and 20 ready Tasks, through the real pass with a stand-in core and start (`scripts/director-standin.ts`); it touches no core, agent or real fleet home.
 
+### The owner's authorization of a Task (task P30.SS1.SH1.T109)
+
+`authorized: { at, off?, waits?, checked? }` on a Task in `plan.json` is the owner's word that its work may start. `fleetctl task authorize` and the Start work button of the Plans page write it (`authorizeItems` in `src/plan-store.ts`). A work item carries no mark: authorizing one marks its Task. Taking it back sets `off`; the mark is never removed, so that it wins over an older copy. When two copies of a plan meet, the later `at` wins, then the later `checked` (`laterMark` in `src/plan-merge.ts`).
+
+The Director (`src/director.ts`) counts an authorized Task in `backlog` as ready, puts authorized Tasks first, and takes in projects with `start = false` for their authorized Tasks alone. `waits` is its answer for the panel, in words that follow "Waits for". It is written only when it changes, so keep counts and amounts out of it.
+
+The panel (`mods/fleet-view/planeditview.js`, `authOf` in `planedit.js`) names an unfinished dependency itself and takes every other reason from `waits`. While an authorized Task of the open plan has not started, the page reads that plan every 10 seconds.
+
 ### The Director as a layer of the chain (task P28.SS1.SH1.T2, decision D34)
 
 The Director stays code at zero tokens. Its orders come only from the Orchestrator: the priorities in the plan, and the caps and placement set with `fleetctl director set` and `fleetctl director override`. What it adds as a layer is in `src/director-handoff.ts`.
