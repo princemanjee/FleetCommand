@@ -18,7 +18,7 @@ from rapidocr_onnxruntime import RapidOCR
 
 # The pieces: this wide and high, one every so many pixels. The lap is wider than most texts are long.
 WIDE, HIGH = 760, 300
-STEP_X, STEP_Y = 380, 200
+STEP_X, STEP_Y = 570, 230
 LARGER = 2
 # A line that ends this near a cut edge may go on past it: the reader leaves a half letter out, and a piece may end
 # in the space between two words. Another piece holds it whole.

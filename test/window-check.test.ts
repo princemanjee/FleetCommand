@@ -1,6 +1,6 @@
 // Task P30.SS2.SH1.T1 (ticket G1): what `fleetctl window check` holds against each page, and its report.
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   readdirSync,
@@ -722,6 +722,46 @@ describe("window check: the command", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("window check: the end of a run", () => {
+  test("a process that is gone is forgotten, so its number is never ended when another program has it", async () => {
+    const { forgetWhenGone } = await import("../dev/window-check.ts");
+    const dir = mkdtempSync(join(tmpdir(), "fc-wc-pid-"));
+    try {
+      const file = join(dir, "window.pid");
+      const kid = spawn(process.execPath, [
+        "-e",
+        "setInterval(() => {}, 1000)",
+      ]);
+      writeFileSync(file, String(kid.pid));
+      // still there: kept, so that the first program ends it
+      expect(await forgetWhenGone(file, 50)).toBe(false);
+      expect(readdirSync(dir)).toEqual(["window.pid"]);
+      kid.kill();
+      expect(await forgetWhenGone(file)).toBe(true);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("window check: the figure after a project in the side list", () => {
+  test("in the list of projects it is the agents that wait on the owner, in the list of agents its agents", () => {
+    const t = { ...truth, agentsShop: 3, blockedShop: 1 };
+    const wrong = (words: string[]) => {
+      const c = cap(10, good);
+      c.parts = [{ part: "sidebar x", words, drawing: false }];
+      return judgePage(spec, [c], t)
+        .filter((f) => f.part.startsWith("sidebar") && f.rule === "count")
+        .map((f) => f.text);
+    };
+    expect(wrong(["SPACEDOCKS", "sample-shop", "1"])).toEqual([]);
+    expect(wrong(["SPACEDOCKS", "sample-shop", "3"]).length).toBe(1);
+    expect(wrong(["AGENTS", "sample-shop", "3"])).toEqual([]);
+    expect(wrong(["AGENTS", "sample-shop", "1"]).length).toBe(1);
   });
 });
 

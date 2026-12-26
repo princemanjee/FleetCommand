@@ -618,6 +618,16 @@ export const READINGS: Reading[] = [
   },
 ];
 
+/**
+ * In the side list of projects the figure after a project is how many of its agents wait on the owner; in the list of
+ * agents it is how many agents it has (mods/fleet-view/sidebar.js).
+ */
+const UNDER_SPACEDOCKS: Record<string, string> = {
+  "sidebar:sample-shop": "blockedShop",
+  "sidebar:sample-docs": "blockedDocs",
+  "sidebar:sample-site": "blockedSite",
+};
+
 /** The true value's name for a figure drawn after a label, on every page. */
 export const UNDER: Record<string, string> = {
   // The two badges on the icons of the side strip: the mailbox, then the decisions.
@@ -1152,6 +1162,7 @@ export function provePage(
         readings: [...READINGS, ...(spec.readings ?? [])],
         under: {
           ...UNDER,
+          ...(p.words.includes("SPACEDOCKS") ? UNDER_SPACEDOCKS : {}),
           ...(spec.under ?? {}),
           ...Object.fromEntries(
             (spec.expect ?? [])

@@ -161,6 +161,28 @@ function treeParent(): string {
   return "/tmp";
 }
 
+/**
+ * Takes away the file that names a process once that process is gone. The first program ends whatever these files still
+ * name when the second is over, minutes later (the pictures are read last), and Windows gives a number to another
+ * program soon: with the file left, a stranger's program could be ended.
+ */
+export async function forgetWhenGone(
+  file: string,
+  waitMs = 5000,
+): Promise<boolean> {
+  if (!existsSync(file)) return true;
+  const pid = Number(readFileSync(file, "utf8"));
+  for (const until = Date.now() + waitMs; ; await sleep(100)) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      rmSync(file, { force: true });
+      return true;
+    }
+    if (Date.now() >= until) return false;
+  }
+}
+
 /** The first program: makes the run's folder, starts the second inside it, and leaves nothing behind. */
 export async function runWindowCheck(
   argv: string[],
@@ -702,6 +724,8 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
     } catch {}
     await sleep(500);
     storeKid?.kill();
+    for (const file of ["window.pid", "store.pid"])
+      await forgetWhenGone(join(tree, file));
     for (const e of coresUp.reverse()) sh(hc, ["server", "stop"], e);
   };
   for (const sig of ["SIGINT", "SIGTERM"] as const)
@@ -1749,6 +1773,14 @@ local_allowed = false
       ).length,
       blocked: state("blocked"),
       agentsShop: inShop.length,
+      blockedDocs: state(
+        "blocked",
+        agents.filter((a) => last(a.cwd ?? "") === DOCS),
+      ),
+      blockedSite: state(
+        "blocked",
+        agents.filter((a) => last(a.cwd ?? "") === SITE),
+      ),
       workingShop: state("working", inShop),
       online: twoCores ? 2 : 1,
       needYou: holds.length + state("blocked"),

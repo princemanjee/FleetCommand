@@ -569,8 +569,11 @@ describe("window check proofs: the picture is read", () => {
       every,
     );
     expect(t.cut).toEqual([]);
-    // the third text is further down than the picture shows: said as not seen, never as whole
-    expect(t.unseen).toEqual(["commander · claude-code · opus · high"]);
+    // one is further down than the picture shows, and one is misread: both are said as not seen, never as whole
+    expect(t.unseen).toEqual([
+      "Starfleet Command",
+      "commander · claude-code · opus · high",
+    ]);
     // a text that really stops in the middle of a word is still cut
     expect(
       textsInPicture(
