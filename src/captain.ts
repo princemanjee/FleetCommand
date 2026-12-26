@@ -55,6 +55,12 @@ import {
 } from "./inbox.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import {
+  type LevelBuild,
+  type LevelReport,
+  levelBuiltLines,
+  levelLaunch,
+} from "./level-template.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   childrenOf,
@@ -176,6 +182,25 @@ export function inboxNameOf(
 }
 
 /**
+ * Who a Captain reports to and is checked by, in the brief's words: its Space Station's
+ * Commodore when there is one, else the next rank up, the Admiral of its Planet, else the First
+ * Mate. A Commodore stands once `fleetctl commodore start` exists (task P28.SS3.SH1.T1), which
+ * also moves the Captain's reports to it; until then no caller names one, and the brief and the
+ * template's block both say the next rank up.
+ */
+export function captainSuperior(
+  plan: Plan,
+  sprint: string,
+  commodore?: { station: string },
+): string {
+  if (commodore !== undefined) return `the Commodore of ${commodore.station}`;
+  const planet = planetOf(plan, sprint);
+  return planet === undefined
+    ? "the First Mate"
+    : `the Admiral of ${planet.id}`;
+}
+
+/**
  * The Captain's brief. Pure: the same input gives the same text on every system, and it names no
  * path of the running machine. It says what the Captain owns, which Tasks it may dispatch and how
  * many Commanders at once, and when it must ask the First Mate.
@@ -187,11 +212,12 @@ export function renderCaptainBrief(a: {
   charter: Charter;
   log: BridgeLog;
   limit: number;
+  /** The "How you are built" block of the Captain's template (task P28.SS2.SH1.T1). */
+  built?: readonly string[];
 }): string {
   const { ship, tasks, charter, log, limit } = a;
   const planet = planetOf(a.plan, ship.id);
-  const up =
-    planet === undefined ? "the First Mate" : `the Admiral of ${planet.id}`;
+  const up = captainSuperior(a.plan, ship.id);
   const upFlag = planet === undefined ? "first-mate" : "admiral";
   const budget =
     log.budget === undefined ? "none" : `${log.budget.shield_usd} USD`;
@@ -207,6 +233,7 @@ export function renderCaptainBrief(a: {
     `  budget shield: ${budget}`,
   ];
   if (ship.desc !== "") lines.push(`  ${ship.desc.replace(/\r?\n/g, " ")}`);
+  if (a.built !== undefined && a.built.length > 0) lines.push("", ...a.built);
   lines.push(
     "",
     "What you own",
@@ -238,7 +265,7 @@ export function renderCaptainBrief(a: {
     "  - The budget shield is used up, a credential or login is wanted, or anything is destructive, irreversible or security-sensitive.",
     "  - The ask of a Task is unclear or has to change.",
     "  Ask with one line, evidence first, then the options and your recommendation:",
-    `  fleetctl captain send ${ship.id} "<line>" --to ${upFlag}`,
+    `  fleetctl captain send ${ship.id} '<line>' --to ${upFlag}`,
     "",
     "Messages",
     `  ${planet === undefined ? "The First Mate writes" : "Your Admiral and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
@@ -247,7 +274,7 @@ export function renderCaptainBrief(a: {
     "",
     "Definition of done",
     "  Every Task of the Ship is done and its work is on the Ship's branch.",
-    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} "<what the Ship delivered>" --to ${upFlag}`,
+    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} '<what the Ship delivered>' --to ${upFlag}`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -265,6 +292,12 @@ export interface CaptainStartInput {
   readyTimeoutMs?: number;
   /** Give the Captain a tab in the Herdr window (task P10.SS1.SH1.T171). Default false: headless. */
   show?: boolean;
+  /**
+   * The Captain's agent template as this run uses it (task P28.SS2.SH1.T1): its effort, tools and
+   * MCP servers go on the launch and its six fields into the brief. `shipClass` and `model`
+   * are the run's own.
+   */
+  build?: LevelBuild;
 }
 
 export interface CaptainStarted {
@@ -278,6 +311,8 @@ export interface CaptainStarted {
   labels: Record<string, string>;
   event: string;
   warnings: string[];
+  /** The template the Captain was built from: its model and effort, what was set and what was not. */
+  template?: LevelReport;
 }
 
 function rootOf(repo: string, deps: CaptainDeps): string {
@@ -394,7 +429,17 @@ export async function startCaptain(
     charter: f.charter,
     log: f.log,
     limit,
+    ...(input.build === undefined
+      ? {}
+      : {
+          built: levelBuiltLines(
+            input.build,
+            `${f.ship.id} ${f.ship.title}`,
+            captainSuperior(f.plan, f.ship.id),
+          ),
+        }),
   });
+  warnings.push(...(input.build?.warnings ?? []));
 
   const undone: string[] = [];
   const fail = async (stage: string, e: unknown): Promise<never> => {
@@ -434,7 +479,15 @@ export async function startCaptain(
   };
 
   let address: string;
+  let built: LevelReport | undefined;
   try {
+    const lim =
+      input.build === undefined
+        ? undefined
+        : levelLaunch(input.shipClass, input.build, { ship: f.ship.id });
+    built = lim?.report;
+    const model = lim?.model ?? input.model;
+    const env = { FLEET_SHIP: f.ship.id };
     const routed =
       deps.routing === undefined
         ? undefined
@@ -444,15 +497,19 @@ export async function startCaptain(
             ship: f.ship.id,
             task: f.ship.id,
           });
+    const extraArgs = [...(routed?.extraArgs ?? []), ...(lim?.extraArgs ?? [])];
     const launched = await launchAgent(
       client,
       input.shipClass,
       {
         cwd: f.root,
         name,
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(routed === undefined ? {} : { extraArgs: routed.extraArgs }),
-        env: { FLEET_SHIP: f.ship.id, ...routed?.env },
+        ...(model === undefined ? {} : { model }),
+        ...(extraArgs.length === 0 ? {} : { extraArgs }),
+        env:
+          lim === undefined
+            ? { ...env, ...routed?.env }
+            : lim.env({ ...env, ...routed?.env }),
         labels: { ...labels, ...routed?.labels },
         message,
         ...(input.readyTimeoutMs === undefined
@@ -512,6 +569,13 @@ export async function startCaptain(
           class: input.shipClass.name,
           terminal: address,
           dispatch_limit: limit,
+          ...(built === undefined
+            ? {}
+            : {
+                template: built.template,
+                model: built.model,
+                effort: built.effort,
+              }),
         },
       },
       deps.ledger ?? p,
@@ -533,7 +597,36 @@ export async function startCaptain(
     labels: seen,
     event,
     warnings,
+    ...(built === undefined ? {} : { template: built }),
   };
+}
+
+/**
+ * The brief a Captain of this Ship is given, with its template's block; nothing is changed
+ * (`fleetctl captain brief`). The limit is the running Captain's, else the default.
+ */
+export function captainBrief(
+  input: { sprint: string; repo: string; build?: LevelBuild },
+  deps: CaptainDeps = {},
+): string {
+  const f = readShip(input.repo, input.sprint, deps);
+  return renderCaptainBrief({
+    plan: f.plan,
+    ship: f.ship,
+    tasks: f.tasks,
+    charter: f.charter,
+    log: f.log,
+    limit: f.log.captain?.dispatch_limit ?? DEFAULT_DISPATCH_LIMIT,
+    ...(input.build === undefined
+      ? {}
+      : {
+          built: levelBuiltLines(
+            input.build,
+            `${f.ship.id} ${f.ship.title}`,
+            captainSuperior(f.plan, f.ship.id),
+          ),
+        }),
+  });
 }
 
 export interface CaptainStopped {

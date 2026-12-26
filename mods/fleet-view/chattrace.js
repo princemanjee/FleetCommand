@@ -11,8 +11,10 @@ const CT = (globalThis.__fvChatTrace ??= { lines: [], sends: [], writing: false,
 function write() {
   if (CT.writing) { CT.again = true; return; }
   CT.writing = true;
-  const go = () => writeHerdrFile(`${fleetHome()}/fleet-view-chat-trace.log`, `${CT.lines.join("\n")}\n`).catch(() => {})
-    .then(() => { if (CT.again) { CT.again = false; return go(); } CT.writing = false; });
+  const go = function go() {
+    return writeHerdrFile(`${fleetHome()}/fleet-view-chat-trace.log`, `${CT.lines.join("\n")}\n`).catch(() => {})
+      .then(() => { if (CT.again) { CT.again = false; return go(); } CT.writing = false; });
+  };
   go();
 }
 export function traceChat(what) {

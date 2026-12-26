@@ -733,6 +733,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       id: "T9",
       parent: "SH1",
       title: "Next one",
+      desc: "Files: src/next.ts",
       status: "todo",
     });
     expect(
