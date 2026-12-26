@@ -97,6 +97,8 @@ beforeAll(async () => {
   projects = await load("projectsmodel.js");
   counts = await load("counts.js");
   supervisor = await load("supervisor.js");
+  // Another test file in this process may have left its own (broken) backup set: every save would be refused.
+  (await load("ownerkeep.js")).setBackupForTest(null);
   setExecHandler(async (_c, args = []) => {
     const i = args.indexOf("plan");
     if (i >= 0 && ["set", "move"].includes(args[i + 1] ?? "")) {
