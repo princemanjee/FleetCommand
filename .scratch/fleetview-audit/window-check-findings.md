@@ -21,10 +21,12 @@ This file says what `bun src/cli.ts window check` found in the real FleetView wi
 
 ## The first run on Windows, 26 Dec 2026
 
-Run `2026-12-26T21-30-30` on the PC (Bun 1.4.2), two pages in the LCARS look (`--page templates,machines --look none`), 87 seconds. It ended by itself, its folder was gone afterwards, and the computer's real name was in none of the report's texts. 3 rows, all red. Two things are open there:
+Run `2026-12-26T21-30-30` on the PC (Bun 1.4.2), two pages in the LCARS look (`--page templates,machines --look none`), 87 seconds. It ended by itself, its folder was gone afterwards, and the computer's real name was in none of the report's texts. 3 rows, all red. The causes, found and repaired the same day:
 
-- **"The live store is not answering"** stood on both pages, though the stand-in store ran and held 72 values, and the spend figures from the same program were shown. The cause is not known. No rule of the check turned a row red for this banner; one is needed.
-- **The self-test of the record saw 12 of 16 breaks.** The four it did not see are the old time beside "Live" and a label over another text, on each of the two pages. There is no text reader on Windows, and the status bar did not say "Live"; whether these explain all four was not checked.
+- **"The live store is not answering" on every page.** With no `failure_log` setting, `fleetctl waste` on Windows reads the owner's real failure log at its fixed path. The feed put it into the made-up fleet's store as one value of 1.6 MB, and the window asked the store nothing more after that message. The made-up fleet now has a failure log of its own.
+- **No rule for that banner.** The rule "live store" now makes a page or a status bar that says it red.
+- **No page could be proven.** Windows had no text reader. It now has one (RapidOCR, `dev/window-check-read.py`), and the check's test of its own record sees 18 of 18 breaks (12 of 16 before).
+- **Rules behind the product.** `main` had given the agents' figures new words; the rules follow them now.
 
 ## Part 1. The ten faults put into the window's own code
 
