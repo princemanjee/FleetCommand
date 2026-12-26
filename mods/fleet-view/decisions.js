@@ -628,6 +628,19 @@ export function waitingRows() {
 /** Counts every change to the decisions, answers given here among them: what is worked out from them is kept by it. */
 export const decisionsVer = () => G.ver;
 /**
+ * Task P30.SS1.SH1.T91: the decisions this window knows are answered, for the chat (counts.js decisionsPageAnswer): each
+ * { id, project, at, option, words }. Built once per read of the decisions (G.raw is replaced by each).
+ */
+const ANSWERED = { raw: null, list: [] };
+export function answeredNow() {
+  if (ANSWERED.raw === G.raw) return ANSWERED.list;
+  const list = [];
+  for (const r of G.raw ?? []) for (const x of r.items ?? []) if (x?.answer?.at) list.push({ id: String(x.key), project: x.project ?? r.project ?? null, at: x.answer.at, option: x.answer.option, words: x.answer.words });
+  ANSWERED.raw = G.raw;
+  ANSWERED.list = list;
+  return list;
+}
+/**
  * The blocked Tasks (`lib.taskSets` rows) without those whose decision was just answered: the plan says "blocked" until the
  * answer has gone through the watcher and back, 10 s and more, and the Dashboard kept its old number all that time (task
  * P30.SS1.SH1.T27). One with another decision open, or blocked again after the answer, still counts.
