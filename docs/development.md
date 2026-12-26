@@ -1881,6 +1881,16 @@ Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code i
 - **Later runs.** It finds the labelled terminal, focuses it in the Herdr window (`herdr-app do pane.focus`; with no window open it says so and still succeeds) and checks the watcher. It never opens a second terminal; a run that loses a race for the first start attaches to the winner.
 - It starts no core: with none running it reports that and exits 1.
 
+**Back by itself after a crash (task P30.SS1.SH1.T95, `src/first-mate-back.ts`).** On 25 Dec 2026 the window crashed at 19:45 and came back at 19:52 with an empty PowerShell where the supervisor was. Nothing started it again and nothing said so.
+
+- **When.** The watcher looks every 5 seconds (`firstMateMs`) for this machine's terminal labelled `fleet.role=first-mate` that holds only a shell (`agentMissingHere`: what herdr-core leaves of a kept program that was lost). It closes that terminal and starts the supervisor in the same folder with the same labels. After a crash of the core the watcher is gone too; its timer has it back within a minute. A supervisor that ended by itself or was closed leaves no shell, and stays closed.
+- **Which conversation.** For Claude Code the newest session file of that folder that holds an answer and was not made by `claude -p`; for the other classes what `src/native-session.ts` finds. The file is read a megabyte at a time, for one can be 400 MB. Claude Code brings back the model and the permission mode itself, except `bypassPermissions`, which it takes from the settings. If it offers a summary of a long, old conversation, the whole conversation is picked. The supervisor is told that it was started again and to go on. With no conversation to go on with, it starts a new one with its contract.
+- **When it does not work.** At most 3 starts in 30 minutes, then again when the first is 30 minutes old. While another program runs in the shell it is left alone, since on Windows the core can name the shell while a program a person just started runs in it.
+- **Shown.** `<fleet home>/watcher/first-mate.json` holds what happened, and every FleetView page says it (`firstMateNote` in `mods/fleet-view/watcherdown.js`): being started, back (for 15 minutes), could not be started and why, or left alone.
+- **`fleetctl hq`** does the same at once, with neither limit. Before, it attached to the empty shell.
+
+Checks: `bun test --timeout 120000 test/first-mate-back.test.ts test/fleet-view-watcher-down.test.ts`; `bun dev/p30-t95-first-mate-back-proof.ts <out folder>` (about 45 s; a real Claude Code on haiku, a private core, a throwaway fleet home, the real window hidden) ends the core and all in it at once, starts it again, runs only what the timer runs, and asks for a code word from before the crash.
+
 **The rule for the window.** The Herdr window shows a terminal only by its `herdr.space` and `herdr.tab` labels; a terminal without them runs in the core and has no space, tab or pane. So every terminal the owner should see carries both, and the core is asked to keep it (`terminal.keep`):
 
 | Terminal | `herdr.space` | `herdr.tab` | Named in the window |

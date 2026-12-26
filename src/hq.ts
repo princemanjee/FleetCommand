@@ -99,6 +99,8 @@ export interface HqOptions {
   watcher?: () => Promise<string | undefined>;
   /** A program to run in place of the Ship Class's own (tests use a stand-in harness). */
   harness?: { program: string; args: string[] };
+  /** The user's home folder, where the First Mate's conversations are looked for (tests). */
+  home?: string;
   /** A supervisor contract file to copy in place of the built-in one (tests). */
   contractFile?: string;
   /** The charter the owner's standing orders are read from (tests); default: the fleet home's repo charter. */
@@ -467,6 +469,7 @@ export async function runHqCommand(
         watcherPaths(getFleetHome()).dir,
         {
           asked: true,
+          ...(o.home === undefined ? {} : { home: o.home }),
           ...(o.harness === undefined ? {} : { harness: o.harness }),
         },
       );
