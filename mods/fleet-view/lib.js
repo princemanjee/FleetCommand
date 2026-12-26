@@ -16,7 +16,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
+import { isWatcher, isDecision, needsYouTotal, dropTally } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -801,7 +801,8 @@ async function runFleetctl(positional, options, timeout, input) {
       .then((r) => {
         // A read that started before a change from here ended answers with the state before it: it is not kept
         // (task 166: after Remove of the last agent the next read was that old answer, and the agent stayed on screen).
-        if ((RC.gen ?? 0) === gen) RC.cache.set(key, { at: Date.now(), r }); // a failure is kept too: a refused or failing call is not retried by every screen
+        // A failure is kept too: a failing call is not retried by every screen. Not one this window refused itself: it asked nobody.
+        if ((RC.gen ?? 0) === gen && r.error?.kind !== "live_store_down") RC.cache.set(key, { at: Date.now(), r });
         if (r.ok && RC.last.get(key) !== r.out) { RC.last.set(key, r.out); RC.changed++; } // an answer that differs: something changed
         return r;
       })
@@ -844,12 +845,15 @@ export const fleetctl = hp;
 // The value is returned to the caller alone. An error is a fixed sentence or fleetctl's own stderr, which names
 // the secret and never its value; standard output is dropped on a failure.
 export const NO_VALUE_STORED = "no value stored";
-export async function readSecretValue(name, fleet) {
+// `urgent`: starts at once, never queued behind the screens' reads (task P30.SS1.SH1.T64: the live store's password waited
+// for two slow programs at every start, and the link with it).
+export async function readSecretValue(name, fleet, { urgent = false } = {}) {
   if (demo()) return { ok: false, missing: false, err: "Demo data holds no secret values." };
   const prefix = !fleet || fleet === "local" ? [] : ["--fleet", String(fleet)];
   let r;
-  try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000 }); } catch (e) {
-    return { ok: false, missing: false, err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
+  try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000, ...(urgent ? { urgent: true } : {}) }); } catch (e) {
+    // `slow`: it ran out of time, which says nothing of the secret (task P30.SS1.SH1.T64).
+    return { ok: false, missing: false, slow: isTimeoutError(e), err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
   }
   if (r?.code === 0) return { ok: true, value: stripBom(r.stdout).replace(/\r?\n$/, "") };
   const err = cleanFleetctlErr(stripBom(r?.stderr).trim()) || `exit code ${r?.code ?? 1}`;
@@ -1049,7 +1053,13 @@ export const storePaused = () => otherLayout();
 // containers behind it were unreachable, `screen fleet` took up to its 120 s limit, and 10 times that kept them
 // shown offline for up to 20 minutes after they were back.
 export const SLOW_WAIT_MAX = 3 * 60000;
+/**
+ * A read that was refused, for the window did not know yet whether a store is joined, is made again after this long. It counted
+ * as a failed read, tried again at the common pace: 120 s in a window without the focus (task P30.SS1.SH1.T64).
+ */
+export const REFUSED_RETRY_MS = 2000;
 export function nextRefreshAt(e, every) {
+  if (e.refused) return e.endAt + REFUSED_RETRY_MS;
   const pace = windowHidden() ? every * BACKGROUND_FACTOR : every;
   const wait = Math.max(pace, e.dur > SLOW_CALL ? Math.min(SLOW_FACTOR * e.dur, SLOW_WAIT_MAX) : 0);
   return e.startAt + wait;
@@ -1071,7 +1081,8 @@ function startRefresh(e, fetch) {
   e.tried = true;
   e.p = (async () => {
     let v = null;
-    try { v = await fetch(); } catch { v = null; }
+    e.refused = false;
+    try { v = await fetch(); } catch (x) { v = null; e.refused = Boolean(x?.refused); }
     e.dur = Date.now() - t0;
     e.endAt = Date.now();
     e.ok = v != null;
@@ -1185,6 +1196,7 @@ async function fetchFleet(snapshots) {
   FANOUT.started++;
   const r = await fleetctl(["screen", "fleet"], { json: true, local: localOnly || undefined, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
   const j = r.ok && r.json && typeof r.json === "object" && Array.isArray(r.json.groups) ? r.json : null;
+  if (!j && r.error?.kind === "live_store_down") throw Object.assign(new Error(r.err), { refused: true });
   if (!j) noteOldFleetctl(r);
   return j;
 }
@@ -1386,14 +1398,21 @@ export function setLivePages(p) { LIVE.pages = p ?? null; LIVE.ownDrawn = false;
 export const livePaged = () => Boolean(LIVE.pages);
 /** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
 export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
-/** Whether the machines, projects and summaries every page shares are here; true in a window without page caches. */
-export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
+/**
+ * Whether the machines, projects and summaries every page shares are here; true in a window without page caches, and on a
+ * machine that joined no store, which has none to wait for (the bar said "agents: reading…" there for good, P30.SS1.SH1.T64).
+ */
+export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady()) || (!LIVE.pending && !(LIVE.here && LIVE.state?.phase !== "off"));
 /** Whether every list of this window comes from the local copy (joined to the store, loading page by page). */
 export const liveListed = () => !demo() && livePaged() && Boolean(LIVE.here) && LIVE.state?.phase !== "off";
-/** Waits (`ms` at most) until the projects are built from the copy. False: not yet, and what a caller read now would be empty. */
+/**
+ * Waits (`ms` at most) until the window knows whether it has a copy, and the projects are built from it. False: not yet,
+ * and what a caller read now would be empty. True at once without a store.
+ */
 export async function liveListReady(ms = 5000) {
   for (let left = ms; left > 0; left -= 50) {
-    if (liveUsable() && liveBaseReady()) {
+    if (!liveWaiting() && !liveListed()) return true;
+    if (!liveWaiting() && liveUsable() && liveBaseReady()) {
       if (liveProjectsReady()) return true;
       liveProjectsNow(); // asks for the build
     }
@@ -1517,6 +1536,18 @@ export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.h
 export const liveHere = () => LIVE.here ?? null;
 /** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
 export function setLivePending(on) { LIVE.pending = Boolean(on); }
+/** How a page that waits too long has the window's read started again ("Try again"): livestart.js lends it. */
+export function setLiveRetry(f) { LIVE.retry = typeof f === "function" ? f : null; }
+export function liveRetry() { try { LIVE.retry?.(); } catch {} }
+/** A page that waits longer than this says why and offers "Try again" (task P30.SS1.SH1.T64). */
+export const WAIT_SAID_MS = 10000;
+export function pageWaitWhy() {
+  if (liveWaiting()) return "This window is still finding out whether this machine uses the live store.";
+  if (LIVE.state?.error) return LIVE.state.error;
+  if (LIVE.pages?.opening?.()) return "This page's saved copy is still being read from the disk.";
+  if (!liveBaseReady() || !livePageReady()) return "The live store has not sent this page yet.";
+  return "The projects are still being put together from what was read.";
+}
 /** Task P10.SS1.SH1.T231: poll the live store now (a click). livestart.js lends the poller's own. */
 export function setLivePoll(f) { LIVE.poll = typeof f === "function" ? f : null; }
 export function livePollNow() { try { LIVE.poll?.(); } catch {} }
@@ -1584,9 +1615,9 @@ export function liveDown() {
   const p = LIVE.state?.phase;
   return p === "down" || p === "connecting" || p === "loading";
 }
-/** The note over every page while the store is down: { kind, text } or null (livestore-read.js downNote). */
+/** The note over every page while the store is down or not read yet: { kind, text } or null (livestore-read.js downNote). */
 export function liveDownNote(now = new Date()) {
-  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf,
+  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, quiet: Boolean(LIVE.state?.quiet), held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf,
     own: LIVE.own ? { at: ownCurrent(now.getTime()) ? LIVE.own.at : null, error: LIVE.own.error } : null }, (at) => asOfText(at, now));
 }
 // A program that reaches other machines: `--fleet <another>`, or one of the fleet-wide reads.
@@ -1655,7 +1686,9 @@ export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveSt
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
 export const liveFleetListingNow = () => liveMemo("listing", () => inFleet(completeListing, livePages.liveFleetListing(pageVals(), liveCtx())));
 /** The machine rows: every member of the fleet, with the live values of those that have some (task P30.SS1.SH1.T37). */
-export const liveMachinesNow = () => liveMemo("machines", () => inFleet(completeRows, livePages.liveMachineRows(pageVals(), liveCtx())));
+// From the values as they are: `pageValues` hands the machines' own on unchanged, and working it out took 40 ms of the 50 a draw
+// has, in whichever view drew first after a change: the status bar, the side list or the Dashboard (task P30.SS1.SH1.T64).
+export const liveMachinesNow = () => liveMemo("machines", () => inFleet(completeRows, livePages.liveMachineRows(LIVE.values, liveCtx())));
 /**
  * Task P30.SS1.SH1.T13: work out what the pages read from the values as they are now, one step at a time with a pause between,
  * so a draw that follows finds it ready. All of it inside one draw ran past the runtime's limit on the Decisions page.
@@ -1735,10 +1768,10 @@ export const projectsBuildWanted = () => Boolean(LIVE.buildWanted);
  */
 export async function runProjectsBuild(sleep) {
   LIVE.buildWanted = false;
-  if (!liveUsable()) return false;
+  const mine = (LIVE.building = {});
   const c = LIVE.proj;
   const rev = pageRev();
-  if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return false;
+  if (!liveUsable() || (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null))) { LIVE.building = null; return false; }
   const d = (LIVE.dirty ??= { values: null, set: new Set(), cache: new Map(), all: true, unsub: null });
   if (d.values !== LIVE.values) {
     d.unsub?.();
@@ -1775,6 +1808,7 @@ export async function runProjectsBuild(sleep) {
   }
   d.doing = null;
   LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now(), error: LIVE.projError };
+  if (LIVE.building === mine) LIVE.building = null;
   if (done) copyChanged();
   return done;
 }
@@ -1796,7 +1830,11 @@ export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
  * Task P30.SS1.SH1.T13: the window lends how to run the spacedocks' build a slice at a time: { spawn(fn), sleep(ms), built() }.
  * `built` is called after each build (a redraw). Tests and the screen check lend none and build at once.
  */
-export function setLiveStepper(s) { LIVE.stepper = s ?? null; }
+export function setLiveStepper(s) {
+  LIVE.stepper = s ?? null;
+  // A build that a new start cut off never goes on, and what it had to build is already ticked off.
+  if (LIVE.building) { LIVE.building = null; projectsBuildLost(); }
+}
 /**
  * Task P10.SS1.SH1.T223: the folder of spacedock `name` on `fleet` as the live values list it (`<machine>.<spacedock>.listing`),
  * or "". On 21 Dec both windows stopped part way through the store's first load (the PC's connection was cut as a slow
@@ -3164,11 +3202,12 @@ export function terminalsIn(fleet, spacedock, own) {
 // index and passes it on: each list is read at most once, on first use, and looked up by address and by
 // space/tab; a lookup returns what the list's first match was. A read that throws is not kept (the next use
 // throws again), so callers keep their own try / catch.
-export function liveIndex() {
+// `read`: the agent and terminal lists, for a caller that has read them already.
+export function liveIndex(read = {}) {
   const once = (read, build) => { let v, done = false; return () => { if (!done) { v = build(read()); done = true; } return v; }; };
   const first = (m, k, x) => { if (!m.has(k)) m.set(k, x); };
   const sub = (m, k) => { let x = m.get(k); if (!x) m.set(k, (x = new Map())); return x; };
-  const ag = once(() => agents(), (list) => {
+  const ag = once(() => read.agents ?? agents(), (list) => {
     const byAddr = new Map(), byTab = new Map(), byName = new Map();
     for (const a of list) {
       const all = byAddr.get(a.address); if (all) all.push(a); else byAddr.set(a.address, [a]);
@@ -3178,7 +3217,7 @@ export function liveIndex() {
     }
     return { byAddr, byTab, byName };
   });
-  const tm = once(() => terminals(), (list) => {
+  const tm = once(() => read.terminals ?? terminals(), (list) => {
     if (!Array.isArray(list)) return { list: false, all: [], byAddr: new Map(), byTask: new Map(), machines: new Set() };
     const byAddr = new Map(), byTask = new Map(), machines = new Set();
     for (const y of list) {
@@ -4217,6 +4256,19 @@ export function copyChanged() {
   RC.changed++;
   for (const w of [...COPY_WATCH]) { try { w(); } catch {} }
 }
+/**
+ * Task P30.SS1.SH1.T64: the projects and machines a screen last read, kept for the window's life. A switch of the look makes every
+ * screen anew: the side panel then listed no project and the bar said "No project" until its own first read came through.
+ */
+const LISTS = (globalThis.__fvLists ??= {});
+/** `sure`: read with every value in. A read made meanwhile counts only when it lists no less than the one kept. */
+export function keepLists(lists, sure = true) {
+  if (demo()) return;
+  for (const [k, list] of Object.entries(lists)) if (sure || (list.length && list.length >= (LISTS[k]?.length ?? 0))) LISTS[k] = list;
+}
+export const keptLists = () => (demo() ? {} : LISTS);
+/** A screen's first read that has not ended after this long is made again: what it asked while the views changed may be lost. */
+export const FIRST_AGAIN_MS = 6000;
 export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
   // A loop ends when a newer build of the mod loads (it would race the new one), not when another copy of
@@ -4235,7 +4287,17 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
     lastAt = Date.now();
     last = reload(cx);
   };
-  if (!shown || shown()) { gate(); go(cx); } else gate.due();
+  if (!shown || shown()) {
+    gate(); go(cx);
+    const first = last;
+    try {
+      cx.timer.after(FIRST_AGAIN_MS, (cx) => {
+        if (!alive() || last !== first || typeof first?.is_done !== "function" || first.is_done()) return;
+        last = null;
+        go(cx);
+      });
+    } catch {}
+  } else gate.due();
   repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
   // Task P30.SS1.SH1.T13: the local copy changed (a fill, or the spacedocks built from it): read it again now. A screen
   // that read before the first build otherwise kept an empty list until its timer, backed off to minutes, came round.
@@ -4979,7 +5041,7 @@ export const isEpic = (x) => x?.kind === "epic";
 // a new load (new arrays) or a changed plan recomputes; code that edits a task in place calls dropTaskCache().
 const memo = new WeakMap();
 let memoGen = 0;
-export const dropTaskCache = () => { memoGen++; };
+export const dropTaskCache = () => { memoGen++; dropTally(); };
 // Task P4.SS1.SH1.T13: what another cache built from the tasks checks, so dropTaskCache() reaches it too.
 export const taskCacheGen = () => memoGen;
 const sameInputs = (c, projects) => c.gen === memoGen && c.sig.length === projects.length && c.sig.every((s, i) => s.p === projects[i] && s.tasks === projects[i]?.tasks && s.n === (projects[i]?.tasks?.length ?? 0) && s.loose === projects[i]?.loose && s.fleet === projects[i]?.fleet && s.planAt === projects[i]?.planAt);
@@ -5424,12 +5486,11 @@ export function fleetctlBanner(t) {
 }
 // Task P26.SS5.SH1.T1 (D4): the header of every page while the live store is down: "as of <time>" over the last values, or
 // the plain sentence when there are none to show. Gone as soon as the connection is live again.
-export function liveDownBanner(t) {
-  const n = liveDownNote();
+export function liveDownBanner(t, n = liveDownNote()) {
   if (!n) return null;
   return h_flex().id("mp-live-asof").gap(10).items_center().px(T.pad.card).py(6).rounded(T.r.panel)
-    .bg(t.surface).border_1().border_color(n.kind === "last" ? WARN : BAD)
-    .child(div().flex_none().child(iconEl("alert", n.kind === "last" ? WARN : BAD, 14)))
+    .bg(t.surface).border_1().border_color(n.kind === "reading" ? t.border : n.kind === "last" ? WARN : BAD)
+    .child(div().flex_none().child(n.kind === "reading" ? iconEl("clock", t.dim, 14) : iconEl("alert", n.kind === "last" ? WARN : BAD, 14)))
     .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(n.text));
 }
 export function empty(t, text) {

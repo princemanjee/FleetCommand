@@ -618,7 +618,7 @@ function keptOf(P) {
 const NO_ITEMS = [];
 export function actItems(slug, agent) {
   const P = projOf(slug);
-  if (!P) return [];
+  if (!P) return NO_ITEMS; // the same list each time: what is worked out from it is kept by it
   const x = keptOf(P);
   if (!x.by) {
     x.by = new Map([["", []]]);

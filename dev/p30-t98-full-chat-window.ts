@@ -353,10 +353,18 @@ async function startStore(saved: string): Promise<void> {
       backpressureLimit: 64 * 1024 * 1024,
       open(ws) {
         void (async () => {
+          // All that is ready goes in one frame, as the real store's server sends it. A frame for each value took the window
+          // 5 to 12 s a poll, past its limit with the real store's size: it said the store does not answer (T64).
+          let ready: Uint8Array[] = [];
           for (;;) {
             const b = await ws.data.s.read();
             if (b === null) return;
-            ws.send(b);
+            ready.push(b);
+            if (ready.length > 1) continue;
+            setImmediate(() => {
+              ws.send(Buffer.concat(ready));
+              ready = [];
+            });
           }
         })();
       },
@@ -397,7 +405,8 @@ async function startStore(saved: string): Promise<void> {
   spawnSync(hc, ["server", "start"], { env: core?.env, windowsHide: true });
   // The stand-in asks for no password, so this window never reads the owner's.
   const f = join(appHome, "mods", "fleet-view", "livestart.js");
-  const ask = "password: () => readSecretValue(SECRET_WINDOW)";
+  const ask =
+    "password: () => readSecretValue(SECRET_WINDOW, undefined, { urgent: true })";
   const js = readFileSync(f, "utf8");
   if (!js.includes(ask))
     throw new Error("livestart.js asks for its password in another way now");
@@ -471,6 +480,10 @@ const draws = (what: string) => {
   cuts = Math.max(cuts, cut);
   note(
     `${what}: cut off ${cut ? JSON.stringify(d?.cut) : "none"}; longest draws (ms) ${JSON.stringify(d?.slowestMs ?? null)}`,
+  );
+  const link = kept()["mp.live"] as Rec | undefined;
+  note(
+    `  the live store: ${String(link?.phase ?? "none joined")}${link?.error ? `, ${String(link.error)}` : ""}`,
   );
   if (d?.t98) note(`  the chat's parts: ${JSON.stringify(d.t98)}`);
 };

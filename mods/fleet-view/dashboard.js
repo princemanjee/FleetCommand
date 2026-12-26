@@ -134,6 +134,11 @@ export const usageReadDue = (u, sel, now = Date.now()) =>
 // Bug B19: every reachable fleet, whatever the fleet selector says. The Dashboard has no selector, and the choice
 // saved on each machine made Tokens today the PC's alone on the PC and both machines' on the Mac.
 export const usageFleets = (choices) => targetFleets(ALL, choices);
+/** New token numbers: the last charts stay until the new ones are worked out (task P30.SS1.SH1.T64). */
+export function usageIn(reports, sel) {
+  U.days = mergeUsageDays(reports); U.ext = usageHasExt(reports); U.sel = sel; U.at = Date.now();
+  SER = { ...SER, at: -1 };
+}
 function refreshUsage(cx) {
   const sel = ALL;
   if (demo() || !usageReadDue(U, sel)) return;
@@ -146,7 +151,7 @@ function refreshUsage(cx) {
         return r.ok && r.json ? r.json : null;
       }));
       const ok = got.filter(Boolean);
-      if (ok.length) { U.days = mergeUsageDays(ok); U.ext = usageHasExt(ok); U.sel = sel; U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
+      if (ok.length) { usageIn(ok, sel); cx.notify(); }
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
     } finally { U.busy = 0; }
   });
@@ -557,7 +562,7 @@ const seriesFresh = () => SER.at === S.at && SER.demo === demo() && SER.ext === 
 // with the PC's plans). It ran inside the draw each time a load moved S.at, so a draw that ran out of time never
 // kept its answer and every later draw started it again. The draw now shows the last series (a skeleton before
 // the first) and series() runs in a task of its own, apart from the draw; the draw after it shows the new one.
-function seriesNow(cx) {
+export function seriesNow(cx) {
   if (seriesFresh()) return SER;
   if (!SER_RUN.on) {
     SER_RUN.on = true;
@@ -630,13 +635,13 @@ export function tilesPerRow(cw, n, gap = 12) {
   const fit = Math.max(1, Math.min(n, Math.floor((cw + gap) / (TILE_MIN + gap))));
   return Math.ceil(n / Math.ceil(n / fit));
 }
-function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
+function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }, short = false) {
   return v_flex().id(id).flex_1().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
     .child(txt(T.text.xs, t.muted).font_medium().truncate().child(lab))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_medium().text_color(color ?? t.foreground).truncate().child(String(value)))
     .child(txt(T.text.xs, t.dim).h(T.lh.xs).truncate().child(sub ?? ""))
-    .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
+    .child(short ? div().pt(T.sp.xs).h(28 + T.sp.xs) : div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
 // The tile counts open mailbox items only (V21); an agent waiting in its terminal is a row of the list but not
 // counted, so the line names those apart (P8.SS1.SH1.T48: it read "2 waiting · 12 blocked · 4 review" under 18,
@@ -672,7 +677,16 @@ export function machinesTile(kept, t) {
   const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
   return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
 }
-function tiles(t, G, X, cw, cx) {
+/**
+ * The blocked rows that wait now: not freed by an answer given here, not only on a machine that is not heard from. Task
+ * P30.SS1.SH1.T64: whether a machine is heard from is asked once for each machine, not for each of its rows.
+ */
+export function stillCurrent(rows, freed, aged = agedText) {
+  const by = new Map();
+  const old = (fleet) => { let v = by.get(fleet); if (v === undefined) by.set(fleet, (v = Boolean(aged(fleet)))); return v; };
+  return rows.filter((b) => !(freed?.size && freed.has(blockedKey(b))) && !old(b.p?.fleet));
+}
+function tiles(t, G, X, cw, cx, short = false) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
   const RA = runningAgents(S.projects);
@@ -681,7 +695,7 @@ function tiles(t, G, X, cw, cx) {
   const TSd = taskSets(S.projects);
   const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
   // Task P30.SS1.SH1.T32: a Task only a machine not heard from lists is an old value, not one that waits now.
-  const blockedNow = TSd.blocked.filter((b) => !S.freed?.has(blockedKey(b)) && !agedText(b.p?.fleet));
+  const blockedNow = stillCurrent(TSd.blocked, S.freed);
   const old = oldText(), aged = (sub) => (old ? `${old} · ${sub}` : sub);
   const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
   const needsMail = G.needs.filter((r) => !r.waiting);
@@ -715,7 +729,7 @@ function tiles(t, G, X, cw, cx) {
   ];
   const per = tilesPerRow(cw, T6.length, T.sp.lg);
   const rowsOut = [];
-  for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x))));
+  for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x, short))));
   return v_flex().w_full().gap(T.sp.lg).children(rowsOut);
 }
 // P8.SS1.SH1.T69: the Activity board shows one project alone when it is clicked (its legend entry or its part of
@@ -771,8 +785,15 @@ function throughputPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
+// Each column's rows in order, kept as long as taskSets keeps its answer (task P30.SS1.SH1.T64: sorted at every draw).
+const ORDERED = new WeakMap();
+export function boardOrder(sets) {
+  let by = ORDERED.get(sets);
+  if (!by) ORDERED.set(sets, (by = Object.fromEntries(BOARD.map(([s]) => [s, [...sets[s]].sort((a, b) => comparePicks(a.x, b.x) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created))]))));
+  return by;
+}
 function boardPanel(t, cw) {
-  const TSb = taskSets(S.projects), by = Object.fromEntries(BOARD.map(([s]) => [s, [...TSb[s]]]));
+  const by = boardOrder(taskSets(S.projects));
   const card = ({ x, p }) => {
     const live = x.agent ? liveAgent(p, x.agent) : null;
     const [, pc] = PRIO[x.priority] ?? PRIO.normal;
@@ -789,7 +810,7 @@ function boardPanel(t, cw) {
         .child(agentAvatar(t, x.agent ?? "?", live, 14)));
   };
   const cols = BOARD.map(([s, lab]) => {
-    const items = by[s].sort((a, b) => comparePicks(a.x, b.x) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created));
+    const items = by[s];
     const rest = items.slice(4);
     const top = Object.entries(rest.reduce((m, { p }) => ((m[p.slug] = (m[p.slug] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1])[0];
     return v_flex().flex_1().min_w(0).gap(T.sp.sm)
@@ -889,24 +910,31 @@ export function dashboardView(ws, t, cx) {
   const wide = cw >= 1000;
   const leftW = wide ? Math.max(480, Math.min(760, Math.round(cw * 0.42))) : cw;
   S.whoW = leftW >= 640 ? 200 : 150;
-  const needs = panel(t, "mp-dk-main").gap(T.sp.sm)
+  const needs = () => panel(t, "mp-dk-main").gap(T.sp.sm)
     .child(tabs(t, G))
     .child(list(t, G));
   const chartH = cw >= 1800 ? 220 : 170;
   const small = cw >= 1800 ? 140 : 110;
-  const charts = v_flex().flex_1().min_w(0).gap(T.sp.lg)
+  const charts = () => v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(activityPanel(t, X, chartH))
     .child((cw >= 760 ? h_flex() : v_flex()).w_full().gap(T.sp.lg).items_start().child(tokensPanel(t, X, small)).child(throughputPanel(t, X, small)));
-  const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
+  const side = () => panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
   const strays = straysPanel(t);
   const skip = Number(shared("mp.devDashSkip")) || 0;
+  // A short draw (drawpace.js, task P30.SS1.SH1.T64) has one half of the page, and a click shows the other: all of it took up
+  // to 50 ms, and a slow PC cut it off each time.
+  if (ws.shortDraw) {
+    return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
+      .children(S.lower ? [tokensPanel(t, X, small), boardPanel(t, cw), side()] : [tiles(t, G, X, cw, cx, true), wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(v_flex().flex_1().min_w(0).child(activityPanel(t, X, chartH))) : needs()])
+      .child(link(t, "mp-dk-half", S.lower ? "Show the top of this page" : "Show the rest of this page", () => { S.lower = !S.lower; }));
+  }
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
     .when(Boolean(strays), (e) => e.child(strays))
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw, cx)))
-    .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))
-    .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side.w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side));
+    .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(charts()) : v_flex().w_full().gap(T.sp.lg).child(needs()).child(charts())))
+    .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side().w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side()));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

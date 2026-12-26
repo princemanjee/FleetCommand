@@ -19,7 +19,7 @@ import {
   everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
@@ -234,6 +234,8 @@ export function buildSpacedockGroups(projects, q = "") {
   return out;
 }
 
+/** The rows of a short draw. */
+export const ROWS_LIGHT = 45;
 // The spacedocks: the panel's own read, or while that holds none the lists the open page has ("SPACEDOCKS 0" stood beside an open one).
 export function spacedocksNow(own) {
   const mine = (own ?? []).filter((p) => !p.loose);
@@ -242,8 +244,10 @@ export function spacedocksNow(own) {
 
 export class Sidebar {
   init(cx) {
-    this.projects = [];
-    this.machines = [];
+    const kept = keptLists(); // what the window last listed, until this copy's own read is in
+    this.projects = kept.projects ?? [];
+    this.machines = kept.machines ?? [];
+    this.listsRead = Boolean(kept.projects);
     this.detail = {}; // slug -> open task count (expanded projects only)
     this.expanded = new Set(shared("mp.expanded") ?? []);
     this.q = "";
@@ -285,12 +289,14 @@ export class Sidebar {
       const read = await everyPageReady(cx);
       this.projects = await listAllProjects();
       this.listsRead = read || this.listsRead;
+      keepLists({ projects: this.projects }, read);
       cx.notify(); // the lists now; the machines, locks and counts below take longer
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
       // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
       // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
       Promise.resolve().then(() => loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
+      keepLists({ machines: this.machines }, read);
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
       const dupes = projectCopies(this.projects);
       const flight = {};
@@ -884,7 +890,7 @@ export class Sidebar {
       .on_size_change(measure("side.limits"))
       .when(Boolean(down), (e) => e.child(h_flex().id("mp-side-live-asof").min_h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(down.text)
-        .child(iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
+        .child(down.kind === "reading" ? iconEl("clock", t.dim, 12) : iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
         .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(down.text))))
       .children(warn.map(({ r, signedOut, text }) => h_flex().id(`mp-lim-${r.key}`).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(`${r.name}\n${limitTip(r)}`)
@@ -958,7 +964,9 @@ export class Sidebar {
         .child(this.filter ? Input.new(this.filter).flex_1().h(22).text_size(T.text.sm).text_color(t.foreground) : div().flex_1())
         .when(Boolean(this.q), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${flat.length}`))));
 
-    const body = v_flex().pb(T.sp.md).children(flat.map((n) => this.row(t, n)))
+    // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a tall window, and the chosen one.
+    const rows = this.shortDraw ? flat.slice(0, Math.max(ROWS_LIGHT, at + 5)) : flat;
+    const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))
       .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`Nothing matches "${this.q}"`)))
       .when(flat.length === 0 && !this.q && Boolean(add), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
         .text_size(T.text.sm).text_color(t.accent).hover((s) => s.opacity(0.8)).on_click(() => add[1]()).child(iconEl("plus", t.accent, 12)).child(add[0])));

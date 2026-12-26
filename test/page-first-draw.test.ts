@@ -170,7 +170,7 @@ describe("the chat", () => {
     const newest = chat.chatPage(list);
     expect(newest.lines.length).toBe(chat.PAGE);
     expect(newest.lines.at(-1)).toBe(199);
-    expect([newest.earlier, newest.newer]).toEqual([120, 0]);
+    expect([newest.earlier, newest.newer]).toEqual([200 - chat.PAGE, 0]);
     const seen = new Set<number>();
     for (let back = 0; back < 400; back += chat.PAGE)
       for (const x of chat.chatPage(list, back).lines) seen.add(x);
