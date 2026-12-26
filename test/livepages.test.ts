@@ -101,6 +101,26 @@ describe("liveProjects", () => {
     ...extra,
   });
 
+  // Task P30.SS1.SH1.T62: the store gives items in the order they last changed; siblings must not jump about for that.
+  test("a plan's items stand in the order of their ids, whatever order the store has them in", () => {
+    const v = filled();
+    for (const id of ["P10", "P2", "P2.SS1.SH1.T12", "P2.SS1.SH1.T9"])
+      v.set(
+        "tasks",
+        `mac.FleetCommand.${id}`,
+        { id, title: id, level: "task", parent: null, status: "todo" },
+        1,
+      );
+    const [p] = pages.liveProjects(v, opts(v));
+    const ids = p.planItems.map((x: any) => x.id);
+    expect(ids.filter((x: string) => x.startsWith("P"))).toEqual([
+      "P2",
+      "P2.SS1.SH1.T9",
+      "P2.SS1.SH1.T12",
+      "P10",
+    ]);
+  });
+
   // Task P30.SS1.SH1.T13: every machine of the fleet put its own value for the Mac's agent (terminal "mac/t2p0"), and the
   // Tasks page listed that one agent once per machine (79 agents where fleetctl agent ls has a handful).
   test("an agent another machine echoes (its terminal names the owner) counts once, on the owner", () => {

@@ -96,6 +96,7 @@ import {
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
+import { countedPriority, priorityRank } from "./plan-order.ts";
 import { findItem, type PlanItem, readPlan, setItem } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
@@ -141,6 +142,7 @@ export interface ReadyTask {
   root: string;
   id: string;
   title: string;
+  /** The most urgent of its own and those of its Ship, Space Station and Planet (src/plan-order.ts). */
   priority: string;
   /** The class the Task names, when it names one: it gets that class only. */
   namesClass?: string;
@@ -245,21 +247,13 @@ interface Route {
   model?: string;
 }
 
-const PRIORITY_RANK: Record<string, number> = {
-  urgent: 0,
-  high: 1,
-  normal: 2,
-  low: 3,
-};
-
 /** Sort ready Tasks of every spacedock together: priority first, then the order each plan gave. */
 export function byPriority(tasks: readonly ReadyTask[]): ReadyTask[] {
   return tasks
     .map((t, i) => ({ t, i }))
     .sort(
       (a, b) =>
-        (PRIORITY_RANK[a.t.priority] ?? 2) -
-          (PRIORITY_RANK[b.t.priority] ?? 2) || a.i - b.i,
+        priorityRank(a.t.priority) - priorityRank(b.t.priority) || a.i - b.i,
     )
     .map((x) => x.t);
 }
@@ -696,6 +690,7 @@ export function readyForDirector(
     slug,
   ) => templateModelOf(root, slug),
 ): ReadyTask[] {
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
   return readyTasksFor(plan)
     .filter(
       (i) =>
@@ -715,7 +710,7 @@ export function readyForDirector(
         root,
         id: i.id,
         title: i.title,
-        priority: i.priority ?? "normal",
+        priority: countedPriority(plan, i, byId).priority,
         ...(cls === undefined ? {} : { namesClass: cls }),
         ...(i.machine === undefined ? {} : { machine: i.machine }),
       };

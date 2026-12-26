@@ -6,10 +6,11 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
+import { AGENT_WORDS, agentWord, doesText, seenText } from "./crew.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 
-/** A task's state in the owner's words, from its plan record. */
+/** A task's state in the owner's words, from its plan record. One in progress is only started: `taskNow` says whether anyone works on it. */
 export function taskState(item) {
   const status = item?.status;
   if (status === "done") return "done";
@@ -20,7 +21,7 @@ export function taskState(item) {
     case "todo":
       return "waiting";
     case "doing":
-      return "working";
+      return STARTED;
     case "blocked":
       return "waiting on you";
     case "review":
@@ -28,6 +29,19 @@ export function taskState(item) {
     default:
       return String(status ?? "unknown");
   }
+}
+const STARTED = "started, no agent";
+/**
+ * The state of a task row at this draw (task P30.SS1.SH1.T63: every Task in progress said "working", with no agent on it).
+ * `agents`: the running agents' rows; `off`: the ones that do not run or cannot be seen (crewOffRows), each with what is known
+ * of it (`say`). A Task in progress is "working" while an agent of it works, else it says what it waits for.
+ */
+export function taskNow(row, agents, off = []) {
+  if (row?.state !== STARTED) return row?.state;
+  const on = taskAgent(row, agents);
+  if (on) return on.state === AGENT_WORDS.working ? on.state : `started, its agent ${doesText(Object.keys(AGENT_WORDS).find((k) => AGENT_WORDS[k] === on.state) ?? on.state)}`;
+  const was = taskAgent(row, off);
+  return was?.say ? `started, ${was.say}` : STARTED;
 }
 
 /** One row for each task of each repo, in the order fleetctl lists them: { key, repo, id, title, state }. */
@@ -81,19 +95,8 @@ export const machineOf = (address) => {
   return i > 0 ? a.slice(0, i) : null;
 };
 
-// `fleetctl agent ls` state words (src/adapters.ts AgentState) in the owner's words.
-const AGENT_WORDS = {
-  starting: "starting",
-  idle: "waiting",
-  working: "working",
-  blocked: "waiting on you",
-  review: "ready for you",
-  ready: "ready for you",
-  error: "stopped with an error",
-  exited: "stopped",
-};
-/** An agent's state in the owner's words, from `fleetctl agent ls --json`'s `state`. */
-export const agentState = (state) => AGENT_WORDS[state] ?? String(state ?? "unknown");
+/** An agent's state in the one table of words (crew.js), from `fleetctl agent ls --json`'s `state` and its Task's status. */
+export const agentState = (state, task = null) => AGENT_WORDS[agentWord(state, task)];
 
 /** The terminal name `fleetctl dispatch` gives a task's agent (src/dispatch.ts terminalNameOf). */
 export const terminalNameOf = (task) =>
@@ -155,7 +158,8 @@ export function agentRows(agents, repos) {
       repo: repo && (hit || named) ? repoKey(repo) : null,
       task: hit ? String(hit.id) : a.task != null ? String(a.task) : null,
       title: hit ? String(hit.title ?? "") : "",
-      state: agentState(a.state),
+      state: a.word ? AGENT_WORDS[a.word] : agentState(a.state, hit?.status ?? a.task_status),
+      ...(a.say ? { say: a.say } : {}),
     });
   }
   return rows;
@@ -167,7 +171,9 @@ export function agentRows(agents, repos) {
  */
 export function taskAgent(row, agents) {
   if (!row) return null;
-  return arr(agents).find((a) => a && a.repo === row.repo && a.task != null && String(a.task) === String(row.id)) ?? null;
+  const on = arr(agents).filter((a) => a && a.repo === row.repo && a.task != null && String(a.task) === String(row.id));
+  // A Commander and its Fighters share a Task: the one that works stands for them.
+  return on.find((a) => a.state === AGENT_WORDS.working) ?? on[0] ?? null;
 }
 
 const stripBom = (s) => String(s ?? "").replace(/^﻿/, "");
@@ -260,10 +266,27 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
  * name; null when none is) marks every other project `away`: one line that opens it, never "No plan yet" or "No tasks",
  * which would be a guess about data nobody read. Without `inView` every project's tasks are taken as here.
  */
-export function livePage(projects, { isLocal = (f) => f === "local", inView } = {}) {
+/** The crew's running agents as `fleetctl agent ls --json` rows, another machine's with that machine before its address. */
+const crewAgents = (crew) => arr(crew?.running).map((r) => {
+  const address = String(r.address || r.name);
+  return { address: !r.machine || address.includes("/") ? address : `${r.machine}/${address}`, name: r.name ?? r.a?.name, state: r.state ?? r.word ?? "unknown", word: r.word ?? null, ...(r.say ? { say: r.say } : {}),
+    spacedock: r.p?.loose ? null : r.p?.name ?? null, task: r.task || null, class: r.terminal?.labels?.["fleet.class"] ?? r.a?.class ?? null, cwd: r.p?.path };
+});
+/** The page's agent rows from the crew alone, over the repos already read: asked at each draw, so no slow read holds them up. */
+export const crewRows = (crew, repos) => agentRows(crewAgents(crew), repos);
+/** The agents that sleep, ended or cannot be seen, as rows a Task finds its own among, each with what is known of it (`say`). */
+export const crewOffRows = (crew, repos) => agentRows(crewAgents({ running: [
+  ...arr(crew?.away).flatMap((m) => m.rows.map((r) => ({ ...r, machine: m.machine, say: `its agent was ${r.word || r.at ? seenText(r) : "not heard from"}` }))),
+  ...[...arr(crew?.asleep), ...arr(crew?.ended).filter((r) => r.word === "silent")].map((r) => ({ ...r, say: `its agent ${doesText(r.word)}` })),
+] }), repos);
+/**
+ * Task P30.SS1.SH1.T63: `crew` (lib.js crewNow()) names the agents that run, as every other place does: its running ones are the
+ * page's, an agent no project lists yet among them, and none of a machine not heard from, whose last word may still be "working".
+ */
+export function livePage(projects, { isLocal = (f) => f === "local", inView, crew = null } = {}) {
   const here = inView === undefined ? null : token(inView);
   const repos = [];
-  const agents = [];
+  const agents = crewAgents(crew);
   for (const p of arr(projects)) {
     if (!p || p.loose) continue;
     const local = isLocal(p.fleet);
@@ -274,6 +297,7 @@ export function livePage(projects, { isLocal = (f) => f === "local", inView } = 
     };
     if (here !== null && token(p.name) !== here) repos.push({ ...base, away: true, slug: p.slug, tasks: [] });
     else repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, tasks: items });
+    if (crew) continue;
     for (const a of arr(p.agents)) {
       if (!a || !a.liveStatus || a.gone) continue;
       const address = String(a.address ?? a.name ?? "");

@@ -42,7 +42,40 @@ export function waitsOnYou(it) {
   if (!it) return false;
   if (it.kind === "approval" || it.type === "approval") return !it.hold; // one with a decision is counted as that decision
   if (it.kind !== "ask" && !(it.type === "message" && asksSomething(it))) return false;
-  return !isAutomatic(it.from) && !DECISION_ID.test(String(it.text ?? ""));
+  return !isAutomatic(it.from) && !DECISION_ID.test(String(it.text ?? "")) && !ON_DECISIONS_PAGE.test(String(it.text ?? ""));
+}
+// Task P30.SS1.SH1.T91: a message that says its question "is on the Decisions page" names no decision id, yet it is that
+// decision: the Decisions page counts it while it is open, and its answer is given there. On 25 Dec the First Mate's line
+// of 17:25 still offered Approve, Reject and Wait after its decision was answered at 17:42, and counted in NEED YOU.
+export const ON_DECISIONS_PAGE = /\bon the Decisions page\b/i;
+/**
+ * What the chat shows under a message about a decision, from the decisions this window knows (`decisions`: each
+ * { id, title, open, at, option, words }; `at` when it was answered). Review of 25 Dec: the first decision answered after
+ * the message, in any project, was taken for its answer, so with two open it showed the answer to another question.
+ *   - the message names a decision (its id, or its title or prompt in the text): that decision's answer once it has one;
+ *   - a message that "is on the Decisions page" and names none: the answer only when exactly one decision can have been
+ *     open when it was written (the ones open now and the ones answered after it; when a decision was asked is not known,
+ *     so both count), and that one is answered;
+ *   - any other message "on the Decisions page": { kind: "page" }, no answer here: the chat shows no Approve, Reject or
+ *     Wait under it, and a link to the Decisions page.
+ * null for a message that is about no decision.
+ */
+const flat = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+export function decisionsPageAnswer(e, decisions) {
+  if (!e) return null;
+  const text = String(e.text ?? ""), onPage = ON_DECISIONS_PAGE.test(text);
+  const list = Array.isArray(decisions) ? decisions : [];
+  const id = DECISION_ID.exec(text)?.[0]?.toLowerCase() ?? null;
+  const words = flat(text);
+  const named = list.filter((d) => (id && String(d?.id ?? "").toLowerCase() === id) || (flat(d?.title).length >= 12 && words.includes(flat(d.title))));
+  const answer = (d) => ({ kind: "hold", text: formatHoldAnswer(d), at: d.at, decision: d.id ?? null });
+  if (named.length === 1) return named[0].at && !named[0].open ? answer(named[0]) : onPage ? { kind: "page" } : null;
+  if (!onPage) return null;
+  if (named.length > 1) return { kind: "page" };
+  const from = Date.parse(String(e.ts ?? ""));
+  if (!Number.isFinite(from)) return { kind: "page" };
+  const then = list.filter((d) => d?.open || Date.parse(String(d?.at ?? "")) > from);
+  return then.length === 1 && !then[0].open && then[0].at ? answer(then[0]) : { kind: "page" };
 }
 // Needs you, the Mailbox's part: questions and approvals not answered, done or snoozed. Task P30.SS1.SH1.T27: it said 72 with
 // no question open, for it held the watcher's notices and the Tasks in review (the First Mate's to look at).
@@ -180,8 +213,19 @@ export function answeredLater(events, i, opts = {}) {
 // Done / Reply only (task P8.SS1.SH1.T40: Approve on the First Mate's "received" lines sent a bare
 // "Approved. Go ahead." it could not place). Words that also end a statement ("approved", "confirmed",
 // "go ahead with") do not count.
-export const ASK_RE = /\?|\b(please (approve|confirm|decide|advise)|approve (this|the|it|my)|need your|your (approval|go.?ahead|ok|sign.?off|decision|call)|permission|ok to|okay to|may i|can i|shall i|should i|do you want|waiting for (you|your))\b/i;
-export const asksSomething = (e) => Boolean(e) && (e.type === "approval" || e.kind === "approval" || ASK_RE.test(String(e.text ?? "")));
+export const ASK_RE = /\?|\b(please (approve|confirm|decide|advise)|approve (this|the|it|my)|need your|your (approval|go.?ahead|ok|sign.?off|decision|call(?! apps?\b))|your permission|permission to\b[^.!?]*\?|ok to|okay to|may i|can i|shall i|should i|do you want|waiting for (you|your))\b/i;
+// Task P30.SS1.SH1.T91 (review, 25 Dec): the bare word "permission" made a statement a question. "You need to choose nothing.
+// The 1 was a DeskCam agent's permission request." got an Approve button at 18:30, and the owner pressed it. Only asking
+// for it counts ("your permission", "permission to ...?"), and a line that says nothing is needed, with no question mark,
+// asks nothing whatever its other words.
+export const NOTHING_NEEDED = /\b(you need to (do|choose|decide|answer|pick) nothing|nothing (is|was) (needed|required|wanted) (from|of) you|no (action|answer|choice) (is )?(needed|required))\b/i;
+export const asksSomething = (e) => {
+  if (!e) return false;
+  if (e.type === "approval" || e.kind === "approval") return true;
+  const text = String(e.text ?? "");
+  if (NOTHING_NEEDED.test(text) && !text.includes("?")) return false;
+  return ASK_RE.test(text);
+};
 // The thread a quick answer goes in, so the asker sees which message it answers (`fleetctl say --thread`
 // takes a message id or a thread id).
 export const replyThread = (e) => (e && (e.thread ?? e.msgId ?? e.id)) || undefined;
@@ -217,6 +261,10 @@ export function compareTasks(a, b) {
   if (Number.isFinite(ra) && Number.isFinite(rb) && ra !== rb) return ra - rb;
   return compareIds(a?.id, b?.id);
 }
+
+const PICK_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+/** Tasks in the order the Director picks them (task P30.SS1.SH1.T62): the priority that counts, then the place in their own plan. */
+export const comparePicks = (a, b) => (PICK_RANK[a?.priority] ?? 2) - (PICK_RANK[b?.priority] ?? 2) || (a?.pick ?? 1e9) - (b?.pick ?? 1e9);
 
 // The task search: "#P1.SS1.SH1.T1", "P1.SS1.SH1.T1" or the short number ("12" or "#12", the `ref`) finds the task.
 export function idQuery(q) {

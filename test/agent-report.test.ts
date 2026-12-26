@@ -154,10 +154,12 @@ describe("agent ls REPORT column", () => {
     );
     // REPORT sits between STATE and MODEL; a row with no report shows "-".
     expect(t.out[1]).toMatch(
-      /^t1\s+a1\s+claude-code\s+idle\s+blocked 5m ago\s+-\s+0\s+/,
+      /^t1\s+a1\s+claude-code\s+waiting for orders\s+blocked 5m ago\s+-\s+0\s+/,
     );
     expect(t.out[2]).toMatch(/^t2\s+a2\s+codex\s+working\s+-\s+-\s+0\s+/);
-    expect(t.out[3]).toMatch(/^t3\s+a3\s+codex\s+idle\s+-\s+-\s+0\s+/);
+    expect(t.out[3]).toMatch(
+      /^t3\s+a3\s+codex\s+waiting for orders\s+-\s+-\s+0\s+/,
+    );
 
     const j = await ls(terminals, now, true);
     expect(j.code).toBe(0);
@@ -199,15 +201,15 @@ describe("agent ls REPORT column", () => {
       });
     const early = await ls([row(0)], new Date(at + 10_000));
     expect(early.out[1]).toMatch(
-      /^t1\s+a1\s+claude-code\s+idle\s+done just now\s+/,
+      /^t1\s+a1\s+claude-code\s+waiting for orders\s+done just now\s+/,
     );
     const later = await ls([row(0)], new Date(at + 3 * 3_600_000));
     expect(later.out[1]).toMatch(
-      /^t1\s+a1\s+claude-code\s+idle\s+done 3h ago\s+/,
+      /^t1\s+a1\s+claude-code\s+waiting for orders\s+done 3h ago\s+/,
     );
     const days = await ls([row(0)], new Date(at + 3 * 86_400_000));
     expect(days.out[1]).toMatch(
-      /^t1\s+a1\s+claude-code\s+idle\s+done 3d ago\s+/,
+      /^t1\s+a1\s+claude-code\s+waiting for orders\s+done 3d ago\s+/,
     );
   });
 });
