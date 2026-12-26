@@ -4,6 +4,7 @@
 // It opens the window, then runs each <steps folder>/<n>.steps in turn (n from 1) and writes what came of it to <n>.done,
 // (T62_SIZE=900x800 opens it at that size)
 // until a line says `end` or ten minutes pass with nothing to do. A line is one step:
+// (T62_FROM=<folder of another fleet-view> draws with that one, to compare)
 //   do <command>          a command of the app, as `herdr-app do` takes it
 //   shot <name>           the window's frame, to <out>/<name>.png
 //   wait <ms>             with a frame asked for meanwhile: a window nobody sees draws only when asked
@@ -18,13 +19,15 @@
 //   look <layout> [theme] fleet-view or fleet-view-lcars, with a theme of Herdr's (hyper-view-dark)
 //   size <width> <height>  the window closed and opened again at that size
 //   agent <name> <task or -> <role> <state>   (--live) an agent of Harbour: a real process that does nothing and says its state
-//   crowd                 (--live) the store also holds test/big-fleet.ts: 9 more machines, 12 projects, 300 agents, 40 running
+// (T62_CROWD=1, with --live: the store also holds test/big-fleet.ts from the start: 9 more machines, 12 projects, 300 agents, 40 running)
 //   draws <word>          how many of the sidebar's draws began, ended and how long they took since the last look at them
+//   until <n>             wait (60 s at most) until the sidebar lists n spacedocks
 //   shared <key>          what the window shares under that key (mp.live, mp.projBuilt)
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -423,11 +426,16 @@ function install(): void {
     err: (l) => said.push(l),
     herdrHome: appHome,
     env,
-    srcDir: join(process.env.T62_FROM ?? top, "src"),
+    srcDir: join(top, "src"),
     execPath: process.execPath,
     ask: () => false,
   });
   if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
+  if (process.env.T62_FROM)
+    cpSync(process.env.T62_FROM, join(appHome, "mods", "fleet-view"), {
+      recursive: true,
+      force: true,
+    });
   const lib = join(appHome, "mods", "fleet-view", "lib.js");
   let words = readFileSync(lib, "utf8");
   for (const [from, to] of [
@@ -471,7 +479,7 @@ function timeDraws(): void {
   const to = JSON.stringify(join(appHome, "draws"));
   writeFileSync(
     f,
-    `${text.replace(
+    `import * as LIBNS from "./lib.js";\n${text.replace(
       from,
       () => `  render(cx) {
     const D = (globalThis.__t62 ??= { began: 0, ms: [], n: 0, parts: {} });
@@ -479,7 +487,7 @@ function timeDraws(): void {
     const at = Date.now();
     const el = this.renderNow(cx);
     D.ms.push(Date.now() - at);
-    if (D.ms.length >= 20) { const L = liveProjectsNow(), C = crewNow(L); D.lists = { own: this.projects.length, live: L.length, agents: L.reduce((n, p) => n + p.agents.length, 0), running: C.running.length, old: C.away.map((m) => (m.old ? "old " : "away ") + m.machine + " " + m.rows.length), ended: C.ended.length, asleep: C.asleep.length }; const said = JSON.stringify(D), n = ++D.n; D.began = 0; D.ms = []; D.parts = {}; Promise.resolve().then(() => writeDraws(${to} + "-" + at + "-" + n + ".json", said)).catch(() => {}); }
+    if (D.ms.length >= 20) { const L = liveProjectsNow(), C = crewNow(L); const { liveValues, liveUsable, projectsBuildWanted, liveProjectsBuilt } = LIBNS; const V = liveValues(); D.lists = { all: V.size(), listings: V.keys("spacedocks").filter((k) => k.endsWith(".listing")).length, machines: V.keys("fleet").length, usable: liveUsable(), wanted: projectsBuildWanted(), built: liveProjectsBuilt(), names: L.map((p) => p.name).join(), own: this.projects.length, live: L.length, agents: L.reduce((n, p) => n + p.agents.length, 0), running: C.running.length, old: C.away.map((m) => (m.old ? "old " : "away ") + m.machine + " " + m.rows.length), ended: C.ended.length, asleep: C.asleep.length }; const said = JSON.stringify(D), n = ++D.n; D.began = 0; D.ms = []; D.parts = {}; Promise.resolve().then(() => writeDraws(${to} + "-" + at + "-" + n + ".json", said)).catch(() => {}); }
     return el;
   }
   renderNow(cx) {
@@ -652,6 +660,29 @@ async function step(line: string): Promise<string> {
       const at = JSON.parse(readFileSync(f, "utf8"))["mp.live"]?.phase ?? null;
       return check(at === rest, `the live store is ${at}`);
     }
+    case "until": {
+      // What the sidebar listed at its last 20 draws (timeDraws).
+      const listed = () => {
+        const last = readdirSync(appHome)
+          .filter((x) => x.startsWith("draws-"))
+          .sort()
+          .at(-1);
+        try {
+          return JSON.parse(readFileSync(join(appHome, last as string), "utf8"))
+            .lists;
+        } catch {
+          return null;
+        }
+      };
+      const from = Date.now();
+      while ((listed()?.live ?? 0) < Number(rest) && Date.now() - from < 60000)
+        await wait(1000);
+      const l = listed();
+      return check(
+        (l?.live ?? 0) >= Number(rest),
+        `after ${Math.round((Date.now() - from) / 1000)} s the sidebar lists ${JSON.stringify(l)}`,
+      );
+    }
     case "shared": {
       const all = JSON.parse(
         readFileSync(join(appHome, "shared.json"), "utf8"),
@@ -723,9 +754,6 @@ async function step(line: string): Promise<string> {
       if (task !== "-") putAgent?.(task, name);
       return check(r.status === 0, `${name} ${r.stderr}`.trim());
     }
-    case "crowd":
-      crowd?.();
-      return "";
     case "draws":
       return `${rest}: ${draws()}`;
     case "away":
@@ -775,6 +803,7 @@ try {
   }
   plan();
   if (live) await startStore();
+  if (process.env.T62_CROWD) crowd?.();
   install();
   writeFileSync(
     join(appHome, "shared.json"),
