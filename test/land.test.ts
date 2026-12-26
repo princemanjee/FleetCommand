@@ -135,6 +135,12 @@ async function repo(
   await addItem(dir, { level: "sprint", id: "S1", parent: "F1", title: "S" });
   for (const t of tasks) {
     await addItem(dir, { level: "task", id: t, parent: "S1", title: t });
+    // Started before its commits (task P30.SS1.SH1.T67: only work since the start counts as merged).
+    const planFile = join(dir, ".fleet", "ledger", "plan.json");
+    const doc = JSON.parse(readFileSync(planFile, "utf8"));
+    for (const i of doc.items)
+      if (i.id === t) i.started = "2026-01-01T00:00:00Z";
+    writeFileSync(planFile, `${JSON.stringify(doc)}\n`);
     commitOn(dir, t, { [`${t}.txt`]: `${t}\n` });
     await acceptItem(dir, t, "good work");
   }
@@ -1486,15 +1492,19 @@ describe("a Task is landed only on the machine that holds its branch", () => {
     expect(s.calls).toEqual([]);
   });
 
-  test("fast-forwarded into origin's main with no merge commit, and no machine named: skipped as landed", async () => {
+  test("fast-forwarded into origin's main with no merge commit, and no machine named: not passed as landed elsewhere; taken from origin and landed here", async () => {
     const { repo: dir, origin } = await repo(ff);
     macLands(dir, origin, { ffwd: true });
     git(dir, "branch", "-D", "fleet/cmd/T1");
     const s = pc();
     await enqueueLanding(dir, "T1", s);
     const r = await runLandQueue(dir, s);
-    expect(r.passed.map((x) => x.task)).toEqual(["T1"]);
-    expect(r.passed[0]?.reason).toContain("already in origin's main");
+    // Task P30.SS1.SH1.T67: a fast-forward leaves nothing in the commits to tell it from a branch moved up
+    // to main, and this machine has no record of the work, so it is not passed as landed elsewhere. It
+    // takes origin's branch and lands it itself: the merge finds it in main already, and the Task is done.
+    expect(r.passed).toEqual([]);
+    expect(r.stuck).toEqual([]);
+    expect(r.landed).toEqual(["T1"]);
     expect(findItem(requirePlan(dir), "T1").status).toBe("done");
   });
 

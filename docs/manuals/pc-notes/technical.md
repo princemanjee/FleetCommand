@@ -4,10 +4,10 @@
 
 | What | Windows path |
 | --- | --- |
-| Fleet root | `W:\Code\Github` |
-| Fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
-| First Mate folder | `W:\Code\Github\FleetCommand\.fleet\home\first-mate` |
-| Commanders' isolated copies | `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>` |
+| Fleet root | `C:\Code` (an example; `$env:FLEET_ROOT` names it) |
+| Fleet home | `C:\Code\FleetCommand\.fleet\home` |
+| First Mate folder | `C:\Code\FleetCommand\.fleet\home\first-mate` |
+| Commanders' isolated copies | `C:\Code\FleetCommand\.fleet\spacedock\cmd-<task>` |
 | Old fleet home (before task P8.SS1.SH1.T43) | `%LOCALAPPDATA%\FleetCommand` |
 | Old work folder | `C:\fc-work` (copied by `fleetctl fleet move-home` to `…\FleetCommand\.fleet\fc-work`) |
 | Herdr home | `%USERPROFILE%\.config\herdr-app` (`$env:HERDR_APP_HOME` overrides) |
@@ -38,4 +38,4 @@ On Windows, secret values are kept in Windows Credential Manager. One value can 
 
 ## Reaching the Mac from the PC
 
-See `pc-notes/instructions.md` for the SSH settings. herdr-core's destination for the Mac is `macstudio@MacStudios-Mac-Studio.local`. That `.local` name often fails to resolve from Windows (ssh exits with code 255). So for its tunnel, the local route uses the machine's own name when the PC's SSH config names a host for it.
+See `pc-notes/instructions.md` for the SSH settings. herdr-core's destination for the Mac is `me@my-mac.local`. That `.local` name often fails to resolve from Windows (ssh exits with code 255). So for its tunnel, the local route uses the machine's own name when the PC's SSH config names a host for it.
