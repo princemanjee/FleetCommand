@@ -298,6 +298,13 @@ describe("T91: after a restart of the window, against a ledger with messages", (
     expect(texts(c)).toEqual([ASKED, TOLD]);
   });
 
+  it("FleetCommand reached from the space, the First Mate pill still on, lists the same lines", async () => {
+    // The window's picture of 25 Dec: this list had the Commander's line, which the space's list has not.
+    const c = await afterRestart("real");
+    c.fmTo = { name: "first-mate", address: "t7", machine: null };
+    expect(texts(c)).toEqual([ASKED, TOLD]);
+  });
+
   it("the First Mate's own space, opened by its terminal, lists the same lines", async () => {
     const c = await afterRestart("terminal");
     expect(lib.isFirstMateSpace(c.project)).toBe(true);

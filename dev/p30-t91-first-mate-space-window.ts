@@ -121,7 +121,9 @@ const openWindow = async (look: string) => {
     await sleep(500);
   }
   run(["do", "layout.switch", "--name", look]);
-  await sleep(8000);
+  // A window's first reads take a while on a busy machine (the pictures of 25 Dec: 20 seconds after its start the first
+  // window still said "reading" everywhere).
+  await sleep(22000);
 };
 const closeWindow = async () => {
   win?.close();
@@ -278,36 +280,50 @@ try {
   for (const [n, look] of LOOKS.entries()) {
     const tag = `${n + 1}-${look}`;
     const text = `Proof line typed in the First Mate's space (${look}).`;
+    // Each look starts as a window that has never had a project open (the dashboard hides the chat column, so the page
+    // of templates is shown: it belongs to no project and keeps the chat open).
+    writeFileSync(
+      join(appHome, "shared.json"),
+      JSON.stringify({ "frame.welcomed": "finished" }),
+    );
     await openWindow(look);
+    run(["do", "fleet-view.go:templates"]);
+    await sleep(8000);
+    shot(`${tag}-01-no-project`);
+    await closeWindow();
+    await openWindow(look);
+    // Nothing is opened after a restart before the first picture: it shows the window as it came back.
+    shot(`${tag}-02-restart-as-it-came-back`);
+    run(["do", "fleet-view.go:templates"]);
+    await sleep(8000);
+    shot(`${tag}-03-no-project-after-restart`);
     // Try it 1 and 2: the First Mate's space open, its chat shows the First Mate's last messages.
     await openSpace();
-    shot(`${tag}-1-space-open`);
-    // No project open: the same conversation.
-    run(["do", "fleet-view.go:dashboard"]);
-    await sleep(6000);
-    shot(`${tag}-2-no-project`);
+    shot(`${tag}-04-space-open`);
     // Its agent page: the same conversation.
     run(["do", `fleet-view.go-agent:${SPACE}|first-mate`]);
     await sleep(8000);
-    shot(`${tag}-2b-agent-page`);
+    shot(`${tag}-05-space-agent-page`);
     // FleetCommand itself: the same list.
     run(["do", "fleet-view.go:project:FleetCommand@overview"]);
     await sleep(12000);
-    shot(`${tag}-2c-fleetcommand`);
+    shot(`${tag}-06-fleetcommand`);
     // The Decisions page with only a permission prompt open.
     run(["do", "fleet-view.go:decisions"]);
     await sleep(12000);
-    shot(`${tag}-2d-decisions-only-a-prompt`);
+    shot(`${tag}-07-decisions-only-a-prompt`);
+    await openSpace();
     // Try it 3: the window is started again.
     await closeWindow();
     await openWindow(look);
+    shot(`${tag}-08-space-after-restart-as-it-came-back`);
     await openSpace();
-    shot(`${tag}-3-after-restart`);
+    shot(`${tag}-09-space-after-restart`);
     // Try it 4: a line typed there, and its answer.
     const had = messages().length;
     run(["do", `fleet-view.first-mate-say:${text}`]);
     await sleep(25000);
-    shot(`${tag}-4-line-and-answer`);
+    shot(`${tag}-10-line-and-answer`);
     // What the stand-in's terminal shows: the answer that only went there.
     const ls = spawnSync(hc, ["ls", "--all", "--json"], {
       env,
@@ -341,17 +357,20 @@ try {
     );
     await closeWindow();
     await openWindow(look);
-    await openSpace();
-    shot(`${tag}-5-line-and-answer-after-restart`);
+    shot(`${tag}-11-line-and-answer-after-restart-as-it-came-back`);
     run(["do", `fleet-view.go-agent:${SPACE}|first-mate`]);
     await sleep(8000);
-    shot(`${tag}-6-agent-page-after-restart`);
-    run(["do", "fleet-view.go:dashboard"]);
-    await sleep(6000);
-    shot(`${tag}-7-no-project-after-restart`);
+    shot(`${tag}-12-agent-page-after-restart`);
     run(["do", "fleet-view.go:project:FleetCommand@overview"]);
     await sleep(12000);
-    shot(`${tag}-8-fleetcommand-after-restart`);
+    shot(`${tag}-13-fleetcommand-after-restart`);
+    // What the chat itself logged at its first draws in these windows.
+    try {
+      cpSync(
+        join(appHome, "mods", "fleet-view", ".gen", "chat-first.log"),
+        join(out, `${tag}-chat-first-log.txt`),
+      );
+    } catch {}
     await closeWindow();
   }
 } finally {
