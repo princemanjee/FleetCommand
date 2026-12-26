@@ -343,6 +343,8 @@ describe("idle sleep", () => {
         now: () => NOW,
         home: base,
         ledger: LEDGER,
+        // It left no program running (ticket W5); the default would read the real machine.
+        jobs: async () => [],
         testRun: (root, task) =>
           taskTestRun(lock, root, task, { alive: () => true }),
       });
@@ -409,6 +411,8 @@ describe("idle sleep", () => {
         now: () => NOW,
         home: base,
         ledger: LEDGER,
+        // It left no program running (ticket W5); the default would read the real machine.
+        jobs: async () => [],
         testRun: () => undefined,
         readScreen,
         log: (l) => lines.push(l),
