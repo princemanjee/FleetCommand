@@ -201,6 +201,10 @@ export async function settleReviews(
   const proofs = new Map<string, MergedProof>();
   for (const t of tasks)
     proofs.set(t.id, prove(t, originFresh(seen, t.id), snap));
+  // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11). Once it is
+  // accepted that wait is over: it closes and is not reported (P30.SS1.SH1.T99).
+  const gateOf = (t: PlanItem) =>
+    t.accepted === undefined ? ownerGate(root, t) : undefined;
   // That reading may be minutes old, and a commit pushed after the merge is not in it (task P30.SS1.SH1.T89): the
   // Tasks about to be closed are read on origin once more, together, and judged on that.
   const held = plan;
@@ -208,7 +212,7 @@ export async function settleReviews(
     (t) =>
       proofs.get(t.id)?.merged === true &&
       openHoldsFor(held, t.id).length === 0 &&
-      ownerGate(root, t) === undefined,
+      gateOf(t) === undefined,
   );
   /** Tasks that looked merged on the old reading and are not closed on the new one. */
   const kept = new Set<string>();
@@ -250,9 +254,7 @@ export async function settleReviews(
       out.unproven.push({ task: t.id, why: proof.why });
     if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
-      // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
-      // Once it is accepted that wait is over: it closes and is not reported (P30.SS1.SH1.T99).
-      const gate = t.accepted === undefined ? ownerGate(root, t) : undefined;
+      const gate = gateOf(t);
       if (gate !== undefined) {
         out.waiting.push({ task: t.id, why: gate });
         continue;
