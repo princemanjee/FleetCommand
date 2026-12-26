@@ -151,7 +151,7 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
   if (sort === "priority") {
     const place = pickPlaces({ byId, mine, placed }), first = new Map();
     // [rank, place]: a Task's own; else those of the first unfinished Task under the item; else its priority, after the Tasks alike.
-    const of = (x) => {
+    const of = function of(x) {
       if (first.has(x.id)) return first.get(x.id);
       let best = [RANK[priorityOf(byId, x).value], place.get(x.id) ?? Infinity];
       if (!isTask(x)) {
@@ -197,7 +197,7 @@ export function workPlaces(v) {
     }
     return out;
   };
-  const under = (k) => {
+  const under = function under(k) {
     const all = v.mine.get(k) ?? [], tasks = (x) => (isTask(x) ? [x] : under(x.id));
     return [...all.filter((x) => v.placed.has(x.id)).flatMap(tasks), ...byRef(all.filter((x) => !v.placed.has(x.id)).map(tasks))];
   };
@@ -287,7 +287,8 @@ export function whyNot(err, where = "") {
 
 /** One change to a project's plan at a time, in the order they were made. */
 function inTurn(key, work) {
-  const run = (E.queues.get(key) ?? Promise.resolve()).then(work);
+  holdRuntime(+1); // an update waits for it (modreg.js viewsOf)
+  const run = (E.queues.get(key) ?? Promise.resolve()).then(work).finally(() => holdRuntime(-1));
   E.queues.set(key, run.catch(() => {}));
   return run;
 }
@@ -404,5 +405,5 @@ export function clashesOf(d, item) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planedit.js";
-import { registerMod } from "./modreg.js";
+import { holdRuntime, registerMod } from "./modreg.js";
 registerMod("planedit", SELF_MOD);

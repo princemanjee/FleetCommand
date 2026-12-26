@@ -547,7 +547,7 @@ export function startActivity(cx, getProjects) {
   const owner = (A.owner = {});
   A.lastFull = 0;
   A.err = null; // an error an older build met is not this build's (plan task 159: a stale one was shown for hours)
-  const tick = (cx, force) => {
+  const tick = function tick(cx, force) {
     if (A.owner !== owner || demo()) return;
     // One reader at a time (A.busy): a slow one is waited for, never started again. (Its program times out
     // after 90 s; a busy mark older than that is one a reload cut off.)

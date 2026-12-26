@@ -404,7 +404,7 @@ export class Chat {
     this.roomOk = true;
     const tree = JSON.parse(JSON.stringify(layout() ?? null));
     let changed = false;
-    const walk = (n) => {
+    const walk = function walk(n) {
       if (!n || typeof n !== "object") return;
       if (n.id === RIGHT.id && (n.max ?? 0) < MAX_PX) { n.max = MAX_PX; changed = true; }
       if (n.id === RIGHT.id && (n.min ?? 0) > 0) { n.min = 0; changed = true; } // hidden modes slide it to 0
@@ -672,10 +672,11 @@ export class Chat {
     // There and still not read, or never there: asked again after 2 s, 4 s and so on, to 30 s.
     if (this.awaitOf !== slug) { this.awaitOf = slug; this.awaitTries = 0; }
     const n = this.awaitTries++, due = Date.now() + Math.min(30000, 2000 * 2 ** n);
-    const look = (cx) => {
-      if (this.awaited !== slug) return;
-      if (currentSlug() !== slug || this.project?.slug === slug) { this.awaited = this.awaitOf = null; return; }
-      if (Date.now() >= due || (n === 0 && projectInCopy(slug))) { this.awaited = null; this.reload(cx); return; }
+    const self = this;
+    const look = function look(cx) {
+      if (self.awaited !== slug) return;
+      if (currentSlug() !== slug || self.project?.slug === slug) { self.awaited = self.awaitOf = null; return; }
+      if (Date.now() >= due || (n === 0 && projectInCopy(slug))) { self.awaited = null; self.reload(cx); return; }
       cx.timer.after(AWAIT_EVERY_MS, look);
     };
     cx.timer.after(AWAIT_EVERY_MS, look);
