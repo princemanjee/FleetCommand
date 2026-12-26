@@ -1,4 +1,4 @@
-// Task P30.SS1.SH1.T91: the owner, 25 Dec 17:52 on the PC, "Why the fuck is chat empty AGAIN??". The First Mate's own
+// Task P30.SS1.SH1.T91: the owner, 25 Dec 17:52 on the PC, "Why [...] is chat empty AGAIN??". The First Mate's own
 // space was open (slug herdr-fleet-hq). For a slug that starts with herdr- the chat listed only the lines typed since
 // the window started, while the First Mate writes to FleetCommand's ledger: in its own space its chat was always
 // empty. The five earlier fixes read the FleetCommand project and never opened this space.
