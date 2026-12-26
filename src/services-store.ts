@@ -39,18 +39,54 @@ const SHIPPED = new Map(
   (example.services as unknown as ServiceDef[]).map((s) => [s.name, s]),
 );
 
+/** What a release before P27.SS1.SH2.T3 gave as the reason why a group of containers could not be moved. */
+const OLD_REASONS =
+  /^(the container that serves it serves other sites too|several containers that share one database|one of Guacamole's three containers|a Linux machine of the fleet, made on the Mac)/;
+
+/** What the release knows of a service and an older list may lack. */
+const KNOWN: string[] = [
+  "read_from",
+  "with",
+  "uses",
+  "fleet_user",
+  "after_move",
+  "agent",
+  "requires",
+  "start",
+  "needs",
+  "fixed",
+];
+
+/** One service of an older list, with what this release knows of how it is made. What the list itself says stays. */
+function upgradeRow(raw: ServiceDef): ServiceDef {
+  const known = SHIPPED.get(raw.name);
+  if (known === undefined) return raw;
+  const s = { ...raw };
+  if (s.fixed && OLD_REASONS.test(s.fixed)) delete s.fixed;
+  // It is read from what runs now: the one written by hand left out the settings it was started with.
+  if (
+    s.container &&
+    known.read_from?.containers?.includes(s.container.name) === true
+  )
+    delete s.container;
+  // Someone gave it another definition: this release's is not for that one.
+  if (
+    s.container ||
+    s.fixed ||
+    (s.start && JSON.stringify(s.start) !== JSON.stringify(known.start))
+  )
+    return s;
+  return {
+    ...s,
+    ...Object.fromEntries(
+      Object.entries(known).filter(([k]) => KNOWN.includes(k) && !(k in s)),
+    ),
+  };
+}
+
 /** An older list as this release has it: what is known of how each service is made, and the live store when asked. */
 function upgradeList(f: ServicesFile, liveStore: boolean): ServicesFile {
-  const services = f.services.map((s) => {
-    const known = SHIPPED.get(s.name);
-    if (known === undefined || s.container || s.start || s.fixed) return s;
-    return {
-      ...s,
-      ...(known.container ? { container: known.container } : {}),
-      ...(known.needs && !s.needs ? { needs: known.needs } : {}),
-      ...(known.fixed ? { fixed: known.fixed } : {}),
-    };
-  });
+  const services = f.services.map(upgradeRow);
   if (liveStore && !services.some((s) => s.name === LIVE_STORE_ROW.name))
     services.push(readRow(LIVE_STORE_ROW));
   return { ...f, services };

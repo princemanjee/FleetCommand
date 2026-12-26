@@ -56,6 +56,28 @@ export interface ContainerVolume {
   path: string;
   /** `keep` (the default): the data must come along when the service moves. `fresh`: it may start empty there. */
   data?: "keep" | "fresh";
+  read_only?: boolean;
+  /** It is one file of the machine, not a folder. */
+  file?: boolean;
+  /**
+   * `fleet`: a path that exists only where the definition was read; another machine keeps its copy in the fleet home.
+   * `repo`: `name` is a spacedock, and each machine uses its own copy's git folder.
+   */
+  place?: "fleet" | "repo";
+}
+
+/** What another container of the group must be before this one starts. */
+export interface StartsAfter {
+  name: string;
+  until: "started" | "healthy" | "done";
+}
+
+export interface ContainerHealth {
+  test: string[];
+  interval_ms?: number;
+  timeout_ms?: number;
+  start_ms?: number;
+  retries?: number;
 }
 
 /** How one container is made, on any machine (task P27.SS1.SH2.T1). */
@@ -73,6 +95,44 @@ export interface ContainerDef {
   extra_hosts?: string[];
   /** Docker's restart rule while it is the running one. Default `unless-stopped`. */
   restart?: string;
+  /** What follows is read from a running container (src/services-read.ts); it is there only where it differs. */
+  entrypoint?: string[];
+  user?: string;
+  workdir?: string;
+  hostname?: string;
+  cpus?: number;
+  /** How long it has to end by itself when it is stopped. */
+  stop_s?: number;
+  /** `linux/arm64`: the image is for this processor only. */
+  platform?: string;
+  memory_mb?: number;
+  shm_mb?: number;
+  cap_add?: string[];
+  cap_drop?: string[];
+  init?: boolean;
+  networks?: { name: string; aliases?: string[] }[];
+  health?: ContainerHealth;
+  after?: StartsAfter[];
+  /** It does one thing and ends; it has worked when it ended with 0. */
+  once?: boolean;
+}
+
+/** Where a service's definition is read: the containers of compose projects, or containers by name. */
+export interface ReadFrom {
+  compose?: string[];
+  containers?: string[];
+  /** Path in the container -> the spacedock whose git folder is mounted there. */
+  repo?: Record<string, string>;
+}
+
+/** What a program needs on a machine, and what to do when it is not there. */
+export interface Requirement {
+  program?: string;
+  path?: string;
+  /** A setting of the machine's own environment. */
+  env?: string;
+  secret?: string;
+  todo: string;
 }
 
 /** Which change of a service is the newer one: the higher `rev`; the time, then the name, break a tie. */
@@ -104,6 +164,23 @@ export interface ServiceDef {
   backup?: string | null;
   /** How its container is made on a machine. */
   container?: ContainerDef;
+  /** The same for a group: they move together, and start in this order. */
+  containers?: ContainerDef[];
+  /** The definition is read from what runs, so nobody types it. */
+  read_from?: ReadFrom;
+  /** The machine `containers` was read on: the paths of `place: "fleet"` are that machine's. */
+  read_on?: string;
+  /** It is a part of this other service and moves with it. */
+  with?: string;
+  /** Services its containers reach at `host.docker.internal`, wherever those run. */
+  uses?: string[];
+  /** Its containers are machines of the fleet, signed in to as this user at the port that leads to their port 22. */
+  fleet_user?: string;
+  /** What a person still has to do after a move. */
+  after_move?: string;
+  /** A program's own launch agent on the Mac, when FleetCommand did not make it. */
+  agent?: string;
+  requires?: Requirement[];
   /** What a machine must have free for it. */
   needs?: { memory_mb?: number; disk_mb?: number };
   /** Why it cannot be set up on another machine, when no lock and no check says it. */
@@ -189,9 +266,15 @@ export const EVERY = "every";
 export const RULE_DOCKER =
   "rule pack section 7: Docker and containers run on the Mac only";
 export const RULE_LOCAL_MODELS =
-  "rule pack section 7: local models run on the Mac first";
+  "local models run on the Mac only (rule pack section 7); for another machine the owner changes that rule first";
 export const RULE_LIVE_STORE =
-  "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2";
+  "the live store runs on the Mac in Docker (ADR 0012, D6); another machine for it comes with P27.SS1.SH2.T2, and until then there is nothing to set up";
+/** What older lists have for these two: they named the rule and not what to do about it. */
+const OLD_LOCKS: Record<string, string> = {
+  "rule pack section 7: local models run on the Mac first": RULE_LOCAL_MODELS,
+  "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2":
+    RULE_LIVE_STORE,
+};
 
 /** The live store's row (container fleet-live-store, epic P26). */
 export const LIVE_STORE_ROW: ServiceDef = {
@@ -208,10 +291,22 @@ export const LIVE_STORE_ROW: ServiceDef = {
 const CONTAINER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/** The containers of a service, in the order they start; none for a program. */
+export const boxesOf = (s: ServiceDef): ContainerDef[] =>
+  s.container ? [s.container] : (s.containers ?? []);
+
 /** Why a container's definition cannot be used, or undefined when it can. */
 export function containerProblem(s: ServiceDef): string | undefined {
-  const c = s.container;
-  if (c === undefined) return undefined;
+  if (s.containers !== undefined && !Array.isArray(s.containers))
+    return `${s.name}: its containers must be a list`;
+  for (const c of boxesOf(s)) {
+    const why = boxProblem(s, c);
+    if (why !== undefined) return why;
+  }
+  return undefined;
+}
+
+function boxProblem(s: ServiceDef, c: ContainerDef): string | undefined {
   const bad = (what: string) => `${s.name}: its container ${what}`;
   if (typeof c.name !== "string" || !CONTAINER_NAME_RE.test(c.name))
     return bad("needs a name (letters, digits, _ . -)");
@@ -260,7 +355,7 @@ export function readRow(raw: ServiceDef): ServiceDef {
   if (s.locked === RULE_DOCKER) {
     delete s.locked;
     delete s.may_run_on;
-  }
+  } else if (s.locked) s.locked = OLD_LOCKS[s.locked] ?? s.locked;
   return s;
 }
 
@@ -660,6 +755,8 @@ export function installAgents(file: ServicesFile, d: InstallDeps): number {
   let bad = 0;
   for (const s of file.services) {
     if (s.start === undefined && !s.probe.engine) continue;
+    // The program came with a launch agent of its own; two would start it twice.
+    if (s.agent !== undefined) continue;
     const label = agentLabel(s.name);
     const f = posix.join(dir, `${label}.plist`);
     if (d.dryRun) {

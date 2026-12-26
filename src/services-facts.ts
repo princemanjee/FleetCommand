@@ -4,20 +4,21 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { connect, createServer } from "node:net";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, networkInterfaces } from "node:os";
 import { delimiter } from "node:path";
 import { readDiskSpace } from "./disk-guard.ts";
 import { thisSector } from "./fleet-home.ts";
 import {
+  boxesOf,
   type ContainerDef,
   EVERY,
   expandHome,
   portOf,
   type ServiceDef,
 } from "./mac-services.ts";
-import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
 import { readSecret } from "./secret-store.ts";
 import { osLabel } from "./sector.ts";
+import { programHere } from "./services-program.ts";
 import { freeGbNow } from "./test-queue.ts";
 
 /** What a machine is asked about. */
@@ -26,6 +27,9 @@ export interface FactsRequest {
   programs: string[];
   ports: number[];
   secrets: string[];
+  /** Files or folders, and settings of the machine's environment: only whether they are there. */
+  paths: string[];
+  env: string[];
 }
 
 export interface ContainerSeen {
@@ -56,6 +60,10 @@ export interface Facts {
   /** Port -> something answers or listens on it. */
   ports: Record<string, boolean>;
   secrets: Record<string, boolean>;
+  paths?: Record<string, boolean>;
+  env?: Record<string, boolean>;
+  /** Its address in the owner's private network, for a container on another machine. */
+  address?: string;
 }
 
 export type Run = (
@@ -65,15 +73,26 @@ export type Run = (
 
 /** What is asked of a machine for these services. */
 export function factsRequest(defs: ServiceDef[]): FactsRequest {
-  const cs = defs.flatMap((d) => (d.container ? [d.container] : []));
+  const cs = defs.flatMap(boxesOf);
+  const needs = defs.flatMap((d) => d.requires ?? []);
+  const of = (k: "program" | "path" | "env" | "secret") =>
+    needs.flatMap((r) => r[k] ?? []);
   const once = <T>(x: T[]) => [...new Set(x)];
   return {
     containers: once(cs.map((c) => c.name)),
-    programs: once(defs.flatMap((d) => (d.start?.[0] ? [d.start[0]] : []))),
+    programs: once([
+      ...defs.flatMap((d) => (d.start?.[0] ? [d.start[0]] : [])),
+      ...of("program"),
+    ]),
     ports: once(
       cs.flatMap((c) => (c.ports ?? []).flatMap((p) => portOf(p) ?? [])),
     ),
-    secrets: once(cs.flatMap((c) => Object.values(c.secrets ?? {}))),
+    secrets: once([
+      ...cs.flatMap((c) => Object.values(c.secrets ?? {})),
+      ...of("secret"),
+    ]),
+    paths: once(of("path")),
+    env: once(of("env")),
   };
 }
 
@@ -98,17 +117,21 @@ export function pathWithDocker(env = process.env): string {
     : had;
 }
 
-/** Whether `name` is a program of this machine: a path that is there, or one on the PATH. */
-function hasProgram(name: string): boolean {
-  if (/[\\/]/.test(name)) return existsSync(expandHome(name));
-  const platform = process.platform as Platform;
+const hasProgram = (name: string) => programHere(name) !== undefined;
+
+/** This machine's address for the owner's other machines: the one of its private network (Tailscale's range) first. */
+export function addressOf(all = networkInterfaces()): string | undefined {
+  const own = Object.entries(all).flatMap(([name, at]) =>
+    // Docker's and virtual machines' own networks lead nowhere from another machine.
+    /docker|^br-|veth|vEthernet|vmnet|bridge/i.test(name)
+      ? []
+      : (at ?? [])
+          .filter((a) => a.family === "IPv4" && !a.internal)
+          .map((a) => a.address),
+  );
   return (
-    resolveProgram(name, {
-      platform,
-      pathEnv: pathWithDocker(),
-      pathExt: process.env.PATHEXT,
-      isFile: fsIsFile(platform),
-    }) !== undefined
+    own.find((a) => /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a)) ??
+    own.find((a) => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(a))
   );
 }
 
@@ -165,6 +188,7 @@ export async function readFacts(
     }
   }
   const disk = readDiskSpace(homedir());
+  const address = addressOf();
   const ports = await Promise.all(
     q.ports.map(async (p) => [String(p), await portBusy(p)] as const),
   );
@@ -197,6 +221,11 @@ export async function readFacts(
     programs: Object.fromEntries(q.programs.map((p) => [p, hasProgram(p)])),
     ports: Object.fromEntries(ports),
     secrets: Object.fromEntries(secrets),
+    paths: Object.fromEntries(
+      (q.paths ?? []).map((p) => [p, existsSync(expandHome(p))]),
+    ),
+    env: Object.fromEntries((q.env ?? []).map((e) => [e, !!process.env[e]])),
+    ...(address ? { address } : {}),
   };
 }
 
@@ -209,6 +238,8 @@ export function whyNot(
   def: ServiceDef,
   machine: string,
   facts: Facts | { away: string },
+  /** Its secrets are put there before its containers are made. */
+  secretsCome = false,
 ): string | undefined {
   if (def.may_run_on?.includes(EVERY) || def.host === EVERY)
     return "it runs on every machine";
@@ -221,16 +252,25 @@ export function whyNot(
   )
     return def.locked ?? `the list lets it run on ${may.join(", ")} only`;
   if (def.fixed !== undefined) return def.fixed;
-  const c = def.container;
-  if (c === undefined && def.start === undefined)
+  const boxes = boxesOf(def);
+  const program = boxes.length ? undefined : def.start?.[0];
+  if (!boxes.length && program === undefined)
     return "the list does not say how to set it up on another machine; give it a container or a start command (fleetctl services add)";
   if ("away" in facts) return facts.away;
-  if (c === undefined) {
-    const program = def.start?.[0] as string;
-    if (facts.os !== "macOS")
-      return "FleetCommand keeps a program that is no container running on a Mac only";
+  if (program !== undefined) {
+    const lacking = (def.requires ?? []).filter(
+      (r) =>
+        (r.program && !facts.programs[r.program]) ||
+        (r.path && !facts.paths?.[r.path]) ||
+        (r.env && !facts.env?.[r.env]) ||
+        (r.secret && !facts.secrets[r.secret]),
+    );
+    if (lacking.length)
+      return `${lacking.map((r) => r.program ?? r.path ?? r.env ?? r.secret).join(", ")} ${lacking.length === 1 ? "is" : "are"} not there; ${[...new Set(lacking.map((r) => r.todo))].join("; ")}`;
     if (!facts.programs[program])
-      return `the program ${program} is not there; install it there`;
+      return program === "/bin/sh"
+        ? "it is started by a shell script and there is no shell for it there; install Git for Windows there, which brings one"
+        : `the program ${program} is not there; install it there`;
   } else {
     if (!facts.docker.installed)
       return "Docker is not installed there; install Docker Desktop there";
@@ -238,25 +278,28 @@ export function whyNot(
       return "Docker is installed there but not running; start Docker Desktop there";
     if (facts.docker.os !== "linux")
       return "Docker runs Windows containers there; switch it to Linux containers";
-    const there = facts.containers.find((x) => x.name === c.name);
-    if (there && !ours(def, there))
-      return `a container called ${c.name} that FleetCommand did not make is there; rename it, or give this one another name`;
-    const lacking = Object.values(c.secrets ?? {}).filter(
-      (n) => !facts.secrets[n],
-    );
-    if (lacking.length)
-      return `the secret ${lacking.join(", ")} is not there yet; run there: fleetctl secret pull ${lacking[0]}`;
-    if (there?.state !== "running") {
-      const taken = (c.ports ?? [])
-        .flatMap((p) => portOf(p) ?? [])
-        .filter((p) => facts.ports[p]);
-      if (taken.length)
-        return `port ${taken.join(", ")} is used by something else there`;
+    const there = (c: ContainerDef) =>
+      facts.containers.find((x) => x.name === c.name);
+    for (const c of boxes) {
+      const seen = there(c);
+      if (seen && !ours(def, seen, c))
+        return `a container called ${c.name} that FleetCommand did not make is there; rename it, or give this one another name`;
     }
+    const lacking = [
+      ...new Set(boxes.flatMap((c) => Object.values(c.secrets ?? {}))),
+    ].filter((n) => !facts.secrets[n]);
+    if (lacking.length && !secretsCome)
+      return `the secret ${lacking.join(", ")} is not there yet; run there: fleetctl secret pull ${lacking[0]}`;
+    const taken = boxes
+      .filter((c) => there(c)?.state !== "running")
+      .flatMap((c) => (c.ports ?? []).flatMap((p) => portOf(p) ?? []))
+      .filter((p) => facts.ports[p]);
+    if (taken.length)
+      return `port ${[...new Set(taken)].join(", ")} is used by something else there; stop that program there, then look again`;
   }
   const needs = { ...NEEDS, ...def.needs };
   const most = facts.docker.memory_mb;
-  if (c && most !== undefined && needs.memory_mb > most)
+  if (boxes.length && most !== undefined && needs.memory_mb > most)
     return `too little memory: it needs ${gb(needs.memory_mb)} and Docker has ${gb(most)} there`;
   if (facts.free_memory_mb < needs.memory_mb)
     return `too little memory: it needs ${gb(needs.memory_mb)} and ${gb(facts.free_memory_mb)} is free there`;
@@ -266,7 +309,21 @@ export function whyNot(
 }
 
 /** Whether a container of this name may be used for `def`: made for it, or its stopped old one from the same image. */
-export function ours(def: ServiceDef, seen: ContainerSeen): boolean {
+export function ours(
+  def: ServiceDef,
+  seen: ContainerSeen,
+  c = def.container,
+): boolean {
   if (seen.service !== "") return seen.service === def.name;
-  return seen.state !== "running" && seen.image === def.container?.image;
+  return seen.state !== "running" && sameImage(seen.image, c?.image ?? "");
+}
+
+/** One without a name is known by its number, which stands in the name FleetCommand gives it (services-read.ts). */
+function sameImage(seen: string, image: string): boolean {
+  const plain = (x: string) => x.replace(/:latest$/, "");
+  const id = seen.replace(/^sha256:/, "");
+  return (
+    plain(seen) === plain(image) ||
+    (/^[0-9a-f]{12,64}$/.test(id) && image.endsWith(`:${id.slice(0, 12)}`))
+  );
 }
