@@ -34,6 +34,7 @@ import {
   importPlan,
   type Plan,
   requirePlan,
+  setItem,
 } from "../src/plan-store.ts";
 import { runSecretCommand, type SecretBackend } from "../src/secret-store.ts";
 
@@ -403,6 +404,8 @@ describe("fleetctl dispatch --local", () => {
 
   test("--local-model picks the model and local-route.json supplies the server", async () => {
     const repo = await sampleRepo();
+    // Without a list of files dispatch asks for one on stderr (task P30.SS1.SH1.T92).
+    await setItem(repo, TASK, { desc: "Files: a.txt" }, { home: base });
     const r = await run(
       [
         TASK,

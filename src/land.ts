@@ -68,6 +68,7 @@ import { withoutAgent } from "./agent-guard.ts";
 import { defaultBase, isClean } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { cancelChecks } from "./check-procs.ts";
+import { landingClash, passClash } from "./clashes.ts";
 import { SILO_DIR } from "./commission.ts";
 import { isSelfMachine } from "./director.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
@@ -449,6 +450,51 @@ export function autoLandOn(root: string, o: PlanOptions = {}): boolean {
 }
 
 /**
+ * The Tasks ahead of `task` in the merge line (task P30.SS1.SH1.T92): where this machine lands, the queue in
+ * front of its entry; where it does not, or nothing lands by itself, the accepted Tasks not done, oldest first.
+ */
+function aheadInLine(root: string, task: string, o: LandOptions): string[] {
+  const queue = readLandQueue(root).filter(
+    (e) => e.state !== "landed" && !isSyncTask(e.task),
+  );
+  const at = queue.findIndex((e) => e.task === task);
+  const line = (at < 0 ? queue : queue.slice(0, at))
+    .filter((e) => !e.steps.includes("merge"))
+    .map((e) => e.task);
+  if (autoLandOn(root, o) && landElsewhereAt(root, o) === undefined)
+    return line;
+  const items = requirePlan(root, popts(o)).items;
+  const mine = items.find((i) => i.id === task)?.accepted?.at;
+  const accepted = items
+    .filter(
+      (i) =>
+        i.level === "task" &&
+        i.id !== task &&
+        i.status !== "done" &&
+        i.accepted !== undefined &&
+        (mine === undefined || i.accepted.at < mine),
+    )
+    .sort((a, b) => (a.accepted?.at ?? "").localeCompare(b.accepted?.at ?? ""));
+  return [...new Set([...line, ...accepted.map((i) => i.id)])];
+}
+
+/** Why `task` clashes with the default branch or a Task ahead of it in the merge line, or undefined. */
+export async function mergeLineClash(
+  root: string,
+  task: string,
+  o: LandOptions = {},
+): Promise<string | undefined> {
+  if (isSyncTask(task)) return undefined;
+  // One that is merged already, or whose catch-up worker is joining the two now, is not held up again.
+  const open = readLandQueue(root).find(
+    (e) => e.task === task && e.state !== "landed",
+  );
+  if (open?.state === "catching-up" || open?.steps.includes("merge") === true)
+    return undefined;
+  return landingClash(root, task, aheadInLine(root, task, o));
+}
+
+/**
  * Put `task` on the landing queue. A Task already waiting (stuck, or a crashed run's `landing`)
  * goes back to `queued` and keeps the steps it has done, so a retry resumes where it stopped; a
  * Task waiting on its catch-up worker is left to it.
@@ -456,7 +502,12 @@ export function autoLandOn(root: string, o: PlanOptions = {}): boolean {
 export async function enqueueLanding(
   root: string,
   task: string,
-  o: LandOptions = {},
+  o: LandOptions & {
+    /** `task accept` has asked about clashes already. */
+    clashChecked?: boolean;
+    /** The written reason to queue it despite a clash (`land retry --despite-clash`). */
+    clashReason?: string;
+  } = {},
 ): Promise<LandEntry> {
   // The window-proof gate on every way into the queue (task P10.SS1.SH1.T235): a FleetView change
   // with no proof on its head is never queued, whoever accepted it. Its merge is gated again.
@@ -465,6 +516,13 @@ export async function enqueueLanding(
     await recordRefusal(root, task, "land", refused, popts(o));
     throw new WindowProofError(`not queued: ${refused.message}`);
   }
+  // Nor is one that clashes with main or with a Task ahead of it (task P30.SS1.SH1.T92).
+  const clash =
+    o.clashChecked === true ? undefined : await mergeLineClash(root, task, o);
+  if (clash !== undefined)
+    o.log?.(
+      await passClash(root, task, "land retry", clash, o.clashReason, popts(o)),
+    );
   const now = (o.now ?? (() => new Date()))();
   const at = now.toISOString();
   const e = await updateQueue(root, (entries) => {
