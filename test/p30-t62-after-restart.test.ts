@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { liveSave } from "../src/screen-helpers.ts";
 import {
-  keepModState,
   resetReadTextFileHandler,
   resetSharedStore,
   setExecHandler,
@@ -40,7 +39,9 @@ let cache: Any;
 let store: Any;
 let Chat: Any;
 let home = "";
-let undo: () => void = () => {};
+// What these change of the mod's own state, which every test file of the process shares: put back after them.
+const SHARED = ["__fvLive", "__fvFill", "__fvJobs"];
+const was = new Map<string, Any>();
 let over = false; // the test ended: its loops stop
 const cx: Any = {
   notify() {},
@@ -65,7 +66,8 @@ beforeAll(async () => {
   cache = await load("pagecache.js");
   store = await load("livestore.js");
   Chat = (await load("chat.js")).Chat;
-  undo = keepModState();
+  for (const k of SHARED) was.set(k, { ...G[k] });
+  starts.forgetHomeForTest();
   home = mkdtempSync(join(tmpdir(), "fc-t62-restart-")).replace(/\\/g, "/");
 });
 beforeEach(() => {
@@ -82,7 +84,12 @@ afterAll(() => {
   lib.setLiveStepper(null);
   resetReadTextFileHandler();
   resetSharedStore();
-  undo();
+  starts.forgetHomeForTest();
+  G.__fvPartsBegun.clear();
+  for (const [k, v] of was) {
+    for (const x of Object.keys(G[k])) if (!(x in v)) delete G[k][x];
+    Object.assign(G[k], v);
+  }
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -106,7 +113,10 @@ it("a question of the views a layout switch dropped is asked again by the new on
   });
   await sleep(30);
   expect([asked, first]).toEqual([1, null]);
+  const alive = lib.fleetctlAlive().alive;
   lib.viewBegins("lcars-top"); // the LCARS layout's first part
+  // The program may still run: it keeps its place among those at once (two at most).
+  expect([alive, lib.fleetctlAlive().alive]).toEqual([1, 1]);
   const r = await Promise.race([ask(), sleep(1000)]);
   expect(asked).toBe(2);
   expect(r?.json?.home).toBe("C:/f");
@@ -188,6 +198,7 @@ it("the chat takes the open project as soon as the local copy has it, with the s
   setExecHandler(async () => ({ code: 1, stdout: "", stderr: "away" }));
   lib.setLiveStepper({ sleep });
   lib.setLiveWho({ here: "pc", home: "pc" });
+  G.__fvLive.held = { ok: true }; // a page of the local copy is in
   lib.setLiveState({ phase: "down", error: "no answer" });
   const values = lib.liveValues();
   values.set("spacedocks", "pc.Other.listing", { name: "Other" });

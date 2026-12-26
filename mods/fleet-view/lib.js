@@ -4082,9 +4082,11 @@ const WATCH = (globalThis.__fvWatch ??= { p: null });
 // this copy: every refresh still marked running is dropped, or each read after it waits for ever (task 166: the
 // Commission form stayed on "Working…" after the spacedock was made, and screens stopped refreshing).
 export function dropOldRuns() {
-  SLOTS.queue.length = 0;
+  SLOTS.held.clear(); SLOTS.queue.length = 0;
   dropAskedRuns();
 }
+/** How long a program whose answer no one gets any more still counts as running (ms): most take under a second. */
+const ENDING_MS = 3000;
 /**
  * Task P30.SS1.SH1.T62: the same without the programs still queued, which start for whoever asked. A layout switch drops views
  * as an upgrade does: the window opens in one layout and goes to LCARS, and the program the first views had started ("fleet
@@ -4098,8 +4100,9 @@ export function dropAskedRuns() {
   WATCH.p = null;
   // The old copy's programs are never answered here either: their slots, their queued starts and the reads
   // merged into them would hold every later call until their time limit (task 166: the second Commission
-  // after an upgrade waited on a `screen fleet` no program was running for).
-  SLOTS.held.clear(); SLOTS.same.clear();
+  // after an upgrade waited on a `screen fleet` no program was running for). One may still run for a moment, and counts so long.
+  for (const [tok, until] of SLOTS.held) SLOTS.held.set(tok, Math.min(until, Date.now() + ENDING_MS));
+  SLOTS.same.clear();
   RC.flight.clear();
 }
 // The parts both layouts have, once each, and the one the LCARS layout begins with: a part begun again is another set of views.
