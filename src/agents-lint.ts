@@ -91,6 +91,8 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "login-check",
     "memory",
     "measure",
+    "questions",
+    "answer",
     "set",
     "show",
     "override",
