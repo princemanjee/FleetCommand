@@ -650,14 +650,15 @@ export function waitingRows() {
 /** Counts every change to the decisions, answers given here among them: what is worked out from them is kept by it. */
 export const decisionsVer = () => G.ver;
 /**
- * Task P30.SS1.SH1.T91: the decisions this window knows are answered, for the chat (counts.js decisionsPageAnswer): each
- * { id, project, at, option, words }. Built once per read of the decisions (G.raw is replaced by each).
+ * Task P30.SS1.SH1.T91: the decisions this window knows, open and answered, for the chat (counts.js decisionsPageAnswer):
+ * each { id, title, project, open, at, option, words }; permission prompts are not decisions. Built once per read of the
+ * decisions (G.raw is replaced by each).
  */
 const ANSWERED = { raw: null, list: [] };
-export function answeredNow() {
+export function decisionsNow() {
   if (ANSWERED.raw === G.raw) return ANSWERED.list;
   const list = [];
-  for (const r of G.raw ?? []) for (const x of r.items ?? []) if (x?.answer?.at) list.push({ id: String(x.key), project: x.project ?? r.project ?? null, at: x.answer.at, option: x.answer.option, words: x.answer.words });
+  for (const r of G.raw ?? []) for (const x of r.items ?? []) if (x && !isPrompt(x)) list.push({ id: String(x.key), title: String(x.title ?? ""), project: x.project ?? r.project ?? null, open: !x.answer, at: x.answer?.at ?? null, option: x.answer?.option, words: x.answer?.words });
   ANSWERED.raw = G.raw;
   ANSWERED.list = list;
   return list;

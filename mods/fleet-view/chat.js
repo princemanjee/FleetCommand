@@ -10,7 +10,7 @@ import { theme, run, shared, setShared, exec, layout, settings, appHome } from "
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
   currentSlug, startAgent, loadProject, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
-  openTab, showCenter, clear, OK, BAD, colorFor, tile,
+  openTab, showCenter, clear, OK, BAD, colorFor, tile, openDecisions,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
@@ -24,7 +24,7 @@ import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, loadFirstMateConversation, forgetConversation, conversationOf } from "./conversation.js";
-import { answeredNow } from "./decisions.js";
+import { decisionsNow } from "./decisions.js";
 import { routeSlug } from "./onechat.js";
 import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
@@ -337,7 +337,7 @@ export class Chat {
     if (m.control || m.alt || m.platform || !KC(this).fh?.is_focused?.()) return;
     const list = this.visible();
     const allEv = withSent(this.events, this.sent).events;
-    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && !this.questionState(x, allEv).answered ? i : -1)).filter((i) => i >= 0);
+    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && ((st) => !st.answered && !st.page)(this.questionState(x, allEv)) ? i : -1)).filter((i) => i >= 0);
     const cur = this.hoverMsg != null && asks.includes(this.hoverMsg) ? this.hoverMsg : asks.includes(this.selMsg) ? this.selMsg : null;
     const q = QUICK.find(([key]) => key === k);
     if (q && cur != null) this.answerAsk(cx, list[cur], q[0], q[3]);
@@ -1196,10 +1196,12 @@ export class Chat {
     // Task P30.SS1.SH1.T91: a question that "is on the Decisions page" is answered there: once its decision is, the
     // line shows that answer and no buttons (the First Mate's of 25 Dec 17:25 kept Approve, Reject and Wait).
     let onPage = null;
-    try { onPage = decisionsPageAnswer(e, answeredNow()); } catch {}
-    const rawAns = onPage ?? (evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done, keys: this.doneKeys(e), answerer }) : null);
+    try { onPage = decisionsPageAnswer(e, decisionsNow()); } catch {}
+    const rawAns = (onPage?.kind === "hold" ? onPage : null) ?? (evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done, keys: this.doneKeys(e), answerer }) : null);
+    // Which decision it is cannot be told from here: no quick answers under it, and a link to the Decisions page.
+    const page = onPage?.kind === "page" && !rawAns;
     const ans = superseded && rawAns?.kind === "done" ? null : rawAns;
-    return { ans, superseded, answered: Boolean(ans) || superseded };
+    return { ans, superseded, answered: Boolean(ans) || superseded, page: page && !superseded };
   }
 
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on
@@ -1250,7 +1252,8 @@ export class Chat {
     const listKb = Boolean(KC(this).fh?.is_focused?.());
     const kbSel = listKb && this.selMsg === i && this.hoverMsg == null;
     // Key hints (A R W) while the row is hovered or keyboard-selected.
-    const hints = askedMe && !answered && (hovered || kbSel);
+    const onPage = Boolean(qState.page);
+    const hints = askedMe && !answered && !onPage && (hovered || kbSel);
     const quick = (id, label, color, text, key) => h_flex().id(id).h(22).pl(8).pr(hints ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()
       .border_1().border_color(t.border).text_color(color).text_size(T.text.xs).font_medium().hover((s) => s.bg(t.hover).border_color(t.input))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1292,7 +1295,10 @@ export class Chat {
         .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
         // A question to you: answer with one click; once answered or marked done, show what was decided and when.
-        .when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
+        .when(askedMe && onPage, (el) => el.child(h_flex().pt(3).pb(2).child(div().id(`mp-c-dec-${i}`).cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
+          .hover((s) => s.opacity(0.8)).tooltip("This question is answered on the Decisions page")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => { openDecisions(); showCenter("mp-view"); }).child("Open Decisions"))))
+        .when(askedMe && !answered && !onPage, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
           .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key)))))
         .when(askedMe && Boolean(ans), (el) => el.child(h_flex().id(`mp-c-ans-${i}`).pt(3).pb(2).gap(6).items_center()
           .child(wrapText().text_size(T.text.xs).text_color(t.dim).child(formatAnswerLabel(ans)))
