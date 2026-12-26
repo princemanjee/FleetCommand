@@ -131,6 +131,10 @@ describe("the one list", () => {
           s("hindsight", { container: { name: "mine", image: "mine:1" } }),
           s("omniroute", { start: ["my-own", "start"] }),
           s("guacd", { fixed: "I want it here" }),
+          s("omlx", {
+            may_run_on: ["mac"],
+            locked: "rule pack section 7: local models run on the Mac first",
+          }),
         ],
       }),
     );
@@ -144,6 +148,7 @@ describe("the one list", () => {
     expect(row(f, "hindsight").read_from).toBeUndefined();
     expect(row(f, "omniroute").requires).toBeUndefined();
     expect(row(f, "guacd").with).toBeUndefined();
+    expect(row(f, "omlx").locked).toContain("the owner changes that rule");
   });
 
   it("the live store marked `planned` in a list of before is the real one", () => {

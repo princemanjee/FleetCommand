@@ -34,7 +34,7 @@
       "may_run_on": [
         "macos"
       ],
-      "locked": "rule pack section 7: local models run on the Mac first"
+      "locked": "local models run on the Mac only (rule pack section 7); for another machine the owner changes that rule first"
     },
     {
       "name": "gambit-lobby",
@@ -63,19 +63,19 @@
         },
         {
           "secret": "gambit-relay-secret",
-          "todo": "run there: fleetctl secret pull gambit-relay-secret"
+          "todo": "run there, for each secret: fleetctl secret pull <its name>"
         },
         {
           "secret": "gambit-discord-client-secret",
-          "todo": "run there: fleetctl secret pull gambit-discord-client-secret"
+          "todo": "run there, for each secret: fleetctl secret pull <its name>"
         },
         {
           "secret": "gambit-supabase-jwt-secret",
-          "todo": "run there: fleetctl secret pull gambit-supabase-jwt-secret"
+          "todo": "run there, for each secret: fleetctl secret pull <its name>"
         },
         {
           "secret": "gambit-supabase-service-key",
-          "todo": "run there: fleetctl secret pull gambit-supabase-service-key"
+          "todo": "run there, for each secret: fleetctl secret pull <its name>"
         }
       ]
     },
@@ -431,7 +431,7 @@
       "may_run_on": [
         "macos"
       ],
-      "locked": "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2"
+      "locked": "the live store runs on the Mac in Docker (ADR 0012, D6); another machine for it comes with P27.SS1.SH2.T2, and until then there is nothing to set up"
     }
   ]
 }

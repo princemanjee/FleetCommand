@@ -266,9 +266,15 @@ export const EVERY = "every";
 export const RULE_DOCKER =
   "rule pack section 7: Docker and containers run on the Mac only";
 export const RULE_LOCAL_MODELS =
-  "rule pack section 7: local models run on the Mac first";
+  "local models run on the Mac only (rule pack section 7); for another machine the owner changes that rule first";
 export const RULE_LIVE_STORE =
-  "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2";
+  "the live store runs on the Mac in Docker (ADR 0012, D6); another machine for it comes with P27.SS1.SH2.T2, and until then there is nothing to set up";
+/** What older lists have for these two: they named the rule and not what to do about it. */
+const OLD_LOCKS: Record<string, string> = {
+  "rule pack section 7: local models run on the Mac first": RULE_LOCAL_MODELS,
+  "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2":
+    RULE_LIVE_STORE,
+};
 
 /** The live store's row (container fleet-live-store, epic P26). */
 export const LIVE_STORE_ROW: ServiceDef = {
@@ -349,7 +355,7 @@ export function readRow(raw: ServiceDef): ServiceDef {
   if (s.locked === RULE_DOCKER) {
     delete s.locked;
     delete s.may_run_on;
-  }
+  } else if (s.locked) s.locked = OLD_LOCKS[s.locked] ?? s.locked;
   return s;
 }
 
