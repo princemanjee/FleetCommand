@@ -308,25 +308,25 @@ export function questionAnswer(events, i, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const e = list[i];
   if (!e) return null;
-  const x = lineIndex(list);
+  const ix = lineIndex(list);
   if (e.type === "approval") {
     const apId = approvalIdOf(e);
     const re = apId != null ? new RegExp(`^(Approved|Rejected) #${apId}\\b`) : null;
-    for (let k = apId == null ? x.decided.length : after(x.decided, i); k < x.decided.length; k++) {
-      const hit = list[x.decided[k]];
-      if (hit.answers === apId || (hit.from === "ty" && hit.to === e.from && re.test(hit.text ?? "")))
-        return { kind: "approval", text: String(hit.text ?? "").trim() || "Decided", at: hit.ts ?? null, event: hit };
+    for (let k = apId == null ? ix.decided.length : after(ix.decided, i); k < ix.decided.length; k++) {
+      const x = list[ix.decided[k]];
+      if (x.answers === apId || (x.from === "ty" && x.to === e.from && re.test(x.text ?? "")))
+        return { kind: "approval", text: String(x.text ?? "").trim() || "Decided", at: x.ts ?? null, event: x };
     }
   } else {
     const th = replyThread(e);
     const answerer = opts.answerer ? String(opts.answerer) : null;
     // 1) A reply in this question's thread always answers it. 2) A line of the owner's in no thread, to who asked or to the
     // team, answers only the newest open question before it: the first such line, for a later one has no fewer between.
-    const found = [th != null ? nextOf(x.replies.get(th), i) : -1, e.id != null && e.id !== th ? nextOf(x.replies.get(e.id), i) : -1];
-    const toMe = nextOf(x.toOne.get(e.from), i);
-    if (toMe >= 0 && !askBetween(list, x.askedBy.get(e.from), i, toMe)) found.push(toMe);
-    const toTeam = answerer && e.from === answerer ? nextOf(x.toTeam, i) : -1;
-    if (toTeam >= 0 && !askBetween(list, x.askedAll, i, toTeam)) found.push(toTeam);
+    const found = [th != null ? nextOf(ix.replies.get(th), i) : -1, e.id != null && e.id !== th ? nextOf(ix.replies.get(e.id), i) : -1];
+    const toMe = nextOf(ix.toOne.get(e.from), i);
+    if (toMe >= 0 && !askBetween(list, ix.askedBy.get(e.from), i, toMe)) found.push(toMe);
+    const toTeam = answerer && e.from === answerer ? nextOf(ix.toTeam, i) : -1;
+    if (toTeam >= 0 && !askBetween(list, ix.askedAll, i, toTeam)) found.push(toTeam);
     const first = found.reduce((a, b) => (b >= 0 && (a < 0 || b < a) ? b : a), -1);
     const hit = first >= 0 ? list[first] : null;
     if (hit) return { kind: "reply", text: String(hit.text ?? "").trim() || "Answered", at: hit.ts ?? null, event: hit };

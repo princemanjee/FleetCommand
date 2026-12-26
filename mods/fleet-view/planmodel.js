@@ -73,8 +73,9 @@ const emptyCounts = () => ({ total: 0, done: 0, byStatus: Object.fromEntries(STA
 const ROLLED = new WeakMap();
 export function rolledUp(items) {
   if (!Array.isArray(items)) return rollUpStatuses(items);
+  // A change made here is the one time an item of the same list can read otherwise.
   let x = ROLLED.get(items);
-  if (!x || x.n !== items.length) ROLLED.set(items, (x = { n: items.length, list: rollUpStatuses(items) }));
+  if (!x || x.n !== items.length || x.ver !== editVersion()) ROLLED.set(items, (x = { n: items.length, ver: editVersion(), list: rollUpStatuses(items) }));
   return x.list;
 }
 
@@ -540,6 +541,6 @@ export function detailRows(model, item, skillSources) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
-import { planView, pickPlaces } from "./planedit.js";
+import { planView, pickPlaces, editVersion } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("planmodel", SELF_MOD);

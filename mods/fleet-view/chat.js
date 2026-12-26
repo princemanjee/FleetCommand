@@ -891,7 +891,7 @@ export class Chat {
   // The conversation with the lines sent from here that the ledger does not show yet: one list for as long as neither changes.
   sentEvents() {
     const sent = this.sent ?? NONE;
-    return keptWhile(this, "keptSent", [this.events, this.events?.length, sent, sent.map((l) => `${l.failed ? 1 : 0}${l.before}${l.ts}`).join("|")], () => withSent(this.events, sent).events);
+    return keptWhile(this, "keptSent", [this.events, this.events?.length, sent, sent.map((l) => `${l.failed ? 1 : 0}${l.before}${l.ts}`).join("|")], () => withSent(this.events, this.sent).events);
   }
   listNow(home, events, local, typed) {
     // The First Mate he is talking to is a main voice of that conversation, whatever its name: its answers are in it.

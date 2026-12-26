@@ -86,15 +86,18 @@ function modelFromCopy(p, s, cx) {
   runRefresh(b, cx, async (cx) => {
     const rows = p.planItems, kept = heldPlan(planCtx(p)?.key, rows);
     if (!kept.gone || !s.model) {
+      let from = Date.now();
+      const rest = async () => { if (Date.now() - from >= 10) { await pause(1); from = Date.now(); } };
       const model = buildPlanModel(kept.items, s.labels), key = planCtx(p)?.key ?? null;
-      // What the page would work out in its first draw of it, a part at a time ahead of that draw (task P30.SS1.SH1.T98).
-      await pause(1);
+      // What the page would work out in its first draw of it, ahead of that draw, with a pause whenever a part of the time one
+      // step of the script has is used up (task P30.SS1.SH1.T98).
+      await rest();
       const sig = viewSig(), view = withEdits(model, key, planSort());
-      await pause(1);
+      await rest();
       const under = s.scope && view.byId.has(s.scope) ? s.scope : null, cols = boardColumns(view, under);
-      await pause(1);
+      await rest();
       rolledUp(model.items);
-      await pause(1);
+      await rest();
       Object.assign(s, { model, view, viewOf: model, viewSig: sig, cols, colsOf: view, colsScope: under });
     }
     s.gone = kept.gone;
