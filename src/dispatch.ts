@@ -85,7 +85,9 @@ import {
   builtBlockLines,
   fighterTemplateLines,
   hasTryItSteps,
+  startKind,
   type TemplateSource,
+  writingTemplateFor,
 } from "./dispatch-template.ts";
 import {
   FLEET_HOME_ENV,
@@ -94,6 +96,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import {
+  globalInstructionsOff,
   type HarnessLimits,
   type LimitsLaunch,
   withLimitsEnv,
@@ -152,6 +155,7 @@ import {
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { selfCommand } from "./self-command.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 /**
  * The MCP servers a launch of `cls` is given besides the template's: a REA task's `rea`, and the
@@ -214,6 +218,7 @@ import {
   reaStartProblems,
   reaStatus,
 } from "./rea.ts";
+import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
 import type { SecretOptions } from "./secret-store.ts";
 import {
   defaultSitrepFetch,
@@ -305,6 +310,8 @@ export interface DispatchInput {
   /** Folder inside the spacedock's repository. */
   repo: string;
   kind: BriefKind;
+  /** The kind was asked for (`--kind`), so a template that cannot write does not turn a build into a scout. */
+  kindNamed?: boolean;
   /** The harness. */
   shipClass: ShipClass;
   model?: string;
@@ -447,6 +454,8 @@ export interface DispatchDeps {
   now?: () => number;
   /** Fetches the Subspace Sitrep for the brief; defaults to Memory Alpha's hub. */
   sitrep?: SitrepFetch;
+  /** Finds the rule card a launch gets (src/rule-cards.ts); default: this machine's fleet home. */
+  ruleCard?: RuleCardSource;
   /**
    * Asked before anything is changed whether the Commander's model route can be used now
    * (a local model whose server is away may hold the Ship). A hold refuses the dispatch.
@@ -581,6 +590,15 @@ export async function dispatchTask(
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
   }
+  const buildNamed = input.kindNamed === true && input.kind === "build";
+  const kind = startKind({
+    kind: input.kind,
+    named: buildNamed,
+    template: input.template?.template,
+    item,
+  });
+  // Nothing says whether it must change files: it starts, and the First Mate is told (P30.SS2.SH5.T4).
+  const unsure = kind !== input.kind;
   // The agent template's refusals come before anything is made (task P23.SS1.SH1.T5).
   if (input.template !== undefined) {
     assertDispatchable(input.template.template, {
@@ -588,6 +606,13 @@ export async function dispatchTask(
       machine: deps.machine ?? thisSector(),
       item,
       tryIt: input.template.tryIt,
+      buildNamed,
+      writingTemplate: () =>
+        writingTemplateFor({
+          repoRoot: repo,
+          ...(deps.home === undefined ? {} : { home: deps.home }),
+          machine: deps.machine ?? thisSector(),
+        }),
     });
     warnings.push(...(input.template.warnings ?? []));
     if (!input.template.tryIt && !hasTryItSteps(item.desc))
@@ -597,7 +622,7 @@ export async function dispatchTask(
   }
   // The plan gate (task P30.SS1.SH1.T40): a new project builds only from a spec the owner approved and a real breakdown.
   const how: StartHow = {
-    kind: input.kind,
+    kind,
     ...(input.template === undefined
       ? {}
       : { readOnly: input.template.template.tools.read_only }),
@@ -705,6 +730,8 @@ export async function dispatchTask(
   const space = spacedock;
   const tab = herdrTabOf(spacedock, item.id);
   let message: string | undefined;
+  // The Commander's rule card, when the brief carries one: only then are the global instructions off.
+  let cardLines: string[] | null = null;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
   // A fork onto a copied conversation types nothing: the owner speaks to it first.
   if (input.fork?.prepare !== undefined) message = undefined;
@@ -717,8 +744,17 @@ export async function dispatchTask(
     );
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
+    cardLines = (
+      deps.ruleCard ??
+      ((rank) =>
+        launchRuleCard(
+          rank,
+          deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
+        ))
+    )("commander");
     message = renderBrief({
-      kind: input.kind,
+      ...(cardLines === null ? {} : { card: cardLines }),
+      kind,
       plan,
       item,
       charter,
@@ -745,6 +781,8 @@ export async function dispatchTask(
             }),
           }),
     });
+    if (unsure)
+      message += `\n\nYour tools can only read. If this Task turns out to need a file changed or written, do not work around it: run fleetctl report blocked "<which file must be written>" --key cannot-write`;
   }
   if (deps.routeGate !== undefined) {
     const gate = await deps.routeGate({ repo, ship, charter });
@@ -1065,6 +1103,7 @@ export async function dispatchTask(
         // The harness reads its own settings from the account's home (or CODEX_HOME), never
         // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
+        ruleCard: cardLines !== null,
         given: givenServers(input.shipClass, reaArgs.length > 0),
       });
       writeLimitsFiles(limits);
@@ -1072,7 +1111,14 @@ export async function dispatchTask(
       return fail("limits", e);
     }
   }
-  const limitsArgs = limits?.extraArgs ?? [];
+  // The owner's global instructions go off only when the brief carries the Commander's rule card
+  // (task P29.SS5.SH1.T1); with no card the launch is as it was, and they stay.
+  const launchLimits =
+    limits ??
+    (cardLines === null
+      ? undefined
+      : globalInstructionsOff(input.shipClass.name, { platform }));
+  const limitsArgs = launchLimits?.extraArgs ?? [];
 
   // A fork's arguments, from the conversation copied in for this Berth.
   let forkArgs: string[] = [];
@@ -1166,7 +1212,7 @@ export async function dispatchTask(
             ...routed?.env,
             ...localModel?.env,
           },
-          limits,
+          launchLimits,
         ),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
@@ -1179,7 +1225,7 @@ export async function dispatchTask(
                   [COMMANDER_ENV]: item.id,
                   ...local.options.env,
                 },
-                limits,
+                launchLimits,
               ),
             }),
         ...(local === undefined
@@ -1206,7 +1252,7 @@ export async function dispatchTask(
             task: item.id,
             ship,
             spacedock,
-            kind: input.kind,
+            kind,
             space,
             tab,
             show: input.show === true,
@@ -1317,7 +1363,7 @@ export async function dispatchTask(
           ...(ship === null ? {} : { ship }),
           spacedock,
           class: input.shipClass.name,
-          kind: input.kind,
+          kind,
           terminal: launched.address,
           name,
           berth: berth.path,
@@ -1348,6 +1394,8 @@ export async function dispatchTask(
             ? {}
             : { limits: recordedLimits(input.limits) }),
           ...(reaArgs.length === 0 ? {} : { rea: true }),
+          // Only that it had one: a resume starts it the same way. The card's text is never recorded.
+          ...(cardLines === null ? {} : { rule_card: true }),
           ...(mode === null ? {} : { permission_mode: mode }),
           machine: deps.machine ?? thisSector(),
         },
@@ -1403,6 +1451,28 @@ export async function dispatchTask(
     warnings.push(
       `the plan does not show ${item.id} as working: ${problem(e)}`,
     );
+  }
+
+  if (unsure) {
+    const line = `${item.id} started as a scout: template ${input.template?.template.slug} can only read and the Task has no Files line, so whether it must change files is not known. If it must, add a Files line and start it with a template that can write`;
+    warnings.push(line);
+    try {
+      enqueueWake(
+        wakeQueuePaths(
+          deps.fleetHome ?? deps.sandbox?.fleetHome ?? getFleetHome(popts),
+        ),
+        {
+          id: `unsure-write-${spacedock}-${event}`,
+          ts: new Date().toISOString(),
+          spacedock,
+          state: "check",
+          line,
+          reason: "unsure-write",
+        },
+      );
+    } catch (e) {
+      warnings.push(`the First Mate was not told: ${problem(e)}`);
+    }
   }
 
   return {

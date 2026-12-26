@@ -22,8 +22,8 @@ His answers, quoted exactly:
 
 Every FleetView window built every page by asking every machine itself (`fleetctl screen fleet`). Measured that day:
 
-- Opening the window on the Decisions page took 34 s on the Mac and 80 to 86 s on the PC and the ROG.
-- The Dashboard took 50 s on the Mac, with 72 programs on other machines, and 101 s on the ROG.
+- Opening the window on the Decisions page took 34 s on the Mac and 80 to 86 s on the PC and the laptop.
+- The Dashboard took 50 s on the Mac, with 72 programs on other machines, and 101 s on the laptop.
 - The read behind them brought back 15.3 MB from 10 machines.
 - Values on screen were up to about 3.5 minutes old.
 
@@ -46,7 +46,7 @@ The alternatives were:
 
 - A page draw that starts programs on other machines on a machine that has joined the store.
 - Writing to the store instead of the ledger.
-- A store on the PC or the ROG.
+- A store on the PC or the laptop.
 - Mixing old and live values on one page while the store is down.
 
 ## Consequences

@@ -344,6 +344,7 @@ export async function runDispatchCommand(
         task: positional[0] as string,
         repo: repoArg,
         kind,
+        kindNamed: str("kind") !== undefined,
         shipClass,
         // On a local route the model is the route's, picked by --local-model.
         model:
