@@ -4,8 +4,11 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -22,8 +25,10 @@ import {
   loadTemplates,
   toAgentTemplate,
 } from "../src/agent-templates.ts";
+import { autoDispatchArgs } from "../src/auto-unblock.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
+import { dispatchArgv } from "../src/director.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { runDispatchCommand } from "../src/dispatch-cli.ts";
 import {
@@ -35,7 +40,7 @@ import {
 } from "../src/dispatch-template.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { readLedger } from "../src/ledger.ts";
-import type { PluginInstaller } from "../src/template-skills.ts";
+import { loopDispatchArgs } from "../src/loops.ts";
 import {
   findItem,
   importPlan,
@@ -43,7 +48,9 @@ import {
   requirePlan,
 } from "../src/plan-store.ts";
 import { joinAgent, readRoster, runRosterCommand } from "../src/roster.ts";
+import type { PluginInstaller } from "../src/template-skills.ts";
 import { parseToml } from "../src/toml.ts";
+import { workflowDispatchArgs } from "../src/workflow-run.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(
@@ -770,10 +777,11 @@ describe("dispatch refuses before anything is created: rank, class, machine, try
     const readOnly = COMMANDER_TOML("reader")
       .replace("read_only = false", "read_only = true")
       .replace('allow = ["Read", "Edit", "Grep"]', 'allow = ["Read", "Grep"]');
-    const ok = await cli(["--agent", "reader"], {}, { reader: readOnly });
+    const scout = ["--agent", "reader", "--kind", "scout"];
+    const ok = await cli(scout, {}, { reader: readOnly });
     expect(ok.code).toBe(0);
     const r = await cli(
-      ["--agent", "reader", "--class", "gemini"],
+      [...scout, "--class", "gemini"],
       {},
       { reader: readOnly },
     );
@@ -823,6 +831,153 @@ describe("dispatch refuses before anything is created: rank, class, machine, try
     expect(r.errText).toContain("wrong_rank");
     expectNothingCreated(r);
   });
+});
+
+// ---------------------------------------------------------------- tools that cannot write
+
+// Task P30.SS2.SH5.T4: a Task that must change files does not start on a template that can only read. What must is
+// read from the Task's `Files:` line or the kind, never guessed from its words.
+describe("a Task that must change files needs a template that can write", () => {
+  const readOnlyToml = (slug: string) =>
+    COMMANDER_TOML(slug)
+      .replace("read_only = false", "read_only = true")
+      .replace('allow = ["Read", "Edit", "Grep"]', 'allow = ["Read", "Grep"]');
+  const reader = readOnlyToml("reader");
+  const FILES = `${WITH_TRY_IT}\nFiles: src/camera.ts, test/`;
+  const wakes = () => {
+    const dir = join(fleetHome, "watcher", "wake", "pending");
+    return existsSync(dir)
+      ? readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8"))
+      : [];
+  };
+
+  test("a Task with a Files line is refused, told which template fits, and starts on it", async () => {
+    const r = await cli(["--agent", "reader"], { desc: FILES }, { reader });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+    expect(r.errText).toContain("its Files line names files");
+    expect(r.errText).toContain("template reader can only read");
+    expect(r.errText).toContain("use template builder");
+    expect(r.errText).toContain(`fleetctl plan set ${TASK} --agent builder`);
+    expect(r.errText).toContain("take the Files line out");
+    expectNothingCreated(r);
+    const fits = await cli(["--agent", "builder"], { desc: FILES }, { reader });
+    expect(fits.code).toBe(0);
+  });
+
+  test("--kind build is refused too, and told how to start as a scout", async () => {
+    const r = await cli(
+      ["--agent", "reader", "--kind", "build"],
+      {},
+      { reader },
+    );
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("--kind build was asked for");
+    expect(r.errText).toContain(`fleetctl dispatch ${TASK} --kind scout`);
+  });
+
+  test("with neither, it starts as a scout and the First Mate is told, whatever its words say", async () => {
+    for (const desc of [
+      `It never writes to README.md. ${WITH_TRY_IT}`,
+      `Put what you find in notes/review.md. ${WITH_TRY_IT}`,
+    ]) {
+      const before = wakes().length;
+      const r = await cli([], { agent: "reader", desc }, { reader });
+      expect(r.code).toBe(0);
+      expect(r.brief).toContain("(scout)");
+      expect(wakes().length).toBe(before + 1);
+      expect(wakes().join("\n")).toContain("has no Files line");
+      // And the agent is told to report it, should it find it must write after all.
+      expect(r.brief).toContain("fleetctl report blocked");
+      expect(r.brief).toContain("--key cannot-write");
+    }
+  });
+
+  test("a named --kind scout starts and tells nobody; a tool list with no write tool is the same", async () => {
+    const looks = COMMANDER_TOML("looks").replace(
+      'allow = ["Read", "Edit", "Grep"]',
+      'allow = ["Read", "Grep", "Bash(git log:*)"]',
+    );
+    const before = wakes().length;
+    const r = await cli(["--agent", "looks", "--kind", "scout"], {}, { looks });
+    expect(r.code).toBe(0);
+    expect(wakes().length).toBe(before);
+    const files = await cli(["--agent", "looks"], { desc: FILES }, { looks });
+    expect(files.errText).toContain("cannot_write");
+  });
+
+  test("a findings or REA Task writes its report, so a template that can only read is refused", async () => {
+    for (const task of [
+      { kind: "rea" },
+      { kind: "rea", findings: "docs/camera.md" },
+    ]) {
+      const r = await cli(["--agent", "reader"], task, { reader });
+      expect(r.code).toBe(1);
+      expect(r.errText).toContain("it writes a findings report");
+      expectNothingCreated(r);
+    }
+  });
+
+  test("a review is never told to use builder", async () => {
+    const r = await cli([], { agent: "security-review", desc: FILES });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("cannot_write");
+    expect(r.errText).not.toContain("builder");
+    expect(r.errText).toContain("take the Files line out");
+    expect(r.errText).toContain("fleetctl agent template new");
+  });
+
+  test("the template named is one that runs on this machine", async () => {
+    const builder = COMMANDER_TOML("builder").replace(
+      "machines = []",
+      `machines = ["${process.platform === "win32" ? "mac" : "pc"}"]`,
+    );
+    const r = await cli(
+      ["--agent", "reader"],
+      { desc: FILES },
+      { reader, builder },
+    );
+    expect(r.errText).toContain("cannot_write");
+    expect(r.errText).not.toContain("use template builder");
+  });
+
+  // Every automatic start, with the arguments that caller really passes, on the built-in researcher.
+  const root = "ROOT";
+  const callers: [string, () => string[]][] = [
+    [
+      "the Director",
+      () =>
+        dispatchArgv(
+          {
+            start: {
+              class: "claude-code",
+              task: { id: TASK, root, spacedock: "s" },
+            },
+          } as never,
+          fleetHome,
+        ).filter((a) => a !== "--json"),
+    ],
+    ["auto-start", () => autoDispatchArgs(TASK, root)],
+    ["a loop", () => loopDispatchArgs(TASK, root, {})],
+    ["a workflow", () => workflowDispatchArgs(TASK, root, {})],
+    [
+      "FleetView's Start",
+      () => ["dispatch", TASK, "--root", root, "--class", "claude-code"],
+    ],
+  ];
+  for (const [name, argv] of callers)
+    test(`${name} starts a researcher Task`, async () => {
+      const all = argv();
+      const own = new Set(["--root", root, TASK, "--no-window"]);
+      const flags = all
+        .slice(all.indexOf("dispatch") + 1)
+        .filter((a) => !own.has(a));
+      expect(flags).not.toContain("--kind");
+      const r = await cli(flags, { agent: "researcher" });
+      expect(r.errText).not.toContain("cannot_write");
+      expect(r.code).toBe(0);
+      expect(r.core.runs.length).toBe(1);
+    });
 });
 
 // ---------------------------------------------------------------- the pieces
