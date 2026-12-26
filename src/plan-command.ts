@@ -63,6 +63,7 @@ import {
   checkTitle,
   article,
   assignItem,
+  authorizeItems,
   childrenOf,
   closeItemsUnderDone,
   findItem,
@@ -70,6 +71,7 @@ import {
   foldIntoPlan,
   type ItemChanges,
   importPlan,
+  isAuthorized,
   LEVELS,
   type Level,
   listItems,
@@ -280,6 +282,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   done: [],
   block: ["reason"],
   note: ["by"],
+  authorize: [],
   accept: ["despite-clash"],
   reject: [],
   assign: ["for"],
@@ -321,6 +324,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   settle: ["json", "dry-run"],
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
+  authorize: ["off"],
 };
 
 export const PLAN_USAGE = [
@@ -342,6 +346,7 @@ export const PLAN_USAGE = [
   "       fleetctl task note <id> <line> [--by <agent>]",
   "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
+  "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
@@ -576,13 +581,17 @@ async function nextTasks(root: string, plan: Plan) {
       status: item.status,
       priority: t.priority,
       from: countedPriority(plan, item).from ?? null,
-      starts: item.status === "todo" && why === undefined,
+      starts:
+        (item.status === "todo" || t.authorized === true) && why === undefined,
       ...(why === undefined ? {} : { why }),
+      ...(t.authorized === true ? { authorized: true } : {}),
     };
   });
+  // What the owner authorized goes first, a backlog Task too (task P30.SS1.SH1.T109).
   return [
-    ...rows.filter((r) => r.status === "todo"),
-    ...rows.filter((r) => r.status !== "todo"),
+    ...rows.filter((r) => r.authorized),
+    ...rows.filter((r) => !r.authorized && r.status === "todo"),
+    ...rows.filter((r) => !r.authorized && r.status !== "todo"),
   ];
 }
 
@@ -616,6 +625,10 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
   }
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
+  if (item.authorized !== undefined && isAuthorized(item))
+    lines.push(
+      `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (waits for ${item.authorized.waits})`}`,
+    );
   if (item.accepted !== undefined)
     lines.push(`accepted: ${item.accepted.at} "${item.accepted.words}"`);
   for (const n of item.notes ?? [])
@@ -773,6 +786,7 @@ export async function runPlanCommand(
     "assign",
     "delegate",
     "handoff",
+    "authorize",
     "accept",
     "reject",
   ];
@@ -1253,7 +1267,7 @@ export async function runPlanCommand(
           ]),
         ))
           o.out(l);
-        if (rows.some((r) => r.status !== "todo"))
+        if (rows.some((r) => !r.authorized && r.status !== "todo"))
           o.out(
             "The Director starts Tasks in todo only; set a backlog Task todo with fleetctl plan set <id> --status todo.",
           );
@@ -1468,6 +1482,19 @@ export async function runPlanCommand(
           // the rejection stands without the proposal
         }
         o.out(`rejected ${id}: "${words}"`);
+        return 0;
+      }
+      case "authorize": {
+        expectPositional(p, verb, 1);
+        await refuseAgent("authorizes work to start", { ...o, cwd, platform });
+        const id = p.positional[0] as string;
+        const off = p.flags.get("off") === true;
+        const { tasks } = await authorizeItems(root, id, !off, so);
+        const n = `${tasks.length} Task${tasks.length === 1 ? "" : "s"}`;
+        if (tasks.length === 0)
+          o.out(`no change: ${id} is ${off ? "not" : "already"} authorized`);
+        else if (off) o.out(`taken back for ${n}: ${tasks.join(", ")}`);
+        else o.out(`authorized ${n} to start: ${tasks.join(", ")}`);
         return 0;
       }
       case "note": {

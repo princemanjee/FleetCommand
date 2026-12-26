@@ -168,6 +168,8 @@ export interface PlanItem {
   notes?: TaskNote[];
   /** Tasks only: the owner's acceptance of the work (`task accept`), in the owner's words. */
   accepted?: Acceptance;
+  /** Tasks only: the owner's word that its work may start (`task authorize`, task P30.SS1.SH1.T109). */
+  authorized?: Authorization;
   /** Tasks only: "rea" marks a REA task (screen name Assimilation); a task with no kind is an ordinary task. */
   kind?: TaskKind;
   /** REA tasks only: the program to study. */
@@ -227,6 +229,24 @@ export interface Acceptance {
   /** When it was given (ISO 8601). */
   at: string;
 }
+
+/**
+ * The owner's authorization of a Task's work. A take back is a mark of its own (`off`), never a mark taken away, so the
+ * later of two copies always stands (src/plan-merge.ts).
+ */
+export interface Authorization {
+  /** When it was given, or taken back (ISO 8601). */
+  at: string;
+  off?: true;
+  /** What the Task waits for, in the Director's words; none while nothing is known to hold it. */
+  waits?: string;
+  /** When the Director last changed `waits`. */
+  checked?: string;
+}
+
+/** Whether the owner's word that its work may start stands. */
+export const isAuthorized = (i: Pick<PlanItem, "authorized">): boolean =>
+  i.authorized !== undefined && i.authorized.off !== true;
 
 /** One comment on a task. */
 export interface TaskNote {
@@ -347,6 +367,7 @@ const TASK_KEYS = [
   "hold",
   "notes",
   "accepted",
+  "authorized",
   "kind",
   "program",
   "feature",
@@ -690,6 +711,21 @@ export function validatePlan(value: unknown): string[] {
       out.push(
         `${at}.accepted: expected { words, at } with the owner's words and a time`,
       );
+    if (isTask && it.authorized !== undefined) {
+      const a = it.authorized;
+      const time = (v: unknown) =>
+        typeof v === "string" && !Number.isNaN(Date.parse(v));
+      if (
+        !isObject(a) ||
+        !time(a.at) ||
+        (a.off !== undefined && a.off !== true) ||
+        (a.waits !== undefined && typeof a.waits !== "string") ||
+        (a.checked !== undefined && !time(a.checked))
+      )
+        out.push(
+          `${at}.authorized: expected { at } with a time, and off, waits or checked`,
+        );
+    }
     if (isTask && it.notes !== undefined) {
       if (!Array.isArray(it.notes)) out.push(`${at}.notes: expected an array`);
       else
@@ -1993,8 +2029,124 @@ export function stampStatus(
     delete next.accepted;
     // It starts again now (task P30.SS1.SH1.T67): what was merged before this is not this round's work.
     next.started = at;
+    // And the owner's word to start it again.
+    if (isAuthorized(before)) next.authorized = markAt(before, at, true);
   }
   return next;
+}
+
+/** A new mark on `i`, always later than the one it has, even when a clock is behind. */
+function markAt(i: PlanItem, at: string, off: boolean): Authorization {
+  const was = i.authorized?.at;
+  const later =
+    was !== undefined && was >= at
+      ? new Date(Date.parse(was) + 1).toISOString()
+      : at;
+  return off ? { at: later, off: true } : { at: later };
+}
+
+/** Why the owner's word to start `i` changes nothing, or undefined when it may be given. */
+function notAuthorizable(i: PlanItem): string | undefined {
+  if (i.hold !== undefined)
+    return "is a decision; it is answered, never started";
+  if (i.kind === "rea")
+    return "is a REA task, which the Director never starts; start it with fleetctl dispatch";
+  if (i.status === "done") return "is done";
+  if (i.status === "doing" || i.status === "review")
+    return "is already being worked";
+  return undefined;
+}
+
+/** Whether an agent has started on `i` since its authorization. */
+const startedSince = (i: PlanItem): boolean =>
+  ["doing", "review", "done"].includes(i.status) ||
+  (i.status === "blocked" && (i.started ?? "") > (i.authorized?.at ?? ""));
+
+/**
+ * The owner authorizes the work of `id` to start, or takes that back (task P30.SS1.SH1.T109): a Task itself, and of
+ * anything above one every Task inside that is not done. Returns the Tasks whose mark changed. Only the owner or the
+ * supervisor runs this (`task authorize` refuses an agent).
+ */
+export async function authorizeItems(
+  root: string,
+  id: string,
+  on: boolean,
+  o: PlanOptions = {},
+): Promise<{ tasks: string[] }> {
+  return updatePlan<{ tasks: string[] }>(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const top = findItem(current, id);
+    if (top.level === "item")
+      throw new PlanError(
+        `${id} is a work item: it starts with its Task ${top.parent}`,
+      );
+    const kids = kidsOf(current);
+    const inside: PlanItem[] = [];
+    const walk = (i: PlanItem): void => {
+      if (i.level === "task") inside.push(i);
+      else for (const k of kids.get(i.id) ?? []) walk(k);
+    };
+    walk(top);
+    let wanted: PlanItem[];
+    if (on) {
+      const why = top.level === "task" ? notAuthorizable(top) : undefined;
+      if (why !== undefined) throw new PlanError(`${id} ${why}`);
+      const open = inside.filter((i) => notAuthorizable(i) === undefined);
+      if (open.length === 0) throw new PlanError(`${id} has no Task to start`);
+      wanted = open.filter((i) => !isAuthorized(i));
+    } else {
+      const given = inside.filter(isAuthorized);
+      wanted = given.filter((i) => !startedSince(i));
+      if (given.length > 0 && wanted.length === 0)
+        throw new PlanError(
+          `${id} is not taken back: an agent has started on ${given.length === 1 ? "it" : "every authorized Task in it"}`,
+        );
+    }
+    const tasks = wanted.map((i) => i.id);
+    if (tasks.length === 0) return { plan: undefined, result: { tasks } };
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) =>
+          wanted.includes(i) ? { ...i, authorized: markAt(i, at, !on) } : i,
+        ),
+      },
+      result: { tasks },
+    };
+  });
+}
+
+/** The Director's word on authorized Tasks: what each waits for, or undefined when nothing holds it any more. */
+export async function sayWaits(
+  root: string,
+  said: ReadonlyMap<string, string | undefined>,
+  o: PlanOptions = {},
+): Promise<void> {
+  await updatePlan<null>(root, o, (current) => {
+    let changed = false;
+    const checked = (o.planNow?.() ?? new Date()).toISOString();
+    const items = (current?.items ?? []).map((i) => {
+      if (!said.has(i.id) || i.authorized === undefined || !isAuthorized(i))
+        return i;
+      const waits = said.get(i.id);
+      if (i.authorized.waits === waits) return i;
+      changed = true;
+      return {
+        ...i,
+        authorized: {
+          at: i.authorized.at,
+          ...(waits === undefined ? {} : { waits }),
+          checked,
+        },
+      };
+    });
+    return {
+      plan:
+        current !== undefined && changed ? { ...current, items } : undefined,
+      result: null,
+    };
+  });
 }
 
 /** The plan alone, for a reason recorded at block time: nothing outside it is known. */

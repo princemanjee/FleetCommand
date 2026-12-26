@@ -10,12 +10,12 @@ import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { button, iconButton, iconEl, clear, demo, toast, PRIO, TASK_EN, TASK_COLOR, OK, WARN, BAD, fleetctlUrgent, fleetctlFor, readFileOn, isLocalFleet, machineShort, liveDown, silentText, fleetUnreachable, livePollNow, sleepMs } from "./lib.js";
 import { planFileOf, planItemsOf } from "./projectsplan.js";
-import { LEVELS, STATUSES, labelsFromExport, planLabelsCall } from "./planmodel.js";
+import { LEVELS, STATUSES, labelsFromExport, planLabelsCall, plural } from "./planmodel.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { draftsStore, OTHER_WINDOW } from "./drafts.js";
 import {
   SORTS, PRIORITY_IDS, priorityOf, stepMove, slotMove, dropAt, saveFields, saveOrder, saveNote, draftKey, packDraft, unpackDraft, changesOf, savedAlready, clashesOf,
-  fullPlan, readFull, FULL_MS, TITLE_MAX,
+  fullPlan, readFull, FULL_MS, TITLE_MAX, startable, authOf, authorizedIn, saveAuthorized,
 } from "./planedit.js";
 
 // What is open on screen; no plan data. It outlives a redraw, a page change and a reload of the page's code.
@@ -206,7 +206,7 @@ function withDetails(o, item) {
 }
 
 // ---------------------------------------------------------------- saving
-const HOW = { title: "title", desc: "details", priority: "priority", status: "status", order: "place" };
+const HOW = { title: "title", desc: "details", priority: "priority", status: "status", order: "place", authorized: "authorization" };
 const failTitle = (item, what) => `${item.id}: ${what.map((w) => HOW[w]).join(" and ")} not saved`;
 
 async function saveForm(o, item, cx) {
@@ -293,6 +293,15 @@ export function setStatus(o, item, value, cx) {
 }
 /** Whether an item's status comes from what is under it: any but a Task or work item, once it has more than work items below. */
 const followsBelow = (o, item) => item.level !== "task" && item.level !== "item" && (o.view.kids.get(item.id) ?? []).some((x) => x.level !== "item");
+/** Authorizes the item's work to start, or takes that back (task P30.SS1.SH1.T109). One press is the owner's word. */
+function authorize(o, item, tasks, on, cx) {
+  if (!o.ctx || !tasks.length || saveNote(o.ctx.key, item.id)?.state === "saving") return;
+  cx.spawn(async (cx) => {
+    const why = await saveAuthorized(o.ctx, item, tasks, on, send(o.ctx), { where: placeOf(o.ctx), redraw: () => cx.notify() });
+    if (why) toast(failTitle(item, ["authorized"]), sentence(why), "error"); else o.refresh(cx);
+    cx.notify();
+  });
+}
 const sentence = (s) => s[0].toUpperCase() + s.slice(1);
 const siblingsOf = (o, item) => (o.view.kids.get(item.parent != null && o.view.byId.has(item.parent) ? item.parent : "") ?? []).map((x) => x.id);
 function moveTo(o, item, move, cx) {
@@ -407,6 +416,8 @@ export function rowMark(o, t, item) {
   if (n?.state === "failed") return mark("alert", "Not saved", BAD, sentence(n.why ?? ""));
   if (unsaved(o, item.id)) return mark("pencil", "Unsaved edit", WARN, "Words typed here are not saved yet. Open it to go on.");
   if (n?.state === "saved" && Date.now() - n.at < SAVED_MS) return mark("check", "Saved", OK, savedWords(o, n));
+  const a = authOf(o.view, item);
+  if (a && !a.started) return h_flex().id(`mp-pe-${o.ns}-auth-mark-${item.id}`).flex_none().items_center().tooltip(`${authorizedAt(a.at)}. ${a.words}`).child(iconEl("play", a.state === "waiting" ? WARN : OK, 11));
   return null;
 }
 
@@ -497,6 +508,34 @@ const lines = (text) => String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
 const paragraphs = (t, id, text) => v_flex().id(id).children(lines(text).map((l) => (l.trim() === "" ? div().h(T.sp.md)
   : div().text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(l))));
 const clock = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "Authorized 14:20", with the day when that is not today. */
+function authorizedAt(iso) {
+  const d = new Date(iso), today = d.toDateString() === new Date().toDateString();
+  return `Authorized ${today ? "" : `${d.getDate()} ${MONTHS[d.getMonth()]} `}${clock(d.getTime())}`;
+}
+const MOST_WAITING = 5; // of a Ship's waiting Tasks, those named in its panel
+/** What became of the owner's word on the open item: when it was given, how its Tasks stand, and Take back while one has not started. */
+function authLine(o, t, item) {
+  const all = o.ctx ? authorizedIn(o.view, item) : [];
+  if (!all.length) return null;
+  const one = item.level === "task";
+  const count = (state) => all.filter((x) => x.state === state).length;
+  const words = one ? all[0].words : `${all.length} ${plural(o.names("task"), all.length)}: ${["working", "starting", "waiting"].filter(count).map((s) => `${count(s)} ${s}`).join(", ")}`;
+  const back = all.filter((x) => !x.started).map((x) => x.task);
+  const waiting = one ? [] : all.filter((x) => x.state === "waiting");
+  const color = all.some((x) => x.state === "waiting") ? WARN : OK;
+  const line = (text) => div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(text);
+  return h_flex().id(`mp-pe-${o.ns}-auth`).gap(T.sp.md).items_start()
+    .child(div().flex_none().pt(T.sp.xxs).child(iconEl("play", color, 13)))
+    .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
+      .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(`${authorizedAt(all.map((x) => x.at).sort().at(-1))} · ${words}`))
+      .children(waiting.slice(0, MOST_WAITING).map((x) => line(`${x.task.id}: ${x.words}`)))
+      .when(waiting.length > MOST_WAITING, (el) => el.child(line(`and ${waiting.length - MOST_WAITING} more`))))
+    .when(back.length > 0, (el) => el.child(button(t, `mp-pe-${o.ns}-take-back`, "Take back", (_e, cx) => authorize(o, item, back, false, cx), { small: true, ghost: true })
+      .tooltip(one ? "No agent has started: take the authorization back" : "Take it back for every Task no agent has started on")));
+}
 
 const savedWords = (o, n) => {
   const at = placeOf(o.ctx);
@@ -624,6 +663,8 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
   const step = (way) => (_e, cx) => moveStep(o, item, way, cx);
   const off = mine ? null : "Rows move only when the sort is My order";
   const dropped = U.dropped.get(k);
+  const fresh = o.ctx ? startable(o.view, item) : []; // what Start work covers
+  const auth = f ? null : authLine(o, t, item);
   return v_flex().id(`mp-pe-${o.ns}-panel`).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_start()
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
@@ -638,10 +679,13 @@ export function itemPanel(o, t, item, { path = "", status = null, progress = "",
       .when(Boolean(progress), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).child(progress))))
     .when(!o.ctx && Boolean(o.why), (el) => el.child(div().id(`mp-pe-${o.ns}-why`).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(o.why)))
     .when(Boolean(o.ctx) && !f, (el) => el.child(h_flex().gap(T.sp.sm).flex_wrap()
+      .when(fresh.length > 0, (x) => x.child(button(t, `mp-pe-${o.ns}-start`, item.level === "task" ? "Start work" : `Start work on ${fresh.length} ${plural(o.names("task"), fresh.length)}`, (_e, cx) => authorize(o, item, fresh, true, cx), { small: true, primary: true, iconName: "play" })
+        .tooltip("The Director starts it as soon as it can")))
       .child(act("edit", "pencil", "Edit", !reading, (_e, cx) => startEdit(o, item.id, cx), reading ? "Its details are still being read" : "Edit the title, details and priority (E)"))
       .child(act("up", "chevron-up", "Move up", mine && i > 0, step("up"), off ?? (i > 0 ? "Move up (Shift+Up on its row)" : "It is the first")))
       .child(act("down", "chevron-down", "Move down", mine && i >= 0 && i < ids.length - 1, step("down"), off ?? (i < ids.length - 1 ? "Move down (Shift+Down on its row)" : "It is the last")))
       .child(act("top", null, "To top", mine && i > 0, step("top"), off ?? (i > 0 ? "Move to the top (Shift+Home on its row)" : "It is the first")))))
+    .when(Boolean(auth), (el) => el.child(auth))
     .when(Boolean(noteLine(o, t, item)) && !f?.err && !(f && saveNote(o.ctx.key, item.id)?.state === "saved"), (el) => el.child(noteLine(o, t, item)))
     .when(Boolean(dropped) && !f, (el) => el.child(h_flex().id(`mp-pe-${o.ns}-dropped`).gap(T.sp.md).items_center()
       .child(div().text_size(T.text.xs).text_color(t.muted).child("Your changes were dropped."))
