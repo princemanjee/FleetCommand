@@ -402,6 +402,9 @@ export async function runDispatchCommand(
       o.out(
         `dispatched ${r.task} as ${r.address} (${r.class}${localRoute === null ? "" : ` on the local model ${localRoute.model}`}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
       );
+      o.out(
+        `starts from commit ${r.berth.commit.slice(0, 12)}${r.berth.base === undefined ? "" : ` (${r.berth.base})`}`,
+      );
       if (r.template !== undefined)
         o.out(
           `template ${r.template.slug} (${sourceWords(r.template.source, r.task)})`,
