@@ -17,6 +17,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   git: ["status", "files", "diff", "show", "log"],
   fs: ["tree", "read", "stat"],
   charter: ["check"],
+  clashes: [],
   spacedock: ["ls", "list", "show", "set"],
   source: ["add", "set", "ls", "list", "show", "rm", "remove"],
   berth: ["get", "return", "ls", "diff", "merge"],

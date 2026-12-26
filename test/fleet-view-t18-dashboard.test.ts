@@ -20,7 +20,7 @@ describe("Dashboard and status bar fixes (P1.SS2.SH1.T18 batch 3)", () => {
     dash = await import(pathToFileURL(joinPath(p, dir, "dashboard.js")).href);
   });
 
-  it("status bar counts blocked Commanders as waiting for orders even when tasksKnown is false", () => {
+  it("a Commander at a question asks, one at its prompt waits for orders", () => {
     setTerminalsList([
       {
         address: "t15",
@@ -54,11 +54,12 @@ describe("Dashboard and status bar fixes (P1.SS2.SH1.T18 batch 3)", () => {
       ],
       tasks: [],
     };
-    const withTasks = lib.shipCounts([proj], { tasksKnown: true });
-    const withoutTasks = lib.shipCounts([proj], { tasksKnown: false });
-    expect(withTasks.waiting).toBe(1);
-    expect(withoutTasks.waiting).toBe(1);
-    expect(withoutTasks.review).toBe(1);
+    // Each state has a figure of its own, by the one table of words (P30.SS1.SH1.T63).
+    expect(lib.shipCounts([proj])).toMatchObject({
+      asks: 1,
+      waiting: 1,
+      review: 0,
+    });
   });
 
   it("merges daily token usage across both machines for Dashboard Tokens today and chart", () => {

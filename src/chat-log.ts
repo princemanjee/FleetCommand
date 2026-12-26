@@ -86,14 +86,56 @@ export function newestLines(text: string, bytes: number): string {
   return keep.length ? `${keep.join("\n")}\n` : "";
 }
 
-/** The chat file's text built from a whole ledger's text: its chat records, the newest that fit. */
+const MAIN_VOICES = new Set(["ty", "first-mate", "director"]);
+/** A line of the main chat: the owner's, the First Mate's or the Director's, or an approval. */
+function isMainLine(line: string): boolean {
+  try {
+    const r = JSON.parse(line) as { kind?: string; data?: { from?: string } };
+    return (
+      r.kind?.startsWith("approval.") === true ||
+      (r.kind === "message.say" && MAIN_VOICES.has(r.data?.from ?? ""))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The records a trim keeps, in their order: the main chat's newest in at most three quarters of `bytes`, then the newest of
+ * the rest in what is left. The Ships' reports pushed 103 of the owner's 135 lines out of the PC's file (26 Dec 2026, task
+ * P30.SS1.SH1.T96).
+ */
+export function chatTail(text: string, bytes: number): string {
+  const lines = text.split("\n").filter((l) => l.trim() !== "");
+  const keep = new Set<number>();
+  let left = bytes;
+  const take = (main: boolean, floor: number) => {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const l = lines[i] as string;
+      if (isMainLine(l) !== main) continue;
+      const n = Buffer.byteLength(l, "utf8") + 1;
+      if (left - n < floor) return;
+      left -= n;
+      keep.add(i);
+    }
+  };
+  take(true, Math.floor(bytes / 4));
+  take(false, 0);
+  const out = lines.filter((_l, i) => keep.has(i));
+  return out.length ? `${out.join("\n")}\n` : "";
+}
+
+/** The chat file's text built from a whole ledger's text: its chat records, as many as a trim keeps (chatTail). */
 export function chatFromLedger(ledgerText: string): string {
   const out: string[] = [];
   for (const l of ledgerText.split("\n")) {
     const c = chatLine(l);
     if (c !== null) out.push(c);
   }
-  return newestLines(out.join(""), CHAT_LOG_KEEP);
+  const all = out.join("");
+  return Buffer.byteLength(all, "utf8") <= CHAT_LOG_KEEP
+    ? all
+    : chatTail(all, CHAT_LOG_KEEP);
 }
 
 /** Replace the file whole: by a rename, or (Windows refuses a rename over a file being read) in place. */
@@ -137,11 +179,8 @@ export function noteChat(ledgerFile: string, ledgerLine: string): void {
     const size = statSync(file).size;
     const add = Buffer.byteLength(line, "utf8");
     if (size + add > CHAT_LOG_TRIM_AT) {
-      const kept = newestLines(
-        readFileSync(file, "utf8"),
-        Math.max(0, CHAT_LOG_KEEP - add),
-      );
-      writeWhole(file, `${kept}${line}`);
+      // From the ledger (it holds this line already), so the owner's lines an earlier trim dropped come back.
+      writeWhole(file, chatFromLedger(readFileSync(ledgerFile, "utf8")));
       return;
     }
     appendFileSync(

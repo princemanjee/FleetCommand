@@ -209,6 +209,15 @@ describe("--fleet", () => {
     expect(last?.cwd).toBe("R:/repo");
   });
 
+  // Task P30.SS1.SH1.T62: a plan item's details are typed on one machine and kept on another.
+  test("words of several lines reach that fleet as they were typed", async () => {
+    const desc = 'First line.\n\n"Quoted" & 100% of $HOME\n- last';
+    const c = core([{ name: "mac", version: V, stdout: "", code: 0 }]);
+    const words = ["plan", "set", "P1", "--desc", desc, "--root", "/x"];
+    await runInFleet("mac", words, { ...capture().opts, connect: c.connect });
+    expect(c.execs.at(-1)?.argv).toEqual(["fleetctl", ...words]);
+  });
+
   test("task P10.SS1.SH1.T93: an answer herdr-core cut at its size limit fails and says so, not a success", async () => {
     const c = core([
       {

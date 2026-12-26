@@ -22,7 +22,7 @@ describe("palette: a row on another machine names it (P1.SS2.SH1.T11)", () => {
   });
 
   it("project, agent, start/stop and task rows all use it", () => {
-    expect(load).toContain("sub: on(`${(p.agents ?? []).length} agents`)");
+    expect(load).toContain("sub: on(agentsText(p))");
     expect(load).toContain('sub: on(p.loose ? "loose agent" : p.name)');
     expect(load.match(/sub: on\(p\.name\)/g)?.length).toBe(2);
     expect(load).toContain(

@@ -4,6 +4,7 @@
 // `BEARINGS_SCHEMA` is the JSON Schema (`fleetctl bearings --schema` prints it) and
 // `validateBearings` checks a document against it with the small subset of the language it uses.
 import type { BudgetWindow } from "./bridge-log.ts";
+import { countedPriority, pickOrder } from "./plan-order.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
 
 export interface HeldShip {
@@ -62,23 +63,6 @@ export interface SpacedockWork {
 }
 
 const RECENT_LIMIT = 5;
-const PRIORITY_RANK: Record<string, number> = {
-  urgent: 0,
-  high: 1,
-  normal: 2,
-  low: 3,
-};
-
-function workItem(i: PlanItem): WorkItem {
-  return {
-    id: i.id,
-    title: i.title,
-    status: i.status,
-    priority: i.priority ?? "normal",
-    ship: i.parent ?? "",
-    after: i.after ?? [],
-  };
-}
 
 /** The work of one plan: held decisions are not work, they appear under `decisions`. */
 export function planWork(
@@ -86,6 +70,16 @@ export function planWork(
 ): Omit<SpacedockWork, "spacedock" | "path"> {
   const tasks = plan.items.filter((i) => i.level === "task" && !i.hold);
   const byRef = (a: PlanItem, b: PlanItem) => (a.ref ?? 0) - (b.ref ?? 0);
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  // The priority it is picked by, so the queue reads the way the Director starts it (src/plan-order.ts).
+  const workItem = (i: PlanItem): WorkItem => ({
+    id: i.id,
+    title: i.title,
+    status: i.status,
+    priority: countedPriority(plan, i, byId).priority,
+    ship: i.parent ?? "",
+    after: i.after ?? [],
+  });
   return {
     inFlight: tasks
       .filter((i) => ["doing", "review", "blocked"].includes(i.status))
@@ -93,11 +87,7 @@ export function planWork(
       .map(workItem),
     queued: tasks
       .filter((i) => i.status === "todo" || i.status === "backlog")
-      .sort(
-        (a, b) =>
-          (PRIORITY_RANK[a.priority ?? "normal"] ?? 2) -
-            (PRIORITY_RANK[b.priority ?? "normal"] ?? 2) || byRef(a, b),
-      )
+      .sort(pickOrder(plan))
       .map(workItem),
     recent: tasks
       .filter((i) => i.status === "done")
