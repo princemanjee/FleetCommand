@@ -7,6 +7,8 @@
 //   * Items are matched by id. A field changed on one side only takes that side's value; a field changed on both
 //     sides to different values is a conflict: it is settled by a fixed rule (below) and listed for the First Mate
 //     with the value that was not kept, so nothing is lost.
+//   * A title, description, priority or order carries the time it was last edited (`edited`, src/plan-order.ts): of
+//     two values the later edit wins, so an older copy of the plan never puts back what the owner changed.
 //   * An id both sides added for different items (two machines each made the next task under one Ship, or the
 //     PC's P3 and the Mac's P3 are different Planets) is a collision: the item with the smaller subtree (ties: the
 //     incoming side) moves to the next free id, with its whole subtree and every reference to it, and the move is
@@ -17,6 +19,13 @@
 //   * With no common base (the migration), every item of each side is kept, and items of the same level and title
 //     under different ids are listed as possible duplicates (the FleetCommand docs work is P3 on one machine and
 //     P12 on the other).
+import {
+  EDIT_FIELDS,
+  type EditField,
+  mergeEdited,
+  sameButRetitled,
+  tidyKeys,
+} from "./plan-order.ts";
 import type {
   HoldState,
   Plan,
@@ -113,9 +122,12 @@ function norm(title: string): string {
   return title.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-/** One item, as two sides made it, is the same item: same level and same title. */
+/** One item, as two sides made it, is the same item: same level and same title, or one side changed its title. */
 function sameIdentity(a: PlanItem, b: PlanItem): boolean {
-  return a.level === b.level && norm(a.title) === norm(b.title);
+  return (
+    (a.level === b.level && norm(a.title) === norm(b.title)) ||
+    sameButRetitled(a, b)
+  );
 }
 
 function short(v: unknown): string {
@@ -251,6 +263,7 @@ const QUIET = new Set([
   "skills",
   "accepted",
   "blocked_reason",
+  "order",
 ]);
 
 function mergeItem(
@@ -276,7 +289,28 @@ function mergeItem(
     const vt = T[k];
     const vb = B?.[k];
     let v: unknown;
-    if (same(vo, vt)) v = vo;
+    const so = o.edited?.[k as EditField] ?? "";
+    const st = t.edited?.[k as EditField] ?? "";
+    if (k === "edited") v = mergeEdited(o.edited, t.edited);
+    else if (same(vo, vt)) v = vo;
+    else if ((EDIT_FIELDS as readonly string[]).includes(k) && so !== st) {
+      // The later edit wins, whatever the base says.
+      const keepT = st > so;
+      v = keepT ? vt : vo;
+      const lost = keepT ? vo : vt;
+      // Two real edits: the one not kept is listed.
+      if ((keepT ? so : st) !== "" && !same(lost, vb) && !QUIET.has(k))
+        conflict(ctx, {
+          kind: "field",
+          id: o.id,
+          field: k,
+          kept: v,
+          other: lost,
+          line: `${o.id} ${k}: kept ${short(v)} (${keepT ? ctx.theirs : ctx.ours}, the later edit) over ${short(lost)} (${keepT ? ctx.ours : ctx.theirs})`,
+        });
+    } else if (k === "order" && (vo === undefined || vt === undefined))
+      // An order is changed, never taken off: a copy without one is an older copy.
+      v = vo ?? vt;
     else if (B !== undefined && same(vo, vb)) {
       v = vt;
       if (k === "status") statusFrom = "t";
@@ -298,7 +332,7 @@ function mergeItem(
     else out.blocked_reason = from.blocked_reason;
   }
   if (out.status !== "blocked") delete out.blocked_reason;
-  return out as unknown as PlanItem;
+  return tidyKeys(out as unknown as PlanItem);
 }
 
 /** A field both sides changed to different values: the rule for it, and a listed conflict unless it is quiet. */
@@ -578,6 +612,23 @@ export function mergePlans(
     labels: pick(base?.labels, o.labels, t.labels),
     items,
   };
+  // Keys this fleetctl does not know (a newer one's) are kept (task P30.SS1.SH1.T73): a value one side changed
+  // is taken, one a side removed goes, and where both changed it this side's stays.
+  const known = new Set(["title", "project", "labels", "items", "conflicts"]);
+  const O = ours as unknown as Record<string, unknown>;
+  const T = theirs as unknown as Record<string, unknown>;
+  const B = (base ?? {}) as unknown as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(O), ...Object.keys(T)])) {
+    if (known.has(k)) continue;
+    const v = same(O[k], T[k])
+      ? O[k]
+      : same(O[k], B[k])
+        ? T[k]
+        : same(T[k], B[k])
+          ? O[k]
+          : (O[k] ?? T[k]);
+    if (v !== undefined) (plan as unknown as Record<string, unknown>)[k] = v;
+  }
   const conflicts = [
     ...mergeConflicts(base?.conflicts, ours.conflicts, theirs.conflicts),
     ...ctx.added,

@@ -1,0 +1,24 @@
+[5.9s] ---- 1. two machines: 4 work, 1 waits for orders on a blocked Task, 1 asks a question, one sleeps, one ended
+[6.2s] PASS agent ls says 4 working
+[6.2s] PASS the window says 4 working (0.0 s)
+[6.3s] PASS the same names: cmd-p1.ss1.sh1.t1, cmd-p2.ss1.sh1.t1, cmd-p2.ss1.sh1.t2, first-mate
+[6.5s] PASS 6 run: agent ls 6, the window 6, processes 6
+[6.5s] PASS one sleeps; the one that ended, which the store still says works, is not counted with it ({"working":4,"running":6,"asleep":1,"names":["first-mate","cmd-p1.ss1.sh1.t1","cmd-p2.ss1.sh1.t1","cmd-p2.ss1.sh1.t2"],"away":[],"unheard":0})
+[8.9s]    1 dashboard, round 1: not yet /Agents working/ /of 6 running/
+[11.3s]    1 map, round 1: not yet /4 working[^\w\n]+[1iIl] waiting for orders[^\w\n]+[1iIl] Task blocked, waits on you/i
+[32.0s]    1 dashboard, round 2: not yet /of 6 running/ /[1iIl] waiting for orde/
+[39.5s] PASS step 1: 9 pictures loaded, each says 4 working of 6
+[39.5s] ---- 2. one starts, one ends
+[41.0s] PASS the ended one is gone (1.4 s)
+[42.0s] PASS the started one is there (1.0 s)
+[42.1s] PASS the same names: cmd-p2.ss1.sh1.t1, cmd-p2.ss1.sh1.t2, cmd-p2.ss1.sh1.t4, first-mate
+[42.3s] PASS 6 run: agent ls 6, the window 6, processes 6
+[54.9s] PASS step 2: 5 pictures loaded, each says 4 working of 6
+[54.9s] ---- 3. anchorage is cut off
+[56.2s] PASS none of anchorage's agents is counted (1.3 s)
+[56.4s] PASS the same names as agent ls: first-mate
+[56.4s] PASS 2 run here; the 4 that ran on anchorage are named and not counted ({"working":1,"running":2,"asleep":1,"names":["first-mate"],"away":["anchorage"],"unheard":4})
+[79.4s] PASS step 3: 9 pictures loaded, each says 1 working of 2
+[79.4s] draws the runtime cut off: {"cut":{},"slowestMs":{"sidebar dashboard":21,"chat":3,"status":5,"header":2,"view dashboard":30,"sidebar map":18,"view map":13,"lights":2,"sidebar topology":15,"view topology":2,"sidebar machines":46,"view machines":9,"sidebar project/agents":16,"view project/agents":8,"sidebar tasks-page":26,"view tasks-page":3,"sidebar projects-page":14,"view projects-page":10,"sidebar shipslog":17,"view shipslog":2,"sidebar project/agent":21,"view project/agent":7}}
+[79.4s] PASS the window reports no error but the cut ()
+[80.2s] all checks passed

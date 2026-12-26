@@ -37,6 +37,16 @@ import { type FoldResult, foldPlan } from "./plan-fold.ts";
 import { syncHomeSoon } from "./plan-home.ts";
 import type { PlanConflict } from "./plan-merge.ts";
 import {
+  EDIT_FIELDS,
+  type Edited,
+  markEdited,
+  ordersFor,
+  type Place,
+  planOrder,
+  siblingsOf,
+  tidyKeys,
+} from "./plan-order.ts";
+import {
   type Incoming,
   incoming,
   keepBeforeShared,
@@ -134,8 +144,18 @@ export interface PlanItem {
   ref?: number;
   /** Tasks only: ids of the tasks that must be done first. */
   after?: string[];
-  /** Tasks only. */
+  /**
+   * How urgent it is, at any level (task P30.SS1.SH1.T61); with none of its own, an item shows its parent's
+   * (src/plan-order.ts).
+   */
   priority?: Priority;
+  /** Its place among its siblings, smallest first; those with none come after, as the plan has them (`plan move`). */
+  order?: number;
+  /**
+   * When its title, description, priority and order were last edited (ISO 8601), so an older copy of the plan never
+   * puts back what an edit replaced (src/plan-merge.ts, src/plan-fold.ts).
+   */
+  edited?: Edited;
   /** Tasks only: the agent the task is for, set by `task add|set --assignee`, `task assign` and `task handoff`; `dispatch` still puts the Commander on it. */
   assignee?: string;
   /** Tasks only: skill names from the owner's skills library copied into the Berth at dispatch (task P18.SS4.SH1.T1). */
@@ -308,24 +328,6 @@ export interface Plan {
   items: PlanItem[];
 }
 
-const PLAN_KEYS = ["title", "project", "labels", "items"];
-const BASE_KEYS = [
-  "id",
-  "level",
-  "parent",
-  "title",
-  "status",
-  "desc",
-  "pr",
-  "verification",
-  "created",
-  "started",
-  "completed",
-  "blocked_reason",
-  "machine",
-  "detail",
-  "detail_sources",
-];
 /** An agent template's slug (src/agent-templates.ts): lower-case words joined by "-". */
 const AGENT_SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -339,7 +341,6 @@ function assertAgentSlug(slug: string): void {
 const TASK_KEYS = [
   "ref",
   "after",
-  "priority",
   "assignee",
   "skills",
   "agent",
@@ -410,23 +411,7 @@ function validateHold(
 ): string[] {
   if (!isObject(h)) return [": expected an object"];
   const out: string[] = [];
-  const keys = [
-    "origin",
-    "prompt",
-    "options",
-    "multi",
-    "kind",
-    "expires",
-    "reasons",
-    "state",
-    "until",
-    "answer",
-    "source",
-    "copyOf",
-    "publish",
-  ];
-  for (const k of Object.keys(h))
-    if (!keys.includes(k)) out.push(`.${k}: unknown key`);
+  // A key this fleetctl does not know is a newer fleetctl's: kept, never a problem (task P30.SS1.SH1.T73).
   if (typeof h.origin !== "string" || byId.get(h.origin)?.level !== "task")
     out.push(`.origin: expected the id of a task`);
   if (typeof h.prompt !== "string" || h.prompt === "")
@@ -524,8 +509,6 @@ function validateVerification(v: unknown): string[] {
   if (!isObject(v)) return [": expected an object"];
   const out: string[] = [];
   const keys = ["head", "updated_at"];
-  for (const k of Object.keys(v))
-    if (!keys.includes(k) && !isSectorName(k)) out.push(`.${k}: unknown key`);
   if (v.head !== undefined && (typeof v.head !== "string" || v.head === ""))
     out.push(".head: expected a non-empty string");
   for (const s of Object.keys(v))
@@ -548,8 +531,9 @@ function validateVerification(v: unknown): string[] {
 export function validatePlan(value: unknown): string[] {
   const out: string[] = [];
   if (!isObject(value)) return ["the plan is not a JSON object"];
-  for (const k of Object.keys(value))
-    if (!PLAN_KEYS.includes(k)) out.push(`${k}: unknown key`);
+  // A key this fleetctl does not know, on the plan or on an item, is a newer fleetctl's (task P30.SS1.SH1.T73):
+  // it is kept through read, merge and write and is never a problem. Calling it one made a machine take the plan
+  // home's copy for "not a plan" and send its own over it.
   for (const k of ["title", "project"] as const)
     if (typeof value[k] !== "string") out.push(`${k}: expected a string`);
   const labels = value.labels;
@@ -609,6 +593,23 @@ export function validatePlan(value: unknown): string[] {
         /[\r\n]/.test(it.machine))
     )
       out.push(`${at}.machine: expected a non-empty single-line string`);
+    if (it.priority !== undefined && !oneOf(PRIORITIES, it.priority))
+      out.push(`${at}.priority: expected one of ${quoted(PRIORITIES)}`);
+    if (it.order !== undefined && !Number.isFinite(it.order))
+      out.push(`${at}.order: expected a number`);
+    if (it.edited !== undefined) {
+      if (!isObject(it.edited)) out.push(`${at}.edited: expected an object`);
+      else
+        for (const [k, v] of Object.entries(it.edited))
+          if (
+            !oneOf(EDIT_FIELDS, k) ||
+            typeof v !== "string" ||
+            Number.isNaN(Date.parse(v))
+          )
+            out.push(
+              `${at}.edited.${k}: expected a time, under one of ${quoted(EDIT_FIELDS)}`,
+            );
+    }
     if (it.detail !== undefined)
       for (const p of detailProblems(it.detail)) out.push(`${at}.detail${p}`);
     if (it.detail_sources !== undefined) {
@@ -627,9 +628,7 @@ export function validatePlan(value: unknown): string[] {
 
     const isTask = it.level === "task";
     for (const k of Object.keys(it))
-      if (!BASE_KEYS.includes(k) && !TASK_KEYS.includes(k))
-        out.push(`${at}.${k}: unknown key`);
-      else if (!isTask && TASK_KEYS.includes(k))
+      if (!isTask && TASK_KEYS.includes(k))
         out.push(`${at}.${k}: only a task has this key`);
     if (isTask) {
       if (
@@ -664,8 +663,6 @@ export function validatePlan(value: unknown): string[] {
           if (it[k] !== undefined)
             out.push(`${at}.${k}: only a REA task (kind "rea") has this key`);
       if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
-      if (!oneOf(PRIORITIES, it.priority))
-        out.push(`${at}.priority: expected one of ${quoted(PRIORITIES)}`);
       if (!Array.isArray(it.after)) out.push(`${at}.after: expected an array`);
       else
         for (const a of it.after as unknown[]) {
@@ -1016,7 +1013,11 @@ export async function foldIntoPlan(
     if (problems.length > 0)
       throw new PlanError("the folded plan would be invalid", problems);
     // A run that changes nothing (the same plan folded again) writes nothing.
-    if (res.added.length === 0 && plain.items.length === current.items.length)
+    if (
+      res.added.length === 0 &&
+      res.edited.length === 0 &&
+      plain.items.length === current.items.length
+    )
       return res;
     writeAtomic(file, serializePlan(plain));
     if (sharingOn(r)) writeShared(r, plain, conflicts ?? []);
@@ -1460,8 +1461,9 @@ export function rolledItems(plan: Plan): PlanItem[] {
   });
 }
 
+/** The items `f` asks for, in the owner's order: each item, then everything under it (src/plan-order.ts). */
 export function listItems(plan: Plan, f: ListFilter = {}): PlanItem[] {
-  return rolledItems(plan).filter(
+  return planOrder(rolledItems(plan)).filter(
     (i) =>
       (f.level === undefined || i.level === f.level) &&
       (f.status === undefined || i.status === f.status) &&
@@ -1746,14 +1748,14 @@ export async function addItem(
       input.kind !== undefined ||
       input.ref !== undefined ||
       input.after !== undefined ||
-      input.priority !== undefined ||
       input.assignee !== undefined ||
       input.skills !== undefined ||
       input.agent !== undefined
     )
       throw new PlanError(
-        "ref, after, priority, assignee, skills and agent belong to tasks only",
+        "ref, after, assignee, skills and agent belong to tasks only",
       );
+    else if (input.priority !== undefined) item.priority = input.priority;
     if (current.items.some((i) => i.id === item.id))
       throw new PlanError(`an item with id ${item.id} already exists`);
     return {
@@ -1770,7 +1772,8 @@ export interface ItemChanges {
   status?: Status;
   ref?: number;
   after?: string[];
-  priority?: Priority;
+  /** At any level; "" takes it off, so the item shows its parent's. */
+  priority?: Priority | "";
   /** The agent the task is for; "" takes it off. */
   assignee?: string;
   /** Skills copied into the Berth at dispatch; `[]` clears them. */
@@ -1786,12 +1789,21 @@ export interface ItemChanges {
 /** The `detail` key of why a Task needs no work item: `GATE_KEYS.noItems` of the plan gate (src/plan-gate.ts). */
 const NO_ITEMS_KEY = "no_work_items";
 
+/** The most characters a title takes; FleetView's form has the same (planedit.js TITLE_MAX). A longer one already in a plan stays. */
+export const TITLE_MAX = 200;
+export function checkTitle(title: string): void {
+  if (title.length > TITLE_MAX)
+    throw new PlanError(
+      `the title has ${title.length} characters; ${TITLE_MAX} is the most. Put the rest in the details`,
+    );
+}
+
 /** Change fields of one item; returns the item and the names of the fields that changed. */
 export async function setItem(
   root: string,
   id: string,
   changes: ItemChanges,
-  o: PlanOptions = {},
+  o: PlanOptions & { byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; changed: string[]; before: PlanItem }> {
   return updatePlan(root, o, (current) => {
     if (current === undefined)
@@ -1801,6 +1813,8 @@ export async function setItem(
     const before = findItem(current, id);
     if (changes.title !== undefined && /[\r\n]/.test(changes.title))
       throw new PlanError("the title must be a single line");
+    if (changes.title !== undefined && changes.title !== before.title)
+      checkTitle(changes.title);
     if (changes.status === "done" && before.status !== "done")
       assertCanComplete(current, before);
     const next: PlanItem =
@@ -1812,6 +1826,15 @@ export async function setItem(
           )
         : { ...before };
     const changed: string[] = [];
+    if (
+      changes.status === "blocked" &&
+      o.byHand === true &&
+      next.level === "task" &&
+      next.blocked_reason === undefined
+    ) {
+      next.blocked_reason = HAND_BLOCK;
+      changed.push("blocked_reason");
+    }
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
     if (changes.agent !== undefined) {
@@ -1856,7 +1879,13 @@ export async function setItem(
         changed.push("no-items");
         continue;
       }
-      if ((k === "assignee" || k === "machine" || k === "agent") && v === "") {
+      if (
+        (k === "assignee" ||
+          k === "machine" ||
+          k === "agent" ||
+          k === "priority") &&
+        v === ""
+      ) {
         if (before[k] !== undefined) changed.push(k);
         delete next[k];
         continue;
@@ -1881,12 +1910,71 @@ export async function setItem(
         changed.push(k);
       (next as unknown as Record<string, unknown>)[k] = v;
     }
-    const items = current.items.map((i) => (i.id === id ? next : i));
+    const item = markEdited(
+      next,
+      changed,
+      (o.planNow?.() ?? new Date()).toISOString(),
+    );
+    const items = current.items.map((i) => (i.id === id ? item : i));
     return {
       plan: changed.length === 0 ? undefined : { ...current, items },
-      result: { item: next, changed, before },
+      result: { item, changed, before },
     };
   });
+}
+
+/**
+ * Put item `id` at `place` among its siblings (task P30.SS1.SH1.T61): the items under the same parent, or the
+ * Planets. Its id never changes. Returns the siblings in their order and whether anything moved.
+ */
+export async function placeItem(
+  root: string,
+  id: string,
+  place: Place,
+  o: PlanOptions = {},
+): Promise<{ siblings: PlanItem[]; changed: boolean }> {
+  return updatePlan<{ siblings: PlanItem[]; changed: boolean }>(
+    root,
+    o,
+    (current) => {
+      if (current === undefined) throw new PlanError(NO_PLAN);
+      const before = findItem(current, id);
+      const siblings = siblingsOf(current, before);
+      const beside =
+        "above" in place
+          ? place.above
+          : "below" in place
+            ? place.below
+            : undefined;
+      if (beside !== undefined) {
+        if (beside === id)
+          throw new PlanError(`${id} cannot be moved next to itself`);
+        findItem(current, beside);
+        if (!siblings.some((i) => i.id === beside))
+          throw new PlanError(
+            `${beside} is not a sibling of ${id}: an item moves among ${before.parent === null ? "the epics" : `the items under ${before.parent}`}; list them with fleetctl plan list ${before.parent === null ? "--level epic" : `--parent ${before.parent}`}`,
+          );
+      }
+      const orders = ordersFor(siblings, id, place);
+      if (orders.size === 0)
+        return { plan: undefined, result: { siblings, changed: false } };
+      const at = (o.planNow?.() ?? new Date()).toISOString();
+      const plan: Plan = {
+        ...current,
+        items: current.items.map((i) => {
+          const order = orders.get(i.id);
+          if (order === undefined) return i;
+          const next = { ...i, order };
+          // Only the moved item is the owner's edit: a sibling numbered on the way gives way to a real move of it.
+          return i.id === id ? markEdited(next, ["order"], at) : tidyKeys(next);
+        }),
+      };
+      return {
+        plan,
+        result: { siblings: siblingsOf(plan, before), changed: true },
+      };
+    },
+  );
 }
 
 /** The item with its new status and the dates and reason that status brings. */
@@ -1901,7 +1989,11 @@ export function stampStatus(
   else delete next.completed;
   if (status !== "blocked") delete next.blocked_reason;
   // A done task that is reopened needs the owner's acceptance again.
-  if (before.status === "done" && status !== "done") delete next.accepted;
+  if (before.status === "done" && status !== "done") {
+    delete next.accepted;
+    // It starts again now (task P30.SS1.SH1.T67): what was merged before this is not this round's work.
+    next.started = at;
+  }
   return next;
 }
 
@@ -1922,6 +2014,14 @@ export const VERB_STATUS = {
 export type StatusVerb = keyof typeof VERB_STATUS;
 
 /**
+ * The reason recorded when the First Mate or the owner blocks a Task and gives none (task P30.SS1.SH1.T72). A Task
+ * blocked with a reason is never reopened by the automatic Unblock it (src/outside-block.ts); on 25 Dec one the
+ * First Mate had blocked with no reason was, and an agent was started on it again.
+ */
+export const HAND_BLOCK =
+  "Set by hand, no reason given; it stays blocked until it is lifted by hand.";
+
+/**
  * Move an item to the status a verb names. A finished item cannot be started or blocked (set
  * its status to reopen it); doing the same thing twice changes nothing.
  */
@@ -1929,7 +2029,7 @@ export async function moveItem(
   root: string,
   id: string,
   verb: StatusVerb,
-  o: PlanOptions & { reason?: string } = {},
+  o: PlanOptions & { reason?: string; byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
   const status: Status = VERB_STATUS[verb];
   const r = await updatePlan<{
@@ -1946,12 +2046,17 @@ export async function moveItem(
       throw new PlanError("--reason belongs to block only");
     if (before.status === status) {
       // Blocking again with a reason records the reason; anything else changes nothing.
+      const reason =
+        o.reason ??
+        (o.byHand === true && before.blocked_reason === undefined
+          ? HAND_BLOCK
+          : undefined);
       if (
         verb === "block" &&
-        o.reason !== undefined &&
-        before.blocked_reason !== o.reason
+        reason !== undefined &&
+        before.blocked_reason !== reason
       ) {
-        const again: PlanItem = { ...before, blocked_reason: o.reason };
+        const again: PlanItem = { ...before, blocked_reason: reason };
         return {
           plan: {
             ...current,
@@ -1983,6 +2088,7 @@ export async function moveItem(
       const implied = impliedReason(current, next, NO_OUTSIDE_CHECKS);
       if (implied !== undefined)
         next.blocked_reason = formatBlockReason(implied);
+      else if (o.byHand === true) next.blocked_reason = HAND_BLOCK;
     }
     return {
       plan: {

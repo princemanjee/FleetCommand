@@ -91,6 +91,59 @@ describe("the Prompts tab's data", () => {
     expect(args(2)).toContain("3");
   });
 
+  // Task P30.SS1.SH1.T91: the owner, 25 Dec 18:29, "decisions show 1 for deskcam.. but there is no listing in qhich a
+  // choice needs ot be selected". The 1 was a permission prompt, counted on the Decisions tab and listed under Prompts.
+  const prompt = (over: Record<string, unknown> = {}) => ({
+    key: "T1.D1",
+    kind: "permission",
+    state: "open",
+    answer: null,
+    expires: "2099-01-01T00:00:00.000Z",
+    ...over,
+  });
+  const decision = { key: "T1.D2", kind: "decision", state: "open" };
+  const now = Date.parse("2026-12-25T18:29:00Z");
+
+  test("each tab counts only what it lists", () => {
+    const c = mod.groupCounts([prompt(), decision], 0, 0, now);
+    expect(c.waiting).toBe(2);
+    expect(c.prompts).toBe(1);
+    expect(mod.tabWaiting(c, "decisions")).toBe(1);
+    expect(mod.tabWaiting(c, "prompts")).toBe(1);
+    // A blocked plan Task is listed on the Decisions tab.
+    const withPlan = mod.groupCounts([prompt()], 2, 0, now);
+    expect(mod.tabWaiting(withPlan, "decisions")).toBe(2);
+    expect(mod.tabWaiting(withPlan, "prompts")).toBe(1);
+    expect(mod.tabTotal([c, withPlan], "decisions")).toBe(3);
+    expect(mod.tabTotal([c, withPlan], "prompts")).toBe(2);
+  });
+
+  test("when the only open items are prompts, the Decisions tab says so and points to Prompts", () => {
+    const only = mod.groupCounts([prompt()], 0, 0, now);
+    expect(mod.tabWaiting(only, "decisions")).toBe(0);
+    expect(mod.onlyPromptsNote([only])).toBe(
+      "No decision waits on you. 1 permission prompt waits on you: open Prompts.",
+    );
+    const both = mod.groupCounts([prompt(), decision], 0, 0, now);
+    expect(mod.onlyPromptsNote([both])).toBe("");
+    expect(mod.onlyPromptsNote([mod.groupCounts([], 0, 0, now)])).toBe("");
+  });
+
+  test("a prompt past its expiry is open nowhere", () => {
+    const old = prompt({ expires: "2026-12-25T18:00:00.000Z" });
+    expect(mod.promptExpired(old, now)).toBe(true);
+    expect(mod.promptOpen(old, now)).toBe(false);
+    expect(mod.promptOpen(prompt(), now)).toBe(true);
+    const c = mod.groupCounts([old, decision], 0, 0, now);
+    expect(c.waiting).toBe(1);
+    expect(c.prompts).toBe(0);
+    expect(mod.tabWaiting(c, "prompts")).toBe(0);
+    // A decision carries no expiry of this kind: it stays open.
+    expect(
+      mod.promptExpired({ ...decision, expires: "2020-01-01T00:00:00Z" }, now),
+    ).toBe(false);
+  });
+
   test("the expiry reads as minutes left", () => {
     const now = Date.parse("2026-12-19T10:00:00Z");
     expect(mod.expiresNote("2026-12-19T10:12:30Z", now)).toBe(
