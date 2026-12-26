@@ -32,14 +32,16 @@ import {
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { stripBom } from "./paths.ts";
-import { type MergeResult, mergePlans } from "./plan-merge.ts";
+import { tryWithLedgerLockSync } from "./ledger.ts";
+import { type MergeResult, mergePlans, type SharedPlan } from "./plan-merge.ts";
+import { copyFor, OLD_PLAN_REL } from "./plan-old.ts";
 import {
   parseShared,
   SHARED_PLAN_REL,
   serializeShared,
   stripConflicts,
 } from "./plan-share.ts";
-import { validatePlan } from "./plan-store.ts";
+import { planPath, validatePlan } from "./plan-store.ts";
 import {
   hasGitHubOrigin,
   publicPushProblem,
@@ -367,8 +369,8 @@ function carry(
   let renamed: MergeResult["renamed"] = [];
   try {
     mkdirSync(scratch, { recursive: true });
-    // The shared plan. Its copy for older builds is not merged: origin's stands, and each checkout makes its own.
     const planFile = SHARED_PLAN_REL;
+    let mergedPlan: SharedPlan | undefined;
     // The plan first: an id both sides gave to different items is moved, and its decision file with it.
     const ordered = [...changed].sort(
       (a, b) => Number(b === planFile) - Number(a === planFile),
@@ -402,6 +404,7 @@ function carry(
         if (bad.length > 0)
           return { problem: `the plan did not merge: ${bad[0]}` };
         renamed = r.renamed;
+        mergedPlan = r.plan;
         const out = join(scratch, "plan.json");
         writeFileSync(
           out,
@@ -411,6 +414,23 @@ function carry(
         if (blob === undefined)
           return { problem: "the merged plan was not stored" };
         put.set(path, blob);
+        continue;
+      }
+      if (path === OLD_PLAN_REL && mergedPlan !== undefined) {
+        // The copy for older builds is made from the merged plan, not merged; one an older build changed stays.
+        const plan = mergedPlan;
+        const its =
+          there === undefined
+            ? undefined
+            : text(root, ["cat-file", "blob", there]);
+        const copy = tryWithLedgerLockSync(planPath(root), () =>
+          copyFor(root, plan, its),
+        )?.value;
+        if (copy === undefined) continue;
+        const out = join(scratch, "copy.json");
+        writeFileSync(out, copy);
+        const blob = text(root, ["hash-object", "-w", "--no-filters", out]);
+        if (blob !== undefined) put.set(path, blob);
         continue;
       }
       if (there === was) {

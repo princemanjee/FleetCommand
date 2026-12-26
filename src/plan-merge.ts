@@ -1,5 +1,5 @@
 // Plan merge (task P8.SS1.SH1.T90): one plan for a project on every machine. The plan travels with the project in
-// git as `.fleet-plan/plan.json` (src/plan-share.ts), so two machines can each change it before they meet. This is
+// git as `.fleet-plan/v2/plan.json` (src/plan-share.ts), so two machines can each change it before they meet. This is
 // the one merge used everywhere the two meet: git's merge of the file (`fleetctl plan merge-driver`), a machine
 // taking in a pulled plan, and the first meeting of two plans made apart before the plan was shared (the
 // migration, with no common base). Pure: no files, no git.

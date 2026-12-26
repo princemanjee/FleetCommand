@@ -1,15 +1,16 @@
 // The plan travels with the project in git (task P8.SS1.SH1.T90). The plan used to live only in each machine's
 // `.fleet/ledger/plan.json`, which git never sees, so one project had a different plan on each machine. Now the
-// plan is also `.fleet-plan/plan.json` at the repository's root, tracked by git like the decision files of T84:
+// plan is also `.fleet-plan/v2/plan.json` at the repository's root, tracked by git like the decision files of T84
+// (`.fleet-plan/plan.json` beside it is what older builds read and write: src/plan-old.ts):
 //
 //   * every plan write (src/plan-store.ts, `updatePlan`) writes both files under the plan's lock, and a background
 //     `fleetctl hold commit` commits `.fleet-plan/` (with `.fleet-decisions/`) on the checkout's own branch and
 //     pushes it under T84's rule (only when every unpushed commit is plan or decision files, as a fast-forward);
-//   * a pull (or any git merge) brings the other machines' plan into `.fleet-plan/plan.json`; git merges two
+//   * a pull (or any git merge) brings the other machines' plan into `.fleet-plan/v2/plan.json`; git merges two
 //     changed copies with `fleetctl plan merge-driver` (registered in the checkout's git config and named in
-//     `.fleet-plan/.gitattributes`), which is the three-way merge of src/plan-merge.ts;
+//     `.fleet-plan/v2/.gitattributes`), which is the three-way merge of src/plan-merge.ts;
 //   * the next read or write here sees the file differ from the copy this machine last wrote or took
-//     (`.fleet/ledger/plan.shared-base.json`) and takes it in: the local plan file becomes the shared one, or, when
+//     (`.fleet/ledger/plan.v2-shared-base.json`) and takes it in: the local plan file becomes the shared one, or, when
 //     this machine also changed its plan meanwhile, the merge of both. So after a normal pull every machine reads
 //     the same plan.
 //   * the first time (the migration): a machine whose repository has no shared plan yet shares its own; a machine
@@ -56,7 +57,7 @@ import {
   type SharedPlan,
   stable,
 } from "./plan-merge.ts";
-import { OLD_PLAN_REL, settleOld } from "./plan-old.ts";
+import { isCopy, OLD_PLAN_REL, settleOld } from "./plan-old.ts";
 import {
   covers,
   keptBefore,
@@ -638,6 +639,12 @@ export function runMergeDriver(
       code: 1,
       line: `not merged: ${ours === undefined ? "this side's" : "the other side's"} plan is not a valid plan`,
     };
+  // The file older builds know: a copy nobody changed says nothing of its own, the shared plan has it all. It is made
+  // again from the merged plan at the next read.
+  if (isCopy(theirs) || isCopy(ours)) {
+    if (!isCopy(theirs)) copyFileSync(theirsFile, oursFile);
+    return { code: 0, line: "merged the plan's copy for older FleetCommands" };
+  }
   const b =
     base === undefined || base.trim() === "" ? undefined : parseShared(base);
   const r = mergePlans(b, ours, theirs, {
@@ -697,17 +704,36 @@ export async function finishUnmergedPlan(
   root: string,
   o: { machine?: string; now?: string } = {},
 ): Promise<string | undefined> {
+  // The file older builds know first: what one of them changed is then taken in with the shared plan.
   let line: string | undefined;
-  for (const rel of [OLD_PLAN_REL, SHARED_PLAN_REL])
-    line = (await finishUnmerged(root, rel, o)) ?? line;
-  return line;
+  for (const rel of [OLD_PLAN_REL, SHARED_PLAN_REL]) {
+    const r = await finishUnmerged(root, rel, o);
+    if (r === undefined) continue;
+    if (!r.done) return r.line;
+    line = r.line;
+  }
+  if (line === undefined) return undefined;
+  await withLedgerLock(ledgerFile(root, "plan.json"), {}, () => {
+    settleOld(root);
+  });
+  runGitHidden(root, ["add", "--", OLD_PLAN_REL, SHARED_PLAN_REL]);
+  const left = runGitHidden(root, ["diff", "--name-only", "--diff-filter=U"]);
+  const inMerge =
+    runGitHidden(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code ===
+    0;
+  if (left.out !== "" || !inMerge)
+    return `${line}; staged (other files are still unmerged)`;
+  const c = runGitHidden(root, ["commit", "--no-edit"]);
+  return c.code === 0
+    ? `${line}; the merge is committed`
+    : `${line}; the merge is staged (commit: ${(c.err || c.out).split(/\r?\n/).pop()})`;
 }
 
 async function finishUnmerged(
   root: string,
   rel: string,
   o: { machine?: string; now?: string },
-): Promise<string | undefined> {
+): Promise<{ done: boolean; line: string } | undefined> {
   const u = runGitHidden(root, ["ls-files", "-u", "--", rel]);
   if (u.code !== 0 || u.out === "") return undefined;
   const stage = (n: number) => {
@@ -728,7 +754,7 @@ async function finishUnmerged(
       files[2] as string,
       { ...o, root },
     );
-    if (r.code !== 0) return r.line;
+    if (r.code !== 0) return { done: false, line: r.line };
     const merged = readFileSync(files[1] as string, "utf8");
     const ours = stage(2);
     await withLedgerLock(ledgerFile(root, "plan.json"), {}, () => {
@@ -738,17 +764,7 @@ async function finishUnmerged(
     });
     clearUnreadable(root, "here");
     runGitHidden(root, ["add", "--", rel]);
-    const left = runGitHidden(root, ["diff", "--name-only", "--diff-filter=U"]);
-    const inMerge =
-      runGitHidden(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code ===
-      0;
-    if (left.out === "" && inMerge) {
-      const c = runGitHidden(root, ["commit", "--no-edit"]);
-      return c.code === 0
-        ? `${r.line}; the merge is committed`
-        : `${r.line}; the merge is staged (commit: ${(c.err || c.out).split(/\r?\n/).pop()})`;
-    }
-    return `${r.line}; staged (other files are still unmerged)`;
+    return { done: true, line: r.line };
   } finally {
     for (const n of [1, 2, 3])
       try {

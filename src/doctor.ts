@@ -76,6 +76,7 @@ import {
   type PagesProbe,
 } from "./pages-source.ts";
 import { joinPath, normalizePath, type Platform, stripBom } from "./paths.ts";
+import { oldPlanPath } from "./plan-old.ts";
 import { planTextProblem, sharedPlanPath } from "./plan-share.ts";
 import { readUnreadable, unreadableLine } from "./plan-unreadable.ts";
 import { type PlanState, planState } from "./plan-gate.ts";
@@ -119,7 +120,10 @@ export type DoctorKind =
 /** A line for each copy of `root`'s plan that exists but cannot be read (task P30.SS1.SH1.T73). */
 export function unreadablePlanLines(root: string): string[] {
   const out: string[] = [];
-  const file = sharedPlanPath(root);
+  // Until the first start of this build the plan is still in the file older builds know (src/plan-old.ts).
+  const file = existsSync(sharedPlanPath(root))
+    ? sharedPlanPath(root)
+    : oldPlanPath(root);
   let text: string | undefined;
   try {
     text = stripBom(readFileSync(file, "utf8"));

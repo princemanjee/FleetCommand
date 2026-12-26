@@ -960,7 +960,7 @@ function settleShared(
 
 /**
  * Read the plan of the repository at `root`; undefined when there is none yet. When the shared plan
- * (`.fleet-plan/plan.json`, src/plan-share.ts) changed since this machine last wrote or took it (a pull), the plan
+ * (`.fleet-plan/v2/plan.json`, src/plan-share.ts) changed since this machine last wrote or took it (a pull), the plan
  * read is the one it brings in, and it is stored at once if nobody is writing the plan this moment.
  */
 export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {

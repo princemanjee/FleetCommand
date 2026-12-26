@@ -15,9 +15,9 @@
 //
 // Two old machines can lose a change to each other when the second reads or writes the old file before the home has
 // looked at what the first wrote: neither checks, and this build never sees it. The home looks at every plan read
-// (FleetView's come all the time), so by default it looks between the two. And an old build writes over a save made on its own machine during its own
-// sync, which nobody else ever sees; by default there is none. `--blind` leaves both out, to show what the old build
-// loses by itself.
+// (FleetView's come all the time), so by default it looks between the two. And an old build writes over a save made on
+// its own machine during its own sync, which nobody else ever sees; by default there is none. `--blind` runs without
+// these two limits, to show what the old build loses by itself.
 import { spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,

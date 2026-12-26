@@ -308,8 +308,8 @@ export async function runHomeSync(
 }
 
 /**
- * The plan another machine holds for the project at `root` (its `.fleet-plan/plan.json`, else its
- * `.fleet/ledger/plan.json`), read over herdr-core's file calls: what `fleetctl plan fold --from <sector>` folds.
+ * The plan another machine holds for the project at `root` (its `.fleet-plan/v2/plan.json`, else its
+ * `.fleet-plan/plan.json`, else its `.fleet/ledger/plan.json`), read over herdr-core's file calls: what `fleetctl plan fold --from <sector>` folds.
  */
 export async function readPlanFrom(
   root: string,

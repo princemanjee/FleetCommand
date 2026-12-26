@@ -2,7 +2,7 @@
 //
 // Where the one plan lives: on the project's plan home, one machine named by the fleet setting
 // `plan_home_sector` (`fleetctl plan home <sector>`), the same for every project. The owner's PC is the home in this
-// fleet. The home's `.fleet/ledger/plan.json` (and `.fleet-plan/plan.json` beside it) is the plan; the plans page
+// fleet. The home's `.fleet/ledger/plan.json` (and `.fleet-plan/v2/plan.json` beside it) is the plan; the plans page
 // reads it and nothing else.
 //
 // How another machine reads and updates it: every machine keeps its working copy (fleetctl's plan commands, dispatch

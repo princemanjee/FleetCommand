@@ -1105,6 +1105,8 @@ function settleFiles(root: string, old: string, shared: string): void {
     if (there !== undefined) {
       // Another checkout on this build made the same copy (it came with a pull): it stays, whoever wrote it.
       const is = readText(old);
+      // Git stopped a merge in it: it waits until that is finished (src/plan-share.ts `finishUnmergedPlan`).
+      if (is !== undefined && /^<{7} /m.test(is)) return;
       const its = there === state.copy ? undefined : parseShared(is);
       if (
         is === text ||
@@ -1150,6 +1152,22 @@ function settleFiles(root: string, old: string, shared: string): void {
 
 function save(root: string, s: State): void {
   writeAtomic(join(dirOf(root), "state.json"), JSON.stringify(s));
+}
+
+/**
+ * The copy for older builds of a merged `plan` that is not this checkout's yet (a commit put on top of origin's), in
+ * place of `there`, the copy that is there now. Undefined when an older build wrote `there`: it stays, and is taken in
+ * by whoever checks it out. Under the plan's lock.
+ */
+export function copyFor(
+  root: string,
+  plan: SharedPlan,
+  there: string | undefined,
+): string | undefined {
+  const its = parseShared(there);
+  if (its === undefined || !isCopy(its)) return undefined;
+  mkdirSync(dirOf(root), { recursive: true });
+  return note(root, { taken: {}, refused: {}, hide: [] }, plan).text;
 }
 
 /** Put the shared plan as it is now in the log, and give the copy made from it. */

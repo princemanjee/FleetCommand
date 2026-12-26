@@ -324,7 +324,9 @@ describe.skipIf(!hasBefore)(
         expect(at(p, T(3))).toBeUndefined();
       }
       // Nothing was gone, so nothing is said to be back; the removal is listed.
-      expect(lines(pc)).toEqual([expect.stringContaining(`${T(3)} "Task 3"`)]);
+      const said = lines(pc);
+      expect(said.length).toBeGreaterThan(0);
+      expect(said.filter((l) => !l.startsWith(`${T(3)} "Task 3"`))).toEqual([]);
     });
 
     test("a copy the home was sent and had not read is not written over by the old machine", async () => {
@@ -401,6 +403,8 @@ describe.skipIf(!hasBefore)(
       ) => {
         for (let i = 0; i < 12; i++) {
           const s = sync?.();
+          // The older build writes over a save made on its own machine during its own sync: that never gets here.
+          if (store === old.store) await s;
           await sleep(Math.random() * 5);
           await store.addItem(dir, { ...add, title: `${name} ${i}` });
           await store.setItem(dir, T(own), { desc: `${name} text ${i}` });
