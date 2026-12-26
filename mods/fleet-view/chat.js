@@ -790,12 +790,21 @@ export class Chat {
       const n = this.fmTo.name;
       // Lines kept in the ledger (task P10.SS1.SH1.T132) show from there; the window's copy only until then.
       const mine = unrecordedLocal(localChat(`fm:${n}`), events);
+      // Task P30.SS1.SH1.T91: in FleetCommand itself, talking to this machine's First Mate is the same conversation as in
+      // its space: the main chat's voices only, with the lines typed there (the window's picture of 25 Dec: coming from the
+      // space, the pill still on, this list had a Commander's line the space had not, and lacked the line typed there).
+      const same = isFirstMateHomeProject(this.project) && !this.fmTo.machine;
       // The owner's lines to the team are lines to the First Mate when it is who answers the team (no lead on the
       // roster, src/supervisor.ts teamAnswerer), so they are in this conversation, in order with its answers (task
       // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
       const answerer = leadOf(this.project) ?? FIRST_MATE;
       const toIt = answerer === FIRST_MATE || answerer === n;
       const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
+      if (same) {
+        const voices = mainVoices(this.project);
+        const all = [...mine, ...led.filter((e) => mainLine(e, voices))].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+        return withTyped(all, typedLines([FIRST_MATE_SPACE_SLUG])).slice(-SHOW);
+      }
       return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
     }
     let list = events;
