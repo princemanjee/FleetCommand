@@ -308,6 +308,26 @@ try {
     run(["do", `fleet-view.first-mate-say:${text}`]);
     await sleep(25000);
     shot(`${tag}-4-line-and-answer`);
+    // What the stand-in's terminal shows: the answer that only went there.
+    const ls = spawnSync(hc, ["ls", "--all", "--json"], {
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    const address = /"address"\s*:\s*"([^"]+)"/.exec(ls.stdout ?? "")?.[1];
+    if (address) {
+      const rd = spawnSync(hc, ["read", "--json", "--lines", "40", address], {
+        env,
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      let text = rd.stdout ?? "";
+      try {
+        text = JSON.parse(text).text ?? text;
+      } catch {}
+      note(`the First Mate's terminal (${address}) shows:`);
+      for (const l of String(text).split(/\r?\n/).slice(-14)) note(`  | ${l}`);
+    } else note(`no terminal found in the core: ${ls.stderr}`);
     const wrote = messages().slice(had);
     for (const m of wrote)
       note(`  ledger: ${m.data?.from} -> ${m.data?.to}: ${m.data?.text}`);

@@ -4570,8 +4570,18 @@ const RULE = /^─{10,}/;
 export function firstMateReply(screen, context) {
   const rows = String(screen ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\s+$/u, ""));
   const ctx = String(context ?? "").trim();
+  // Task P30.SS1.SH1.T91: the screen line also names the folder the chat is kept in, so it is longer than the terminal is
+  // wide and the terminal shows it on two or more rows. Compared as one row, it was never found, and an answer that only
+  // went to the terminal never reached the chat. The rows that follow the prompt are joined while they still spell it.
+  const bare = (s) => String(s).replace(/\s+/g, "");
+  const want = bare(ctx);
   let at = -1;
-  for (let i = rows.length - 1; i >= 0; i--) if (/^[❯>] /.test(rows[i]) && rows[i].slice(2).trim() === ctx) { at = i; break; }
+  for (let i = rows.length - 1; i >= 0 && at < 0; i--) {
+    if (!/^[❯>] /.test(rows[i])) continue;
+    let got = bare(rows[i].slice(2)), j = i;
+    while (got.length < want.length && want.startsWith(got) && j + 1 < rows.length) got += bare(rows[++j]);
+    if (want !== "" && got === want) at = j;
+  }
   if (at < 0) return { text: null, done: false };
   let last = null, cur = null, done = false;
   const close = () => { if (cur) { while (cur.length && !cur[cur.length - 1].trim()) cur.pop(); if (cur.length) last = cur; } cur = null; };
