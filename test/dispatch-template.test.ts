@@ -837,6 +837,54 @@ describe("dispatch refuses before anything is created: rank, class, machine, try
 
 // Task P30.SS2.SH5.T4: a Task that must change files does not start on a template that can only read. What must is
 // read from the Task's `Files:` line or the kind, never guessed from its words.
+describe("a Task whose files a running Task changes (task P30.SS1.SH1.T92)", () => {
+  const files = { desc: `${WITH_TRY_IT}\nFiles: src/a.ts, docs/` };
+  const running = (dir: string) => {
+    const file = join(dir, ".fleet", "ledger", "plan.json");
+    const plan = JSON.parse(readFileSync(file, "utf8"));
+    const other = plan.items.find((i: { id: string }) => i.id === TASK);
+    plan.items.push({
+      ...other,
+      id: "P1.SS1.SH1.T2",
+      ref: 2,
+      status: "doing",
+      desc: "Files: src/a.ts",
+    });
+    writeFileSync(file, JSON.stringify(plan));
+  };
+
+  test("dispatch refuses it with the Task and the file, and starts it with a written reason", async () => {
+    const no = await cli(["--agent", "alpha"], files, {}, running);
+    expect(no.code).toBe(1);
+    expect(no.errText).toContain("clash: ");
+    expect(no.errText).toContain("P1.SS1.SH1.T2 (doing) changes src/a.ts");
+    expectNothingCreated(no);
+
+    const why = "T2 only reads it now";
+    const yes = await cli(
+      ["--agent", "alpha", "--despite-clash", why],
+      files,
+      {},
+      running,
+    );
+    expect(yes.errText).toContain(`reason recorded: "${why}"`);
+    expect(yes.code).toBe(0);
+    expect(yes.core.runs).toHaveLength(1);
+    const ledger = readFileSync(
+      join(yes.dir, ".fleet", "ledger", "events.jsonl"),
+      "utf8",
+    );
+    expect(ledger).toContain("task.clash_override");
+    expect(ledger).toContain(why);
+  });
+
+  test("one that does not say what it changes starts, and is asked for the list", async () => {
+    const r = await cli(["--agent", "alpha"]);
+    expect(r.code).toBe(0);
+    expect(r.errText).toContain(`fleetctl plan set ${TASK} --files`);
+  });
+});
+
 describe("a Task that must change files needs a template that can write", () => {
   const readOnlyToml = (slug: string) =>
     COMMANDER_TOML(slug)

@@ -178,6 +178,61 @@ describe("lines written while the First Mate is not running", () => {
       expect(mate.mateLines()).toEqual([]);
     });
 
+  // The merge of P30.SS1.SH1.T92 found it: such a line joined the run that was just ending and kept saying "Sending".
+  it("a line kept while a run is failing is looked at once more before the run ends", async () => {
+    inside = "shell";
+    core();
+    const { c, cx, settle } = panel();
+    c.sendFirstMate(cx, "first kept");
+    await settle();
+
+    // The run has marked the lines it knows and is held there, before it ends.
+    let marked = () => {};
+    let end = () => {};
+    const isMarked = new Promise<void>((r) => {
+      marked = r;
+    });
+    const held = new Promise<void>((r) => {
+      end = r;
+    });
+    const looks: string[] = [];
+    const run = mate.giveMateLines(null, async (s: Any) => {
+      looks.push(s.input.text);
+      const r = await c.typeKeptLine(cx, s);
+      marked();
+      await held;
+      return r;
+    });
+    await isMarked;
+    // Pressed as if before any look found the terminal empty, so the line starts as "Sending".
+    const state = globalThis as Any;
+    state.__fvNoAgentAt.clear();
+    c.sendFirstMate(cx, "second kept");
+    const line = lib
+      .localChat("fm:first-mate")
+      .find((l: Any) => l.text === "second kept");
+    expect(line.wait).toBe("sending");
+    await Promise.all([...state.__fvMateLines.keeping].map((k: Any) => k.done));
+    expect(mate.mateLines().map((s: Any) => s.input.text)).toEqual([
+      "first kept",
+      "second kept",
+    ]);
+    end();
+    await run;
+    await settle();
+
+    expect(lib.sentLineState(line).text).toContain("not running");
+    // One more look for the one new line, then the run ends though the First Mate stays away.
+    expect(looks).toEqual(["first kept", "first kept"]);
+    expect(typed).toEqual([]);
+
+    inside = "agent";
+    setTerminalsList([terminal()]);
+    c.mateTick(cx, Date.now() + 120_000);
+    await settle();
+    expect(typed.map((t) => t.text)).toEqual(["first kept", "second kept"]);
+  });
+
   it("a line to any other agent is not typed into a shell either", async () => {
     inside = "shell";
     core();
