@@ -12,12 +12,12 @@ import {
   view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
-  STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
+  stateText, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
+  liveUsable, livePageWait, livePageRead, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -48,7 +48,10 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab } from "./planview.js";
+import { planTab, openInPlan, planHeld, planMissing } from "./planview.js";
+import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
+import { planCtx, inMyOrder } from "./planedit.js";
+import { levelNames, plural } from "./planmodel.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
@@ -108,7 +111,7 @@ export class Workspace {
     // Keyboard: one focus handle for the whole center view (made here: cx.focus_handle() throws in render).
     // Lists register their rows while rendering (navMark); j/k ↑/↓ move, Enter opens, → shows the row's actions.
     K(this).fh = cx.focus_handle();
-    K(this).nav = [];
+    this.navClear();
     K(this).navSel = {};
     this.focusAt = shared("mp.focus")?.at;
     // Task 163: a layout that was just built shows its file's page; the terminal that was on screen stays on screen.
@@ -126,6 +129,8 @@ export class Workspace {
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
   navPush(item) { (K(this).nav ??= []).push(item); }
+  // No rows yet, and no list-level keys or Esc, for the view about to be drawn (agents table, activity, an open plan item).
+  navClear(fh = K(this).fh) { K(this).fh = fh; K(this).nav = []; this.navKeys = null; this.navEsc = null; }
   navSelKey() { return (K(this).navSel ?? {})[this.navView]; }
   navSelSet(key) { (K(this).navSel ??= {})[this.navView] = key; }
   // Tasks: the agent dropdown's search field (when the project has more than 6 agents).
@@ -174,12 +179,12 @@ export class Workspace {
       if (gone()) return;
       const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
-        this.machines = liveMachinesNow();
+        this.machines = liveMachineRows();
         this.projects = listAllProjectsLive();
       } else {
         // Machines is drawn from the copy first; what only this machine's programs know follows.
         if ((v.kind === "machines" || v.kind === "vm") && liveUsable()) {
-          this.machines = liveMachinesNow();
+          this.machines = liveMachineRows();
           this.projects = listAllProjectsLive();
           this.loadedKey = key;
           cx.notify();
@@ -302,10 +307,10 @@ export class Workspace {
       if (fr.to === "view" && Date.now() - fr.at < 3000) { globalThis.__fvZone = "view"; this.autoPick = true; cx.timer.after(1, (cx) => { try { K(this).fh.focus(); } catch {} cx.notify(); }); }
       else if (fr.to === "find" && hasViewSearch(v)) cx.timer.after(1, () => { try { this.taskSearchState().focus(); } catch {} });
     }
-    K(this).nav = [];
-    this.navKeys = null; this.navEsc = null; // list-level keys / Esc of the view being drawn (agents table, activity)
+    this.navClear();
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
+    this.side = null; this.sideW = 0; // an open plan item's panel (takeSide), set by the page as it is drawn
     let body;
     const wait = livePageWait();
     // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
@@ -371,18 +376,29 @@ export class Workspace {
       // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
       .child(v.kind === "map" ? body
         : v.kind === "shipslog" ? v_flex().flex_1().min_h(0).px(24).pt(16).pb(24).child(body)
+        : this.side ? this.withSide(t, body)
         : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
+  }
+  // The page with an item's panel beside it (takeSide).
+  withSide(t, body) {
+    const panel = v_flex().id("mp-view-side").flex_none().w(this.sideW).h_full().min_h(0).bg(t.surface).border_l_1().border_color(t.border)
+      .child(scrollY("mp-view-side-scroll", v_flex().p(T.pad.cardRoomy).pb(T.pad.page).child(this.side)));
+    if (this.sideW >= Math.floor(this.layoutW())) return h_flex().flex_1().min_h(0).child(panel);
+    return h_flex().flex_1().min_h(0).items_start()
+      .child(v_flex().flex_1().min_w(0).h_full().min_h(0).child(scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body))))
+      .child(panel);
   }
 
   // ------------------------------------------------------------ keyboard
   // A row of a keyboard list: { key, open, ref?, col? } (col: board column). Marks the selected one.
+  // `move(way, cx)`: Shift+Up, Shift+Down and Shift+Home put the row elsewhere; `down`: what else a press on it does (P30.SS1.SH1.T62).
   navMark(el, item, card = false) {
     (K(this).nav ??= []).push(item);
     K(this).navSel ??= {};
     const t = theme();
     const on = K(this).navSel[this.navView] === item.key;
     return el.when(on, (e) => (card ? e.bg(t.hover).border_color(t.input) : e.bg(t.hover)))
-      .on_mouse_down("left", () => { K(this).navSel[this.navView] = item.key; });
+      .on_mouse_down("left", (e) => { K(this).navSel[this.navView] = item.key; item.down?.(e); });
   }
   onKey(e, cx) {
     const k = e.key, m = e.modifiers ?? {};
@@ -419,6 +435,7 @@ export class Workspace {
     const cur = list[i];
     // Row keys first (Space selects a row in the agents table instead of opening its actions).
     if (cur?.keys?.[k] && !["j", "k", "up", "down", "home", "end", "enter"].includes(k)) { cur.keys[k](cx); stop(); return; }
+    if (m.shift && cur?.move && (k === "up" || k === "down" || k === "home")) { cur.move(k === "home" ? "top" : k, cx); stop(); return; }
     const pick = (x) => { if (x) K(this).navSel[this.navView] = x.key; };
     const board = list.some((x) => x.col != null);
     if (k === "j" || k === "down") pick(list[i < 0 ? 0 : Math.min(list.length - 1, i + 1)]);
@@ -457,7 +474,7 @@ export class Workspace {
       case "activity": return activityView(this, t, p);
       case "prs": return prsView(t, p, cx);
       case "tasks": return this.tasksTab(t, p);
-      case "epics": return p.tree?.length ? planTree(t, p.tree, `p:${p.slug}`, p.labels) : this.epicsTab(t, p);
+      case "epics": return this.epicsPage(t, p, cx);
       case "plan": return planTab(this, t, p, cx);
       case "board": return boardTab(this, t, p);
       case "resources": // old name (code sources + machines); sources have no UI any more
@@ -465,6 +482,25 @@ export class Workspace {
       case "settings": return this.settingsTab(t, p);
       default: return this.overviewTab(t, p);
     }
+  }
+
+  // A project's Epics page as a tree: every item opens in the same panel as on its Plan tab, and is edited there (P30.SS1.SH1.T62).
+  // The plan is the one the Plan tab holds; a project kept by firstmate, or one with no plan yet, has its own list (epicsTab).
+  epicsPage(t, p, cx) {
+    if (p.tree?.length) return this.epicsTree(t, p, cx);
+    if (demo() || !isEngineProject(p) || !planCtx(p)) return this.epicsTab(t, p);
+    const s = planHeld(this, p, cx);
+    if (!s.model) return planMissing(this, t, p, s);
+    return s.model.levelCount.epic ? this.epicsTree(t, p, cx, s.model.items, s.labels) : this.epicsTab(t, p);
+  }
+  epicsTree(t, p, cx, items = p.tree, labels = p.labels) {
+    const ctx = planCtx(p);
+    readDrafts(cx);
+    // The page keeps its name; a plan that calls its epics something else says so once.
+    const epic = levelNames(labels).epic;
+    return planTree(t, items, `p:${p.slug}`, labels, { host: this, ctx, cx,
+      extra: isEngineProject(p) ? button(t, "mp-epics-add", `New ${epic}`, () => openForm("task-add", { project: p.slug, asEpic: true }), { small: true, primary: true, iconName: "plus" }) : null, note: epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`, why: ctx ? "" : "This project's plan is kept by firstmate, so it cannot be changed here.",
+      refresh: (cx) => { planSaved(ctx, cx); this.reload?.(cx); } });
   }
 
   // ------------------------------------------------------------ KPIs
@@ -478,7 +514,7 @@ export class Workspace {
         .when(Boolean(sub), (el) => el.child(div().min_w(0).text_size(T.text.xs).text_color(color).truncate().child(sub))));
   }
   kpis(t, p) {
-    const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
+    const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
     const open = openTaskCount(p.tasks);
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
@@ -490,7 +526,7 @@ export class Workspace {
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
-      this.kpi(t, "mp-k-agents", "bot", OK, agentsOf(p).length, "Agents", live.length ? `${live.length} live` : null),
+      this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
       this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", review ? `${review} in review` : null),
       this.kpi(t, "mp-k-doing", "loader", WARN, doing, "In progress"),
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked ? "needs a look" : null),
@@ -510,8 +546,17 @@ export class Workspace {
 
   // Width available to content inside the scroll area (padding and scrollbar removed).
   // on_size_change reports the view in window pixels (scaled by the app zoom); layout is in app units.
+  /**
+   * Room for an item's own panel beside the page (task P30.SS1.SH1.T62): it scrolls by itself, so it is in sight whatever row was
+   * clicked. A page asks for it before it lays itself out (contentW is then what is left) and hands the panel in as
+   * `this.side`. In a narrow window the panel takes the whole width until it is closed.
+   */
+  takeSide() {
+    const w = Math.floor(this.layoutW());
+    this.sideW = w >= 900 ? Math.min(520, Math.max(380, Math.floor(w * 0.36))) : w;
+  }
   layoutW() { let zm = 1; try { zm = Number(settings()?.zoom) || 1; } catch {} return (this.width ?? 1000) / zm; }
-  contentW() { return Math.max(320, Math.floor(this.layoutW()) - 40 - 1); }
+  contentW() { return Math.max(320, Math.floor(this.layoutW()) - (this.sideW ?? 0) - 40 - 1); }
 
   // ------------------------------------------------------------ agents
   // The Agents tab (sortable table + bulk actions) and Overview's summary live in agentsview.js.
@@ -597,7 +642,7 @@ export class Workspace {
   // Machines tab, so both read the same and never end in a half-empty tile row.
   machineRow(t, p, n, full) {
     const stats = vmStats();
-    const m = this.machines.find((x) => x.name === n);
+    const m = machinesNow(this.machines).find((x) => x.name === n);
     const st = stats[n]; const [label, color] = vmHealth(st, m);
     const W = this.layoutW();
     const cw = this.contentW();
@@ -748,7 +793,7 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
-            .child(live ? pill(t, STATUS_EN[live.status] ?? live.status, statusColor(t, live.status)) : pill(t, isAsleep(p, name) ? "Asleep" : "Stopped", t.dim))
+            .child(pill(t, stateText(p, a, live), live ? statusColor(t, live.status) : t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
@@ -831,11 +876,11 @@ export class Workspace {
         .child(div().flex_none().w(120).child(meter(t, f.cur.progress ?? 0, null, 4)))
         .child(div().flex_none().w(36).text_right().text_size(T.text.xs).text_color(t.muted).child(`${f.cur.progress ?? 0}%`))
       : h_flex().w_full().h(T.h.rowTall).px(T.pad.card).items_center().text_size(T.text.sm).text_color(t.dim)
-        .child(p.loose ? (live ? "Talking with you in the chat." : "Stopped. A message in the chat starts it.") : live ? "No task in progress." : "Stopped · no task in progress.");
+        .child(p.loose ? (live ? "Talking with you in the chat." : `${stateText(p, { ...f.a, name }, live)}. A message in the chat starts it.`) : live ? f.task || "No task in progress." : `${stateText(p, { ...f.a, name }, live)} · no task in progress.`);
     const action = h_flex().w_full().h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
       .child(k ? iconEl(k[0], k[1], 13) : iconEl(live ? "clock" : "square", t.dim, 13))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
-        .child(f.now ? f.now.text : live ? (live.status === "blocked" ? "Waiting for your answer" : STATUS_EN[live.status] ?? live.status) : "Not running"))
+        .child(f.now ? f.now.text : stateText(p, { ...f.a, name }, live)))
       .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
     const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
@@ -861,9 +906,11 @@ export class Workspace {
     const stats = vmStats();
     if (!names.length) return card(t, "mp-ag-acc").child(emptyLine(t, "mp-ag-acc-empty", p.loose ? "No machines yet." : "This project has no machines yet.",
       p.loose ? (engineHas("vm", "add") ? ["Add a machine", () => openForm("vm-add", {})] : null) : (p.herdr || engineHas("project", "attach")) ? ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })] : null));
+    // As they are now: the page's own copy of the list called a cut machine Online (task P30.SS1.SH1.T63).
+    const machines = machinesNow(this.machines);
     return card(t, "mp-ag-acc").overflow_hidden().py(T.sp.xs).children(names.map((n, i) => {
       const x = acc[n];
-      const m = this.machines.find((y) => y.name === n);
+      const m = machines.find((y) => y.name === n);
       const [label, color] = vmHealth(stats[n], m);
       const sudoAvail = Boolean(m?.sudo);
       return h_flex().id(`mp-ag-acc-${i}`).h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center()
@@ -1015,7 +1062,8 @@ export class Workspace {
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
     // An epic whose tasks are all done is done (bug B4), whatever its own status says.
     const epicDone = (e) => { const k = epicKids(p, e); return e.status === "done" || (k.length > 0 && k.every((y) => y.status === "done")); };
-    const open = all.filter((e) => !epicDone(e)).sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b));
+    // The most urgent first, then the owner's order, then the number (task P30.SS1.SH1.T62).
+    const open = inMyOrder(all.filter((e) => !epicDone(e)).sort(compareTasks)).sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2));
     const done = all.filter(epicDone).sort((a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? "")));
     const showDone = Boolean(this.epicsShowDone);
     this.epicOpen ??= {};
@@ -1078,7 +1126,7 @@ export class Workspace {
           .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.muted).child(`${d}/${n}`)))
         .when(showWhen, (el) => el.child(div().flex_none().w(56).child(relTime(t, `mp-epic-ts-${e.id}`, when)))),
       { key: `ep:${e.id}`, open: () => openTaskPanel(p.slug, e.id), ref: { kind: "task", slug: p.slug, id: e.id },
-        keys: { right: toggle(true), l: toggle(true), left: toggle(false), h: toggle(false) } });
+        keys: { e: () => openInPlan(p.slug, e.id, true), right: toggle(true), l: toggle(true), left: toggle(false), h: toggle(false) } });
       if (!isOpen) return line;
       const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
       return v_flex().child(line).child(v_flex().pl(T.sp.xxl + T.sp.lg + 3).pr(T.sp.md).pb(T.sp.sm)
@@ -1091,7 +1139,7 @@ export class Workspace {
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(k.status === "done" ? t.muted : t.foreground).child(k.title))
           .child(div().flex_none().w(84).text_size(T.text.xs).text_color(t.muted).child(TASK_EN[k.status] ?? k.status))
           .child(agentAvatar(t, k.agent ?? "?", k.agent ? liveAgent(p, k.agent) : null, 18)),
-        { key: `t:${k.id}`, open: () => openTaskPanel(p.slug, k.id), ref: { kind: "task", slug: p.slug, id: k.id } })))
+        { key: `t:${k.id}`, open: () => openTaskPanel(p.slug, k.id), ref: { kind: "task", slug: p.slug, id: k.id }, keys: { e: () => openInPlan(p.slug, k.id, true) } })))
         .child(h_flex().id(`mp-ek-add-${e.id}`).h(T.h.rowDense).px(T.sp.sm).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
           .hover((s) => s.bg(t.hover)).on_click(() => openForm("task-add", { project: p.slug, epic: e.id }))
           .child(iconEl("plus", t.dim, 11)).child(div().text_size(T.text.xs).text_color(t.muted).child("Add task"))));
@@ -1108,7 +1156,7 @@ export class Workspace {
         .when(list.length > 0, (el) => el.child(head))
         .children(list.map(row)));
   }
-  // Tasks: one quiet line pointing to the Epics view ("3 epics in progress →").
+  // Tasks: one quiet line pointing to the Epics view ("3 Planets open →").
   epicHint(t, p) {
     const open = p.tasks.filter((x) => { if (!isEpic(x) || x.status === "done") return false; const k = epicKids(p, x); return !(k.length && k.every((y) => y.status === "done")); }).length;
     if (!open) return null;
@@ -1116,7 +1164,7 @@ export class Workspace {
       .hover((s) => s.text_color(t.foreground)).tooltip("Open the Epics view (Alt+4)")
       .on_click(() => setShared("mp.view", { kind: "project", slug: p.slug, tab: "epics" }))
       .child(div().flex_none().w(3).h(12).rounded(2).bg(OK))
-      .child(`${open} epic${open === 1 ? "" : "s"} in progress`).child(iconEl("chevron-right", t.dim, 10));
+      .child(`${open} ${plural(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, open)} open`).child(iconEl("chevron-right", t.dim, 10));
   }
   tasksTab(t, p) {
     this.agentPickState();
@@ -1196,7 +1244,8 @@ export class Workspace {
       .on_click((_e, cx) => { onClick(); cx.notify(); }).child(div().text_size(T.text.xs).text_color(t.accent).child(label));
     const note = filtered ? div().text_size(T.text.xs).text_color(t.muted).child(`${list.length} of ${planTasks.length} tasks match`) : null;
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const byPrio = (a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b);
+    // As the Director picks them (`pick`, planedit.js pickPlaces); a list that is no plan goes by priority and number.
+    const byPrio = (a, b) => (a.pick ?? 1e9) - (b.pick ?? 1e9) || (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b);
     const byDone = (a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? ""));
 
     // By agent: one collapsible card per agent (most open tasks first), its tasks as lines.
@@ -1229,7 +1278,7 @@ export class Workspace {
               .child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.dim, 14))
               .child(agentAvatar(t, n, live, 28))
               .child(v_flex().flex_1().min_w(0).child(div().text_size(T.text.base).font_semibold().truncate().child(n))
-                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(live ? STATUS_EN[live.status] ?? live.status : "Stopped")))
+                .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live))))
               .when(blocked > 0, (el) => el.child(pill(t, `${blocked} blocked`, BAD)))
               .when(busy > 0, (el) => el.child(pill(t, `${busy} in progress`, WARN)))
               .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${doneN} done`)))

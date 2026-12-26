@@ -89,6 +89,7 @@ import {
 import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { countedPriority, pickOrder, priorityRank } from "./plan-order.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { withoutPromptText } from "./prompt-idle.ts";
 import { PROOF_SENDER } from "./proof-source.ts";
@@ -201,12 +202,6 @@ const isNonSupervisedRole = (role: string): boolean =>
   ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
 const isHumanSender = (name: string): boolean =>
   name === ADMIRAL || name === "ty";
-const PRIORITY_RANK: Record<string, number> = {
-  urgent: 0,
-  high: 1,
-  normal: 2,
-  low: 3,
-};
 const MAX_ACTIONS = 100;
 const HANDOFF_READ_LINES = 40;
 
@@ -673,7 +668,11 @@ export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   return parts.length > 0 ? ` Handoff: ${clip(parts.join(" "), 1500)}` : "";
 }
 
-/** Tasks in `todo` whose `after` dependencies are all `done`, ordered by priority then id. */
+/**
+ * Tasks in `todo` whose `after` dependencies are all `done`: the most urgent first, a Task counting with the most
+ * urgent of its own priority and those of its Ship, Space Station and Planet, then in the owner's order from the
+ * Planet down (src/plan-order.ts). Of equally urgent ones, `preferredTaskId` goes first.
+ */
 export function readyTasksFor(
   plan: Plan,
   preferredTaskId?: string,
@@ -683,23 +682,23 @@ export function readyTasksFor(
     const target = byId.get(dep);
     return target === undefined || target.status === "done";
   };
-  return plan.items
+  const ready = plan.items
     .filter(
       (i) =>
         i.level === "task" &&
         i.status === "todo" &&
         (i.after ?? []).every(depDone),
     )
-    .sort(
-      (a, b) =>
-        (PRIORITY_RANK[a.priority ?? "normal"] ?? 2) -
-          (PRIORITY_RANK[b.priority ?? "normal"] ?? 2) ||
-        (a.id === preferredTaskId ? 0 : 1) -
-          (b.id === preferredTaskId ? 0 : 1) ||
-        (a.ref ?? Number.MAX_SAFE_INTEGER) -
-          (b.ref ?? Number.MAX_SAFE_INTEGER) ||
-        a.id.localeCompare(b.id),
-    );
+    .sort(pickOrder(plan));
+  const mine = ready.find((i) => i.id === preferredTaskId);
+  if (mine === undefined) return ready;
+  const counts = (i: PlanItem) => countedPriority(plan, i, byId).priority;
+  const rest = ready.filter((i) => i !== mine);
+  const at = rest.findIndex(
+    (i) => priorityRank(counts(i)) >= priorityRank(counts(mine)),
+  );
+  rest.splice(at === -1 ? rest.length : at, 0, mine);
+  return rest;
 }
 
 /** Team lead from the agent roster: flagged lead, else lead/architect/coordinator, else first. */

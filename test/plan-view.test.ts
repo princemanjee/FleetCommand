@@ -100,7 +100,9 @@ describe("plan screen model against fleetctl plan ls --json", () => {
   test("the level names are the plan's own labels", () => {
     const labels = JSON.parse(readFileSync(planFile, "utf8")).labels;
     expect(model.names).toEqual(lib.levelNames(labels));
-    expect(model.names.epic).toBe(labels.epic);
+    // A plan with the fleet's own names is read in the owner's words (task P30.SS1.SH1.T62).
+    expect(labels.epic).toBe("Planet");
+    expect(model.names.epic).toBe("Planet");
     expect(lib.levelNames({ epic: "World" }).epic).toBe("World");
     expect(lib.levelNames(null).sprint).toBe("Ship");
   });
@@ -124,9 +126,7 @@ describe("plan screen model against fleetctl plan ls --json", () => {
     expect(model.levelCount.task).toBe(
       rows.filter((r) => r.level === "task").length,
     );
-    expect(lib.summaryLine(model)).toContain(
-      `${model.levelCount.epic} ${model.names.epic}`,
-    );
+    expect(lib.summaryLine(model)).toContain(`${model.levelCount.epic} Planet`);
   });
 
   test("the board holds every task once, in its status column", () => {

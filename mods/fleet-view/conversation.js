@@ -2,7 +2,7 @@
 // real machine's copy of the project and merges them (onechat.js says how, and where a line goes).
 // This machine's copies are read from their chat-only file (lib.js loadChatEvents, task P10.SS1.SH1.T176), never
 // through fleetctl.
-import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo, livePaged, liveUsable, livePollNow, later } from "./lib.js";
+import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo, livePaged, liveUsable, livePollNow, later, firstMateHomeCopy, readChatFile } from "./lib.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onechat.js";
 
@@ -64,6 +64,28 @@ export async function loadConversation(slug, { fresh = false } = {}) {
   // The send copy first: a record both hold is listed as the plan home's.
   parts.sort((a, b) => (a.slug === one.send.slug ? -1 : b.slug === one.send.slug ? 1 : 0));
   return { events: mergeConversation(parts), send: one.send.slug, copies: one.copies.map((sd) => sd.slug), many: one.many, key: one.key };
+}
+
+/**
+ * Task P30.SS1.SH1.T91: the one conversation with the First Mate, which FleetCommand's copies keep (chat.js firstMateSlug
+ * writes it there). The chat shows it with the First Mate's own space open, or no project: { events, send, copies, many,
+ * home (the slug read), name, path, fleet, why }. `why` says why there is no line to read: "none" (FleetCommand is no
+ * project here), "unread" (its copy could not be read), else null. Before the window knows its spacedocks, this machine's
+ * copy is read straight from its chat file, with no fleetctl call.
+ */
+export async function loadFirstMateConversation({ fresh = false } = {}) {
+  const none = { events: [], send: null, copies: [], many: false, key: null, home: null, name: "FleetCommand", path: null, fleet: null };
+  if (demo()) return { ...none, why: "none" };
+  const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
+  const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
+  if (fc) {
+    const c = await loadConversation(fc.slug, { fresh });
+    return { ...c, home: fc.slug, name: fc.name, path: fc.path, fleet: fc.fleet ?? null, why: null };
+  }
+  const copy = await firstMateHomeCopy().catch(() => null);
+  if (!copy) return { ...none, why: "none" };
+  const events = await readChatFile(copy.path).catch(() => null);
+  return { ...none, events: events ?? [], name: copy.name, path: copy.path, fleet: "local", why: events ? null : "unread" };
 }
 
 /**
