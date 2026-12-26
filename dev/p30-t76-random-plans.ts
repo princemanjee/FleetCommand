@@ -13,9 +13,9 @@
 //     seeing it, and a Task somebody removed is not back as it was;
 //   * the copies of the upgraded machines are the same; an old machine shows nothing else (it may show less).
 //
-// Two old machines can lose a change to each other when both write before the home looks: neither checks, and the first
-// text is gone before this build could see it. The home looks at every plan read (FleetView's come all the time), so by
-// default it looks between two such writes. And an old build writes over a save made on its own machine during its own
+// Two old machines can lose a change to each other when the second reads or writes the old file before the home has
+// looked at what the first wrote: neither checks, and this build never sees it. The home looks at every plan read
+// (FleetView's come all the time), so by default it looks between the two. And an old build writes over a save made on its own machine during its own
 // sync, which nobody else ever sees; by default there is none. `--blind` leaves both out, to show what the old build
 // loses by itself.
 import { spawn, spawnSync } from "node:child_process";
@@ -280,6 +280,9 @@ export async function oneSeed(
     tasks(pc);
     lastOld = undefined;
   };
+  const lookBetween = (m: Machine) => {
+    if (!o.blind && m.old && lastOld !== undefined && lastOld !== m) look();
+  };
   const syncing = new Set<Machine>();
   /** An old build writes over a save made on its own machine during its own sync; that change never gets here. */
   const free = (m: Machine) => o.blind || !m.old || !syncing.has(m);
@@ -295,13 +298,14 @@ export async function oneSeed(
     const side: OtherSide = {
       ...real,
       read: async (rel) => {
+        lookBetween(m);
         const text = await real.read(rel);
         if (rel.startsWith(".fleet-plan/") && reads++ < 2) await meanwhile();
         return text;
       },
       // An old build writes the file whole, whatever is there by now.
       write: async (rel, text) => {
-        if (!o.blind && lastOld !== undefined && lastOld !== m) look();
+        lookBetween(m);
         lastOld = m;
         await real.write(rel, text);
       },
@@ -353,6 +357,14 @@ export async function oneSeed(
     const home = at(pc);
     for (const t of made)
       if (!home.has(t) && !removed.has(t)) bad.push(`"${t}" is lost`);
+    /** Whether `w` came after what everyone who removed the Task saw. Where two texts crossed, one had lost before. */
+    const sawAllOf = (k: string, w: { saw: string }) => {
+      const before = new Set([w.saw]);
+      for (const b of before)
+        for (const x of writes.get(k) ?? [])
+          if (b !== "" && x.value === b) before.add(x.saw);
+      return views.get(k)?.every((v) => before.has(v)) === true;
+    };
     // A Task that somebody changed without knowing it was removed is kept, with that change.
     for (const t of removed.keys())
       if (!home.has(t))
@@ -361,12 +373,7 @@ export async function oneSeed(
           if (cleared.has(k)) continue; // a rejection leaves nothing to tell it by
           for (const w of writes.get(k) ?? []) {
             if (w.value === "" || wentWith.get(k)?.has(w.value)) continue;
-            // Made after what everyone who removed it saw; where two texts crossed, one of them had lost before.
-            const before = new Set([w.saw]);
-            for (const b of before)
-              for (const x of writes.get(k) ?? [])
-                if (b !== "" && x.value === b) before.add(x.saw);
-            if (views.get(k)?.every((v) => before.has(v)))
+            if (sawAllOf(k, w))
               bad.push(`"${t}" is removed with "${w.value}", never seen there`);
           }
         }
@@ -381,7 +388,8 @@ export async function oneSeed(
         const later = (writes.get(key(t, f)) ?? []).some(
           (w) =>
             w.saw === v &&
-            (w.value === "" ? past === undefined : past?.has(w.value) !== true),
+            (past === undefined ||
+              (w.value !== "" && !past.has(w.value) && sawAllOf(key(t, f), w))),
         );
         // "" is also what a rejection leaves: then it says nothing by itself.
         if (later && (v !== "" || !cleared.has(key(t, f))))

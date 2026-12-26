@@ -200,6 +200,12 @@ export class OldLog {
         ?.some((x) => x.h === h) ?? false
     );
   }
+  /** How many values a field had, one after another; none counts as one that a later one follows. */
+  times(id: string, f: string): number {
+    const list = this.values.get(id)?.get(f) ?? [];
+    const first = this.values.get(id)?.get("*")?.[0]?.n;
+    return list.length + (list.length > 0 && list[0]?.n !== first ? 1 : 0);
+  }
   fields(id: string): string[] {
     return [...(this.values.get(id)?.keys() ?? [])];
   }
@@ -431,7 +437,7 @@ export function takeOld(
     mine: unknown,
     its: unknown,
     created: string,
-    /** `file` has the item under its own id too: this one is from before it was moved. */
+    /** `file` has the item under the id it had before it was moved: any value a copy had since is no change. */
     former = false,
   ): { value: unknown } | undefined => {
     const h = hashOf(mine);
@@ -439,7 +445,10 @@ export function takeOld(
     if (h === w) return undefined;
     const bases = basesOf(id, f, created);
     if (bases.includes(w)) return undefined;
-    if ((vague || former || bases.length === 0) && log.ever(id, f, w))
+    if (
+      (vague || former || bases.length === 0) &&
+      (w === "-" || log.ever(id, f, w))
+    )
       return undefined;
     if (bases.includes(h)) return { value: its };
     const last = log.value(id, f);
@@ -532,6 +541,31 @@ export function takeOld(
     }
     fresh.push(w);
   }
+  // An older build that removed a Task and gave its id to a new one merges the two by that id: what was changed in the
+  // removed one meanwhile lands on the new one. That machine never saw the change, so the old Task stays, with it.
+  const mixed = new Set<string>();
+  const MIXES = ["desc", "accepted", "hold", "blocked_reason", "notes"];
+  for (const [k, w] of fresh.entries()) {
+    const under = items.get(w.id);
+    if (under === undefined || !visible.has(w.id) || met.has(w.id)) continue;
+    const its = w as unknown as Record<string, unknown>;
+    const mine = under as unknown as Record<string, unknown>;
+    const same = MIXES.filter(
+      (f) =>
+        its[f] !== undefined &&
+        its[f] !== "" &&
+        stable(its[f]) === stable(mine[f]) &&
+        log.times(w.id, f === "blocked_reason" ? "status" : f) > 1,
+    );
+    if (same.length === 0) continue;
+    mixed.add(w.id);
+    // An acceptance, an answer or a block is never the new Task's own then. A text can be: it stays on both.
+    const own = { ...its };
+    for (const f of ["accepted", "hold", "blocked_reason"])
+      if (same.includes(f)) delete own[f];
+    if (same.includes("blocked_reason")) own.status = "backlog";
+    fresh[k] = own as unknown as PlanItem;
+  }
   for (const w of fresh) {
     const made = hashOf(w.created);
     const known =
@@ -617,9 +651,8 @@ export function takeOld(
   }
 
   // The changed fields of the items both have.
-  const own = new Set(matched.filter((m) => m.w.id === m.id).map((m) => m.id));
   for (const { w, id } of matched) {
-    const former = w.id !== id && own.has(id);
+    const former = w.id !== id;
     const i = items.get(id) as PlanItem;
     const mine = fieldsOf(i);
     const its = fieldsOf(mapped(w));
@@ -716,7 +749,7 @@ export function takeOld(
           (f === "status" && i.level !== "task" && i.level !== "item") ||
           from.some((n) => log.value(i.id, f, n)?.h === hashOf(v)),
       );
-      if (same) gone.add(i.id);
+      if (same && !mixed.has(i.id)) gone.add(i.id);
       else
         say({
           kind: "removed",
