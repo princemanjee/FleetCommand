@@ -7,8 +7,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
-import { readSecret } from "../src/secret-store.ts";
 import { SECRET_WINDOW } from "../src/livestore-health.ts";
+import { readSecret } from "../src/secret-store.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");

@@ -38,7 +38,8 @@ export function sharedSaved(slug) {
     return null;
   }
 }
-const CHAT_TYPES = new Set(["message", "task", "approval"]);
+const MAIN = new Set(["ty", "first-mate", "director"]);
+const CHAT_TYPES =new Set(["message", "task", "approval"]);
 
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-last`;
 /**
@@ -53,15 +54,31 @@ export function savedKey(slug) {
 }
 export const savedFile = (slug) => `${genDir()}/${savedKey(slug).replace(/[^A-Za-z0-9._-]/g, "_")}.json`;
 
-/** The lines worth keeping: the chat's own kinds (an approval's answer too: it closes the ask), the newest SAVED_MAX. */
-export function savedList(events) {
-  const keep = (Array.isArray(events) ? events : []).filter((e) => e && (CHAT_TYPES.has(e.type) || e.answers != null));
-  return keep.slice(-SAVED_MAX).map(({ src: _src, ...e }) => e);
+/**
+ * The lines worth keeping: the chat's own kinds (an approval's answer too: it closes the ask), the newest SAVED_MAX. The main
+ * chat's voices come first, in three quarters of the room: one machine's reports filled the list, and the lines written on the
+ * other machines were in no saved one (task P30.SS1.SH1.T96).
+ */
+export function savedList(events, max = SAVED_MAX) {
+  let keep = (Array.isArray(events) ? events : []).filter((e) => e && (CHAT_TYPES.has(e.type) || e.answers != null));
+  if (keep.length > max) {
+    const main = keep.filter((e) => MAIN.has(e.from)), rest = keep.filter((e) => !MAIN.has(e.from));
+    const n = Math.min(main.length, Math.max(Math.floor(max * 0.75), max - rest.length));
+    const kept = new Set([...main.slice(main.length - n), ...rest.slice(Math.max(0, rest.length - (max - n)))]);
+    keep = keep.filter((e) => kept.has(e));
+  }
+  return keep.map(({ src: _src, ...e }) => e);
 }
 
 // What was saved last per slug (its newest line and count), so a reload that changed nothing writes nothing.
 const LAST = (globalThis.__fvChatSaved ??= new Map());
-const sig = (list) => `${list.length}|${list.at(-1)?.id ?? ""}|${list.at(-1)?.ts ?? ""}`;
+// Every line counts: with only the length and the newest line, lines of another machine that came in between were never saved
+// (task P30.SS1.SH1.T96).
+export function sig(list) {
+  let h = 0;
+  for (const e of list) for (const c of `${e.id ?? e.text}|${e.ts}`) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  return `${list.length}|${h}`;
+}
 
 /**
  * Save the list the chat shows for `slug`. `path` and `fleet`: the copy whose chat file a restarted window reads;
@@ -110,7 +127,7 @@ export async function readSavedChat(slug) {
 
 /** "as of 15:54" (today) or "as of 18 Dec 15:54": the header's mark over a saved list. */
 export function asOfText(at, now = new Date()) {
-  const d = new Date(at);
+  const d = new Date(at ?? NaN); // no time is no date: null read as 1 January 1970
   if (Number.isNaN(d.getTime())) return "as of earlier";
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   if (d.toDateString() === now.toDateString()) return `as of ${hm}`;

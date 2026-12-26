@@ -38,7 +38,7 @@ export function runRefresh(S, cx, work, { silentMs = SILENT_MS, now = Date.now }
     S.retryAt = now() + RETRY_MS;
     try { cx.timer.after(RETRY_MS, wake); } catch {}
   };
-  const look = (cx) => {
+  const look = function look(cx) {
     if (!mine() || !S.loading) return;
     const left = S.beat + silentMs - now();
     if (left < 0) { S.loading = 0; wake(cx); } else try { cx.timer.after(left + 1, look); } catch {}
@@ -69,7 +69,7 @@ export function onePass(work, { silentMs = SILENT_MS, now = Date.now } = {}) {
     const mine = ++turn;
     const beat = () => { if (mine === turn) beatAt = now(); };
     beat();
-    const step = () => {
+    const step = function step() {
       if (mine !== turn || !again) return undefined;
       again = false;
       beat();

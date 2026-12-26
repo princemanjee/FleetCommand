@@ -875,7 +875,8 @@ describe("a level's template for one run", () => {
     );
     const worker = claudeLimits(
       { effort: "medium", tools: ["Read", "Edit"], mcp: [] },
-      { readText: () => null },
+      // A settings file that can be read: only then is the user scope left out (P29.SS5.SH1.T1).
+      { readText: () => "{}" },
     ).extraArgs.join(" ");
     expect(worker).toContain("--tools=Read,Edit");
     expect(worker).toContain("--setting-sources project,local");

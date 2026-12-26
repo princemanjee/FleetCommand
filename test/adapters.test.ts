@@ -528,7 +528,7 @@ describe("fleetctl agent (fake session)", () => {
       [term({ name: "a1", status: { state: "idle" } })],
     );
     expect(t.out[0]).toMatch(/^ADDRESS\s+NAME\s+CLASS\s+STATE/);
-    expect(t.out[1]).toMatch(/^t1\s+a1\s+claude-code\s+idle/);
+    expect(t.out[1]).toMatch(/^t1\s+a1\s+claude-code\s+waiting for orders/);
     const none = await run(["ls"], [term({ labels: {} })]);
     expect(none.out).toEqual(["no agents"]);
   });
