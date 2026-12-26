@@ -98,7 +98,9 @@ describe("the one list", () => {
     );
     const f = readList(h);
     expect(hostOf(row(f, "open-webui"), h)).toBe("macos");
-    expect(row(f, "open-webui").container?.image).toContain("open-webui");
+    expect(row(f, "open-webui").read_from).toEqual({
+      containers: ["open-webui1"],
+    });
     // No store was ever used here: the list must not say that one is down.
     expect(row(f, "live-store")).toBeUndefined();
     mkdirSync(join(h, "live-store"));
@@ -106,6 +108,47 @@ describe("the one list", () => {
       probe: { docker: "fleet-live-store" },
       locked: expect.stringContaining("P27.SS1.SH2.T2"),
     });
+  });
+
+  it("an older list learns how each service moves; what someone wrote themselves stays", () => {
+    const h = home();
+    const s = (name: string, o: object) => ({
+      name,
+      what: "w",
+      probe: { http: "http://x" },
+      primary: "mac",
+      ...o,
+    });
+    writeFileSync(
+      servicesPath(h),
+      JSON.stringify({
+        services: [
+          s("apex-supabase", {
+            fixed:
+              "several containers that share one database, made by their own project's compose file: they cannot be moved one by one",
+          }),
+          s("open-webui", { container: { name: "open-webui1", image: "a:b" } }),
+          s("hindsight", { container: { name: "mine", image: "mine:1" } }),
+          s("omniroute", { start: ["my-own", "start"] }),
+          s("guacd", { fixed: "I want it here" }),
+          s("omlx", {
+            may_run_on: ["mac"],
+            locked: "rule pack section 7: local models run on the Mac first",
+          }),
+        ],
+      }),
+    );
+    const f = readList(h);
+    expect(row(f, "apex-supabase").fixed).toBeUndefined();
+    expect(row(f, "apex-supabase").read_from?.compose).toEqual([
+      "apex-supabase",
+    ]);
+    expect(row(f, "open-webui").container).toBeUndefined();
+    expect(row(f, "hindsight")).toMatchObject({ container: { name: "mine" } });
+    expect(row(f, "hindsight").read_from).toBeUndefined();
+    expect(row(f, "omniroute").requires).toBeUndefined();
+    expect(row(f, "guacd").with).toBeUndefined();
+    expect(row(f, "omlx").locked).toContain("the owner changes that rule");
   });
 
   it("the live store marked `planned` in a list of before is the real one", () => {
@@ -311,6 +354,8 @@ describe("why a machine cannot run a service", () => {
         programs: ["no-such-program-x"],
         ports: [1],
         secrets: ["no-such-secret"],
+        paths: [],
+        env: [],
       },
       home(),
       async () => ({ code: 1, out: "", err: "" }),
