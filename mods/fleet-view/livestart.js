@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
@@ -44,9 +44,26 @@ export function planHomeName(json, here) {
 // The fleet home as fleetctl names it (a FLEET_HOME override included), asked once at start and remembered for the next
 // open (COPY_HOME_KEY): the window's own fleetHome() only knows it after the first fleet-wide read.
 let HOME = null;
-async function liveHome() {
+/** How long an answer is waited for before the same is asked again (ms), and how often it is asked. */
+export const ASK_AGAIN_MS = 4000;
+const ASKS = 5;
+/**
+ * Task P30.SS1.SH1.T62: the answer to `ask()`, asked again when none comes: a program whose view a layout switch dropped never
+ * answers, and what waited for it stood still for good. The first answer counts, so a slow computer's is not lost.
+ */
+export async function askedAgain(ask, sleep, forget = dropAskedRuns) {
+  const asked = [], none = {};
+  for (let i = 0; i < ASKS; i++) {
+    if (i) forget();
+    asked.push(ask());
+    const r = await Promise.race([...asked, sleep(ASK_AGAIN_MS).then(() => none)]);
+    if (r !== none) return r;
+  }
+  return null;
+}
+async function liveHome(sleep = pause) {
   if (HOME) return HOME;
-  const r = await fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null);
+  const r = await askedAgain(() => fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null), sleep);
   const h = typeof r?.json?.home === "string" && r.json.home ? r.json.home.replace(/\\/g, "/") : null;
   return (HOME = h ?? fleetHome());
 }
@@ -204,7 +221,9 @@ export function startLiveStore(cx, { why = "open" } = {}) {
 
   // 1) The page on screen from its cache, at once. Until it is read no cross-machine read starts (liveDown).
   const loadFrom = async (home) => {
-    if (!copyDir(home) || liveUsable()) return false;
+    // Values already here (a layout switch or the watchdog starts this again) are no reason to leave the page's cache closed:
+    // these pages are new, and until the page on screen is opened it says it is reading (task P30.SS1.SH1.T62).
+    if (!copyDir(home) || pages.baseReady()) return false;
     const from = Date.now();
     try {
       const join = parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
@@ -243,7 +262,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       trace(`start (${why}): remembered home ${remembered ?? "none"}`);
       if (remembered) await loadFrom(remembered);
       trace(`copy ${liveUsable() ? "drawn" : "not drawn"}; asking the fleet home`);
-      const home = await liveHome();
+      const home = await liveHome(sleep);
       trace(`fleet home ${home}`);
       if (home && home !== remembered) { try { setShared(COPY_HOME_KEY, home); } catch {} }
       if (home && home !== remembered) await loadFrom(home);

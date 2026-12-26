@@ -315,6 +315,33 @@ describe("the keys on a row", () => {
     expect((globalThis as Any).__fvPlanEditUi.menu).toBeNull();
   });
 
+  test("P opens the list at the priority in the panel when the panel covers the rows, on whichever row the keyboard is", async () => {
+    const p = page();
+    p.ws.width = 800; // narrower than a page with room beside it
+    click(p.select("P2").row("P2"));
+    p.press("p");
+    const id = `mp-pe-${p.ns}-panel-prio-P2`;
+    const menu = () => (globalThis as Any).__fvPlanEditUi.menu;
+    expect(menu()).toBe(id);
+    // Its list is drawn in the panel, not under it.
+    expect(byId(p.panel(), id)).toBeUndefined(); // the list holds it now
+    p.press("p");
+    expect(menu()).toBeNull();
+    p.select("P3").press("p").press("1");
+    await settle();
+    expect(calls.map((c) => c.slice(2, 5))).toEqual([
+      ["P2", "--priority", "urgent"],
+    ]);
+    // While the item is edited the form has the priorities, and P opens nothing out of sight.
+    p.press("e").press("p");
+    expect(menu()).toBeNull();
+    // With room beside it the row's own list opens, as before.
+    p.press("escape");
+    p.ws.width = 1600;
+    p.press("p");
+    expect(menu()).toContain("-row-prio-");
+  });
+
   test("a list opened by a click takes a number too, on a row and in the panel", async () => {
     const p = page();
     click(p.row("P2"));
@@ -910,18 +937,44 @@ describe("one order on every page", () => {
     expect([second.id, second.priority]).toEqual(["P1.T2", "high"]);
   });
 
-  test("sorted by Priority, the Planet with the next Task stands first, and its Tasks as they are picked", () => {
+  test("sorted by Priority, siblings stand by the priority their row shows, and Tasks as they are picked", () => {
     const v = pe.planView(null, PLAN, "priority");
     const ids = (k: string) => v.kids.get(k).map((x: Any) => x.id);
-    expect(ids("")).toEqual(["P2", "P1", "P3"]);
+    // The urgent Task under P2 (Normal) does not lift it over P1 (High).
+    expect(ids("")).toEqual(["P1", "P2", "P3"]);
     for (const k of ["P1", "P2", "P3"])
       expect(ids(k)).toEqual(want.filter((x) => x.startsWith(`${k}.`)));
-    // Its urgent Task done, the Planet falls back to its next one.
-    const after = PLAN.map((x) =>
-      x.id === "P2.T4" ? { ...x, status: "done" } : x,
+  });
+
+  test("a Normal Planet or Space Station never stands over a more urgent one, whatever is under it", () => {
+    const station = (id: string, parent: string, more = {}) => ({
+      id,
+      level: "feature",
+      parent,
+      title: id,
+      ...more,
+    });
+    const plan = [
+      epic("P1"),
+      epic("P2", { priority: "urgent" }), // nothing under it
+      epic("P3"),
+      station("P1.SS1", "P1"),
+      station("P1.SS2", "P1", { priority: "high" }),
+      task("P1.SS1.T1", "P1.SS1", { ref: 1, priority: "urgent" }),
+      task("P3.T2", "P3", { ref: 2 }),
+    ];
+    const kids = (list: Any[], k: string) =>
+      pe
+        .planView(null, list, "priority")
+        .kids.get(k)
+        .map((x: Any) => x.id);
+    expect(kids(plan, "")).toEqual(["P2", "P1", "P3"]);
+    expect(kids(plan, "P1")).toEqual(["P1.SS2", "P1.SS1"]);
+    // Between two that show the same, the one with the next Task: with P1's done, P3's.
+    const later = plan.map((x) =>
+      x.id === "P1.SS1.T1" ? { ...x, status: "done" } : x,
     );
-    const w = pe.planView(null, after, "priority");
-    expect(w.kids.get("").map((x: Any) => x.id)).toEqual(["P1", "P2", "P3"]);
+    expect(kids(later, "")).toEqual(["P2", "P3", "P1"]);
   });
 });
 

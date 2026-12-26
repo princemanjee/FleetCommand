@@ -1406,6 +1406,8 @@ export async function liveListReady(ms = 5000) {
 export const sharedRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady()));
 /** The same for what is counted from the projects (agents, ships): until then a bar says it is reading, never 0. */
 export const everyPageRead = () => sharedRead() && (!liveListed() || (liveProjectsReady() && (!LIVE.own || ownCurrent() || Boolean(LIVE.own.error))));
+/** Whether the project is in the local copy and built from it, live store or not; asks for the build when it is not. */
+export const projectInCopy = (slug) => liveUsable() && liveProjectsNow().some((x) => x.slug === slug);
 /** Resolves when the shared values are in (or after `ms`), so what waits for them starts then and not at the next draw. */
 export async function sharedReady(cx, ms = 5000) {
   for (const end = Date.now() + ms; !sharedRead() && Date.now() < end; )
@@ -4080,6 +4082,16 @@ const WATCH = (globalThis.__fvWatch ??= { p: null });
 // this copy: every refresh still marked running is dropped, or each read after it waits for ever (task 166: the
 // Commission form stayed on "Working…" after the spacedock was made, and screens stopped refreshing).
 export function dropOldRuns() {
+  SLOTS.queue.length = 0;
+  dropAskedRuns();
+}
+/**
+ * Task P30.SS1.SH1.T62: the same without the programs still queued, which start for whoever asked. A layout switch drops views
+ * as an upgrade does: the window opens in one layout and goes to LCARS, and the program the first views had started ("fleet
+ * home") never answered. The LCARS views' same question was merged into it, so after a restart the live copy never started,
+ * Plan said "Reading this page…" and the chat had no project.
+ */
+export function dropAskedRuns() {
   for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }
   FB.p = null; FB.at = 0;
   FH.p = FH.dir ? Promise.resolve() : null;
@@ -4087,8 +4099,17 @@ export function dropOldRuns() {
   // The old copy's programs are never answered here either: their slots, their queued starts and the reads
   // merged into them would hold every later call until their time limit (task 166: the second Commission
   // after an upgrade waited on a `screen fleet` no program was running for).
-  SLOTS.held.clear(); SLOTS.queue.length = 0; SLOTS.same.clear();
+  SLOTS.held.clear(); SLOTS.same.clear();
   RC.flight.clear();
+}
+// The parts both layouts have, once each, and the one the LCARS layout begins with: a part begun again is another set of views.
+const PARTS = new Set(["lcars-top", "lights", "sidebar", "header", "view", "tabs", "chat", "status"]);
+const BEGUN = (globalThis.__fvPartsBegun ??= new Set());
+/** Called as each view begins, before it reads: the first of a new set of views forgets what the set before it had asked. */
+export function viewBegins(role) {
+  if (!PARTS.has(role)) return;
+  if (BEGUN.has(role) || (role === "lcars-top" && BEGUN.size)) { BEGUN.clear(); dropAskedRuns(); }
+  BEGUN.add(role);
 }
 if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();
 export function herdrRelevant(paths) {

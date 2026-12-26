@@ -410,6 +410,8 @@ export function rowMark(o, t, item) {
 }
 
 // ---------------------------------------------------------------- the rows: click, keys, drag
+/** Whether the open item's panel stands over the rows, not beside them (workspace.js takeSide). */
+const panelCovers = (o) => Boolean(o.sel && o.host?.layoutW && o.host.sideW >= Math.floor(o.host.layoutW()));
 /** One row's click, keys and drag: `el` the drawn row, `toggle(cx)` opens or closes its branch, `open` whether it is. */
 export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
   const { host } = o;
@@ -427,7 +429,14 @@ export function planRow(o, t, el, item, { toggle = null, open = false } = {}) {
   const menuId = `mp-pe-${o.ns}-row-prio-${item.id}`;
   const keys = {
     e: (cx) => startEdit(o, item.id, cx),
-    p: (cx) => { if (o.ctx) openMenu(U.menu === menuId ? null : menuId, cx); },
+    p: (cx) => {
+      if (!o.ctx) return;
+      // The open item's panel covers the rows (a narrow page, as in the LCARS layout): the list opens at the priority in it. While
+      // the item is edited the form has the priorities themselves.
+      const over = panelCovers(o), id = over ? `mp-pe-${o.ns}-panel-prio-${o.sel}` : menuId;
+      if (over && U.forms.has(formKey(o, o.sel))) return;
+      openMenu(U.menu === id ? null : id, cx);
+    },
     ...(toggle && !open ? { right: toggle } : {}), ...(toggle && open ? { left: toggle } : {}),
   };
   // The open one has an outline, as an open Task's card has: the row under the mouse is shaded too.

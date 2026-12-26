@@ -125,8 +125,8 @@ function ordered(key, parent, list, now) {
 }
 /**
  * The plan as a page draws it: { items, byId, kids } with the changes made here and every parent's children (`kids`, by the
- * parent's id, "" for the epics) in the owner's order, or by priority: as work is picked (pickPlaces), an item standing where
- * the first Task under it does, so an urgent Task under a normal epic lifts that epic. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
+ * parent's id, "" for the epics) in the owner's order, or by priority: the one each row shows, the most urgent first, and
+ * between equal ones as work is picked (pickPlaces), an item standing where the first Task under it does. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
  */
 export function planView(key, items, sort = "mine", now = Date.now()) {
   const list = key == null ? items : items.map((x) => edited(key, x, now));
@@ -161,8 +161,9 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
       first.set(x.id, best);
       return best;
     };
+    const shown = (x) => RANK[priorityOf(byId, x).value];
     for (const [k, l] of mine) {
-      kids.set(k, l.map((x, i) => [x, of(x), i]).sort(([, a, i], [, b, j]) => a[0] - b[0] || (a[1] === b[1] ? i - j : a[1] - b[1])).map(([x]) => x));
+      kids.set(k, l.map((x, i) => [x, of(x), i, shown(x)]).sort(([, a, i, p], [, b, j, q]) => p - q || a[0] - b[0] || (a[1] === b[1] ? i - j : a[1] - b[1])).map(([x]) => x));
     }
   }
   return { items: list, byId, kids, mine, placed };

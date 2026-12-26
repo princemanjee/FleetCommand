@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv,
-  chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
+  chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
 import { plainError } from "./ownerinputs.js";
@@ -69,6 +69,8 @@ export const mainLine = (e, voices) => e?.from === "ty" || voices.has(e?.from);
 // its agent page), or no project, the chat lists what FleetCommand's main chat lists: the First Mate writes there, and the
 // owner's lines to it are kept there. The saved list (chatsaved.js) goes under this name.
 export const FM_CHAT = "first-mate-chat";
+/** How often the chat looks whether the open project has come in (ms). */
+const AWAIT_EVERY_MS = 250;
 const CHAT_KINDS = new Set(["message", "task", "approval"]);
 /** FleetCommand itself: its main chat is that conversation too, so it lists the lines typed in the First Mate's space. */
 export const isFirstMateHomeProject = (p) => Boolean(p) && isEngineProject(p) && !p.loose && String(p.name ?? "").toLowerCase() === "fleetcommand";
@@ -638,6 +640,7 @@ export class Chat {
         this.homeVoices = fc ? mainVoices(fc) : this.homeVoices ?? null;
       } else this.homeChat = null;
       this.project = project;
+      if (slug && !project && !isHerdrSlug(slug)) this.awaitProject(cx, slug);
       if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
       if (!keep && home && events.length) {
         saveChat(FM_CHAT, { path: conv.path ?? null, fleet: conv.fleet ?? null, voices: this.homeVoices ?? mainVoices(null), events }).catch(() => {});
@@ -659,6 +662,23 @@ export class Chat {
       }
       cx.notify();
     });
+  }
+
+  // Task P30.SS1.SH1.T62: the open project was not there yet when the chat read (a window just started). It is read again as
+  // soon as the local copy has it, live store or not: the next read came minutes later, over "Open a project to chat".
+  awaitProject(cx, slug) {
+    if (this.awaited === slug) return;
+    this.awaited = slug;
+    // There and still not read, or never there: asked again after 2 s, 4 s and so on, to 30 s.
+    if (this.awaitOf !== slug) { this.awaitOf = slug; this.awaitTries = 0; }
+    const n = this.awaitTries++, due = Date.now() + Math.min(30000, 2000 * 2 ** n);
+    const look = (cx) => {
+      if (this.awaited !== slug) return;
+      if (currentSlug() !== slug || this.project?.slug === slug) { this.awaited = this.awaitOf = null; return; }
+      if (Date.now() >= due || (n === 0 && projectInCopy(slug))) { this.awaited = null; this.reload(cx); return; }
+      cx.timer.after(AWAIT_EVERY_MS, look);
+    };
+    cx.timer.after(AWAIT_EVERY_MS, look);
   }
 
   // The human's last team message that the lead has not answered yet (last 30 min), or null.
