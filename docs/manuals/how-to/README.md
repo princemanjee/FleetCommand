@@ -95,11 +95,15 @@ Commissioning registers a git repository as a **Spacedock** in your machine's fl
 - Keep commissioned repositories under `~/Documents/GitHub/<repo>` so they sit under the default fleet root.
 - Run commands in `zsh` (or bash). Verify `fleetctl` resolves cleanly with `which -a fleetctl`.
 
+![The overview of the HarborShop Spacedock in FleetView on macOS](img/mac-spacedock-overview.png)
+
 ### On Windows (PC)
 
-- Keep commissioned repositories under `W:\Code\Github\<repo>` so they sit under the default fleet root.
+- Keep commissioned repositories under `C:\Code\<repo>` so they sit under the fleet root `$env:FLEET_ROOT` names.
 - Run commands in PowerShell or Git Bash. Verify `fleetctl` resolves cleanly with `where.exe fleetctl`.
 - `fleetctl commission` sets `core.longpaths` in the repository's local git config (decision D14) so long paths inside agent Berths do not break git operations.
+
+![The overview of the RecipeBox Spacedock in FleetView on Windows (PC)](../user/img/pc-project-overview.png)
 
 ### How to verify
 
@@ -177,10 +181,14 @@ When no plan exists yet, `fleetctl task add` creates one and puts the Task into 
   herdr-app do fleet-view.plan-tree
   ```
 
+![Plan breakdown of HarborShop in FleetView on macOS, one Epic open down to its Features, Sprint, Tasks and work items](img/mac-plan-tree.png)
+
 ### On Windows (PC)
 
 - In PowerShell, wrap multi-word `--title` and `--desc` strings in double quotes (`"..."`) so PowerShell passes each flag value as one argument.
 - Open **Plan breakdown** in FleetView with `Ctrl+K` → `Plan breakdown`, or run `herdr-app do fleet-view.plan-tree`.
+
+![Plan breakdown of RecipeBox in FleetView on Windows (PC), one Epic open down to its Feature, Sprints and Tasks](../user/img/pc-artifacts.png)
 
 ### How to verify
 
@@ -275,7 +283,7 @@ On a local model (OmniRoute's `omniroute/<model>`, or `--local`) the worker runs
 ```sh
 fleetctl secret set OMNIROUTE_API_KEY -
 fleetctl dispatch P1.SS1.SH1.T1 --class opencode --model omniroute/local-coder
-fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://10.0.0.214:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
+fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://192.0.2.10:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
 ```
 
 #### Hosted or default OpenCode worker
@@ -309,7 +317,7 @@ oMLX serves an OpenAI-compatible API on loopback (`http://127.0.0.1:8000/v1`) an
    {
      "server": "http://127.0.0.1:8000/v1",
      "model": "Qwen3.8-27B-Uncensored-oQ4e-mtp",
-     "on": "macstudios-mac-studio"
+     "on": "my-mac"
    }
    ```
 
@@ -360,6 +368,8 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 - oMLX runs locally on loopback (`http://127.0.0.1:8000/v1`), so `--local` connects directly with no SSH tunnel (`--local-on` is not needed).
 - Open the **Tasks** view in FleetView (`Ctrl+K` → `Tasks`, or `herdr-app do fleet-view.tasks-page`) to watch dispatched Commanders live.
 
+![Tasks and running agents screen in FleetView on macOS](img/mac-tasks.png)
+
 ### On Windows (PC)
 
 - To reach oMLX running on the Mac Studio from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
@@ -368,13 +378,15 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
   fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode `
     --local-server http://127.0.0.1:8000/v1 `
     --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp `
-    --local-on macstudios-mac-studio
+    --local-on my-mac
   ```
 
   FleetCommand opens a private `ssh -N -L` tunnel terminal to the Mac's loopback port and closes the tunnel automatically when the agent exits.
 - For npm `.cmd` shims (`opencode.cmd`, `gemini.cmd`), FleetCommand automatically unwraps the batch shim to call the underlying executable or `node` script directly so multi-line briefs are never broken by Windows batch parsing.
 - For Codex on a local route on Windows, FleetCommand passes `--dangerously-bypass-approvals-and-sandbox` because Codex's Windows unelevated sandbox blocks child commands such as `fleetctl report`.
 - Open the **Tasks** page in FleetView (`Ctrl+K` → `Tasks`) to watch Commanders running across both Windows and macOS.
+
+![Tasks and running agents screen in FleetView on Windows (PC)](../user/img/pc-tasks.png)
 
 ### The Berth sandbox
 
@@ -460,11 +472,15 @@ Never type directly into a Commander's terminal to steer it. Always use the **st
 
 - View tasks and open the First Mate chat column side by side in FleetView (`Ctrl+K` → select your Spacedock → **Tasks** tab).
 
+![Spacedock Tasks board and First Mate chat panel in FleetView on macOS](img/mac-spacedock-tasks.png)
+
 ### On Windows (PC)
 
 - In PowerShell, wrap the message line in double quotes (`"..."`) and keep it on one line (multi-line messages are rejected by `fleetctl inbox send`).
 - If a message contains literal double quotes, escape them with backticks (`` `" ``) in PowerShell or wrap the message in single quotes (`'...'`).
 - View tasks and the First Mate chat column side by side in FleetView (`Ctrl+K` → select your Spacedock → **Tasks** tab).
+
+![Spacedock Tasks board and First Mate chat panel in FleetView on Windows (PC)](../user/img/pc-project-tasks.png)
 
 ### How to verify
 
@@ -566,17 +582,17 @@ flowchart TD
 
 ### On Windows (PC)
 
-- Run the same review, accept, and merge commands from PowerShell or Git Bash inside the main repository checkout (`W:\Code\Github\<repo>`):
+- Run the same review, accept, and merge commands from PowerShell or Git Bash inside the main repository checkout (`C:\Code\<repo>`):
 
   ```powershell
-  cd W:\Code\Github\FleetCommand
+  cd C:\Code\FleetCommand
   bun install
   bun run check
   ```
 
   On Windows, Bun 1.4.2 occasionally hits a segmentation fault mid-suite; `bun run test` splits tests into four groups and automatically reruns a crashed group. If one group still exits, run `bun run check` again.
-- **Check both machines from the PC:** run `bun run verify:sectors` to run checks on Windows and on the paired Mac through `hc exec --on`, printing `windows: pass|fail` and `macos: pass|fail`. Pass `--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
-- **Rebuild the Linux containers on the Mac:** run `bun run linux:containers` on the Mac (never the PC). It rebuilds the six containers, prints one `pass` or `FAIL` line each and joins each to the Mac's fleet as a Sector (`fc-ubuntu` to `fc-ubuntu-x64`, shown by `fleetctl sector ls`); reach one with `ssh -p <port> fleet@10.0.0.214` (ports 2221 to 2226, listed in `containers/linux/README.md`).
+- **Check both machines from the PC:** run `bun run verify:sectors` to run checks on Windows and on the paired Mac through `hc exec --on`, printing `windows: pass|fail` and `macos: pass|fail`. Pass `--machine my-mac --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+- **Rebuild the Linux containers on the Mac:** run `bun run linux:containers` on the Mac (never the PC). It rebuilds the six containers, prints one `pass` or `FAIL` line each and joins each to the Mac's fleet as a Sector (`fc-ubuntu` to `fc-ubuntu-x64`, shown by `fleetctl sector ls`); reach one with `ssh -p <port> fleet@192.0.2.10` (ports 2221 to 2226, listed in `containers/linux/README.md`).
 - **Run the Linux smoke test and test suite in the containers:** on the Mac, run `bun run smoke:linux` (add `-- --only <name>` for one container, `-- --no-suite` for the smoke steps only). It prints one `pass` or `FAIL` line per distribution and names the failing tests; logs are in `.fleet/linux/smoke/`. Commit first: the suite runs the last commit.
 - **Run the Linux smoke test from Windows:** run `bun run smoke:linux` (requires WSL with `git`, `sh`, and `node`; prints `linux smoke: SKIPPED (<reason>)` when WSL is absent).
 - **Build the Windows release and restore icons:** run `bun run release` then `bun run release:verify` to build `dist\fleetctl-windows-x64.exe` (with the insignia icon) alongside the macOS, Linux, and UI packages. To put the original Herdr icon back on Windows, run `fleetctl icon restore`.
@@ -728,8 +744,10 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
 
 ### On a Mac
 
-- `~/.ssh/config` holds your SSH host entries. Use short, lowercase host aliases (for example `Host prince-desktop`) that match your Sector name.
+- `~/.ssh/config` holds your SSH host entries. Use short, lowercase host aliases (for example `Host my-pc`) that match your Sector name.
 - View all connected machines and fleets in FleetView via `Ctrl+K` → `Fleet topology` (`herdr-app do fleet-view.topology`).
+
+![Fleet topology across two connected machines in FleetView on macOS](img/mac-topology.png)
 
 ### On Windows (PC)
 
@@ -737,21 +755,23 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
 - Because mDNS `.local` hostnames often fail to resolve on Windows (`ssh` exit code 255), configure a `Host` block with the Mac's LAN IP address, `HostKeyAlias` (so the IP and `.local` name share one `known_hosts` entry), and `BatchMode yes` (key-based login with no password prompt):
 
   ```sshconfig
-  Host macstudios-mac-studio
+  Host my-mac
     HostName <mac-lan-ip>
     User <mac-user>
-    HostKeyAlias MacStudios-Mac-Studio.local
+    HostKeyAlias my-mac.local
     BatchMode yes
   ```
 
-  Verify from PowerShell with `ssh macstudios-mac-studio "echo ok"` and `hc machine ls`.
+  Verify from PowerShell with `ssh my-mac "echo ok"` and `hc machine ls`.
 - When running commands on the Mac from PowerShell over `ssh`, wrap the remote command in single quotes (`'...'`) so `$HOME` and `$PATH` expand on the Mac instead of in PowerShell:
 
   ```powershell
-  ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
+  ssh my-mac 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
   ```
 
 - Run `fleetctl sector import --dry-run` and `fleetctl sector import` from PowerShell or Git Bash, then open **Fleet topology** (`Ctrl+K` → `Fleet topology`) in FleetView.
+
+![Fleet topology across both machines in FleetView on Windows (PC)](../user/img/pc-topology.png)
 
 ### How to verify
 
@@ -826,10 +846,10 @@ If `FLEET_HOME` was exported in `zsh`, clear it first with `unset FLEET_HOME`.
 
 | Location | Path |
 | --- | --- |
-| Default fleet root | `W:\Code\Github` (override with `$env:FLEET_ROOT`) |
+| Fleet root in these examples | `C:\Code` (name yours with `$env:FLEET_ROOT`) |
 | Old fleet home | `%LOCALAPPDATA%\FleetCommand` |
-| New fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
-| Old scratch folder | `C:\fc-work` (copied automatically into `W:\Code\Github\FleetCommand\.fleet\fc-work`) |
+| New fleet home | `C:\Code\FleetCommand\.fleet\home` |
+| Old scratch folder | `C:\fc-work` (copied automatically into `C:\Code\FleetCommand\.fleet\fc-work`) |
 
 If `FLEET_HOME` was set in PowerShell, clear it first with `Remove-Item Env:FLEET_HOME`.
 
@@ -916,6 +936,8 @@ FleetCommand surfaces live status and spend from local files and StarFleet Comma
 
 - Open the **Spend and usage** screen in FleetView with `Ctrl+K` → `Spend and usage` (`herdr-app do fleet-view.spend`).
 
+![Spend and usage screen in FleetView on macOS](img/mac-spend.png)
+
 ### On Windows (PC)
 
 - Secrets are stored in **Windows Credential Manager** under service `fleetctl`. Pipe a token into `secret set` in PowerShell without exposing it on the command line:
@@ -932,6 +954,8 @@ FleetCommand surfaces live status and spend from local files and StarFleet Comma
   ```
 
 - Open the **Spend and usage** screen in FleetView with `Ctrl+K` → `Spend and usage` (`herdr-app do fleet-view.spend`).
+
+![Spend and usage screen in FleetView on Windows (PC)](../user/img/pc-spend.png)
 
 ### How to verify
 
@@ -960,11 +984,11 @@ flowchart LR
 
    ```sh
    fleetctl assimilation new \
-     --species "/Applications/Notes.app@macstudios-mac-studio" \
+     --species "/Applications/Notes.app@my-mac" \
      --species "C:\Program Files\Obsidian\Obsidian.exe@windows" \
      --understand "How each program saves a draft and recovers it after a crash" \
      --outcome "Our editor saves every draft as you type" \
-     --project wipEout
+     --project TrailNotes
    ```
 
    Use `--new-project <name>` in place of `--project` to make and commission a new project. Leave out `--outcome` to stop after the findings. The words go to the workers as written; FleetCommand adds no filter and no confirmation step.
@@ -990,7 +1014,7 @@ flowchart LR
 
 ### On a Mac
 
-- Paths are written as they are on that machine, for example `/Applications/Notes.app@macstudios-mac-studio`. Quote a path with spaces.
+- Paths are written as they are on that machine, for example `/Applications/Notes.app@my-mac`. Quote a path with spaces.
 
 ### On Windows (PC)
 
@@ -1013,7 +1037,7 @@ A bug you report becomes, at once, a fix Task in the project's standing **Bugs**
 1. Report it (or use **Report a bug** in the Bugs view):
 
    ```sh
-   fleetctl bug add --project wipEout --title "Save button does nothing" \
+   fleetctl bug add --project TrailNotes --title "Save button does nothing" \
      --happens "Clicking Save leaves the file unsaved" \
      --should "The file is saved" \
      --steps "1. Open a file 2. Change a line 3. Click Save" \
@@ -1025,8 +1049,8 @@ A bug you report becomes, at once, a fix Task in the project's standing **Bugs**
 3. Follow it:
 
    ```sh
-   fleetctl bug list --project wipEout --state open
-   fleetctl bug show B1 --project wipEout
+   fleetctl bug list --project TrailNotes --state open
+   fleetctl bug show B1 --project TrailNotes
    ```
 
 ### On a Mac
@@ -1092,7 +1116,7 @@ fleetctl waste show <id>
 
 ### On Windows (PC)
 
-- With no setting, the log is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+- With no setting, the log is the path built into `src/waste.ts` (`DEFAULT_FAILURE_LOG_PC`).
 
 ### How to verify
 
