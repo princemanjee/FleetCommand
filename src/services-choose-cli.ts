@@ -4,7 +4,7 @@
 //   set       choose the primary and the backup of a service, and set it up there
 //   progress  how far a `set` is (FleetView reads it while one runs)
 //   add       put a service into the list, or change how it is made
-//   facts, merge, probe -   what one machine's fleetctl asks another's, on standard input
+//   facts, merge, probe, data -   what one machine's fleetctl asks another's, on standard input
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -27,6 +27,11 @@ import {
 } from "./mac-services.ts";
 import { selfCommand } from "./self-command.ts";
 import { hereIn } from "./services.ts";
+import {
+  type DataDocker,
+  type DataRequest,
+  dataPart,
+} from "./services-data.ts";
 import { type FactsRequest, readFacts } from "./services-facts.ts";
 import {
   namesHere,
@@ -60,6 +65,7 @@ export const CHOOSE_COMMANDS = [
   "add",
   "facts",
   "merge",
+  "data",
 ];
 
 export const CHOOSE_USAGE = [
@@ -75,6 +81,8 @@ export interface ChooseOptions {
   fleetHome: string;
   fleet: () => Promise<ServicesFleet>;
   readStdin?: () => string;
+  /** The Docker `data` works with (tests give a made-up one). */
+  docker?: DataDocker;
   run: Runner;
   sleep?: (ms: number) => Promise<void>;
   probeWithinMs?: number;
@@ -367,6 +375,11 @@ export async function runChooseCommand(
       const run = async (argv: string[], timeoutMs: number) =>
         runHere(argv, { timeoutMs });
       o.out(JSON.stringify(await readFacts(q, fleetHome, run)));
+      return 0;
+    }
+    if (args[0] === "data") {
+      const q = JSON.parse(stdin()) as DataRequest;
+      o.out(JSON.stringify(await dataPart(q, fleetHome, o.docker)));
       return 0;
     }
     if (args[0] === "merge") {

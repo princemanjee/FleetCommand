@@ -5,7 +5,9 @@
 // the ones before it back in the opposite order and says why.
 //
 // The order for a container: look again, get the image, make it, start it, wait until it answers, tell every machine,
-// and only then stop the old one. The old container stays where it was, stopped. No volume and no data is ever deleted.
+// and only then stop the old one. A container whose data must be kept is stopped before its data is copied, so nothing
+// is written meanwhile; the new one starts with the copy when every checksum is the same (services-data.ts). The old
+// container and its data stay where they were, stopped. No volume and no data that was there before is ever deleted.
 // A secret's value reaches Docker in its environment only (`fleetctl run --secret`): it is on no command line, in no
 // step's text and in no file.
 import {
@@ -15,6 +17,18 @@ import {
   type ServicesFile,
 } from "./mac-services.ts";
 import { hostOf } from "./services.ts";
+import {
+  askData,
+  clearCopy,
+  copyData,
+  count,
+  type DataSeen,
+  isFolder,
+  kept as keptOf,
+  sameData,
+  size,
+  whyNoCopy,
+} from "./services-data.ts";
 import {
   type ContainerSeen,
   definitionId,
@@ -33,6 +47,7 @@ import {
 } from "./services-fleet.ts";
 import { moveService } from "./services-move.ts";
 import { fleetNameOf, readList, stamped, writeList } from "./services-store.ts";
+import type { TarSum } from "./tar-sum.ts";
 
 export interface SetupContext {
   fleetHome: string;
@@ -154,7 +169,14 @@ function primaryOf(
 // ------------------------------------------------------------ the steps
 
 /** The arguments that make this container, not started. A secret is named only: Docker reads it from its environment. */
-export function createArgs(service: string, c: ContainerDef): string[] {
+export function createArgs(
+  service: string,
+  c: ContainerDef,
+  /** The machine's own name for a volume or folder, where it differs from the definition's. */
+  names: Record<string, string> = {},
+  /** Its volumes get a copy of the data: Docker must not put the image's own files in them first. */
+  copied = false,
+): string[] {
   const pairs = (flag: string, xs: string[] = []) =>
     xs.flatMap((x) => [flag, x]);
   return [
@@ -172,7 +194,10 @@ export function createArgs(service: string, c: ContainerDef): string[] {
     ...pairs("--publish", c.ports),
     ...pairs(
       "--volume",
-      (c.volumes ?? []).map((v) => `${v.name}:${v.path}`),
+      (c.volumes ?? []).map((v) => {
+        const own = copied && v.data !== "fresh" && !isFolder(v.name);
+        return `${names[v.name] ?? v.name}:${v.path}${own ? ":nocopy" : ""}`;
+      }),
     ),
     ...pairs(
       "--env",
@@ -188,6 +213,7 @@ export function createArgs(service: string, c: ContainerDef): string[] {
 /** One container on one machine, as the steps handle it. */
 class Container {
   private made = false;
+  private roomFor: string | undefined;
   private renamed: string | undefined;
   private started = false;
   private stopped: string | undefined;
@@ -196,6 +222,8 @@ class Container {
     private readonly c: SetupContext,
     private readonly def: ServiceDef,
     readonly machine: string,
+    /** The move whose copy of the data this one gets; it then starts with volumes of its own. */
+    private readonly move?: string,
   ) {}
 
   private get box(): ContainerDef {
@@ -252,7 +280,10 @@ class Container {
           `a container called ${was.name} that FleetCommand did not make is there`,
         );
       // One made by hand from the same image, stopped by an earlier move, is used as it is.
-      if (was.service === "" || was.definition === definitionId(this.box))
+      if (
+        this.move === undefined &&
+        (was.service === "" || was.definition === definitionId(this.box))
+      )
         return "it is there already";
       if (was.state === "running")
         throw new Error(`an older ${was.name} is running there`);
@@ -260,7 +291,27 @@ class Container {
       await this.must(["rename", was.name, old]);
       this.renamed = old;
     }
-    const args = createArgs(this.def.name, this.box);
+    const volumes = this.box.volumes ?? [];
+    let names: Record<string, string> = {};
+    // A folder's path is the machine's own (`~` is its home), so that machine is asked.
+    if (
+      this.move !== undefined ||
+      volumes.some((v) => v.name.startsWith("~"))
+    ) {
+      this.roomFor = this.move ?? String(Date.now());
+      names = await askData(this.c.fleet, this.machine, {
+        op: "make",
+        id: this.roomFor,
+        volumes,
+        data: this.move !== undefined,
+      });
+    }
+    const args = createArgs(
+      this.def.name,
+      this.box,
+      names,
+      this.move !== undefined,
+    );
     const secrets = Object.entries(this.box.secrets ?? {}).flatMap(
       ([k, name]) => ["--secret", `${name}=${k}`],
     );
@@ -282,6 +333,14 @@ class Container {
       await this.must(["rm", this.box.name]); // without --volumes: no volume goes with it
       this.made = false;
       did.push("the new container is removed");
+    }
+    if (this.roomFor !== undefined) {
+      const gone = await askData<string[]>(this.c.fleet, this.machine, {
+        op: "unmake",
+        id: this.roomFor,
+      });
+      this.roomFor = undefined;
+      if (gone.length) did.push("the copy of its data there is removed");
     }
     if (this.renamed) {
       await this.must(["rename", this.renamed, this.box.name]);
@@ -388,6 +447,9 @@ async function point(
     : "every machine knows it";
 }
 
+/** A move's own number, in names of volumes and folders. */
+const moveId = () => new Date().toISOString().replace(/\D/g, "").slice(0, 17);
+
 /** What a choice means, step by step. Nothing is changed here. */
 export async function planChange(
   c: SetupContext,
@@ -466,14 +528,21 @@ export async function planChange(
         return "it can";
       },
     });
+  const kept = keptOf(def.container?.volumes);
+  const move = moves && from !== null && kept.length ? moveId() : undefined;
   const tell: Step = {
     text: `Tell every machine: ${name} runs on ${to}${backup ? `, its backup is ${backup}` : ", without a backup"}`,
-    run: () =>
-      point(c, name, { host: to, backup }, [
+    run: async () => {
+      const told = await point(c, name, { host: to, backup }, [
         to,
         ...(from ? [from] : []),
         ...(backup ? [backup] : []),
-      ]),
+      ]);
+      // From here on the copy is the service's data: the notes for taking it back go.
+      if (move !== undefined)
+        await clearCopy(c.fleet, to, move).catch(() => {});
+      return told;
+    },
     undo: async () => {
       await point(c, name, { host: from, backup: wasBackup }, []);
       return `every machine is told: ${from ? `it runs on ${from}` : "it is set up nowhere"}`;
@@ -486,7 +555,12 @@ export async function planChange(
   }
 
   const image = def.container.image;
-  const boxes = new Map(fresh.map((n) => [n, new Container(c, def, n)]));
+  const boxes = new Map(
+    fresh.map((n) => [
+      n,
+      new Container(c, def, n, n === to ? move : undefined),
+    ]),
+  );
   const box = (n: string) => boxes.get(n) as Container;
   for (const n of fresh)
     plan.steps.push({
@@ -507,7 +581,6 @@ export async function planChange(
     plan.notes.push(
       `The one on ${from} stays there, stopped, and is the backup.`,
     );
-  const kept = (def.container.volumes ?? []).filter((v) => v.data !== "fresh");
   if (backup !== null && backup !== wasBackup && kept.length)
     plan.notes.push(
       `The backup on ${backup} has no copy of the data yet; keeping one there comes with P27.SS1.SH2.T2.`,
@@ -530,10 +603,70 @@ export async function planChange(
           : "Docker does not answer there; start it";
     if (stuck)
       return refuse(`the one on ${from} could not be stopped: ${stuck}`);
-    if (kept.length)
-      return refuse(
-        `its data (${kept.map((v) => v.name).join(", ")}) would stay behind on ${from}`,
+  }
+  const old = from === null ? undefined : new Container(c, def, from);
+  const copy: Step[] = [];
+  if (old !== undefined && from !== null && move !== undefined) {
+    const box = def.container.name;
+    let seen: DataSeen;
+    try {
+      if ((await old.seen()) === undefined)
+        return refuse(
+          `there is no container ${box} on ${from}, so its data cannot be found`,
+        );
+      seen = await askData<DataSeen>(
+        c.fleet,
+        from,
+        { op: "look", container: box, volumes: def.container.volumes ?? [] },
+        120_000,
       );
+    } catch (e) {
+      return refuse(
+        `its data could not be looked at: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+    const target = await askFacts(c.fleet, machine(to), [def]);
+    const no = whyNoCopy(
+      seen,
+      from,
+      to,
+      "away" in target ? null : target.free_disk_mb,
+      def.needs?.disk_mb ?? 2048,
+    );
+    if (no) return refuse(no);
+    const much = `${size(seen.bytes)} in ${count(seen.files)}`;
+    plan.notes.push(
+      `${name} is away while its data is copied from ${from} to ${to}: ${much} (${kept.map((v) => v.name).join(", ")}).`,
+      `The old one and its data stay on ${from}, stopped.`,
+    );
+    if (seen.changed.length)
+      plan.notes.push(
+        `${count(seen.changed.length)} of its image ${seen.changed.length === 1 ? "was" : "were"} changed inside the old one (${seen.changed.slice(0, 3).join(", ")}); the new one starts with the image's own.`,
+      );
+    const o = { id: move, container: box, volumes: kept, from, to };
+    let packed: TarSum[] = [];
+    copy.push(
+      {
+        text: `Stop the old one on ${from}`,
+        run: () => old.stop(),
+        undo: () => old.unstop(),
+      },
+      {
+        text: `Copy its data from ${from} to ${to} (${much})`,
+        run: async () => {
+          try {
+            packed = await copyData(c.fleet, o);
+          } finally {
+            await clearCopy(c.fleet, from, move).catch(() => {});
+          }
+          return "copied";
+        },
+      },
+      {
+        text: "Compare the copy with the old data: files, sizes and checksums",
+        run: () => sameData(c.fleet, o, packed),
+      },
+    );
   }
   const news = box(to);
   for (const v of def.container.volumes ?? [])
@@ -542,6 +675,7 @@ export async function planChange(
         `${v.name} starts empty on ${to}; the one on ${from} stays as it is.`,
       );
   plan.steps.push(
+    ...copy,
     {
       text: `Start it on ${to}`,
       run: () => news.start(),
@@ -553,8 +687,7 @@ export async function planChange(
     },
     tell,
   );
-  if (from !== null) {
-    const old = new Container(c, def, from);
+  if (old !== undefined && move === undefined) {
     plan.steps.push({
       text: `Stop the old one on ${from}`,
       run: () => old.stop(),
