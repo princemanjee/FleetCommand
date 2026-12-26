@@ -377,6 +377,11 @@ describe("a sweep wakes only for what needs the First Mate", () => {
 
   test("a landing that stopped is told once, and not when the overdue wake said that it is stuck", async () => {
     const f = fleet();
+    // Stopped just now: the watcher's own wake for it comes ten minutes after it was accepted.
+    f.landing({
+      accepted_at: new Date(Date.now() + 25 * MIN).toISOString(),
+    });
+    expect(await f.sweep()).toBeUndefined();
     f.landing({});
     expect(await f.sweep()).toBe(
       `timed sweep: ${f.name}: landing stopped: ${T3} at merge (a conflict in notes.md)`,
