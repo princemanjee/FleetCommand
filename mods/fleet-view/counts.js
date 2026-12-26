@@ -12,6 +12,21 @@ export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a wo
 // The Tasks of a plan: its Planets are counted on their own.
 export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((x) => x && !isPlanet(x) && !isDecision(x));
 
+const TALLY = new WeakMap();
+/** A plan's Tasks by status, for a page's tiles: { open, doing, blocked, review, done }, counted once per plan (T98). */
+export function taskTally(tasks) {
+  const list = Array.isArray(tasks) ? tasks : NO_LINES;
+  let x = TALLY.get(list);
+  if (x && x.n === list.length) return x;
+  x = { n: list.length, open: 0, doing: 0, blocked: 0, review: 0, done: 0 };
+  for (const t of tasksOnly(list)) {
+    if (t.status !== "done") x.open++;
+    if (t.status === "done" ? !isClosedDuplicate(t) : t.status === "doing" || t.status === "blocked" || t.status === "review") x[t.status]++;
+  }
+  TALLY.set(list, x);
+  return x;
+}
+
 // Open tasks: not done, Planets (epics) are counted on their own.
 export function openTaskCount(tasks) {
   return tasksOnly(tasks).filter((x) => x.status !== "done").length;
@@ -195,6 +210,18 @@ const isUnthreaded = (x) => !x?.thread || x.thread === x.id;
 // list and kept with it; a question then looks at the few lines that can answer it. Places are kept in rising order.
 const NO_LINES = [];
 const LINES = new WeakMap();
+const LAST_FROM = new WeakMap();
+/** The newest line each one wrote, by name: gone through once per list (each agent's row looked for its own through them all). */
+export function lastLineFrom(events, name) {
+  if (!Array.isArray(events)) return null;
+  let x = LAST_FROM.get(events);
+  if (!x || x.n !== events.length) {
+    x = { n: events.length, m: new Map() };
+    for (const e of events) if (e) x.m.set(e.from, e);
+    LAST_FROM.set(events, x);
+  }
+  return x.m.get(name) ?? null;
+}
 function lineIndex(list) {
   let x = LINES.get(list);
   if (x && x.n === list.length && x.end === list[list.length - 1]) return x;
@@ -238,6 +265,16 @@ function askBetween(list, places, i, end = Number.POSITIVE_INFINITY) {
 }
 /** Goes through a list once, outside a draw, so that the next draw finds it done. */
 export function readyLines(events) { if (Array.isArray(events)) lineIndex(events); }
+/** Whether two reads gave the same lines: then the list on screen stays, with all that was worked out from it. */
+export function sameLines(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i], y = b[i];
+    if (x.id !== y.id || x.ts !== y.ts || x.src !== y.src || x.type !== y.type || x.text !== y.text) return false;
+  }
+  return true;
+}
 /** The place of a line in `events`: the line itself, else the one with its id; -1 when it is not there. */
 export function placeOf(events, e) {
   if (!Array.isArray(events) || !e) return -1;

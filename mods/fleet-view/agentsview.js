@@ -9,7 +9,7 @@ import { h_flex, v_flex, Popover } from "gpui-base";
 import { run, shared, setShared } from "herdr";
 import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
-  liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
+  liveAgent, currentTask, nextTask, taskWithId, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
   ENGINES, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
@@ -18,6 +18,7 @@ import {
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
+import { lastLineFrom } from "./counts.js";
 import { markManualStop, resetRestarts } from "./supervisor.js";
 import { openAgentPage } from "./toolbar.js";
 
@@ -35,13 +36,14 @@ export function agentMachines(a, p) {
   // still read "all 0" after the first fix).
   return { machines: [a.machine ?? (isLocalFleet(p.fleet) ? hereFleetName() ?? "this machine" : String(p.fleet))], allMachines: false };
 }
-const linkedTask = (p, a) => (a?.task != null ? (p.tasks ?? []).find((x) => String(x.id) === String(a.task)) ?? null : null);
+const linkedTask = (p, a) => (a?.task != null ? taskWithId(p.tasks, a.task) : null);
 // One row of data per agent (everything the table shows and sorts by).
 export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
   const cur = currentTask(p, a.name);
   const now = live ? actCurrent(p.slug, a.name) : null;
   const items = actItems(p.slug, a.name);
-  const lastEv = [...(ws.events ?? [])].reverse().find((e) => e.from === a.name);
+  const lastEv = lastLineFrom(ws.events, a.name);
+  const linked = linkedTask(p, a), next = cur || linked ? null : nextTask(p, a.name);
   const lastT = Math.max(items[0]?.t ?? 0, lastEv ? new Date(lastEv.ts).getTime() || 0 : 0);
   const tk = actTokens(p.slug, a.name);
   // Model: what dispatch recorded first (right for remote agents too), else the newest session's or most used one.
@@ -59,7 +61,7 @@ export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines,
     // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
-    task: cur ? `#${cur.id} ${cur.title}` : linkedTask(p, a) ? `#${linkedTask(p, a).id} ${linkedTask(p, a).title} · ${TASK_EN[linkedTask(p, a).status] ?? linkedTask(p, a).status}` : nextTask(p, a.name) ? `Next: #${nextTask(p, a.name).id} ${nextTask(p, a.name).title}` : "",
+    task: cur ? `#${cur.id} ${cur.title}` : linked ? `#${linked.id} ${linked.title} · ${TASK_EN[linked.status] ?? linked.status}` : next ? `Next: #${next.id} ${next.title}` : "",
   };
 }
 
@@ -257,7 +259,9 @@ function bulkBar(ws, t, p, sel) {
  * Task P30.SS1.SH1.T63: a project's agents as its pages list them, on every machine that holds a copy of it: { on, asleep,
  * away, working }, facts of the crew (crew.js) and of those started by hand; `f.p` is the copy an agent is in, `f.own` whether it is `p`.
  */
-export function projectAgents(ws, p) {
+// `brief`: without the ended ones and those last seen long ago, for a place that lists neither (the Overview's card worked out
+// every agent the project ever had, hundreds of them, at every draw: task P30.SS1.SH1.T98).
+export function projectAgents(ws, p, { brief = false } = {}) {
   const crew = crewOfProject(p);
   const mine = new Map(agentsOf(p).map((a) => [a.name, a]));
   const factOf = (r, live) => {
@@ -268,13 +272,15 @@ export function projectAgents(ws, p) {
   };
   const on = crew.running.map((r) => ({ ...factOf(r, crewLive(r)), works: r.state === "working", word: r.word, status: wordText(r.word) }));
   const asleep = crew.asleep.map((r) => ({ ...factOf(r, null), status: offText(r) }));
-  const ended = crew.ended.map((r) => ({ ...factOf(r, null), word: r.word, status: offText(r) }));
+  if (brief) for (const r of [...crew.ended, ...crew.away.filter((m) => m.old).flatMap((m) => m.rows)]) if (r.p?.slug === p.slug) mine.delete(r.a.name);
+  const ended = (brief ? [] : crew.ended).map((r) => ({ ...factOf(r, null), word: r.word, status: offText(r) }));
   // One whose last live sign is old keeps its row, with what it was last seen doing: it is counted nowhere.
-  const seen = crew.away.filter((m) => m.old).flatMap((m) => m.rows).map((r) => ({ ...factOf(r, null), status: wordText(seenText(r)) }));
+  const seen = brief ? [] : crew.away.filter((m) => m.old).flatMap((m) => m.rows).map((r) => ({ ...factOf(r, null), status: wordText(seenText(r)) }));
   // The ones of a machine not heard from: nothing says whether they run, so they are named with the machine and nowhere else.
   const away = crew.away.filter((m) => !m.old && m.rows.length);
   for (const m of away) for (const r of m.rows) if (r.p?.slug === p.slug) mine.delete(r.a.name);
   for (const a of mine.values()) {
+    if (brief && !a.asleep && !liveAgent(p, a.name)) continue;
     const f = { ...agentFacts(ws, p, a), p, own: true, listed: true };
     if (f.live) on.push({ ...f, works: false }); // started by hand, or known to this page alone
     else (a.asleep ? asleep : ended).push({ ...f, status: offTextOf(a) });
@@ -401,7 +407,7 @@ function row(ws, t, p, f, cols, on, toggle) {
 
 // ------------------------------------------------------------ overview summary
 export function agentsSummary(ws, t, p) {
-  const A = projectAgents(ws, p);
+  const A = projectAgents(ws, p, { brief: true });
   const agents = [...A.on, ...A.asleep], facts = A.on;
   const by = (k) => (k === "asleep" ? A.asleep.length : k === "working" ? A.working : facts.filter((f) => f.word === k).length);
   const stats = [["working", OK], ["waiting", WARN], ["asks", WARN], ["error", BAD], ["starting", t.dim], ["silent", BAD], ["finished", INFO], ["asleep", t.dim]].map(([k, c]) => [by(k), wordText(k).toLowerCase(), c]).filter(([n]) => n);

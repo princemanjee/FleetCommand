@@ -13,7 +13,7 @@ import { cardHead, emptyLine, kbd } from "./ide.js";
 import { setShared } from "herdr";
 import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
-import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } from "./activityview.js";
+import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, readyRuns, runRow } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
 
 // "No activity yet" only once the project's messages were read (task P30.SS1.SH1.T13).
@@ -23,10 +23,48 @@ const PAGE = 300;
 // Rendered by the virtual list: which row is at the top (the pinned day header follows it).
 const S = (globalThis.__fvProjAct ??= { top: 0, topDay: null, shown: null });
 
-// Every item of the project, newest first; each has .a (agent, "ty" for you).
-export function projectItems(ws, p) {
-  return [...actItems(p.slug, null), ...hpItems(ws.events ?? [], null)].sort((a, b) => b.t - a.t);
+// Every item of the project, newest first; each has .a (agent, "ty" for you). The list is kept: change it nowhere.
+// Task P30.SS1.SH1.T98: what the messages give is kept with their list, and the two lists, each in order already, are laid
+// into each other: made and sorted anew at every draw they took 12 ms of its 50.
+const SAID = new WeakMap();
+function saidItems(events) {
+  let x = SAID.get(events);
+  if (!x || x.n !== events.length) SAID.set(events, (x = { n: events.length, items: newestFirst(hpItems(events, null)) }));
+  return x.items;
 }
+/**
+ * Works out what the Activity card and page need from `events`, a few hundred lines at a time, before the page draws from them:
+ * a draw is cut off after about 50 ms, and one that was cut started again from the first line, for good.
+ */
+export async function readyActivity(p, events, pause) {
+  if (!Array.isArray(events) || !p) return;
+  if (SAID.get(events)?.n !== events.length) {
+    const items = [];
+    for (let i = 0; i < events.length; i += 400) { items.push(...hpItems(events.slice(i, i + 400), null)); await pause(); }
+    SAID.set(events, { n: events.length, items: newestFirst(items) });
+    await pause();
+  }
+  const all = projectItems({ events }, p);
+  await pause();
+  await readyRuns(all, pause);
+}
+function newestFirst(items) {
+  const asc = items.every((x, i) => !i || items[i - 1].t < x.t);
+  return asc ? items.reverse() : items.sort((a, b) => b.t - a.t);
+}
+export function projectItems(ws, p) {
+  const events = ws.events ?? NO_EVENTS, all = actItems(p.slug, null), said = saidItems(events), kept = SAID.get(events);
+  if (kept.did === all && kept.of === all.length) return kept.out;
+  const did = all.some((x, i) => i && all[i - 1].t < x.t) ? [...all].sort((a, b) => b.t - a.t) : all;
+  const out = [];
+  Object.assign(kept, { did: all, of: all.length, out });
+  let i = 0, j = 0;
+  while (i < did.length && j < said.length) out.push(said[j].t > did[i].t ? said[j++] : did[i++]);
+  while (i < did.length) out.push(did[i++]);
+  while (j < said.length) out.push(said[j++]);
+  return out;
+}
+const NO_EVENTS = [];
 
 function state(ws, p) {
   if (ws.paFor !== p.slug) { ws.paFor = p.slug; ws.paFilter = "all"; ws.paAgent = null; ws.paLimit = PAGE; ws.paSel = null; ws.paMode = "runs"; ws.paRun = null; ws.paRunsN = RUNS_PAGE; }

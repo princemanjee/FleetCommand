@@ -51,6 +51,7 @@ function promptLabel(text) {
 const sum4 = (a, b) => { for (let i = 0; i < 4; i++) a[i] += b[i] || 0; return a; };
 const total4 = (a) => (a ? a[0] + a[1] + a[2] + a[3] : 0);
 
+const CHANGES = { n: 0 }; // counted up by whatever changes what was read, so what was worked out from it is made again
 function newProject() { return { v: VER, files: {}, items: [], days: {}, models: {}, tools: {}, toolDays: {}, errors: {}, sessions: {} }; }
 
 // Text of a tool result / message content (string, or blocks with text).
@@ -358,6 +359,7 @@ const codexToolName = (name, _args) => {
 
 // One JSONL line of a file.
 function ingestLine(P, f, line) {
+  CHANGES.n++;
   if (line.length < 2 || line.charCodeAt(0) !== 123) return; // "{"
   let j;
   try { j = JSON.parse(line); } catch { return; }
@@ -379,6 +381,7 @@ async function project(slug) {
   return A.P[slug];
 }
 function trim(P) {
+  CHANGES.n++;
   if (P.items.length > MAX_ITEMS) P.items.splice(0, P.items.length - MAX_ITEMS);
   const keep = dayOf(Date.now() - KEEP_DAYS * 86400000), short = dayOf(Date.now() - SHORT_DAYS * 86400000);
   for (const k of Object.keys(P.days)) if (k < keep) delete P.days[k];
@@ -601,12 +604,31 @@ export const activityError = () => A.err;
 
 // ------------------------------------------------------------ queries (UI)
 const projOf = (slug) => (demo() ? demoActivity(slug) : A.P[slug] ?? null);
+// Task P30.SS1.SH1.T98: a project's page asks these for each of its agents at every draw, and each went through all steps and
+// all days (1 ms an agent): one pass sorts them by agent, kept until something was read. The lists are shared: change none.
+const KEPT = new WeakMap();
+function keptOf(P) {
+  const day = dayOf(Date.now());
+  let x = KEPT.get(P);
+  if (x && x.items === P.items && x.n === P.items.length && x.changes === CHANGES.n && x.ver === A.ver && x.day === day) return x;
+  x = { items: P.items, n: P.items.length, changes: CHANGES.n, ver: A.ver, day, by: null, tokens: null };
+  KEPT.set(P, x);
+  return x;
+}
+const NO_ITEMS = [];
 export function actItems(slug, agent) {
   const P = projOf(slug);
   if (!P) return [];
-  const out = [];
-  for (let i = P.items.length - 1; i >= 0; i--) { const x = P.items[i]; if (!agent || x.a === agent) out.push(x); }
-  return out;
+  const x = keptOf(P);
+  if (!x.by) {
+    x.by = new Map([["", []]]);
+    for (let i = P.items.length - 1; i >= 0; i--) {
+      const it = P.items[i];
+      x.by.get("").push(it);
+      if (it.a) { const l = x.by.get(it.a); if (l) l.push(it); else x.by.set(it.a, [it]); }
+    }
+  }
+  return x.by.get(agent || "") ?? NO_ITEMS;
 }
 export function actSession(slug, sid) { return projOf(slug)?.sessions?.[sid] ?? null; }
 const VERB = { read: "Reading", edit: "Editing", write: "Writing", search: "Searching", web: "Browsing", mcp: "Using", agent: "Running", tool: "Using", commit: "Committing" };
@@ -633,24 +655,33 @@ export function actCurrent(slug, agent) {
   }
   return null;
 }
+const noTokens = () => ({ today: [0, 0, 0, 0], d7: [0, 0, 0, 0], total: [0, 0, 0, 0], models: {}, byDay: {}, prov: null, errorsToday: 0, has: false });
+/** The tokens of one agent, or of the whole project without one (kept with the steps: read only). */
 export function actTokens(slug, agent) {
   const P = projOf(slug);
-  const res = { today: [0, 0, 0, 0], d7: [0, 0, 0, 0], total: [0, 0, 0, 0], models: {}, byDay: {}, prov: null, errorsToday: 0, has: false };
-  if (!P) return res;
-  const today = dayOf(Date.now()), week = dayOf(Date.now() - 6 * 86400000);
-  for (const [day, by] of Object.entries(P.days)) for (const [key, v] of Object.entries(by)) {
+  if (!P) return noTokens();
+  const x = keptOf(P);
+  x.tokens ??= tokensByAgent(P, x.day);
+  return x.tokens.get(agent || "") ?? noTokens();
+}
+function tokensByAgent(P, today) {
+  const by = new Map([["", noTokens()]]);
+  const both = (a) => { if (!a) return [by.get("")]; if (!by.has(a)) by.set(a, noTokens()); return [by.get(""), by.get(a)]; };
+  const week = dayOf(Date.now() - 6 * 86400000);
+  for (const [day, keys] of Object.entries(P.days)) for (const [key, v] of Object.entries(keys)) {
     const [a, prov] = key.split("\t");
-    if (agent && a !== agent) continue;
-    res.has = true;
-    res.prov ??= prov;
-    sum4(res.total, v);
-    if (day >= week) sum4(res.d7, v);
-    if (day === today) sum4(res.today, v);
-    sum4((res.byDay[day] ??= [0, 0, 0, 0]), v);
+    for (const res of both(a)) {
+      res.has = true;
+      res.prov ??= prov;
+      sum4(res.total, v);
+      if (day >= week) sum4(res.d7, v);
+      if (day === today) sum4(res.today, v);
+      sum4((res.byDay[day] ??= [0, 0, 0, 0]), v);
+    }
   }
-  for (const [a, ms] of Object.entries(P.models)) if (!agent || a === agent) for (const [m, v] of Object.entries(ms)) sum4((res.models[m] ??= [0, 0, 0, 0]), v);
-  for (const [a, n] of Object.entries(P.errors[today] ?? {})) if (!agent || a === agent) res.errorsToday += n;
-  return res;
+  for (const [a, ms] of Object.entries(P.models)) for (const res of both(a)) for (const [m, v] of Object.entries(ms)) sum4((res.models[m] ??= [0, 0, 0, 0]), v);
+  for (const [a, n] of Object.entries(P.errors[today] ?? {})) for (const res of both(a)) res.errorsToday += n;
+  return by;
 }
 export function actUsage(slug, agent) {
   const P = projOf(slug);

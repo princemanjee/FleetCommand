@@ -2,7 +2,7 @@
 // the owner's screen (dev/proof-window.ts), with a Herdr home, a private core and a fleet home of its own.
 //
 //   bun dev/p30-t98-full-chat-window.ts <out folder> --from <repo> [--inputs <owner-inputs folder>] [--times 10]
-//       [--mod <fleet-view folder>] [--parts] [--pages [--half 0|1]] [--say]
+//       [--mod <fleet-view folder>] [--parts] [--pages [--half 0|1] [--only plan,epics]] [--say]
 //
 // The ledger, the plan and the owner-input backup are only read where they are and copied into a temporary folder, which
 // goes at the end. They are private: <out folder> must be outside the repository (it is public), or under .fleet/.
@@ -124,6 +124,10 @@ function copy(): void {
   const box = join(appHome, "mods", "fleet-view", ".gen", "owner-inputs");
   mkdirSync(box, { recursive: true });
   if (inputs === undefined) return;
+  // What the window read of the agents' sessions, beside the inputs: a project's page lists it with the messages.
+  for (const f of readdirSync(join(inputs, "..")))
+    if (/^activity-cache-(local-FleetCommand|herdr-fleet-hq)\.json$/.test(f))
+      cpSync(join(inputs, "..", f), join(box, "..", f));
   for (const f of readdirSync(inputs)) {
     if (!f.endsWith(".jsonl")) {
       cpSync(join(inputs, f), join(box, f));
@@ -190,6 +194,38 @@ function timeParts(): void {
 }
 `,
   );
+  // The same for every page beside it: each function of the files a page is made in, by page, with what each draw that was cut
+  // off had done by then.
+  const dir = join(appHome, "mods", "fleet-view");
+  const files =
+    "workspace agentsview projectactivity activityview planview planeditview planedit planmodel artifacts tasksview"
+      .split(" ")
+      .map((x) => join(dir, `${x}.js`))
+      .filter((x) => existsSync(x));
+  const names = [
+    ...new Set(
+      files.flatMap((x) =>
+        [
+          ...readFileSync(x, "utf8").matchAll(
+            /^(?:export )?(?:function (\w+)\(|const (\w+) = \([^)]*\) =>)/gm,
+          ),
+        ].map((m) => (m[1] ?? m[2]) as string),
+      ),
+    ),
+  ];
+  // Made by whichever file is loaded first: they use each other's functions while they load.
+  const timer =
+    "globalThis.__t98p ??= { now: {}, pages: {}, cuts: [], f(k, was) { return (...a) => { const at = Date.now(), r = was(...a); const p = (this.now[k] ??= [0, 0]); p[0] += Date.now() - at; p[1]++; return r; }; } };";
+  for (const x of files.filter((x) => !/plan(edit|model)\.js$/.test(x))) {
+    const js = readFileSync(x, "utf8");
+    const here = names.filter(
+      (n) => !new RegExp(`^  (async )?${n}\\([^\\n]*\\) \\{`, "m").test(js),
+    );
+    writeFileSync(
+      x,
+      `${timer}${js.replace(new RegExp(`(?<![.\\w"'\`/-]|function |function\\* )(${here.join("|")})\\((?!\\))`, "g"), (_m, k) => `globalThis.__t98p.f("${k}", ${k})(`)}\n`,
+    );
+  }
   const v = join(appHome, "mods", "fleet-view", "views.js");
   const was = readFileSync(v, "utf8");
   const line = "slowestMs: { ...DRAWS.slow } }";
@@ -200,7 +236,21 @@ function timeParts(): void {
     was
       .replace(
         line,
-        "slowestMs: { ...DRAWS.slow }, t98: { slowest: globalThis.__t98.slowest, parts: globalThis.__t98.parts, now: globalThis.__t98.now } }",
+        "slowestMs: { ...DRAWS.slow }, t98: { slowest: globalThis.__t98.slowest, parts: globalThis.__t98.parts, now: globalThis.__t98.now, pages: globalThis.__t98p.pages, cuts: globalThis.__t98p.cuts } }",
+      )
+      .replace(
+        "const DRAWS =",
+        `const P98 = globalThis.__t98p;
+const top98 = (ms) => [ms, ...Object.entries(P98.now).sort((a, b) => b[1][0] - a[1][0]).slice(0, 16).map(([k, [m, n]]) => k + " " + m + "/" + n)].join("  ");
+const DRAWS =`,
+      )
+      .replace(
+        "  if (v.drawing) DRAWS.cut",
+        '  if (v.drawing && v.roleName === "view") P98.cuts.push(v.drawing + " " + new Date().toISOString().slice(14, 23) + " " + top98(""));\n  if (v.roleName === "view") P98.now = {};\n  if (v.drawing) DRAWS.cut',
+      )
+      .replace(
+        "  if (ms > (DRAWS.slow[name] ?? 0))",
+        '  if (v.roleName === "view" && ms > (DRAWS.slow[name] ?? 0)) P98.pages[name] = top98(ms);\n  if (ms > (DRAWS.slow[name] ?? 0))',
       )
       .replace("if (text === DRAWS.said) return;", ""),
   );
@@ -503,8 +553,10 @@ try {
       "tasks-page",
     ];
     const half = flag("half");
+    const only = flag("only")?.split(",");
     for (const [i, p] of pages.entries()) {
       if (half !== undefined && i % 2 !== Number(half)) continue;
+      if (only && !only.some((x) => p.endsWith(x))) continue;
       await go(p);
       await wait(4000);
       await shot(`page-${p.replace(/[^a-z-]+/gi, "-")}`);

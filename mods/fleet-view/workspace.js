@@ -8,7 +8,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import { moneyStrip } from "./spendview.js";
-import {
+import { pause,
   view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
@@ -34,7 +34,7 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView, readLocalState } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou, isClosedDuplicate } from "./counts.js";
+import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
@@ -52,7 +52,7 @@ import { planTab, openInPlan, planHeld, planMissing } from "./planview.js";
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
-import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
+import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
 import { boardTab } from "./boardview.js";
@@ -206,7 +206,15 @@ export class Workspace {
         if (p) { this.loadedKey = key; cx.notify(); }
         const [events, marks] = await Promise.all([loadEvents(p?.slug ?? v.slug), readLocalState({ prime: false }).catch(() => null)]);
         if (gone()) return;
-        this.events = events;
+        // The same lines again keep their list, and with it all that was worked out from it (task P30.SS1.SH1.T98).
+        if (!sameLines(this.events, events)) {
+          const rest = () => pause(1);
+          await rest();
+          readyLines(events);
+          await readyActivity(p, events, rest);
+          if (gone()) return;
+          this.events = events;
+        }
         if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
         this.eventsOf = p?.slug ?? null;
         this.loadUsage(cx, false);
@@ -515,14 +523,9 @@ export class Workspace {
   }
   kpis(t, p) {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
-    const open = openTaskCount(p.tasks);
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
-    const only = tasksOnly(p.tasks);
-    const done = only.filter((x) => x.status === "done" && !isClosedDuplicate(x)).length;
-    const doing = only.filter((x) => x.status === "doing").length;
-    const blocked = only.filter((x) => x.status === "blocked").length;
-    const review = only.filter((x) => x.status === "review").length;
+    const { open, done, doing, blocked, review } = taskTally(p.tasks);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
