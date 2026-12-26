@@ -1,7 +1,8 @@
 // Task P26.SS5.SH1.T1 (ticket 12, decisions D4, D8, D10): while the live store is down every page keeps its last values,
 // marked "as of <time>"; no cross-machine program starts; a restart draws live/last.json; the note goes when it is back.
-import { beforeEach, describe, expect, test } from "bun:test";
-import "./herdr-mod-mock.ts";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { forgetLive } from "./fake-live-store.ts";
+import { sharedStore } from "./herdr-mod-mock.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const read: any = await import("../mods/fleet-view/livestore-read.js");
@@ -11,6 +12,9 @@ const store: any = await import("../mods/fleet-view/livestore.js");
 const lib: any = await import("../mods/fleet-view/lib.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const chatsaved: any = await import("../mods/fleet-view/chatsaved.js");
+
+// The next test file starts from a window that knows of no store.
+afterAll(() => forgetLive(lib, sharedStore));
 
 const AT = Date.parse("2026-12-21T09:15:00");
 
