@@ -331,7 +331,8 @@ function choices(o, item) {
   const up = parentOf(o, item);
   return [...PRIORITY_IDS.map((v) => [v, WORD(v), COLOR(v)]), ...(up ? [["", `Same as ${up.id} (${WORD(priorityOf(o.view.byId, up).value)})`, "#00000000"]] : [])];
 }
-const pageW = (o) => o.host?.layoutW?.() ?? 1000;
+// Asked once a draw (`o` is made for each), not five times a row.
+const pageW = (o) => (o.pageW ??= o.host?.layoutW?.() ?? 1000);
 /** Whether the rows leave words out so the titles keep their room: beside an open panel, or in a narrow window. */
 export const tight = (o) => Boolean(o.sel) || pageW(o) < 900;
 /**
@@ -408,6 +409,13 @@ export function rowMark(o, t, item) {
   if (n?.state === "saved" && Date.now() - n.at < SAVED_MS) return mark("check", "Saved", OK, savedWords(o, n));
   return null;
 }
+
+/**
+ * How many rows of a plan one draw makes; a press on "N more rows" adds as many. A plan half read, or with all of it opened, is
+ * hundreds of rows, more than the runtime lets one draw do: the page then said it could not be drawn (task P30.SS1.SH1.T98).
+ */
+export const ROWS = 140;
+export const moreRows = (t, ns, left, more) => button(t, `mp-pe-${ns}-more-rows`, `${left} more rows`, (_e, cx) => { more(); cx.notify(); }, { small: true, ghost: true });
 
 // ---------------------------------------------------------------- the rows: click, keys, drag
 /** Whether the open item's panel stands over the rows, not beside them (workspace.js takeSide). */

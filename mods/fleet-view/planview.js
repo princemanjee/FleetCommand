@@ -4,8 +4,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet, selectProject, showCenter } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveReadingCount, liveReadingPlans, livePrioritizePlanet, selectProject, showCenter } from "./lib.js";
 import { emptyLine } from "./ide.js";
+import { rolledUp } from "./planmodel.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
 import { shared, setShared } from "herdr";
@@ -17,7 +18,7 @@ import {
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
 import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
-import { planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
+import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
@@ -84,12 +85,32 @@ function modelFromCopy(p, s, cx) {
   if (s.rows === p.planItems || busy(b)) return;
   runRefresh(b, cx, async (cx) => {
     const rows = p.planItems, kept = heldPlan(planCtx(p)?.key, rows);
+    if (!kept.gone || !s.model) {
+      let from = Date.now();
+      const rest = async () => { if (Date.now() - from >= 10) { await pause(1); from = Date.now(); } };
+      const model = buildPlanModel(kept.items, s.labels), key = planCtx(p)?.key ?? null;
+      // What the page would work out in its first draw of it, ahead of that draw, with a pause whenever a part of the time one
+      // step of the script has is used up (task P30.SS1.SH1.T98).
+      await rest();
+      const sig = viewSig(), view = withEdits(model, key, planSort());
+      await rest();
+      const under = s.scope && view.byId.has(s.scope) ? s.scope : null, cols = boardColumns(view, under);
+      await rest();
+      rolledUp(model.items);
+      await rest();
+      Object.assign(s, { model, view, viewOf: model, viewSig: sig, cols, colsOf: view, colsScope: under });
+    }
     s.gone = kept.gone;
-    if (!kept.gone || !s.model) s.model = buildPlanModel(kept.items, s.labels);
     s.rows = rows;
     openPlanets(s);
     cx.notify();
   });
+}
+// The plan's own level names over the default ones. The items are the same, so what was sorted out from them stays.
+function renamed(s, names) {
+  const kept = s.viewOf === s.model;
+  s.model = { ...s.model, names };
+  if (kept && s.view) { s.view.names = names; s.viewOf = s.model; }
 }
 // The level names, the workflow runs and the terminals: programs, after the plan is on screen; once per project and window.
 function planExtras(host, p, s, cx) {
@@ -98,7 +119,7 @@ function planExtras(host, p, s, cx) {
   cx.spawn(async (cx) => {
     if (!s.labels) {
       const r = await fc(p, planLabelsCall(rootOf(p)));
-      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) s.model = { ...s.model, names: levelNames(s.labels) }; cx.notify(); }
+      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) renamed(s, levelNames(s.labels)); cx.notify(); }
     }
     const w = await fc(p, workflowViewCall(rootOf(p)));
     s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
@@ -120,9 +141,9 @@ const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TA
 // ---------------------------------------------------------------- tree
 // The model as it is drawn: the changes made here and the sort over the plan's own (task P30.SS1.SH1.T62), worked out when one
 // of them changed. `o` is what planeditview.js needs to edit and move its items.
+const viewSig = () => `${editVersion()}|${planSort()}|${Math.floor(Date.now() / 60000)}`;
 function editable(host, p, s, cx) {
-  const ctx = planCtx(p), sort = planSort();
-  const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
+  const ctx = planCtx(p), sort = planSort(), sig = viewSig();
   if (s.viewOf !== s.model || s.viewSig !== sig) { s.view = withEdits(s.model, ctx?.key ?? null, sort); s.viewOf = s.model; s.viewSig = sig; }
   if (ctx && s.sel && s.view.byId.get(s.sel)?.desc === undefined) wantFull(ctx, cx); // a short row, with no details
   return {
@@ -147,8 +168,8 @@ function selectItem(p, s, id) {
   if (level !== "task" && level !== "item") s.scope = id;
 }
 function treeView(o, t, p, s) {
-  const rows = treeRows(s.view, s.open);
-  return planRows(o, t, rows.map(({ item, depth }) => ({ id: item.id, parent: item.parent, depth })), rows.map(({ item, depth, counts, hasKids, open }) => {
+  const every = treeRows(s.view, s.open), most = s.rowsMost ?? ROWS, rows = every.slice(0, most);
+  const tree = planRows(o, t, rows.map(({ item, depth }) => ({ id: item.id, parent: item.parent, depth })), rows.map(({ item, depth, counts, hasKids, open }) => {
     const toggle = hasKids ? (cx) => {
       if (open) s.open.delete(item.id);
       // A Planet opened: its tasks are read ahead of the rest of the plan (T230), so they show within the 3 s.
@@ -170,6 +191,7 @@ function treeView(o, t, p, s) {
         .when(!tight(o), (e) => e.child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))) // the titles have its room beside a panel
         .child(div().flex_none().w(cramped(o) ? 32 : 72).text_size(T.text.xs).text_color(t.muted).child(cramped(o) ? `${counts.done}/${counts.total}` : progressText(counts))));
   }), T.h.rowTall);
+  return every.length > most ? v_flex().child(tree).child(moreRows(t, "plan", every.length - most, () => { s.rowsMost = most + ROWS; })) : tree;
 }
 
 // ---------------------------------------------------------------- workflow runs

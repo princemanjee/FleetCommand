@@ -459,7 +459,7 @@ export const centerShown = () => shared("mp.center") ?? "mp-view";
 // Sending it as read put the page back over the terminal while "mp.center" still said terminals. Every tree the
 // mod sends goes through this first: the stack keeps what is on screen.
 export function keepCenter(tree, child = centerShown()) {
-  const walk = (n) => {
+  const walk = function walk(n) {
     if (!n || typeof n !== "object") return;
     if (n.id === "mp-center" && n.type === "stack" && (n.children ?? []).some((c) => c?.id === child)) n.active = child;
     for (const c of n.children ?? []) walk(c);
@@ -1151,8 +1151,10 @@ function traceGone(what, v) {
   // One write at a time, each with every line so far (no timers in the mod runtime).
   if (TRACE.writing) { TRACE.again = true; return; }
   TRACE.writing = true;
-  const write = () => writeHerdrFile(`${fleetHome()}/fleet-view-trace.log`, `${TRACE.lines.join("\n")}\n`).catch(() => {})
-    .then(() => { if (TRACE.again) { TRACE.again = false; return write(); } TRACE.writing = false; });
+  const write = function write() {
+    return writeHerdrFile(`${fleetHome()}/fleet-view-trace.log`, `${TRACE.lines.join("\n")}\n`).catch(() => {})
+      .then(() => { if (TRACE.again) { TRACE.again = false; return write(); } TRACE.writing = false; });
+  };
   write();
 }
 
@@ -1614,18 +1616,25 @@ export function wantWasteList(on) {
  * Task P30.SS1.SH1.T13: one derivation from the local copy, worked out once per change of the copy (and of who this machine
  * and the plan home are). Pages draw many times between two changes; each draw used to work it out again, which in the
  * window's runtime took a large part of a slice for each one.
+ * Task P30.SS1.SH1.T94: a result of another stamp can never be used again, so all of them go at the first change; `of` is
+ * what else this one was worked out for. Kept till there were 200, they were lists of tens of thousands of events, a new
+ * one each minute for each project, and filled the window's script heap (docs/development.md, "The window's script heap").
  */
-function liveMemo(name, f) {
+function liveMemo(name, f, of = "") {
   const m = (LIVE.memo ??= new Map());
   const v = LIVE.values;
   const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}\0${silentKey()}\0${rosterKey()}`;
   const had = m.get(name);
-  if (had && had.values === v && had.stamp === stamp) return had.out;
+  if (had && had.values === v && had.stamp === stamp && had.of === of) return had.out;
+  m.delete(name);
+  for (const [k, x] of m) if (x.values !== v || x.stamp !== stamp) m.delete(k);
   const out = f();
   if (m.size > 200) m.clear();
-  m.set(name, { values: v, stamp, out });
+  m.set(name, { values: v, stamp, of, out });
   return out;
 }
+/** How many results are kept (test/p30-t94-script-heap.test.ts). */
+export const liveMemoSize = () => LIVE.memo?.size ?? 0;
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
 export const liveBearingsNow = () => liveMemo("bearings", () => livePages.liveBearings(pageVals(), liveCtx()));
 /** `fleetctl status --json` of each fleet, from the live values ([{ fleet, list }]; the Spacedocks page's reports). */
@@ -1873,7 +1882,7 @@ export const liveTopologyNow = () => liveMemo("topology", () => livePages.liveTo
 /** `assimilation list --json` of each machine, from the live values: [{ fleet, items }]. */
 export const liveAssimilationsNow = () => liveMemo("assimilations", () => livePages.liveAssimilations(pageVals(), liveCtx()));
 /** The Dashboard's ledger records of one project per day, from the live values. */
-export const liveEventsNow = (project, sinceMs = 0) => liveMemo(`events\0${project?.slug ?? project?.name ?? ""}\0${Math.floor(sinceMs / 60000)}`, () => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project));
+export const liveEventsNow = (project, sinceMs = 0) => liveMemo(`events\0${project?.slug ?? project?.name ?? ""}`, () => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project), Math.floor(sinceMs / 60000));
 /** The plan home as `plan home --json` gives it to the conversation join: { home, here }. */
 export const liveHomeInfo = () => { const home = homeNow(); return { home, here: Boolean(home) && home === LIVE.here }; };
 /** One project's open questions and approvals as a conversation, from the live values. */
@@ -2083,8 +2092,8 @@ export function withChatKept(context, tag) {
 }
 // The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
 export function unrecordedLocal(local, events) {
-  const have = arr(events).map((e) => String(e?.id ?? ""));
-  const held = (id) => have.some((x) => x.startsWith(id));
+  let have = null; // read once a line has ids at all
+  const held = (id) => (have ??= arr(events).map((e) => String(e?.id ?? ""))).some((x) => x.startsWith(id));
   return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
 }
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
@@ -3402,7 +3411,7 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
   for (const y of items) { const p = String(y.parent ?? ""); const l = kids.get(p); if (l) l.push(y); else kids.set(p, [y]); }
   const kidsOf = (id) => kids.get(String(id)) ?? [];
   const leafMemo = new Map();
-  const leaves = (id, depth = 0) => {
+  const leaves = function leaves(id, depth = 0) {
     const k = String(id);
     const had = leafMemo.get(k);
     if (had) return had;
@@ -4207,7 +4216,7 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   // inside the fill's job, and Herdr then reloaded the whole mod about 7 s after the first store read (every view of the
   // first copy said "Updating…" for good).
   let poke = null, pending = false; // a wake before the loop waits is kept, not lost
-  const wake = () => { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; const p = poke; poke = null; if (p) p(); else pending = true; };
+  const wake = function wake() { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; const p = poke; poke = null; if (p) p(); else pending = true; };
   COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
@@ -5028,9 +5037,21 @@ export function currentTask(project, name) {
   const mine = taskIndexOf(project.tasks).byAgent.get(name) ?? [];
   return mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
 }
+const BY_ID = new WeakMap();
+/** The first of `tasks` with that id, a Planet too, or null: looked up, for each agent's row asks it (task P30.SS1.SH1.T98). */
+export function taskWithId(tasks, id) {
+  if (!Array.isArray(tasks)) return null;
+  let x = BY_ID.get(tasks);
+  if (!x || x.n !== tasks.length) {
+    x = { n: tasks.length, m: new Map() };
+    for (const t of tasks) if (t && !x.m.has(String(t.id))) x.m.set(String(t.id), t);
+    BY_ID.set(tasks, x);
+  }
+  return x.m.get(String(id)) ?? null;
+}
 export function nextTask(project, name) {
   const order = { urgent: 0, high: 1, normal: 2, low: 3 };
-  return project.tasks.filter((x) => x.agent === name && x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
+  return (taskIndexOf(project.tasks).byAgent.get(name) ?? []).filter((x) => x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
 }
 // The engines an agent can run on. `argv` starts it, `login` signs it in.
 export const ENGINES = {
@@ -5681,7 +5702,7 @@ const termName = (vm) => `vm-${vm}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-").s
 function parseJson(text) { try { return JSON.parse(text); } catch { return null; } }
 export function bindBlocks(children, { gap = 0 } = {}) {
   const tree = JSON.parse(JSON.stringify(layout()));
-  const walk = (n) => { if (!n || typeof n !== "object") return null; if (n.id === "mp-vmterm") return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return null; };
+  const walk = function walk(n) { if (!n || typeof n !== "object") return null; if (n.id === "mp-vmterm") return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return null; };
   const col = walk(tree);
   if (!col) return false;
   const key = (list) => JSON.stringify((list ?? []).map((c) => [c.id, c.content, c.size ?? null]));

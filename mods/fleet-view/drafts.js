@@ -58,7 +58,7 @@ export function makeDrafts(io) {
     }
     return out;
   }
-  async function flush() {
+  const flush = async function flush() {
     if (writing) { dirty = true; return writing; }
     dirty = false;
     writing = (async () => {
@@ -76,7 +76,7 @@ export function makeDrafts(io) {
       }
     })().finally(() => { writing = null; if (dirty) flush(); });
     return writing;
-  }
+  };
   const put = (k, v) => {
     if (mem.get(k)) seen(k, mem.get(k));
     if (v && k.endsWith(OTHER_WINDOW)) had.get(k.slice(0, -OTHER_WINDOW.length))?.delete(v); // put aside here: kept

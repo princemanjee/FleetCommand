@@ -186,14 +186,18 @@ function refresh(cx) {
     const t0 = Date.now();
     const steps = [];
     const step = (s) => steps.push(`${s} ${Date.now() - t0}`);
+    // The machines' rows and the picked Tasks (15 to 25 ms each on the real fleet) are made before the first draw that shows
+    // them, and not in it: with both the page was cut off at times (task P30.SS1.SH1.T98).
+    if (liveUsable()) { try { machineCount(S.machines, vmStats()); } catch {} await nap(); }
     try {
-      S.projects = await load((part) => { S.projects = part; stamp(); }, nap);
+      S.projects = await load((part) => { try { pickedTasks(part); } catch {} S.projects = part; stamp(); }, nap);
     } catch (e) { step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step(`projects ${S.projects.length}`);
     await nap();
     // What the draw needs of the tasks, worked out here, a step each, and not in the draw.
     taskCopies(S.projects); await nap();
-    taskSets(S.projects); pickedTasks(S.projects); await nap();
+    taskSets(S.projects); await nap();
+    pickedTasks(S.projects); await nap();
     const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
     try { S.machines = await loadMachines(); } catch {}
