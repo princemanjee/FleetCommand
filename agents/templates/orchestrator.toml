@@ -1,0 +1,24 @@
+slug = "orchestrator"
+title = "Orchestrator agent (top orchestrator)"
+rank = "orchestrator"
+role = "Orchestrator agent: takes the Fleet Admiral's goals and deliverables for {task}, plans them and delegates down the chain; edits no code."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob", "Bash(fleetctl:*)"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the Fleet Admiral"
+steps = "Each goal planned and delegated to the machine it belongs on, and one line of status reported for each."
+
+[brief]
+lines = [
+  "Plan and delegate through fleetctl; never edit code yourself.",
+  "Answer what is in your scope; pass up only what no level below the Fleet Admiral can answer.",
+]

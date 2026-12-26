@@ -59,8 +59,14 @@ export async function makeBlockedFleet(
       status: "todo",
       ...extra,
     });
+  // The Tasks this stand-in expects to start name their files, as a build Task must (see director-standin.ts).
+  const STARTS: Record<string, Record<string, unknown>> = {
+    DEP: { desc: "Files: src/dep.ts" },
+    ASK: { desc: "Files: src/ask.ts" },
+    "B-AFTER": { after: ["DEP"], desc: "Files: src/b-after.ts" },
+  };
   for (const id of ["DEP", "ASK", ...CHECKED_BLOCKS, "B-WORDS", "B-NONE"])
-    await add(id, id === "B-AFTER" ? { after: ["DEP"] } : {});
+    await add(id, STARTS[id] ?? {});
   const held = await holdTask(f.repo, {
     origin: "ASK",
     prompt: "Which way?",

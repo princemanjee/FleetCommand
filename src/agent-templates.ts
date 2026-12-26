@@ -16,19 +16,54 @@ import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
+import { levelBashProblems } from "./level-bash.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
 import { addItem } from "./plan-store.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
+/**
+ * The ranks a template may name, top first: the D31 chain's (src/chain.ts) from the Orchestrator
+ * to the Captain, then the Commander and the Fighter's `lieutenant`. `machine` is the First Mate
+ * of a machine; `first-mate` is its older name and still passes.
+ */
 export const TEMPLATE_RANKS = [
+  "orchestrator",
+  "machine",
   "first-mate",
+  "admiral",
+  "commodore",
   "captain",
   "commander",
   "lieutenant",
 ] as const;
 export type TemplateRank = (typeof TEMPLATE_RANKS)[number];
+
+/**
+ * The ranks of the orchestrator levels (1 to 6 of the chain, spec
+ * .scratch/orchestration-layers/spec.md section 2): each plans and delegates and edits no code,
+ * so a template of one of these ranks may not allow a tool that edits files.
+ */
+export const ORCHESTRATOR_RANKS: readonly TemplateRank[] = [
+  "orchestrator",
+  "machine",
+  "first-mate",
+  "admiral",
+  "commodore",
+  "captain",
+];
+
+/** The tools that edit files: refused on an orchestrator-level template. */
+export const EDIT_TOOLS: readonly string[] = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+];
+
+/** The ranks that may name `xhigh` or `max`: the Orchestrator and the First Mate of a machine. */
+const TOP_RANKS: readonly string[] = ["orchestrator", "machine", "first-mate"];
 
 /** Efforts a template may name; `xhigh` and `max` are for the First Mate only. */
 export const TEMPLATE_EFFORTS = ["low", "medium", "high"] as const;
@@ -133,11 +168,17 @@ export interface LoadedTemplate {
 /** The built-in templates, from the embedded copy. */
 export function builtinTemplates(): LoadedTemplate[] {
   return EMBEDDED_AGENT_TEMPLATES.map(([slug, text]) =>
-    loaded(slug, "built-in", `agents/templates/${slug}.toml`, text, false),
+    loadedTemplate(
+      slug,
+      "built-in",
+      `agents/templates/${slug}.toml`,
+      text,
+      false,
+    ),
   );
 }
 
-function loaded(
+export function loadedTemplate(
   slug: string,
   source: "built-in" | "repo",
   path: string,
@@ -180,7 +221,7 @@ export function loadTemplates(
         const file = joinPath(p, dir, name);
         bySlug.set(
           slug,
-          loaded(
+          loadedTemplate(
             slug,
             "repo",
             file,
@@ -281,7 +322,7 @@ export function validateTemplateTable(
   }
   const effort = str("effort");
   if (effort !== undefined) {
-    const firstMate = rank === "first-mate";
+    const firstMate = rank !== undefined && TOP_RANKS.includes(rank);
     const allowed: readonly string[] = firstMate
       ? [...TEMPLATE_EFFORTS, ...FIRST_MATE_EFFORTS]
       : TEMPLATE_EFFORTS;
@@ -345,6 +386,22 @@ export function validateTemplateTable(
             `read_only template has the write tool ${w} on its tool list (${entry})`,
           );
       }
+    // An orchestrator level plans and delegates; only task and work item agents change files.
+    if (
+      allow !== undefined &&
+      rank !== undefined &&
+      (ORCHESTRATOR_RANKS as readonly string[]).includes(rank)
+    )
+      for (const entry of allow) {
+        const name = entry.split("(")[0]?.trim() ?? entry;
+        if (EDIT_TOOLS.includes(name))
+          out.push(
+            `orchestrator-level template (rank ${rank}) allows ${name} on its tool list (${entry}): an orchestrator edits no code, so take ${name} off tools.allow`,
+          );
+      }
+    // Below the First Mate the shell is held to named commands, or the rule above guards nothing.
+    if (allow !== undefined && rank !== undefined)
+      out.push(...levelBashProblems(rank, allow));
   }
   // [done]
   const done = table.done;

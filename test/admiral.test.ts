@@ -211,10 +211,10 @@ describe("the Admiral's brief", () => {
     expect(brief).toContain("The epic in brief");
     expect(brief).toContain("Ship P1.SS1.SH1  Ship one");
     expect(brief).toContain(
-      'fleetctl captain send P1.SS1.SH1 "<order>" --to captain',
+      "fleetctl captain send P1.SS1.SH1 '<order>' --to captain",
     );
     expect(brief).toContain(
-      'fleetctl admiral send P1 "<line>" --to first-mate',
+      "fleetctl admiral send P1 '<line>' --to first-mate",
     );
     expect(brief).toContain("fleetctl inbox list adm-P1");
     expect(brief).not.toContain("Task detail");
