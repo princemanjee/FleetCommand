@@ -161,6 +161,16 @@ function tailOf(text: string): string {
     .join("\n");
 }
 
+/**
+ * Whether the last lines show work left running in the background (a shell, a monitor, an MCP
+ * task), with a turn in progress or without. An agent with such work is not idle for the idle
+ * sleep (task P30.SS1.SH1.T71): closing its terminal would end the run.
+ */
+export function screenShowsBackgroundWork(text: string): boolean {
+  const tail = tailOf(text);
+  return BACKGROUND_SIGNS.some((re) => re.test(tail));
+}
+
 /** Whether the last lines show background work and no turn in progress, whatever the prompt holds. */
 function onlyBackgroundWork(text: string): boolean {
   const tail = tailOf(text);

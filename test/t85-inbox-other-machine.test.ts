@@ -307,6 +307,30 @@ describe("inbox send to an agent on another machine", () => {
     expect(lines(far.repo)).toEqual(["once", "then this"]);
   });
 
+  test("sent again under its request while it waits here: tried again, and called sent only once it is there", async () => {
+    const near = machine();
+    const far = machine();
+    const l = link(far);
+    l.cut = true;
+    const send = async () =>
+      (
+        await cli(
+          near.repo,
+          l,
+          farAgent,
+          CONNECTED,
+          ...["send", TASK, "ask", "--request", "q-1", "--from", "captain"],
+        )
+      ).out;
+    expect(await send()).toStartWith("NOT SENT yet");
+    expect(await send()).toStartWith("NOT SENT yet");
+    l.cut = false;
+    expect(await send()).toStartWith("sent 0001; it is in the inbox on");
+    expect(await send()).toBe("sent 0001; it was already there");
+    expect(lines(near.repo)).toEqual(["ask"]);
+    expect(lines(far.repo)).toEqual(["ask"]);
+  });
+
   test("a machine whose answer does not show the message has not got it", async () => {
     const near = machine();
     const call: CarryCall = async () => ({ answer: { v: 1, states: [] } });

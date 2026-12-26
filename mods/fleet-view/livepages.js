@@ -711,7 +711,7 @@ export function liveInbox(values, name, task) {
     seen.add(v.request);
     return true;
   }).map(({ v, machine }) => ({
-    id: str(v.id), machine, from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
+    id: str(v.id), machine, request: str(v.request), from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
     state: v.request ? states.get(v.request) ?? "accepted" : null,
   }));
 }

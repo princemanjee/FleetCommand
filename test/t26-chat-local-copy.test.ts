@@ -185,6 +185,37 @@ describe("another machine's agent's box", () => {
     expect(c.note(c.visible())).toBeNull();
   });
 
+  test("a message carried here from another machine is one line: this machine's own (T85)", () => {
+    const v = macWindow();
+    const row = (id: string, request: string, text: string) => ({
+      id,
+      ts: at(8),
+      kind: "inbox.accepted",
+      from: "supervisor",
+      task: TASK,
+      request,
+      text,
+    });
+    v.set("log", "pc.Alpha.i1", row("i1", "q1", "carried"));
+    v.set("log", "pc.Alpha.i2", row("i2", "q2", "only there"));
+    v.set("log", "mac.Alpha.i3", row("i3", "q1", "carried"));
+    const name = `cmd-${TASK}`;
+    const own = [
+      {
+        num: 1,
+        request: "q1",
+        line: "carried",
+        acceptedAt: at(7),
+        state: "delivered",
+      },
+    ];
+    const c = boxOf(name, { boxInbox: { [name]: { own } } });
+    c.loadBoxInbox({ spawn() {} }, name);
+    const lines = c.boxInbox[name].lines;
+    expect(lines.map((e: Any) => e.text)).toEqual(["only there", "carried"]);
+    expect(lines[1].state).toBe("delivered");
+  });
+
   test("a failed inbox read keeps the lines there were and says so, never an empty chat", async () => {
     mock.sharedStore.set("mp.project", PC); // no live store on this machine: the inbox is asked of the PC
     const name = `cmd-${TASK}`;
