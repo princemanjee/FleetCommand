@@ -86,7 +86,8 @@ export interface LastCheck {
   host: string;
   /** ISO time of the check. */
   at: string;
-  answers: Answer[];
+  /** An answer with its own `at` was seen at that time, not at the check's. */
+  answers: (Answer & { at?: string })[];
 }
 
 export function checkPath(fleetHome: string, host: string): string {
@@ -106,6 +107,32 @@ export function recordCheck(
   mkdirSync(dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
   const v: LastCheck = { host, at: now().toISOString(), answers };
+  refuseRealWrite(tmp, "the real fleet home");
+  writeFileSync(tmp, JSON.stringify(v));
+  renameSync(tmp, f);
+}
+
+/** Put one service's answer into a machine's last check; its other answers keep the time they were seen. */
+export function noteAnswer(
+  fleetHome: string,
+  host: string,
+  answer: Answer,
+  now: () => Date = () => new Date(),
+): void {
+  const f = checkPath(fleetHome, host);
+  const was = readCheck(fleetHome, host);
+  const v: LastCheck = {
+    host,
+    at: now().toISOString(),
+    answers: [
+      ...(was?.answers ?? [])
+        .filter((a) => a.name !== answer.name)
+        .map((a) => ({ ...a, at: a.at ?? was?.at })),
+      answer,
+    ],
+  };
+  mkdirSync(dirname(f), { recursive: true });
+  const tmp = `${f}.${process.pid}.tmp`;
   refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(v));
   renameSync(tmp, f);
@@ -210,7 +237,7 @@ export function listRows(
       ...base,
       state: a.ok ? "up" : "down",
       saw: a.saw,
-      checked_at: last.at,
+      checked_at: a.at ?? last.at,
     };
   });
 }

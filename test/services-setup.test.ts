@@ -12,7 +12,7 @@ import {
   type ServicesFile,
   servicesPath,
 } from "../src/mac-services.ts";
-import { hostOf } from "../src/services.ts";
+import { hostOf, listRows, readCheck } from "../src/services.ts";
 import { runServicesCommand } from "../src/services-cli.ts";
 import { type Facts, readFacts, whyNot } from "../src/services-facts.ts";
 import { syncList } from "../src/services-fleet.ts";
@@ -406,6 +406,32 @@ describe("setting a service up on another machine", () => {
     expect(at("laptop: fleetctl services merge")).toBeLessThan(
       at("mac: docker stop"),
     );
+  });
+
+  it("the answer it gave is the new machine's check: every machine's list says up at once", async () => {
+    const { c, fleet, mac, pc } = await fleetWith();
+    const old = "2026-01-01T00:00:00.000Z";
+    const other = { name: "other", ok: false, saw: "no answer" };
+    takePacket(mac.home, {
+      checks: [
+        {
+          host: "pc",
+          at: old,
+          answers: [other, { name: "web", ok: false, saw: "gone" }],
+        },
+      ],
+    });
+    expect((await go(c, { primary: "pc" })).ok).toBe(true);
+    for (const m of fleet.all.values()) {
+      const f = readList(m.home) as ServicesFile;
+      const web = listRows(f, m.home).find((r) => r.name === "web");
+      expect(web).toMatchObject({ host: "pc", state: "up", saw: "HTTP 200" });
+      expect(Date.now() - Date.parse(web?.checked_at ?? "")).toBeLessThan(
+        60_000,
+      );
+    }
+    // What was not asked now keeps the time it was seen.
+    expect(readCheck(pc.home, "pc")?.answers[0]).toEqual({ ...other, at: old });
   });
 
   it("goes back to the machine it came from", async () => {
