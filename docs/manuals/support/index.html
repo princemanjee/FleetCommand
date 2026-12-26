@@ -486,6 +486,10 @@ fleetctl dispatch &lt;task&gt;
 
 <p><strong>Past cause (2026-11-27):</strong> on the Mac every wake failed with <code class="language-plaintext highlighter-rouge">status_mismatch</code> and stayed queued. The watcher sent wakes with the core’s idle guard, which refuses a First Mate whose turn is <code class="language-plaintext highlighter-rouge">done</code>. Wakes to a <code class="language-plaintext highlighter-rouge">done</code> First Mate are now sent without that guard. The waiting wakes are in <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/wake/</code>.</p>
 
+<p><strong>A wake you expected did not come:</strong> a report or finding wakes the First Mate once, whichever machine tells it. It is dropped when its key or finding was resolved, or it was a <code class="language-plaintext highlighter-rouge">done</code> whose Task was accepted or landed, before the wake was sent. What the First Mate was told is in <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/wake/told.json</code> on the First Mate’s machine.</p>
+
+<p><strong>The same wake came twice:</strong> in doubt a wake is sent. Either the sending machine could not ask the First Mate’s machine what it was told (its watcher’s log says so), or the machine that told it first could not say that it is still open. Run <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> on both machines if one has an older <code class="language-plaintext highlighter-rouge">fleetctl</code>.</p>
+
 <h3 id="the-first-mate-is-not-shown-in-the-herdr-window">The First Mate is not shown in the Herdr window</h3>
 
 <p><strong>What you see:</strong> <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> lists <code class="language-plaintext highlighter-rouge">first-mate</code>, but the window has no tab for it.</p>
