@@ -6,6 +6,7 @@
 // Messages are files, so they survive restarts. Standard library only.
 import { randomUUID } from "node:crypto";
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -681,6 +682,37 @@ async function settleOrphanClaims(
   }
 }
 
+/** Notes on a claim, kept with it since the ledger may be what cannot be written (task P30.SS1.SH1.T84). */
+type ClaimNote = "shown at the end of a turn" | "supervisor told";
+
+function claimHas(file: string, note: ClaimNote): boolean {
+  return readFileSync(file, "utf8").split("\n").includes(note);
+}
+
+/** Add a note to a claim; false when it cannot be written. */
+function noteClaim(file: string, note: ClaimNote): boolean {
+  try {
+    appendFileSync(file, `${note}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Run `tell` for a message in doubt unless it was told before; it is told again when `tell` throws. */
+export function tellDoubtOnce(
+  root: string,
+  task: string,
+  num: number,
+  tell: () => void,
+  o: InboxOptions = {},
+): void {
+  const file = claimPath(root, task, num, o);
+  if (claimHas(file, "supervisor told")) return;
+  tell();
+  noteClaim(file, "supervisor told");
+}
+
 /** Whether a message waits that nobody claimed yet. Reads only the folder: it is asked after every tool call. */
 export function hasUnclaimed(
   root: string,
@@ -704,47 +736,99 @@ const GIVE_MAX = 9_000;
  * ledgered `inbox.delivered` (`by`) so nothing gives it again. What does not fit in one text stays unread for the
  * next call. With `doubtful` also those claimed before with no proof that they were typed: seen twice is better than
  * never. It runs under the inbox's lock, so tool calls that end together cannot split the messages between them.
+ *
+ * `print` puts the text out, and only then is anything ledgered (task P30.SS1.SH1.T84): stopped before that, a message
+ * is in doubt, and one whose text could not be put out is unread as before. With `once` (the end of a turn) a message
+ * in doubt is given one time only, so a ledger that cannot be written does not hold the turn open for ever; those
+ * given so already come back as `stuck`.
  */
 export async function giveUnread(
   root: string,
   task: string,
   by: "hook" | "report",
-  o: InboxOptions & { doubtful?: boolean } = {},
-): Promise<{ nums: number[]; text: string }> {
+  o: InboxOptions & {
+    doubtful?: boolean;
+    once?: boolean;
+    print?: (text: string) => void;
+  } = {},
+): Promise<{ nums: number[]; text: string; stuck: InboxMessage[] }> {
   checkInboxTask(task);
-  const nums: number[] = [];
+  const stuck: InboxMessage[] = [];
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
-  if (!existsSync(dir)) return { nums, text: "" };
-  const given: string[] = [];
+  if (!existsSync(dir)) return { nums: [], text: "", stuck };
+  const given: {
+    m: InboxMessage;
+    text: string;
+    claim: string;
+    had?: string;
+  }[] = [];
   let left = 0;
+  let text = "";
   await withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, async () => {
     const receipts = o.doubtful === true ? readReceipts(root, o) : undefined;
     let size = 0;
     for (const m of listQueue(root, task, o)) {
       if (m.request === "") continue; // sent before receipts: whether it was read is not known
-      const claimed = isClaimed(root, task, m.num, o);
+      const claim = claimPath(root, task, m.num, o);
+      const claimed = existsSync(claim);
       if (claimed) {
         const r = receipts?.get(m.request);
         if (receipts === undefined || (r?.delivered && !r.doubtful)) continue;
+        if (o.once === true && claimHas(claim, "shown at the end of a turn")) {
+          stuck.push(m);
+          continue;
+        }
       }
-      const text = `${messageForAgent(task, m.num, m.line, m.from)}${claimed ? " (it may have reached you before)" : ""}`;
-      if (left > 0 || (given.length > 0 && size + text.length > GIVE_MAX)) {
+      const words = `${messageForAgent(task, m.num, m.line, m.from)}${claimed ? " (it may have reached you before)" : ""}`;
+      if (left > 0 || (given.length > 0 && size + words.length > GIVE_MAX)) {
         left++;
         continue;
       }
-      if (!claimed && !claimMessage(root, task, m.num, m.request, o)) continue;
-      given.push(text);
-      nums.push(m.num);
-      size += text.length + 1;
-      try {
-        await recordReceipt(root, INBOX_DELIVERED, task, m, { by }, o);
-      } catch {
-        // The agent still gets it; with no record it counts as doubtful and is shown once more.
+      const had = claimed ? readFileSync(claim, "utf8") : undefined;
+      if (!claimed) {
+        if (!claimMessage(root, task, m.num, m.request, o)) continue;
+      } else if (
+        o.once === true &&
+        !noteClaim(claim, "shown at the end of a turn")
+      ) {
+        // Nothing here can be written: given now, it would be given at the end of every turn.
+        stuck.push(m);
+        continue;
       }
+      given.push({ m, text: words, claim, had });
+      size += words.length + 1;
+    }
+    if (given.length === 0) return;
+    text = givenText(
+      given.map((g) => g.text),
+      left,
+    );
+    try {
+      o.print?.(text);
+    } catch (e) {
+      for (const g of given)
+        if (g.had === undefined) unlinkSync(g.claim);
+        else writeFileSync(g.claim, g.had);
+      throw e;
+    }
+    let recorded = true;
+    for (const { m, claim, had } of given) {
+      try {
+        // After one failure the others are not tried: each could wait for the ledger's lock.
+        if (recorded)
+          await recordReceipt(root, INBOX_DELIVERED, task, m, { by }, o);
+      } catch {
+        recorded = false; // the agent has it, but with no record it is in doubt
+      }
+      if (!recorded && o.once === true && had === undefined)
+        noteClaim(claim, "shown at the end of a turn");
     }
   });
-  if (given.length === 0) return { nums, text: "" };
+  return { nums: given.map((g) => g.m.num), text, stuck };
+}
+
+function givenText(given: string[], left: number): string {
   const head =
     given.length === 1
       ? "A message came for you while you worked. Take it into your work now:"
@@ -753,7 +837,7 @@ export async function giveUnread(
     left === 0
       ? []
       : [`${left} more follow${left === 1 ? "s" : ""} at your next step.`];
-  return { nums, text: [head, ...given, ...more].join("\n") };
+  return [head, ...given, ...more].join("\n");
 }
 
 /** What the watcher remembers between passes about messages delivered and not yet completed. */
