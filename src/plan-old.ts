@@ -530,7 +530,15 @@ export function takeOld(
   const fresh: PlanItem[] = [];
   for (const w of inOrder) {
     const under = items.get(w.id);
-    let is = under !== undefined && sameThing(under, w) ? under : undefined;
+    // Another title is a new title only for an item the older build had: two machines can each make one under one id in
+    // the same millisecond.
+    const had =
+      vague ||
+      under === undefined ||
+      norm(under.title) === norm(w.title) ||
+      from.some((n) => log.has(w.id, n));
+    let is =
+      under !== undefined && had && sameThing(under, w) ? under : undefined;
     if (is === undefined && w.created !== undefined) {
       const same = (byMade.get(w.created) ?? []).filter(
         (i) => i.level === w.level,
