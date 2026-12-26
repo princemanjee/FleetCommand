@@ -106,6 +106,12 @@ function modelFromCopy(p, s, cx) {
     cx.notify();
   });
 }
+// The plan's own level names over the default ones. The items are the same, so what was sorted out from them stays.
+function renamed(s, names) {
+  const kept = s.viewOf === s.model;
+  s.model = { ...s.model, names };
+  if (kept && s.view) { s.view.names = names; s.viewOf = s.model; }
+}
 // The level names, the workflow runs and the terminals: programs, after the plan is on screen; once per project and window.
 function planExtras(host, p, s, cx) {
   if (s.extras) return;
@@ -113,7 +119,7 @@ function planExtras(host, p, s, cx) {
   cx.spawn(async (cx) => {
     if (!s.labels) {
       const r = await fc(p, planLabelsCall(rootOf(p)));
-      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) s.model = { ...s.model, names: levelNames(s.labels) }; cx.notify(); }
+      if (r.ok) { s.labels = labelsFromExport(r.out); keepLabels(planCtx(p), s.labels); if (s.model) renamed(s, levelNames(s.labels)); cx.notify(); }
     }
     const w = await fc(p, workflowViewCall(rootOf(p)));
     s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];

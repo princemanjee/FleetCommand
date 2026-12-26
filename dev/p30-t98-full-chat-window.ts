@@ -198,7 +198,7 @@ function timeParts(): void {
   // off had done by then.
   const dir = join(appHome, "mods", "fleet-view");
   const files =
-    "workspace agentsview projectactivity activityview planview planeditview planedit planmodel artifacts tasksview"
+    "workspace agentsview projectactivity activityview planview planeditview planedit planmodel artifacts tasksview dashboard"
       .split(" ")
       .map((x) => join(dir, `${x}.js`))
       .filter((x) => existsSync(x));
