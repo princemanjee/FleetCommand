@@ -207,6 +207,23 @@ describe("a First Mate whose program was lost", () => {
     expect(readMateRecord(p.watcher)).toBeUndefined();
   });
 
+  test("a shell in which one ended by itself keeps its old status: `fleetctl hq` starts it again there, the watcher does not", async () => {
+    const p = place();
+    session(p, "last", 1);
+    const c = scripted([terminal(p.cwd, { status: { state: "done" } })]);
+    const deps: BackDeps = { ...quiet, home: p.home, launch: c.launch };
+    expect(await bringFirstMateBack(c.client, p.watcher, deps)).toEqual({
+      did: "nothing",
+    });
+    const r = await bringFirstMateBack(c.client, p.watcher, {
+      ...deps,
+      asked: true,
+    });
+    expect(r).toMatchObject({ did: "started", how: "resume", session: "last" });
+    // The shell is closed: one First Mate.
+    expect(c.state.terminals.map((t) => t.address)).toEqual(["t11"]);
+  });
+
   test("a shell with a program in it is never closed, asked or not; it is started when that program ends", async () => {
     const p = place();
     session(p, "last", 1);

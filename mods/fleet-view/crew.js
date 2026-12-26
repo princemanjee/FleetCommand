@@ -25,7 +25,7 @@ const bare = (address) => str(address).slice(str(address).indexOf("/") + 1);
 
 // The shells src/adapters.ts knows; Windows' own is the one whose name ends in "shell".
 const SHELL = /^(?:ash|bash|cmd|csh|dash|fish|ksh|nu|pwsh|sh|tcsh|zsh|[a-z]+shell)$/;
-function promptShell(argv) {
+export function promptShell(argv) {
   const [program, ...args] = arr(argv);
   if (program === undefined) return false;
   const name = low(str(program).split(/[\\/]/).at(-1)).replace(/\.exe$/, "").replace(/^-/, "");

@@ -15,13 +15,15 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath, sayArgv,
+  readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate,
   pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
+import { keepMateLine, mateLines, giveMateLines } from "./mateline.js";
 import { plainError } from "./ownerinputs.js";
 import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
+import { joinEvents, saveKept } from "./chatkept.js";
 import * as fs from "./safefs.js";
 import { loadConversation, loadFirstMateConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { decisionsNow } from "./decisions.js";
@@ -296,10 +298,25 @@ function bindSendKey(cx) {
   } catch (err) { console.warn("chat: send key", err); }
 }
 
+/** How often a terminal in which no First Mate was found is looked at again, while a line waits for it. */
+const MATE_LOOK_MS = 9000;
+/** The chat's line of a kept input (mateline.js): the one this window drew at the press, else made from the backup. */
+function keptLine(s) {
+  const key = `fm:${s.input.to ?? FIRST_MATE}`;
+  const have = localLine(key, s.input.id);
+  if (have) return have;
+  // Drawn at the press, and not told its id yet: the backup has it a moment before the press's own code knows.
+  const pressed = localChat(key).find((l) => l.from === "ty" && l.wait && !l.input && l.text === s.input.text);
+  if (pressed) { pressed.input = s.input.id; return pressed; }
+  return logLocalChat(key, { to: s.input.to ?? FIRST_MATE, text: s.input.text, ts: s.input.at, input: s.input.id, wait: "away" });
+}
+
 // Task P10.SS1.SH1.T234: the owner's chat lines still on their way, from the owner-input backup: after a restart they
 // show again, marked "Not yet delivered, retrying", and once one lands its mark goes and the ledger's line takes its
 // place. A plain function of the chat view (`v`), so it runs on any view the chat's functions are called with.
 export function syncOwnerLines(v) {
+  // Task P30.SS1.SH1.T96: the lines kept for the First Mate stand in its conversation after a restart too.
+  for (const s of mateLines()) keptLine(s);
   // A First Mate line sent again through the ledger and landed: its "not delivered" mark goes.
   if (v.fmTo?.name) {
     for (const l of localChat(`fm:${v.fmTo.name}`)) {
@@ -339,6 +356,7 @@ export class Chat {
     this.filter = null;
     this.pair = null;
     this.lastAt = 0;
+    this.madeAt = Date.now();
     this.unread = 0;
     this.w = 380;
     this.hoverMsg = null;
@@ -406,6 +424,7 @@ export class Chat {
     watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
     // A link that is cut or back changes no line, so nothing else asks for a frame (task P30.SS1.SH1.T26).
     repeat(cx, 3000, (cx) => {
+      this.mateTick(cx); // before the test: a kept line goes out with the chat hidden too (task P30.SS1.SH1.T96)
       if (chatHidden() || isCollapsed(RIGHT)) return;
       if (shared("mp.taskPanel")?.slug ? taskNoteMoved(this) : this.drawn && this.note(this.drawn) !== this.noted) cx.notify();
     }, isCurrentBuild);
@@ -581,7 +600,6 @@ export class Chat {
     const copies = this.convCopies?.length ? chatNote(this.convCopies, list.length > 0) : null;
     if (copies) out.push(copies);
     else if (h?.why === "unread" && list.length) out.push(`The First Mate's messages in ${h.name} could not be read just now. These are the last lines read.`);
-    if (list.length && !this.fmTo) out.push("No First Mate runs on this machine now, so nothing can be sent from here. Start it with the First Mate button.");
     return out.join(" ") || null;
   }
   // Task P30.SS1.SH1.T91: a chat with no line says which conversation it is and why it is empty, in words; never a bare
@@ -590,7 +608,7 @@ export class Chat {
     const p = this.project;
     if (this.firstMateHome()) {
       const h = this.homeChat, what = "This is your conversation with the First Mate";
-      const send = this.fmTo ? " Write below: it is typed into the First Mate's terminal with the screen you are on, and kept here."
+      const send = Chat.prototype.mateAway.call(this) ? "" : this.fmTo ? " Write below: it is typed into the First Mate's terminal with the screen you are on, and kept here."
         : " No First Mate runs on this machine now: start it with the First Mate button.";
       if (this.eventsSlug !== FM_CHAT || !h) return `${what}. Reading its messages…`;
       if (h.why === "none") return `${what}, which the FleetCommand project keeps. It is empty because FleetCommand is not a project on this computer, so there is no kept line to read.${send}`;
@@ -646,11 +664,14 @@ export class Chat {
     const path = saved?.path ? (saved.fleet && saved.fleet !== "local" ? null : saved.path) : home ? copy?.path ?? null : saved ? null : await localSpacedockPath(slug);
     const fresh = path ? await readChatFile(path) : null;
     if (!fresh?.length || !still() || this.project) return;
-    this.events = fresh;
+    // Task P30.SS1.SH1.T96: beside the saved lines, never in their place: this machine's file holds no line of the others, and
+    // after a restart their lines were gone from the screen, then from the saved list too.
+    const joined = joinEvents(saved?.events, fresh);
+    this.events = joined;
     this.eventsSlug = key;
     if (home) this.homeChat ??= { home: null, name: copy?.name ?? "FleetCommand", path, why: null };
     this.savedVoices ??= mainVoices(null);
-    this.asOf = null;
+    this.asOf = joined.length > fresh.length ? saved.at : null;
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     cx.notify();
   }
@@ -674,6 +695,7 @@ export class Chat {
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
       // `sendSlug` is where a new line goes (the plan home's copy).
       const conv = home ? await loadFirstMateConversation({ fresh: !isCollapsed(RIGHT) }) : await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
+      if (conv.kept) saveKept(conv.kept).catch(() => {});
       const marks = await readMarksNow().catch(() => null);
       if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
       // A read that came back empty never draws over the lines on screen for the same project (task T176: at the
@@ -776,7 +798,7 @@ export class Chat {
       const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
       // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
       return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
-        .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : `No First Mate runs ${where} now`);
+        .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : terminalsKnown() ? `No First Mate runs ${where} now · your line is kept and given to it when it is back` : `→ First Mate ${where}`);
     }
     const p = this.project, lead = leadOf(p);
     if (!p || p.loose) return null;
@@ -980,26 +1002,23 @@ export class Chat {
   // restarts, still went to the old terminal after the First Mate was started again).
   // `scripted` (the palette's first-mate-say command): the owner's draft in the composer is left as it is.
   sendFirstMate(cx, text, scripted = false) {
+    // Task P30.SS1.SH1.T96: with no First Mate running the line is kept, and given to it when it is back.
     const now = liveFirstMate(this.fmTo);
-    if (!now) {
-      toast(`Not delivered to ${this.fmTo.label}`, this.fmTo.machine ? `No First Mate runs on ${this.fmTo.machine} now.` : "No First Mate runs on this machine now. Start it with the First Mate terminal button.", "error");
-      return;
-    }
-    const f = { ...this.fmTo, address: now.address, name: now.name, context: screenContext() };
+    const f = { ...this.fmTo, ...(now ? { address: now.address, name: now.name } : {}), context: screenContext() };
     this.fmTo = { ...this.fmTo, context: f.context };
-    if (f.address !== this.fmTo.address) { this.fmTo = f; setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
+    if (f.address !== this.fmTo.address) { this.fmTo = f; if (shared("mp.fmTalk")) setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
     if (!scripted) { this.input.set_value(""); this.draft = ""; }
     const key = `fm:${f.name}`;
     // A scripted line is sent from render (the chat's own frame shows it): cx.notify() is not allowed there.
     const notify = () => { if (!scripted) cx.notify(); };
     // Shown at once, marked waiting; the composer is free while hc send waits for the First Mate's turn, and a resend
     // of the line still waiting is not sent twice (P1.SS2.SH1.T19).
-    const busy = firstMateBusy(f.address);
+    const busy = Boolean(now) && firstMateBusy(f.address);
     if (waitingLine(key, text, busy)) {
-      cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, "That line is queued for the First Mate's turn; it was not sent again.", "info"); cx.notify(); });
+      cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, now ? "That line is queued for the First Mate's turn; it was not sent again." : "That line is kept and goes to the First Mate when it is back.", "info"); cx.notify(); });
       return;
     }
-    const line = logLocalChat(key, { to: f.name, text, wait: busy ? "queued" : "sending" });
+    const line = logLocalChat(key, { to: f.name, text, wait: !now ? "away" : busy ? "queued" : "sending" });
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     notify();
     cx.spawn(async (cx) => {
@@ -1012,12 +1031,11 @@ export class Chat {
       if (!slug && typeof this.firstMateSlug === "function")
         slug = await Promise.race([this.firstMateSlug().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
       // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed; a line that cannot be kept is not
-      // sent. One that is not delivered is sent again through the ledger (`say first-mate`, which the watcher types
-      // into the First Mate's terminal) until it lands, when it fits a ledger line.
+      // sent. Task P30.SS1.SH1.T96: one that the First Mate does not have yet stays there and is typed again, in order,
+      // until it has it (mateline.js); it went through the ledger before, which counted as delivered with nobody there.
       let input = null;
       try {
-        const viaLedger = slug && !/[\r\n]/.test(text) && text.length <= 480;
-        input = await keepInput({ kind: "first-mate", where: slug ?? null, to: f.name, machine: f.machine ?? null, text, ...(viaLedger ? { act: { type: "fleetctl", argv: sayArgv(slug, FIRST_MATE, text) } } : {}) });
+        input = await keepMateLine({ where: slug ?? null, to: f.name, machine: f.machine ?? null, text, context: f.context });
         line.input = input;
         if (!scripted) clearDraft("chat:first-mate", text);
       } catch (e) {
@@ -1028,37 +1046,103 @@ export class Chat {
         cx.notify();
         return;
       }
-      const shown = f.context;
-      f.context = withChatKept(shown, chatKeptTag(slug, f.machine));
-      const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
-      line.wait = null;
-      if (err) {
-        line.failed = err;
-        // A line sent again by itself stays out of the box (pressing send again would send it twice).
-        const retried = Boolean(inputState(input)?.input?.act);
-        if (retried) sentFailed(input, err);
-        else sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
-        toast(`Not delivered to ${f.label}`, retried ? `${err}. It is kept and sent again until it lands.` : err, "error");
-        if (!retried && !scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else {
-        sentOk(input);
-        line.delivered = new Date().toISOString();
-        line.queued = queued;
-        toast(`Sent to ${f.label}`, shown, "success");
-        const kept = this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text, { slug });
-        // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6). It goes in
-        // the thread of the line, written only when the First Mate's Stop hook has not written it already (T164).
-        watchFirstMateReply(cx, f, f.context, (answer, cx) => {
-          line.queued = false; // it answered, so the line has been read
-          const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
-          this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer, { slug, after: kept, once: true });
-          if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
-          cx.notify();
-        });
-      }
-      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      await Chat.prototype.giveKeptLines.call(this, cx, f.machine ?? null);
+      if (line.wait === "away" && !line.waitWhy)
+        toast(`${f.label} is not running`, `Your line is kept. It gets every kept line, in order, when it is back.${f.machine ? "" : " You can start it from the chat."}`, "info");
+      else if (line.failed) toast(`Not delivered to ${f.label} yet`, `${line.failed}. It is kept and sent again until it lands.`, "error");
       cx.notify();
     });
+  }
+
+  // Task P30.SS1.SH1.T96: gives the First Mate on `machine` (null: this one) every line kept for it, oldest first.
+  giveKeptLines(cx, machine) {
+    return giveMateLines(machine, (s) => Chat.prototype.typeKeptLine.call(this, cx, s));
+  }
+  // One kept line into the First Mate's terminal as it runs now: { ok }, true only when it has the line.
+  async typeKeptLine(cx, s) {
+    const { id, text, where: slug, act } = s.input, machine = s.input.machine ?? null;
+    const line = keptLine(s), key = `fm:${line.to}`;
+    // Also a terminal where the last look found nobody: this looks again.
+    const now = liveFirstMate({ machine }, { empty: true });
+    // The ones behind it wait for the same reason.
+    const away = (why = null) => { for (const x of mateLines(machine)) Object.assign(keptLine(x), { wait: "away", waitWhy: why, failed: null }); cx.notify(); return { ok: false }; };
+    if (!now) { if (terminalsKnown()) return away(); line.wait = "sending"; line.failed = null; cx.notify(); return { ok: false }; }
+    const f = { address: now.address, name: now.name, machine, label: now.label ?? "First Mate" };
+    // One already shown as kept stays so until an agent is found there: each look would say "Sending" for a moment.
+    const typing = () => { line.wait = firstMateBusy(f.address) ? "queued" : "sending"; cx.notify(); };
+    if (line.wait !== "away") typing();
+    line.failed = null;
+    const shown = act.context ?? screenContext();
+    const context = withChatKept(shown, chatKeptTag(slug, machine));
+    const r = await sendToFirstMate(f, firstMateMessage(context, text), typing), { err, queued } = r;
+    line.wait = null;
+    if (err) {
+      if (r.away) return away(r.gone ? null : err);
+      line.failed = err;
+      sentFailed(id, err);
+      cx.notify();
+      return { ok: false };
+    }
+    sentOk(id);
+    line.delivered = new Date().toISOString();
+    line.queued = queued;
+    toast(`Sent to ${f.label}`, shown, "success");
+    const kept = this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text, { slug });
+    // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6). It goes in
+    // the thread of the line, written only when the First Mate's Stop hook has not written it already (T164).
+    watchFirstMateReply(cx, f, context, (answer, cx) => {
+      line.queued = false; // it answered, so the line has been read
+      const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
+      this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer, { slug, after: kept, once: true });
+      if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      cx.notify();
+    });
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    cx.notify();
+    return { ok: true };
+  }
+  // Every 3 s, also while the chat is hidden: lines still kept go to their First Mate as soon as it runs again. One whose
+  // terminal held nobody at the last look is looked at again every MATE_LOOK_MS (the look may start a program).
+  mateTick(cx, at = Date.now()) {
+    const machines = new Set(mateLines().filter((s) => !s.busy).map((s) => s.input.machine ?? null));
+    const f = this.fmTo;
+    if (f && foundEmpty(liveFirstMate(f, { empty: true })?.address)) machines.add(f.machine ?? null);
+    for (const m of machines) {
+      const now = liveFirstMate({ machine: m }, { empty: true });
+      if (!now) continue;
+      const looks = (this.mateLooks ??= {}), k = m ?? "";
+      if (foundEmpty(now.address) && at - (looks[k] ?? 0) < MATE_LOOK_MS) continue;
+      looks[k] = at;
+      cx.spawn(async (cx) => {
+        if (mateLines(m).length) await Chat.prototype.giveKeptLines.call(this, cx, m);
+        else await agentInTerminal(now.address);
+        cx.notify();
+      });
+    }
+  }
+  // Whether the First Mate this conversation is with does not run now, and what is said of it over the lines.
+  // At the window's start its terminals are not listed yet, which is no answer.
+  mateAway() { return Boolean(this.fmTo) && !demo() && terminalsKnown() && !liveFirstMate(this.fmTo); }
+  awayNote() {
+    const f = this.fmTo, n = mateLines(f.machine ?? null).length;
+    return `The First Mate is not running${f.machine ? ` on ${f.machine}` : ""}. What you write is kept here, and it gets every line in order when it is back.${n ? ` ${n} ${n === 1 ? "line waits" : "lines wait"} for it.` : ""}`;
+  }
+  startMate(cx) {
+    if (this.mateStarting) return;
+    this.mateStarting = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { await startFirstMate(); } finally { this.mateStarting = false; }
+      this.mateLooks = {};
+      Chat.prototype.mateTick.call(this, cx);
+      cx.notify();
+    });
+  }
+  startMateButton(t) {
+    const busy = Boolean(this.mateStarting);
+    return h_flex().id("mp-chat-start-mate").flex_none().h(24).px(10).rounded(T.r.ctrl).items_center().cursor_pointer().bg(t.accent)
+      .text_size(T.text.xs).font_medium().text_color(t.accent_foreground).opacity(busy ? 0.6 : 1).hover((s) => s.opacity(0.9))
+      .on_click((_e, cx) => this.startMate(cx)).child(busy ? "Starting…" : "Start the First Mate");
   }
 
   // Where the First Mate conversation is kept (task P10.SS1.SH1.T132): the open project's plan-home copy, where the
@@ -1633,7 +1717,8 @@ export class Chat {
     // ("Open a project to chat with its team" stood there). Its × goes back to the list of projects until one opens.
     // Task P30.SS1.SH1.T91: in the First Mate's own space too, where the lines went to its terminal and into no history.
     if (!this.fmTo && !this.fmLeft && (this.project ? this.firstMateHome() : !this.openingList())) {
-      const f = firstMateTalk();
+      // Task P30.SS1.SH1.T96: with none running the conversation is open too: what is written waits for it.
+      const f = firstMateTalk() ?? (!demo() && terminalsKnown() ? awayFirstMate() : null);
       if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
     }
     const ft = shared("mp.fmTalk");
@@ -1738,6 +1823,14 @@ export class Chat {
     const note = this.noted = this.note(list);
     const home = this.firstMateHome(), hint = p || this.fmTo ? this.teamHint(t) : null;
     const empty = list.length === 0 ? this.emptyText(note) : null;
+    // Task P30.SS1.SH1.T96: a note that comes in over the lines after a start takes its room from them, and the newest (the
+    // kept ones) stood below the edge. Only in the window's first minute: later the owner may be reading further up.
+    const over = `${note ?? ""}|${this.mateAway()}|${list.length}`;
+    if (over !== this.overLines) {
+      this.overLines = over;
+      if (this.madeAt && Date.now() - this.madeAt < 60000 && !this.back)
+        cx.timer?.after?.(60, (cx) => { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); });
+    }
     // While the column slides open it is a few pixels wide: the text keeps this width and is cut at the edge, where it broke
     // after every letter (task P30.SS1.SH1.T63).
     return v_flex().id("mp-chat-body").flex_1().min_w(240).h_full()
@@ -1766,6 +1859,10 @@ export class Chat {
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
         .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))
+      // Task P30.SS1.SH1.T96: said plainly, with a button that starts it.
+      .when(this.mateAway(), (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
+        .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
+        .when(!this.fmTo?.machine, (el) => el.child(this.startMateButton(t)))))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         // Task P30.SS1.SH1.T91: an empty chat says which conversation it is and why it is empty (emptyText).
