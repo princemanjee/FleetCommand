@@ -1,5 +1,5 @@
 // Task P27.SS1.SH2.T1 proof: Machines > Services in the real Herdr window, never shown, with a made-up fleet
-// (dev/p27-sh2-t1-fleetctl.ts): a machine that can run a service, one whose Docker does not run and one that is away. It
+// (dev/p27-sh2-t1-fleetctl.ts): a machine that can run a service, one whose Docker does not run and one that is away; since T3 also a group. It
 // has a Herdr home, a terminal core and a fleet home of its own; no container and no real machine is touched.
 //   bun dev/p27-sh2-t1-services-window.ts <out folder> <steps folder>       (Windows: its mouse is dev/hidden-input.ps1)
 // It runs each <steps folder>/<n>.steps in turn (n from 1) and writes what came of it to <n>.done, until a line says `end`

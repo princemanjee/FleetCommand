@@ -81,9 +81,65 @@ async function first(): Promise<FakeFleet> {
       ]),
     ),
   );
+  // Two containers of one compose file, whose definition is read from them (task P27.SS1.SH2.T3).
+  const part = (service: string, o: object) => ({
+    ...box(`${service}:3`),
+    labels: {
+      "com.docker.compose.project": "photos",
+      "com.docker.compose.service": service,
+      "com.docker.compose.container-number": "1",
+    },
+    seen: {
+      HostConfig: { NetworkMode: "photos_default" },
+      NetworkSettings: { Networks: { photos_default: { Aliases: [service] } } },
+    },
+    ...o,
+  });
+  mac.networks.add("photos_default");
+  for (const i of ["photos-db:3", "photos-web:3"]) mac.images.add(i);
+  mac.volumes.set("photos_db", { "base/1": "rows ".repeat(9000) });
+  mac.boxes.set(
+    "photos-db",
+    part("photos-db", {
+      env: ["DB_PASSWORD=made-up"],
+      volumes: ["photos_db"],
+      mounts: { "/var/lib/db": "photos_db" },
+    }),
+  );
+  mac.boxes.set("photos-web", part("photos-web", { env: ["MODE=quiet"] }));
+  const group = [
+    {
+      name: "photos",
+      what: "the photo album and its database",
+      probe: { http: "http://127.0.0.1:8094/" },
+      keeper: "docker restart unless-stopped",
+      host: "mac",
+      read_from: { compose: ["photos"] },
+    },
+    {
+      name: "photos-admin",
+      what: "the album's own settings page",
+      probe: { http: "http://127.0.0.1:8095/" },
+      keeper: "docker restart unless-stopped",
+      host: "mac",
+      with: "photos",
+    },
+    {
+      name: "game-lobby",
+      what: "a program that is no container",
+      probe: { http: "http://127.0.0.1:8060/health" },
+      host: "mac",
+      start: ["/bin/sh", "~/lobby/start.sh"],
+      requires: [
+        { path: "~/lobby/start.sh", todo: "copy the folder ~/lobby there" },
+        { program: "python3", todo: "install Python 3 there" },
+      ],
+    },
+  ];
   writeList(mac.home, {
     services: [
       ...rows,
+      ...group,
       {
         name: "models",
         what: "the local model server",
@@ -118,7 +174,7 @@ async function first(): Promise<FakeFleet> {
         host: "mac",
         at,
         answers: [
-          ...rows.map((r) => up(r.name, "HTTP 200")),
+          ...[...rows, ...group].map((r) => up(r.name, "HTTP 200")),
           up("models", "HTTP 200"),
           up("live-store", "running"),
           up("fleet-watcher", "running, pid 4242"),

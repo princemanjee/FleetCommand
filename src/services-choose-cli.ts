@@ -4,7 +4,7 @@
 //   set       choose the primary and the backup of a service, and set it up there
 //   progress  how far a `set` is (FleetView reads it while one runs)
 //   add       put a service into the list, or change how it is made
-//   facts, merge, probe, data -   what one machine's fleetctl asks another's, on standard input
+//   facts, merge, probe, data, read, join, leave -   what one machine's fleetctl asks another's, on standard input
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -25,6 +25,7 @@ import {
   type ServiceDef,
   type ServicesFile,
 } from "./mac-services.ts";
+import { readSecret, storeSecret } from "./secret-store.ts";
 import { selfCommand } from "./self-command.ts";
 import { hereIn } from "./services.ts";
 import {
@@ -33,6 +34,8 @@ import {
   dataPart,
 } from "./services-data.ts";
 import { type FactsRequest, readFacts } from "./services-facts.ts";
+import { type JoinRequest, joinFleet, leaveFleet } from "./services-join.ts";
+import { type ReadRequest, readServicesHere } from "./services-read.ts";
 import {
   namesHere,
   runHere,
@@ -66,6 +69,9 @@ export const CHOOSE_COMMANDS = [
   "facts",
   "merge",
   "data",
+  "read",
+  "join",
+  "leave",
 ];
 
 export const CHOOSE_USAGE = [
@@ -233,6 +239,7 @@ function inBackground(args: string[], fleetHome: string, name: string): void {
 function planView(p: Plan) {
   return {
     service: p.service,
+    together: p.together,
     from: p.from,
     primary: p.to,
     backup: p.backup,
@@ -289,6 +296,17 @@ async function runSet(
     o.err(plan.refused);
     return 1;
   }
+  // Two changes of one group at once would undo each other's steps.
+  const other = plan.together.find((n) => {
+    const p = n === name ? undefined : readProgress(fleetHome, n);
+    return p?.state === "running";
+  });
+  if (other !== undefined) {
+    const why = `${other} is being set up now, and ${name} moves with it; wait until that is done`;
+    see("failed", plan, [], why);
+    o.err(why);
+    return 1;
+  }
   if (!plan.steps.length) {
     see("done", plan, []);
     o.out("nothing to change");
@@ -325,7 +343,7 @@ async function runSet(
     await syncList(fleetHome, c.fleet);
   }
   o.out(
-    `${name} runs on ${plan.to}${plan.backup ? `, its backup is ${plan.backup}` : ""}`,
+    `${plan.together.join(", ")} ${plan.together.length > 1 ? "run" : "runs"} on ${plan.to}${plan.backup ? `, its backup is ${plan.backup}` : ""}`,
   );
   return 0;
 }
@@ -388,6 +406,33 @@ export async function runChooseCommand(
     if (args[0] === "data") {
       const q = JSON.parse(stdin()) as DataRequest;
       o.out(JSON.stringify(await dataPart(q, fleetHome, o.docker)));
+      return 0;
+    }
+    if (args[0] === "read") {
+      const q = JSON.parse(stdin()) as ReadRequest;
+      const run = o.docker?.run ?? ((a) => runHere(["docker", ...a]));
+      const got = await readServicesHere(q, {
+        docker: run,
+        keep: async (name, value) => {
+          const had = await readSecret(name, { fleetHome }).catch(() => null);
+          if (had !== value)
+            await storeSecret(name, value, { fleetHome, kind: "setting" });
+        },
+      });
+      o.out(JSON.stringify(got));
+      return 0;
+    }
+    if (args[0] === "join" || args[0] === "leave") {
+      const q = JSON.parse(stdin()) as JoinRequest;
+      const d = { run: o.run, ...(o.sleep ? { sleep: o.sleep } : {}) };
+      const did =
+        args[0] === "join"
+          ? await joinFleet(q, d)
+          : leaveFleet(
+              q.machines.map((m) => m.name),
+              d,
+            );
+      o.out(JSON.stringify(did));
       return 0;
     }
     if (args[0] === "merge") {

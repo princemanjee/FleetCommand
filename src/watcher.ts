@@ -1561,9 +1561,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       // The containers' keepers install refs/fleet/main: keep it at origin's main (task P10.SS1.SH1.T216).
       if (
         o.fleetMainMs !== null &&
-        process.platform === "darwin" &&
         fleetMainRun === undefined &&
-        Date.now() - lastFleetMain >= (o.fleetMainMs ?? FLEET_MAIN_EVERY_MS)
+        Date.now() - lastFleetMain >= (o.fleetMainMs ?? FLEET_MAIN_EVERY_MS) &&
+        (process.platform === "darwin" ||
+          hostsLinux(o.fleetHome ?? getFleetHome()))
       ) {
         lastFleetMain = Date.now();
         const dock = listSpacedocks({ fleetHome: o.fleetHome }).find(
@@ -2382,13 +2383,31 @@ export async function servicesPass(
   return lines;
 }
 
+/** Whether the fleet's Linux containers were moved to this machine, so their repository is this one's. */
+function hostsLinux(fleetHome: string): boolean {
+  try {
+    const all = readServices(fleetHome);
+    return (
+      all !== undefined &&
+      localServices(all, fleetHome).services.some((s) => s.fleet_user)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Runs `fleetctl <args>` on this machine (this same program) and gives what it printed; never rejects. */
 function childCheck(fleetHome: string): Promise<Answer[]> {
   const [cmd, ...args] = selfCommand();
   return new Promise((res, rej) => {
     execFile(
       cmd as string,
-      [...args, "services", "check", "--json"],
+      // On a Mac launchd starts a program that is down; elsewhere this check does (task P27.SS1.SH2.T3).
+      [
+        ...args,
+        ...["services", "check", "--json"],
+        ...(process.platform === "darwin" ? [] : ["--start"]),
+      ],
       {
         env: { ...process.env, FLEET_HOME: fleetHome },
         timeout: 180_000,
