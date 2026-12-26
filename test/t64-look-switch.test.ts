@@ -156,6 +156,8 @@ describe("a screen made anew by a switch of the look", () => {
   afterEach(() => {
     G.__fvLists.projects = undefined;
     G.__fvLists.machines = undefined;
+    G.__fvLists.local = undefined;
+    lib.setLivePages(null);
   });
   test("lists what the window last listed", () => {
     lib.keepLists({ projects: [PROJECT], machines: [{ name: "pc" }] });
@@ -177,6 +179,49 @@ describe("a screen made anew by a switch of the look", () => {
     expect(lib.keptLists().projects).toEqual(two);
     lib.keepLists({ projects: [PROJECT] }); // one was removed
     expect(lib.keptLists().projects).toEqual([PROJECT]);
+  });
+  test("the bar keeps this computer's last figures, and asks again when an answer never comes", async () => {
+    let asked = 0;
+    mock.setExecHandler((_c: string, args: string[] = []) => {
+      if (args.join(" ").includes("fleet home")) return home();
+      if (!args.join(" ").includes("stats")) return never();
+      asked++;
+      const stdout = JSON.stringify({
+        cpu: { usagePercent: 7 },
+        memory: { usedBytes: 1, totalBytes: 2 },
+        disk: { usedBytes: 1, totalBytes: 4 },
+      });
+      return Promise.resolve({ code: 0, stdout, stderr: "" });
+    });
+    home = async () => ({ code: 0, stdout: HOME, stderr: "" });
+    lib.liveValues().set("fleet", "pc._.machine", { reachable: true });
+    lib.setLiveWho({ here: "pc", home: "pc" });
+    lib.setLiveState({ phase: "live", liveAt: Date.now() });
+    lib.setLivePages({ ready: () => true });
+    const first = new status.Status();
+    first.init(still);
+    first.busy = 0;
+    first.localAt = 0;
+    first.probeLocal(cx);
+    expect(await until(() => first.s?.cpu === 7)).toBe(true);
+    const next = new status.Status();
+    next.init(still); // what it asks is lost
+    expect(next.s).toMatchObject({ cpu: 7, ramTotal: 2 });
+    expect(next.local.cpu).toEqual([7]);
+    asked = 0;
+    next.s = null;
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 5000;
+      next.probeLocal(cx); // still waited for
+      await wait(20);
+      expect(asked).toBe(0);
+      Date.now = () => now() + 40_000;
+      next.probeLocal(cx);
+      expect(await until(() => next.s?.cpu === 7)).toBe(true);
+    } finally {
+      Date.now = now;
+    }
   });
   test("a first window has nothing to list yet, and does not say it read it", () => {
     const side = new Sidebar();
