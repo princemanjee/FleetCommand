@@ -1015,6 +1015,14 @@ FleetCommand calls each herdr-core machine a machine. `src/sector.ts` wraps, ove
 
 Neither command creates, signals or removes a terminal; with no core running they exit 1 with `core_not_running`. The unit tests use a fake core; the live tests ask the real core read-only and skip themselves when no core runs or no Machine is connected. The check, the same command in PowerShell and zsh: `bun test test/sector.test.ts`. By hand, on either machine: `bun run fleetctl sector ls --json` should equal `hc machine ls --json`, and `bun run fleetctl exec --on <sector> -- git --version` should print that machine's git version.
 
+**Files of any size (task P30.SS1.SH1.T108).** herdr-core's file calls are bounded: one `file.read` gives a few MB of whole lines (measured: 4.8 to 6.1 MB, by what the text holds) and says which lines it gave (`first`, `last`) and how many there are (`lines`); a `file.write` over 8 MB is refused. `readSectorFile` and `writeSectorFile` are those single calls. A caller that wants a whole file uses `src/sector-large-file.ts`:
+
+- `readWholeSectorFile` reads on until `last` equals `lines` and joins the parts exactly. When the count of lines changed between two calls, or the joined parts do not parse (`parses`), it starts again, 4 tries in all, then throws; `sectorSide` reports that through `OtherSide.failed`, so a plan that was being written is a read that failed, never a damaged file. A file that came in one call and does not parse is still a damaged file.
+- `writeWholeSectorFile` sends up to 8 MB in one write. A larger file goes as parts beside it (`<file>.part-<id>-<n>`), which the other machine joins and swaps in whole (`sh` on macOS and Linux, Windows PowerShell on Windows). When it fails, the old file stays and the parts are removed.
+- `src/herdr/transport.ts` decodes a reply across its network chunks; each chunk used to be decoded alone, which damaged a letter that was cut in two.
+
+`sectorSide` (`src/fleet-sync.ts`) and `fleetctl import firstmate --on` use them. The check is `bun test test/sector-large-file.test.ts`.
+
 ## The editor each machine opens (task P8.SS1.SH1.T32)
 
 Settings › Editor picks, per machine, what that machine's Editor tab opens: Automatic (Neovim where it is installed, otherwise the `editor` setting, `$VISUAL`, `$EDITOR`, then vim, vi or nano on the machine), any editor found installed, or a command of the owner's own. Terminal editors (nano, vim, micro, Helix, Emacs) run on the machine in the editor pane; app editors (VS Code, Cursor, Trae, Antigravity, Windsurf, Zed, Sublime Text, Notepad++, Notepad) run on this computer as their own window and reach another machine over SSH where they can (the VS Code family with `--remote ssh-remote+<login> <home>`, Zed with `ssh://`). The catalog and the logic are `src/editor-choice.ts`; the pick is saved in the fleet home's `settings.json` under `editors`.

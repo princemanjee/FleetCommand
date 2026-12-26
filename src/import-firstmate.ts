@@ -32,7 +32,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { projectsRoot } from "./portable-path.ts";
-import { readSectorFile } from "./sector.ts";
+import { readWholeSectorFile } from "./sector-large-file.ts";
 
 export const IMPORT_USAGE =
   "Usage: fleetctl import firstmate <home> [--on <sector>] [--dry-run] [--json]";
@@ -291,7 +291,7 @@ async function readRemote(
   required: boolean,
 ): Promise<string> {
   try {
-    return (await readSectorFile(client, file, { on })).text;
+    return await readWholeSectorFile(client, file, { on });
   } catch (e) {
     if (!required && e instanceof HcRpcError) return "";
     throw e;
