@@ -9,6 +9,43 @@ const w: any = await import("../mods/fleet-view/watcherdown.js");
 const NOW = Date.parse("2026-12-24T19:31:38");
 const MIN = 60_000;
 
+// Task P30.SS1.SH1.T66: alerts for the First Mate that wait too long, on the status bar.
+describe("late alerts on the bar", () => {
+  const w10 = (late: number) => ({
+    waiting: 3,
+    late,
+    oldest: new Date(NOW - 25 * MIN).toISOString(),
+    away: false,
+    why: "the First Mate is working",
+  });
+  test("none late, or no file: nothing", () => {
+    expect(w.wakesNote(null, NOW)).toBeNull();
+    expect(w.wakesNote(w10(0), NOW)).toBeNull();
+  });
+  test("how many wait, since when and why", () => {
+    const n = w.wakesNote(w10(1), NOW);
+    expect(n.text).toBe("3 alerts waiting for 25 min");
+    expect(n.tip).toContain("Why: the First Mate is working.");
+  });
+  test("the status bar draws it, and only then", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const { Status } = (await import("../mods/fleet-view/status.js")) as any;
+    const herdr = (await import("herdr" as string)) as any;
+    const cells = () =>
+      Status.prototype.items
+        .call(
+          { local: { cpu: [], ram: [], disk: [] } },
+          { dim: "", accent: "" },
+        )
+        .map((x: { id: string; text: string }) => `${x.id}: ${x.text}`);
+    herdr.setShared("mp.wakes", null);
+    expect(cells().join()).not.toContain("wakes:");
+    herdr.setShared("mp.wakes", w.wakesNote(w10(1), NOW));
+    expect(cells()).toContain("wakes: 3 alerts waiting for 25 min");
+    herdr.setShared("mp.wakes", null);
+  });
+});
+
 describe("watcherNote", () => {
   test("a running watcher, and a machine where none ever ran: nothing", () => {
     expect(w.watcherNote({ beat: NOW - 2000 }, NOW)).toBeNull();
