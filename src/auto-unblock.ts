@@ -166,6 +166,15 @@ export async function autoUnblockPass(
   if (changed) writeState(root, state);
 }
 
+/** What the pass runs to start a Task. It names no kind (task P30.SS2.SH5.T4). */
+export const autoDispatchArgs = (task: string, root: string): string[] => [
+  "dispatch",
+  task,
+  "--root",
+  root,
+  "--no-window",
+];
+
 /** The real hands of the pass: the task's inbox and terminal, `fleetctl dispatch`. */
 export function realDeps(
   firstMate: AutoUnblockDeps["firstMate"],
@@ -194,11 +203,12 @@ export function realDeps(
     },
     dispatch: async (root, task) => {
       const [cmd, ...pre] = selfCommand() as [string, ...string[]];
-      const child = spawn(
-        cmd,
-        [...pre, "dispatch", task, "--root", root, "--no-window"],
-        { cwd: root, detached: true, stdio: "ignore", windowsHide: true },
-      );
+      const child = spawn(cmd, [...pre, ...autoDispatchArgs(task, root)], {
+        cwd: root,
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
       child.on("error", (e) => log?.(`dispatch ${task}: ${e.message}`));
       child.unref();
     },

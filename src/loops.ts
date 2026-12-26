@@ -488,6 +488,23 @@ export async function usageSpent(
   return total;
 }
 
+/** What a loop runs to start its Task. It names no kind (task P30.SS2.SH5.T4). */
+export function loopDispatchArgs(
+  task: string,
+  root: string,
+  d: { ship_class?: string; model?: string },
+): string[] {
+  return [
+    "dispatch",
+    task,
+    "--root",
+    root,
+    "--no-window",
+    ...(d.ship_class === undefined ? [] : ["--class", d.ship_class]),
+    ...(d.model === undefined ? [] : ["--model", d.model]),
+  ];
+}
+
 /** The watcher's loop steps: usage from StarFleet Command, and `fleetctl dispatch` started detached. */
 export function realLoopDeps(log?: (line: string) => void): LoopPassDeps {
   return {
@@ -497,9 +514,7 @@ export function realLoopDeps(log?: (line: string) => void): LoopPassDeps {
       const { spawn } = await import("node:child_process");
       const { selfCommand } = await import("./self-command.ts");
       const [cmd, ...pre] = selfCommand() as [string, ...string[]];
-      const argv = [...pre, "dispatch", task, "--root", root, "--no-window"];
-      if (d.ship_class !== undefined) argv.push("--class", d.ship_class);
-      if (d.model !== undefined) argv.push("--model", d.model);
+      const argv = [...pre, ...loopDispatchArgs(task, root, d)];
       const child = spawn(cmd, argv, {
         cwd: root,
         detached: true,
