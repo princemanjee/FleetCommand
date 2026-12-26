@@ -49,6 +49,8 @@ const { commission } = await import("../src/commission.ts");
 const { withClient } = await import("../src/sector.ts");
 const { say: sayLine } = await import("../src/mailbox.ts");
 const { ledgerPath } = await import("../src/ledger.ts");
+const { holdPermission } = await import("../src/permission.ts");
+const { planPath } = await import("../src/plan-store.ts");
 
 const SPACE = "herdr-fleet-hq";
 const LOOKS = ["fleet-view", "fleet-view-lcars"];
@@ -156,6 +158,57 @@ try {
     "first-mate",
     "A Commander's line: it belongs in that Commander's own box.",
   );
+  // The Decisions page with only a permission prompt open: a plan with one Task, and a prompt held on it.
+  const TASK = "P1.SS1.SH1.T1";
+  const item = (id: string, level: string, parent: string | null) => ({
+    id,
+    level,
+    parent,
+    title: id,
+    status: "doing",
+    desc: "",
+  });
+  writeFileSync(
+    planPath(repo),
+    `${JSON.stringify(
+      {
+        title: "Proof",
+        project: "FleetCommand",
+        labels: {
+          epic: "Planet",
+          feature: "Space Station",
+          sprint: "Ship",
+          task: "Task",
+          item: "Target",
+        },
+        items: [
+          item("P1", "epic", null),
+          item("P1.SS1", "feature", "P1"),
+          item("P1.SS1.SH1", "sprint", "P1.SS1"),
+          {
+            ...item(TASK, "task", "P1.SS1.SH1"),
+            title: "Proof task",
+            ref: 1,
+            after: [],
+            priority: "normal",
+          },
+        ],
+      },
+      null,
+      1,
+    )}\n`,
+  );
+  await holdPermission(
+    repo,
+    {
+      origin: TASK,
+      prompt: "A proof agent asks permission: Bash: ls",
+      reasons: "Requested by a proof agent on the proof task.",
+      source: `proof:t91-${process.pid}`,
+      expiryMin: 600,
+    },
+    { home: fleetHome },
+  );
   const before = messages();
   note(`the copy's ledger holds ${before.length} chat messages`);
 
@@ -233,6 +286,18 @@ try {
     run(["do", "fleet-view.go:dashboard"]);
     await sleep(6000);
     shot(`${tag}-2-no-project`);
+    // Its agent page: the same conversation.
+    run(["do", `fleet-view.go-agent:${SPACE}|first-mate`]);
+    await sleep(8000);
+    shot(`${tag}-2b-agent-page`);
+    // FleetCommand itself: the same list.
+    run(["do", "fleet-view.go:project:FleetCommand@overview"]);
+    await sleep(12000);
+    shot(`${tag}-2c-fleetcommand`);
+    // The Decisions page with only a permission prompt open.
+    run(["do", "fleet-view.go:decisions"]);
+    await sleep(12000);
+    shot(`${tag}-2d-decisions-only-a-prompt`);
     // Try it 3: the window is started again.
     await closeWindow();
     await openWindow(look);
@@ -258,6 +323,15 @@ try {
     await openWindow(look);
     await openSpace();
     shot(`${tag}-5-line-and-answer-after-restart`);
+    run(["do", `fleet-view.go-agent:${SPACE}|first-mate`]);
+    await sleep(8000);
+    shot(`${tag}-6-agent-page-after-restart`);
+    run(["do", "fleet-view.go:dashboard"]);
+    await sleep(6000);
+    shot(`${tag}-7-no-project-after-restart`);
+    run(["do", "fleet-view.go:project:FleetCommand@overview"]);
+    await sleep(12000);
+    shot(`${tag}-8-fleetcommand-after-restart`);
     await closeWindow();
   }
 } finally {
