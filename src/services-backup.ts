@@ -1,121 +1,81 @@
-// Majority-voted backup takeover, monotonic lease fencing, and hand-back state machine (task P27.SS1.SH2.T2).
+// A service's backup: who may be in charge, and how each machine votes on it (task P27.SS1.SH2.T2).
 //
-// Core safety rules:
-// - A service with no backup (`backup: null`) is untouched: no election, no lease, no warning.
-// - Only a strict majority (`Math.floor(N / 2) + 1`) can confirm a holder or grant a takeover term.
-// - With only 2 machines there is no majority that survives one failure: say "a takeover needs a third machine".
-// - Leases use a monotonic clock (`performance.now()` by default, never wall-clock). The holder stops before its lease
-//   ends (`leaseMs - guardMs`), a voter grants nobody else before its last confirmed lease has surely ended, and the
-//   backup starts to serve only after that.
-// - Higher `term` always wins when two copies of `active` meet (tie broken deterministically by `holder`).
+// The rules only; the loop that uses them is src/livestore-keeper.ts, and the design is in .scratch/services-backup/plan.md.
+// - A machine is in charge only while a majority of the voters promised to give the service to nobody else.
+// - A promise is on disk before it is given. Its times are on the machine's steady clock (src/steady-clock.ts).
+// - The primary's terms are odd and the backup's even, so no term ever belongs to two machines, also after a voter
+//   lost its memory.
+// - A service without a backup has none of this.
 import {
-  existsSync,
+  closeSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { withLedgerLock } from "./ledger.ts";
+import { steadyMs } from "./steady-clock.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
+/** Who is in charge, as the services list carries it. */
 export interface ActiveRecord {
-  /** The fleet machine name currently in charge. */
   holder: string;
-  /** Strictly increasing term number; higher always wins. */
+  /** The higher one always wins; a wall clock never decides. */
   term: number;
-  /** Wall-clock display timestamp only (never used for ordering). */
+  /** For display only. */
   since_ms: number;
-  /** Plain-language reason shown on the Services page. */
+  /** Why, in plain words for the page. */
   reason: string;
 }
 
-export interface VoterState {
-  term: number;
-  votedFor: string | null;
-  leaseHolder: string | null;
-  /** Monotonic timestamp (ms) until which the last confirmed lease may still be active. */
-  leaseUntilMonoMs: number;
-  leaseDurationMs: number;
-  /** Process boot marker: monotonic clocks reset on restart, so a mismatch waits out leaseDurationMs. */
-  bootId: string;
+export interface StoreAddress {
+  host: string;
+  tcpPort: number;
+  wsPort: number;
 }
 
-export interface VoteRequest {
-  candidate: string;
-  term: number;
-  /** The voter's own independent probe of the current holder (never trust the requester alone). */
-  holderAlive: boolean;
-  /** The current holder this vote would replace, if known. */
-  currentHolder?: string | null;
+/** What every voter must agree on, so it is written in the list and never worked out by each machine for itself. */
+export interface Voting {
+  voters: string[];
+  lease_ms: number;
+  /** Where the service runs on the primary and on the backup. */
+  stores: Record<string, StoreAddress>;
 }
 
-export interface VoteDecision {
-  grant: boolean;
-  why: string;
-  nextState: VoterState;
+export const DEFAULT_LEASE_MS = 30_000;
+/** The fewest voters with which a majority outlives the loss of one machine. */
+export const FEWEST_VOTERS = 3;
+
+/** Strict majority of `voters` (2 of 3). */
+export function quorumFor(voters: number): number {
+  return Math.floor(Math.max(0, voters) / 2) + 1;
 }
 
-export interface LeaseCheck {
-  holderConfirmedMonoMs: number | null;
-  nowMonoMs: number;
-  leaseMs: number;
-  guardMs?: number;
+/** How much earlier than a voter's promise the holder stops: time for its store to notice and to end. */
+export function guardMsOf(leaseMs: number): number {
+  return Math.max(2_000, Math.round(leaseMs / 6));
 }
 
-export interface TakeoverCheck {
-  backup: string | null | undefined;
-  voterCount: number;
-  votesGranted: number;
-  nowMonoMs: number;
-  /** Earliest monotonic time after which the previous holder's lease has surely ended. */
-  leaseEndsMonoMs: number;
+/** How long the holder may serve from the moment it asked for the lease. */
+export function usableMsOf(leaseMs: number): number {
+  return leaseMs - guardMsOf(leaseMs);
 }
 
-export interface HandBackCheck {
-  primary: string;
-  backup: string;
-  syncedSeq: number;
-  finalSeq: number;
-  confirmations: number;
-  voterCount: number;
+/** The lowest term above `known` that belongs to the primary (odd) or to the backup (even). */
+export function nextTerm(known: number, isPrimary: boolean): number {
+  const t = known + 1;
+  return (t % 2 === 1) === isPrimary ? t : t + 1;
 }
 
-export interface ActiveSummary {
-  holder: string | null;
-  role: "primary" | "backup" | null;
-  term: number;
-  reason: string;
-  notice: string | null;
+export function twoMachineNotice(voters: number): string | null {
+  return voters < FEWEST_VOTERS ? "a takeover needs a third machine" : null;
 }
 
-export const DEFAULT_LEASE_MS = 15_000;
-export const DEFAULT_LEASE_GUARD_MS = 3_000;
-/** Unique per process so persisted monotonic timestamps are never trusted across restarts. */
-export const PROCESS_BOOT_ID = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-export const emptyVoterState = (
-  leaseDurationMs: number = DEFAULT_LEASE_MS,
-  bootId: string = PROCESS_BOOT_ID,
-): VoterState => ({
-  term: 0,
-  votedFor: null,
-  leaseHolder: null,
-  leaseUntilMonoMs: 0,
-  leaseDurationMs,
-  bootId,
-});
-
-/** Strict majority required for N voters (e.g. 2 of 3). */
-export function quorumFor(voterCount: number): number {
-  return Math.floor(Math.max(0, voterCount) / 2) + 1;
-}
-
-/** Notice shown when a service has a backup but only two machines can vote. */
-export function twoMachineNotice(voterCount: number): string | null {
-  return voterCount === 2 ? "a takeover needs a third machine" : null;
-}
-
-/** Compare two active records: higher term wins; ties break deterministically by holder name. */
+/** The later of two records: the higher term. A term belongs to one machine, so equal terms are the same record. */
 export function mergeActive(
   a: ActiveRecord | undefined,
   b: ActiveRecord | undefined,
@@ -123,474 +83,302 @@ export function mergeActive(
   if (!a) return b;
   if (!b) return a;
   if (a.term !== b.term) return a.term > b.term ? a : b;
-  if (a.holder !== b.holder) return a.holder > b.holder ? a : b;
-  return a;
+  return a.holder >= b.holder ? a : b;
 }
+
+// ------------------------------------------------------------ one voter
+
+/** What a voter keeps: the highest term it gave its word for, to whom, and until when (steady clock). */
+export interface VoterState {
+  term: number;
+  holder: string | null;
+  untilMs: number;
+  /** The holder itself gave this term up. */
+  released: boolean;
+}
+
+export type AskKind = "take" | "renew" | "release";
+export interface Ask {
+  kind: AskKind;
+  machine: string;
+  term: number;
+}
+
+export interface Said {
+  ok: boolean;
+  why: string;
+  /** The highest term this voter knows, and whose it is. */
+  term: number;
+  holder: string | null;
+}
+
+export const NO_VOTES: VoterState = {
+  term: 0,
+  holder: null,
+  untilMs: 0,
+  released: false,
+};
 
 /**
- * Whether the current holder is still allowed to serve. Uses a monotonic clock and stops BEFORE the lease ends
- * (leaving `guardMs` margin so a slow or paused holder yields before any voter can confirm a successor).
+ * What a voter answers, and what it must have on disk before it says so. `holderAnswers`: what this voter saw when it
+ * tried the holder itself; it is never the asker's word.
  */
-export function isLeaseValid(c: LeaseCheck): boolean {
-  if (c.holderConfirmedMonoMs === null) return false;
-  const guard = c.guardMs ?? DEFAULT_LEASE_GUARD_MS;
-  const usable = Math.max(0, c.leaseMs - guard);
-  const elapsed = c.nowMonoMs - c.holderConfirmedMonoMs;
-  if (elapsed < 0) return false;
-  return elapsed < usable;
-}
-
-/**
- * Remaining ms a holder may safely serve before it must step down; 0 means stop now.
- */
-export function leaseRemainingMs(c: LeaseCheck): number {
-  if (c.holderConfirmedMonoMs === null) return 0;
-  const guard = c.guardMs ?? DEFAULT_LEASE_GUARD_MS;
-  const usable = Math.max(0, c.leaseMs - guard);
-  const elapsed = c.nowMonoMs - c.holderConfirmedMonoMs;
-  if (elapsed < 0) return 0;
-  return Math.max(0, usable - elapsed);
-}
-
-/**
- * Record a voter confirming the current holder's lease for `term`. Never extends a stale term.
- */
-export function confirmLease(
-  state: VoterState,
-  holder: string,
-  term: number,
-  nowMonoMs: number,
-  leaseMs: number = state.leaseDurationMs || DEFAULT_LEASE_MS,
-): { confirmed: boolean; why: string; nextState: VoterState } {
-  if (term < state.term) {
-    return {
-      confirmed: false,
-      why: `term ${term} is lower than known term ${state.term}`,
-      nextState: state,
-    };
-  }
-  if (
-    state.leaseHolder !== null &&
-    state.leaseHolder !== holder &&
-    nowMonoMs < state.leaseUntilMonoMs
-  ) {
-    return {
-      confirmed: false,
-      why: `lease for ${state.leaseHolder} has not ended yet (${Math.ceil(state.leaseUntilMonoMs - nowMonoMs)} ms left)`,
-      nextState: state,
-    };
-  }
-  return {
-    confirmed: true,
-    why: `confirmed ${holder} for term ${term}`,
-    nextState: {
-      ...state,
-      term,
-      votedFor: holder,
-      leaseHolder: holder,
-      leaseUntilMonoMs: nowMonoMs + leaseMs,
-      leaseDurationMs: leaseMs,
-    },
-  };
-}
-
-/**
- * Decide whether this voter grants a vote for `req.candidate` in `req.term`.
- * Enforces: independent holder check, term monotonicity, single vote per term, and full lease expiry.
- */
-export function decideVote(
-  state: VoterState,
-  req: VoteRequest,
-  nowMonoMs: number,
-  leaseMs: number = state.leaseDurationMs || DEFAULT_LEASE_MS,
-): VoteDecision {
-  if (req.holderAlive) {
-    return {
-      grant: false,
-      why: `current holder${req.currentHolder ? ` (${req.currentHolder})` : ""} still answers`,
-      nextState: state,
-    };
-  }
-  if (req.term < state.term) {
-    return {
-      grant: false,
-      why: `term ${req.term} is lower than known term ${state.term}`,
-      nextState: state,
-    };
-  }
-  if (
-    req.term === state.term &&
-    state.votedFor &&
-    state.votedFor !== req.candidate
-  ) {
-    return {
-      grant: false,
-      why: `already voted for ${state.votedFor} in term ${req.term}`,
-      nextState: state,
-    };
-  }
-  if (
-    state.leaseHolder !== null &&
-    state.leaseHolder !== req.candidate &&
-    nowMonoMs < state.leaseUntilMonoMs
-  ) {
-    const left = Math.ceil(state.leaseUntilMonoMs - nowMonoMs);
-    return {
-      grant: false,
-      why: `previous lease for ${state.leaseHolder} has not ended yet (${left} ms left)`,
-      nextState: state,
-    };
-  }
-  return {
-    grant: true,
-    why: `granted term ${req.term} to ${req.candidate}`,
-    nextState: {
-      ...state,
-      term: req.term,
-      votedFor: req.candidate,
-      leaseHolder: req.candidate,
-      leaseUntilMonoMs: nowMonoMs + leaseMs,
-      leaseDurationMs: leaseMs,
-    },
-  };
-}
-
-/** Whether a candidate holds enough votes AND the previous lease has ended. */
-export function canTakeOver(c: TakeoverCheck): { ok: boolean; why: string } {
-  if (!c.backup) {
-    return { ok: false, why: "no backup configured" };
-  }
-  const notice = twoMachineNotice(c.voterCount);
-  if (notice) return { ok: false, why: notice };
-  const need = quorumFor(c.voterCount);
-  if (c.votesGranted < need) {
-    return {
-      ok: false,
-      why: `only ${c.votesGranted} of ${c.voterCount} machines agreed (need ${need} to take over)`,
-    };
-  }
-  if (c.nowMonoMs < c.leaseEndsMonoMs) {
-    return {
-      ok: false,
-      why: `waiting ${Math.ceil(c.leaseEndsMonoMs - c.nowMonoMs)} ms for the previous lease to end`,
-    };
-  }
-  return {
+export function decide(
+  s: VoterState,
+  ask: Ask,
+  now: number,
+  leaseMs: number,
+  isPrimary: boolean,
+  holderAnswers: boolean,
+): { ok: boolean; why: string; next: VoterState } {
+  const no = (why: string) => ({ ok: false, why, next: s });
+  const promise = (why: string) => ({
     ok: true,
-    why: `${c.votesGranted} of ${c.voterCount} agreed and the previous lease ended`,
-  };
+    why,
+    next: {
+      term: ask.term,
+      holder: ask.machine,
+      untilMs: Math.max(
+        now + leaseMs,
+        s.holder === ask.machine ? s.untilMs : 0,
+      ),
+      released: false,
+    },
+  });
+  const mine = s.holder === ask.machine;
+  const left = Math.ceil((s.untilMs - now) / 1000);
+  const running =
+    s.holder === null
+      ? `this machine lost its record of its votes and gives none for ${left} s`
+      : `its promise to ${s.holder} runs for ${left} s more`;
+
+  if ((ask.term % 2 === 1) !== isPrimary)
+    return no(`term ${ask.term} is not one of ${ask.machine}'s`);
+  if (ask.term < s.term)
+    return no(
+      `term ${ask.term} is over: ${s.holder ?? "another"} has ${s.term}`,
+    );
+
+  if (ask.kind === "release") {
+    if (ask.term > s.term && !mine && now < s.untilMs) return no(running);
+    return {
+      ok: true,
+      why: `${ask.machine} gave up term ${ask.term}`,
+      next: {
+        term: ask.term,
+        holder: ask.machine,
+        untilMs: 0,
+        released: true,
+      },
+    };
+  }
+  if (ask.term === s.term && s.released)
+    return no(`${ask.machine} gave up term ${ask.term}`);
+  if (!mine && now < s.untilMs) return no(running);
+  if (ask.kind === "renew")
+    return promise(`${ask.machine} keeps term ${ask.term}`);
+  if (!mine && s.holder !== null && !s.released && holderAnswers)
+    return no(`${s.holder} still answers this machine`);
+  return promise(`term ${ask.term} is ${ask.machine}'s`);
 }
 
-/** Whether the primary has caught up completely and may take control back from the backup. */
-export function canHandBack(c: HandBackCheck): { ok: boolean; why: string } {
-  if (c.syncedSeq < c.finalSeq) {
-    return {
-      ok: false,
-      why: `${c.primary} is behind ${c.backup} (${c.syncedSeq} of ${c.finalSeq})`,
-    };
+// ------------------------------------------------------------ on disk
+
+export function voterStatePath(fleetHome: string, service: string): string {
+  return join(
+    fleetHome,
+    "services",
+    "backup",
+    `${service.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`,
+  );
+}
+/** The state before the last change: what a damaged file's term is read from. */
+const twinOf = (file: string) => `${file}.last`;
+
+function readState(file: string): VoterState | null {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as VoterState;
+    const good =
+      Number.isInteger(v.term) &&
+      v.term >= 0 &&
+      (v.holder === null || typeof v.holder === "string") &&
+      Number.isFinite(v.untilMs) &&
+      typeof v.released === "boolean";
+    return good
+      ? {
+          term: v.term,
+          holder: v.holder,
+          untilMs: v.untilMs,
+          released: v.released,
+        }
+      : null;
+  } catch {
+    return null;
   }
-  const need = quorumFor(c.voterCount);
-  if (c.confirmations < need) {
-    return {
-      ok: false,
-      why: `only ${c.confirmations} of ${c.voterCount} confirmed hand-back (need ${need})`,
-    };
+}
+
+/** Whole, on the disk itself, then in place: a promise must outlive a power cut. */
+function writeState(file: string, s: VoterState): void {
+  mkdirSync(dirname(file), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
+  if (readState(file) !== null)
+    writeFileSync(twinOf(file), readFileSync(file, "utf8"));
+  const tmp = `${file}.${process.pid}.tmp`;
+  const fd = openSync(tmp, "w");
+  try {
+    writeSync(fd, `${JSON.stringify(s)}\n`);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
   }
-  return {
-    ok: true,
-    why: `${c.primary} synced through ${c.finalSeq} and ${c.confirmations} of ${c.voterCount} agreed`,
-  };
+  renameSync(tmp, file);
 }
 
 /**
- * Summary shown on the Services page and CLI. Returns null for services with no backup so they stay unchanged with
- * no warning.
+ * A voter's state as it is safe to use now. A time further off than one lease is from before the machine started again;
+ * then one whole lease from now is the longest that promise can still run. (A time that has passed on the new clock has
+ * really passed: the machine has run for longer than that since it started.)
+ *
+ * A damaged or missing file is no empty one: the voter promised something it no longer knows. It keeps the highest term
+ * it can still find and gives nothing for a whole lease.
  */
+export function voterNow(
+  fleetHome: string,
+  service: string,
+  leaseMs: number,
+  now: number = steadyMs(),
+  known?: Pick<ActiveRecord, "term">,
+): { state: VoterState; lost: boolean } {
+  const file = voterStatePath(fleetHome, service);
+  const s = readState(file);
+  if (s !== null)
+    return {
+      state: { ...s, untilMs: Math.min(s.untilMs, now + leaseMs) },
+      lost: false,
+    };
+  const twin = readState(twinOf(file)) ?? NO_VOTES;
+  return {
+    state: {
+      term: Math.max(twin.term, known?.term ?? 0),
+      // Nobody, not the last one known: the promise that was lost may be to a later one, and still run.
+      holder: null,
+      untilMs: now + leaseMs,
+      released: false,
+    },
+    lost: true,
+  };
+}
+
+export interface VoterOptions {
+  leaseMs: number;
+  /** Whether the machine that asks is the service's primary. */
+  isPrimary: boolean;
+  /** Try `holder` from this machine, now. */
+  holderAnswers: (holder: string, term: number) => Promise<boolean>;
+  known?: Pick<ActiveRecord, "term">;
+  now?: () => number;
+}
+
+/** This machine's vote: decided and written under a lock, one at a time over all its processes. */
+export async function castVote(
+  fleetHome: string,
+  service: string,
+  ask: Ask,
+  o: VoterOptions,
+): Promise<Said> {
+  const now = o.now ?? steadyMs;
+  const file = voterStatePath(fleetHome, service);
+  const read = () => voterNow(fleetHome, service, o.leaseMs, now(), o.known);
+  const said = (r: ReturnType<typeof decide>): Said => ({
+    ok: r.ok,
+    why: r.why,
+    term: r.next.term,
+    holder: r.next.holder,
+  });
+  const answer = (s: VoterState, answers: boolean) =>
+    decide(s, ask, now(), o.leaseMs, o.isPrimary, answers);
+
+  // The holder is tried before the lock is taken: that can take seconds.
+  let tried: { holder: string; term: number; answers: boolean } | undefined;
+  if (ask.kind === "take") {
+    const { state: s, lost } = read();
+    const plain = answer(s, false);
+    if (!lost && !plain.ok) return said(plain);
+    if (plain.ok && s.holder !== null && s.holder !== ask.machine)
+      tried = {
+        holder: s.holder,
+        term: s.term,
+        answers: s.released ? false : await o.holderAnswers(s.holder, s.term),
+      };
+  }
+  // A lock is broken only when its process is gone, or when every promise that process could be making is over.
+  return withLedgerLock(
+    file,
+    { lockTimeoutMs: 5_000, staleMs: 2 * o.leaseMs },
+    () => {
+      const began = now();
+      const { state: s, lost } = read();
+      // The wait starts when the loss is found, not again at every question.
+      if (lost) writeState(file, s);
+      if (
+        tried !== undefined &&
+        (tried.holder !== s.holder || tried.term !== s.term)
+      )
+        return {
+          ok: false,
+          why: "another vote was given meanwhile",
+          term: s.term,
+          holder: s.holder,
+        };
+      const r = answer(s, tried?.answers ?? false);
+      if (r.ok) {
+        // A process that was frozen since it read the state must not write over what came after it.
+        if (now() - began >= o.leaseMs)
+          return { ...said(r), ok: false, why: "this machine stood still" };
+        writeState(file, r.next);
+      }
+      return said(r);
+    },
+  );
+}
+
+// ------------------------------------------------------------ for the page
+
+export interface ActiveSummary {
+  holder: string | null;
+  role: "primary" | "backup" | null;
+  term: number;
+  reason: string;
+  /** What is not as it should be now, or null. */
+  notice: string | null;
+}
+
+/** Who is in charge and why; null for a service without a backup that can take over, which says nothing. */
 export function activeSummary(
   def: {
     primary?: string | null;
     host?: string;
     backup?: string | null;
     active?: ActiveRecord;
+    voting?: Voting;
   },
-  voterCount?: number,
+  notice: string | null = null,
 ): ActiveSummary | null {
-  if (!def.backup) return null;
+  if (!def.backup || !def.voting) return null;
   const primary = def.primary ?? def.host ?? null;
-  const holder = def.active?.holder ?? primary;
-  const role: "primary" | "backup" | null =
-    holder === null
-      ? null
-      : holder === primary
-        ? "primary"
-        : holder === def.backup
-          ? "backup"
-          : null;
-  const notice = voterCount !== undefined ? twoMachineNotice(voterCount) : null;
+  const holder = def.active?.holder ?? null;
   return {
     holder,
-    role,
+    role:
+      holder === null
+        ? null
+        : holder === primary
+          ? "primary"
+          : holder === def.backup
+            ? "backup"
+            : null,
     term: def.active?.term ?? 0,
-    reason:
-      def.active?.reason ??
-      (holder ? `${holder} (primary) in charge` : "not set up yet"),
-    notice,
-  };
-}
-
-// ------------------------------------------------------------ voter state persistence
-
-export function voterStatePath(fleetHome: string, service: string): string {
-  const safe = service.replace(/[^a-zA-Z0-9._-]/g, "_");
-  return join(fleetHome, "services", "backup", `${safe}.json`);
-}
-
-/**
- * Read persisted voter state. If the process restarted (`bootId` differs), monotonic timestamps from the old process
- * are meaningless, so conservatively wait out a full `leaseDurationMs` from `nowMonoMs`.
- */
-export function readVoterState(
-  fleetHome: string,
-  service: string,
-  nowMonoMs: number = performance.now(),
-  bootId: string = PROCESS_BOOT_ID,
-): VoterState {
-  const p = voterStatePath(fleetHome, service);
-  if (!existsSync(p)) return emptyVoterState(DEFAULT_LEASE_MS, bootId);
-  try {
-    const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<VoterState>;
-    const leaseDurationMs =
-      typeof raw.leaseDurationMs === "number" && raw.leaseDurationMs > 0
-        ? raw.leaseDurationMs
-        : DEFAULT_LEASE_MS;
-    const sameBoot = raw.bootId === bootId;
-    return {
-      term: typeof raw.term === "number" ? raw.term : 0,
-      votedFor: typeof raw.votedFor === "string" ? raw.votedFor : null,
-      leaseHolder: typeof raw.leaseHolder === "string" ? raw.leaseHolder : null,
-      leaseUntilMonoMs: sameBoot
-        ? Number(raw.leaseUntilMonoMs ?? 0)
-        : raw.leaseHolder
-          ? nowMonoMs + leaseDurationMs
-          : 0,
-      leaseDurationMs,
-      bootId,
-    };
-  } catch {
-    return emptyVoterState(DEFAULT_LEASE_MS, bootId);
-  }
-}
-
-export function writeVoterState(
-  fleetHome: string,
-  service: string,
-  state: VoterState,
-): void {
-  const p = voterStatePath(fleetHome, service);
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.${process.pid}.tmp`;
-  refuseRealWrite(tmp, "the real fleet home");
-  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-  renameSync(tmp, p);
-}
-
-// ------------------------------------------------------------ failover & hand-back runners
-
-export interface FailoverOptions {
-  primary: string;
-  backup: string;
-  voters: string[];
-  currentTerm: number;
-  askVote: (
-    voter: string,
-    term: number,
-  ) => Promise<{ grant: boolean; why: string }>;
-  startBackup: (term: number) => Promise<void>;
-  /** Monotonic time when the previous holder's lease surely ends. */
-  leaseEndsMonoMs: number;
-  monoMs?: () => number;
-  nowMs?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-}
-
-export interface FailoverResult {
-  ok: boolean;
-  why: string;
-  active?: ActiveRecord;
-  votes: { voter: string; grant: boolean; why: string }[];
-}
-
-/**
- * Try to promote `backup` to active by gathering a strict majority of votes and waiting until the old holder's lease
- * has surely ended before starting the backup.
- */
-export async function runFailover(
-  opts: FailoverOptions,
-): Promise<FailoverResult> {
-  const mono = opts.monoMs ?? (() => performance.now());
-  const now = opts.nowMs ?? (() => Date.now());
-  const sleep =
-    opts.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-
-  const notice = twoMachineNotice(opts.voters.length);
-  if (notice) return { ok: false, why: notice, votes: [] };
-
-  const nextTerm = opts.currentTerm + 1;
-  const votes = await Promise.all(
-    opts.voters.map(async (voter) => {
-      try {
-        const res = await opts.askVote(voter, nextTerm);
-        return { voter, grant: res.grant, why: res.why };
-      } catch (e) {
-        return {
-          voter,
-          grant: false,
-          why: e instanceof Error ? e.message : String(e),
-        };
-      }
-    }),
-  );
-
-  const granted = votes.filter((v) => v.grant).length;
-  const pre = canTakeOver({
-    backup: opts.backup,
-    voterCount: opts.voters.length,
-    votesGranted: granted,
-    nowMonoMs: opts.leaseEndsMonoMs,
-    leaseEndsMonoMs: opts.leaseEndsMonoMs,
-  });
-  if (!pre.ok) return { ok: false, why: pre.why, votes };
-
-  const wait = opts.leaseEndsMonoMs - mono();
-  if (wait > 0) await sleep(wait);
-
-  const ready = canTakeOver({
-    backup: opts.backup,
-    voterCount: opts.voters.length,
-    votesGranted: granted,
-    nowMonoMs: mono(),
-    leaseEndsMonoMs: opts.leaseEndsMonoMs,
-  });
-  if (!ready.ok) return { ok: false, why: ready.why, votes };
-
-  try {
-    await opts.startBackup(nextTerm);
-  } catch (e) {
-    return {
-      ok: false,
-      why: `could not start backup ${opts.backup}: ${e instanceof Error ? e.message : String(e)}`,
-      votes,
-    };
-  }
-
-  const reason = `${opts.primary} stopped answering; ${granted} of ${opts.voters.length} agreed`;
-  return {
-    ok: true,
-    why: reason,
-    active: {
-      holder: opts.backup,
-      term: nextTerm,
-      since_ms: now(),
-      reason,
-    },
-    votes,
-  };
-}
-
-export interface HandBackOptions {
-  primary: string;
-  backup: string;
-  voters: string[];
-  currentTerm: number;
-  /** Copy the backup's current state into the primary; returns the primary's synced watermark. */
-  catchUp: () => Promise<number>;
-  /** Pause writes on backup and copy delta after `watermark`; returns final watermark and primary's confirmed seq. */
-  quiesceAndDelta: (
-    watermark: number,
-  ) => Promise<{ finalSeq: number; syncedSeq: number }>;
-  /** Resume the backup if hand-back fails after quiesce. */
-  resumeBackup?: () => Promise<void>;
-  /** Step down the backup (keep its running copy ready in standby). */
-  stepDownBackup: () => Promise<void>;
-  /** Promote the primary with the new term. */
-  promotePrimary: (term: number) => Promise<void>;
-  /** How many voters confirmed the hand-back. */
-  confirmations: number;
-  nowMs?: () => number;
-}
-
-export interface HandBackResult {
-  ok: boolean;
-  why: string;
-  active?: ActiveRecord;
-}
-
-/**
- * Sync changes from `backup` back to `primary`, verify the final watermark, step down the backup, and only then
- * promote the primary to `currentTerm + 1`. If any step fails, the backup stays in charge.
- */
-export async function runHandBack(
-  opts: HandBackOptions,
-): Promise<HandBackResult> {
-  const now = opts.nowMs ?? (() => Date.now());
-  let watermark = 0;
-  try {
-    watermark = await opts.catchUp();
-  } catch (e) {
-    return {
-      ok: false,
-      why: `sync failed; ${opts.backup} stays in charge: ${e instanceof Error ? e.message : String(e)}`,
-    };
-  }
-
-  let finalSeq = 0;
-  let syncedSeq = 0;
-  try {
-    const r = await opts.quiesceAndDelta(watermark);
-    finalSeq = r.finalSeq;
-    syncedSeq = r.syncedSeq;
-  } catch (e) {
-    await opts.resumeBackup?.().catch(() => {});
-    return {
-      ok: false,
-      why: `final delta failed; ${opts.backup} stays in charge: ${e instanceof Error ? e.message : String(e)}`,
-    };
-  }
-
-  const check = canHandBack({
-    primary: opts.primary,
-    backup: opts.backup,
-    syncedSeq,
-    finalSeq,
-    confirmations: opts.confirmations,
-    voterCount: opts.voters.length,
-  });
-  if (!check.ok) {
-    await opts.resumeBackup?.().catch(() => {});
-    return { ok: false, why: `${check.why}; ${opts.backup} stays in charge` };
-  }
-
-  const nextTerm = opts.currentTerm + 1;
-  try {
-    await opts.stepDownBackup();
-    await opts.promotePrimary(nextTerm);
-  } catch (e) {
-    await opts.resumeBackup?.().catch(() => {});
-    return {
-      ok: false,
-      why: `hand-back switch failed; ${opts.backup} stays in charge: ${e instanceof Error ? e.message : String(e)}`,
-    };
-  }
-
-  const reason = `${opts.primary} synced through ${finalSeq} and took back control from ${opts.backup}`;
-  return {
-    ok: true,
-    why: reason,
-    active: {
-      holder: opts.primary,
-      term: nextTerm,
-      since_ms: now(),
-      reason,
-    },
+    reason: def.active?.reason ?? "no machine was given charge of it yet",
+    notice: twoMachineNotice(def.voting.voters.length) ?? notice,
   };
 }

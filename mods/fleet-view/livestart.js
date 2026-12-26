@@ -10,7 +10,7 @@
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
-import { createLiveClient, parseJoin, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
+import { createLiveClient, joinNow, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages, createSaves } from "./pagecache.js";
 import { drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
@@ -207,7 +207,12 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     }
     return (await Promise.race(all)).v;
   };
-  const joinText = (home) => asked("join.json", () => readTextFile(`${home}/live-store/join.json`));
+  const joinText = (home, file) => asked(file, () => readTextFile(`${home}/live-store/${file}`));
+  // charge.json is there only for a store with a backup (task P27.SS1.SH2.T2).
+  const joinOf = async (home) => {
+    const [join, charge] = await Promise.all([joinText(home, "join.json"), joinText(home, "charge.json")]);
+    return joinNow(join, charge);
+  };
   const meta = () => ({ here: liveHere(), home: liveHomeName() });
   const redraw = createRedraw({
     now: Date.now,
@@ -267,7 +272,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     if (!copyDir(home) || pages.baseReady()) return false;
     const from = Date.now();
     try {
-      const join = parseJoin(await joinText(home));
+      const join = await joinOf(home);
       if (join && !liveHere()) setLiveWho({ here: join.machine });
       if (join && !liveState()?.phase) setLiveState({ phase: "loading", error: null }); // so the first page drawn says how old it is
       trace(`join read: ${join?.machine ?? "none"}`);
@@ -319,7 +324,6 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       trace(`start (${why}): remembered home ${remembered ?? "none"}`);
       if (remembered) await loadFrom(remembered);
       trace(`copy ${liveUsable() ? "drawn" : "not drawn"}`);
-      const joinOf = async (home) => parseJoin(await joinText(home));
       // Task P30.SS1.SH1.T64: the store is asked at once from the remembered home; `fleetctl fleet home` took up to 20 s on a
       // loaded PC, and the link waited for it at every start. When it names another home, all starts again from there.
       let join = remembered ? await joinOf(remembered) : null;
@@ -472,7 +476,8 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
         for (;;) {
           await sleep(probeMs);
           if (!alive()) return;
-          if (liveState()?.phase === "live" && !(await client.probe())) fill.pollNow();
+          // Task P27.SS1.SH2.T2: another machine took the store over: go there now.
+          if ((await client.follow()) || (liveState()?.phase === "live" && !(await client.probe()))) fill.pollNow();
         }
       });
     } catch (e) {

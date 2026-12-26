@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { type FleetHomeOptions, thisSector } from "./fleet-home.ts";
+import { readCharge } from "./livestore-health.ts";
 import {
   type Answer,
   EVERY,
@@ -207,12 +208,14 @@ export function listRows(
     if (!cache.has(host)) cache.set(host, readCheck(fleetHome, host));
     return cache.get(host);
   };
-  const voterCount = Object.keys(file.machines ?? {}).length || undefined;
+  // What this machine's loop last saw of the live store's two machines (src/livestore-keeper.ts).
+  const charge = readCharge(fleetHome);
   return file.services.map((s): ServiceRow => {
     const rawHost = hostOf(s, fleetHome) ?? null;
     const host = rawHost ? fleetLabelOf(rawHost, file.machines) : null;
     const backup = s.backup ? fleetLabelOf(s.backup, file.machines) : null;
-    const active = backup
+    const nobody = s.name === "live-store" && charge?.holder === null;
+    const said = backup
       ? activeSummary(
           {
             ...s,
@@ -227,9 +230,15 @@ export function listRows(
                 }
               : {}),
           },
-          voterCount,
+          s.name === "live-store"
+            ? (charge?.notice ??
+                (nobody ? "pages keep the last values until one is" : null))
+            : null,
         )
       : null;
+    // The list still names the last one.
+    const active =
+      said && nobody ? { ...said, holder: null, role: null } : said;
     const may = s.may_run_on ?? (host === EVERY ? [EVERY] : []);
     const base = {
       name: s.name,

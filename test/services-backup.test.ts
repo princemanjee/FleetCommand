@@ -1,370 +1,253 @@
+// The rules of a vote (task P27.SS1.SH2.T2): who may be in charge of a service with a backup, and that it is never two.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type Ask,
   activeSummary,
-  canHandBack,
-  canTakeOver,
-  confirmLease,
-  DEFAULT_LEASE_GUARD_MS,
-  DEFAULT_LEASE_MS,
-  decideVote,
-  emptyVoterState,
-  isLeaseValid,
-  leaseRemainingMs,
+  castVote,
+  decide,
   mergeActive,
+  NO_VOTES,
+  nextTerm,
   quorumFor,
-  readVoterState,
-  runFailover,
-  runHandBack,
   twoMachineNotice,
-  writeVoterState,
+  usableMsOf,
+  type VoterState,
+  voterStatePath,
 } from "../src/services-backup.ts";
 
-const tempHomes: string[] = [];
+const LEASE = 30_000;
+const homes: string[] = [];
 const makeHome = () => {
-  const d = mkdtempSync(join(tmpdir(), "fleet-backup-test-"));
-  tempHomes.push(d);
+  const d = mkdtempSync(join(tmpdir(), "fleet-vote-test-"));
+  homes.push(d);
   return d;
 };
 afterEach(() => {
-  for (const d of tempHomes.splice(0))
-    rmSync(d, { recursive: true, force: true });
+  for (const d of homes.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-describe("quorum and active records", () => {
-  test("majority quorum for 3 and 5 machines; notice for 2", () => {
-    expect(quorumFor(1)).toBe(1);
-    expect(quorumFor(2)).toBe(2);
-    expect(quorumFor(3)).toBe(2);
-    expect(quorumFor(5)).toBe(3);
-    expect(twoMachineNotice(2)).toBe("a takeover needs a third machine");
-    expect(twoMachineNotice(3)).toBeNull();
-    expect(twoMachineNotice(1)).toBeNull();
+/** One voter with its own clock, which `at` moves. */
+function voter(o: { answers?: () => boolean; known?: number } = {}) {
+  const home = makeHome();
+  let now = 1_000_000;
+  const tried: string[] = [];
+  return {
+    home,
+    tried,
+    at: (ms: number) => {
+      now += ms;
+    },
+    file: voterStatePath(home, "svc"),
+    ask: (kind: Ask["kind"], machine: string, term: number) =>
+      castVote(
+        home,
+        "svc",
+        { kind, machine, term },
+        {
+          leaseMs: LEASE,
+          isPrimary: machine === "mac",
+          now: () => now,
+          holderAnswers: async (h) => {
+            tried.push(h);
+            return o.answers?.() ?? false;
+          },
+          ...(o.known ? { known: { term: o.known } } : {}),
+        },
+      ),
+  };
+}
+
+/** A voter that lived through the first wait and promised term 1 to the primary. */
+async function voterOfMac(o: Parameters<typeof voter>[0] = {}) {
+  const v = voter(o);
+  await v.ask("take", "mac", 1);
+  v.at(LEASE);
+  expect((await v.ask("take", "mac", 1)).ok).toBe(true);
+  return v;
+}
+
+describe("a voter", () => {
+  test("promises one machine at a time, and the next only when that promise is over", async () => {
+    const v = await voterOfMac();
+    expect((await v.ask("take", "rog", 2)).ok).toBe(false);
+    v.at(LEASE - 1);
+    expect((await v.ask("take", "rog", 2)).ok).toBe(false);
+    v.at(1);
+    expect(await v.ask("take", "rog", 2)).toMatchObject({
+      ok: true,
+      holder: "rog",
+      term: 2,
+    });
+    // The old holder does not come back under its old term, nor above it while the promise runs.
+    expect((await v.ask("renew", "mac", 1)).ok).toBe(false);
+    expect((await v.ask("take", "mac", 3)).ok).toBe(false);
   });
 
-  test("mergeActive prefers higher term over newer wall-clock time", () => {
+  test("tries the holder itself, whatever the asker says", async () => {
+    let up = true;
+    const v = await voterOfMac({ answers: () => up });
+    v.at(LEASE);
+    const no = await v.ask("take", "rog", 2);
+    expect(no).toMatchObject({
+      ok: false,
+      why: "mac still answers this machine",
+    });
+    expect(v.tried).toEqual(["mac"]);
+    up = false;
+    expect((await v.ask("take", "rog", 2)).ok).toBe(true);
+  });
+
+  test("a damaged record is no empty one: it waits a whole lease and keeps the term", async () => {
+    const v = await voterOfMac();
+    v.at(LEASE);
+    expect((await v.ask("take", "rog", 2)).ok).toBe(true);
+    writeFileSync(v.file, '{"term":2,"hol');
+    const no = await v.ask("take", "mac", 3);
+    expect(no.ok).toBe(false);
+    expect(no.why).toContain("lost its record");
+    v.at(LEASE - 1);
+    expect((await v.ask("take", "mac", 3)).ok).toBe(false);
+    v.at(1);
+    // The term before the damage is still known from the copy beside it.
+    expect((await v.ask("take", "mac", 3)).ok).toBe(true);
+  });
+
+  test("with its record and the copy gone it goes by the term in the list", async () => {
+    const v = voter({ known: 8 });
+    expect(existsSync(v.file)).toBe(false);
+    expect((await v.ask("take", "mac", 9)).ok).toBe(false);
+    v.at(LEASE);
+    expect((await v.ask("take", "mac", 7)).ok).toBe(false);
+    expect((await v.ask("take", "mac", 9)).ok).toBe(true);
+  });
+
+  test("a release lets the other one in at once, and the one that gave up cannot renew", async () => {
+    const v = await voterOfMac({ answers: () => true });
+    v.at(LEASE);
+    // Its store in standby may still answer something: a release counts more than that.
+    expect((await v.ask("release", "mac", 1)).ok).toBe(true);
+    expect((await v.ask("renew", "mac", 1)).ok).toBe(false);
+    expect((await v.ask("take", "rog", 2)).ok).toBe(true);
+    expect(v.tried).toEqual([]);
+  });
+
+  test("a term belongs to one machine: the primary's are odd, the backup's even", async () => {
+    expect([nextTerm(0, true), nextTerm(1, true), nextTerm(2, true)]).toEqual([
+      1, 3, 3,
+    ]);
+    expect([
+      nextTerm(0, false),
+      nextTerm(1, false),
+      nextTerm(2, false),
+    ]).toEqual([2, 2, 4]);
+    const v = voter();
+    await v.ask("take", "mac", 1);
+    v.at(LEASE);
+    expect((await v.ask("take", "rog", 1)).ok).toBe(false);
+  });
+});
+
+describe("never two in charge", () => {
+  // Hand-back included: its answer may be lost, and its asker may be gone. Every message may be lost or come late, and
+  // every clock runs from another start. What a holder counts on is its own time when it asked, plus the usable part.
+  test("in 300 random runs of two candidates, three voters, lost answers and hand-backs", () => {
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    let reigns = 0;
+    let handed = 0;
+    for (let run = 0; run < 300; run++) {
+      const voters: VoterState[] = [0, 1, 2].map(() => ({ ...NO_VOTES }));
+      /** Until when each machine's store may be active (true time), and its term. */
+      const store = {
+        mac: { until: -1, term: 0 },
+        rog: { until: -1, term: 0 },
+      };
+      let t = 1_000_000;
+      for (let step = 0; step < 120; step++) {
+        t += rnd() * LEASE * 0.4;
+        const me = rnd() < 0.5 ? "mac" : "rog";
+        const s = store[me];
+        const asked = t;
+        const active = s.until > t;
+        let kind: Ask["kind"] = active ? "renew" : "take";
+        if (active && rnd() < 0.2) {
+          kind = "release";
+          s.until = -1; // the store is stopped before anyone is told
+          handed++;
+        }
+        const seen = Math.max(...voters.map((v) => v.term));
+        const term = kind === "take" ? nextTerm(seen, me === "mac") : s.term;
+        let yes = 0;
+        for (const i of [0, 1, 2]) {
+          t += rnd() * 1_500; // the question is on its way
+          if (rnd() < 0.25) continue; // lost
+          const v = voters[i] as VoterState;
+          const holder = v.holder as "mac" | "rog" | null;
+          const sees = holder !== null && store[holder].until > t;
+          const r = decide(
+            v,
+            { kind, machine: me, term },
+            t,
+            LEASE,
+            me === "mac",
+            sees && rnd() < 0.5, // it may miss a holder that is there
+          );
+          if (r.ok) voters[i] = r.next;
+          if (r.ok && rnd() > 0.25) yes++; // the answer itself may be lost
+        }
+        if (kind !== "release" && yes >= quorumFor(3)) {
+          s.until = asked + usableMsOf(LEASE);
+          s.term = term;
+          reigns++;
+        }
+        expect(store.mac.until > t && store.rog.until > t).toBe(false);
+      }
+    }
+    // The runs did something: many reigns, many hand-backs.
+    expect(reigns).toBeGreaterThan(1_000);
+    expect(handed).toBeGreaterThan(300);
+  });
+});
+
+describe("what the page and the list say", () => {
+  test("a majority, and fewer than three machines", () => {
+    expect([1, 2, 3, 4, 5].map(quorumFor)).toEqual([1, 2, 2, 3, 3]);
+    expect(twoMachineNotice(2)).toBe("a takeover needs a third machine");
+    expect(twoMachineNotice(3)).toBeNull();
+  });
+
+  test("the higher term wins over the later clock, in both orders", () => {
     const a = { holder: "mac", term: 2, since_ms: 9_999_999, reason: "old" };
     const b = { holder: "rog", term: 3, since_ms: 1_000, reason: "new" };
     expect(mergeActive(a, b)).toEqual(b);
     expect(mergeActive(b, a)).toEqual(b);
-    // Same term breaks ties deterministically by holder name.
-    const c = { holder: "mac", term: 4, since_ms: 100, reason: "c" };
-    const d = { holder: "rog", term: 4, since_ms: 200, reason: "d" };
-    expect(mergeActive(c, d)).toEqual(d);
-    expect(mergeActive(d, c)).toEqual(d);
   });
 
-  test("service without a backup has no active summary and no warning", () => {
-    expect(
-      activeSummary({
-        name: "livestore",
-        primary: "mac",
-        backup: null,
-      } as never),
-    ).toBeNull();
-    expect(activeSummary({ primary: "mac", backup: "rog" }, 2)?.notice).toBe(
-      "a takeover needs a third machine",
-    );
-    expect(
-      activeSummary(
-        {
-          primary: "mac",
-          backup: "rog",
-          active: { holder: "rog", term: 5, since_ms: 10, reason: "mac down" },
-        },
-        3,
-      ),
-    ).toEqual({
+  test("a service without a backup says nothing and warns of nothing", () => {
+    expect(activeSummary({ primary: "mac", backup: null })).toBeNull();
+    // A backup that was only chosen (no voting set up) keeps no copy and takes nothing over: no word of it here either.
+    expect(activeSummary({ primary: "mac", backup: "rog" })).toBeNull();
+  });
+
+  test("with a backup it says who is in charge and why", () => {
+    const def = {
+      primary: "mac",
+      backup: "rog",
+      voting: { voters: ["mac", "rog", "pc"], lease_ms: LEASE, stores: {} },
+      active: { holder: "rog", term: 2, since_ms: 5, reason: "mac went" },
+    };
+    expect(activeSummary(def)).toEqual({
       holder: "rog",
       role: "backup",
-      term: 5,
-      reason: "mac down",
+      term: 2,
+      reason: "mac went",
       notice: null,
     });
-  });
-});
-
-describe("monotonic lease fencing (frozen and slow holder)", () => {
-  test("holder stops serving before lease time ends (guard margin)", () => {
-    const leaseMs = 10_000;
-    const guardMs = 2_000;
-    const confirmedAt = 1_000;
-    // Usable window is [1000, 9000)
-    expect(
-      isLeaseValid({
-        holderConfirmedMonoMs: confirmedAt,
-        nowMonoMs: 8_999,
-        leaseMs,
-        guardMs,
-      }),
-    ).toBe(true);
-    expect(
-      leaseRemainingMs({
-        holderConfirmedMonoMs: confirmedAt,
-        nowMonoMs: 8_500,
-        leaseMs,
-        guardMs,
-      }),
-    ).toBe(500);
-    // At usable boundary, holder must stop BEFORE the 10_000 ms voter expiry.
-    expect(
-      isLeaseValid({
-        holderConfirmedMonoMs: confirmedAt,
-        nowMonoMs: 9_000,
-        leaseMs,
-        guardMs,
-      }),
-    ).toBe(false);
-    expect(
-      leaseRemainingMs({
-        holderConfirmedMonoMs: confirmedAt,
-        nowMonoMs: 9_000,
-        leaseMs,
-        guardMs,
-      }),
-    ).toBe(0);
-  });
-
-  test("frozen holder wakes up past lease expiry and must not serve", () => {
-    const confirmedAt = 500;
-    const wokeAt = confirmedAt + DEFAULT_LEASE_MS + 5_000;
-    expect(
-      isLeaseValid({
-        holderConfirmedMonoMs: confirmedAt,
-        nowMonoMs: wokeAt,
-        leaseMs: DEFAULT_LEASE_MS,
-        guardMs: DEFAULT_LEASE_GUARD_MS,
-      }),
-    ).toBe(false);
-  });
-
-  test("slow holder cannot overlap with backup: voter blocks successor until lease surely ends", () => {
-    const leaseMs = 10_000;
-    const start = 1_000;
-    const s0 = emptyVoterState(leaseMs, "boot-1");
-    const c = confirmLease(s0, "mac", 1, start, leaseMs);
-    expect(c.confirmed).toBe(true);
-
-    // At t = 9_500 ms, mac is already stopped (past 8_000 ms guard), but voter STILL refuses rog until 11_000 ms.
-    const early = decideVote(
-      c.nextState,
-      { candidate: "rog", term: 2, holderAlive: false, currentHolder: "mac" },
-      9_500,
-      leaseMs,
-    );
-    expect(early.grant).toBe(false);
-    expect(early.why).toContain("has not ended yet");
-
-    // At t = 11_000 ms, lease has surely ended; voter grants rog term 2.
-    const ok = decideVote(
-      c.nextState,
-      { candidate: "rog", term: 2, holderAlive: false, currentHolder: "mac" },
-      11_000,
-      leaseMs,
-    );
-    expect(ok.grant).toBe(true);
-    expect(ok.nextState.term).toBe(2);
-    expect(ok.nextState.votedFor).toBe("rog");
-  });
-
-  test("voter denies vote when its own probe sees the current holder alive", () => {
-    const s0 = emptyVoterState(10_000, "boot-1");
-    const d = decideVote(
-      s0,
-      { candidate: "rog", term: 2, holderAlive: true, currentHolder: "mac" },
-      50_000,
-    );
-    expect(d.grant).toBe(false);
-    expect(d.why).toContain("still answers");
-  });
-
-  test("voter enforces single vote per term and rejects lower terms", () => {
-    const s0 = emptyVoterState(10_000, "boot-1");
-    const v1 = decideVote(
-      s0,
-      { candidate: "rog", term: 3, holderAlive: false },
-      0,
-    );
-    expect(v1.grant).toBe(true);
-    const vDup = decideVote(
-      v1.nextState,
-      { candidate: "pc", term: 3, holderAlive: false },
-      20_000,
-    );
-    expect(vDup.grant).toBe(false);
-    const vOld = decideVote(
-      v1.nextState,
-      { candidate: "mac", term: 2, holderAlive: false },
-      20_000,
-    );
-    expect(vOld.grant).toBe(false);
-  });
-
-  test("persisted voter state waits out full lease duration after a process restart", () => {
-    const home = makeHome();
-    writeVoterState(home, "livestore", {
-      term: 2,
-      votedFor: "mac",
-      leaseHolder: "mac",
-      leaseUntilMonoMs: 5_000,
-      leaseDurationMs: 10_000,
-      bootId: "old-boot",
-    });
-    // Same boot keeps saved leaseUntilMonoMs.
-    expect(
-      readVoterState(home, "livestore", 1_000, "old-boot").leaseUntilMonoMs,
-    ).toBe(5_000);
-    // New boot resets monotonic clock -> conservatively waits out full 10_000 ms from now.
-    expect(
-      readVoterState(home, "livestore", 1_000, "new-boot").leaseUntilMonoMs,
-    ).toBe(11_000);
-  });
-});
-
-describe("runFailover and runHandBack", () => {
-  test("failover succeeds with 2 of 3 votes and waits for lease expiry before starting backup", async () => {
-    let mono = 1_000;
-    const events: string[] = [];
-    const res = await runFailover({
-      primary: "mac",
-      backup: "rog",
-      voters: ["mac", "rog", "pc"],
-      currentTerm: 1,
-      leaseEndsMonoMs: 5_000,
-      monoMs: () => mono,
-      nowMs: () => 123_456,
-      sleep: async (ms) => {
-        events.push(`sleep:${ms}`);
-        mono += ms;
-      },
-      askVote: async (v) =>
-        v === "mac"
-          ? { grant: false, why: "unreachable" }
-          : { grant: true, why: "mac is down" },
-      startBackup: async (term) => {
-        events.push(`start:${term}`);
-      },
-    });
-    expect(res.ok).toBe(true);
-    expect(events).toEqual(["sleep:4000", "start:2"]);
-    expect(res.active).toEqual({
-      holder: "rog",
-      term: 2,
-      since_ms: 123_456,
-      reason: "mac stopped answering; 2 of 3 agreed",
-    });
-  });
-
-  test("network split or single machine left does not take over", async () => {
-    let started = false;
-    const res = await runFailover({
-      primary: "mac",
-      backup: "rog",
-      voters: ["mac", "rog", "pc"],
-      currentTerm: 1,
-      leaseEndsMonoMs: 0,
-      monoMs: () => 1_000,
-      askVote: async (v) =>
-        v === "rog"
-          ? { grant: true, why: "self" }
-          : { grant: false, why: "witness sees mac up" },
-      startBackup: async () => {
-        started = true;
-      },
-    });
-    expect(res.ok).toBe(false);
-    expect(started).toBe(false);
-    expect(res.why).toContain("only 1 of 3");
-  });
-
-  test("two machines cannot take over and say why", async () => {
-    const res = await runFailover({
-      primary: "mac",
-      backup: "rog",
-      voters: ["mac", "rog"],
-      currentTerm: 1,
-      leaseEndsMonoMs: 0,
-      monoMs: () => 1_000,
-      askVote: async () => ({ grant: true, why: "ok" }),
-      startBackup: async () => {},
-    });
-    expect(res.ok).toBe(false);
-    expect(res.why).toBe("a takeover needs a third machine");
-    expect(
-      canTakeOver({
-        backup: "rog",
-        voterCount: 2,
-        votesGranted: 2,
-        nowMonoMs: 5_000,
-        leaseEndsMonoMs: 0,
-      }).why,
-    ).toBe("a takeover needs a third machine");
-  });
-
-  test("hand-back syncs, verifies delta, steps down backup, and promotes primary", async () => {
-    const order: string[] = [];
-    const res = await runHandBack({
-      primary: "mac",
-      backup: "rog",
-      voters: ["mac", "rog", "pc"],
-      currentTerm: 2,
-      confirmations: 2,
-      nowMs: () => 500_000,
-      catchUp: async () => {
-        order.push("catchUp");
-        return 10;
-      },
-      quiesceAndDelta: async (w) => {
-        order.push(`quiesce:${w}`);
-        return { finalSeq: 12, syncedSeq: 12 };
-      },
-      stepDownBackup: async () => {
-        order.push("stepDown");
-      },
-      promotePrimary: async (term) => {
-        order.push(`promote:${term}`);
-      },
-    });
-    expect(res.ok).toBe(true);
-    expect(order).toEqual(["catchUp", "quiesce:10", "stepDown", "promote:3"]);
-    expect(res.active?.holder).toBe("mac");
-    expect(res.active?.term).toBe(3);
-  });
-
-  test("hand-back aborts and leaves backup in charge when primary is behind", async () => {
-    let resumed = false;
-    let steppedDown = false;
-    const res = await runHandBack({
-      primary: "mac",
-      backup: "rog",
-      voters: ["mac", "rog", "pc"],
-      currentTerm: 2,
-      confirmations: 2,
-      catchUp: async () => 5,
-      quiesceAndDelta: async () => ({ finalSeq: 12, syncedSeq: 10 }),
-      resumeBackup: async () => {
-        resumed = true;
-      },
-      stepDownBackup: async () => {
-        steppedDown = true;
-      },
-      promotePrimary: async () => {},
-    });
-    expect(res.ok).toBe(false);
-    expect(resumed).toBe(true);
-    expect(steppedDown).toBe(false);
-    expect(res.why).toContain("rog stays in charge");
-    expect(
-      canHandBack({
-        primary: "mac",
-        backup: "rog",
-        syncedSeq: 10,
-        finalSeq: 12,
-        confirmations: 2,
-        voterCount: 3,
-      }).ok,
-    ).toBe(false);
   });
 });

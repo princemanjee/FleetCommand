@@ -29,17 +29,27 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
-  acceptStoreTerm,
-  activeLiveStoreFromDisk,
+  backupSetup,
+  CHARGE_BUCKET,
+  forgetCharge,
+  LEASE_KEY,
+  type Lease,
+  LeaseFence,
+  noteCharge,
+  readChargeKey,
   readStoreTerm,
+  type StoreTerm,
+  staleStore,
+  storeAddress,
 } from "./livestore-backup.ts";
 import {
   type Connect,
-  FLEET_BUCKET,
   feedUser,
   type JoinRecord,
+  readCharge,
   readJoin,
   SECRET_FEED,
+  storeNow,
   tcpUrl,
 } from "./livestore-health.ts";
 import {
@@ -90,6 +100,18 @@ export const BERTHS_EVERY_MS = 60_000;
 export const SUMMARY_GAP_MS = 500;
 export const POSITIONS_FILE = "positions.json";
 export const PLAN_HASHES_FILE = "plan-hashes.json";
+/** `{ term }`: under which term of a store with a backup the kept positions were reached (task P27.SS1.SH2.T2). */
+export const FED_FILE = "fed.json";
+/** A plan's write time that no file has: what the store holds of it is compared key by key before it is put again. */
+const COMPARE = -1;
+
+/** How far a machine fed the store, kept in the store itself, so that a copy of it says what the copy holds. */
+interface Cursor {
+  /** Each ledger's position. */
+  ledgers: Positions;
+  /** Each plan's mark: a hash of what was put of it. */
+  plans: Record<string, string>;
+}
 
 /** Records read and put in one round; a longer backlog is taken in several rounds of one pass. */
 export const FEED_BATCH = 200;
@@ -113,6 +135,8 @@ export interface FeedStore {
   append(key: string, line: LogLine, body: string): Promise<void>;
   /** Everything put so far is kept when this resolves; only then does the feed move its positions. */
   confirm(): Promise<void>;
+  /** A store with a backup keeps the positions too; the others have no use for them. */
+  mark?(cursor: string): Promise<void>;
   close(): void;
 }
 
@@ -352,7 +376,44 @@ function natsStore(c: NatsConn): FeedStore {
   };
 }
 
+/**
+ * A store with a backup (task P27.SS1.SH2.T2): nothing is sent, and nothing sent counts, unless the store is known to be
+ * in charge. A write to one that was frozen, or lost its place meanwhile, is sent again to the one in charge.
+ */
+function fencedStore(
+  c: NatsConn,
+  fence: LeaseFence,
+  machine: string,
+): FeedStore {
+  const s = natsStore(c);
+  const open = async () => {
+    if (!fence.valid()) await fence.check();
+  };
+  return {
+    ...s,
+    put: async (...a) => {
+      await open();
+      await s.put(...a);
+    },
+    delete: async (...a) => {
+      await open();
+      await s.delete(...a);
+    },
+    append: async (...a) => {
+      await open();
+      await s.append(...a);
+    },
+    confirm: () => fence.check(),
+    mark: async (cursor) => {
+      await kvPut(c, CHARGE_BUCKET, `${machine}.cursor`, cursor);
+      await fence.check();
+    },
+  };
+}
+
 class LiveFeed implements Feed {
+  /** The term of the store this feed is connected to; undefined for a store without a backup. */
+  private term: number | undefined;
   private conn: FeedStore | undefined;
   private busy: Promise<void> | undefined;
   private failures = 0;
@@ -461,7 +522,21 @@ class LiveFeed implements Feed {
     return mine;
   }
 
+  /** The term this machine knew when the feed last tried. */
+  private triedTerm = 0;
+  /** Another machine is in charge now: leave the old store at once, and do not wait before trying the new one. */
+  private followCharge(): void {
+    if (this.to !== undefined) return;
+    const c = readCharge(this.o.fleetHome);
+    // A backup that was just set up: the connection made before it is not checked, so it is made again.
+    const known = c?.holder ? c.term : 0;
+    if (known > this.triedTerm) this.retryAt = 0;
+    this.triedTerm = known;
+    if (this.conn !== undefined && known > (this.term ?? 0)) this.close();
+  }
+
   private async attempt(fn: (c: FeedStore) => Promise<void>): Promise<boolean> {
+    this.followCharge();
     if (this.now() < this.retryAt) return false;
     try {
       const c = await this.connection();
@@ -492,27 +567,46 @@ class LiveFeed implements Feed {
       this.cache.clear();
       return this.conn;
     }
-    const joined = this.joined as JoinRecord;
+    const joined = storeNow(this.o.fleetHome) ?? (this.joined as JoinRecord);
     const pass = await (this.o.password?.() ??
       readSecret(SECRET_FEED, this.o.secrets ?? {}));
     const c = await (this.o.connect ?? connectNats)(tcpUrl(joined), {
       user: feedUser(joined.machine),
       pass,
     });
-    // Store term fencing (P27.SS1.SH2.T2): refuse a store whose term is lower than the one services.json knows.
-    const knownTerm = activeLiveStoreFromDisk(this.o.fleetHome)?.term ?? 0;
-    if (knownTerm > 0) {
-      try {
-        const storeTerm = await readStoreTerm(c, FLEET_BUCKET);
-        const check = acceptStoreTerm(storeTerm, knownTerm);
-        if (!check.ok) {
-          c.close();
-          throw new Error(check.why);
-        }
-      } catch (e) {
-        c.close();
-        throw e;
+    let fence: LeaseFence | undefined;
+    let t: StoreTerm | null = null;
+    try {
+      t = await readStoreTerm(c);
+      const charge = readCharge(this.o.fleetHome);
+      const listed = backupSetup(this.o.fleetHome) !== null;
+      if (t === null && charge !== null && !listed)
+        forgetCharge(this.o.fleetHome); // the backup was taken away
+      else {
+        const stale = staleStore(t, charge?.term ?? 0);
+        if (stale !== null) throw new Error(stale);
       }
+      if (t === null && listed)
+        throw new Error("no machine is in charge of the live store yet");
+      // A machine without a services list learns from the store that it has a backup.
+      if (t !== null && charge === null)
+        noteCharge(this.o.fleetHome, {
+          ...{ holder: t.holder, term: t.term },
+          ...{ since_ms: t.since_ms, reason: t.reason, notice: null },
+          ...storeAddress(t.setup, this.joined as JoinRecord, t.holder),
+          setup: t.setup,
+        });
+      if (t !== null) {
+        fence = new LeaseFence(
+          () => readChargeKey<Lease>(c, LEASE_KEY),
+          t.setup.leaseMs,
+          t.term,
+        );
+        await fence.ready();
+      }
+    } catch (e) {
+      c.close();
+      throw e;
     }
     // The buckets and the log stream are made if they are not there; a refusal here shows at the first put.
     try {
@@ -523,12 +617,84 @@ class LiveFeed implements Feed {
         `live store: could not check the buckets (${e instanceof Error ? e.message : String(e)})`,
       );
     }
-    this.conn = natsStore(c);
+    if (t !== null)
+      try {
+        await this.goOnFrom(c, t.term);
+      } catch (e) {
+        c.close();
+        throw e;
+      }
+    this.term = t?.term;
+    this.conn =
+      fence === undefined ? natsStore(c) : fencedStore(c, fence, this.machine);
     // Values the store holds may have changed while this feed was away.
     this.cache.clear();
     this.summaries = new Summaries(this.now);
     this.summariesSeeded = false;
     return this.conn;
+  }
+
+  /**
+   * Task P27.SS1.SH2.T2: another store is in charge than the one this feed fed. It was copied from the old one and may lack
+   * the last of what that one took, so the feed goes on from the position this store holds, never from its own.
+   */
+  private async goOnFrom(c: NatsConn, term: number): Promise<void> {
+    const fedFile = join(this.dir, FED_FILE);
+    const fed = readJson<{ term?: number }>(fedFile, {}).term;
+    if (fed === term) return;
+    const cur = await readChargeKey<Cursor>(c, `${this.machine}.cursor`);
+    // Never fed a store with a backup: what its positions speak of was in the first whole copy.
+    if (cur !== null || fed !== undefined) {
+      writeJson(join(this.dir, POSITIONS_FILE), cur?.ledgers ?? {});
+      const file = join(this.dir, PLAN_HASHES_FILE);
+      const all = { ...this.planHashesOf(file) };
+      for (const [plan, kept] of Object.entries(all))
+        if (cur?.plans[plan] !== this.markOf(kept.keys))
+          all[plan] = { ...kept, mtimeMs: COMPARE };
+      writeJson(file, all);
+      // An agent that ended just before the change may still be shown at work in this store.
+      this.liveSeeded = false;
+      this.o.log?.(`live store: another store is in charge (term ${term})`);
+    }
+    writeJson(fedFile, { term });
+  }
+
+  private readonly marks = new WeakMap<Record<string, string>, string>();
+  private markOf(keys: Record<string, string>): string {
+    const m = this.marks.get(keys) ?? hash(keys);
+    this.marks.set(keys, m);
+    return m;
+  }
+
+  /** Put this machine's position into a store with a backup. */
+  private async mark(c: FeedStore, ledgers: Positions, plans: Hashes) {
+    if (c.mark === undefined) return;
+    const cursor: Cursor = {
+      ledgers,
+      plans: Object.fromEntries(
+        Object.entries(plans)
+          .filter(([, p]) => p.mtimeMs !== COMPARE)
+          .map(([f, p]) => [f, this.markOf(p.keys)]),
+      ),
+    };
+    await c.mark(JSON.stringify(cursor));
+  }
+
+  /** What the store holds of one project's plan, as the hashes the feed keeps. */
+  private async planHeld(
+    c: FeedStore,
+    spacedock: string,
+  ): Promise<Record<string, string>> {
+    const keys: Record<string, string> = {};
+    const prefix = `${this.machine}.${spacedock}.`;
+    for (const bucket of ["tasks", "decisions"] as const)
+      for (const [key, v] of await c.values(bucket, this.machine))
+        if (
+          key.startsWith(prefix) &&
+          (bucket === "tasks" || v.kind === "hold") // the other decisions come from records
+        )
+          keys[idOf(bucket, key)] = hash(v);
+    return keys;
   }
 
   // ---------------------------------------------------------------- puts
@@ -701,7 +867,13 @@ class LiveFeed implements Feed {
         const changes = await this.changesOf(c, where, records);
         await this.send(c, changes);
         // Only now, with every put confirmed, does the position move.
-        writeJson(file, { ...positions, [ledger]: offset + at });
+        const moved = { ...positions, [ledger]: offset + at };
+        await this.mark(
+          c,
+          moved,
+          this.planHashesOf(join(this.dir, PLAN_HASHES_FILE)),
+        );
+        writeJson(file, moved);
         const first = records[0];
         this.lagMs = first ? Math.max(0, this.now() - Date.parse(first.ts)) : 0;
         if (offset + at >= size) break;
@@ -753,7 +925,10 @@ class LiveFeed implements Feed {
         continue; // half written: read again when it changes
       }
       const where = { machine: this.machine, spacedock: nameToken(s.name) };
-      const before = kept?.keys ?? {};
+      const before =
+        kept?.mtimeMs === COMPARE
+          ? await this.planHeld(c, where.spacedock)
+          : (kept?.keys ?? {});
       const all0 = planHashes(where, plan);
       const now = all0.keys;
       const changes: KeyChange[] = all0.changes.filter(
@@ -770,7 +945,14 @@ class LiveFeed implements Feed {
           });
         }
       await this.send(c, changes);
-      writeJson(file, { ...all, [pf]: { mtimeMs, keys: now } });
+      const next: Hashes = { ...all, [pf]: { mtimeMs, keys: now } };
+      if (changes.length > 0 || kept?.mtimeMs === COMPARE)
+        await this.mark(
+          c,
+          readJson<Positions>(join(this.dir, POSITIONS_FILE), {}),
+          next,
+        );
+      writeJson(file, next);
     }
   }
 

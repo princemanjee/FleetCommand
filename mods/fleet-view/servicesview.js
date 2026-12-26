@@ -51,7 +51,8 @@ export function serviceRows(json, thisHost = null) {
 /** Plain line saying who is in charge and why, or "" when the service has no backup. */
 export function activeLine(row) {
   const a = row?.active;
-  if (!a || !a.holder) return "";
+  if (!a) return "";
+  if (!a.holder) return ["no machine in charge", a.notice ?? a.reason].filter(Boolean).join(" · ");
   const who = `${a.holder}${a.role ? ` (${a.role})` : ""} in charge`;
   const parts = [who];
   if (a.reason && !a.reason.startsWith(who)) parts.push(a.reason);

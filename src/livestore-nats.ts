@@ -27,6 +27,8 @@ export interface NatsConn {
     headers?: string[],
   ): Promise<NatsMessage>;
   close(): void;
+  /** True once the connection ended, from either side. */
+  readonly closed?: boolean;
 }
 
 export class NatsError extends Error {
@@ -205,6 +207,9 @@ export function connectNats(
         });
       },
       close: done,
+      get closed() {
+        return closed;
+      },
     };
     try {
       if (url.startsWith("ws://") || url.startsWith("wss://")) {
@@ -221,7 +226,9 @@ export function connectNats(
         };
         ws.onerror = () => fail(new NatsError(`cannot reach ${url}`));
         ws.onclose = () => {
-          if (!closed) fail(new NatsError(`${url} closed the connection`));
+          if (closed) return;
+          fail(new NatsError(`${url} closed the connection`));
+          closed = true;
         };
       } else {
         const m = /^nats:\/\/([^:/]+):(\d+)$/.exec(url);
@@ -238,7 +245,9 @@ export function connectNats(
           fail(new NatsError(`cannot reach ${url}: ${e.message}`)),
         );
         sock.on("close", () => {
-          if (!closed) fail(new NatsError(`${url} closed the connection`));
+          if (closed) return;
+          fail(new NatsError(`${url} closed the connection`));
+          closed = true;
         });
       }
     } catch (e) {
@@ -385,70 +394,102 @@ export async function streamSubjects(
   throw new NatsError(`could not list ${stream}: too many pages`);
 }
 
-/** Highest stream sequence currently stored in `KV_<bucket>`, or 0 when empty/missing. */
-export async function kvLastSeq(c: NatsConn, bucket: string): Promise<number> {
-  const j = api(
-    await c.request(`$JS.API.STREAM.INFO.KV_${bucket}`, "{}", 10_000),
-  );
-  const e = apiError(j);
-  if (e !== null) {
-    if (e.code === 404 || e.err === 10059) return 0;
-    throw new NatsError(
-      `could not inspect ${bucket}: error ${e.err || e.code}`,
-    );
-  }
-  return Number((j.state as { last_seq?: number } | undefined)?.last_seq ?? 0);
+export interface StreamState {
+  name: string;
+  /** When the stream was made: another one of the same name has another. */
+  created: string;
+  firstSeq: number;
+  lastSeq: number;
 }
 
-/**
- * Read the first entry in `KV_<bucket>` at or after `seq` (using JetStream `next_by_subj: $KV.<bucket>.>`).
- * Returns null when there are no more entries.
- */
-export async function kvGetSeq(
+/** Every stream of the store with its first and last sequence, in one question (pages of 256). */
+export async function streamStates(c: NatsConn): Promise<StreamState[]> {
+  const out: StreamState[] = [];
+  for (;;) {
+    const j = api(
+      await c.request(
+        "$JS.API.STREAM.LIST",
+        JSON.stringify({ offset: out.length }),
+        10_000,
+      ),
+    );
+    const e = apiError(j);
+    if (e !== null)
+      throw new NatsError(`could not list the streams: ${e.err || e.code}`);
+    const page = (j.streams ?? []) as {
+      config?: { name?: string };
+      created?: string;
+      state?: { first_seq?: number; last_seq?: number };
+    }[];
+    for (const s of page)
+      out.push({
+        name: String(s.config?.name ?? ""),
+        created: String(s.created ?? ""),
+        firstSeq: Number(s.state?.first_seq ?? 0),
+        lastSeq: Number(s.state?.last_seq ?? 0),
+      });
+    if (page.length === 0 || out.length >= Number(j.total ?? 0)) return out;
+  }
+}
+
+/** Remove one subject's messages from a stream, with no marker left (a log line). */
+export async function purgeSubject(
   c: NatsConn,
-  bucket: string,
+  stream: string,
+  subject: string,
+): Promise<void> {
+  const e = apiError(
+    api(
+      await c.request(
+        `$JS.API.STREAM.PURGE.${stream}`,
+        JSON.stringify({ filter: subject }),
+      ),
+    ),
+  );
+  if (e !== null)
+    throw new NatsError(`could not remove ${subject}: ${e.err || e.code}`);
+}
+
+/** The message with exactly this sequence; null when a later one of its subject replaced it. */
+export async function exactSeq(
+  c: NatsConn,
+  stream: string,
   seq: number,
 ): Promise<{
   seq: number;
-  key: string;
+  subject: string;
   value: string;
   deleted: boolean;
-  time: string;
 } | null> {
-  const prefix = `$KV.${bucket}.`;
   const j = api(
     await c.request(
-      `$JS.API.STREAM.MSG.GET.KV_${bucket}`,
-      JSON.stringify({ seq: Math.max(1, seq), next_by_subj: `${prefix}>` }),
+      `$JS.API.STREAM.MSG.GET.${stream}`,
+      JSON.stringify({ seq }),
+      10_000,
     ),
   );
   const e = apiError(j);
   if (e !== null) {
-    if (e.code === 404 || e.err === 10037 || e.err === 10059) return null;
+    if (e.code === 404 || e.err === 10037) return null;
     throw new NatsError(`get seq ${seq} failed: error ${e.err || e.code}`);
   }
   const msg = j.message as {
-    seq?: number;
     subject?: string;
     data?: string;
-    time?: string;
     hdrs?: string;
   };
-  const subj = msg.subject ?? "";
-  const key = subj.startsWith(prefix) ? subj.slice(prefix.length) : subj;
   const deleted =
     typeof msg.hdrs === "string" &&
     /KV-Operation:\s*(DEL|PURGE)/i.test(
       Buffer.from(msg.hdrs, "base64").toString("utf8"),
     );
   return {
-    seq: Number(msg.seq ?? seq),
-    key,
+    seq,
+    subject: msg.subject ?? "",
     value: deleted
       ? ""
       : Buffer.from(msg.data ?? "", "base64").toString("utf8"),
     deleted,
-    time: msg.time ?? "",
   };
 }
 
