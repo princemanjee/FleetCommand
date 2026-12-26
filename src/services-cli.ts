@@ -13,7 +13,6 @@ import {
   installAgents,
   probe,
   type Runner,
-  readServices,
   realRun,
   SERVICES_USAGE,
   type ServicesFile,
@@ -30,6 +29,7 @@ import {
 } from "./services.ts";
 import { migrate } from "./services-migrate.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
+import { readList } from "./services-store.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";
 
@@ -158,7 +158,7 @@ export async function runServicesCommand(
   }
   let all: ServicesFile | undefined;
   try {
-    all = readServices(fleetHome);
+    all = readList(fleetHome);
   } catch (e) {
     o.err(e instanceof Error ? e.message : String(e));
     return 1;

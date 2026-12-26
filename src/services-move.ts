@@ -3,18 +3,12 @@
 // on the new one through its keeper, waits for its probe, points the fleet at it and writes a ledger record. A new
 // host that does not answer in time is rolled back: the service is started on the old host again.
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { appendEvent } from "./ledger.ts";
-import {
-  EVERY,
-  type Runner,
-  readServices,
-  servicesPath,
-} from "./mac-services.ts";
-import { hostOf } from "./services.ts";
-import { refuseRealWrite } from "./test-guard.ts";
+import { EVERY, type Runner, servicesPath } from "./mac-services.ts";
+import { hereIn, hostOf } from "./services.ts";
+import { readList, stamped, writeList } from "./services-store.ts";
 
 /** Run a program on a machine (by Sector name). The CLI wires this to the machine itself or to its core. */
 export type ExecOn = (
@@ -66,17 +60,21 @@ function localExec(sector: string, run: Runner | undefined): ExecOn {
 
 /** Write the new host into services.json (the fleet-wide list). */
 function recordHost(fleetHome: string, name: string, host: string): void {
-  const f = servicesPath(fleetHome);
-  const v = JSON.parse(readFileSync(f, "utf8")) as {
-    services: { name: string; host?: string }[];
-  };
-  const s = v.services.find((x) => x.name === name);
-  if (!s) return;
-  s.host = host;
-  const tmp = `${f}.${process.pid}.tmp`;
-  refuseRealWrite(tmp, "the real fleet home");
-  writeFileSync(tmp, `${JSON.stringify(v, null, 2)}\n`);
-  renameSync(tmp, f);
+  const f = readList(fleetHome);
+  if (!f) return;
+  const by = hereIn(f.machines, { fleetHome });
+  writeList(fleetHome, {
+    ...f,
+    services: f.services.map((s) => {
+      if (s.name !== name) return s;
+      const { primary: _unset, backup, ...rest } = s;
+      // The old backup that is the primary now stands behind nobody.
+      return stamped(
+        { ...rest, host, ...(backup && backup !== host ? { backup } : {}) },
+        by,
+      );
+    }),
+  });
 }
 
 /** The ordered steps, for --dry-run and for the run itself. */
@@ -116,7 +114,7 @@ export async function moveService(
   const within = o.probeWithinMs ?? 60_000;
   const who = o.who ?? userInfo().username;
 
-  const file = readServices(fleetHome);
+  const file = readList(fleetHome);
   if (!file) {
     err(`no ${servicesPath(fleetHome)}: nothing to move`);
     return false;
@@ -137,14 +135,17 @@ export async function moveService(
     err(`${serviceName} has no host to move from`);
     return false;
   }
-  const may = def.may_run_on ?? (def.host ? [def.host] : []);
+  const may = def.may_run_on ?? [];
   if (may.includes(EVERY)) {
     err(
       `${serviceName} runs on every machine (may_run_on: every); it has no one host to move`,
     );
     return false;
   }
-  if (!may.some((m) => m.toLowerCase() === targetHost.toLowerCase())) {
+  if (
+    may.length > 0 &&
+    !may.some((m) => m.toLowerCase() === targetHost.toLowerCase())
+  ) {
     err(
       `${serviceName} cannot move to ${targetHost}: its may_run_on is ${may.join(", ")} in ${servicesPath(fleetHome)}`,
     );

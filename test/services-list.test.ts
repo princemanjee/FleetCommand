@@ -54,7 +54,7 @@ const svc = (o: Partial<ServiceDef>): ServiceDef => ({
 });
 
 describe("the example services.json", () => {
-  it("gives every service a host, ties Docker and oMLX to the Mac, and puts the watcher on every machine", () => {
+  it("gives every service a host, ties oMLX and the live store to the Mac, and puts the watcher on every machine", () => {
     const f = readServices(withExample(home("macos")));
     const rows = f?.services ?? [];
     expect(rows.length).toBeGreaterThan(20);
@@ -66,8 +66,9 @@ describe("the example services.json", () => {
       host: "macos",
       locked: expect.any(String),
     });
-    expect(by("docker-desktop").locked).toContain("Docker");
-    expect(by("hindsight").locked).toContain("Docker");
+    // The owner chooses where a container runs (task P27.SS1.SH2.T1): the Mac is the default, no lock.
+    expect(by("hindsight")).toMatchObject({ host: "macos" });
+    expect(by("hindsight").locked).toBeUndefined();
     expect(by("live-store")).toMatchObject({
       host: "macos",
       locked: expect.stringContaining("ADR 0012"),
@@ -341,10 +342,10 @@ describe("fleetctl services list", () => {
     expect(row("plan-home")).toMatchObject({ host: "windows" });
     expect(row("live-store")).toMatchObject({
       locked: expect.any(String),
-      state: "planned",
+      movable: false,
     });
     expect(row("docker-desktop")).toMatchObject({
-      locked: expect.any(String),
+      locked: null,
       movable: false,
     });
   });
@@ -402,7 +403,7 @@ describe("fleetctl services list", () => {
     expect(out[0]).toContain("SERVICE");
     expect(out.join("\n")).toContain("no check from macos yet");
     expect(out.at(-1)).toMatch(
-      /\d+ services: 0 up, 0 down, 1 planned, \d+ not checked yet/,
+      /\d+ services: 0 up, 0 down, 0 planned, \d+ not checked yet/,
     );
   });
   it("recordCheck writes the machine's own file", () => {
