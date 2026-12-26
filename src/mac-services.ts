@@ -98,7 +98,11 @@ export interface ContainerDef {
   /** What follows is read from a running container (src/services-read.ts); it is there only where it differs. */
   entrypoint?: string[];
   user?: string;
+  workdir?: string;
   hostname?: string;
+  cpus?: number;
+  /** How long it has to end by itself when it is stopped. */
+  stop_s?: number;
   /** `linux/arm64`: the image is for this processor only. */
   platform?: string;
   memory_mb?: number;

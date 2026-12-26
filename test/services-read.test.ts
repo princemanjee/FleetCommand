@@ -102,6 +102,8 @@ describe("a definition read from a container", () => {
             Entrypoint: ["sh", "-c", "work"],
             Cmd: null,
             User: "root",
+            WorkingDir: "/work",
+            StopTimeout: 0,
             Hostname: "one-host",
             Env: ["HUB=http://host.docker.internal:9/x"],
             Healthcheck: { Test: ["CMD", "ask", "it's"], Interval: 5e9 },
@@ -115,6 +117,7 @@ describe("a definition read from a container", () => {
             Memory: 64 * 1024 ** 2,
             ShmSize: 2 * 1024 ** 3,
             CapAdd: ["NET_RAW"],
+            NanoCpus: 1.5e9,
           },
           Mounts: [
             {
@@ -157,7 +160,27 @@ describe("a definition read from a container", () => {
     expect(after("--health-cmd")).toBe("'ask' 'it'\\''s'");
     expect(after("--health-interval")).toBe("5000ms");
     expect(after("--entrypoint")).toBe("sh");
+    expect(["--workdir", "--stop-timeout", "--cpus"].map(after)).toEqual([
+      "/work",
+      "0",
+      "1.5",
+    ]);
     expect(args.slice(args.indexOf("a:1"))).toEqual(["a:1", "-c", "work"]);
+  });
+
+  it("what a definition cannot say is named, never left out in silence", async () => {
+    for (const [o, says] of [
+      [{ Sysctls: { "net.x": "1" } }, "kernel settings"],
+      [{ ReadonlyRootfs: true }, "a read-only file system"],
+      [{ Tmpfs: { "/x": "" } }, "a folder in memory"],
+      [{ Devices: [{}] }, "a device of its machine"],
+    ] as const) {
+      const r = await read([seen("one", { HostConfig: o })], {
+        containers: ["one"],
+      });
+      expect(r?.problem).toContain(says);
+      expect(r?.problem).toContain("start it by hand on the other machine");
+    }
   });
 
   it("an image without a name gets one from its number", async () => {

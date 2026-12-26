@@ -57,6 +57,7 @@ interface Inspected {
     Labels?: Record<string, string> | null;
     Healthcheck?: Health | null;
     WorkingDir?: string;
+    StopTimeout?: number | null;
   };
   HostConfig: {
     RestartPolicy?: { Name?: string };
@@ -77,6 +78,12 @@ interface Inspected {
     SecurityOpt?: string[] | null;
     Tmpfs?: Record<string, string> | null;
     PidMode?: string;
+    NanoCpus?: number;
+    Ulimits?: unknown[] | null;
+    Sysctls?: Record<string, string> | null;
+    ReadonlyRootfs?: boolean;
+    Dns?: string[] | null;
+    GroupAdd?: string[] | null;
     VolumesFrom?: string[] | null;
   };
   Mounts?: {
@@ -212,6 +219,11 @@ function beyond(c: Inspected): string | undefined {
     h.VolumesFrom?.length && "another container's volumes",
     h.SecurityOpt?.length && "security options",
     Object.keys(h.Tmpfs ?? {}).length && "a folder in memory (tmpfs)",
+    h.Ulimits?.length && "limits of its own (ulimits)",
+    Object.keys(h.Sysctls ?? {}).length && "kernel settings (sysctls)",
+    h.ReadonlyRootfs && "a read-only file system",
+    h.Dns?.length && "name servers of its own (dns)",
+    h.GroupAdd?.length && "extra groups",
   ].filter(Boolean);
   if (what.length)
     return `${c.Name.slice(1)} uses ${what.join(" and ")}, which FleetCommand does not set up elsewhere; start it by hand on the other machine`;
@@ -332,6 +344,13 @@ function boxOf(
     restart: rule,
     ...((c.Config.User ?? "") !== (own?.User ?? "")
       ? { user: c.Config.User ?? "" }
+      : {}),
+    ...((c.Config.WorkingDir ?? "") !== (own?.WorkingDir ?? "")
+      ? { workdir: c.Config.WorkingDir || "/" }
+      : {}),
+    ...(h.NanoCpus ? { cpus: h.NanoCpus / 1e9 } : {}),
+    ...(typeof c.Config.StopTimeout === "number"
+      ? { stop_s: c.Config.StopTimeout }
       : {}),
     // Without one Docker takes the container's number.
     ...(host && !/^[0-9a-f]{12}$/.test(host) ? { hostname: host } : {}),
