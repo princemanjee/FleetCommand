@@ -164,7 +164,7 @@
 <ul>
   <li><a href="#what-a-template-is">What a template is</a></li>
   <li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
-  <li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+  <li><a href="#the-19-built-in-templates">The 19 built-in templates</a></li>
   <li><a href="#the-8-starter-kits">The 8 starter kits</a></li>
   <li><a href="#index">Index</a></li>
 </ul>
@@ -182,7 +182,7 @@
   <li>To see the templates in force for a repo, run <code class="language-plaintext highlighter-rouge">fleetctl agent template check</code>.</li>
 </ul>
 
-<h2 id="the-15-built-in-templates">The 15 built-in templates</h2>
+<h2 id="the-19-built-in-templates">The 19 built-in templates</h2>
 
 <table>
   <thead>
@@ -201,16 +201,64 @@
   </thead>
   <tbody>
     <tr>
-      <td><code class="language-plaintext highlighter-rouge">captain</code></td>
-      <td>captain</td>
-      <td>Captain agent: plans and directs the Commanders working on {task}; edits no code.</td>
+      <td><code class="language-plaintext highlighter-rouge">orchestrator</code></td>
+      <td>orchestrator</td>
+      <td>Orchestrator agent: takes the Fleet Admiral’s goals and deliverables for {task}, plans them and delegates down the chain; edits no code.</td>
       <td>claude-code, opus</td>
       <td>high</td>
       <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:grilling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:domain-modeling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-spec</code></td>
-      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl dispatch:*)</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl:*)</code></td>
       <td>none</td>
       <td>any</td>
-      <td>The plan written, its Tasks dispatched and their reports read, with each Task’s Try it steps stated. Checked by the First Mate.</td>
+      <td>Each goal planned and delegated to the machine it belongs on, and one line of status reported for each. Checked by the Fleet Admiral.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">machine</code></td>
+      <td>machine</td>
+      <td>First Mate agent: the machine agent of {task}; plans and delegates the work placed on this machine to its Admirals and checks what comes back; never edits a project.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">prm-rules</code><br /><code class="language-plaintext highlighter-rouge">decide-as-prm</code><br /><code class="language-plaintext highlighter-rouge">write-as-prm</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl:*)</code></td>
+      <td>none</td>
+      <td>any</td>
+      <td>The work placed on this machine delegated, each finished item checked with its Try it steps, and one line of status reported up. Checked by the Orchestrator.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">admiral</code></td>
+      <td>admiral</td>
+      <td>Admiral agent: the epic agent of {task}; plans its Space Stations and delegates each to its Commodore; edits no code.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:grilling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:domain-modeling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-spec</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl task:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl recover:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl chain:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl admiral send:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl admiral ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl admiral brief:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl captain send:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git blame:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git rev-parse:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git branch --list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git remote -v:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git stash list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(head:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(tail:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(grep:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(wc:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(pwd:*)</code></td>
+      <td>none</td>
+      <td>any</td>
+      <td>The Planet’s Space Stations planned and delegated, their reports read, and one line of status reported up. Checked by the First Mate.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">commodore</code></td>
+      <td>commodore</td>
+      <td>Commodore agent: the feature agent of {task}; plans its Ships and delegates each to its Captain; edits no code.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:domain-modeling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-spec</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl task:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl recover:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl chain:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl commodore send:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl commodore ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl commodore brief:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl captain send:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git blame:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git rev-parse:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git branch --list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git remote -v:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git stash list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(head:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(tail:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(grep:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(wc:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(pwd:*)</code></td>
+      <td>none</td>
+      <td>any</td>
+      <td>The Space Station’s Ships planned and delegated, their reports read, and one line of status reported up. Checked by its Admiral.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">captain</code></td>
+      <td>captain</td>
+      <td>Captain agent: the sprint agent of {task}; plans its Tasks and directs the Commanders working on them; edits no code.</td>
+      <td>claude-code, opus</td>
+      <td>high</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:grilling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:domain-modeling</code><br /><code class="language-plaintext highlighter-rouge">mattpocock-skills:to-spec</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl plan:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl task:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl dispatch:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl inbox:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl report:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl agent ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl recover:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl captain send:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl captain ack:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl captain brief:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(fleetctl ship show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git status:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git show:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git blame:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git rev-parse:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git branch --list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git remote -v:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git stash list:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(ls:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(head:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(tail:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(grep:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(wc:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(pwd:*)</code></td>
+      <td>none</td>
+      <td>any</td>
+      <td>The plan written, its Tasks dispatched and their reports read, with each Task’s Try it steps stated. Checked by its Commodore when its Space Station has one, else the next rank up.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">back-end</code></td>
@@ -466,13 +514,13 @@
 <ul>
   <li><strong>agent template</strong> — <a href="#what-a-template-is">What a template is</a></li>
   <li><strong>Commander</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
-  <li><strong>done steps</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
-  <li><strong>effort</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+  <li><strong>done steps</strong> — <a href="#the-19-built-in-templates">The 19 built-in templates</a></li>
+  <li><strong>effort</strong> — <a href="#the-19-built-in-templates">The 19 built-in templates</a></li>
   <li><strong>First Mate</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
   <li><strong>kit</strong> — <a href="#the-8-starter-kits">The 8 starter kits</a></li>
-  <li><strong>MCP servers</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+  <li><strong>MCP servers</strong> — <a href="#the-19-built-in-templates">The 19 built-in templates</a></li>
   <li><strong>repo templates</strong> — <a href="#what-a-template-is">What a template is</a></li>
-  <li><strong>skills</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+  <li><strong>skills</strong> — <a href="#the-19-built-in-templates">The 19 built-in templates</a></li>
 </ul>
 
   </main>
