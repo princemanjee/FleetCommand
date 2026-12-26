@@ -7,18 +7,18 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, runningAgents, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
-  machineCount, machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
-import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
+import { comparePicks, needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
@@ -191,14 +191,18 @@ function refresh(cx) {
     const t0 = Date.now();
     const steps = [];
     const step = (s) => steps.push(`${s} ${Date.now() - t0}`);
+    // The machines' rows and the picked Tasks (15 to 25 ms each on the real fleet) are made before the first draw that shows
+    // them, and not in it: with both the page was cut off at times (task P30.SS1.SH1.T98).
+    if (liveUsable()) { try { machineCount(S.machines, vmStats()); } catch {} await nap(); }
     try {
-      S.projects = await load((part) => { S.projects = part; stamp(); }, nap);
+      S.projects = await load((part) => { try { pickedTasks(part); } catch {} S.projects = part; stamp(); }, nap);
     } catch (e) { step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step(`projects ${S.projects.length}`);
     await nap();
     // What the draw needs of the tasks, worked out here, a step each, and not in the draw.
     taskCopies(S.projects); await nap();
-    taskSets(S.projects); pickedTasks(S.projects); await nap();
+    taskSets(S.projects); await nap();
+    pickedTasks(S.projects); await nap();
     const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
     try { S.machines = await loadMachines(); } catch {}
@@ -299,7 +303,6 @@ function startReply(cx, it) {
 // Each draw asks for the waiting and the newly finished tasks; picking and sorting them out of every task took a third of the
 // time a draw may take (task P30.SS1.SH1.T13). Kept with the task list they are of, for a minute.
 const PICKED = new WeakMap();
-const PRI_OF = { urgent: 0, high: 1, normal: 2, low: 3 };
 function pickedTasks(P) {
   const copies = taskCopies(P), had = PICKED.get(copies);
   if (had && had.gen === taskCacheGen() && Date.now() - had.at < 60000) return had;
@@ -310,7 +313,7 @@ function pickedTasks(P) {
     if (c.x.status === "todo") todo.push(c);
     else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from && !isClosedDuplicate(c.x)) done.push(c);
   }
-  todo.sort((a, b) => (PRI_OF[a.x.priority] ?? 2) - (PRI_OF[b.x.priority] ?? 2) || ms(a.x.created) - ms(b.x.created));
+  todo.sort((a, b) => comparePicks(a.x, b.x) || ms(a.x.created) - ms(b.x.created));
   done.sort((a, b) => ms(b.x.completed) - ms(a.x.completed));
   const got = { gen: taskCacheGen(), at: Date.now(), todo, done: done.map(({ x, p }) => ({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
     text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] })) };
@@ -373,14 +376,18 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
         if (asked.has(`${p.slug}\t${a.name}`)) continue; // its question is already a row
         needs.push({ key: `w:${p.slug}:${a.name}`, waiting: true, rank: RANK.wait, dot: WARN, name: a.name, p, live, ts: null,
           text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(p, a.name, live)] });
-      } else if (live.status === "working") {
-        const now = actCurrent(p.slug, a.name);
-        const doing = now && !now.done ? now.text : null;
-        const parts = [doing, task ? `#${task.id} ${task.title}` : null].filter(Boolean);
-        working.push({ key: `a:${p.slug}:${a.name}`, dot: OK, name: a.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
-          text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: openAgent(p, a.name) });
       }
     }
+  }
+  // Task P30.SS1.SH1.T63: the agents working are the crew's: the rows here are the number every other place shows.
+  for (const r of crewNow(P).working) {
+    const { p, a } = r, live = crewLive(r);
+    const task = p.loose ? null : currentTask(p, a.name) ?? arr(p.tasks).find((x) => r.task && String(x.id) === r.task) ?? null;
+    const now = actCurrent(p.slug, a.name);
+    const doing = now && !now.done ? now.text : null;
+    const parts = [doing, task ? `#${task.id} ${task.title}` : r.task ? `#${r.task}` : null].filter(Boolean);
+    working.push({ key: `a:${p.slug}:${r.name}`, dot: OK, name: r.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
+      text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: r.listed ? openAgent(p, a.name) : jump(p, a.name, live) });
   }
   // Each task once, the copy that counts when two machines hold the project (bug B19, lib.taskCopies).
   const picked = pickedTasks(P);
@@ -665,10 +672,10 @@ function blockedBy(list) {
 }
 /** The "Machines online" card, from a list loadMachines gave: the status bar's own count, at this draw (task P30.SS1.SH1.T37). */
 export function machinesTile(kept, t) {
-  const stats = vmStats(), { list, online } = machineCount(kept, stats);
+  const stats = vmStats(), { list, online, degraded } = machineCount(kept, stats);
   const hs = online.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length), n = Math.min(30, ...hs.map((h) => h.length));
   const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
-  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length ? WARN : null, sub: `read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
+  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
 }
 /**
  * The blocked rows that wait now: not freed by an answer given here, not only on a machine that is not heard from. Task
@@ -697,7 +704,7 @@ function tiles(t, G, X, cw, cx, short = false) {
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
-    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
+    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${[`${c.waiting} waiting for orders`, ...otherCounts(c)].join(" · ")} · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
@@ -778,12 +785,11 @@ function throughputPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
-const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
 // Each column's rows in order, kept as long as taskSets keeps its answer (task P30.SS1.SH1.T64: sorted at every draw).
 const ORDERED = new WeakMap();
 export function boardOrder(sets) {
   let by = ORDERED.get(sets);
-  if (!by) ORDERED.set(sets, (by = Object.fromEntries(BOARD.map(([s]) => [s, [...sets[s]].sort((a, b) => (PRI[a.x.priority] ?? 2) - (PRI[b.x.priority] ?? 2) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created))]))));
+  if (!by) ORDERED.set(sets, (by = Object.fromEntries(BOARD.map(([s]) => [s, [...sets[s]].sort((a, b) => comparePicks(a.x, b.x) || ms(b.x.started ?? b.x.created) - ms(a.x.started ?? a.x.created))]))));
   return by;
 }
 function boardPanel(t, cw) {
@@ -822,7 +828,7 @@ function boardPanel(t, cw) {
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
 function machinesPanel(t) {
-  const stats = vmStats(), { list: M, online: up } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
+  const stats = vmStats(), { list: M, online: up, degraded: weak } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is Degraded with why, never Offline.
   const rows = M.map((m) => ({ m, st: m.unheard ? undefined : stats[m.name], on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null }));
   const online = up.length;
@@ -839,7 +845,7 @@ function machinesPanel(t) {
     .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
     .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"));
   return v_flex().gap(T.sp.md)
-    .child(head(t, "Machines", M.length ? `${online}/${M.length} online${degraded.length ? ` · ${degraded.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
+    .child(head(t, "Machines", M.length ? `${online}/${M.length} online${weak.length ? ` · ${weak.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))
     .when(M.length > 0, (e) => e.children([...degraded, ...off.slice(0, 2), ...hot].slice(0, Math.max(4, degraded.length)).map(line)))
     .when(!M.length, (e) => e.child(txt(T.text.xs, t.dim).child("No machines yet.")));

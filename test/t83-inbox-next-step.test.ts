@@ -512,6 +512,20 @@ describe("inbox send --now", () => {
     expect((await giveUnread(repo, TASK, "hook")).nums).toEqual([2, 3, 4, 1]);
   });
 
+  test("sent again under its own request it stays the one message, in the place it had", async () => {
+    const repo = sampleRepo();
+    await sendInbox(repo, TASK, "ordinary");
+    const send = (l: string) =>
+      cli(repo, midTurn, "send", TASK, l, "--request", `r-${l}`, "--now");
+    for (const l of ["a", "b"]) expect((await send(l)).code).toBe(0);
+    const again = await send("a");
+    expect(again.code).toBe(0);
+    expect(again.out).toEqual(["sent 0002; it was already there"]);
+    expect(records(repo, "inbox.accepted")).toHaveLength(3);
+    expect(records(repo, "inbox.moved")).toHaveLength(2);
+    expect((await giveUnread(repo, TASK, "hook")).nums).toEqual([2, 3, 1]);
+  });
+
   test("says the busy agent gets it at its next step, only where its hook is", async () => {
     const { repo, berth } = withBerth();
     const plain = await cli(repo, midTurn, "send", TASK, "a", "--now");

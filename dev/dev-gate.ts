@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass, listAgents, type ShipClass } from "../src/adapters.ts";
+import { AGENT_WORDS } from "../src/agent-words.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient, type HcClient } from "../src/herdr/client.ts";
 import { type HcEventItem, subscribeEvents } from "../src/herdr/events.ts";
@@ -701,7 +702,7 @@ export async function runGate(o: GateOptions): Promise<number> {
 
     await step(
       "ready",
-      "after the finished report, fleetctl task list and fleetctl agent ls show the task ready for the owner, not done",
+      "after the finished report, fleetctl task list shows the task ready for the owner, not done, and fleetctl agent ls its Commander finished",
       () => {
         const row = must(fleetctl(["task", "list"]), "fleetctl task list")
           .out.split(/\r?\n/)
@@ -722,9 +723,10 @@ export async function runGate(o: GateOptions): Promise<number> {
         const line = must(fleetctl(["agent", "ls"]), "fleetctl agent ls")
           .out.split(/\r?\n/)
           .find((l) => l.startsWith(`${dispatchedAddress} `));
-        if (line === undefined || !/\sready for you\s/.test(line))
+        // The table is for people: its word comes from the one table of words (src/agent-words.ts).
+        if (line === undefined || !line.includes(`  ${AGENT_WORDS.finished}  `))
           throw new Error(
-            `agent ls does not show the Commander ready for you: ${line ?? "no row"}`,
+            `agent ls does not show the Commander ${AGENT_WORDS.finished}: ${line ?? "no row"}`,
           );
         const rows = json(
           must(fleetctl(["agent", "ls", "--json"]), "fleetctl agent ls"),

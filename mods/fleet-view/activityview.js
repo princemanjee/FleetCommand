@@ -67,14 +67,36 @@ const RUNS = (globalThis.__fvRuns ??= new Map());
 const taskIdOf = (x) => (x.task != null && x.task !== "" ? String(x.task) : null);
 const fileOf = (l) => String(l ?? "").replace(/^(Edit|Write|Delete)\s+/, "").replace(/\s*\(.*\)\s*$/, "").trim();
 
-export function buildRuns(items, p, liveOf) {
-  const key = `${p.slug}|${items.length}|${items[0]?.t ?? 0}|${items[items.length - 1]?.t ?? 0}|${p.tasks?.length ?? 0}`;
-  const hit = RUNS.get(key);
-  if (hit && Date.now() - hit.at < 5000) return hit.runs;
-  const asc = [...items].sort((a, b) => a.t - b.t);
+const GROUPS = new WeakMap();
+const STEP = 400; // steps gone through between two pauses
+function groupRuns(items) {
+  const had = GROUPS.get(items);
+  if (had && had.n === items.length) return had.runs;
+  for (const _ of grouping(items));
+  return GROUPS.get(items).runs;
+}
+/** Groups the steps of `items` ahead of the draw that wants them, `pause`d every few hundred. */
+export async function readyRuns(items, pause) {
+  if (GROUPS.get(items)?.n === items.length) return;
+  for (const _ of grouping(items)) await pause();
+}
+function* grouping(items) {
+  let n = 0;
+  // Oldest first: they come newest first, so they are turned round, those of one time in the order they came in.
+  const asc = [];
+  if (items.every((x, i) => !i || items[i - 1].t >= x.t)) {
+    for (let end = items.length; end > 0;) {
+      let at = end - 1;
+      while (at > 0 && items[at - 1].t === items[end - 1].t) at--;
+      for (let i = at; i < end; i++) asc.push(items[i]);
+      end = at;
+    }
+  } else asc.push(...[...items].sort((a, b) => a.t - b.t));
   const runs = [];
   const open = new Map(); // agent -> current run
+  yield;
   for (const x of asc) {
+    if (++n % STEP === 0) yield;
     // Your own messages belong to the run of the agent they went to (team messages: no run of their own).
     const a = x.a === "ty" ? (x.to && x.to !== "all" && x.to !== "ty" ? x.to : null) : x.a ?? "unknown";
     if (!a) continue;
@@ -92,23 +114,40 @@ export function buildRuns(items, p, liveOf) {
     r.steps.push(x);
     r.last = Math.max(r.last, x.t + (x.d ?? 0));
   }
+  for (const r of runs) {
+    const c = (r.said = { edits: 0, cmds: 0, errors: 0, test: null, commits: 0, ranAt: 0, lastMsg: null, prompt: null, ask: null, files: [] });
+    const files = new Map();
+    for (const x of r.steps) {
+      if (++n % STEP === 0) yield;
+      if (x.k === "edit" || x.k === "write") { c.edits++; const f = fileOf(x.l); if (f) files.set(f, (files.get(f) ?? 0) + 1); }
+      if (x.k === "bash" || x.k === "test" || x.k === "commit") c.cmds++;
+      if (x.k === "error" || x.x === "fail") c.errors++;
+      if (x.k === "test" && x.x !== "run") c.test = x;
+      if (x.k === "commit" && x.x !== "fail") c.commits++;
+      if (x.x === "run") c.ranAt = Math.max(c.ranAt, x.t);
+      if (x.k === "message" && x.a === r.a) c.lastMsg = x.l;
+      if (!c.prompt && x.k === "prompt") c.prompt = x.l;
+      if (!c.ask && x.k === "message" && x.a === "ty") c.ask = x.txt ?? x.l;
+    }
+    c.files = [...files].sort((x, y) => y[1] - x[1]).slice(0, 5);
+  }
+  GROUPS.set(items, { n: items.length, runs });
+}
+
+export function buildRuns(items, p, liveOf) {
+  const key = `${p.slug}|${items.length}|${items[0]?.t ?? 0}|${items[items.length - 1]?.t ?? 0}|${p.tasks?.length ?? 0}`;
+  const hit = RUNS.get(key);
+  if (hit && Date.now() - hit.at < 5000) return hit.runs;
+  // The steps of each run are kept with the list they came from; only what the clock, the tasks and the terminals
+  // change is worked out again (task P30.SS1.SH1.T98: 11 ms every 5 s).
+  const runs = groupRuns(items).map((r) => ({ ...r, names: [...r.names] }));
   const tasks = new Map((p.tasks ?? []).map((x) => [String(x.id), x]));
   const lastOf = new Map();
   for (const r of runs) lastOf.set(String(r.a).toLowerCase(), r);
   for (const r of runs) {
-    let edits = 0, cmds = 0, errors = 0, test = null, commits = 0, running = false, lastMsg = null, prompt = null, ask = null;
-    const files = new Map();
-    for (const x of r.steps) {
-      if (x.k === "edit" || x.k === "write") { edits++; const f = fileOf(x.l); if (f) files.set(f, (files.get(f) ?? 0) + 1); }
-      if (x.k === "bash" || x.k === "test" || x.k === "commit") cmds++;
-      if (x.k === "error" || x.x === "fail") errors++;
-      if (x.k === "test" && x.x !== "run") test = x;
-      if (x.k === "commit" && x.x !== "fail") commits++;
-      if (x.x === "run" && Date.now() - x.t < 15 * 60 * 1000) running = true;
-      if (x.k === "message" && x.a === r.a) lastMsg = x.l;
-      if (!prompt && x.k === "prompt") prompt = x.l;
-      if (!ask && x.k === "message" && x.a === "ty") ask = x.txt ?? x.l;
-    }
+    const { edits, cmds, errors, test, commits, ranAt, lastMsg, prompt, ask, files } = r.said;
+    delete r.said;
+    let running = Date.now() - ranAt < 15 * 60 * 1000;
     if (!r.task && prompt) { const m = /#(\d+)\b/.exec(prompt); if (m && tasks.has(m[1])) r.task = m[1]; }
     const tk = r.task ? tasks.get(String(r.task)) : null;
     r.title = tk ? `#${tk.id} ${tk.title}` : r.task ? `#${r.task}` : prompt ?? ask ?? (((m) => m?.txt ?? m?.l)(r.steps.find((x) => x.k === "message"))) ?? r.steps[0]?.l ?? "Run";
@@ -116,7 +155,7 @@ export function buildRuns(items, p, liveOf) {
     const live = lastOf.get(String(r.a).toLowerCase()) === r ? r.names.reduce((f, n) => f ?? liveOf?.(n) ?? null, null) : null;
     if (live?.status === "working" && Date.now() - r.last < 10 * 60 * 1000) running = true;
     const lastStep = r.steps[r.steps.length - 1];
-    Object.assign(r, { edits, cmds, errors, commits, test, files: [...files].sort((x, y) => y[1] - x[1]).slice(0, 5), live: running,
+    Object.assign(r, { edits, cmds, errors, commits, test, files, live: running,
       lastMsg: ((m) => (m && !String(m).endsWith(r.title) ? m : ""))(lastMsg ?? lastStep?.l) });
     r.outcome = running ? ["running", OK, "loader"]
       : live?.status === "blocked" ? ["waiting for you", WARN, "clock"]

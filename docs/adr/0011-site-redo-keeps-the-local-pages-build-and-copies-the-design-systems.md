@@ -14,7 +14,7 @@ The new home page uses two of the owner's design systems, Hyperreal 3D and Termi
 ## Decision
 
 1. **The build stays**: Jekyll through `bun run pages:publish`, where Docker answers, pushed to `gh-pages`. Never GitHub Actions.
-2. **The systems are copied in by a script** (`scripts/vendor-design-systems.ts`) from the owner's zips into `assets/ds/`, with a `SOURCE.md` naming the zip and each file's hash. The copies are never edited by hand; a new version of a system is a rerun. A fault in a system is fixed in the Design Systems repository, then copied again.
+2. **The systems are copied in by a script** (`scripts/vendor-design-systems.ts`) from the owner's zips into `assets/ds/`, with a `SOURCE.md` naming the zip and each file's hash. The copies are never edited by hand; a new version of a system is a rerun. A fault in a system is fixed in the design systems' own repository, then copied again.
 3. **Nothing loads from a CDN.** React 18 UMD is copied into `assets/ds/vendor/` beside them.
 4. **Pages are static HTML and Markdown** that use the systems' material and type classes, so they read without JavaScript. Script is used only for the Prism control panel and the replayed terminal run.
 5. **One system owns a page's root.** When a page holds the other system too, the copy script rescopes that system's tokens to a wrapper class, and its token values are computed from the same Prism state, so one hue colours both. One Prism control panel per page.

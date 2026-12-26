@@ -202,7 +202,7 @@ export function createRedraw({ now, after, every: pace = 250, busy = () => false
   const at = () => (typeof pace === "function" ? pace() : pace);
   let drawn = -Infinity, waitingSince = null;
   let heldAt = null;
-  const fire = () => {
+  const fire = function fire() {
     if (busy() && now() - (heldAt ??= now()) < BUSY_MAX_MS) {
       waitingSince = now();
       try { after(50, () => { if (waitingSince != null) fire(); }); return; } catch {}

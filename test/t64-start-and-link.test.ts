@@ -19,6 +19,7 @@ const artifacts: Any = await import(mod("artifacts.js"));
 const dashboard: Any = await import(mod("dashboard.js"));
 const status: Any = await import(mod("status.js"));
 const planview: Any = await import(mod("planview.js"));
+const edit: Any = await import(mod("planeditview.js"));
 const planlast: Any = await import(mod("planlast.js"));
 const pace: Any = await import(mod("drawpace.js"));
 const start: Any = await import(mod("livestart.js"));
@@ -389,7 +390,8 @@ describe("a short draw", () => {
     mock.setExecHandler(noAnswer);
     lib.setLiveState({ phase: "off", error: null });
     planview.planTab(host, {}, p, cx);
-    for (let i = 0; i < 20; i++) await Promise.resolve();
+    for (let i = 0; i < 500 && !host.planStates["local:Big"].model; i++)
+      await new Promise((r) => setTimeout(r, 2));
     host.planStates["local:Big"].open = new Set();
     const count = (light: boolean) => {
       host.shortDraw = light;
@@ -400,7 +402,7 @@ describe("a short draw", () => {
       ];
     };
     expect(count(true)).toEqual([planview.TREE_LIGHT, planview.CARDS_LIGHT]);
-    expect(count(false)).toEqual([planview.TREE_ROWS, planview.CARDS]);
+    expect(count(false)).toEqual([edit.ROWS, planview.CARDS]);
   });
   test("that counts the machines does not work out every page's values for it", () => {
     const v = lib.liveValues();
@@ -427,10 +429,10 @@ describe("a short draw", () => {
     }
   });
   test("of the icon rail reads the app's key list once, not once for each icon", () => {
-    const before = mock.keyReads.n;
+    const before = mock.herdrReads.keys;
     const side = Object.create(sidebar.Sidebar.prototype);
     side.activityBar({ chrome: "#000000" }, { kind: "dashboard" });
-    expect(mock.keyReads.n - before).toBe(1);
+    expect(mock.herdrReads.keys - before).toBe(1);
   });
   test("of the chat that ends leaves its newest line in view, and a page of earlier lines where it is", () => {
     const went: number[] = [];

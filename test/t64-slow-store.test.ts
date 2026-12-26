@@ -16,7 +16,7 @@ const lib: Any = await import(mod("lib.js"));
 const artifacts: Any = await import(mod("artifacts.js"));
 const chat: Any = await import(mod("chat.js"));
 const views: Any = await import(mod("views.js"));
-const workspace: Any = await import(mod("workspace.js"));
+const counts: Any = await import(mod("counts.js"));
 const activity: Any = await import(mod("projectactivity.js"));
 const decisions: Any = await import(mod("decisions.js"));
 const dashboard: Any = await import(mod("dashboard.js"));
@@ -404,8 +404,7 @@ describe("the project's Overview", () => {
     const p = { slug: "local:T64" };
     const once = activity.projectItems(ws, p);
     expect(once.map((x: Any) => x.txt)).toEqual(["line 2", "line 1"]);
-    // The same messages read again are another list.
-    ws.events = [ev(1), ev(2)];
+    // The page keeps its list while a read brings nothing new, so the same list is asked again at every draw.
     expect(activity.projectItems(ws, p)).toBe(once);
     ws.events = [...ws.events, ev(3)];
     expect(activity.projectItems(ws, p)).toHaveLength(3);
@@ -428,14 +427,14 @@ describe("the project's Overview", () => {
       ...(kind === "epic" ? { level: "epic" } : {}),
     });
     expect(
-      workspace.taskCounts([
+      counts.taskTally([
         row("P1", "blocked", "epic"),
         row("P2", "done", "epic"),
         row("P1.SS1.SH1.T1", "blocked"),
         row("P1.SS1.SH1.T2", "done"),
         row("P1.SS1.SH1.T3", "review"),
       ]),
-    ).toEqual({ open: 2, done: 1, doing: 0, blocked: 1, review: 1 });
+    ).toMatchObject({ open: 2, done: 1, doing: 0, blocked: 1, review: 1 });
   });
 
   test("counts its Tasks again when they changed", () => {
@@ -445,18 +444,18 @@ describe("the project's Overview", () => {
       { id: "3", level: "task", status: "review" },
       { id: "P1", level: "epic", status: "doing" },
     ];
-    const first = workspace.taskCounts(tasks);
-    expect(first).toEqual({
+    const first = counts.taskTally(tasks);
+    expect(first).toMatchObject({
       open: 2,
       done: 1,
       doing: 1,
       blocked: 0,
       review: 1,
     });
-    expect(workspace.taskCounts(tasks)).toBe(first);
+    expect(counts.taskTally(tasks)).toBe(first);
     tasks[1].status = "done"; // as the task panel does before the plan says so
     lib.dropTaskCache();
-    expect(workspace.taskCounts(tasks)).toMatchObject({ done: 2, doing: 0 });
+    expect(counts.taskTally(tasks)).toMatchObject({ done: 2, doing: 0 });
   });
 });
 

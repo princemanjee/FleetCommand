@@ -9,11 +9,13 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
+import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, rolledUp, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
+import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
+import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -72,18 +74,19 @@ async function listHome(h) {
 export function spacedockPlanEntry(sd, items, one = null) {
   const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
     .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
-  const counts = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
-    .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
+  const counts = (names) => LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
+    .map(([l, n]) => countedLabel(n, names[l], plural(names[l], 2))).join(" · ");
   const all = tree.filter(isTaskItem), twice = all.filter(isClosedDuplicate).length;
   const done = all.filter((x) => x.status === "done").length - twice;
   const tasks = all.length - twice;
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
+  // In the plan's own names for its levels once they are read (labelsFor).
+  const textOf = (names) => `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts(names) || "No items yet."}${tasks ? `\n\n${done} of ${tasks} ${plural(names.task, 2)} done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
-    title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, ctx: planCtx(sd), body: { text: textOf(DEFAULT_LABELS), textOf, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
   const out = [];
@@ -104,7 +107,8 @@ async function spacedockPlans() {
         used = { ...one, sd: a.sd, machines: [a.machine, ...one.machines.filter((m) => m !== a.machine)] };
         break;
       }
-    out.push(spacedockPlanEntry(used.sd, Array.isArray(plan) ? plan : [], used));
+    const kept = heldPlan(planCtx(used.sd)?.key, arr(plan));
+    out.push({ ...spacedockPlanEntry(used.sd, kept.items, used), gone: kept.gone });
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -156,6 +160,8 @@ async function loadBody(a) {
   return { text, tree: p.tree, labels: p.labels ?? null, project: p.project || a.project, at: Date.now() };
 }
 function ensureBody(a, cx) {
+  // A project's plan came with the list: its newest one is drawn at once, never the one of a minute ago.
+  if (a.spacedock && a.body) return (A.body[a.key] = a.body);
   const b = A.body[a.key];
   if (b && (b.loading || Date.now() - b.at < EVERY)) return b;
   A.body[a.key] = { ...(b ?? { text: "", tree: [] }), loading: true };
@@ -181,15 +187,12 @@ async function convert(a, project) {
 }
 
 // ------------------------------------------------------------ the branching tree
-const LEVEL = { epic: ["Epic", INFO], feature: ["Feature", "#b48ead"], sprint: ["Sprint", WARN], task: ["Task", OK], item: ["Work item", "#9aa3ad"] };
-const STATE = { done: ["Done", OK], doing: ["Working", OK], review: ["In review", INFO], blocked: ["Blocked", BAD], todo: ["Ready", INFO], backlog: ["Not started", "#9aa3ad"] };
-const PLURAL = { epic: "epics", feature: "features", sprint: "sprints", task: "tasks", item: "work items" };
-// A tree row's status word and colour. A parent's status is the rolled one (rollUpStatuses, the same as
-// `fleetctl plan list`): some started reads "In progress", not "Working".
-export function rowStatus(x) {
-  const parentLevel = x.level !== "task" && x.level !== "item";
-  return parentLevel && x.status === "doing" ? ["In progress", OK] : STATE[x.status] ?? STATE.backlog;
-}
+const LEVEL = { epic: INFO, feature: "#b48ead", sprint: WARN, task: OK, item: "#9aa3ad" }; // each level's colour; its name is the plan's (levelNames)
+const STATE_COLOR = { done: OK, doing: OK, review: INFO, blocked: BAD, todo: INFO, backlog: "#9aa3ad" };
+// The status words are the ones every page uses (TASK_EN).
+const STATE = Object.fromEntries(Object.entries(STATE_COLOR).map(([s, c]) => [s, [TASK_EN[s], c]]));
+// A tree row's status word and colour. A parent's status is the rolled one (rollUpStatuses, the same as `fleetctl plan list`).
+export const rowStatus = (x) => STATE[x.status] ?? STATE.backlog;
 // "1 epic", "2 epics": a count of one takes the singular (task 162).
 export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // The palette's "plan-open:<id>" and "plan-pick:<id>" (task P10.SS1.SH1.T84): the plans page shows the plan that holds
@@ -213,27 +216,21 @@ export async function planGo(id, pick) {
   return true;
 }
 
-// The detail of the task or work item picked in a tree (task P10.SS1.SH1.T84): every field of planmodel.detailRows,
-// its value or "not recorded", and where the value came from.
-export function itemDetailCard(t, items, id, ns) {
-  const byId = new Map(items.map((x) => [x.id, x]));
+// The panel of the item picked in a tree (`o`: see planeditview.js): its title, status and full details, with Edit and the
+// moves (task P30.SS1.SH1.T62). A task or work item adds what was recorded of its run (task P10.SS1.SH1.T84): every field
+// of planmodel.detailRows, its value or "not recorded", and where the value came from.
+function itemDetailCard(o, t, id, progress) {
+  const { ns, view: { byId } } = o;
   const x = byId.get(id);
-  if (!x) return null;
+  if (!x) return gonePanel(o, t);
   const path = [];
   for (let cur = x.parent != null ? byId.get(x.parent) : null, hops = 0; cur && hops < 64; hops++) { path.unshift(cur.title); cur = cur.parent != null ? byId.get(cur.parent) : null; }
-  const close = (_e, cx) => { delete A.pick[ns]; cx.notify(); };
-  return card(t, `mp-pt-${ns}-detail`).w(360).flex_none().p(T.pad.card).gap(T.sp.sm)
-    .child(h_flex().gap(T.sp.sm).items_start()
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(path.join(" › ")))
-        .child(div().text_size(T.text.base).font_semibold().whitespace_normal().child(x.title))
-        .child(div().text_size(T.text.xs).text_color(t.muted).child(`${x.level === "item" ? "Work item" : "Task"} ${x.id} · ${rowStatus(x)[0]}`)))
-      .child(button(t, `mp-pt-${ns}-detail-close`, "Close", close, { small: true, ghost: true })))
-    .children(detailRows({ byId }, x).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
-      .child(h_flex().gap(T.sp.sm).items_center()
-        .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
-        .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
-      .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(cardText(r)))));
+  const run = x.level !== "task" && x.level !== "item" ? null : v_flex().gap(T.sp.sm).children(detailRows({ byId }, x).filter((r) => r.key !== "requires" || String(r.value).trim() !== String(x.desc ?? "").trim()).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
+    .child(h_flex().gap(T.sp.sm).items_center()
+      .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
+      .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
+    .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(cardText(r)))));
+  return itemPanel(o, t, x, { path: path.join(" › "), status: rowStatus(x), progress, extra: run });
 }
 // A description field longer than the card holds is cut at a word, the full text being the item's own (plan detail).
 const CARD_TEXT_MAX = 320;
@@ -245,20 +242,16 @@ export function cardText(r) {
 }
 
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
-// open/closed rows apart. Epics and features start open; click a row to open or close its branch. A Task opens to its
-// work items; clicking a Task or a work item shows its detail beside the tree (task P10.SS1.SH1.T84).
-export function planTree(t, items, ns, labels = null) {
-  items = rollUpStatuses(items);
-  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
-  const plural = (l) => (labels?.[l] ? `${labels[l].toLowerCase()}s` : PLURAL[l]);
-  const counted = (n, l) => countedLabel(n, (labels?.[l] || LEVEL[l]?.[0] || l).toLowerCase(), plural(l));
-  const kids = new Map();
-  const ids = new Set(items.map((x) => x.id));
-  for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
-  const open = (A.open[ns] ??= {});
-  const isOpen = (x) => open[x.id] ?? (x.level === "epic");
-  const roll = new Map();
-  const count = (x) => {
+// open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
+// click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
+// changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
+// Each item's Tasks (all, done) and how many items each level has, counted once per view of the plan (task P30.SS1.SH1.T98).
+const TALLIED = new WeakMap();
+function tallied(view) {
+  const had = TALLIED.get(view);
+  if (had) return had;
+  const { items, kids } = view, roll = new Map();
+  const count = function count(x) {
     const c = kids.get(x.id) ?? [];
     let r;
     // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
@@ -269,60 +262,104 @@ export function planTree(t, items, ns, labels = null) {
     roll.set(x.id, r);
     return r;
   };
-  const roots = kids.get("") ?? [];
-  roots.forEach(count);
+  (kids.get("") ?? []).forEach(count);
   if (kids.size) for (const x of items) if (x.level === "item") count(x);
-  const rows = [];
-  const walk = (x, guides, last, depth) => {
-    rows.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
+  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const x = { roll, totals };
+  TALLIED.set(view, x);
+  return x;
+}
+function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null } = {}) {
+  const sort = planSort();
+  // Worked out once per plan, change and sort, not on every draw: a plan holds thousands of items.
+  const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
+  A.views ??= {};
+  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rolledUp(items), sort) };
+  const words = levelNames(labels);
+  return { host, ns, ctx, why, sort, view: A.views[ns].view, sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
+    pick: (id) => { A.pick[ns] = id; }, close: (cx) => { delete A.pick[ns]; cx.notify(); }, refresh: refresh ?? (() => {}) };
+}
+// The open item's panel: beside the page where the page has room for it (workspace.js takeSide), else handed back to stand in it.
+function openPanel(o, t, progress) {
+  const panel = o.sel ? itemDetailCard(o, t, o.sel, progress) : null;
+  if (!panel || !o.host?.takeSide) return panel;
+  o.host.takeSide();
+  o.host.side = panel;
+  return null;
+}
+const doneText = (d, n) => `${d} of ${n} ${n === 1 ? "task" : "tasks"} done`;
+export function planTree(t, items, ns, labels = null, edit = {}) {
+  const o = planObj(items, ns, labels, edit), { host, ctx } = o;
+  items = o.view.items;
+  if (ctx && o.sel && o.view.byId.get(o.sel)?.desc === undefined && edit.cx) wantFull(ctx, edit.cx); // a short row, with no details
+  const name = o.names;
+  const many = (l) => plural(name(l), 2);
+  const counted = (n, l) => countedLabel(n, name(l), many(l));
+  const kids = o.view.kids;
+  const open = (A.open[ns] ??= {});
+  const isOpen = (x) => open[x.id] ?? (x.level === "epic");
+  const { roll, totals } = tallied(o.view);
+  const roots = kids.get("") ?? [];
+  const every = [];
+  const walk = function walk(x, guides, last, depth) {
+    every.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
     if (!isOpen(x)) return;
     const c = kids.get(x.id) ?? [];
     c.forEach((y, i) => walk(y, depth ? `${guides}${last ? "   " : "│  "}` : "", i === c.length - 1, depth + 1));
   };
   roots.forEach((x) => walk(x, "", true, 0));
-  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const most = A.most?.[ns] ?? ROWS, rows = every.slice(0, most);
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
   const row = ({ x, lead }) => {
     const c = kids.get(x.id) ?? [];
-    const color = LEVEL[x.level]?.[1] ?? t.dim, label = name(x.level);
+    const color = LEVEL[x.level] ?? t.dim, label = name(x.level);
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
-    const pickable = x.level === "task" || x.level === "item";
-    return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
-      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover))
-      .hover((s) => s.bg(t.hover)).when(has || pickable, (el) => el.cursor_pointer().on_click((_e, cx) => {
-        if (has) open[x.id] = !isOpen(x);
-        if (pickable) A.pick[ns] = x.id;
-        cx.notify();
-      }))
+    const toggle = has ? (cx) => { open[x.id] = !isOpen(x); cx.notify(); } : null;
+    const mark = rowMark(o, t, x);
+    return planRow(o, t, h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
+      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover)).hover((s) => s.bg(t.hover)), x, { toggle, open: isOpen(x) })
       .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
-      .child(div().flex_none().w(T.icon.row).child(has ? iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row) : div()))
-      .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
+      .child(has ? div().id(`mp-pt-${ns}-tw-${x.id}`).flex_none().w(T.icon.row).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation?.(); toggle(cx); }).child(iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row)) : div().flex_none().w(T.icon.row))
+      .child(cramped(o) ? div().id(`mp-pt-${ns}-lv-${x.id}`).flex_none().size(T.dot).bg(color).tooltip(label)
+        : div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
       .child(div().flex_1().min_w(0).truncate().text_size(x.level === "epic" ? T.text.base : T.text.sm)
         .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
         .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
+      .when(Boolean(mark), (el) => el.child(mark))
       // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
       .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
       // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
-      .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
+      .when(has && x.level !== "task" && !tight(o), (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
-      .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
-        .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
+      .child(priorityChip(o, t, x))
+      // Beside an open panel or in a narrow window the status is its dot, so the titles are not cut.
+      .child(h_flex().id(`mp-pt-${ns}-st-${x.id}`).flex_none().when(!tight(o), (el) => el.w(92)).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor).tooltip(`Status: ${stLabel}`)
+        .child(div().size(T.dot).rounded_full().bg(stColor)).when(!tight(o), (el) => el.child(stLabel)));
   };
+  const sel = o.sel ? o.view.byId.get(o.sel) : null;
+  const sum = sel ? roll.get(sel.id) : null;
+  const panel = openPanel(o, t, sum?.n && sel.level !== "task" && sel.level !== "item" ? doneText(sum.d, sum.n) : "");
   return v_flex().gap(T.sp.md)
+    .when(Boolean(edit.note || edit.extra), (el) => el.child(h_flex().gap(T.sp.md).items_center()
+      .child(div().id(`mp-pt-${ns}-note`).flex_1().min_w(0).text_size(T.text.sm).text_color(t.muted).child(edit.note ?? "")).when(Boolean(edit.extra), (x) => x.child(edit.extra))))
+    .when(Boolean(offlineLine(t, o)), (el) => el.child(offlineLine(t, o)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)).join(" · ")))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} ${all.n === 1 ? "task" : "tasks"} done`))
+      .child(div().max_w_full().whitespace_normal().text_size(T.text.sm).text_color(t.muted).child([...Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)), doneText(all.d, all.n)].join(" · ")))
       .child(div().flex_1())
-      .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
+      .child(sortSwitch(t, ns))
+      .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${many(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
-      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(A.pick[ns] ? 380 : 0).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)))
-      .when(Boolean(A.pick[ns]), (el) => { const d = itemDetailCard(t, items, A.pick[ns], ns); return d ? el.child(d) : el; }));
+      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
+        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense))
+        .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
+      .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
 
 // ------------------------------------------------------------ the plan as a map
@@ -349,26 +386,29 @@ export function mapSum(x, ts) {
   const state = x.status === "done" ? "done" : a ? "attack" : b ? "blocked" : d ? "part" : "idle";
   return { n: ts.length, d, a, b, state };
 }
-export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
-  items = rollUpStatuses(items);
-  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
-  const kids = new Map();
-  const ids = new Set(items.map((x) => x.id));
-  const byId = new Map(items.map((x) => [x.id, x]));
-  for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
-  const tasksOf = (x) => (x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap(tasksOf));
+// Every item on it opens in the same panel as on the tree, with Edit, its priority and the moves (`edit` as for planTree).
+export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit = {}) {
+  const o = planObj(items, ns, labels, edit);
+  items = o.view.items;
+  const name = o.names, { kids, byId } = o.view;
+  const tasksOf = function tasksOf(x) { return x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)); };
   const hot = (s) => s === "doing" || s === "review";
   const sum = (x) => mapSum(x, tasksOf(x));
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
-  const S = (A.map ??= {});
-  const sel = S[ns] ?? null;
+  const sel = o.sel;
+  const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
+  const lit = (id, el) => (sel === id ? el.rounded_full().border_1().border_color("#ffffff").bg("#ffffff14") : el);
+  if (sel && o.host) o.host.navEsc = () => o.close({ notify() {} });
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
   const path = (x) => { const out = []; for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) out.unshift(`${name(p.level)} ${short(p)}`); return out.join(" \u203a "); };
   const roots = kids.get("") ?? [];
   const allTasks = items.filter((x) => x.level === "task");
   const attacked = allTasks.filter((x) => hot(x.status));
   const done = allTasks.filter((x) => x.status === "done").length;
-  const selShip = sel ? byId.get(byId.get(sel)?.parent) : null;
+  const selX = sel ? byId.get(sel) : null;
+  const selShip = !selX ? null : selX.level === "task" ? byId.get(selX.parent) : tasksOf(selX).length ? selX : null;
+  const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX) : [];
+  const panel = openPanel(o, t, selTasks.length ? doneText(selTasks.filter((x) => x.status === "done").length, selTasks.length) : "");
 
   // ---- geometry: one cell for each Planet
   // The real width comes from the probe below (sizes arrive in window units: divide by the app zoom).
@@ -392,8 +432,8 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).when(moving(), (e) => e.loop("opacity", { from: 0.5, to: 1, period: 1100 })), tx, ty, w + 18, h + 16));
     if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
     els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
-      .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${n === 1 ? "target" : "targets"}` : ""}`)
-      .on_click((_e, cx) => { S[ns] = isSel ? null : x.id; cx.notify(); })
+      .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${plural(name("item"), n)}` : ""}`)
+      .on_click(show(x.id))
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(div().absolute().left(0).top(0).w(w).h(h)
         .when(isHot, (e) => e.when(moving(), (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 })))
@@ -405,7 +445,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const open = (kids.get(x.id) ?? []).filter((y) => y.level === "item" && y.status !== "done");
     open.slice(0, 3).forEach((y, k) => {
       const ix = tx + w / 2 + 10, iy = ty - h / 2 + 4 + k * 15;
-      els.push(at(div().id(`mp-pm-${ns}-i-${y.id}`).tooltip(`${y.title}\n${name("item")} · ${(STATE[y.status] ?? STATE.backlog)[0]} · ${x.title}`)
+      els.push(at(div().id(`mp-pm-${ns}-i-${y.id}`).cursor_pointer().on_click(show(y.id)).tooltip(`${y.title}\n${name("item")} · ${(STATE[y.status] ?? STATE.backlog)[0]} · ${x.title}`)
         .child(image(PIC(itemPic(y.id))).w(20).h(15)), ix, iy, 20, 15));
     });
     if (open.length > 3) els.push(at(div().text_size(T.text.micro).text_color("#c9d3e0").child(`+${open.length - 3}`), tx + w / 2 + 10, ty - h / 2 + 49, 24, 12));
@@ -414,7 +454,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
     const r = sum(p), [label, color] = LOOK[r.state];
     els.push(at(div().rounded_full().border_1().border_color("#ffffff12"), cx0, cy0, Math.round(rx * 2), ry * 2));
-    els.push(at(div().id(`mp-pm-${ns}-p-${p.id}`).tooltip(`${p.title}\n${label}: ${r.d} of ${r.n} tasks done${r.a ? `, ${r.a} being worked on` : ""}${r.b ? `, ${r.b} blocked (waiting on you)` : ""}`)
+    els.push(at(lit(p.id, div().id(`mp-pm-${ns}-p-${p.id}`)).cursor_pointer().on_click(show(p.id)).tooltip(`${p.title}\n${label}: ${r.d} of ${r.n} tasks done${r.a ? `, ${r.a} being worked on` : ""}${r.b ? `, ${r.b} blocked (waiting on you)` : ""}`)
       .child(image(PIC("planet")).w(138).h(96)), cx0, cy0, 138, 96));
     els.push(at(v_flex().items_center()
       .child(div().max_w(cw - 40).truncate().text_size(T.text.sm).font_semibold().text_color("#e8eef7").child(p.title))
@@ -444,7 +484,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
       });
       const built = sr.state === "done";
       const [fw, fh] = built ? [46, 43] : [64, 48];
-      els.push(at(div().id(`mp-pm-${ns}-s-${s.id}`).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
+      els.push(at(lit(s.id, div().id(`mp-pm-${ns}-s-${s.id}`)).cursor_pointer().on_click(show(s.id)).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
       els.push(at(h_flex().justify_center().child(h_flex().max_w(190).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().truncate().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
@@ -478,7 +518,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     .child(legendItem("planet", 30, 21, name("epic")))
     .child(legendItem("feature-0", 32, 24, `${name("feature")} not finished`))
     .child(legendItem("station", 22, 21, `${name("feature")} finished`))
-    .child(legendItem("task-0", 32, 24, "Target not reached"))
+    .child(legendItem("task-0", 32, 24, `${name("task")} not finished`))
     .child(legendItem("item-3", 24, 18, `${name("item")} still open`))
     .child(legendItem("dogfight", 34, 25, "Under attack"))
     .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted)
@@ -491,7 +531,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     const [stLabel, stColor] = hot(x.status) ? ["Under attack", ATTACK] : STATE[x.status] ?? STATE.backlog;
     return h_flex().id(`mp-pm-${ns}-r-${x.id}`).min_h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
       .when(sel === x.id, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { S[ns] = sel === x.id ? null : x.id; cx.notify(); })
+      .on_click(show(x.id))
       .child(div().flex_none().size(T.dot).rounded_full().bg(stColor))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(x.title))
       .when(withPath, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(path(x))))
@@ -499,6 +539,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
   };
 
   return v_flex().gap(T.sp.lg)
+    .when(Boolean(panel), (el) => el.child(card(t, `mp-pm-${ns}-detail`).p(T.pad.card).child(panel)))
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
       .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} tasks done`))
       .child(div().text_size(T.text.sm).font_medium().text_color(nBlk ? BLK : t.dim).child(nBlk ? `${nBlk} blocked, waiting on you${held.length ? ` (${nBlk - held.length} in this plan, ${held.length} held by firstmate)` : ""}` : "Nothing blocked"))
@@ -512,7 +553,9 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
     }))
     .child(div().id(`mp-pm-${ns}-sky`).relative().flex_none().w(W).h(H + HH).rounded(T.r.panel).overflow_hidden().bg("#060a14").border_1().border_color(t.border).children(els))
     .when(Boolean(selShip), (el) => el.child(card(t, `mp-pm-${ns}-sel`).py(T.sp.sm).px(T.sp.xs)
-      .child(div().px(T.sp.md).py(T.sp.xs).text_size(T.text.xs).font_medium().text_color(t.muted).child(`${path(byId.get(sel))} \u00b7 ${selShip.title}`))
+      // The item the listed tasks are under opens too: a sprint has no picture of its own on the map.
+      .child(div().id(`mp-pm-${ns}-up`).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { if (sel !== selShip.id) show(selShip.id)(_e, cx); })
+        .px(T.sp.md).py(T.sp.xs).text_size(T.text.xs).font_medium().text_color(t.muted).child(`${name(selShip.level)} ${selShip.id} \u00b7 ${selShip.title}`))
       .children(tasksOf(selShip).map((y) => taskRow(y, false)))))
     .when(attacked.length > 0, (el) => el.child(card(t, `mp-pm-${ns}-now`).py(T.sp.sm).px(T.sp.xs)
       .child(div().px(T.sp.md).py(T.sp.xs).text_size(T.text.xs).font_medium().text_color(ATTACK).child("UNDER ATTACK NOW"))
@@ -582,6 +625,10 @@ export function artifactsView(ws, t, cx) {
   }
   const a = list.find((x) => x.key === A.sel) ?? list[0];
   const body = ensureBody(a, cx);
+  // An open item's panel takes its room first; where that leaves too little for the list of plans too, the list waits.
+  const picked = (A.tab === "tree" && Boolean(A.pick[`a:${a.key}`])) || (A.tab === "map" && Boolean(A.pick[`m:${a.key}`]));
+  if (picked) ws.takeSide?.();
+  readDrafts(cx);
   const wide = ws.contentW() >= 900;
   const pick = (x) => (_e, cx) => { A.sel = x.key; A.tab = "plan"; cx.notify(); };
   const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
@@ -593,8 +640,13 @@ export function artifactsView(ws, t, cx) {
   if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
   const base = (p) => String(p?.dir ?? "").split("/").pop();
   const projs = project ? arr(A.fmp).filter((p) => p.fm && base(p) === project) : [];
-  const own = a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
-  const tree = own ? own.tree : arr(body.tree);
+  const own = !a.spacedock && a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
+  // A project the page has only the short rows of (no details, no work items) is read whole from its plan file (P30.SS1.SH1.T62).
+  const short = Boolean(a.ctx) && isShort(arr(body.tree));
+  if (short) wantFull(a.ctx, cx);
+  const tree = own ? own.tree : short ? fullPlan(a.ctx.key)?.items ?? body.tree : arr(body.tree);
+  const edit = { host: ws, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
+    refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const extra = { held: projs.length ? taskSets(projs).held : [],
     readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
@@ -612,6 +664,7 @@ export function artifactsView(ws, t, cx) {
   const tab = (key, label) => div().id(`mp-art-tab-${key}`).px(T.sp.md).h(T.h.btnSm).rounded(T.r.ctrl).cursor_pointer().text_size(T.text.sm).font_medium()
     .when(A.tab === key, (el) => el.bg(t.hover).text_color(t.foreground)).when(A.tab !== key, (el) => el.text_color(t.muted))
     .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => { A.tab = key; cx.notify(); });
+  const words = labelsFor(a.ctx, edit.cx) ?? own?.labels ?? body.labels; // the plan's own names for its levels
   const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(v_flex().flex_1().min_w(0)
@@ -623,16 +676,18 @@ export function artifactsView(ws, t, cx) {
       .when(n > 0 && Boolean(project), (el) => el.child(a.planOf === project
         ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
         : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
+    .when(Boolean(a.gone), (el) => el.child(div().id("mp-art-gone").text_size(T.text.sm).text_color(WARN).whitespace_normal().child(GONE)))
     .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
     .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
-    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))
+    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.textOf?.(levelNames(words)) ?? body.text))))
     .when(!body.err && !body.loading && n === 0, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
       .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
-    .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, own?.labels ?? body.labels, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
+    .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, words, wide ? ws.contentW() - 344 : ws.contentW(), extra, edit)))
     .when(!body.err && A.tab === "map" && n === 0 && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
-    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, own?.labels ?? body.labels)
+    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, words, edit)
       : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
+  if (picked && !wide) return detail;
   return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
 }
 

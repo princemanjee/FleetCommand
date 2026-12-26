@@ -144,7 +144,7 @@ export function treeRows(nodes) {
     kids.get(k).push(n);
   }
   const rows = [];
-  const walk = (parent, depth) => {
+  const walk = function walk(parent, depth) {
     for (const n of kids.get(parent) ?? []) {
       const row = { id: n.id, rank: n.rank, label: n.label, depth, count: n.count ?? 0, last: n.last ?? null };
       if (n.agentId !== undefined) row.agentId = n.agentId;

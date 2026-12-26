@@ -1,6 +1,6 @@
 // Task P16.SS2.SH1.T1: FleetView shows an asleep Commander as Asleep. `screen fleet` carries each fleet's
 // `agent asleep --json` as groups[].asleep; lib.js withAsleep turns it into the spacedock's agent row (it has no
-// terminal), and offWord names an agent with no live terminal "Asleep" rather than "Stopped".
+// terminal), and offWord names an agent with no live terminal "Asleep" rather than "Ended".
 import { beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -63,7 +63,7 @@ describe("FleetView asleep Commanders", () => {
     ];
     const kept = lib.withAsleep(live, asleep, "local", "FleetCommand");
     expect(kept[0].asleep).toBeUndefined();
-    expect(lib.offWord(kept[0])).toBe("Stopped");
+    expect(lib.offWord(kept[0])).toBe("Ended");
   });
 
   it("an older fleetctl with no asleep list changes nothing", () => {
