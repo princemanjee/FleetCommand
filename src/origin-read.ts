@@ -7,8 +7,10 @@
 //     branches of the Tasks in review stand; only branches that differ from what is here are fetched, a few at
 //     a time, and each finished group is kept and written down, so a pass that is cut off goes on from there;
 //   * what was read is written to `.fleet/ledger/origin-read.json`, with when;
-//   * the sweep reads that file and what is in the repository (`originFresh`), never the network, and says
-//     how old the reading is. A reading older than `ORIGIN_READ_MAX_AGE_MS`, or none, is "cannot know".
+//   * the sweep reads that file and what is in the repository (`originFresh`), not the network, and says
+//     how old the reading is. A reading older than `ORIGIN_READ_MAX_AGE_MS`, or none, is "cannot know";
+//   * only the Tasks the sweep is about to close are read once more, all in one pass (task P30.SS1.SH1.T89): a
+//     commit pushed after the merge and after the watcher's reading is not in that reading.
 //
 // Standard library only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -98,6 +100,11 @@ export interface ReadOriginOptions {
   timeoutMs?: number;
   /** How long the whole pass may take; what is left waits for the next pass. */
   budgetMs?: number;
+  /**
+   * False: bring the branches here and write nothing down. The reading a sweep makes just before it closes
+   * Tasks (task P30.SS1.SH1.T89) covers those Tasks alone, and the record is the watcher's.
+   */
+  record?: boolean;
 }
 
 export interface ReadOriginResult {
@@ -191,7 +198,7 @@ export async function readOrigin(
         out.read.push(t);
       } else need.push(t);
     }
-    write(root, state);
+    if (o.record !== false) write(root, state);
 
     // The rest a few at a time: each group that arrives is kept and written down.
     const size = Math.max(1, o.group ?? 5);
@@ -213,7 +220,7 @@ export async function readOrigin(
         };
         out.read.push(t);
       }
-      write(root, state);
+      if (o.record !== false) write(root, state);
     }
     return out;
   } catch {
