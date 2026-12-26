@@ -62,7 +62,7 @@ async function change(to: Name): Promise<boolean> {
   return r.ok;
 }
 const files =
-  "cd /srv/data && find . | sort | xargs -d '\\n' stat -c '%n %a %u:%g %F' && find . -type f | sort | xargs -d '\\n' sha256sum | sha256sum";
+  "cd /srv/data && find . -exec stat -c '%n %a %u:%g %F' {} + | sort && find . -type f -exec sha256sum {} + | sort | sha256sum";
 const same = (what: string, a: string, b: string) => {
   if (a !== b) throw new Error(`${what} differs:\n${a}\n---\n${b}`);
   console.log(`ok: ${what}`);
