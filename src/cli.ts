@@ -87,6 +87,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
+import { fileKeptVersions, takeExpectFlag } from "./kept-versions.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
@@ -342,6 +343,14 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // Task P10.SS1.SH1.T237: another machine kept this fleetctl's version and sends it along; a different build refuses
+  // before doing anything, so that machine asks the version again and sends the command once more.
+  const expect = takeExpectFlag(args, getVersion());
+  if ("refusal" in expect) {
+    err(expect.refusal);
+    return expect.code;
+  }
+  args = expect.rest;
   // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
   const refusal = readOnlyRefusal(args);
   if (refusal !== undefined) {
@@ -376,6 +385,7 @@ export function main(
       out,
       err,
       cwd: fleetFlag.cwd,
+      keptVersions: fileKeptVersions(getFleetHome()),
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
