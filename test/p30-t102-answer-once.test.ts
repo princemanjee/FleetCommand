@@ -11,9 +11,10 @@ import {
   it,
 } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordChatAnswers } from "../src/chat-answer.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import {
@@ -180,5 +181,110 @@ describe("T102: the window reads one answer back for each waiting line", () => {
       expect(await readBack(m, "Same words.")).toStartWith("already said");
     }
     expect(answers().length).toBe(2);
+  });
+});
+
+describe("T102: the First Mate's Stop hook, which reads its transcript", () => {
+  type Said = { user?: string; mate?: string; hook?: string };
+  /** One stop of a First Mate whose transcript holds `entries`; what the hook noted. */
+  async function stop(entries: Said[]) {
+    const f = join(tmp, `transcript-${n}.jsonl`);
+    const screen = `[Screen: page overview · chat kept in ${repo}]`;
+    const rows = entries.map((e, i) => ({
+      uuid: `u${i}`,
+      timestamp: new Date().toISOString(),
+      type: e.mate === undefined ? "user" : "assistant",
+      ...(e.hook === undefined ? {} : { isMeta: true }),
+      message: {
+        content: [
+          {
+            type: "text",
+            text:
+              e.mate ??
+              (e.hook === undefined
+                ? `${screen}\n${e.user}`
+                : `Stop hook feedback:\n${e.hook}`),
+          },
+        ],
+      },
+    }));
+    writeFileSync(f, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`);
+    return await recordChatAnswers(f, {
+      home: join(tmp, `home-${n}`),
+      waitMs: 0,
+      sleep: async () => {},
+    });
+  }
+
+  it("names every line that came in before the answer, and the window then writes nothing", async () => {
+    const three = [
+      await line("one?"),
+      await line("two?"),
+      await line("three?"),
+    ];
+    await stop([
+      { user: "one?" },
+      { user: "two?" },
+      { user: "three?" },
+      { mate: "| Part | State |\n|---|---|\n| all three | **done** |" },
+    ]);
+    expect(answers().length).toBe(1);
+    expect(answers()[0]?.data).toMatchObject({
+      thread: three[2]?.id,
+      answers: three.map((m) => m.id),
+      answersFrom: "transcript",
+    });
+    // The terminal draws the table with other characters and words around it.
+    for (const m of three)
+      expect(
+        await readBack(m, "Part State │ all three │ done, that is"),
+      ).toStartWith("already said");
+    expect(answers().length).toBe(1);
+    for (const m of three) expect(heard(m).length).toBe(1);
+  });
+
+  it("the window first: the hook writes nothing", async () => {
+    const two = [await line("one?"), await line("two?")];
+    await readBack(two[0] as Message, "Both are done.");
+    const notes = await stop([
+      { user: "one?" },
+      { user: "two?" },
+      { mate: "Both are **done**." },
+    ]);
+    expect(notes[0]).toStartWith("chat answer already kept");
+    expect(answers().length).toBe(1);
+  });
+
+  it("lines answered one by one keep their own answers, also when the window was first", async () => {
+    const a = await line("one?");
+    const b = await line("two?");
+    await readBack(a, "The first is done.");
+    await stop([
+      { user: "one?" },
+      { mate: "The first is done." },
+      { user: "two?" },
+      { mate: "The second is not." },
+    ]);
+    expect(answers().map((r) => r.data?.text)).toEqual([
+      "The first is done.",
+      "The second is not.",
+    ]);
+    expect(answers()[1]?.data).toMatchObject({ thread: b.id });
+    expect(answers()[1]?.data?.answers).toBeUndefined();
+  });
+
+  it("a line cut off by a hook's own turn is not named by a later answer", async () => {
+    const a = await line("one?");
+    const b = await line("two?");
+    await stop([
+      { user: "one?" },
+      { hook: "Fleet wake: 1 item." },
+      { mate: "Wake handled." },
+      { user: "two?" },
+      { mate: "Yes." },
+    ]);
+    expect(answers().length).toBe(1);
+    expect(heard(a)).toEqual([]);
+    expect(heard(b)).toEqual(["Yes."]);
   });
 });

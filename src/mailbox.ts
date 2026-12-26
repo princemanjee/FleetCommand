@@ -415,8 +415,8 @@ export function thread(
 
 /**
  * What `from` already said to `to` in a thread, oldest first (task P10.SS1.SH1.T164): the First Mate's answer to a
- * chat line is written by its Stop hook and, as a fallback, by FleetView reading its terminal; `say --once` writes
- * nothing when the thread already holds one, so the chat shows the answer once.
+ * chat line is written by its Stop hook and, as a fallback, by FleetView reading its terminal; both write
+ * nothing when the thread already holds it (`alreadyAnswered`), so the chat shows the answer once.
  */
 export function saidIn(
   root: string,
@@ -469,9 +469,8 @@ export function alreadyAnswered(
   text: string,
   o: MailboxOptions = {},
 ): Message[] {
-  const all = thread(root, threadId, o);
-  const own = all[0]?.thread;
-  const had = all.filter((m) => m.from === from && m.to === to);
+  const own = thread(root, threadId, o)[0]?.thread;
+  const had = saidIn(root, threadId, from, to, o);
   const direct = had.filter((m) => m.thread === own);
   if (direct.length > 0) return direct;
   const answers = new Map<string, Message[]>();
