@@ -49,6 +49,7 @@ import {
 import { joinPath, type Platform } from "./paths.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { execOnSector, listSectors } from "./sector.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
 import {
   enqueueWake,
@@ -222,6 +223,7 @@ function readTold(file: string): Map<string, Told> {
 /** Oldest telling first. */
 function writeTold(file: string, told: Map<string, Told>): void {
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ v: 2, told: [...told].slice(-MAX_TOLD) })}\n`,
