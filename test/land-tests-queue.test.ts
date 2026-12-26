@@ -2,7 +2,7 @@
 // place says so. On 25 Dec one waited 28 minutes behind agents' runs while `fleetctl land status`
 // said only `landing`, so it looked hung. Every lock file and repository here is the test's own.
 // The same command on macOS and Windows: bun test --timeout 60000 test/land-tests-queue.test.ts
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -310,5 +310,60 @@ describe("the landing check's own lines", () => {
     expect(lines[1]).toMatch(
       /^\d{4}-\d\d-\d\dT[\d:.]+Z landing of T1: testing since \d{4}-\d\d-\d\dT[\d:.]+Z \(test place 1\), after waiting 0 min$/,
     );
+  }, 60_000);
+
+  // Task P30.SS1.SH1.T86: without `sayMs: CHECK_WAIT_SAY_MS` the line came every minute, unseen.
+  test("while it waits it says so again every 5 minutes, and not before", async () => {
+    const dir = repo();
+    const commit = String(
+      spawnSync("git", ["rev-parse", "HEAD"], { cwd: dir }).stdout,
+    ).trim();
+    const lock = lockFile();
+    const other = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60_000)",
+    ]);
+    runs(lock, 1, {
+      pid: other.pid,
+      task: "P30.SS1.SH1.T63",
+      kind: "agent",
+      started: new Date().toISOString(),
+    });
+    const lines: string[] = [];
+    const waiting = () => lines.filter((l) => l.includes("waiting for a test"));
+    const until = async (done: () => boolean) => {
+      const end = performance.now() + 20_000;
+      while (!done() && performance.now() < end) await Bun.sleep(20);
+    };
+    // The clock is moved on by hand; the check looks at its place every 40 ms meanwhile.
+    const realNow = Date.now;
+    let ahead = 0;
+    const clock = spyOn(Date, "now").mockImplementation(
+      () => realNow.call(Date) + ahead,
+    );
+    try {
+      await withLock(lock, async () => {
+        const check = runRepoCheck(dir, commit, "T1", "bun ok.js", {
+          log: (l) => lines.push(l),
+        });
+        await until(() => waiting().length === 1);
+        expect(waiting()).toHaveLength(1);
+        ahead = CHECK_WAIT_SAY_MS - 30_000;
+        await Bun.sleep(400);
+        expect(waiting()).toHaveLength(1);
+        ahead = CHECK_WAIT_SAY_MS + 1_000;
+        await until(() => waiting().length === 2);
+        await Bun.sleep(400);
+        expect(waiting()).toHaveLength(2);
+        ahead = 2 * CHECK_WAIT_SAY_MS + 2_000;
+        await until(() => waiting().length === 3);
+        expect(waiting()).toHaveLength(3);
+        other.kill();
+        expect(await check).toMatchObject({ ran: true, ok: true });
+      });
+    } finally {
+      clock.mockRestore();
+      other.kill();
+    }
   }, 60_000);
 });
