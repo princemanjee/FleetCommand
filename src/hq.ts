@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import {
   AdapterError,
+  agentMissingHere,
   CLASS_LABEL,
   findShipClass,
   launchAgent,
@@ -28,6 +29,11 @@ import {
   LABEL_HERDR_TAB,
   type WindowNamer,
 } from "./dispatch.ts";
+import {
+  bringFirstMateBack,
+  contractMessage,
+  FIRST_MATE_NAME,
+} from "./first-mate-back.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import {
   createHcClient,
@@ -50,17 +56,18 @@ import {
   stripBom,
 } from "./paths.ts";
 import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 import { startWatcherTerminal } from "./watch-cli.ts";
-import { refuseRealWrite } from "./test-guard.ts";
+import { watcherPaths } from "./watcher.ts";
+
+export { contractMessage, FIRST_MATE_NAME };
 
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
   Starts the First Mate in Herdr in its own folder with its contract loaded and one watcher
   running, or, when a First Mate terminal already exists, focuses it.
   --cwd DIR  the folder the First Mate starts in: the fleet home or outside every repo (default: the fleet home's first-mate/)`;
 
-/** The terminal's name: `first-mate`. */
-export const FIRST_MATE_NAME = "first-mate";
 /** The Herdr space and tab the First Mate is shown in, and the name both are given. */
 export const FIRST_MATE_SPACE = "fleet-hq";
 export const FIRST_MATE_TAB = "first-mate";
@@ -92,15 +99,12 @@ export interface HqOptions {
   watcher?: () => Promise<string | undefined>;
   /** A program to run in place of the Ship Class's own (tests use a stand-in harness). */
   harness?: { program: string; args: string[] };
+  /** The user's home folder, where the First Mate's conversations are looked for (tests). */
+  home?: string;
   /** A supervisor contract file to copy in place of the built-in one (tests). */
   contractFile?: string;
   /** The charter the owner's standing orders are read from (tests); default: the fleet home's repo charter. */
   charterFile?: string;
-}
-
-/** The instruction that loads the contract. */
-export function contractMessage(): string {
-  return "You are the First Mate. Read AGENTS.md in this folder now: it is your whole job description and you follow it exactly. Then run `fleetctl recover` and `fleetctl bearings` and report to the Fleet Admiral in plain words.";
 }
 
 /** A live First Mate terminal in the list, if any. */
@@ -456,6 +460,35 @@ export async function runHqCommand(
 
     let mate = await listMate();
     let launched = false;
+    let resumed = false;
+    let inShell: string | undefined;
+    const warnings: string[] = [];
+    // Its program was lost and the core put a shell in its place (task P30.SS1.SH1.T95): no First Mate to attach to.
+    if (mate !== undefined && agentMissingHere(mate)) {
+      const back = await bringFirstMateBack(
+        client,
+        watcherPaths(getFleetHome()).dir,
+        {
+          asked: true,
+          ...(o.home === undefined ? {} : { home: o.home }),
+          ...(o.harness === undefined ? {} : { harness: o.harness }),
+        },
+      );
+      if (back.did === "started") {
+        mate = back.terminal;
+        launched = true;
+        resumed = back.how === "resume";
+        warnings.push(...back.warnings);
+      } else if (back.did === "held") {
+        mate = back.terminal;
+        inShell = back.why;
+      } else if (back.did === "failed") {
+        o.err(
+          `fleetctl hq: the First Mate's program was lost and could not be started again: ${back.why}`,
+        );
+        return 1;
+      } else mate = await listMate(); // the watcher was first
+    }
     if (mate === undefined) {
       // Its own folder under the fleet home, away from the fleet home's files (secrets.json).
       const dir =
@@ -494,7 +527,6 @@ export async function runHqCommand(
         if (mate === undefined) throw e;
       }
     }
-    const warnings: string[] = [];
     if (
       !launched &&
       mate.labels?.[CLASS_LABEL] === "claude-code" &&
@@ -545,17 +577,22 @@ export async function runHqCommand(
     say(
       {
         address: mate.address,
-        action: launched ? "started" : "attached",
+        action: resumed ? "resumed" : launched ? "started" : "attached",
         space: space ?? null,
         tab: tab ?? null,
         placed: launched || place.placed,
+        ...(inShell === undefined ? {} : { left_alone: inShell }),
         warnings,
       },
-      launched
-        ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
-        : place.placed
-          ? `attached to the First Mate at ${mate.address} and gave it its place in the Herdr window (space ${space}, tab ${tab}) without restarting it`
-          : `attached to the First Mate at ${mate.address}`,
+      inShell !== undefined
+        ? `attached to the First Mate's terminal at ${mate.address} and started nothing: ${inShell}. End that program and the First Mate is started again`
+        : resumed
+          ? `started the First Mate again as ${mate.address}, in its last conversation`
+          : launched
+            ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
+            : place.placed
+              ? `attached to the First Mate at ${mate.address} and gave it its place in the Herdr window (space ${space}, tab ${tab}) without restarting it`
+              : `attached to the First Mate at ${mate.address}`,
     );
     for (const x of warnings) o.err(`fleetctl hq: ${x}`);
     return warnings.some((x) => x.startsWith("watcher:")) ? 1 : 0;
