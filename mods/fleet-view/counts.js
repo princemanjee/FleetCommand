@@ -12,7 +12,9 @@ export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a wo
 // The Tasks of a plan: its Planets are counted on their own.
 export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((x) => x && !isPlanet(x) && !isDecision(x));
 
-const TALLY = new WeakMap();
+let TALLY = new WeakMap();
+/** A Task in one of the lists changed in place, as the task panel does before the plan says so (lib.js dropTaskCache). */
+export const dropTally = () => { TALLY = new WeakMap(); };
 /** A plan's Tasks by status, for a page's tiles: { open, doing, blocked, review, done }, counted once per plan (T98). */
 export function taskTally(tasks) {
   const list = Array.isArray(tasks) ? tasks : NO_LINES;

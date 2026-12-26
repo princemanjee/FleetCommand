@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
@@ -16,6 +16,9 @@ const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; 
 import { liveBars } from "./charts.js";
 
 const LOCAL_EVERY = 10000;
+// This computer's figures not answered after this long are asked for again: `fleetctl stats` itself ends at 15 s, and the answer to
+// what was asked before a switch of the look may never come (task P30.SS1.SH1.T64).
+const LOCAL_ASK_MS = 20000;
 const VM_EVERY = 15000;
 
 // Two CPU/network samples 1 s apart, memory, disk "/", OS, cores, uptime.
@@ -120,14 +123,34 @@ export function fleetctlTip() {
   return `\nfleetctl: ${r.perMinute} started in the last minute (${r.total} in all) · ${r.alive} running · ${r.waiting} waiting${by ? `\n${by}` : ""}`;
 }
 
+/**
+ * The status bar's live-store entry from the shared "mp.live": { level: "ok" | "warn" | "bad", text, tip }. `at(ms)` words a
+ * time. Task P10.SS1.SH1.T227 (review): a poll that failed is said at once, while the link and the values are still kept.
+ */
+export function liveEntry(lv, at) {
+  const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
+  const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
+  const down = lv.phase === "down";
+  const missed = !down && Boolean(lv.error || lv.quiet);
+  const ok = lv.phase === "live" && !missed;
+  const text = ok ? `Live · ${lv.keys} values${asOf}`
+    : missed || down ? `Live store not answering${lv.asOf ? `, last values as of ${at(lv.asOf)}` : ""}` : `Live store: reading…${asOf}`;
+  const tip = `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? (missed ? "The live store has sent nothing for a while; the window goes on asking." : "Reading the live store.")}${next}\nEnter: poll now.`;
+  return { level: ok ? "ok" : down ? "bad" : "warn", text, tip };
+}
+
 export class Status {
   init(cx) {
     this.s = null;
-    this.busy = false;
-    this.machines = [];
+    this.busy = 0; // when this computer's figures were asked for; 0: no answer awaited
+    const kept = keptLists(); // what the window last listed, until this copy's own read is in
+    this.machines = kept.machines ?? [];
+    this.machinesRead = Boolean(kept.machines);
+    if (kept.projects) { this.projects = kept.projects; this.projectsFromCopy = liveUsable(); }
     this.stats = { ...vmStats() };
     this.history = {}; // machine -> recent CPU samples
     this.local = { cpu: [], ram: [], disk: [] };
+    if (kept.local) ({ s: this.s, local: this.local } = kept.local); // the figures the bar before a switch of the look had
     try { KS(this).fh = cx.focus_handle(); } catch {}
     const alive = claimJob("status");
     this.probeLocal(cx);
@@ -151,7 +174,7 @@ export class Status {
   }
 
   probeLocal(cx) {
-    if (this.busy) return;
+    if (this.busy && Date.now() - this.busy < LOCAL_ASK_MS) return;
     // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
@@ -159,7 +182,7 @@ export class Status {
     // hidden; reading what it has starts no program, so a hidden window still shows the last figures.
     if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
     this.localAt = Date.now();
-    this.busy = true;
+    const asked = (this.busy = Date.now());
     cx.spawn(async (cx) => {
       try {
         const r = await loadLocalStats();
@@ -182,9 +205,10 @@ export class Status {
           push("cpu", cpu);
           push("ram", ramTotal > 0 ? (100 * ramUsed) / ramTotal : 0);
           push("disk", diskTotal > 0 ? (100 * diskUsed) / diskTotal : 0);
+          keepLists({ local: { s: this.s, local: this.local } });
         }
       } catch {}
-      this.busy = false;
+      if (this.busy === asked) this.busy = 0;
       // This machine's page and row take the first figures at once, not at the next round over the machines.
       if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
       cx.notify();
@@ -281,14 +305,9 @@ export class Status {
     // plain sentence (livestore.js plainError), never the password.
     const lv = shared("mp.live");
     if (lv && lv.phase && lv.phase !== "off" && lv.phase !== "stopped") {
-      const ok = lv.phase === "live";
       // Task P10.SS1.SH1.T231: a poll every couple of minutes, and one at once on Enter or a click here.
-      const at = (ms) => fmtTime(new Date(ms).toISOString());
-      const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
-      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `Live store away${asOf}` : `Live store: reading…${asOf}`;
-      const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
-      out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
-        tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
+      const { level, text, tip } = liveEntry(lv, (ms) => fmtTime(new Date(ms).toISOString()));
+      out.push({ id: "live", side: "l", dot: { ok: OK, warn: WARN, bad: BAD }[level], color: level === "bad" ? BAD : undefined, text, tip, go: () => livePollNow() });
     }
     out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders${old ? ` ${old}` : ""}` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
@@ -352,8 +371,8 @@ export class Status {
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
       // The status bar spans the window: its width is the window's, which folds the side panels when narrow.
       .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
-      .children(items.filter((x) => x.side === "l").map(cell))
-      .child(div().flex_1().min_w(0))
+      // Too long for the window, the left end is cut, never the right one pushed out of it (task P30.SS1.SH1.T64).
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map(cell)))
       .children(items.filter((x) => x.side === "r").map(cell));
   }
 }

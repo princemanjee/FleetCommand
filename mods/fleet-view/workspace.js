@@ -17,7 +17,8 @@ import { pause,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
-  liveUsable, livePageWait, livePageRead, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
+  keepLists, keptLists,
+  liveUsable, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -48,11 +49,12 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab, openInPlan, planHeld, planMissing } from "./planview.js";
+import { planTab, planLastView, openInPlan, planHeld, planMissing } from "./planview.js";
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
 import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
+import { noteLater } from "./drawpace.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
 import { boardTab } from "./boardview.js";
@@ -145,12 +147,19 @@ export class Workspace {
   // Task P30.SS1.SH1.T33: while the page waits for its values, one timer looks whether the answer changed and only then
   // draws. Each draw used to ask for the next one 100 ms later, for ever with the store down: 1 to 2 cores in a window
   // drawn in software. A timer that a mod reload dropped is not waited for: after a second of silence a draw starts another.
+  /** A page that has waited so long: why, and a press that starts the window's read again (task P30.SS1.SH1.T64). */
+  latePage(t) {
+    return emptyLine(t, "mp-page-late", `Still reading this page. ${pageWaitWhy()}`, ["Try again", () => { this.waitFrom = Date.now(); liveRetry(); }]);
+  }
+  /** Whether this page has waited so long that it says why. */
+  waitedLong() { return Date.now() - (this.waitFrom ?? Date.now()) >= WAIT_SAID_MS; }
   watchWait(cx, said) {
     this.waitSaid = said;
+    this.waitLongSaid = this.waitedLong();
     if (Date.now() - (this.waitLook ?? 0) < 1000) return;
     const self = this;
     const look = function look(cx) {
-      if (livePageWait() !== self.waitSaid) { self.waitLook = 0; try { cx.notify(); } catch {} return; }
+      if (livePageWait() !== self.waitSaid || self.waitedLong() !== self.waitLongSaid) { self.waitLook = 0; try { cx.notify(); } catch {} return; }
       self.waitLook = Date.now();
       cx.timer.after(100, look);
     };
@@ -201,6 +210,9 @@ export class Workspace {
         const named = canonicalProjectView(v, p);
         if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); key = this.key(named); }
         if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; this.events = []; this.eventsOf = null; }
+        // Made anew by a switch of the look: the lines the page before it had, until its own read ends (task P30.SS1.SH1.T64).
+        const had = keptLists().lines;
+        if (p && this.eventsOf == null && had?.slug === p.slug) { this.events = had.events; this.eventsOf = p.slug; }
         this.project = p;
         // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
         // placeholder until every read of it had ended.
@@ -218,6 +230,7 @@ export class Workspace {
         }
         if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
         this.eventsOf = p?.slug ?? null;
+        if (p) keepLists({ lines: { slug: p.slug, events: this.events } });
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
@@ -325,9 +338,12 @@ export class Workspace {
     // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
     if (!wait && !globalThis.__fvFirstDraw) {
       globalThis.__fvFirstDraw = { page: tabKey, ms: Date.now() - OPENED_AT };
-      cx.timer.after(1, () => { try { setShared("mp.firstDraw", globalThis.__fvFirstDraw); } catch {} });
+      cx.timer.after(1, () => { noteLater("mp.firstDraw", globalThis.__fvFirstDraw); });
     }
+    // For the proof of a look switched (dev/p30-t64-slow-store-window.ts, step 5): what this page last waited for.
+    if (this.waitNoted !== wait) { this.waitNoted = wait; const w = { wait, at: Date.now() }; cx.timer.after(1, () => { noteLater("mp.pageWait", w); }); }
     if (wait) {
+      if (this.waited !== tabKey) this.waitFrom = Date.now();
       this.waited = tabKey;
       this.watchWait(cx, wait);
     } else if (this.waited) {
@@ -335,7 +351,11 @@ export class Workspace {
       this.waited = null;
       if (same) this.reload(cx); // what the page read before its data was here was empty
     }
-    if (wait) body = wait === "down"
+    // Task P30.SS1.SH1.T64: the Plan tab's last rows, as fast as the chat's last lines.
+    const last = wait && v.kind === "project" && v.tab === "plan" ? planLastView(t, v.slug) : null;
+    if (last) body = last;
+    else if (wait && this.waitedLong()) body = this.latePage(t);
+    else if (wait) body = wait === "down"
       ? emptyLine(t, "mp-page-down", "The live store cannot be reached, and this page has not been read on this machine yet.")
       : v_flex().gap(T.sp.md).child(div().id("mp-page-reading").text_size(T.text.sm).text_color(t.dim).child("Reading this page…")).child(skeleton(t, 6));
     else if (v.kind === "vm") body = vmView(this, t, v, cx);
@@ -603,7 +623,7 @@ export class Workspace {
   todayCard(t, p) {
     const stats = vmStats();
     const DAY = 24 * 60 * 60 * 1000;
-    const MAX = this.todayAll ? 50 : 6;
+    const MAX = this.shortDraw ? 4 : this.todayAll ? 50 : 6;
     const recent = (ts) => Boolean(ts) && Date.now() - new Date(ts) < DAY;
     const open = (x) => () => openTaskPanel(p.slug, x.id);
     const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
@@ -614,7 +634,14 @@ export class Workspace {
     const answerer = leadOf(p) ?? "first-mate";
     const doneShared = shared("mp.mailboxDone");
     const doneAll = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
-    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name]));
+    // Kept while the messages and what is marked done are the same, a minute at most (task P30.SS1.SH1.T64: every message was
+    // looked at again at each draw).
+    const end = (e) => `${e?.id ?? ""} ${e?.ts ?? ""} ${e?.type ?? ""}`;
+    const key = `${p.slug}|${answerer}|${ev.length}|${end(ev[0])}|${end(ev.at(-1))}|${doneAll ? [...doneAll].join(",") : ""}|${Math.floor(Date.now() / 60000)}`;
+    if (this.todayWaits?.key !== key) {
+      this.todayWaits = { key, list: ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name])) };
+    }
+    const waiting = this.todayWaits.list;
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));

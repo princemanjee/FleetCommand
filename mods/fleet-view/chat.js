@@ -16,7 +16,7 @@ import {
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv, localLine, foundEmpty, agentInTerminal, startFirstMate, awayFirstMate,
-  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
+  pause, chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, oldText, liveValues, projectInCopy, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
 import { keepMateLine, mateLines, giveMateLines } from "./mateline.js";
@@ -272,15 +272,28 @@ export function sideAgents(project, events) {
   return out;
 }
 
+// How many of them one draw of the strip shows (task P30.SS1.SH1.T64: a project's ledger holds hundreds of agents, and
+// their icons took half of what a draw may); the rest are a click away, and the one in view is always there.
+export const STRIP_PAGE = 30;
+export function stripPage(names, all, on = null, size = STRIP_PAGE) {
+  if (all || names.length <= size) return { names, more: 0 };
+  const few = names.slice(0, size);
+  if (on && names.includes(on) && !few.includes(on)) few.push(on);
+  return { names: few, more: names.length - few.length };
+}
+
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
 // How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
 // the chat stood empty). The rest are a click away.
 export const PAGE = 80;
+// While draws must be short (drawpace.js, task P30.SS1.SH1.T64): what fills a tall panel.
+export const PAGE_LIGHT = 20;
+export const STRIP_LIGHT = 15;
 /** The `PAGE` lines `back` lines before the end of `list`, with how many are earlier and newer. */
-export function chatPage(list, back = 0) {
-  const end = Math.max(Math.min(PAGE, list.length), list.length - Math.max(0, back));
-  const from = Math.max(0, end - PAGE);
+export function chatPage(list, back = 0, size = PAGE) {
+  const end = Math.max(Math.min(size, list.length), list.length - Math.max(0, back));
+  const from = Math.max(0, end - size);
   return { lines: list.slice(from, end), earlier: from, newer: list.length - end };
 }
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
@@ -584,6 +597,9 @@ export class Chat {
     return [said ?? (list.length ? null : chatUnread(p.slug)), inbox].filter(Boolean).join(" ") || null;
   }
 
+  // How old the lines are: a saved list's time, or that of the local copy until the store or this machine's own records were
+  // read (task P30.SS1.SH1.T64); "" when they are current, or while the copy's own time is not known yet.
+  oldAs() { return this.asOf ? asOfText(this.asOf) : liveValues().asOf != null ? oldText() : ""; }
   // Task P30.SS1.SH1.T91: whether the chat is the one conversation with the First Mate: its own space is open (its
   // terminal or its agent page: both are that space), or no project is. Not after the pill's × (`fmLeft`), which goes
   // back to the space's own list (or the list of projects) until another project opens or the window starts again.
@@ -887,9 +903,14 @@ export class Chat {
     // Another conversation, or a line just sent, goes back to the newest lines.
     const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
     if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
-    const page = chatPage(Chat.prototype.lines.call(this), this.back);
+    const page = chatPage(Chat.prototype.lines.call(this), this.back, this.shortDraw && !this.back ? PAGE_LIGHT : PAGE);
     this.page = page;
     return page.lines;
+  }
+  // A short draw (drawpace.js) that ends brings earlier lines in above, which pushed the newest out of view.
+  stayNewest(list) {
+    if (this.wasShort && !this.shortDraw && !this.back) this.scroll.scroll_to_item(Math.max(0, list.length - 1));
+    this.wasShort = Boolean(this.shortDraw);
   }
   lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
@@ -1611,7 +1632,7 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripAgents(p, this.homeLines() ? [] : this.events, this.filter)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripPage(stripAgents(p, this.homeLines() ? [] : this.events, this.filter), this.stripAll === p.slug).names) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
@@ -1633,8 +1654,8 @@ export class Chat {
   // (First Mate and Director), then one icon per other agent; the lit one is the box on show.
   agentStrip(t) {
     const p = this.project;
-    const names = stripAgents(p, this.events, this.filter);
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
+    const { names, more } = stripPage(stripAgents(p, this.events, this.filter), !this.shortDraw && this.stripAll === p?.slug, on, this.shortDraw ? STRIP_LIGHT : STRIP_PAGE);
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
@@ -1648,7 +1669,9 @@ export class Chat {
         // Task on hover, and a short label under it.
         .children(names.map((name) => entry(`mp-cs-${name}`, `${agentTip(p, this.events, name)}: its own messages`, on === name, name,
           v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
-            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`)))))));
+            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`)))))
+        .when(more > 0, (el) => el.child(div().id("mp-cs-more").flex_none().cursor_pointer().text_size(T.text.xs).text_color(t.accent).tooltip(`Show ${more} more agents`)
+          .on_click((_e, cx) => { this.stripAll = p?.slug; cx.notify(); }).child(`+${more}`)))));
   }
 
   render(cx) {
@@ -1782,6 +1805,7 @@ export class Chat {
     const full = Boolean(this.fullOn);
     const read = (el) => (full ? el.w_full().max_w(READ_W) : el);
     const list = this.visible();
+    this.stayNewest(list);
     this.drawn = list;
     const live = Date.now() - this.lastAt < 60000 || (p && p.agents.some((a) => liveAgent(p, a.name)?.status === "working"));
     const at = Boolean(p) && this.atOpen();
@@ -1815,7 +1839,7 @@ export class Chat {
       .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }).child(label);
     return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
-      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + PAGE)))
+      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + lines.length)))
       .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", (this.back ?? 0) - PAGE)));
   }
   // The conversation: header, messages and composer (the side strip is beside it).
@@ -1842,9 +1866,9 @@ export class Chat {
         .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
         .when(!p && this.openingList(), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${parseSpacedockSlug(this.eventsSlug)?.name ?? this.eventsSlug}`)))
         // A saved list drawn before a read worked (task P10.SS1.SH1.T176, live store D10).
-        .when(Boolean(this.asOf), (el) => el.child(div().id("mp-chat-asof").flex_none().h(22).px(8).rounded(T.r.ctrl).items_center().flex()
+        .when(Boolean(this.oldAs()), (el) => el.child(div().id("mp-chat-asof").flex_none().h(22).px(8).rounded(T.r.ctrl).items_center().flex()
           .bg(`${t.dim}1f`).text_size(T.text.xs).text_color(t.dim).tooltip("The lines this window saved last; they are replaced as soon as a read works.")
-          .child(asOfText(this.asOf))))
+          .child(this.oldAs())))
         .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`Each message goes with the screen you are on: ${screenContext()} Press × to go back to the team chat.`)
           .on_click((_e, cx) => { this.leaveFirstMate(); this.reload(cx); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
