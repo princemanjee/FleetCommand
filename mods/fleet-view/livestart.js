@@ -9,7 +9,7 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo } from "./lib.js";
 import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
@@ -56,6 +56,36 @@ export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome
 /** Task options for work that outlives every view. */
 const FREE = { owner: null };
 const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 });
+/** How long the loop that builds the spacedocks may be silent before another takes over (ms). */
+export const BUILD_SILENT_MS = 5000;
+/**
+ * Task P30.SS1.SH1.T62: builds the spacedocks whenever one is `wanted`. The runtime ends a task whose slice runs over its
+ * limit, with nothing to catch: on a busy PC the loop ended so, and the window then listed 1 project of 14 for good, saying
+ * "Live". So a second task looks whether the loop still runs, and starts another where it does not.
+ */
+export function keepBuilding({ spawn, sleep, alive, wanted, build, lost, now = Date.now }) {
+  let turn = 0, beat = now();
+  const start = () => {
+    const mine = ++turn;
+    beat = now();
+    spawn(async () => {
+      for (;;) {
+        await sleep(wanted() ? 1 : 100);
+        if (!alive() || mine !== turn) return;
+        beat = now();
+        if (wanted()) await build(async (ms) => { await sleep(ms); if (mine === turn) beat = now(); });
+      }
+    });
+  };
+  start();
+  spawn(async () => {
+    for (;;) {
+      await sleep(1000);
+      if (!alive()) return;
+      if (now() - beat > BUILD_SILENT_MS) { lost(); start(); }
+    }
+  });
+}
 /** How often the window looks whether an agent started or ended, and how long after one the store is asked (ms). */
 export const CREW_EVERY_MS = 1000;
 export const CREW_ASK_MS = [2000, 6000];
@@ -136,15 +166,13 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a
   // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
   setLiveStepper({ sleep });
-  spawn(async () => {
-    for (;;) {
-      await sleep(projectsBuildWanted() ? 1 : 100);
-      if (!alive()) return;
-      if (!projectsBuildWanted()) continue;
+  keepBuilding({
+    spawn, sleep, alive, wanted: projectsBuildWanted, lost: projectsBuildLost,
+    build: async (sleep) => {
       const built = await runProjectsBuild(sleep);
       setShared("mp.projBuilt", liveProjectsBuilt());
       if (built) redraw.request();
-    }
+    },
   });
   // The page caches. A cache is written part by part (a file call takes 1 MiB at most) as new files in the fleet home, then
   // `fleetctl screen live-save <file> <page>` renames them over live/pages/<page>/ (the same on every platform; it also

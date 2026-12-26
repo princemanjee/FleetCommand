@@ -1728,6 +1728,8 @@ export async function runProjectsBuild(sleep) {
     cache: d.cache, dirty: d.all ? null : d.set,
   };
   const who = { rev, here: LIVE.here, home: LIVE.home ?? null, inView: d.inView ?? null };
+  if (d.all) d.cache.clear(); // what is in it from here on was built by this build, or by one that goes on after it
+  d.doing = d.set;
   d.set = new Set(); d.all = false;
   const from = Date.now();
   let slices = 0, longest = 0, done = false, sliceAt = Date.now();
@@ -1747,9 +1749,20 @@ export async function runProjectsBuild(sleep) {
     LIVE.projError = String(e?.stack ?? e?.message ?? e).slice(0, 600);
     d.all = true; // a build that broke off builds every spacedock next time
   }
+  d.doing = null;
   LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now(), error: LIVE.projError };
   if (done) copyChanged();
   return done;
+}
+/**
+ * Task P30.SS1.SH1.T62: the runtime stopped a build for good (a slice over its limit ends the whole task, and nothing can
+ * catch that). The next one goes on after what was built, with the changes the stopped one had taken.
+ */
+export function projectsBuildLost() {
+  const d = LIVE.dirty;
+  for (const x of d?.doing ?? []) d.set.add(x);
+  if (d) d.doing = null;
+  LIVE.buildWanted = true;
 }
 /** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
