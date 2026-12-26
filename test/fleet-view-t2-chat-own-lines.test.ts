@@ -351,7 +351,7 @@ describe("a line the Fleet Admiral sends shows at once (P4.SS1.SH1.T2: shown lat
     });
     expect(ms / 10).toBeLessThan(25);
     const c = chats[0] as Any;
-    expect(c.visible().length).toBe(30); // one draw builds a page of them (P30.SS1.SH1.T13, T64)
-    expect(c.page.earlier).toBe(370);
+    expect(c.visible().length).toBe(80); // one draw builds a page of them (P30.SS1.SH1.T13)
+    expect(c.page.earlier).toBe(320);
   });
 });

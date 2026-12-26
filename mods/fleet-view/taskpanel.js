@@ -8,18 +8,20 @@ import { h_flex, v_flex, TextareaState, Textarea, Popover, InputState, Input, Sc
 import { exec, run, shared, setShared } from "herdr";
 import {
   hp, engineHas, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
-  showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
+  showCenter, startAgent, statusColor, stateText, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
-  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread,
+  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
 import { openTermShell } from "./termshell.js";
-import { skillsOf } from "./planmodel.js";
+import { skillsOf, levelNames } from "./planmodel.js";
+import { planCtx } from "./planedit.js";
+import { labelsFor } from "./planeditview.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
@@ -37,6 +39,12 @@ export function openTaskPanel(slug, id, tab) {
   if (hidden || isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
 }
 export const closeTaskPanel = () => setShared("mp.taskPanel", null);
+/** Whether another project's page came on screen under the open panel `tp`, which closes it then; `host` keeps the project shown last. */
+export function panelLeft(host, tp, v) {
+  const at = v?.kind === "project" ? v.slug ?? null : null, came = at !== null && at !== host.tpBeside;
+  host.tpBeside = at;
+  return came && Boolean(tp) && tp.slug !== at;
+}
 export const taskPanelOpen = (slug, id) => { const tp = shared("mp.taskPanel"); return Boolean(tp) && tp.slug === slug && String(tp.id) === String(id); };
 
 export function openUrl(url) {
@@ -106,6 +114,9 @@ function sendChat(host, cx) {
   });
 }
 
+// A plan without one task is more likely a plan whose file is away than a task that was removed (task P30.SS1.SH1.T62).
+export const NO_TASKS = "This task cannot be shown: its plan reads as empty now, its file may be away. It shows again when the plan is back.";
+
 // host: the Chat view (keeps tpProject, tpEvents and the panel's UI state).
 export function taskPanel(host, t, tp) {
   const p = host.tpProject;
@@ -121,7 +132,7 @@ export function taskPanel(host, t, tp) {
     .child(iconButton(t, "mp-tp-close", "x", () => closeTaskPanel(), "Close"));
   if (!x) {
     return shell(v_flex().size_full().child(top(null))
-      .child(p && p.slug === tp.slug ? div().px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).child("This task no longer exists.") : div().pt(T.sp.md).child(skeleton(t, 5, { avatar: false }))));
+      .child(p && p.slug === tp.slug ? div().px(12).py(T.sp.lg).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(p.tasks.length ? "This task no longer exists." : NO_TASKS) : div().pt(T.sp.md).child(skeleton(t, 5, { avatar: false }))));
   }
   const key = `${p.slug}/${x.id}`;
   host.tpCtx = { p, x };
@@ -173,11 +184,13 @@ export function taskPanel(host, t, tp) {
         act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", status: s });
       } })));
   const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
+  const own = x.own_priority ?? x.priority ?? "normal"; // the one the list changes; the one shown may come from above it
   const prioDd = dropdown("prio",
     h_flex().id("mp-tp-prio").h(24).px(6).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
-      .child(div().size(T.dot).rounded_full().bg(pcolor)).child(div().text_size(T.text.sm).text_color(t.foreground).child(plabel)).child(chevron()),
-    Object.keys(PRIO).map((k) => ({ key: k, label: PRIO[k][0], on: k === (x.priority ?? "normal"), lead: div().size(T.dot).rounded_full().bg(PRIO[k][1]),
-      pick: (_e, cx) => { if (k === x.priority) return; if (!isEngineProject(p)) return notHere("Priority"); x.priority = k; act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
+      .child(div().size(T.dot).rounded_full().bg(pcolor)).child(div().text_size(T.text.sm).text_color(t.foreground).child(plabel))
+      .when(Boolean(x.priority_from), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`from ${x.priority_from}`))).child(chevron()),
+    Object.keys(PRIO).map((k) => ({ key: k, label: PRIO[k][0], on: k === (own || (x.priority_from ? "" : "normal")), lead: div().size(T.dot).rounded_full().bg(PRIO[k][1]),
+      pick: (_e, cx) => { if (k === own) return; if (!isEngineProject(p)) return notHere("Priority"); act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
   // Task actions: only what fleetctl offers; with nothing to offer there is no button (an empty menu read as broken).
   const moreItems = [
       ...(!engineHas("task", "assign") ? [] : [{ key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) }]),
@@ -226,7 +239,9 @@ export function taskPanel(host, t, tp) {
   else if (tab === "terminal") body = scrollY("mp-tp-scroll-term", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(12).child(terminalTab(host, t, p, x, w, live, events)));
   else body = scrollY("mp-tp-scroll", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(overviewTab(host, t, p, x, w, live, prioDd, act)));
 
-  return shell(v_flex().size_full().child(top(moreDd)).child(head).child(body));
+  return shell(v_flex().size_full().child(top(h_flex().gap(T.sp.xs).items_center()
+    .when(Boolean(planCtx(p)), (el) => el.child(iconButton(t, "mp-tp-edit", "pencil", () => modOf("planview", () => import("./planview.js")).then((m) => m.openInPlan(p.slug, x.id, true)), "Edit its title, details, priority and place in the plan")))
+    .when(Boolean(moreDd), (el) => el.child(moreDd)))).child(head).child(body));
 }
 
 // Merge (task branch → default branch, hp worktree merge → fleetctl berth merge) and Archive (prune the worktree, mark done).
@@ -334,7 +349,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
     .child(v_flex()
       .child(section("Details"))
       .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18, p.slug)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))
-      .when(x.epic != null && x.epic !== "", (el) => el.child(row("Epic", h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
+      .when(x.epic != null && x.epic !== "", (el) => el.child(row(levelNames(labelsFor(planCtx(p)) ?? p.labels).epic, h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
       .child(row("Priority", h_flex().child(prioDd)))
       .child(row("Machine", x.machine ? h_flex().px(6).gap(6).items_center().child(tile(x.machine, { kind: "vm", size: 16 })).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.machine)) : val("—", t.dim)))
       .when(skillsOf(x).length > 0, (el) => el.child(row("Skills", v_flex().px(6).py(2).gap(2).children(skillsOf(x, p.skillSources).map((s) =>
@@ -364,23 +379,23 @@ export function epicPlanLabel(p, e) {
   if (e.plan === "revise") return ["Revise plan", BAD];
   // The epic's status follows its tasks (bug B4): all done, done; none started, not started; else in progress.
   const s = kids.every((k) => k.status === "done") ? "done" : kids.every((k) => k.status === "backlog" || k.status === "todo") ? "backlog" : "doing";
-  return [s === "doing" ? "In progress" : s === "backlog" ? "Not started" : TASK_EN[s], TASK_COLOR[s]];
+  return [TASK_EN[s], TASK_COLOR[s]];
 }
 function epicSection(t, p, x, section) {
   const kids = epicKids(p, x);
   const done = kids.filter((y) => y.status === "done").length;
-  const [plan, pc] = epicPlanLabel(p, x);
+  const [plan, pc] = epicPlanLabel(p, x), word = levelNames(labelsFor(planCtx(p)) ?? p.labels).epic;
   const ORDER = { doing: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5 };
   const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
   return v_flex().gap(4)
-    .child(section(`Tasks in this epic${kids.length ? ` · ${done}/${kids.length}` : ""}`,
+    .child(section(`Tasks in this ${word}${kids.length ? ` · ${done}/${kids.length}` : ""}`,
       button(t, "mp-tp-epic-add", "Add task", () => openForm("task-add", { project: p.slug, epic: x.id }), { small: true, ghost: true, iconName: "plus" })))
     .child(h_flex().gap(8).items_center()
       .child(div().flex_none().size(T.dot).rounded_full().bg(pc ?? t.dim))
       .child(div().flex_none().text_size(T.text.xs).text_color(pc ?? t.muted).child(plan))
       .child(div().flex_1().child(meter(t, kids.length ? (100 * done) / kids.length : 0, OK, 3))))
     .when(kids.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-      .child(isEngineProject(p) ? "No tasks yet: Add task puts one in this epic." : `${x.agent ?? "The lead"} breaks it into tasks (hp epic plan ${x.id}); you approve the plan in the Mailbox.`)))
+      .child(isEngineProject(p) ? `No tasks yet: Add task puts one in this ${word}.` : `${x.agent ?? "The lead"} breaks it into tasks (hp epic plan ${x.id}); you approve the plan in the Mailbox.`)))
     .children(sorted.map((y) => h_flex().id(`mp-tp-ek-${y.id}`).h(T.h.rowDense).px(6).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openTaskPanel(p.slug, y.id)).tooltip(`${TASK_EN[y.status] ?? y.status}${arr(y.after).length ? " · after " + arr(y.after).map((d) => "#" + d).join(", ") : ""}`)
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[y.status] ?? t.dim))
@@ -593,6 +608,20 @@ export function workerOf(p, x) {
   const c = (p?.agents ?? []).find((a) => a?.commander && String(a.task ?? "") === String(x.id));
   return c?.name ?? x.agent;
 }
+// Whom the Terminal tab's Start agent button starts, or null for no button. A Task with an agent template names the
+// template as its worker, which is no agent card: its assignee's card then, else the name alone, and dispatch builds
+// the agent from the template (task P30.SS2.SH5.T4: there was no button, so nothing could be started from the panel).
+export function startableAgent(p, x) {
+  const who = workerOf(p, x);
+  if (!who || x.status === "done") return null;
+  return p.agents?.find((a) => a.name === who) ?? p.agents?.find((a) => a.name === x.assignee) ?? { name: who };
+}
+// `kind` is "build" from the Start as build button, so a template that cannot write is refused; Start agent names none.
+export function startTaskAgent(p, x, kind) {
+  const agent = startableAgent(p, x);
+  // No notice until fleetctl answers: the panel says Starting, then the refusal or the agent, one at a time.
+  if (agent) startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id, kind, onStarted: () => toast(`Started ${agent.name}`, `On task #${x.id}`, "info") });
+}
 function terminalTab(host, t, p, x, w, live, events) {
   const who = workerOf(p, x);
   const agent = who ? p.agents?.find((a) => a.name === who) : null;
@@ -600,21 +629,26 @@ function terminalTab(host, t, p, x, w, live, events) {
   const tools = (host.tpEvents ?? []).filter((e) => e.type === "tool" && e.from === x.agent && (e.task == null || String(e.task) === String(x.id))).slice(-8);
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
   return v_flex().gap(12)
-    .child(h_flex().h(T.h.rowTall).gap(8).items_center()
+    // The buttons go to a second row when the panel is narrow: they lay over the agent's name and state (P30.SS2.SH5.T4).
+    .child(h_flex().flex_wrap().min_h(T.h.rowTall).gap(8).items_center()
       .child(agentAvatar(t, x.agent ?? "?", live, 24, p.slug))
-      .child(v_flex().flex_1().min_w(0)
+      .child(v_flex().flex_1().min_w(140)
         .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(who && who !== x.agent ? `${x.agent} · ${who}` : x.agent ?? "Unassigned"))
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))
-          .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
+          .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(who ? stateText(p, agent ?? { name: who }, live ?? null) : "No agent")))
       .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
       .when(Boolean(w) && !w.pruned && Boolean(w.path) && !w.machine && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-shell", "Open live shell", () => { openTermShell(x.id, `Shell · #${x.id}`); }, { small: true, iconName: "terminal" })))
-      .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
-        if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
-      }, { small: true, iconName: "play" })))
+      .when(!live && isEngineProject(p) && Boolean(startableAgent(p, x)), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => startTaskAgent(p, x), { small: true, iconName: "play" })))
+      .when(!live && isEngineProject(p) && Boolean(startableAgent(p, x)), (el) => el.child(button(t, "mp-tp-term-build", "Start as build", () => startTaskAgent(p, x, "build"), { small: true })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && Boolean(p.fm), (el) => el.child(agent.startReq?.state === "pending"
         ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)
         : button(t, "mp-tp-term-req", "Ask firstmate to start it", () => { askFirstmateStart(p, agent, `asked from task #${x.id}`); }, { small: true, iconName: "play" })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && !p.fm, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Ended. Start it in its Herdr space."))))
+    .when(!live && startPending(p, x.id), (el) => el.child(div().id("mp-tp-term-starting").text_size(T.text.sm).text_color(t.dim).child("Starting…")))
+    // Why the last start was refused, whole: the notice shows only its first words.
+    .when(!live && Boolean(startRefused(p, x.id)), (el) => el.child(div().id("mp-tp-term-refused").w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(BAD)
+      .child(`Not started. ${refusalText(startRefused(p, x.id))}`)))
+    .when(!live && Boolean(fitTemplate(startRefused(p, x.id))), (el) => el.child(h_flex().child(button(t, "mp-tp-term-use", `Use ${fitTemplate(startRefused(p, x.id))}`, () => useFitTemplate(p, x.id), { small: true, primary: true }))))
     .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(isEngineProject(p) ? `No Commander on this task. fleetctl dispatch ${x.id} puts one on it.` : "Assign an agent to work on this task (… → Reassign).")))
     .when(Boolean(w), (el) => el.child(h_flex().min_h(T.h.rowDense).gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
@@ -654,5 +688,5 @@ function worktreeRow(host, t, p, x, act) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./taskpanel.js";
-import { registerMod } from "./modreg.js";
+import { registerMod, modOf } from "./modreg.js";
 registerMod("taskpanel", SELF_MOD);

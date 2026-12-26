@@ -59,6 +59,7 @@ afterEach(async () => {
   lib.claimJob("livestore"); // ends the start's loops
   lib.setLivePending(false);
   lib.setLiveStepper(null);
+  lib.dropOldRuns(); // what is never answered here holds no program's place in the next test file
   mock.resetReadTextFileHandler();
   mock.resetWebSocketConnect();
   forgetLive(lib, mock.sharedStore);
@@ -78,7 +79,9 @@ describe("every way out of the start ends the wait", () => {
       stdout: JSON.stringify({ home: HOME }),
       stderr: "",
     });
-    start.startLiveStore(cx); // the look was switched
+    lib.viewBegins("sidebar");
+    lib.viewBegins("lcars-top"); // the look was switched
+    start.startLiveStore(cx);
     expect(await until(() => !lib.liveWaiting())).toBe(true);
     expect(homes).toBe(2);
   });

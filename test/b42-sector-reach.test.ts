@@ -167,6 +167,7 @@ describe("B42: sync adds by the first address that works here", () => {
       fleetHome: home,
       incoming,
       addresses: () => ["10.0.0.177"],
+      checkHostKey: async () => "unknown",
     });
     expect(f.added).toEqual(["princ@PRINCE-Desktop.local", "princ@10.0.0.12"]);
     expect(r.done).toEqual(["added prince-desktop (princ@10.0.0.12)"]);
@@ -189,6 +190,7 @@ describe("B42: sync adds by the first address that works here", () => {
       incoming,
       addresses: () => [],
       addTimeoutMs: 50,
+      checkHostKey: async () => "unknown",
     });
     expect(r.done).toEqual(["added prince-desktop (princ@10.0.0.12)"]);
   });
@@ -200,6 +202,7 @@ describe("B42: sync adds by the first address that works here", () => {
       incoming,
       addresses: () => [],
       addTimeoutMs: 50,
+      checkHostKey: async () => "unknown",
     });
     expect(r.done).toEqual([]);
     expect(r.failed).toHaveLength(1);

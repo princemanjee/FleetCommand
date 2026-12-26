@@ -340,7 +340,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     const q = readQuestions(fleet.fleetHome);
     expect(q).toHaveLength(1);
     expect(q[0]).toMatchObject({
-      id: "DQ1",
+      id: "DQ-mac-1",
       with: "orchestrator",
       state: "open",
       cause: "login:antigravity+login:claude-code",
@@ -356,8 +356,8 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     expect(q[0]?.prompt).toContain("signed out");
     // The one inbox line of the whole episode: the First Mate on this machine is told of the question.
     expect(told()).toHaveLength(1);
-    expect(told()[0]?.line).toContain("DQ1, held for the Orchestrator");
-    expect(told()[0]?.line).toContain("fleetctl director answer DQ1");
+    expect(told()[0]?.line).toContain("DQ-mac-1, held for the Orchestrator");
+    expect(told()[0]?.line).toContain("fleetctl director answer DQ-mac-1");
     expect(q[0]?.told).toMatchObject({ machine: "mac", inbox: "mate-mac" });
     expect(kinds(fleet.repo, DIRECTOR_ASKED_KIND)).toHaveLength(1);
 
@@ -375,10 +375,10 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     // fleetctl status shows it as held for the Orchestrator, not as waiting on the owner.
     const status = readStatus(fleet.repo, { fleetHome: fleet.fleetHome });
     expect(status.waiting).toHaveLength(0);
-    expect(status.held.map((h) => h.id)).toEqual(["DQ1"]);
+    expect(status.held.map((h) => h.id)).toEqual(["DQ-mac-1"]);
     const text = renderStatus(status, new Date()).join("\n");
     expect(text).toContain("1 held for the Orchestrator");
-    expect(text).toContain("HELD FOR THE ORCHESTRATOR DQ1");
+    expect(text).toContain("HELD FOR THE ORCHESTRATOR DQ-mac-1");
     expect(text).not.toContain("WAITING ON YOU");
     expect(text).not.toContain("waiting on you");
   });
@@ -435,7 +435,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     };
     expect(
       await runDirectorCommand(
-        ["answer", "DQ1", "wait", "for", "the", "sign-in"],
+        ["answer", "DQ-mac-1", "wait", "for", "the", "sign-in"],
         io,
       ),
     ).toBe(0);
@@ -454,8 +454,8 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     ).toHaveLength(0);
     out.length = 0;
     await runDirectorCommand(["questions"], io);
-    expect(out.join("\n")).toContain("DQ1 [answered]");
-    expect(await runDirectorCommand(["answer", "DQ9", "x"], io)).toBe(1);
+    expect(out.join("\n")).toContain("DQ-mac-1 [answered]");
+    expect(await runDirectorCommand(["answer", "DQ-mac-9", "x"], io)).toBe(1);
   });
 
   // Review points 2 and 4: the question showed on the owner's Decisions page and put `hold.with` in the shared plan.
@@ -496,7 +496,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     await setItem(fleet.repo, "T1", { status: "doing", assignee: "cmd-T1" });
     fleet.deps.now = T0 + 33 * MIN;
     const r = await fleet.pass();
-    expect(r.closedQuestions).toEqual(["DQ1"]);
+    expect(r.closedQuestions).toEqual(["DQ-mac-1"]);
     expect(live(fleet.fleetHome)).toHaveLength(0);
     expect(readQuestions(fleet.fleetHome)[0]?.state).toBe("closed");
     expect(kinds(fleet.repo, DIRECTOR_QUESTION_CLOSED_KIND)).toHaveLength(1);
@@ -523,7 +523,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     fleet.deps.now = T0 + 60 * MIN;
     const r = await fleet.pass();
     expect(r.started).toHaveLength(1);
-    expect(r.closedQuestions).toEqual(["DQ1"]);
+    expect(r.closedQuestions).toEqual(["DQ-mac-1"]);
     expect(live(fleet.fleetHome)).toHaveLength(0);
   });
 
@@ -553,7 +553,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     f.logins.mac = { "claude-code": true, antigravity: true };
     f.deps.now = T0 + 60 * MIN;
     const r = await f.pass();
-    expect(r.closedQuestions).toEqual(["DQ1"]);
+    expect(r.closedQuestions).toEqual(["DQ-mac-1"]);
     // Nobody acknowledged it: the Director took its own line away.
     expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(0);
     expect(readQuestions(f.fleetHome)[0]?.told?.cleared).toBe(
@@ -566,23 +566,25 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     f.terminals.push(firstMate("mac"));
     await askAt31(f);
     const io = { out: () => {}, err: () => {}, fleetHome: f.fleetHome };
-    expect(await runDirectorCommand(["answer", "DQ1", "wait"], io)).toBe(0);
+    expect(await runDirectorCommand(["answer", "DQ-mac-1", "wait"], io)).toBe(
+      0,
+    );
     f.deps.now = T0 + 40 * MIN;
     await f.pass();
     expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(0);
     expect(live(f.fleetHome).map((q) => q.state)).toEqual(["answered"]);
   });
 
-  // Third review, point 3: a lost questions.json gave DQ1 out a second time.
-  test("a lost questions file takes the next number from the ledger: DQ1 is never used twice", async () => {
+  // Third review, point 3: a lost questions.json gave DQ-mac-1 out a second time.
+  test("a lost questions file takes the next number from the ledger: DQ-mac-1 is never used twice", async () => {
     const f = await stuck();
     await askAt31(f);
-    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ1"]);
+    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ-mac-1"]);
     rmSync(questionsPath(f.fleetHome));
     f.deps.now = T0 + 32 * MIN;
     const r = await f.pass();
-    expect(r.asked.map((a) => a.id)).toEqual(["DQ2"]);
-    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ2"]);
+    expect(r.asked.map((a) => a.id)).toEqual(["DQ-mac-2"]);
+    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ-mac-2"]);
     // Written whole: no temporary file is left beside it.
     expect(
       readdirSync(join(f.fleetHome, "director")).filter((n) =>
@@ -604,7 +606,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     const r = await f.pass();
     expect(r.closedQuestions).toEqual([]);
     expect(live(f.fleetHome).map((q) => [q.id, q.state])).toEqual([
-      ["DQ1", "open"],
+      ["DQ-mac-1", "open"],
     ]);
     expect(readWaitingBook(f.fleetHome)).toEqual(book);
     expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(1);
@@ -613,7 +615,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     writeFileSync(planFile, good);
     f.deps.now = T0 + 50 * MIN;
     expect((await f.pass()).asked).toHaveLength(0);
-    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ1"]);
+    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ-mac-1"]);
   });
 
   // Third review, point 5: a Director on a machine without a First Mate queued its question where nobody looked.
@@ -626,11 +628,11 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       return { root: "C:/there/standin", inbox: "mate-pc", num: 7 };
     };
     const cleared: Told[] = [];
-    f.deps.clearTold = async (told) => void cleared.push(told);
+    f.deps.clearTold = async (told) => void cleared.push(told as Told);
     await askAt31(f);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ machine: "pc", core: "pc" });
-    expect(sent[0]?.line).toContain("DQ1");
+    expect(sent[0]?.line).toContain("DQ-mac-1");
     expect(readQuestions(f.fleetHome)[0]?.told).toMatchObject({
       machine: "pc",
       core: "pc",
@@ -662,11 +664,11 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     expect(r.asked).toHaveLength(1);
     // Kept, and said so: not queued where nobody looks.
     expect(readQuestions(f.fleetHome)[0]).toMatchObject({
-      id: "DQ1",
+      id: "DQ-mac-1",
       state: "open",
     });
     expect(readQuestions(f.fleetHome)[0]?.told).toBeUndefined();
-    expect(lines.join("\n")).toContain("DQ1 is kept");
+    expect(lines.join("\n")).toContain("DQ-mac-1 is kept");
     const shown: string[] = [];
     const io = {
       out: (l: string) => shown.push(l),
