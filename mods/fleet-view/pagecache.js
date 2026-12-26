@@ -133,7 +133,11 @@ export function createPages({ values, cursors, view, project, panel = () => null
   const savedAt = new Map(); // name -> when its cache was saved, until the page is read (0: by an older build)
   const taken = new Map(); // read id -> the place taken from a cache
   const places = new Map(); // read id -> how far the values from the caches had come
-  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, briefs, wantedPlanets };
+  // name -> when its reads last ended well (ms). A page whose values do not move is not saved again, so its cache's own time
+  // stood still: after 13 minutes live a restarted window said "as of 17:53" at 18:06. What every page shares moves at every
+  // read, so its cache tells these times (task P30.SS1.SH1.T64).
+  const readAt = new Map();
+  const all = { ready, planRead, chatsRead, dirty, unsaved, fresh, savedAt, taken, places, readAt, briefs, wantedPlanets };
   for (const [k, to] of Object.entries(was ? all : {})) for (const x of was[k]) { if (to instanceof Map) to.set(...x); else to.add(x); }
   for (const name of was?.loaded ?? []) opened.set(name, Promise.resolve(true));
   const unsub = values.onChange((bucket, key) => {
@@ -187,7 +191,11 @@ export function createPages({ values, cursors, view, project, panel = () => null
     const r = await loadCopySliced(into, text, { sleep, merge: true });
     if (!r.ok) return false;
     if (!texts) {
-      values.asOf = into.asOf; values.complete = into.complete;
+      if (name === BASE_NAME) for (const [n, at] of m.read ?? []) if (!readAt.has(n)) readAt.set(n, at);
+      // What is on screen is as old as the oldest cache it is drawn from.
+      const at = Math.max(into.asOf ?? 0, readAt.get(name) ?? 0);
+      if (at) values.asOf = values.asOf == null ? at : Math.min(values.asOf, at);
+      values.complete = into.complete;
       for (const p of theirs) {
         if (!p.whole || p.keys || p.bucket === "log") continue;
         for (const k of values.keys(p.bucket)) {
@@ -257,9 +265,11 @@ export function createPages({ values, cursors, view, project, panel = () => null
       buckets.set(b, m);
     }
     const part = { buckets, asOf, complete: true };
+    // One not saved since it last moved says its own, older time.
+    const read = name === BASE_NAME ? [...readAt].filter(([n]) => n !== name && !due(n)) : [];
     const tmp = liveTmpName();
     try {
-      const { index } = await copyPartsSliced(part, { ...meta(), caches: CACHES, cursors: kept, at }, savedFrom, tmp,
+      const { index } = await copyPartsSliced(part, { ...meta(), caches: CACHES, cursors: kept, at, read }, savedFrom, tmp,
         { write: writeFile, sleep, now, partChars, budgetMs: SAVE_SLICE_MS });
       await commit(index, name);
       saves++;
@@ -344,6 +354,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
           ready.add(BASE_NAME); ready.add(name); planRead.add(name);
           savedAt.delete(name);
           reading = null;
+          for (const n of [name, OLDER_NAME, ...talk.map(chatCache)]) if (values.asOf != null) readAt.set(n, values.asOf);
           const toSave = talk.filter((x) => due(chatCache(x)) || !ready.has(chatCache(x)));
           for (const x of talk) { ready.add(chatCache(x)); chatsRead.add(chatCache(x)); }
           if (!keep) { // the next read's save has it

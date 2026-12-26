@@ -33,7 +33,7 @@ const header = (values, meta, savedAt) => JSON.stringify({
   savedAt: savedAt == null ? null : new Date(savedAt).toISOString(),
   asOf: values.asOf == null ? null : new Date(values.asOf).toISOString(),
   complete: values.complete === true,
-  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}), ...(meta?.caches ? { caches: meta.caches, at: meta.at ?? [] } : {}) },
+  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}), ...(meta?.caches ? { caches: meta.caches, at: meta.at ?? [] } : {}), ...(meta?.read?.length ? { read: meta.read } : {}) },
 });
 
 /** The text of a saved copy (all at once; the window uses copyTextSliced). */
