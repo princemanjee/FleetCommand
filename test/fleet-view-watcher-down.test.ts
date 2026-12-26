@@ -42,3 +42,45 @@ describe("watcherNote", () => {
     expect(at(MIN, { ...outage, ms: 40_000 })).toBeNull();
   });
 });
+
+// Task P30.SS1.SH1.T95: the First Mate's program was lost, and what became of it.
+describe("firstMateNote", () => {
+  const rec = (state: string, more = {}) => ({
+    state,
+    lost: new Date(NOW - 2 * MIN).toISOString(),
+    ...more,
+  });
+  test("nothing was lost, or it was seen running since: nothing", () => {
+    expect(w.firstMateNote(null, NOW)).toBeNull();
+    expect(w.firstMateNote(rec("running"), NOW)).toBeNull();
+  });
+  test("back: when it stopped, when it was back and in which conversation, for a quarter of an hour", () => {
+    const back = new Date(NOW - MIN).toISOString();
+    const n = w.firstMateNote(rec("back", { back, how: "resume" }), NOW);
+    expect(n.kind).toBe("back");
+    expect(n.text).toContain("seen at 19:29");
+    expect(n.text).toContain(
+      "started again at 19:30, in the same conversation",
+    );
+    const fresh = w.firstMateNote(rec("back", { back, how: "fresh" }), NOW);
+    expect(fresh.text).toContain("in a new conversation");
+    expect(
+      w.firstMateNote(rec("back", { back, how: "resume" }), NOW + 15 * MIN),
+    ).toBeNull();
+  });
+  test("being started, and not started: why, and what to run", () => {
+    expect(w.firstMateNote(rec("starting"), NOW).kind).toBe("starting");
+    const n = w.firstMateNote(
+      rec("failed", { why: "claude was not found" }),
+      NOW,
+    );
+    expect(n.kind).toBe("failed");
+    expect(n.text).toContain("claude was not found");
+    expect(n.text).toContain("fleetctl hq");
+  });
+  test("a program in its shell is told only when it stays", () => {
+    const held = rec("held", { why: "another program runs in the shell" });
+    expect(w.firstMateNote(held, NOW - 90_000)).toBeNull();
+    expect(w.firstMateNote(held, NOW).text).toContain("another program runs");
+  });
+});
