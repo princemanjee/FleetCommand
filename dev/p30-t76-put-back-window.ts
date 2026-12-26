@@ -1,7 +1,7 @@
 // Task P30.SS1.SH1.T76 proof: the Tasks tab of a real, hidden Herdr window on a throwaway home, core and project with a
 // made-up fleet, machine name and plan. The plan is saved, changed, and then an old copy with a change of its own is
-// written over its shared file, as an older FleetCommand does. The page must show what was written over (a Task and a
-// title) and the change the older machine made; `plan conflicts` lists both.
+// written to the file older FleetCommands know, as one of them does. The page must show what that copy lacks (a Task
+// and a title) and the change the older machine made; `plan conflicts` lists that change.
 // The owner's window, fleet home and projects are never touched; the chat pane is closed, so no chat is in a picture.
 //   bun dev/p30-t76-put-back-window.ts <out folder>
 import { spawnSync } from "node:child_process";
@@ -204,28 +204,27 @@ try {
   const old = JSON.parse(readFileSync(sharedFile, "utf8"));
 
   note("== this machine changes a title and adds a Task");
-  fc(["task", "set", `${SH}.T2`, "--title", "Order the lens (put back)"]);
+  fc(["task", "set", `${SH}.T2`, "--title", "Order the lens (kept)"]);
   fc([
     "task",
     "add",
-    "Test the fog horn (put back)",
+    "Test the fog horn (kept)",
     "--parent",
     SH,
     "--desc",
     "Try it: 1. Sound it.",
   ]);
 
-  note("== an older FleetCommand writes its old copy over it, with a block");
+  note("== an older FleetCommand writes its old copy, with a block");
   const rail = old.items.find((i: { id: string }) => i.id === `${SH}.T3`);
   rail.status = "blocked";
   rail.blocked_reason = "waits for the new rail (older machine)";
   writeFileSync(sharedFile, `${JSON.stringify(old, null, 1)}\n`);
   const text = fc(["plan", "list"]);
-  check(text.includes("Order the lens (put back)"), "the title is back");
-  check(text.includes("Test the fog horn (put back)"), "the Task is back");
+  check(text.includes("Order the lens (kept)"), "the title is kept");
+  check(text.includes("Test the fog horn (kept)"), "the Task is kept");
   const listed = fc(["plan", "conflicts"]);
   note(listed.split(hostname()).join(MACHINE));
-  check(listed.includes("put back"), "plan conflicts lists what was put back");
   check(
     listed.includes("by an older FleetCommand"),
     "plan conflicts lists the older machine's block",
