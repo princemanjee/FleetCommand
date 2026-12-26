@@ -259,7 +259,7 @@ Plan fields (`plan:<field>`) come from `.fleet/ledger/plan.json`, put by `planCh
 | --- | --- | --- | --- | --- | --- |
 | Projects (one per repo, with the machine holding it) | repos | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list`, `watcher:plan home` | tasksmodel.js tasksPage (repos) |
 | A project that could not be read | reposUnread | `spacedocks` | `<m>.<sd>.listing` | `watcher:plan read error` | tasksmodel.js (repo.error) |
-| Each Task: id, title, status, priority, machine, level | tasks | `tasks` | `<m>.<sd>.<task id>` | `plan:id`, `plan:title`, `plan:status`, `plan:priority`, `plan:machine`, `plan:level`, `plan:parent` | tasksmodel.js tasksPage (tasks) |
+| Each Task: id, title, status, priority, order, machine, level | tasks | `tasks` | `<m>.<sd>.<task id>` | `plan:id`, `plan:title`, `plan:status`, `plan:priority`, `plan:order`, `plan:machine`, `plan:level`, `plan:parent` | tasksmodel.js tasksPage (tasks) |
 | The plan's name and labels |  | `tasks` | `<m>.<sd>.plan` | `plan:title`, `plan:labels` | tasksview.js |
 | Agents on each Task (class, model, state) | agents | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.dispatch`, `ship.session`, `ship.report`, `agent.local_model`, `watcher:agent terminals` | tasksmodel.js tasksPage (agents) |
 

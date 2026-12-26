@@ -38,6 +38,7 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
+import { ownChangedFiles } from "./merged-proof.ts";
 import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   isAbsolutePath,
@@ -389,6 +390,38 @@ async function refuseEmptyDone(
   throw new ReportError(`${reason}${routeNote}`);
 }
 
+/**
+ * `done` and `paused` are refused while the Task has a message its agent was not given (task P30.SS1.SH1.T83). The
+ * refusal is how it is given: it holds the messages in full, so the next report goes through.
+ */
+async function refuseUnread(
+  state: string,
+  root: string,
+  berth: string | undefined,
+  o: ReportOptions,
+): Promise<void> {
+  if (state !== "done" && state !== "paused") return;
+  if (!berth?.startsWith(BERTH_PREFIX) || berth === BERTH_PREFIX) return;
+  const task = berth.slice(BERTH_PREFIX.length);
+  const { giveUnread, InboxError } = await import("./inbox.ts");
+  let text: string;
+  try {
+    ({ text } = await giveUnread(root, task, "report", {
+      ...o,
+      doubtful: true,
+    }));
+  } catch (e) {
+    if (!(e instanceof InboxError)) throw e;
+    throw new ReportError(
+      `${state} is refused: a message for the task cannot be read (${e.message}); report blocked so the supervisor sends it again`,
+    );
+  }
+  if (text !== "")
+    throw new ReportError(
+      `${state} is refused: the task has messages you had not read.\n${text}\nReport again once you have acted on them.`,
+    );
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -405,9 +438,32 @@ export async function report(
     data.options = input.options;
     data.multi = input.multi === true;
   }
+  // The commit the berth is at (task P30.SS1.SH1.T67): what "merged" is later held to (src/merged-proof.ts).
+  if (berth?.startsWith(BERTH_PREFIX) === true) {
+    const at = git(
+      normalizePath(o.cwd ?? ".", {
+        platform: o.platform ?? (process.platform as Platform),
+        home: o.home,
+      }),
+      ["rev-parse", "--verify", "--quiet", "HEAD"],
+    );
+    if (at !== undefined && /^[0-9a-f]{40,64}$/.test(at.trim())) {
+      data.sha = at.trim();
+      // How many files the branch's own commits change (no merges, against origin's default branch fetched
+      // now, plan.json left out): a report from a branch with none is no sign of work. Left out when origin
+      // cannot be reached: this machine cannot know, and the commit alone is recorded.
+      try {
+        const c = ownChangedFiles(workFolder(o));
+        if (c !== undefined) data.changed = c;
+      } catch {
+        // the default branch cannot be found: the commit alone is recorded
+      }
+    }
+  }
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";
+  await refuseUnread(input.state, root, berth, o);
   requireReaReport(input.state, root, berth, o);
   const onMain =
     input.state === "done" ? await refuseEmptyDone(root, berth, o) : undefined;
