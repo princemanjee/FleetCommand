@@ -321,13 +321,9 @@ describe("the built-in library has a template for every orchestrator level", () 
 
   // Review message 0004: the First Mate's skills are the owner's three (rule pack section 13),
   // and its template says in words that it never edits a project.
-  test("the First Mate's template names the three mattpocock skills the orchestrator names", () => {
+  test("the First Mate's template names prm-rules, decide-as-prm and write-as-prm", () => {
     const t = toAgentTemplate(byslug.get("machine") as never);
-    expect(t.skills).toEqual([
-      "mattpocock-skills:grilling",
-      "mattpocock-skills:domain-modeling",
-      "mattpocock-skills:to-spec",
-    ]);
+    expect(t.skills).toEqual(["prm-rules", "decide-as-prm", "write-as-prm"]);
     expect(t.brief.lines.join("\n")).toContain("You never edit a project");
     expect(t.brief.lines.join("\n")).toContain(
       "your memory, your notes and the failure log",
@@ -1101,7 +1097,7 @@ describe("each orchestrator's brief has the block naming its template", () => {
     expect(contract).toContain("- 2. provider and model: claude-code, opus");
     expect(contract).toContain("- 3. effort: high");
     expect(contract).toContain(
-      "- 4. skills: mattpocock-skills:grilling, mattpocock-skills:domain-modeling, mattpocock-skills:to-spec",
+      "- 4. skills: prm-rules, decide-as-prm, write-as-prm",
     );
     expect(contract).toContain("You never edit a project");
     expect(contract).toContain("your own MCP servers stay on");

@@ -8,7 +8,7 @@ role = "First Mate agent: the machine agent of {task}; plans and delegates the w
 class = "claude-code"
 model = "opus"
 effort = "high"
-skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
+skills = ["prm-rules", "decide-as-prm", "write-as-prm"]
 machines = []
 
 [tools]
