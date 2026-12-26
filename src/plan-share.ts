@@ -639,12 +639,10 @@ export function runMergeDriver(
       code: 1,
       line: `not merged: ${ours === undefined ? "this side's" : "the other side's"} plan is not a valid plan`,
     };
-  // The file older builds know: a copy nobody changed says nothing of its own, the shared plan has it all. It is made
-  // again from the merged plan at the next read.
-  if (isCopy(theirs) || isCopy(ours)) {
-    if (!isCopy(theirs)) copyFileSync(theirsFile, oursFile);
+  // The file older builds know: copies nobody changed say nothing of their own, the shared plan has it all. It is made
+  // again from the merged plan at the next read. One an older build changed is merged, and keeps the marks of both.
+  if (isCopy(theirs) && isCopy(ours))
     return { code: 0, line: "merged the plan's copy for older FleetCommands" };
-  }
   const b =
     base === undefined || base.trim() === "" ? undefined : parseShared(base);
   const r = mergePlans(b, ours, theirs, {

@@ -106,6 +106,8 @@ interface Entry {
   n: number;
   /** The hash of the whole copy, which its mark carries. */
   b: string;
+  /** On the first line, when it is the plan older builds had shared: the time of this build's first start (epoch ms). */
+  start?: number;
   /** Item -> field -> the hash of its value ("-": it has none). */
   set?: Record<string, Record<string, string>>;
   /** Item -> the fields whose value came from an older build. */
@@ -138,6 +140,7 @@ function lastUpTo<T extends { n: number }>(
 export class OldLog {
   first = 0;
   last = 0;
+  start: number | undefined;
   readonly hidden = new Set<string>();
   readonly records = new Set<string>();
   readonly refused = new Set<string>();
@@ -148,6 +151,7 @@ export class OldLog {
 
   add(e: Entry): void {
     this.first ||= e.n;
+    this.start ??= e.start;
     this.last = e.n;
     this.copies.set(e.b, e.n);
     for (const [id, fields] of Object.entries(e.set ?? {})) {
@@ -366,6 +370,9 @@ export interface Taken {
   hide: string[];
 }
 
+/** How long after the first start a file with no mark is taken for one that an older build was sending then. */
+const ON_ITS_WAY_MS = 10 * 60_000;
+
 const norm = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** Whether two copies under one id are one item. */
@@ -393,11 +400,12 @@ export function takeOld(
 ): Taken {
   const at = o.now ?? new Date().toISOString();
   const marks = marksOf(file);
-  // No mark at all: made from the plan as it was before the first copy.
+  // No mark at all: just after the first start it was on its way already, made from the plan as it was then. Later on
+  // nothing says how old it is.
   const from = (
     marks.length > 0
       ? marks.map((b) => log.copy(b))
-      : log.first === 1
+      : log.start !== undefined && Date.parse(at) - log.start < ON_ITS_WAY_MS
         ? [1]
         : []
   ).filter((n): n is number => n !== undefined);
@@ -984,7 +992,7 @@ function moveIn(root: string): boolean {
   const log = readLog(root);
   const none = { taken: {}, refused: {}, hide: [] };
   const e = entryFor(log, plan, copyHash(plan), [], none);
-  if (e !== undefined) writeLog(root, log, e);
+  if (e !== undefined) writeLog(root, log, { ...e, start: Date.now() });
   // As it is, with no seal of this build: what an older build took away in it has no record, and the next merge must
   // see that it was one (src/plan-merge.ts `recorded`).
   const listed = (plan.conflicts ?? []).filter((c) => c.kind !== "copy");
