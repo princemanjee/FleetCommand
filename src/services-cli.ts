@@ -35,6 +35,7 @@ import {
   probeSent,
   runChooseCommand,
 } from "./services-choose-cli.ts";
+import type { DataDocker } from "./services-data.ts";
 import { openFleet, type ServicesFleet, syncList } from "./services-fleet.ts";
 import { migrate } from "./services-migrate.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
@@ -52,6 +53,8 @@ export interface ServicesCliOptions {
   /** The fleet's machines; tests pass a made-up one. A command given a fleet home and no fleet reaches no machine. */
   fleet?: ServicesFleet;
   readStdin?: () => string;
+  /** The Docker that `services data` works with; tests give a made-up one. */
+  docker?: DataDocker;
   sleep?: (ms: number) => Promise<void>;
   probeWithinMs?: number;
 }
