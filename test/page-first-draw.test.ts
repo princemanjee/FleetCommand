@@ -170,7 +170,7 @@ describe("the chat", () => {
     const newest = chat.chatPage(list);
     expect(newest.lines.length).toBe(chat.PAGE);
     expect(newest.lines.at(-1)).toBe(199);
-    expect([newest.earlier, newest.newer]).toEqual([120, 0]);
+    expect([newest.earlier, newest.newer]).toEqual([200 - chat.PAGE, 0]);
     const seen = new Set<number>();
     for (let back = 0; back < 400; back += chat.PAGE)
       for (const x of chat.chatPage(list, back).lines) seen.add(x);
@@ -335,6 +335,12 @@ describe("the bars of every page before anything was read", () => {
 
   test("the LCARS bar shows no 00 for a count not read, and a real 00 once it was", async () => {
     const lcars: Any = await import(mod("lcars.js"));
+    // Another test file in this process may have left its terminals and projects: here none was read.
+    mock.setTerminalsList([]);
+    mock.setAgentsList([]);
+    const last = (globalThis as Any).__fvLastAll;
+    if (last) last.list = [];
+    await Bun.sleep(1); // the lists are kept for one turn
     wait(true);
     mock.setRecordElements(true);
     try {
@@ -342,7 +348,7 @@ describe("the bars of every page before anything was read", () => {
       const text = words(bar.render()).join("|");
       expect(text).toContain("– WORKING");
       expect(text).toContain("– NEED YOU");
-      expect(text).toContain("– DONE");
+      expect(text).toContain("– FINISHED");
       bar.fleet = { working: 0, waiting: 0, blocked: 0, review: 0 };
       wait(false);
       expect(words(bar.render()).join("|")).toContain("00 WORKING");
