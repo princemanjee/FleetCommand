@@ -65,18 +65,40 @@ export function transcriptBytesRead(): number {
  * whole every minute, took the Mac's watcher to 3 GB). Throws when the file cannot be opened, once the first is asked for.
  * `having`: only the lines that hold one of these words; the others, a tool's long answers mostly, are never decoded.
  */
-export function* transcriptLines(
+export function transcriptLines(
   file: string,
   having?: readonly string[],
 ): Generator<string> {
-  const wanted = (line: Buffer) =>
-    having === undefined || having.some((w) => line.includes(w));
+  return linesInParts(
+    file,
+    (line) => having === undefined || having.some((w) => line.includes(w)),
+  );
+}
+
+/** A place in a log that is still written to: read from `offset`, and only the bytes before `end`. */
+export interface LogCursor {
+  /** Moved past each complete line as it is read. */
+  offset: number;
+  end: number;
+}
+
+/**
+ * The lines of a file that `wanted` takes, read a megabyte at a time (task P30.SS1.SH1.T105). With a `cursor` only the
+ * complete lines of its part are read, and the cursor ends after the last of them: a half-written line waits.
+ */
+export function* linesInParts(
+  file: string,
+  wanted: (line: Buffer) => boolean,
+  cursor?: LogCursor,
+): Generator<string> {
   const fd = openSync(file, "r");
   try {
     const buf = Buffer.allocUnsafe(CHUNK);
     let held: Buffer[] = []; // the start of a line that goes on in the next chunk
+    let pos = cursor?.offset ?? 0;
     for (;;) {
-      const n = readSync(fd, buf, 0, CHUNK, null);
+      const want = Math.min(CHUNK, (cursor?.end ?? Infinity) - pos);
+      const n = want <= 0 ? 0 : readSync(fd, buf, 0, want, pos);
       if (n === 0) break;
       bytesRead += n;
       let at = 0;
@@ -87,10 +109,13 @@ export function* transcriptLines(
         const line = held.length === 0 ? end : Buffer.concat([...held, end]);
         held = [];
         at = nl + 1;
+        if (cursor !== undefined) cursor.offset = pos + at;
         if (wanted(line)) yield line.toString("utf8");
       }
       if (at < n) held.push(Buffer.from(buf.subarray(at, n)));
+      pos += n;
     }
+    if (cursor !== undefined) return;
     const last = Buffer.concat(held);
     if (last.length > 0 && wanted(last)) yield last.toString("utf8");
   } finally {
