@@ -1674,7 +1674,7 @@ export class Chat {
         .when(!p && home && !this.fmTo, (el) => el.child(div().id("mp-chat-home").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child("· First Mate")))
         // The First Mate's conversation is no agent's box: its own pill stands alone, for two of them ran on under the strip's
         // top icon (task P30.SS1.SH1.T63).
-        .when(Boolean(p) && Boolean(fLabel) && !this.fmTo && !home, (el) => el.child(pill())))
+        .when(Boolean(p) && !home && Boolean(fLabel) && !this.fmTo, (el) => el.child(pill())))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
