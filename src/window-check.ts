@@ -386,6 +386,42 @@ export const READINGS: Reading[] = [
     truth: ["herdrCrew"],
   },
   {
+    what: "working agents, in the frame's side",
+    in: "lcars-side",
+    find: /^CREW (\d+) WORKING$/,
+    truth: ["working"],
+  },
+  {
+    what: "agents that do not work, in the frame's side",
+    in: "lcars-side",
+    find: /^NOT WORKING (\d+)$/,
+    truth: ["notWorking"],
+  },
+  {
+    what: "agents asleep, in the frame's side",
+    in: "lcars-side",
+    find: /^[+−] ASLEEP (\d+)$/,
+    truth: ["stoodDown"],
+  },
+  {
+    what: "working agents, over the list of agents",
+    in: "sidebar",
+    find: /^(\d+) working$/,
+    truth: ["working"],
+  },
+  {
+    what: "working agents of the open project",
+    in: "status",
+    find: /^(\d+) working in \S+$/,
+    truth: ["workingShop"],
+  },
+  {
+    what: "agents that say they are done",
+    in: "lcars-bottom",
+    find: /^(\d+) FINISHED$/,
+    truth: ["agentsDone"],
+  },
+  {
     what: "values in the live store",
     in: "status",
     find: /\b(\d+) values\b/,
@@ -624,6 +660,9 @@ export const UNDER: Record<string, string> = {
   "sidebar:sample-site": "agentsSite",
   "sidebar:Mac": "range:0..100",
   "sidebar:PC": "range:0..100",
+  "sidebar:Asleep": "stoodDown",
+  // How many are degraded has no true value here; a filter that says 0 over a row that says so is red (count).
+  "view machines:Degraded": "degraded",
   "sidebar:sample": "range:0..100",
   "view project/overview:Agents": "agentsShop",
   "view project/overview:In progress": "tasksShopDoing",

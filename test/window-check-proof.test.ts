@@ -546,6 +546,39 @@ describe("window check proofs: the picture is read", () => {
     // a field's own hint ends in dots in the window's words too: not cut
     expect(textsInPicture({ ...good, lines: shown }, words).dotted).toEqual([]);
   });
+  test("a line that holds another text whole is no beginning of a text; letters a reader mixes up are read", () => {
+    const every = [
+      "Starfleet Command",
+      "commander · claude-code · opus · high",
+      "CMD-P1 · PC · P1.SS1.SH1.T1",
+      "$1.00 TODAY · $1.00 THIS WEEK · ~$15.68 SINCE DEC 2026",
+    ];
+    const t = textsInPicture(
+      {
+        ...good,
+        lines: [
+          line("Starfileet Command", 260, 84),
+          line("CMD-P1 - PC - P1.SS1.SH1.11", 20, 204),
+          line(
+            "$1.00 T0DAY - S1.00 THIS WEEK - ~$15.68 SINCE DEC 2026",
+            520,
+            1064,
+          ),
+        ],
+      },
+      every,
+    );
+    expect(t.cut).toEqual([]);
+    // the third text is further down than the picture shows: said as not seen, never as whole
+    expect(t.unseen).toEqual(["commander · claude-code · opus · high"]);
+    // a text that really stops in the middle of a word is still cut
+    expect(
+      textsInPicture(
+        { ...good, lines: [line("commander . claude-code . op", 520, 330)] },
+        every,
+      ).cut,
+    ).toEqual(["commander · claude-code · opus · high"]);
+  });
   test("a small graph or an icon read as letters is no text of the page: nothing is said", () => {
     const p = provePicture(
       {

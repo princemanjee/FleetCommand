@@ -15,6 +15,15 @@ const tile = (label: string, truth: string, where?: string): Expect => ({
   ...(where === undefined ? {} : { in: where }),
 });
 
+/** The heading of the list of agents says how many work ("AGENTS 2 working"; task P30.SS1.SH1.T63). */
+const WORKING_AGENTS: Expect = {
+  what: '"AGENTS"',
+  under: "AGENTS",
+  find: /^(\d+) working$/,
+  truth: "working",
+  in: "sidebar",
+};
+
 /** `shop` is the throwaway fleet's main project, `here` its machine. */
 export function pagesFor(o: {
   shop: string;
@@ -127,13 +136,20 @@ export function pagesFor(o: {
       id: "templates",
       title: "Agents: Templates",
       go: "fleet-view.templates",
-      expect: [tile("AGENTS", "agents", "sidebar")],
+      expect: [WORKING_AGENTS],
+      readings: [
+        {
+          what: "templates",
+          find: /^(\d+) templates for \S+$/,
+          truth: ["templates"],
+        },
+      ],
     },
     {
       id: "limits",
       title: "Agents: Limits",
       go: "fleet-view.limits",
-      expect: [tile("AGENTS", "agents", "sidebar")],
+      expect: [WORKING_AGENTS],
     },
     {
       id: "map",
@@ -615,7 +631,7 @@ const LINES: Record<string, string[][]> = {
   ],
   machines: [
     SINCE,
-    ["{machines} machines · {online} online"],
+    ["{machines} machines · {online} online · {working} agents working"],
     ["All", "{machines}", "Online", "{online}"],
     [
       "Not connected",
@@ -629,6 +645,9 @@ const LINES: Record<string, string[][]> = {
     [
       "sample-mac",
       "*",
+      "this machine · you are here",
+      "{workingHere} working · sample-mac",
+      "Online",
       "{percent}%",
       "{percent}%",
       "{percent}%",

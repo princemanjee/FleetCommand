@@ -396,6 +396,12 @@ export function proveNumbers(
         return " ";
       });
     }
+    // The product's own names first: a short text of the made-up fleet would break "gpt-5.5" in two.
+    for (const f of o.fixed)
+      rest = rest.replace(
+        new RegExp(f.source, f.flags.includes("g") ? f.flags : `${f.flags}g`),
+        " ",
+      );
     for (const t of texts) rest = rest.split(t).join(" ");
     // A text the product shortened itself ("cmd-p1…t3"): its two ends are those of a text the driver wrote. It is
     // said as cut off elsewhere; its digits are not numbers of their own.
@@ -499,6 +505,8 @@ const plain = (s: string) =>
   s
     .toLowerCase()
     .replace(/[авекмнорстух]/g, (c) => LOOKS[c] ?? c)
+    // "S1.00" is how a reader now and then gives "$1.00".
+    .replace(/\bs(?=\d+\.\d\d(?!\d))/g, "$")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
@@ -524,6 +532,25 @@ export function nearIn(
     if (off <= most) return true;
   }
   return false;
+}
+
+/** Whether two texts are one, read with at most two letters wrong, left out or put in ("starfileet command"). */
+function fewApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next.push(
+        Math.min(
+          (row[j] as number) + 1,
+          (next[j - 1] as number) + 1,
+          (row[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1),
+        ),
+      );
+    row = next;
+  }
+  return (row[b.length] as number) <= 2;
 }
 
 export interface PictureProof {
@@ -708,13 +735,22 @@ export function textsInPicture(
   // The beginning of a text, and no more: its box cut it.
   // A line of the picture that ends in the first letters of the text: with dots after them, or stopping in the middle
   // of a word, or holding at least half of the text. A label that happens to be the text's first words is not that.
-  const leads = lines.map((l) => ({
-    dots: /…|\.{2,}/.test(l.text),
-    lead: plain((l.text.split(/…|\.{2,}/)[0] as string).trim()),
-  }));
+  // Nor is a line that holds another text of the window whole: "Starfleet Command" is no beginning of "commander · …".
+  const drawn = [...new Set([...words, ...every].map(plain))].filter(
+    (q) => q.length >= 5,
+  );
+  const leads = lines.map((l) => {
+    const lead = plain((l.text.split(/…|\.{2,}/)[0] as string).trim());
+    return {
+      dots: /…|\.{2,}/.test(l.text),
+      lead,
+      are: drawn.filter((q) => fewApart(lead, q)),
+    };
+  });
   const cut = gone.filter((w) => {
     const p = plain(w);
-    return leads.some(({ dots, lead }) => {
+    return leads.some(({ dots, lead, are }) => {
+      if (!dots && are.some((q) => q !== p)) return false;
       for (let k = Math.min(lead.length, p.length - 1); k >= 5; k--) {
         if (!lead.endsWith(p.slice(0, k))) continue;
         return dots || p[k] !== " " || k >= p.length / 2;
@@ -825,6 +861,9 @@ export const sayUnseen = (unseen: string[]) =>
 /** A long text, shortened for a finding: the finding names it, the report's words hold all of it. */
 const short = (w: string) => (w.length > 60 ? `${w.slice(0, 57)}…` : w);
 
-/** Letters the reader takes for each other: "CREW OO" for "CREW 00", "shl" for "sh1". */
+/** Letters the reader takes for each other: "CREW OO" for "CREW 00", "shl" for "sh1", "SH1.11" for "SH1.T1". */
 const loose = (s: string) =>
-  s.replace(/ /g, "").replace(/[il|]/g, "1").replace(/o/g, "0");
+  s
+    .replace(/ /g, "")
+    .replace(/[ilt|]/g, "1")
+    .replace(/o/g, "0");

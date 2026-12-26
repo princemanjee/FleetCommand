@@ -42,6 +42,25 @@ def pieces(width, height):
         y += STEP_Y
 
 
+def joined(found):
+    """The reader now and then gives one line in parts ("this machine", "you are", "here"). Parts that stand at one height
+    with no more than a space between them are one line. Parts that lie on each other are left as they are: that is two
+    texts on each other, which the check looks for."""
+    out = []
+    for text, sure, x0, y0, x1, y1 in sorted(found, key=lambda f: f[2]):
+        for line in out:
+            tall = min(line[5] - line[3], y1 - y0)
+            level = min(line[5], y1) - max(line[3], y0) > 0.6 * tall
+            if level and -0.3 * tall < x0 - line[4] < 0.6 * tall:
+                line[0] += " " + text
+                line[1] = min(line[1], sure)
+                line[3], line[4], line[5] = min(line[3], y0), max(line[4], x1), max(line[5], y1)
+                break
+        else:
+            out.append([text, sure, x0, y0, x1, y1])
+    return out
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     # Two threads to a reader: several readers run side by side (dev/window-check-read.ts).
@@ -58,21 +77,28 @@ def main():
                 piece = image.crop((ox, oy, ox + w, oy + h))
                 piece = piece.resize((w * LARGER, h * LARGER), Image.LANCZOS)
                 found, _ = reader(np.array(piece)[:, :, ::-1])
-                for box, text, sure in found or []:
-                    xs = [p[0] / LARGER for p in box]
-                    ys = [p[1] / LARGER for p in box]
-                    if (ox > 0 and min(xs) < EDGE) or (
-                        ox + w < width and w - max(xs) < EDGE
-                    ):
+                boxes = [
+                    (
+                        text,
+                        float(sure),
+                        min(p[0] for p in box) / LARGER,
+                        min(p[1] for p in box) / LARGER,
+                        max(p[0] for p in box) / LARGER,
+                        max(p[1] for p in box) / LARGER,
+                    )
+                    for box, text, sure in found or []
+                ]
+                for text, sure, x0, y0, x1, y1 in joined(boxes):
+                    if (ox > 0 and x0 < EDGE) or (ox + w < width and w - x1 < EDGE):
                         continue
                     lines.append(
                         {
                             "text": text,
-                            "x": int(ox + min(xs)),
-                            "y": int(oy + min(ys)),
-                            "w": int(max(xs) - min(xs)),
-                            "h": int(max(ys) - min(ys)),
-                            "sure": float(sure),
+                            "x": int(ox + x0),
+                            "y": int(oy + y0),
+                            "w": int(x1 - x0),
+                            "h": int(y1 - y0),
+                            "sure": sure,
                             "pass": name,
                             "tx": ox,
                             "ty": oy,

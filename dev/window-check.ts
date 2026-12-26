@@ -472,6 +472,20 @@ async function storeProgram(): Promise<number> {
             ]),
           ),
         );
+      // The keys it holds, for the bound on the window's count of values.
+      if (u.pathname === "/keys")
+        return Response.json(
+          [...store.streams].flatMap(([name, s]) =>
+            name.startsWith("KV_")
+              ? s.msgs
+                  .filter((m) => !m.del)
+                  .map(
+                    (m) =>
+                      `${name.slice(3)} ${m.subject.replace(/^\$KV\.[^.]+\./, "")}`,
+                  )
+              : [],
+          ),
+        );
       // The stand-in for StarFleet Command (no usage rows), and a sample service that answers.
       // The stand-in for StarFleet Command: three requests of today, two for one Task and one for another, so the
       // pages that show spend through the router have something. `fleetctl spend` reads them as it reads the real one.
@@ -1262,6 +1276,21 @@ local_allowed = false
         return {};
       }
     };
+    // The window counts the values it holds: those of the store, and those it reads from this machine's own records until
+    // the store has caught up (mods/fleet-view/ownread.js), some of which the store does not have.
+    let ownKeys: string[] | undefined;
+    const mostValues = async (): Promise<number> => {
+      ownKeys ??= fc(["screen", "own", "--id", "window-check", "--view", SHOP])
+        .out.split("\n")
+        .filter((l) => l.startsWith("["))
+        .map((l) => (JSON.parse(l) as string[]).slice(0, 2).join(" "));
+      try {
+        const r = await fetch(`${storeUrl}/keys`);
+        return new Set([...((await r.json()) as string[]), ...ownKeys]).size;
+      } catch {
+        return 0;
+      }
+    };
     const s0 = await stats();
     note(
       `the store holds ${Object.values(s0).reduce((a, b) => a + b, 0)} values, put by the watcher's own feed code`,
@@ -1449,9 +1478,7 @@ local_allowed = false
           ...(second >= LIMITS.complete
             ? {
                 truth: {
-                  storeValues: `range:1..${Object.entries(await stats())
-                    .filter(([k]) => k !== "LOG")
-                    .reduce((n, [, v]) => n + v, 0)}`,
+                  storeValues: `range:1..${await mostValues()}`,
                 },
               }
             : {}),
@@ -1708,6 +1735,18 @@ local_allowed = false
       agentsDocs: agents.filter((a) => last(a.cwd ?? "") === DOCS).length,
       agentsSite: agents.filter((a) => last(a.cwd ?? "") === SITE).length,
       idle: state("idle"),
+      agentsDone: state("done"),
+      notWorking: agents.length - state("working"),
+      workingHere: state(
+        "working",
+        agents.filter((a) => last(a.cwd ?? "") !== SITE),
+      ),
+      degraded: `range:0..${twoCores ? 2 : 1}`,
+      templates: json<unknown[]>(
+        ["agent", "template", "list", "--json"],
+        [],
+        shop,
+      ).length,
       blocked: state("blocked"),
       agentsShop: inShop.length,
       workingShop: state("working", inShop),
@@ -1908,7 +1947,11 @@ local_allowed = false
                 (e as { data?: Record<string, unknown> }).data ?? {},
               ).filter((v): v is string => typeof v === "string"),
             ),
-            ...agents.map((a) => a.name ?? ""),
+            // the frame writes names in capitals
+            ...agents.flatMap((a) => [
+              a.name ?? "",
+              (a.name ?? "").toUpperCase(),
+            ]),
             // every item of the sample plan, and each id's parents ("P1", "P1.SS1")
             ...plan.items.flatMap((it) => {
               const id = String(it.id ?? "");
