@@ -23,8 +23,8 @@ import { readRoster } from "./fleet-roster.ts";
 import { linuxSecretBackend } from "./linux-secrets.ts";
 import { type MigrateOutcome, macSecretBackend } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 import { windowsSecretBackend } from "./windows-secrets.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
 export const SECRET_SERVICE = "fleetctl";

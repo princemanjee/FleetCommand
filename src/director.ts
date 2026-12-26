@@ -115,8 +115,8 @@ import {
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 

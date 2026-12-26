@@ -32,7 +32,6 @@ import { openHolds } from "./hold.ts";
 import { inboxTasks, listInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import { readPlan } from "./plan-store.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -42,6 +41,7 @@ import {
   type WakeQueuePaths,
   withdrawWakes,
 } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The ledger kind of a sweep the change check skipped. */
 export const SWEEP_SKIPPED_KIND = "supervisor.sweep_skipped";

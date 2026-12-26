@@ -25,8 +25,8 @@ import {
   claudeSessionIds,
   readClaudeLogFile,
 } from "./session-logs.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 import { buildUsage, isUnder, priceFor, rowCost } from "./usage.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const HISTORY_CACHE_VERSION = 2;
 /** The MemPalace part is read again after this long, or with `--refresh`. */

@@ -61,8 +61,8 @@ import {
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
-import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
 import { refuseRealWrite } from "./test-guard.ts";
+import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
 export const PLAN_DIR = ".fleet-plan";

@@ -47,6 +47,12 @@ import { runGitHidden } from "./git-run.ts";
 import { stripBom } from "./paths.ts";
 import { planTextProblem } from "./plan-share.ts";
 import {
+  clearUnreadable,
+  noteUnreadable,
+  UNMERGED_WHY,
+  unreadableLine,
+} from "./plan-unreadable.ts";
+import {
   answeringDecision,
   type Hold,
   type HoldState,
@@ -58,12 +64,6 @@ import {
   stampStatus,
   updatePlan,
 } from "./plan-store.ts";
-import {
-  clearUnreadable,
-  noteUnreadable,
-  UNMERGED_WHY,
-  unreadableLine,
-} from "./plan-unreadable.ts";
 import {
   hasGitHubOrigin,
   keepOutOfGit,

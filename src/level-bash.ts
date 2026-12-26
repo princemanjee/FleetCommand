@@ -1324,7 +1324,7 @@ export function runLevelHook(
   try {
     const r = judgeLevelCall(stdin, o);
     // A git command cut off by the limit can look like "there is none": out of time is a refusal.
-    if (r.code === 0 && performance.now() >= deadline)
+    if (performance.now() >= deadline)
       return {
         code: 2,
         message: levelRefusalMessage(

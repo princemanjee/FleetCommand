@@ -6,8 +6,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { runTemplateNew } from "../src/agent-template-new.ts";
+import {
+  EDIT_TOOLS,
+  ORCHESTRATOR_RANKS,
+  TEMPLATE_RANKS,
+} from "../src/agent-templates.ts";
+import { BASH_LIMITED_RANKS } from "../src/level-bash.ts";
+import { SHELL_HELD_CLASSES } from "../src/level-template.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
-import "./herdr-mod-mock.ts";
+import { setRecordElements } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
@@ -197,6 +204,74 @@ describe("the New agent builder (P27.SS4.SH1.T3)", () => {
   it("will not save before the check has answered or without a name", () => {
     const d = B.blankDraft();
     expect(B.saveBlockers(d, null).length).toBe(2);
+  });
+
+  // Task P28.SS2.SH1.T2: the page offered Commander, Lieutenant and Captain only.
+  it("offers every rank a template can have, top first, each with the guard's rule", () => {
+    expect(B.RANKS.map(([id]: [string]) => id)).toEqual(
+      TEMPLATE_RANKS.filter((r) => r !== "first-mate"),
+    );
+    expect(B.rankId("first-mate")).toBe("machine");
+    for (const rank of TEMPLATE_RANKS) {
+      const rule = B.rankRule(rank);
+      expect(rule).not.toBe("");
+      const orchestrator = ORCHESTRATOR_RANKS.includes(rank);
+      expect(`${rank}: ${rule.includes("edits no code")}`).toBe(
+        `${rank}: ${orchestrator}`,
+      );
+      expect(`${rank}: ${rule.includes("Every tool call is checked")}`).toBe(
+        `${rank}: ${BASH_LIMITED_RANKS.includes(rank)}`,
+      );
+      if (orchestrator && !BASH_LIMITED_RANKS.includes(rank))
+        for (const tool of EDIT_TOOLS) expect(rule).toContain(tool);
+      if (BASH_LIMITED_RANKS.includes(rank))
+        for (const cls of SHELL_HELD_CLASSES) expect(rule).toContain(cls);
+    }
+  });
+
+  it("an orchestrator's rank on a building template fails the check and names the template to start from", async () => {
+    const d = B.blankDraft();
+    d.slug = "my-commodore";
+    d.from = "back-end";
+    d.rank = "commodore";
+    const ask = async () =>
+      B.previewOf(asHp(await fleetctl(B.newCall(d, { dryRun: true, root }))));
+    const bad = await ask();
+    expect(bad.fields.rank).toBe("commodore");
+    expect(bad.ok).toBe(false);
+    expect(bad.problems.join("\n")).toContain("rank commodore) allows Edit");
+    expect(B.rankStart("commodore", d.from, bad)).toBe("commodore");
+    expect(B.rankStart("commander", d.from, bad)).toBe("");
+    d.from = "commodore";
+    const good = await ask();
+    // The stand-in home has none of its skills; nothing else is wrong with it.
+    expect(good.problems.filter((x: string) => !/skill/i.test(x))).toEqual([]);
+    expect(B.rankStart("commodore", d.from, good)).toBe("");
+  });
+
+  it("a line break typed in Role or Done means is a space in the template", () => {
+    const d = B.blankDraft();
+    d.role = " Builds screens\r\n  and checks them.\n";
+    d.done = "One\n\ntwo";
+    const o = B.newCall(d).options;
+    expect(o.role).toBe("Builds screens and checks them.");
+    expect(o.done).toBe("One two");
+  });
+
+  it("a button that is off takes no click", () => {
+    setRecordElements(true);
+    try {
+      const ops = (disabled: boolean) =>
+        lib
+          .button({ accent: "#ffffff" }, "b", "Save", () => {}, { disabled })
+          .__ops.map(([name]: [string]) => name) as string[];
+      expect(ops(false)).toContain("on_click");
+      expect(ops(true)).not.toContain("on_click");
+      expect(ops(true)).not.toContain("hover");
+      expect(ops(true)).toContain("cursor_not_allowed");
+    } finally {
+      setRecordElements(false);
+    }
   });
 
   it("reads kits from fleetctl's tables", () => {

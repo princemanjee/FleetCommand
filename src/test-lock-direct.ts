@@ -4,10 +4,10 @@
 // every run (test/preload.ts, bunfig.toml) calls `gateDirectTestRun`: a run of more than
 // FREE_TEST_FILES files waits for the lock, saying whose run holds it; a smaller run is free.
 import { CString, dlopen, read } from "bun:ffi";
+import { Glob } from "bun";
 import { afterAll } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { Glob } from "bun";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 
 /** The most test files a direct `bun test` runs without the lock. */

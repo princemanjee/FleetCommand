@@ -38,7 +38,6 @@ import {
 import { herdrHomeDir } from "./install.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { selfCommand } from "./self-command.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 import {
   checkFileWrite,
   checkShellWrite,
@@ -46,6 +45,7 @@ import {
   type WriteScope,
   writeRefusalMessage,
 } from "./write-guard.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const GUARD_REFUSED_EVENT = "guard.refused";
 /** Set in every Commander's environment: a Commander may not change the guard setting. */

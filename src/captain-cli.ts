@@ -16,10 +16,10 @@ import { agentsInWindow } from "./agent-window.ts";
 import { readBridgeLog } from "./bridge-log.ts";
 import {
   ackCaptainMessage,
+  captainBrief,
   CAPTAIN_TO_ADMIRAL,
   CAPTAIN_TO_FIRST_MATE,
   CaptainError,
-  captainBrief,
   FIRST_MATE_TO_CAPTAIN,
   type Party,
   sendCaptainMessage,

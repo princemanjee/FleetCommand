@@ -76,10 +76,10 @@ import {
   type PagesProbe,
 } from "./pages-source.ts";
 import { joinPath, normalizePath, type Platform, stripBom } from "./paths.ts";
-import { type PlanState, planState } from "./plan-gate.ts";
 import { planTextProblem, sharedPlanPath } from "./plan-share.ts";
-import { readPlan } from "./plan-store.ts";
 import { readUnreadable, unreadableLine } from "./plan-unreadable.ts";
+import { type PlanState, planState } from "./plan-gate.ts";
+import { readPlan } from "./plan-store.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 import { isReleaseInstall } from "./release-install.ts";
 import { enclosingRepo } from "./scratch.ts";

@@ -79,8 +79,8 @@ import {
   whyNotKnown,
   whyNotTrusted,
 } from "./tailnet-trust.ts";
-import { refuseRealWrite } from "./test-guard.ts";
 import { withTimeLimit } from "./time-limit.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const ROSTER_FILE = "fleet-members.json";
 

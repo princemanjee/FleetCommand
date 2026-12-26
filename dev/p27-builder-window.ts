@@ -221,6 +221,37 @@ try {
   go("open");
   await sleep(wait);
   shot("7-back-in-the-list");
+  // Task P28.SS2.SH1.T2: every rank with the guard's rule, Save greyed out with the reason beside it, long text wrapped.
+  const pause = () => sleep(Math.max(6000, wait / 2));
+  const long =
+    "Commodore for {task}: plans every Ship of its Space Station, hands each one to its Captain with plain Try it steps, reads what the Captains report, and sends one line of status up; it edits no code and asks its Admiral when two Ships need the same file.";
+  go("new");
+  go("name", "my-commodore");
+  go("from", "back-end");
+  go("bset", "rank=commodore");
+  await pause();
+  shot("8-commodore-on-a-building-template-save-is-off");
+  go("bsave");
+  await sleep(3000);
+  log.push(
+    `save while off wrote a file: ${existsSync(join(repo, ".fleet", "agents", "my-commodore.toml"))}`,
+  );
+  go("from", "commodore");
+  go("bset", `role=${long}`);
+  go("bset", `done=${long}`);
+  await pause();
+  shot("9-commodore-from-its-own-template-long-role");
+  go("way", "steps");
+  go("step", "4");
+  await sleep(3000);
+  shot("10-long-done-means");
+  go("way", "page");
+  go("bsave");
+  await sleep(wait / 2);
+  shot("11-commodore-saved");
+  log.push(
+    `my-commodore after save: ${JSON.stringify(show("my-commodore").source)}`,
+  );
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));
 } finally {

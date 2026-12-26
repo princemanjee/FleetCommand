@@ -34,14 +34,14 @@ import {
   dataPart,
 } from "./services-data.ts";
 import { type FactsRequest, readFacts } from "./services-facts.ts";
+import { type JoinRequest, joinFleet, leaveFleet } from "./services-join.ts";
+import { type ReadRequest, readServicesHere } from "./services-read.ts";
 import {
   namesHere,
   runHere,
   type ServicesFleet,
   syncList,
 } from "./services-fleet.ts";
-import { type JoinRequest, joinFleet, leaveFleet } from "./services-join.ts";
-import { type ReadRequest, readServicesHere } from "./services-read.ts";
 import {
   type Change,
   choices,

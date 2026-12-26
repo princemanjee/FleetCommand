@@ -1218,7 +1218,7 @@ describe("the hook Claude Code runs before each shell command (fleetctl guard le
       limitMs: 0,
     });
     expect(r.code).toBe(2);
-    expect(r.message).toContain("nothing runs unchecked");
+    expect(r.message).toContain("the guard could not finish its check in 0 s");
     expect(
       runLevelHook(call("git status", plain), { level: "captain" }),
     ).toEqual({ code: 0 });

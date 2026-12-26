@@ -36,13 +36,13 @@ import {
   levelReportLines,
   loadLevelTemplate,
 } from "./level-template.ts";
+import type { PluginInstaller } from "./template-skills.ts";
 import {
   findItem,
   findRepoRoot,
   PlanError,
   requirePlan,
 } from "./plan-store.ts";
-import type { PluginInstaller } from "./template-skills.ts";
 
 export const ADMIRAL_USAGE = `Usage: fleetctl admiral start <planet-id> [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--show | --headless] [--json]
        fleetctl admiral stop <planet-id> [--repo DIR] [--json]
