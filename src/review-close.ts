@@ -31,6 +31,7 @@ import {
   OLD_AUTO_WORDS,
   UNBLOCK_TEXT,
 } from "./decision-files.ts";
+import { readRefQuick, symbolicRefQuick } from "./git-refs.ts";
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import { autoLandOn, mergeLineClash } from "./land.ts";
@@ -92,19 +93,23 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
   return { ok: r.code === 0, out: r.out.trim() };
 }
 
+// Task P10.SS1.SH1.T237: the watcher runs this for every Task in review on every pass. A ref is read from disk
+// (src/git-refs.ts) and git is asked only when the disk cannot say.
 function refSha(root: string, ref: string): string | undefined {
+  const quick = readRefQuick(root, ref);
+  if (quick !== null) return quick;
   const r = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
   return r.ok && r.out !== "" ? r.out : undefined;
 }
 
 /** The default branch's tips (local and origin's), whichever exist. */
-function defaultTips(root: string): string[] {
+export function defaultTips(root: string): string[] {
   let name: string | undefined;
-  const head = git(root, [
-    "symbolic-ref",
-    "--quiet",
-    "refs/remotes/origin/HEAD",
-  ]);
+  const quick = symbolicRefQuick(root, "refs/remotes/origin/HEAD");
+  const head =
+    quick !== null
+      ? { ok: quick !== undefined, out: quick ?? "" }
+      : git(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]);
   if (head.ok && head.out.startsWith("refs/remotes/origin/"))
     name = head.out.slice("refs/remotes/origin/".length);
   const names = name !== undefined ? [name] : ["main", "master"];

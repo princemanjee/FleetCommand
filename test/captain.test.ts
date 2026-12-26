@@ -254,7 +254,7 @@ describe("the Captain's brief", () => {
     expect(brief).toContain("at most 2 Commanders active at once");
     // The Captain reports up the chain of command to its Planet's Admiral (decision D18).
     expect(brief).toContain("When you must ask the Admiral of P1");
-    expect(brief).toContain('fleetctl captain send big "<line>" --to admiral');
+    expect(brief).toContain("fleetctl captain send big '<line>' --to admiral");
     expect(brief).not.toContain("--to first-mate");
     expect(brief).toContain("fleetctl inbox list big");
     expect(brief).not.toContain(repo);
@@ -597,7 +597,13 @@ describe.skipIf(findHc() === undefined)(
         ).terminals;
 
       // Every Ship has a Captain (decision D18): the two-Task Ship gets one too.
-      const small = await captain(["start", "small", "--repo", repo]);
+      const small = await captain([
+        "start",
+        "small",
+        "--repo",
+        repo,
+        "--headless",
+      ]);
       expect(small.code).toBe(0);
       expect(await captains()).toHaveLength(1);
       expect((await captain(["stop", "small", "--repo", repo])).code).toBe(0);
@@ -613,9 +619,18 @@ describe.skipIf(findHc() === undefined)(
         "2",
         "--json",
       ]);
-      expect(started.err).toEqual([]);
+      // The throwaway home has no plugins, so the start says which of the captain template's
+      // skills it began without (task P28.SS2.SH1.T1); nothing else is said.
+      expect(
+        started.err.filter((l) => !l.includes("template captain: started")),
+      ).toEqual([]);
       expect(started.code).toBe(0);
       const info = JSON.parse(started.out.join("\n"));
+      expect(info.template).toMatchObject({
+        template: "captain",
+        model: "opus",
+        effort: "high",
+      });
       const found = await captains();
       expect(found).toHaveLength(1);
       expect(found[0]?.address).toBe(info.address);

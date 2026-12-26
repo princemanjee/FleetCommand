@@ -379,6 +379,16 @@ describe.skipIf(hc === undefined)("in a private core", () => {
     const harness = { program: process.execPath, args: [fake] };
     const contract = join(p.home, "contract.md");
     writeFileSync(contract, "# contract\n");
+    // `hq` builds a new First Mate from the machine agent template (task P28.SS2.SH1.T1): the
+    // skills it names are in this made-up home, so the start has nothing to warn about.
+    for (const skill of ["prm-rules", "decide-as-prm", "write-as-prm"]) {
+      const d = join(p.home, ".claude", "skills", skill);
+      mkdirSync(d, { recursive: true });
+      writeFileSync(
+        join(d, "SKILL.md"),
+        `---\nname: ${skill}\ndescription: A stand-in skill.\n---\n\nStand-in.\n`,
+      );
+    }
     const savedHome = process.env.FLEET_HOME;
     process.env.FLEET_HOME = fleetHome;
     const core = startPrivateCore(hc as string);
