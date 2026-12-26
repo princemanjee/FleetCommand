@@ -461,6 +461,7 @@ export async function runHqCommand(
     let mate = await listMate();
     let launched = false;
     let resumed = false;
+    let inShell: string | undefined;
     const warnings: string[] = [];
     // Its program was lost and the core put a shell in its place (task P30.SS1.SH1.T95): no First Mate to attach to.
     if (mate !== undefined && agentMissingHere(mate)) {
@@ -478,7 +479,10 @@ export async function runHqCommand(
         launched = true;
         resumed = back.how === "resume";
         warnings.push(...back.warnings);
-      } else if ("why" in back) {
+      } else if (back.did === "held") {
+        mate = back.terminal;
+        inShell = back.why;
+      } else if (back.did === "failed") {
         o.err(
           `fleetctl hq: the First Mate's program was lost and could not be started again: ${back.why}`,
         );
@@ -577,15 +581,18 @@ export async function runHqCommand(
         space: space ?? null,
         tab: tab ?? null,
         placed: launched || place.placed,
+        ...(inShell === undefined ? {} : { left_alone: inShell }),
         warnings,
       },
-      resumed
-        ? `started the First Mate again as ${mate.address}, in its last conversation`
-        : launched
-          ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
-          : place.placed
-            ? `attached to the First Mate at ${mate.address} and gave it its place in the Herdr window (space ${space}, tab ${tab}) without restarting it`
-            : `attached to the First Mate at ${mate.address}`,
+      inShell !== undefined
+        ? `attached to the First Mate's terminal at ${mate.address} and started nothing: ${inShell}. End that program and the First Mate is started again`
+        : resumed
+          ? `started the First Mate again as ${mate.address}, in its last conversation`
+          : launched
+            ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
+            : place.placed
+              ? `attached to the First Mate at ${mate.address} and gave it its place in the Herdr window (space ${space}, tab ${tab}) without restarting it`
+              : `attached to the First Mate at ${mate.address}`,
     );
     for (const x of warnings) o.err(`fleetctl hq: ${x}`);
     return warnings.some((x) => x.startsWith("watcher:")) ? 1 : 0;

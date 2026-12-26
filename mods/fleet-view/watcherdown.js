@@ -60,7 +60,7 @@ export function firstMateNote(r, now = Date.now()) {
   }
   if (r.state === "failed") return { kind: "failed", text: `${seen} and could not be started again: ${r.why ?? "no reason was given"}. To start it yourself, run: fleetctl hq` };
   // One that a person starts by hand is seen running within seconds.
-  if (r.state === "held" && now - lost > DOWN_AFTER) return { kind: "held", text: `${seen} and was not started again: ${r.why ?? "its terminal is in use"}. To start it now, run: fleetctl hq` };
+  if (r.state === "held" && now - lost > DOWN_AFTER) return { kind: "held", text: `${seen} and was not started again: ${r.why ?? "its terminal is in use"}. End that program and the First Mate is started again by itself.` };
   return null;
 }
 
