@@ -561,8 +561,12 @@ export class Chat {
     const live = liveInboxNow(p.name, task);
     const mine = live ? (this.convCopies ?? [p.slug]).map((s) => cachedSpacedock(s)).find((x) => x?.path && isLocalFleet(x.fleet)) : null;
     // `own`: the rows of the last inbox read that worked; until one did, this machine's come from the copy too.
-    const linesOf = (own) => inboxLines([...(live ?? []).filter((r) => !own || !r.here), ...(own ?? [])], task, name)
-      .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+    // A message carried here from another machine is in both under one request, and is this machine's line (P30.SS1.SH1.T85).
+    const linesOf = (own) => {
+      const held = new Set((own ?? []).map((r) => r?.request).filter(Boolean));
+      return inboxLines([...(live ?? []).filter((r) => !own || (!r.here && !held.has(r.request))), ...(own ?? [])], task, name)
+        .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+    };
     const kept = this.boxInbox[name];
     if (live) this.boxInbox[name] = { at: 0, busy: false, own: null, failed: false, ...kept, lines: linesOf(kept?.own ?? null) };
     if (live && !mine) { this.boxInbox[name].failed = false; return; }

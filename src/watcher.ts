@@ -117,6 +117,14 @@ import {
   newInboxTracker,
   readReceipts,
 } from "./inbox.ts";
+import {
+  type CarryCall,
+  type CarryRuntime,
+  carriedTasks,
+  carryStep,
+  fleetCall,
+  newCarryRuntime,
+} from "./inbox-carry.ts";
 import { tellUnread } from "./inbox-unread.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
@@ -154,6 +162,7 @@ import {
   type HomePullResult,
   pullFromHome,
 } from "./plan-home.ts";
+import { readPlan } from "./plan-store.ts";
 import {
   syncTaskVerifications,
   VERIFY_KIND,
@@ -585,6 +594,8 @@ export interface WatchOptions {
    * once it is idle, and a delivered one is completed (task P18.SS1.SH1.T1); `null` never. Default 5 s.
    */
   inboxMs?: number | null;
+  /** How another machine's inbox is reached (task P30.SS1.SH1.T85); tests pass a stand-in. */
+  carry?: CarryCall;
   /**
    * How long a Commander may stay idle (nothing queued, native session ready) before its terminal is closed and it
    * is asleep (task P16.SS2.SH1.T1, src/idle-sleep.ts); `null` never. Default: the fleet setting
@@ -786,6 +797,7 @@ async function inboxDeliverPass(
   o: WatchOptions,
   tracker: InboxTracker,
   wakeTried: Map<string, number> = new Map(),
+  carrying: CarryRuntime = newCarryRuntime(),
 ): Promise<void> {
   const work: { root: string; task: string; spacedock: string }[] = [];
   for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
@@ -799,9 +811,10 @@ async function inboxDeliverPass(
     } catch {
       continue;
     }
+    const away = carriedTasks(receipts);
     for (const task of tasks) {
       try {
-        if (hasOpenMessage(s.path, task, receipts)) {
+        if (away.has(task) || hasOpenMessage(s.path, task, receipts)) {
           let name = s.name;
           try {
             name = spacedockNameOf(
@@ -828,8 +841,16 @@ async function inboxDeliverPass(
     const client = createHcClient(session);
     await client.hello();
     const ops = createTerminalOps(client);
+    // Each project's plan is read at most once a pass, and only for a message whose agent is not in sight.
+    const plans = new Map<string, ReturnType<typeof readPlan>>();
+    const call =
+      o.carry ??
+      fleetCall({
+        ...(o.connect === undefined ? {} : { connect: o.connect }),
+        ...homeOpt(o),
+      });
     for (const w of work) {
-      const { terminals } = await client.call("terminal.list", {
+      const { terminals, machines } = await client.call("terminal.list", {
         labels: {
           [LABEL_TASK]: w.task,
           [LABEL_SPACEDOCK]: w.spacedock,
@@ -837,6 +858,15 @@ async function inboxDeliverPass(
         },
       });
       const agent = commanderAmong(terminals);
+      // An agent on another machine is given its messages by that machine's inbox (task P30.SS1.SH1.T85).
+      carryStep(w, agent, machines ?? [], carrying, {
+        call,
+        plan: () => {
+          if (!plans.has(w.root)) plans.set(w.root, readPlan(w.root));
+          return plans.get(w.root);
+        },
+        ...(o.log === undefined ? {} : { log: o.log }),
+      });
       // A message to an asleep Commander resumes it first (task P16.SS2.SH1.T1); the message is typed on a later
       // pass, once the woken Commander is idle.
       if (agent === undefined) await wakeForInbox(client, w, o, wakeTried);
@@ -1466,6 +1496,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastAnswers = 0;
   let lastInbox = 0;
   const inboxTracker = newInboxTracker();
+  const carrying = newCarryRuntime();
   const wakeTried = new Map<string, number>();
   const sleepHome = o.fleetHome ?? getFleetHome();
   let sleepAfter: number | null =
@@ -1589,7 +1620,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         Date.now() - lastInbox >= (o.inboxMs ?? INBOX_EVERY_MS)
       ) {
         lastInbox = Date.now();
-        await inboxDeliverPass(o, inboxTracker, wakeTried);
+        await inboxDeliverPass(o, inboxTracker, wakeTried, carrying);
       }
       // Idle sleep (task P16.SS2.SH1.T1): the setting is read again each minute unless `sleepAfterMs` sets it.
       if (

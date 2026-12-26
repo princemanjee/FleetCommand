@@ -47,7 +47,7 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | sweep | sweep | The First Mate's timed pass over every stopped Commander, every `supervisor_sweep_minutes`; skipped by the change check when nothing changed. |
 | lesson scan | lesson scan | A pass that reads recent reports, decisions and rejections and proposes lessons to the owner as one choice on the Decisions page. |
 | recovery preflight | recovery preflight | The read-only check of whether a Commander's native session can be resumed: ready, empty, missing or unavailable (ADR 0006). |
-| inbox receipt | inbox receipt | The record of one inbox message's progress: accepted, delivered (handed over at the Commander's next step, or typed in while it was idle) and completed (acted on). |
+| inbox receipt | inbox receipt | The record of one inbox message's progress: accepted, delivered (handed over at the Commander's next step, or typed in while it was idle) and completed (acted on). For a Commander on another Sector they come back to the sender's inbox. |
 | disk guard | disk guard | The dispatch check that refuses to make a Berth when the Sector's free disk is under `min_free_disk_gb`. |
 | secret request | secret request | A Commander asking for a secret by name; the owner answers on a FleetView card and the secret is written to the Berth's ignored `.env`, never into a transcript. |
 | preview | preview | A localhost address on the Mac forwarded to a dev server a Commander runs on another Sector (`fleetctl preview`). |
