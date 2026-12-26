@@ -12,7 +12,7 @@ import {
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
-  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread,
+  berthHome, fleetLabel, isLocalFleet, chatNote, chatUnread, startRefused, startPending, refusalText, fitTemplate, useFitTemplate,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
@@ -601,6 +601,20 @@ export function workerOf(p, x) {
   const c = (p?.agents ?? []).find((a) => a?.commander && String(a.task ?? "") === String(x.id));
   return c?.name ?? x.agent;
 }
+// Whom the Terminal tab's Start agent button starts, or null for no button. A Task with an agent template names the
+// template as its worker, which is no agent card: its assignee's card then, else the name alone, and dispatch builds
+// the agent from the template (task P30.SS2.SH5.T4: there was no button, so nothing could be started from the panel).
+export function startableAgent(p, x) {
+  const who = workerOf(p, x);
+  if (!who || x.status === "done") return null;
+  return p.agents?.find((a) => a.name === who) ?? p.agents?.find((a) => a.name === x.assignee) ?? { name: who };
+}
+// `kind` is "build" from the Start as build button, so a template that cannot write is refused; Start agent names none.
+export function startTaskAgent(p, x, kind) {
+  const agent = startableAgent(p, x);
+  // No notice until fleetctl answers: the panel says Starting, then the refusal or the agent, one at a time.
+  if (agent) startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id, kind, onStarted: () => toast(`Started ${agent.name}`, `On task #${x.id}`, "info") });
+}
 function terminalTab(host, t, p, x, w, live, events) {
   const who = workerOf(p, x);
   const agent = who ? p.agents?.find((a) => a.name === who) : null;
@@ -608,21 +622,26 @@ function terminalTab(host, t, p, x, w, live, events) {
   const tools = (host.tpEvents ?? []).filter((e) => e.type === "tool" && e.from === x.agent && (e.task == null || String(e.task) === String(x.id))).slice(-8);
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
   return v_flex().gap(12)
-    .child(h_flex().h(T.h.rowTall).gap(8).items_center()
+    // The buttons go to a second row when the panel is narrow: they lay over the agent's name and state (P30.SS2.SH5.T4).
+    .child(h_flex().flex_wrap().min_h(T.h.rowTall).gap(8).items_center()
       .child(agentAvatar(t, x.agent ?? "?", live, 24, p.slug))
-      .child(v_flex().flex_1().min_w(0)
+      .child(v_flex().flex_1().min_w(140)
         .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(who && who !== x.agent ? `${x.agent} · ${who}` : x.agent ?? "Unassigned"))
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))
           .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
       .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
       .when(Boolean(w) && !w.pruned && Boolean(w.path) && !w.machine && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-shell", "Open live shell", () => { openTermShell(x.id, `Shell · #${x.id}`); }, { small: true, iconName: "terminal" })))
-      .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
-        if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
-      }, { small: true, iconName: "play" })))
+      .when(!live && isEngineProject(p) && Boolean(startableAgent(p, x)), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => startTaskAgent(p, x), { small: true, iconName: "play" })))
+      .when(!live && isEngineProject(p) && Boolean(startableAgent(p, x)), (el) => el.child(button(t, "mp-tp-term-build", "Start as build", () => startTaskAgent(p, x, "build"), { small: true })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && Boolean(p.fm), (el) => el.child(agent.startReq?.state === "pending"
         ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)
         : button(t, "mp-tp-term-req", "Ask firstmate to start it", () => { askFirstmateStart(p, agent, `asked from task #${x.id}`); }, { small: true, iconName: "play" })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && !p.fm, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Ended. Start it in its Herdr space."))))
+    .when(!live && startPending(p, x.id), (el) => el.child(div().id("mp-tp-term-starting").text_size(T.text.sm).text_color(t.dim).child("Starting…")))
+    // Why the last start was refused, whole: the notice shows only its first words.
+    .when(!live && Boolean(startRefused(p, x.id)), (el) => el.child(div().id("mp-tp-term-refused").w_full().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(BAD)
+      .child(`Not started. ${refusalText(startRefused(p, x.id))}`)))
+    .when(!live && Boolean(fitTemplate(startRefused(p, x.id))), (el) => el.child(h_flex().child(button(t, "mp-tp-term-use", `Use ${fitTemplate(startRefused(p, x.id))}`, () => useFitTemplate(p, x.id), { small: true, primary: true }))))
     .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(isEngineProject(p) ? `No Commander on this task. fleetctl dispatch ${x.id} puts one on it.` : "Assign an agent to work on this task (… → Reassign).")))
     .when(Boolean(w), (el) => el.child(h_flex().min_h(T.h.rowDense).gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
