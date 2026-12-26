@@ -62,7 +62,16 @@ export const forgetPlan = (key) => { E.last.delete(key); };
 export const GONE = "The plan reads as empty now: its file may be away. This is how it last was; an edit you are typing is kept.";
 
 /** An id as a text that sorts by its numbers ("P2" before "P10"); this engine's localeCompare does not. */
-export const idPlace = (id) => str(id).replace(/\d+/g, (d) => d.padStart(7, "0"));
+export function idPlace(id) {
+  const k = str(id);
+  let p = PLACES.get(k);
+  if (p === undefined) {
+    if (PLACES.size > 20000) PLACES.clear();
+    PLACES.set(k, p = k.replace(/\d+/g, (d) => d.padStart(7, "0")));
+  }
+  return p;
+}
+const PLACES = new Map(); // kept: a build asks for every row's several times, within the runtime's limit for one slice
 /** Siblings in the owner's order, as src/plan-order.ts has them: by `order` (two alike by id), those without one after them, as the plan has them. */
 export function inMyOrder(list) {
   const n = (x) => (typeof x?.order === "number" && Number.isFinite(x.order) ? x.order : Infinity);
@@ -166,6 +175,14 @@ const isTask = (x) => x.level === "task" || !x.level;
 export function workPlaces(v) {
   const num = (x) => (typeof x.ref === "number" ? x.ref : Number.MAX_SAFE_INTEGER);
   const byRef = (lists) => {
+    // One Task each, a Ship's own: a plain sort gives the same, where taking the first of hundreds each time does not fit a slice.
+    if (lists.every((l) => l.length < 2)) {
+      return lists.flat().sort((a, b) => {
+        if (num(a) !== num(b)) return num(a) - num(b);
+        const p = idPlace(a.id), q = idPlace(b.id);
+        return p < q ? -1 : p > q ? 1 : 0;
+      });
+    }
     const heads = lists.filter((l) => l.length).map((list) => ({ list, n: 0 })), out = [];
     while (heads.length) {
       let best = 0;
