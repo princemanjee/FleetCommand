@@ -7,9 +7,9 @@
 // describe the job come in P27.SS4.SH1.T5), so a user can switch way without losing a choice.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { demo, hp, button, card, cardHeader, iconEl, OK, WARN, BAD, liveHandle, pause } from "./lib.js";
-import { segmented, switchEl } from "./form.js";
+import { longBox, longBoxState, segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as TM from "./templatesmodel.js";
 import * as B from "./buildermodel.js";
@@ -52,13 +52,7 @@ function sampleReply(call) {
 async function ensureInputs() {
   await null;
   const make = (k, placeholder) => { S.inputs[k] = liveHandle(S.inputs[k]); if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder }); } catch { S.ask = 0; } } };
-  // Long text: the box wraps and grows with it, from two rows to eight.
-  const makeLong = (k, placeholder) => {
-    S.inputs[k] = liveHandle(S.inputs[k]);
-    if (S.inputs[k]) return;
-    try { S.inputs[k] = TextareaState.new({ placeholder, rows: 2 }); } catch { S.ask = 0; return; }
-    try { S.inputs[k].set_soft_wrap(true); S.inputs[k].set_auto_grow(2, 8); } catch {}
-  };
+  const makeLong = (k, placeholder) => { try { S.inputs[k] = longBoxState(liveHandle(S.inputs[k]), placeholder); } catch { S.ask = 0; } };
   make("slug", "Name, lower-case words joined by -"); make("title", "Title (optional)"); makeLong("role", "What this agent does");
   make("model", "Model"); makeLong("done", "What done means"); make("skill", "Add a skill"); make("tool", "Add a tool");
   make("job", "For example: review pull requests for Godot netcode and report, change nothing");
@@ -248,7 +242,7 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
   const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text)).child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
   const inputEl = (k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
     .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
-  const longEl = (k) => (S.inputs[k] ? Textarea.new(S.inputs[k]).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground) : div());
+  const longEl = (k) => (S.inputs[k] ? longBox(t, S.inputs[k]) : div());
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .when(Boolean(tip), (e) => e.tooltip(tip))

@@ -4,6 +4,7 @@
 // A draft turns into the `fleetctl agent template new` call (dry-run for the live preview, real for the save);
 // the preview is fleetctl's own `--dry-run --json` answer, never a copy of its rules made here.
 // No UI and no fleetctl in this file, so a test can check all of it.
+import { oneLine } from "./templatesmodel.js";
 
 export const WAYS = [
   { id: "page", title: "One page", ready: true },
@@ -57,9 +58,6 @@ export const rankStart = (rank, from, preview) => {
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === "string" ? x : "");
-// Role and Done means wrap in a box of several rows; a line break typed there is a space in the template.
-const oneLine = (x) => x.replace(/\s*[\r\n]+\s*/g, " ").trim();
-
 // "" and null mean "leave it to the template it starts from"; a value means "I chose this".
 export function blankDraft() {
   return {
