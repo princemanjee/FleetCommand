@@ -70,12 +70,14 @@ export function changesOf(draft, orig) {
 }
 export const isDirty = (draft, orig) => Object.keys(changesOf(draft, orig)).length > 0;
 
+// Role and Done means wrap in a box of several rows; a line break typed there is a space in the template.
+export const oneLine = (x) => String(x ?? "").replace(/\s*[\r\n]+\s*/g, " ").trim();
 // The `agent template set` call for a save: `--scope project|fleet`, and a reason for the Task a fleet save opens.
 // An empty list is sent as an empty value, which clears the field.
 export function setCall(slug, changes, { scope = "project", why = "", root = "" } = {}) {
   const options = { scope: scope === "fleet" ? "fleet" : "project" };
   if (root) options.root = root;
-  if ("role" in changes) options.role = changes.role;
+  if ("role" in changes) options.role = oneLine(changes.role);
   if ("class" in changes) options.class = changes.class;
   if ("model" in changes) options.model = changes.model;
   if ("effort" in changes) options.effort = changes.effort;
@@ -83,7 +85,7 @@ export function setCall(slug, changes, { scope = "project", why = "", root = "" 
   if ("tools" in changes) options.tools = changes.tools.join(",");
   if ("mcp" in changes) options.mcp = changes.mcp.join(",");
   if ("machines" in changes) options.machines = changes.machines.join(",");
-  if ("done" in changes) options.done = changes.done;
+  if ("done" in changes) options.done = oneLine(changes.done);
   if (changes.readOnly === true) options["read-only"] = true;
   if (scope === "fleet" && String(why).trim()) options.why = String(why).trim();
   return { positional: ["agent", "template", "set", slug], options };
