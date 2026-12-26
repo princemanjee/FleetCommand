@@ -17,11 +17,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import {
   AdapterError,
-  agentMissingHere,
   CLASS_LABEL,
   findShipClass,
   launchAgent,
 } from "./adapters.ts";
+import { onlyShellIn } from "./agent-here.ts";
 import { CharterError, charterFile, loadCharter } from "./charter.ts";
 import {
   herdrAppWindow,
@@ -464,7 +464,7 @@ export async function runHqCommand(
     let inShell: string | undefined;
     const warnings: string[] = [];
     // Its program was lost and the core put a shell in its place (task P30.SS1.SH1.T95): no First Mate to attach to.
-    if (mate !== undefined && agentMissingHere(mate)) {
+    if (mate !== undefined && onlyShellIn(mate)) {
       const back = await bringFirstMateBack(
         client,
         watcherPaths(getFleetHome()).dir,

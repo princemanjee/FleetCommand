@@ -437,7 +437,7 @@ export const CLASS_LABEL = "fleet.class";
 export const TUNNEL_LABEL = "fleet.tunnel";
 
 /** On an agent started for a task: the task's id (the label dispatch sets as LABEL_TASK). */
-const TASK_LABEL = "fleet.task";
+export const TASK_LABEL = "fleet.task";
 
 /** On an agent: the spacedock it works in (the label dispatch sets as LABEL_SPACEDOCK). */
 const SPACEDOCK_LABEL = "fleet.spacedock";
@@ -1391,7 +1391,7 @@ const SHELLS = new Set([
 ]);
 
 /** A shell at its own prompt: not one that runs a script or a command and then ends. */
-function isPromptShell(argv: readonly string[] | undefined): boolean {
+export function isPromptShell(argv: readonly string[] | undefined): boolean {
   const [program, ...args] = argv ?? [];
   if (program === undefined) return false;
   const name = (program.split(/[\\/]/).at(-1) ?? "")

@@ -22,12 +22,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   agentMissingHere,
   CLASS_LABEL,
-  closeIfAgentMissing,
+  closeAgent,
   findShipClass,
   type LaunchDeps,
   launchAgent,
   type ShipClass,
 } from "./adapters.ts";
+import { onlyShellIn } from "./agent-here.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { waitForSession } from "./native-session.ts";
@@ -257,6 +258,14 @@ export async function bringFirstMateBack(
       (t) => t.state !== "finished" && !t.address.includes("/"),
     );
 
+  /**
+   * No First Mate in it. A shell in which one ended by itself still shows its status: only a person's `fleetctl hq`
+   * starts it again there (task P30.SS1.SH1.T96), the watcher leaves it as it was left.
+   */
+  const missing = (t: Terminal): boolean =>
+    !t.address.includes("/") &&
+    (deps.asked === true ? onlyShellIn(t, deps.children) : agentMissingHere(t));
+
   const here = await listHere();
   const was = readMateRecord(watcherDir);
   /** The record of a loss that is not over yet. */
@@ -264,7 +273,7 @@ export async function bringFirstMateBack(
     was !== undefined && ["starting", "failed", "held"].includes(was.state)
       ? was
       : undefined;
-  if (here.some((t) => !agentMissingHere(t))) {
+  if (here.some((t) => !missing(t))) {
     if (open !== undefined) save({ ...open, state: "running" });
     return { did: "nothing" };
   }
@@ -334,11 +343,11 @@ export async function bringFirstMateBack(
       const last = await client.call("terminal.get", {
         terminal: shell.address,
       });
-      if (agentMissingHere(last)) {
+      if (missing(last)) {
         const now = await heldBy(last);
         if (now !== undefined) return now;
+        await closeAgent(client, shell.address);
       }
-      await closeIfAgentMissing(client, shell.address);
     }
     const { [CLASS_LABEL]: _class, ...own } = labels;
     const l = await (deps.launch ?? launchAgent)(
@@ -366,9 +375,7 @@ export async function bringFirstMateBack(
   } catch (e) {
     const why = words(e);
     // Another start at the same moment may have won, or only the first message was not taken.
-    const live = (await listHere().catch(() => [])).find(
-      (t) => !agentMissingHere(t),
-    );
+    const live = (await listHere().catch(() => [])).find((t) => !missing(t));
     if (live === undefined) {
       save({ ...rec, state: "failed", why });
       return { did: "failed", why };
