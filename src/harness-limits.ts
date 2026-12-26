@@ -20,6 +20,15 @@ export interface HarnessLimits {
   mcp?: readonly string[];
   /** The template is read-only. */
   readOnly?: boolean;
+  /**
+   * An orchestrator level (task P28.SS2.SH1.T1): the launch keeps the user's own settings, so
+   * its plugin skills and the owner's instructions stay, and it keeps the program's built-in
+   * tools (Agent, Skill, ToolSearch, AskUserQuestion and the rest): the tool list is approved
+   * without a prompt and cuts nothing. A worker's launch is strict (D-AT1).
+   */
+  keepUserSettings?: boolean;
+  /** Tools turned off for this launch whatever else is on (an orchestrator that edits no code). */
+  denyTools?: readonly string[];
 }
 
 export interface LimitsContext {
@@ -353,12 +362,25 @@ export function claudeLimits(
         `effort ${l.effort}: ${harness} takes ${CLAUDE_EFFORTS.join(", ")}`,
       );
   }
-  if (l.tools !== undefined) {
+  if (l.tools !== undefined && l.keepUserSettings === true) {
+    // An orchestrator level: `--tools` would take away every built-in tool it does not name
+    // (Agent, Skill, ToolSearch, AskUserQuestion, Monitor), so the list only approves.
+    r.extraArgs.push(`--allowedTools=${l.tools.join(",")}`);
+    r.applied.push(
+      `tools ${l.tools.join(", ")} approved without a prompt (--allowedTools); the built-in tools stay`,
+    );
+  } else if (l.tools !== undefined) {
     const names = unique(l.tools.map(toolName));
     // The `=` form: both options take a list and would swallow a following argument.
     r.extraArgs.push(`--tools=${names.join(",")}`);
     r.extraArgs.push(`--allowedTools=${l.tools.join(",")}`);
     r.applied.push(`tools ${l.tools.join(", ")} (--tools, --allowedTools)`);
+  }
+  if (l.denyTools !== undefined && l.denyTools.length > 0) {
+    r.extraArgs.push(`--disallowedTools=${l.denyTools.join(",")}`);
+    r.applied.push(
+      `tools turned off: ${l.denyTools.join(", ")} (--disallowedTools)`,
+    );
   }
   if (l.mcp !== undefined) {
     r.extraArgs.push("--strict-mcp-config");
@@ -385,6 +407,12 @@ export function claudeLimits(
         ? "MCP servers: none (--strict-mcp-config)"
         : `MCP servers: only ${named.join(", ")} (--strict-mcp-config)`,
     );
+  }
+  if (l.keepUserSettings === true) {
+    r.applied.push(
+      "settings: the user's own kept, with its plugins and skills (an orchestrator level)",
+    );
+    return r;
   }
   // Strict (D-AT1): the user's settings, plugins and skills are left out. `local` stays: the
   // Berth's guard and permission hooks are in `.claude/settings.local.json`. What the owner
