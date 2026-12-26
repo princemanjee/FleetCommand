@@ -176,7 +176,6 @@ async function afterRestart(where: keyof typeof open) {
 const texts = (c: Any): string[] => c.visible().map((e: Any) => e.text);
 
 beforeAll(async () => {
-  undo = keepModState();
   tmp = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-p30-t91-")));
   process.env.FLEET_HOME = joinPath(p, tmp, "home");
   repo = joinPath(p, tmp, "FleetCommand");
@@ -192,6 +191,8 @@ beforeAll(async () => {
   keep = await load("ownerkeep.js");
   core = await load("ownerinputs.js");
   counts = await load("counts.js");
+  // After the mod is loaded: what it keeps for the whole process is put back, not removed (the next file reads it).
+  undo = keepModState();
   setHomes({
     home: joinPath(p, tmp, "user-home"),
     appHome: joinPath(p, tmp, "app-home"),
@@ -522,58 +523,123 @@ describe("T91: a question that is on the Decisions page", () => {
     ts: "2026-12-25T23:25:08.143Z",
     text: "One question for you is on the Decisions page: may I commit and push it on the agent's own branch? I recommend yes.",
   };
-  const answered = [
-    { id: "P1.SS1.SH1.T1.D1", at: "2026-12-25T20:00:00.000Z", option: "No" },
-    {
-      id: "P30.SS1.SH1.T85.D1",
-      at: "2026-12-25T23:42:00.000Z",
-      option: "Yes, commit and push",
-      words: "",
-    },
-  ];
+  const commit = {
+    id: "P30.SS1.SH1.T85.D1",
+    title: "Commit and push the agent's work on its own branch?",
+    open: false,
+    at: "2026-12-25T23:42:00.000Z",
+    option: "Yes, commit and push",
+    words: "",
+  };
+  // Answered before the message was written: it cannot be the one the message is about.
+  const earlier = {
+    id: "P1.SS1.SH1.T1.D1",
+    title: "Publish the docs update?",
+    open: false,
+    at: "2026-12-25T20:00:00.000Z",
+    option: "No",
+  };
+  const other = {
+    id: "P24.SS1.SH1.T2.D1",
+    title: "Take the test page down from the public site?",
+    open: false,
+    at: "2026-12-25T23:30:00.000Z",
+    option: "Take it down",
+  };
+  const stillOpen = { ...other, open: true, at: null, option: undefined };
 
-  it("is answered by the decision answered after it, and by no earlier one", () => {
-    expect(counts.decisionsPageAnswer(ask, answered)).toMatchObject({
+  it("shows the answer when exactly one decision can have been open when it was written", () => {
+    expect(counts.decisionsPageAnswer(ask, [earlier, commit])).toMatchObject({
       kind: "hold",
       text: "Yes, commit and push",
       decision: "P30.SS1.SH1.T85.D1",
     });
-    expect(counts.decisionsPageAnswer(ask, answered.slice(0, 1))).toBeNull();
+  });
+
+  it("with two that can have been open it shows no answer of another question: a link to the page, no buttons", () => {
+    // The review's case: the other one was answered first, and its answer stood under this question.
+    expect(counts.decisionsPageAnswer(ask, [other, commit])).toEqual({
+      kind: "page",
+    });
+    expect(counts.decisionsPageAnswer(ask, [stillOpen, commit])).toEqual({
+      kind: "page",
+    });
+    // None answered yet, or none known: still no Approve, Reject or Wait under it.
     expect(
-      counts.decisionsPageAnswer(
-        { ...ask, text: "May I commit it?" },
-        answered,
-      ),
+      counts.decisionsPageAnswer(ask, [{ ...commit, open: true, at: null }]),
+    ).toEqual({ kind: "page" });
+    expect(counts.decisionsPageAnswer(ask, [])).toEqual({ kind: "page" });
+  });
+
+  it("a message that names its decision, by id or by its title, shows that decision's answer", () => {
+    const byId = {
+      ...ask,
+      text: "P30.SS1.SH1.T85.D1 is on the Decisions page: may I commit it?",
+    };
+    expect(counts.decisionsPageAnswer(byId, [other, commit])).toMatchObject({
+      kind: "hold",
+      decision: "P30.SS1.SH1.T85.D1",
+    });
+    const byTitle = {
+      ...ask,
+      text: "On the Decisions page: Commit and push the agent's work on its own branch? I recommend yes.",
+    };
+    expect(counts.decisionsPageAnswer(byTitle, [other, commit])).toMatchObject({
+      kind: "hold",
+      text: "Yes, commit and push",
+    });
+    // Named and still open: no answer yet.
+    expect(
+      counts.decisionsPageAnswer(byId, [
+        other,
+        { ...commit, open: true, at: null },
+      ]),
+    ).toEqual({ kind: "page" });
+  });
+
+  it("a message about no decision is left as it was", () => {
+    expect(
+      counts.decisionsPageAnswer({ ...ask, text: "May I commit it?" }, [
+        commit,
+      ]),
     ).toBeNull();
   });
 
-  it("shows its answer in the chat and no Approve, Reject or Wait", () => {
+  it("in the chat: the answer and no buttons, or the link and no buttons", () => {
     const was = g.__fvDec3?.raw;
     g.__fvDec3 ??= {};
+    const raw = (items: Any[]) => [
+      { fleet: "local", project: "FleetCommand", items },
+    ];
+    const answered = {
+      key: commit.id,
+      title: commit.title,
+      answer: { option: commit.option, words: "", at: commit.at },
+    };
+    const second = {
+      key: other.id,
+      title: other.title,
+      answer: { option: other.option, words: "", at: other.at },
+    };
     try {
       const c = freshChat();
       c.events = [ask];
-      g.__fvDec3.raw = [];
-      expect(c.questionState(ask, c.events).answered).toBe(false);
-      g.__fvDec3.raw = [
-        {
-          fleet: "local",
-          project: "FleetCommand",
-          items: [
-            {
-              key: "P30.SS1.SH1.T85.D1",
-              answer: {
-                option: "Yes, commit and push",
-                words: "",
-                at: "2026-12-25T23:42:00.000Z",
-              },
-            },
-          ],
-        },
-      ];
-      const st = c.questionState(ask, c.events);
-      expect(st.answered).toBe(true);
-      expect(st.ans.text).toBe("Yes, commit and push");
+      g.__fvDec3.raw = raw([answered]);
+      const one = c.questionState(ask, c.events);
+      expect(one.answered).toBe(true);
+      expect(one.page).toBe(false);
+      expect(one.ans.text).toBe("Yes, commit and push");
+      g.__fvDec3.raw = raw([second, answered]);
+      const two = c.questionState(ask, c.events);
+      expect(two.answered).toBe(false);
+      expect(two.ans).toBeNull();
+      expect(two.page).toBe(true);
+      // A permission prompt is no decision: it does not make the one decision two.
+      g.__fvDec3.raw = raw([
+        answered,
+        { key: "T1.D9", kind: "permission", title: "Bash: ls", answer: null },
+      ]);
+      expect(c.questionState(ask, c.events).answered).toBe(true);
     } finally {
       g.__fvDec3.raw = was ?? [];
     }
@@ -583,16 +649,38 @@ describe("T91: a question that is on the Decisions page", () => {
     expect(counts.waitsOnYou(ask)).toBe(false);
     expect(counts.waitsOnYou({ ...ask, text: "May I commit it?" })).toBe(true);
   });
+});
+
+describe("T91: a plain statement gets no Approve, Reject or Wait", () => {
+  const asks = (text: string) =>
+    counts.asksSomething({ type: "message", text }) as boolean;
+
+  it("the First Mate's line of 25 Dec 18:30, under which the owner pressed Approve", () => {
+    expect(
+      asks(
+        "You need to choose nothing. The 1 was a DeskCam agent's permission request.",
+      ),
+    ).toBe(false);
+  });
+
+  it("the bare word permission asks nothing; asking for it does", () => {
+    expect(asks("The agent's permission request was denied by itself.")).toBe(
+      false,
+    );
+    expect(asks("I need your permission before I push.")).toBe(true);
+    expect(asks("Do I have permission to push it?")).toBe(true);
+    expect(asks("It has permission to push now.")).toBe(false);
+  });
+
+  it("a line that says nothing is needed asks nothing, unless it also asks", () => {
+    expect(asks("No action is needed: your approval was recorded.")).toBe(
+      false,
+    );
+    expect(asks("You need to do nothing now. Shall I go on?")).toBe(true);
+  });
 
   it("'your call app' in a statement is no question", () => {
-    expect(
-      counts.asksSomething({
-        type: "message",
-        text: "Then choose the camera in your call app.",
-      }),
-    ).toBe(false);
-    expect(
-      counts.asksSomething({ type: "message", text: "It is your call." }),
-    ).toBe(true);
+    expect(asks("Then choose the camera in your call app.")).toBe(false);
+    expect(asks("It is your call.")).toBe(true);
   });
 });
