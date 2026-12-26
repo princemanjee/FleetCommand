@@ -13,7 +13,9 @@
 //       * Expired task lease check: release claim if owner will not be restarted, else nudge
 //         an idle live owner to renew or release.
 //       * Quiet working agent check: after 20 min with no normalized screen/task change, ask
-//         the agent if it is stuck; after 15 min more without change, escalate.
+//         the agent if it is stuck; after 15 min more without change, escalate; after 5 min more save
+//         its work, end what is stuck and restart it once, and the next time ask the owner
+//         (task P10.SS1.SH1.T239, src/stuck.ts). The three times are fleet settings.
 //       * New task assignment nudge: an idle agent with a newly active assigned task is nudged.
 //       * Idle ready/assigned work nudge: an agent idle for >= 2 min with ready or assigned
 //         active work is nudged (at most once per 10 min when the work set changes).
@@ -29,16 +31,19 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import {
   type AgentState,
   agentMissing,
   agentMissingHere,
   agentState,
+  closeAgent,
   closeIfAgentMissing,
   findShipClass,
   launchAgent,
   type ShipClass,
 } from "./adapters.ts";
+import { onlyShellIn } from "./agent-here.ts";
 import {
   agentsInWindow,
   placementLabels,
@@ -71,6 +76,7 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { holdTask } from "./hold.ts";
 import { asleepOf } from "./idle-sleep.ts";
 import { readLandQueue } from "./land.ts";
 import { makeRouting } from "./launch-route.ts";
@@ -84,13 +90,44 @@ import {
 import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { countedPriority, pickOrder, priorityRank } from "./plan-order.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { withoutPromptText } from "./prompt-idle.ts";
 import { PROOF_SENDER } from "./proof-source.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
-import { type Resumed, type ResumeInput, resumeTask } from "./resume.ts";
+import {
+  lastDispatch,
+  type Resumed,
+  type ResumeInput,
+  ranOnLocalRoute,
+  resumeMessage,
+  resumeTask,
+  sameTaskOn,
+} from "./resume.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
-import type { PreflightDeps } from "./session-preflight.ts";
+import { dispatchSession, type PreflightDeps } from "./session-preflight.ts";
+import {
+  ASK_WORDS,
+  type CpuSample,
+  endStuck,
+  lookAtStuck,
+  openStuckHold,
+  restartNote,
+  type Saved,
+  type StuckLook,
+  SUPERVISOR_STUCK_KIND,
+  savedCopies,
+  saveWork,
+  screenProgress,
+  screenTokens,
+  showsQuestion,
+  stuckDecision,
+  stuckHistory,
+  stuckLimits,
+  stuckSource,
+  whatIsStuck,
+  withoutSecrets,
+} from "./stuck.ts";
 import {
   SUPERVISOR_RETRIED_KIND,
   SUPERVISOR_SKIPPED_KIND,
@@ -101,6 +138,7 @@ import {
   lastStatusEver,
   taskHistory,
 } from "./teardown.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -131,6 +169,8 @@ export const READY_EVERY_MS = 10 * 60 * 1000;
 export const STUCK_MS = 20 * 60 * 1000;
 /** Wait after asking a stuck agent before escalating (was STUCK_TELL = 15 min). */
 export const STUCK_TELL_MS = 15 * 60 * 1000;
+/** Wait after the First Mate was woken before the stuck agent's work is saved and it is ended (P10.SS1.SH1.T239). */
+export const STUCK_END_MS = 5 * 60 * 1000;
 /** Minimum provider window percentage left to allow auto-restart (was LIMIT_MIN = 10). */
 export const LIMIT_MIN_PCT = 10;
 /** Cooldown between low-limit warnings per provider (was LIMIT_EVERY = 30 min). */
@@ -147,7 +187,7 @@ export const CHAT_NUDGE_EVERY_MS = 20_000;
 export const SUPERVISOR_NUDGE_KIND = "supervisor.nudge";
 export const SUPERVISOR_RESTART_KIND = "supervisor.restart";
 export const SUPERVISOR_GAVE_UP_KIND = "supervisor.gave_up";
-export const SUPERVISOR_STUCK_KIND = "supervisor.stuck";
+export { SUPERVISOR_STUCK_KIND };
 export const SUPERVISOR_LIMIT_HOLD_KIND = "supervisor.limit_hold";
 export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
 
@@ -163,12 +203,6 @@ const isNonSupervisedRole = (role: string): boolean =>
   ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
 const isHumanSender = (name: string): boolean =>
   name === ADMIRAL || name === "ty";
-const PRIORITY_RANK: Record<string, number> = {
-  urgent: 0,
-  high: 1,
-  normal: 2,
-  low: 3,
-};
 const MAX_ACTIONS = 100;
 const HANDOFF_READ_LINES = 40;
 
@@ -183,6 +217,8 @@ export interface SupervisorThresholds {
   readyEveryMs: number;
   stuckMs: number;
   stuckTellMs: number;
+  /** 0: a stuck agent is asked and escalated, and nothing is ended. */
+  stuckEndMs: number;
   limitMinPct: number;
   limitWarnEveryMs: number;
   nudgeWaitMs: number;
@@ -197,6 +233,7 @@ export const DEFAULT_THRESHOLDS: SupervisorThresholds = {
   readyEveryMs: READY_EVERY_MS,
   stuckMs: STUCK_MS,
   stuckTellMs: STUCK_TELL_MS,
+  stuckEndMs: STUCK_END_MS,
   limitMinPct: LIMIT_MIN_PCT,
   limitWarnEveryMs: LIMIT_WARN_EVERY_MS,
   nudgeWaitMs: NUDGE_WAIT_MS,
@@ -211,6 +248,9 @@ export type SupervisorActionKind =
   | "chat_nudge"
   | "stuck_nudge"
   | "stuck_escalate"
+  | "stuck_saved"
+  | "stuck_ended"
+  | "stuck_decision"
   | "lease_nudge"
   | "lease_released"
   | "restart"
@@ -267,6 +307,27 @@ export interface SupervisorPaths {
   handoffDir: string;
 }
 
+/** One quiet spell of a working agent, forgotten as soon as it shows progress. */
+interface StuckState {
+  asked?: number;
+  told?: number;
+  /** The question itself was seen on the agent's screen. */
+  shown?: boolean;
+  /** The token counts on its screen, and when they last changed. */
+  tokens?: { text: string; ts: number };
+  /** It was noted that its command is inside its own longer limit. */
+  leftRunning?: boolean;
+  /** The First Mate was told that it waits for remote or container work. */
+  remoteTold?: boolean;
+  /** How its work was saved, and when that was over: what the save wrote is not the agent's output. */
+  saved?: Saved;
+  savedAt?: number;
+  /** When its processes were last seen in full. */
+  seenAt?: number;
+  /** When its processes last used the processor with nothing to show for it. */
+  busyAt?: number;
+}
+
 export interface SupervisorRuntime {
   bootAt: number;
   restarts: Map<string, number[]>;
@@ -279,7 +340,9 @@ export interface SupervisorRuntime {
   wokeMessage: Map<string, string>;
   readyNudged: Map<string, { sig: string; ts: number }>;
   activity: Map<string, { sig: string; ts: number }>;
-  stuck: Map<string, { asked?: number; told?: number }>;
+  stuck: Map<string, StuckState>;
+  /** The processor times of a quiet agent's processes at the last look. */
+  cpu: Map<string, CpuSample>;
   leaseSeen: Map<string, string>;
   ownerNudgedAt: Map<string, number>;
   chatNudgedAt: Map<string, number>;
@@ -321,6 +384,8 @@ export interface SupervisorPassOptions {
     client: Pick<HcClient, "call">,
     input: ResumeInput,
   ) => Promise<Pick<Resumed, "how" | "reason">>;
+  /** How a stuck agent's processes are looked at and ended; tests pass fakes. */
+  stuckDeps?: { look?: typeof lookAtStuck; end?: typeof endStuck };
   log?: (line: string) => void;
 }
 
@@ -404,6 +469,7 @@ export function readHandoffText(
 function writeAtomic(file: string, content: string): void {
   mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, content);
   renameSync(tmp, file);
 }
@@ -424,6 +490,7 @@ export function createSupervisorRuntime(
     readyNudged: new Map(),
     activity: new Map(),
     stuck: new Map(),
+    cpu: new Map(),
     leaseSeen: new Map(),
     ownerNudgedAt: new Map(),
     chatNudgedAt: new Map(),
@@ -580,24 +647,13 @@ async function releaseLeaseFile(
 // ---------------------------------------------------------------------------
 // Pure helpers (direct ports of supervisor.js and chat.js helpers)
 
-/** Terminal tail without lines that change while a model is just thinking (spinners, tokens, timers). */
-export function normTail(s: string | undefined): string {
-  return String(s ?? "")
-    .split("\n")
-    .filter((l) => !/interrupt|tokens|thinking|\besc\b/i.test(l))
-    .join("\n")
-    .replace(/[^A-Za-z\n ]+/g, "")
-    .replace(/[ \t]+/g, " ")
-    .trim();
-}
-
 export const clip = (s: string, n: number): string =>
   s.length > n ? `…${s.slice(s.length - n)}` : s;
 
 export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   const parts: string[] = [];
   // What stands unsent in the prompt (a draft, or Claude Code's own suggested line) was said by nobody.
-  const lines = withoutPromptText(String(tail ?? ""))
+  const lines = withoutSecrets(withoutPromptText(String(tail ?? "")))
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
     .filter((l) => l.trim() !== "")
@@ -613,7 +669,11 @@ export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   return parts.length > 0 ? ` Handoff: ${clip(parts.join(" "), 1500)}` : "";
 }
 
-/** Tasks in `todo` whose `after` dependencies are all `done`, ordered by priority then id. */
+/**
+ * Tasks in `todo` whose `after` dependencies are all `done`: the most urgent first, a Task counting with the most
+ * urgent of its own priority and those of its Ship, Space Station and Planet, then in the owner's order from the
+ * Planet down (src/plan-order.ts). Of equally urgent ones, `preferredTaskId` goes first.
+ */
 export function readyTasksFor(
   plan: Plan,
   preferredTaskId?: string,
@@ -623,23 +683,23 @@ export function readyTasksFor(
     const target = byId.get(dep);
     return target === undefined || target.status === "done";
   };
-  return plan.items
+  const ready = plan.items
     .filter(
       (i) =>
         i.level === "task" &&
         i.status === "todo" &&
         (i.after ?? []).every(depDone),
     )
-    .sort(
-      (a, b) =>
-        (PRIORITY_RANK[a.priority ?? "normal"] ?? 2) -
-          (PRIORITY_RANK[b.priority ?? "normal"] ?? 2) ||
-        (a.id === preferredTaskId ? 0 : 1) -
-          (b.id === preferredTaskId ? 0 : 1) ||
-        (a.ref ?? Number.MAX_SAFE_INTEGER) -
-          (b.ref ?? Number.MAX_SAFE_INTEGER) ||
-        a.id.localeCompare(b.id),
-    );
+    .sort(pickOrder(plan));
+  const mine = ready.find((i) => i.id === preferredTaskId);
+  if (mine === undefined) return ready;
+  const counts = (i: PlanItem) => countedPriority(plan, i, byId).priority;
+  const rest = ready.filter((i) => i !== mine);
+  const at = rest.findIndex(
+    (i) => priorityRank(counts(i)) >= priorityRank(counts(mine)),
+  );
+  rest.splice(at === -1 ? rest.length : at, 0, mine);
+  return rest;
 }
 
 /** Team lead from the agent roster: flagged lead, else lead/architect/coordinator, else first. */
@@ -734,7 +794,7 @@ export function findFirstMateTerminal(
   return terminals.find(
     (t) =>
       t.state !== "finished" &&
-      !agentMissing(t) &&
+      !onlyShellIn(t) &&
       t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
       (agent === FIRST_MATE_ROLE ||
         t.name === agent ||
@@ -776,6 +836,44 @@ async function recordSupervisorLedger(
   } catch {
     // A spacedock whose silo disappeared is skipped cleanly.
   }
+}
+
+const remoteWords = (remote: string): string =>
+  `has been quiet while it waits for remote or container work (${remote}): a hang there looks the same as a slow step, so it is never ended; look at that work, and end it yourself if it hangs`;
+
+/** What was done about a stuck Task since its latest dispatch. */
+const stuckSoFar = (records: readonly LedgerRecord[], task: string) =>
+  stuckHistory(lastDispatch(records, task, PLAT.platform)?.after ?? [], task);
+
+/** Whether this dispatch of a Task waits for the answer to its Decisions item. */
+const waitsOnStuckHold = (
+  plan: Plan | undefined,
+  records: readonly LedgerRecord[],
+  task: string,
+): boolean =>
+  stuckSoFar(records, task).decision !== null &&
+  openStuckHold(plan, task) !== undefined;
+
+/** The session file of a Task's agent, where its program keeps one. */
+function transcriptOf(
+  records: readonly LedgerRecord[],
+  task: string,
+  berth: string,
+): { transcript?: string } {
+  const last = lastDispatch(records, task, PLAT.platform);
+  const rec =
+    last === null
+      ? null
+      : dispatchSession(records, last.index, task, sameTaskOn(PLAT.platform));
+  if (rec === null || rec.class !== "claude-code") return {};
+  const at = findShipClass(rec.class).transcripts?.({
+    home: homedir(),
+    cwd: berth,
+    platform: PLAT.platform,
+  });
+  return at === undefined
+    ? {}
+    : { transcript: joinPath(PLAT, at.dir, `${rec.session}.jsonl`) };
 }
 
 /** Unanswered human message in the ledger that should wake a stopped agent. */
@@ -831,7 +929,11 @@ export async function runSupervisorPass(
   const fleetHome = o.fleetHome ?? getFleetHome();
   const paths = supervisorPaths(fleetHome);
   const wakes = o.wakes ?? wakeQueuePaths(fleetHome);
-  const t: SupervisorThresholds = { ...DEFAULT_THRESHOLDS, ...o.thresholds };
+  const t: SupervisorThresholds = {
+    ...DEFAULT_THRESHOLDS,
+    ...stuckLimits(fleetHome),
+    ...o.thresholds,
+  };
   const ops = createTerminalOps(client);
   const actionsThisPass: SupervisorAction[] = [];
 
@@ -997,11 +1099,271 @@ export async function runSupervisorPass(
       }
     }
 
+    // Tasks whose work is with the landing queue, not with an agent.
+    const landing = (() => {
+      try {
+        return new Set(
+          readLandQueue(dock.path)
+            .filter((e) => e.state !== "landed")
+            .map((e) => e.task),
+        );
+      } catch {
+        return new Set<string>();
+      }
+    })();
+
     // Collect live terminals belonging to this spacedock.
     const dockLive = liveTerminals.filter(
       (term) =>
         isSupervisedTerminal(term) && terminalSpacedock(term) === dock.name,
     );
+
+    /**
+     * The last steps on an agent still stuck after the First Mate was woken: save its work, then end it
+     * for its one restart, or ask the owner. True when it was ended.
+     */
+    const wakeRemote = (agent: string, remote: string, sk: StuckState) => {
+      sk.remoteTold = true;
+      enqueueWake(wakes, {
+        id: `supervisor-remote-${dock.name}-${agent}-${sk.asked}`,
+        ts: isoNow,
+        spacedock: dock.name,
+        actor: agent,
+        state: "blocked",
+        line: `${agent} ${remoteWords(remote)}`,
+        reason: "supervisor-stuck",
+      });
+    };
+    const endOrAsk = async (a: {
+      task: PlanItem;
+      agent: string;
+      mins: number;
+      sk: StuckState;
+      look: StuckLook | undefined;
+      lookNow: () => StuckLook | undefined;
+      address: string;
+      className: string;
+      berth: string;
+      sig: string;
+      off: boolean;
+      /** The latest report of the Task over all its dispatches is done, so Rule B never starts it again. */
+      doneBefore: boolean;
+    }): Promise<boolean> => {
+      const task = a.task.id;
+      const step = async (
+        stage: string,
+        line: string,
+        kind?: SupervisorActionKind,
+        more: Record<string, unknown> = {},
+      ): Promise<void> => {
+        if (kind !== undefined) {
+          const act: SupervisorAction = {
+            ts: isoNow,
+            spacedock: dock.name,
+            agent: a.agent,
+            task,
+            kind,
+            detail: line,
+          };
+          emit(act);
+          const shown = dockStatus[a.agent];
+          if (shown !== undefined) shown.lastAction = act;
+        }
+        await recordSupervisorLedger(
+          dock.path,
+          SUPERVISOR_STUCK_KIND,
+          a.agent,
+          { stage, task, quietMinutes: a.mins, line, ...more },
+          fleetHome,
+        );
+      };
+      const what = whatIsStuck(a.look);
+      const until = a.look?.limitUntil ?? 0;
+      if (until > now) {
+        if (a.sk.leftRunning !== true) {
+          a.sk.leftRunning = true;
+          await step(
+            "left_running",
+            `left ${task} alone: ${what} may run until ${new Date(until).toISOString()} by its own limit`,
+          );
+        }
+        return false;
+      }
+      if (a.look?.remote !== undefined) {
+        // Quiet, but nothing of that work shows here: it is no hang, and the First Mate can look.
+        if (a.sk.remoteTold !== true) wakeRemote(a.agent, a.look.remote, a.sk);
+        if (a.sk.leftRunning !== true) {
+          a.sk.leftRunning = true;
+          await step(
+            "left_running",
+            `left ${task} alone: ${what} waits for remote or container work (${a.look.remote})`,
+          );
+        }
+        return false;
+      }
+      const last = lastDispatch(records, task, PLAT.platform);
+      const { ended: again, endFailed } = stuckSoFar(records, task);
+      // It may be working, or nobody can say: it is left alone, its files too, and the owner is asked.
+      const unseen =
+        a.look === undefined
+          ? "its processes could not be read"
+          : (a.look.unseen ??
+            (a.className === "claude-code"
+              ? undefined
+              : `what an agent on ${a.className} does cannot be seen well enough`));
+      // One failed look says nothing: only when none worked for the whole wait.
+      if (
+        (a.look === undefined || a.look.unseen !== undefined) &&
+        now - Math.max(a.sk.seenAt ?? 0, a.sk.told ?? 0) < t.stuckEndMs
+      )
+        return false;
+      const busy =
+        a.sk.busyAt !== undefined && now - a.sk.busyAt < t.stuckEndMs;
+      const alone =
+        unseen ??
+        (busy
+          ? "it writes nothing but still uses the processor, so it may be working"
+          : undefined);
+      const notEnded =
+        alone ??
+        (again
+          ? undefined
+          : endFailed !== null
+            ? endFailed
+            : a.off
+              ? "its automatic restart is turned off"
+              : last === null || !existsSync(a.berth)
+                ? "its isolated copy is gone"
+                : a.doneBefore
+                  ? "the Task reported done before, so it would not be restarted"
+                  : ranOnLocalRoute(last)
+                    ? "it ran on a local model, which only a new dispatch starts again"
+                    : undefined);
+      if (!again && notEnded === undefined) {
+        // It could not be restarted now, so it is not ended now.
+        const left = o.getProviderLeftPct?.("claude");
+        if (left != null && left < t.limitMinPct) return false;
+      }
+
+      const copiesDir = joinPath(
+        PLAT,
+        fleetHome,
+        "stuck-work",
+        safeSegment(dock.name),
+        safeSegment(task),
+      );
+      // Saved once: until it shows progress its work is the same.
+      let saved = alone === undefined ? a.sk.saved : undefined;
+      if (alone === undefined && saved === undefined) {
+        saved = await saveWork({
+          berth: a.berth,
+          task,
+          dir: joinPath(PLAT, copiesDir, isoNow.replace(/[:.]/g, "-")),
+        }).catch(
+          (e: unknown): Saved => ({
+            how: "failed",
+            why: e instanceof Error ? e.message : String(e),
+          }),
+        );
+        if (saved.how !== "failed") a.sk.saved = saved;
+        // The commit hook may have written files too; a file's time is finer than this clock.
+        a.sk.savedAt = Date.now() + 2;
+        if (saved.how === "failed")
+          await step(
+            "save_failed",
+            `could not save ${task}'s work: ${saved.why}`,
+          );
+        else
+          await step(
+            "saved",
+            saved.how === "none"
+              ? `${task} had no uncommitted work to save`
+              : `saved ${task}'s uncommitted work (${saved.files} file${saved.files === 1 ? "" : "s"}) ${saved.how === "commit" ? `on ${saved.branch}` : `in ${saved.dir}`}`,
+            "stuck_saved",
+            saved.how === "commit"
+              ? { sha: saved.sha }
+              : saved.how === "folder"
+                ? {
+                    folder: saved.dir,
+                    ...(saved.leftOut.length === 0
+                      ? {}
+                      : { left_out: saved.leftOut.slice(0, 20) }),
+                  }
+                : {},
+          );
+      }
+
+      if (
+        !again &&
+        notEnded === undefined &&
+        saved !== undefined &&
+        saved.how !== "failed"
+      ) {
+        // Saving took a moment: look once more before anything is ended.
+        const look = a.lookNow();
+        const text = await ops
+          .read(a.address, HANDOFF_READ_LINES)
+          .then((r) => r.text ?? "")
+          .catch(() => "");
+        if (
+          look === undefined ||
+          look.unseen !== undefined ||
+          look.remote !== undefined ||
+          (look.limitUntil ?? 0) > now ||
+          (look.outputAt ?? 0) > now ||
+          !a.sig.startsWith(`${screenProgress(text)}|`)
+        )
+          return false;
+        const note = restartNote({ what, minutes: a.mins, saved });
+        try {
+          (o.stuckDeps?.end ?? endStuck)(look);
+          await closeAgent(client, a.address);
+        } catch (e) {
+          const why = e instanceof Error ? e.message : String(e);
+          await step(
+            "end_failed",
+            `could not end ${task}'s agent: ${why.slice(0, 300)}`,
+          );
+          return false;
+        }
+        const line = `ended ${what} of ${task}, stuck for ${a.mins} min, to restart its agent once`;
+        await step("ended", line, "stuck_ended", { note });
+        return true;
+      }
+
+      try {
+        const source = stuckSource(task);
+        const copies = savedCopies(copiesDir);
+        const item = await holdTask(dock.path, {
+          origin: task,
+          ...stuckDecision({
+            task: a.task,
+            what,
+            minutes: a.mins,
+            again,
+            ...(notEnded === undefined ? {} : { notEnded }),
+            ...(saved === undefined ? {} : { saved }),
+            ...(copies === undefined ? {} : { copies }),
+            busy: unseen === undefined && busy,
+          }),
+          noAuto: true,
+          source,
+          reuse: (p) => openStuckHold(p, task),
+        });
+        await step(
+          "decision",
+          `${task} is stuck${again ? " again after its one restart" : ""} (${what}, ${a.mins} min): put ${item.id} on the Decisions page`,
+          "stuck_decision",
+          { decision: item.id },
+        );
+      } catch (e) {
+        a.sk.told = now; // tried again after the same wait
+        o.log?.(
+          `stuck ${task}: no Decisions item: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      return false;
+    };
 
     // Track which task/agent ids already have a live terminal.
     const liveTaskIds = new Set<string>();
@@ -1062,7 +1424,8 @@ export async function runSupervisorPass(
           runtime.tails.set(key, text);
           const hf = handoffFile(paths, dock.name, agent);
           mkdirSync(joinPath(PLAT, hf, ".."), { recursive: true });
-          writeFileSync(hf, text);
+          refuseRealWrite(hf, "the real fleet home");
+          writeFileSync(hf, withoutSecrets(text));
         }
       } catch {
         // unreadable now: keep last cached tail
@@ -1073,21 +1436,95 @@ export async function runSupervisorPass(
         runtime.restarts.delete(key);
       }
 
-      // --- Rule D: Quiet/stuck working agent nudge (20 min) and escalation (+15 min)
+      // --- Rule D: Quiet/stuck working agent nudge (20 min), escalation (+15 min), then its work is
+      // saved, what is stuck ended and the agent restarted once (+5 min); the next time the owner is asked.
       const doing = mine.filter((x) => x.status === "doing");
-      const actSig = `${normTail(runtime.tails.get(key))}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
-      const prevAct = runtime.activity.get(key);
+      const screen = runtime.tails.get(key) ?? "";
+      const actSig = `${screenProgress(screen)}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
+      let prevAct = runtime.activity.get(key);
+      const spell = runtime.stuck.get(key);
+      if (
+        prevAct !== undefined &&
+        prevAct.sig !== actSig &&
+        spell?.asked !== undefined &&
+        spell.shown !== true &&
+        showsQuestion(screen)
+      ) {
+        // What changed is the question itself, now on the agent's screen.
+        spell.shown = true;
+        prevAct = { ...prevAct, sig: actSig };
+        runtime.activity.set(key, prevAct);
+      }
+      // A command of a Commander here: its processes can be looked at, and it may be ended.
+      const own =
+        st === "working" &&
+        taskId !== undefined &&
+        history?.dispatch != null &&
+        live.labels?.[LABEL_ROLE] === "commander" &&
+        !live.address.includes("/");
+      const berthOf = (): string =>
+        typeof history?.dispatch?.data?.berth === "string"
+          ? history.dispatch.data.berth
+          : live.cwd;
+      const lookNow = (
+        since: number,
+        before?: CpuSample,
+      ): StuckLook | undefined =>
+        live.pid == null
+          ? undefined
+          : (o.stuckDeps?.look ?? lookAtStuck)({
+              pid: live.pid,
+              screen,
+              berth: berthOf(),
+              since,
+              ...(before === undefined ? {} : { before }),
+              now,
+              ...transcriptOf(records, taskId as string, berthOf()),
+            });
+      let look: StuckLook | undefined;
+      let firstLook = false;
+      if (
+        own &&
+        prevAct !== undefined &&
+        prevAct.sig === actSig &&
+        now - prevAct.ts >= t.stuckMs
+      ) {
+        const before = runtime.cpu.get(key);
+        look = lookNow(
+          Math.max(prevAct.ts, runtime.stuck.get(key)?.savedAt ?? 0),
+          before,
+        );
+        // Whether it uses the processor shows from the second look on, so nothing is said before that.
+        firstLook = look?.cpu !== undefined && before === undefined;
+        if (look?.cpu !== undefined) runtime.cpu.set(key, look.cpu);
+        if (look?.outputAt != null && look.outputAt > prevAct.ts) {
+          // Its command writes to a file: that is progress too.
+          prevAct = { sig: actSig, ts: Math.min(now, look.outputAt) };
+          runtime.activity.set(key, prevAct);
+          runtime.stuck.delete(key);
+        }
+        const state = runtime.stuck.get(key);
+        if (state !== undefined && look !== undefined) {
+          if (look.unseen === undefined) state.seenAt = now;
+          if (look.busy === true) state.busyAt = now;
+        }
+      }
       if (prevAct === undefined || prevAct.sig !== actSig || st !== "working") {
         runtime.activity.set(key, { sig: actSig, ts: now });
         runtime.stuck.delete(key);
-      } else {
+      } else if (
+        taskId === undefined ||
+        !waitsOnStuckHold(plan, records, taskId)
+      ) {
         const quiet = now - prevAct.ts;
         const sk = runtime.stuck.get(key) ?? {};
         runtime.stuck.set(key, sk);
-        if (quiet >= t.stuckMs && sk.asked === undefined) {
+        const tokens = screenTokens(screen);
+        if (sk.tokens?.text !== tokens) sk.tokens = { text: tokens, ts: now };
+        if (quiet >= t.stuckMs && sk.asked === undefined && !firstLook) {
           sk.asked = now;
           const mins = Math.max(1, Math.round(quiet / 60_000));
-          const msg = `Supervisor: no visible progress for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
+          const msg = `${ASK_WORDS} for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
           try {
             await ops.send(live.address, msg);
             const act: SupervisorAction = {
@@ -1123,7 +1560,9 @@ export async function runSupervisorPass(
           sk.told = now;
           const mins = Math.max(1, Math.round(quiet / 60_000));
           const askedMins = Math.max(1, Math.round((now - sk.asked) / 60_000));
-          const line = `${agent} has looked stuck for ${mins} min (working, no output or task change; asked ${askedMins} min ago without effect)${doing[0] ? ` on ${doing[0].id} (${doing[0].title})` : ""}`;
+          const remote = own ? look?.remote : undefined;
+          if (remote !== undefined) sk.remoteTold = true;
+          const line = `${agent} has looked stuck for ${mins} min (working, no output or task change; asked ${askedMins} min ago without effect)${doing[0] ? ` on ${doing[0].id} (${doing[0].title})` : ""}${remote === undefined ? "" : `; it ${remoteWords(remote)}`}`;
           enqueueWake(wakes, {
             id: `supervisor-stuck-${dock.name}-${agent}-${prevAct.ts}`,
             ts: isoNow,
@@ -1155,6 +1594,46 @@ export async function runSupervisorPass(
             },
             fleetHome,
           );
+        } else if (
+          sk.told !== undefined &&
+          t.stuckEndMs > 0 &&
+          now - sk.told >= t.stuckEndMs &&
+          // The model still writes: its token count grew since the First Mate was woken.
+          now - sk.tokens.ts >= t.stuckEndMs &&
+          own &&
+          taskId !== undefined &&
+          assignedTask !== undefined &&
+          mine.length > 0 &&
+          assignedTask.accepted === undefined &&
+          !landing.has(taskId) &&
+          stuckSoFar(records, taskId).decision === null
+        ) {
+          const ended = await endOrAsk({
+            task: assignedTask,
+            agent,
+            mins: Math.max(1, Math.round(quiet / 60_000)),
+            sk,
+            look,
+            lookNow: () => lookNow(Math.max(now, sk.savedAt ?? 0)),
+            address: live.address,
+            className:
+              typeof history?.dispatch?.data?.class === "string"
+                ? history.dispatch.data.class
+                : "claude-code",
+            berth: berthOf(),
+            sig: actSig,
+            off:
+              rosterByName.get(taskId)?.autorestart === false ||
+              Boolean(control.manualStops[key]),
+            doneBefore: lastStatusEver(records, taskId) === "done",
+          });
+          if (ended) {
+            // Rule B starts it again below, with the note.
+            liveTaskIds.delete(taskId);
+            runtime.activity.delete(key);
+            runtime.stuck.delete(key);
+            continue;
+          }
         }
       }
 
@@ -1288,17 +1767,6 @@ export async function runSupervisorPass(
       autorestart: boolean;
     }> = [];
 
-    const landing = (() => {
-      try {
-        return new Set(
-          readLandQueue(dock.path)
-            .filter((e) => e.state !== "landed")
-            .map((e) => e.task),
-        );
-      } catch {
-        return new Set<string>();
-      }
-    })();
     const dispatchedTasks = new Set<string>();
     for (const r of records) {
       if (r.kind === "ship.dispatch" && typeof r.data?.task === "string")
@@ -1328,6 +1796,8 @@ export async function runSupervisorPass(
       if (asleepOf(records, taskId) !== null) continue;
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
+      // Stuck twice: nothing starts it again until the owner answered (task P10.SS1.SH1.T239).
+      if (waitsOnStuckHold(plan, records, taskId)) continue;
       // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).
       if (waitsOnOpenReport(history.reports)) continue;
       const item = byId.get(taskId);
@@ -1538,7 +2008,12 @@ export async function runSupervisorPass(
         }
       }
       const doingTask = c.openTasks.find((x) => x.status === "doing");
-      const handoff = buildHandoffText(runtime.tails.get(key) ?? "", doingTask);
+      // Ended because it was stuck: it is told so, resumed or fresh (task P10.SS1.SH1.T239).
+      const note =
+        c.task === undefined
+          ? null
+          : stuckSoFar(readLedger(ledgerPath(dock.path)).records, c.task).note;
+      const handoff = `${note === null ? "" : ` ${note}`}${buildHandoffText(runtime.tails.get(key) ?? "", doingTask)}`;
 
       // A roster agent's program; a Commander's is its dispatch's (`resumeTask`).
       let shipClass: ShipClass | undefined;
@@ -1606,9 +2081,28 @@ export async function runSupervisorPass(
             handoff,
             by: "supervisor",
             knownMode: true,
+            ...(note === null
+              ? {}
+              : {
+                  message: (task: string, uncertain: readonly number[]) =>
+                    `${resumeMessage(task, uncertain)} ${note}`,
+                }),
           });
           how = r.how;
           notResumed = r.reason;
+          if (note !== null)
+            await recordSupervisorLedger(
+              dock.path,
+              SUPERVISOR_STUCK_KIND,
+              c.agent,
+              {
+                stage: "restarted",
+                task: c.task,
+                how,
+                line: `restarted ${c.task} once after it was stuck${how === "resume" ? ", into its own conversation" : ""}`,
+              },
+              fleetHome,
+            );
         } catch (e) {
           const why = (e instanceof Error ? e.message : String(e))
             .replace(/\s+/g, " ")
@@ -1879,9 +2373,12 @@ interface PendingChatTarget {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
-  /** The last team message that named this agent (a team message is in no one's inbox, so the nudge carries it). */
-  text?: string;
-  /** When it was first queued; dropped undelivered after ASK_FRESH_MS. */
+  /**
+   * The team messages that named this agent and were not handed over yet, oldest first (a team message is in no one's
+   * inbox, so the nudge carries them; task P30.SS1.SH1.T96: only the newest was kept).
+   */
+  text?: string[];
+  /** When it was first queued; dropped undelivered after ASK_FRESH_MS, except for the First Mate. */
   since: number;
   /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
   id?: string;
@@ -1930,11 +2427,16 @@ function collectPendingChatTargets(
       string,
       {
         why: "direct" | "mention" | "lead";
-        text?: string;
+        text?: string[];
         id: string;
         ts: string;
       }
     >();
+    // A team message goes behind the ones of the same look that are not handed over yet.
+    const told = (n: string, text: string) => [
+      ...(who.get(n)?.text ?? []),
+      text,
+    ];
     for (const r of fresh) {
       const from =
         typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
@@ -1948,16 +2450,31 @@ function collectPendingChatTargets(
       if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
         if (to !== from && !isHumanSender(to))
-          who.set(to, { why: "direct", id: r.id, ts: r.ts });
+          who.set(to, {
+            why: "direct",
+            text: who.get(to)?.text,
+            id: r.id,
+            ts: r.ts,
+          });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
-        who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
+        who.set(n, {
+          why: "mention",
+          text: told(n, text),
+          id: r.id,
+          ts: r.ts,
+        });
       if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
-          who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });
+          who.set(answerer, {
+            why: "lead",
+            text: told(answerer, text),
+            id: r.id,
+            ts: r.ts,
+          });
       }
     }
 
@@ -1968,9 +2485,12 @@ function collectPendingChatTargets(
         dockName: dock.name,
         dockPath: dock.path,
         agent,
-        // A direct message stays "direct" (its inbox lists it); the newest team text is the one carried.
+        // A direct message stays "direct" (its inbox lists it); every team text not handed over yet is carried.
         why: had?.why === "direct" && w.why !== "direct" ? "direct" : w.why,
-        text: w.text ?? had?.text,
+        text:
+          had?.text === undefined && w.text === undefined
+            ? undefined
+            : [...(had?.text ?? []), ...(w.text ?? [])],
         since: had?.since ?? now,
         id: w.id,
         ts: w.ts,
@@ -2011,15 +2531,22 @@ export function chatNudgeText(target: {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
-  text?: string;
+  /** The words, or several messages oldest first. */
+  text?: string | readonly string[];
 }): string {
   const n = target.agent;
-  if (target.why === "direct" || target.text === undefined)
-    return `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
-  const said = target.text.replace(/\s+/g, " ").trim();
+  const texts = [target.text ?? []].flat();
+  const inbox = `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
+  if (texts.length === 0) return inbox;
+  // The team messages are in no one's inbox: beside a direct message they are said too.
+  if (target.why === "direct")
+    return `${inbox} ${chatNudgeText({ ...target, why: "lead" })}`;
+  const said = texts
+    .map((x) => x.replace(/\s+/g, " ").trim())
+    .join('" and then "');
   const reply = `fleetctl say ${ADMIRAL} "<your answer>" --from ${n} --root "${target.dockPath}"`;
   // Files the Admiral attached (task P4.SS1.SH1.T21) were copied to this machine; each "[attached]" line names one.
-  const files = /(^|\s)\[attached\] /.test(target.text)
+  const files = texts.some((x) => /(^|\s)\[attached\] /.test(x))
     ? " The [attached] files are on this machine: read each at its path (pictures too) before you answer."
     : "";
   if (target.why === "mention")
@@ -2049,8 +2576,10 @@ export async function scanChatNudges(
       .filter((d) => d.status === "paused")
       .map((d) => d.name),
   );
+  // A First Mate that was away for longer still gets the owner's lines when it is back (task P30.SS1.SH1.T96).
   for (const [key, target] of runtime.chatPending)
-    if (now - target.since > ASK_FRESH_MS) runtime.chatPending.delete(key);
+    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE)
+      runtime.chatPending.delete(key);
   const targets = [...runtime.chatPending.entries()].filter(
     ([, t]) => !paused.has(t.dockName),
   );

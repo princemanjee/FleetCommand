@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { stripBom } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const MARKS_FILE = "mailbox.json";
 /** As FleetView keeps it (mailbox.js changeFile): the newest 3000 done ids. */
@@ -93,6 +94,7 @@ export function changeMarks(
   const file = marksPath(o);
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${randomUUID()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(out, null, 2), "utf8");
   renameSync(tmp, file);
   return out;

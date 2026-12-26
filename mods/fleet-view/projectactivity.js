@@ -10,10 +10,10 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, v_virtual_list, Scrollbar } from "gpui-base";
 import { cardHead, emptyLine, kbd } from "./ide.js";
-import { setShared } from "herdr";
-import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
+import { agents, setShared, terminals } from "herdr";
+import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, liveRevNow, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
-import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } from "./activityview.js";
+import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, readyRuns, runRow } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
 
 // "No activity yet" only once the project's messages were read (task P30.SS1.SH1.T13).
@@ -23,10 +23,48 @@ const PAGE = 300;
 // Rendered by the virtual list: which row is at the top (the pinned day header follows it).
 const S = (globalThis.__fvProjAct ??= { top: 0, topDay: null, shown: null });
 
-// Every item of the project, newest first; each has .a (agent, "ty" for you).
-export function projectItems(ws, p) {
-  return [...actItems(p.slug, null), ...hpItems(ws.events ?? [], null)].sort((a, b) => b.t - a.t);
+// Every item of the project, newest first; each has .a (agent, "ty" for you). The list is kept: change it nowhere.
+// Task P30.SS1.SH1.T98: what the messages give is kept with their list, and the two lists, each in order already, are laid
+// into each other: made and sorted anew at every draw they took 12 ms of its 50.
+const SAID = new WeakMap();
+function saidItems(events) {
+  let x = SAID.get(events);
+  if (!x || x.n !== events.length) SAID.set(events, (x = { n: events.length, items: newestFirst(hpItems(events, null)) }));
+  return x.items;
 }
+/**
+ * Works out what the Activity card and page need from `events`, a few hundred lines at a time, before the page draws from them:
+ * a draw is cut off after about 50 ms, and one that was cut started again from the first line, for good.
+ */
+export async function readyActivity(p, events, pause) {
+  if (!Array.isArray(events) || !p) return;
+  if (SAID.get(events)?.n !== events.length) {
+    const items = [];
+    for (let i = 0; i < events.length; i += 400) { items.push(...hpItems(events.slice(i, i + 400), null)); await pause(); }
+    SAID.set(events, { n: events.length, items: newestFirst(items) });
+    await pause();
+  }
+  const all = projectItems({ events }, p);
+  await pause();
+  await readyRuns(all, pause);
+}
+function newestFirst(items) {
+  const asc = items.every((x, i) => !i || items[i - 1].t < x.t);
+  return asc ? items.reverse() : items.sort((a, b) => b.t - a.t);
+}
+export function projectItems(ws, p) {
+  const events = ws.events ?? NO_EVENTS, all = actItems(p.slug, null), said = saidItems(events), kept = SAID.get(events);
+  if (kept.did === all && kept.of === all.length) return kept.out;
+  const did = all.some((x, i) => i && all[i - 1].t < x.t) ? [...all].sort((a, b) => b.t - a.t) : all;
+  const out = [];
+  Object.assign(kept, { did: all, of: all.length, out });
+  let i = 0, j = 0;
+  while (i < did.length && j < said.length) out.push(said[j].t > did[i].t ? said[j++] : did[i++]);
+  while (i < did.length) out.push(did[i++]);
+  while (j < said.length) out.push(said[j++]);
+  return out;
+}
+const NO_EVENTS = [];
 
 function state(ws, p) {
   if (ws.paFor !== p.slug) { ws.paFor = p.slug; ws.paFilter = "all"; ws.paAgent = null; ws.paLimit = PAGE; ws.paSel = null; ws.paMode = "runs"; ws.paRun = null; ws.paRunsN = RUNS_PAGE; }
@@ -42,9 +80,23 @@ export function openProjectActivity(ws, slug, { agent = null, run = null } = {})
 // Runs of the project (newest first); agent: only that agent's.
 // Task P9.SS2.SH3.T4: the terminal lists are read once per call (liveIndex) and each name is looked up once,
 // however many runs the project has; a long history with several live agents interrupted the view before.
+// Task P30.SS1.SH1.T64: every run was built again at each draw, for the five the Overview shows. They are kept while what they
+// are read from is the same: the items, the plan, the values, every terminal's state, and the minute.
+const RUNS = new Map();
 export function projectRuns(ws, p, agent) {
+  const items = projectItems(ws, p);
+  const read = { agents: agents(), terminals: terminals() };
+  const key = `${agent ?? ""}|${liveRevNow()}|${Math.floor(Date.now() / 60000)}|${JSON.stringify(read)}`;
+  const kept = RUNS.get(p.slug);
+  if (kept?.key === key && kept.items === items && kept.p === p) return kept.runs;
+  const runs = runsNow(items, p, agent, read);
+  if (RUNS.size > 8) RUNS.clear();
+  RUNS.set(p.slug, { key, items, p, runs });
+  return runs;
+}
+function runsNow(items, p, agent, read) {
   const names = (r) => r.names ?? [r.a];
-  const ix = liveIndex();
+  const ix = liveIndex(read);
   const lives = new Map();
   const live = (n) => { if (!lives.has(n)) lives.set(n, liveAgent(p, n, ix)); return lives.get(n); };
   // The first of the project's agents (in its order) that the run names.
@@ -52,7 +104,7 @@ export function projectRuns(ws, p, agent) {
   for (const [i, x] of (p.agents ?? []).entries()) if (!order.has(x.name)) order.set(x.name, [i, x]);
   const agentOf = (r) => { let best; for (const n of names(r)) { const o = order.get(n); if (o && (!best || o[0] < best[0])) best = o; } return best?.[1]; };
   const liveOf = (r) => names(r).reduce((f, n) => f ?? live(n) ?? null, null);
-  const runs = buildRuns(projectItems(ws, p), p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)), tags: r.a && r.a !== "ty" ? agentTags(a, l) : null }; });
+  const runs = buildRuns(items, p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)), tags: r.a && r.a !== "ty" ? agentTags(a, l) : null }; });
   return agent ? runs.filter((r) => names(r).some((n) => n.toLowerCase() === String(agent).toLowerCase())) : runs;
 }
 // Expanded runs (ids) live on the Workspace.
@@ -145,7 +197,7 @@ export function activitySection(ws, t, p) {
       runs.length ? `${today} run${today === 1 ? "" : "s"} today` : null))
     .child(v_flex().px(T.sp.xs).pb(T.sp.xs)
       .when(runs.length === 0, (el) => el.child(emptyLine(t, "mp-pa-ov-empty", noneText(ws, p, err))))
-      .children(runList(ws, t, p, runs.slice(0, 5), { showAgent: true, idp: "mp-pa-ov" })));
+      .children(runList(ws, t, p, runs.slice(0, ws.shortDraw ? 2 : 5), { showAgent: true, idp: "mp-pa-ov" })));
 }
 
 // ------------------------------------------------------------ full view

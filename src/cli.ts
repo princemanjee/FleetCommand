@@ -27,6 +27,7 @@ import {
   loadCharter,
 } from "./charter.ts";
 import { runChatCommand } from "./chat-files.ts";
+import { runClashesCommand } from "./clashes-cli.ts";
 import {
   cachedStraysFor,
   findStrayClones,
@@ -51,9 +52,11 @@ import { readOnlyRefusal } from "./deep-search.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
+import { runTestsCommand } from "./test-queue-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
+import { inFeedThread, runFeedThread } from "./feeds.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { runSyncCommand } from "./fleet-sync.ts";
@@ -194,11 +197,11 @@ export const HELP_LINES: readonly string[] = [
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
-  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
   "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
+  "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
@@ -740,6 +743,7 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "tests") return runTestsCommand(args.slice(1), { out, err });
   if (args[0] === "director")
     return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
@@ -868,6 +872,8 @@ export function main(
     return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "clashes")
+    return runClashesCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "delta") return runDeltaCommand(args.slice(1), { out, err });
   if (args[0] === "livestore")
     return runLiveStoreCommand(args.slice(1), { out, err });
@@ -1046,7 +1052,9 @@ function installedWatchArgv(): string[] {
   return [...(installed === undefined ? selfCommand() : [installed]), "watch"];
 }
 
-if (import.meta.main) {
+// The watcher's feeds run in a thread that is this program again (task P10.SS1.SH1.T225): no command runs in it.
+if (inFeedThread()) runFeedThread();
+else if (import.meta.main) {
   const argv = process.argv.slice(2);
   // StarFleet Command's own CA, when the fleet names one, is trusted for every request (task P8.SS1.SH1.T80).
   installFleetCa();

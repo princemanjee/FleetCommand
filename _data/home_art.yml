@@ -1,7 +1,7 @@
 # Named picture slots on the home page (_includes/home-art.html, task P24.SS2.SH1.T9). The supervisor makes the
 # pictures in Gemini and puts them in assets/img/home/.
 #
-# Each art slot has a main picture and an alternate (owner, 20 Dec 2026: "an alternate per image"). The alternate pivots
+# Each art slot has a main picture and an alternate (the owner's choice, 20 Dec 2026). The alternate pivots
 # on one theme, named in `pivot`:
 #   style      the same subject in a different visual style;
 #   metric     a measured figure (only ones in _data/home_value.yml, with their label), a KPI, a saving or the value;
@@ -15,8 +15,8 @@
 # A picture with figures drawn into it carries `label` (Measured or Illustrative) and `basis` (where every figure in it
 # comes from, with its date), shown under the picture.
 #
-# Product shots (`ratio: window`) are real FleetView screens from a hidden proof window on the sample fleet
-# (dev/p24-product-shots-window.ts); they have no alternate and are never drawn or edited by hand.
+# Product shots (`ratio: window`) are real FleetView screens from a hidden window on a made-up fleet
+# (scripts/manual-pictures.ts); they have no alternate and are never drawn or edited by hand.
 slots:
   # Hero: beside the product shot under the headline.
   - id: hero-16x9
@@ -30,7 +30,7 @@ slots:
     file: hero-cost-per-task.webp
     alt_file:
     label: Measured
-    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the ROG, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
+    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the laptop, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
 
   # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
   - id: areas-coding-16x9
@@ -295,7 +295,7 @@ slots:
     alt_file:
 
   # How it works: the ranks infographic beside the ranks diagram (task P10.SS1.SH1.T215). The supervisor made it in
-  # Gemini (~/fc-art/ranks/, 20 Dec 2026); the Chain of Command docs (docs/manuals/instructions/README.md) show a copy
+  # Gemini (20 Dec 2026); the Chain of Command docs (docs/manuals/instructions/README.md) show a copy
   # in their own img/ folder (the manuals site reaches only that; a test keeps the two equal). Its alt text carries the
   # words drawn in it.
   - id: ranks-infographic-4x5
@@ -329,9 +329,9 @@ slots:
     file: shot-spend.webp
   - id: shot-agents
     ratio: window
-    alt: FleetView with one agent's live terminal open over the Map, on the sample fleet.
+    alt: FleetView with one agent's live terminal open over the Tasks page, on the sample fleet.
     file: shot-agents.webp
   - id: shot-map
     ratio: window
-    alt: FleetView's Map on the sample fleet, the agents at work in their zones and one held for a decision.
+    alt: FleetView's Map on the sample fleet, the agents at work in their zones and the First Mates waiting for orders.
     file: shot-map.webp

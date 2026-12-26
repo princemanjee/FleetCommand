@@ -55,7 +55,6 @@ import {
 } from "./change-check.ts";
 import { loadCharter } from "./charter.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
-import { createDeltaWatch, type DeltaWatch, shared } from "./delta-watch.ts";
 import {
   createDirectorRuntime,
   DIRECTOR_EVERY_MS,
@@ -70,6 +69,12 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
+import { startFeeds } from "./feeds.ts";
+import {
+  type BackDeps,
+  bringFirstMateBack,
+  FIRST_MATE_EVERY_MS,
+} from "./first-mate-back.ts";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import {
@@ -112,6 +117,7 @@ import {
   newInboxTracker,
   readReceipts,
 } from "./inbox.ts";
+import { tellUnread } from "./inbox-unread.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
@@ -125,10 +131,8 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { lessonsWakeBlock } from "./lesson-wake.ts";
-import { terminalAgentPass } from "./livestore-agents.ts";
-import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
+import type { FeedOptions } from "./livestore-feed.ts";
 import { GUARD_EVERY_MS, guardLiveStore } from "./livestore-guard.ts";
-import { readSpendValues } from "./livestore-spend.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type MacSecurityState,
@@ -143,6 +147,7 @@ import {
   watchLines,
 } from "./mac-services.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
+import { ORIGIN_READ_EVERY_MS, readOrigin } from "./origin-read.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   HOME_PULL_EVERY_MS,
@@ -178,7 +183,6 @@ import {
   scanStale,
   taskIsDone,
 } from "./stale.ts";
-import { statsSampler } from "./stats.ts";
 import {
   CHAT_POLL_MS,
   createSupervisorRuntime,
@@ -196,6 +200,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -345,6 +350,7 @@ export async function acquireWatcher(
       started: new Date().toISOString(),
       build: getVersion(),
     };
+    refuseRealWrite(paths.pid, "the real fleet home");
     writeFileSync(paths.pid, JSON.stringify(body));
     return { token, ...(outage === undefined ? {} : { outage }) };
   });
@@ -436,6 +442,7 @@ export function readPositions(file: string): Positions {
 
 function writePositions(file: string, p: Positions): void {
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(p, null, 1));
   renameSync(tmp, file);
 }
@@ -557,6 +564,8 @@ export interface WatchOptions {
    * from where they were. Runs only on a machine that joined (`fleetctl livestore join`); `null` never.
    */
   liveFeed?: Partial<FeedOptions> | null;
+  /** Tests: the stores' password for the feeds' thread, in place of the ones in the secret store. */
+  feedPassword?: string;
   /**
    * The delta sync (task P30.SS1.SH1.T15): this machine's full copy, kept in step with the master. Runs only on a machine
    * that joined (`fleetctl delta join`); `null` never.
@@ -607,6 +616,10 @@ export interface WatchOptions {
   autocommitAfterMs?: number | null;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
   supervisorMs?: number | null;
+  /** How often a First Mate whose program was lost is looked for and started again (task P30.SS1.SH1.T95); `null` never. Default 5 s. */
+  firstMateMs?: number | null;
+  /** Its program and session files (tests). */
+  firstMateDeps?: BackDeps;
   /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
   supervisorInitialDelayMs?: number;
   /** How often queued owner task-change nudges are checked; `null` never. Default 2.5 s. */
@@ -627,7 +640,7 @@ export interface WatchOptions {
   supervisor?: Partial<SupervisorThresholds>;
   supervisorDeps?: Pick<
     SupervisorPassOptions,
-    "getProviderLeftPct" | "resolveShipClass" | "restartLaunch"
+    "getProviderLeftPct" | "resolveShipClass" | "restartLaunch" | "resumeLaunch"
   >;
   /**
    * How often the Director starts ready Tasks within the charter's `[director]` caps (task P10.SS1.SH1.T165,
@@ -699,6 +712,7 @@ async function followCore(
         signal,
       });
       for await (const item of gen) {
+        refuseRealWrite(paths.coreEvents, "the real fleet home");
         appendFileSync(
           paths.coreEvents,
           `${JSON.stringify({ ts: new Date().toISOString(), item })}\n`,
@@ -840,6 +854,16 @@ async function inboxDeliverPass(
           readPaint: (address) => readPaint(address, o.connect ?? {}),
         },
       );
+      for (const n of await tellUnread(
+        w.root,
+        w.task,
+        w.spacedock,
+        agent,
+        wakeQueuePaths(o.fleetHome ?? getFleetHome()),
+      ))
+        o.log?.(
+          `${w.spacedock}/${w.task}: told the First Mate message ${n} is unread`,
+        );
       for (const n of r.delivered)
         o.log?.(`${w.spacedock}/${w.task}: delivered message ${n}`);
       for (const n of r.completed)
@@ -921,6 +945,9 @@ async function idleSleepPass(o: WatchOptions, afterMs: number): Promise<void> {
     const slept = await sleepPass(client, docks, {
       afterMs,
       held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
+      // An agent with a run left in the background is not idle (task P30.SS1.SH1.T71).
+      readScreen: async (address) =>
+        (await createTerminalOps(client).read(address)).text,
       log: o.log,
       ...o.sleepDeps,
     });
@@ -1184,6 +1211,26 @@ async function supervisePass(
   }
 }
 
+/** Starts this machine's First Mate again when its program was lost (task P30.SS1.SH1.T95). */
+async function firstMatePass(dir: string, o: WatchOptions): Promise<void> {
+  if (o.connect === null) return;
+  // Long enough for a first message the core holds while the screen is still drawn.
+  const session = await connectHc({ timeoutMs: 90_000, ...o.connect });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await bringFirstMateBack(client, dir, o.firstMateDeps);
+    if (r.did === "started")
+      o.log?.(
+        `first mate: started again as ${r.terminal.address}, ${r.how === "resume" ? `in its conversation ${r.session}` : "in a new conversation: none was found to go on with"}${r.warnings.map((w) => `; ${w}`).join("")}`,
+      );
+    else if (r.did !== "nothing")
+      o.log?.(`first mate: not started again: ${r.why}`);
+  } finally {
+    session.close();
+  }
+}
+
 /**
  * One Director pass (task P10.SS1.SH1.T165): start ready Tasks within the charter's caps. Only the First
  * Mate's machine runs it, so two watchers never start the same Task.
@@ -1288,6 +1335,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const stop = new AbortController();
   o.signal?.addEventListener("abort", () => stop.abort(), { once: true });
   const sink = (name: string, record: LedgerRecord) => {
+    refuseRealWrite(paths.records, "the real fleet home");
     appendFileSync(
       paths.records,
       `${JSON.stringify({ spacedock: name, record })}\n`,
@@ -1379,6 +1427,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const directorEvery = o.directorMs ?? DIRECTOR_EVERY_MS;
   let lastDirector = Date.now() - directorEvery + supDelay;
   let directorRun: Promise<void> | undefined;
+  let lastFirstMate = 0;
+  let firstMateRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
   // fleet settings, read again each minute, unless `sweepMs` sets it.
   const sweepHome = o.fleetHome ?? getFleetHome();
@@ -1411,6 +1461,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastLoops = 0;
   let looping: Promise<void> | undefined;
   let unblocking: Promise<void> | undefined;
+  let lastOriginRead = 0;
+  let originReading: Promise<void> | undefined;
   let lastAnswers = 0;
   let lastInbox = 0;
   const inboxTracker = newInboxTracker();
@@ -1431,92 +1483,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastServices = 0;
   let lastFleetMain = 0;
   let fleetMainRun: Promise<void> | undefined;
-  let lastFeedTry = 0;
   let servicing: Promise<void> | undefined;
   const servicesMem: WatchMemory = { down: {}, first: false };
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
   const verifySyncPaths = new Set<string>();
-  // The live store feed: none unless this machine joined the store. It runs beside the loop, so an unreachable
-  // store never holds up the watcher's other work.
-  const feedHome = o.fleetHome ?? getFleetHome();
-  const watcherStartedAt = new Date().toISOString();
-  let liveFeed: Feed | null = null;
-  // Each agent terminal's live status goes into the store every pass (task P26.SS4.SH1.T1), so a page reads it from memory.
-  const livePass = shared(
-    () =>
-      terminalAgentPass(
-        o.connect,
-        listSpacedocks({ fleetHome: o.fleetHome }).map((s) => s.name),
-      ),
-    400,
-  );
-  // The Spend page's dollars, shields and usage on this machine, put into the store about once a minute (task P26.SS4.SH1.T3).
-  const spendPass = shared(
-    () => readSpendValues((args) => runSelf(args, feedHome), new Date()),
-    50_000,
-  );
-  const machineStats = statsSampler(feedHome);
-  const machinePass = () => ({
-    version: getVersion(),
-    os: process.platform,
-    reachable: true,
-    watcher: { pid: process.pid, startedAt: watcherStartedAt },
-    stats: machineStats(),
+  // The live store's and the delta sync's feeds: nothing until this machine joined one. They run in their own thread, woken
+  // by each write, so neither this loop nor an unreachable store holds up a change (task P10.SS1.SH1.T225).
+  const feeds = startFeeds({
+    fleetHome: o.fleetHome ?? getFleetHome(),
+    ...(o.connect !== undefined ? { connect: o.connect } : {}),
+    ...(o.log !== undefined ? { log: o.log } : {}),
+    ...(o.liveFeed !== undefined ? { liveFeed: o.liveFeed } : {}),
+    ...(o.deltaSync !== undefined ? { deltaSync: o.deltaSync } : {}),
+    ...(o.feedPassword !== undefined ? { password: o.feedPassword } : {}),
   });
-  const delta: DeltaWatch | null =
-    o.deltaSync === null
-      ? null
-      : createDeltaWatch({
-          fleetHome: feedHome,
-          ...(o.log !== undefined ? { log: o.log } : {}),
-          feed: { agentPass: livePass, spendPass, machinePass },
-        });
-  try {
-    liveFeed =
-      o.liveFeed === null
-        ? null
-        : createFeed({
-            fleetHome: feedHome,
-            log: o.log,
-            agentPass: livePass,
-            spendPass,
-            machinePass,
-            ...o.liveFeed,
-          });
-  } catch (e) {
-    o.log?.(
-      `live store: feed not started: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
-  let feeding: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
-      // A watcher that started before `fleetctl livestore join` starts feeding after the join, with no restart
-      // (task P10.SS1.SH1.T216): the join file is looked for again every second while there is no feed.
-      if (
-        liveFeed === null &&
-        o.liveFeed !== null &&
-        Date.now() - lastFeedTry >= 1_000
-      ) {
-        lastFeedTry = Date.now();
-        try {
-          liveFeed = createFeed({
-            fleetHome: feedHome,
-            log: o.log,
-            agentPass: livePass,
-            spendPass,
-            machinePass,
-            ...o.liveFeed,
-          });
-          if (liveFeed !== null) o.log?.("live store: joined; feeding started");
-        } catch (e) {
-          o.log?.(
-            `live store: feed not started: ${e instanceof Error ? e.message : String(e)}`,
-          );
-        }
-      }
       // The containers' keepers install refs/fleet/main: keep it at origin's main (task P10.SS1.SH1.T216).
       if (
         o.fleetMainMs !== null &&
@@ -1543,11 +1527,6 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               fleetMainRun = undefined;
             });
       }
-      delta?.pass();
-      if (liveFeed !== null && feeding === undefined)
-        feeding = liveFeed.pass().finally(() => {
-          feeding = undefined;
-        });
       pollLedgers(paths, {
         ...o,
         onRecord: sink,
@@ -1667,6 +1646,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (o.supervisorMs !== null && Date.now() - lastSupervisor >= supEvery) {
         lastSupervisor = Date.now();
         await supervisePass(wakes, supervisorRuntime, o);
+      }
+      // In the background too: a long conversation takes a while to load.
+      if (
+        o.firstMateMs !== null &&
+        o.connect !== null &&
+        firstMateRun === undefined &&
+        Date.now() - lastFirstMate >= (o.firstMateMs ?? FIRST_MATE_EVERY_MS)
+      ) {
+        firstMateRun = firstMatePass(paths.dir, o)
+          .catch((e) =>
+            o.log?.(
+              `first mate: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            lastFirstMate = Date.now();
+            firstMateRun = undefined;
+          });
       }
       // The Director (task P10.SS1.SH1.T165) runs in the background: a start can take a minute.
       if (
@@ -2115,6 +2112,30 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             servicing = undefined;
           });
       }
+      // Origin is read for the Tasks in review here, never by `fleetctl bearings` (task P30.SS1.SH1.T67): in
+      // the background, a few branches at a time, each finished group kept.
+      if (
+        o.unblockMs !== null &&
+        originReading === undefined &&
+        Date.now() - lastOriginRead >= ORIGIN_READ_EVERY_MS
+      ) {
+        lastOriginRead = Date.now();
+        originReading = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const r = await readOrigin(s.path);
+            if (!r.ok || r.left.length > 0)
+              o.log?.(
+                `${s.name}: origin read for ${r.read.length} Task branches, ${r.left.length} left for the next pass`,
+              );
+          }
+        })()
+          .catch(() => {})
+          .finally(() => {
+            lastOriginRead = Date.now();
+            originReading = undefined;
+          });
+      }
       // The recommended route never waits on the owner (task P10.SS1.SH1.T74). In the background: telling a
       // worker waits on the core.
       if (
@@ -2216,11 +2237,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     const asked = o.signal?.aborted === true;
     stop.abort();
     await core.catch(() => {});
-    await feeding?.catch(() => {});
-    liveFeed?.close();
-    await delta?.close().catch(() => {});
+    await feeds.stop();
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
+    await originReading?.catch(() => {});
     clearInterval(beating);
     clearInterval(guard);
     const reason = o.signal?.reason;
@@ -2306,29 +2326,6 @@ export async function servicesPass(
 }
 
 /** Runs `fleetctl <args>` on this machine (this same program) and gives what it printed; never rejects. */
-function runSelf(
-  args: string[],
-  fleetHome: string,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  const [cmd, ...pre] = selfCommand();
-  return new Promise((res) => {
-    execFile(
-      cmd as string,
-      [...pre, ...args],
-      {
-        env: { ...process.env, FLEET_HOME: fleetHome },
-        timeout: 120_000,
-        windowsHide: true,
-        maxBuffer: 16 * 1024 * 1024,
-      },
-      (e, stdout, stderr) => {
-        const code = e === null ? 0 : typeof e.code === "number" ? e.code : 1;
-        res({ code, stdout: String(stdout), stderr: String(stderr) });
-      },
-    );
-  });
-}
-
 function childCheck(fleetHome: string): Promise<Answer[]> {
   const [cmd, ...args] = selfCommand();
   return new Promise((res, rej) => {

@@ -118,7 +118,8 @@ describe("plan shape", () => {
       `${T1}.after: P1.SS1.SH2 is not a task`,
     ]);
     expect(edit("P1", "ref", 9)).toEqual(["P1.ref: only a task has this key"]);
-    expect(edit("P1", "extra", 9)).toEqual(["P1.extra: unknown key"]);
+    // A key this fleetctl does not know is a newer fleetctl's, never a problem (task P30.SS1.SH1.T73).
+    expect(edit("P1", "extra", 9)).toEqual([]);
     expect(edit("P1", "title", "multi\nline")[0]).toContain("single line");
     expect(edit("P1", "id", "P9 x/../y")[0]).toContain(
       'invalid id "P9 x/../y"',
@@ -412,8 +413,8 @@ describe("commands", () => {
       "P1.SS1.SH2.T1",
       "--title",
       "x",
-      "--priority",
-      "low",
+      "--assignee",
+      "geordi",
     );
     await bad(
       "--ref: expected a whole number",
@@ -509,6 +510,7 @@ describe("commands", () => {
       "title",
       "status",
       "desc",
+      "edited",
       "ref",
       "after",
       "priority",
@@ -519,7 +521,7 @@ describe("commands", () => {
       expect(r.err.join("\n")).toContain(msg);
     };
     await bad("needs at least one option", id);
-    await bad("only a task has this key", "P1", "--priority", "low");
+    await bad("only a task has this key", "P1", "--ref", "3");
     await bad("--title cannot be empty", id, "--title", " ");
     await bad("single line", id, "--title", "multi\nline");
     await bad("a task cannot follow itself", id, "--after", id);

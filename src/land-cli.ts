@@ -2,7 +2,8 @@
 //   land status [--root DIR] [--json]   every Task accepted and not landed, with how long it waited; a
 //                                       landing whose runner died, or that nobody runs, is taken up again
 //   land run [--root DIR]               run the queue now (catch-up workers that reported done land)
-//   land retry <task> [--root DIR]      put a stuck Task back on the queue and run it
+//   land retry <task> [--root DIR]      put a stuck Task back on the queue and run it; refused while it clashes
+//                                       with main or a Task ahead of it, unless --despite-clash "<why>" is given
 //   land cancel <task> [--root DIR]     drop a Task's entry from the queue (bug B36)
 //   land clean-branches [--dry-run] [--root DIR]   delete task branches on origin that are merged into main (T125)
 //   land setup [--dry-run] [--machine SECTOR]
@@ -16,6 +17,7 @@ import { join } from "node:path";
 import { type CallerIo, refuseAgent } from "./agent-guard.ts";
 import { defaultBase } from "./berth.ts";
 import { CharterError, parseCharter } from "./charter.ts";
+import { CLASH_OPTION } from "./clashes.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   type FleetHomeOptions,
@@ -45,7 +47,7 @@ import { isSectorName, pairedSectors } from "./sector-names.ts";
 
 export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
-       fleetctl land retry <task> [--root DIR]
+       fleetctl land retry <task> [--despite-clash "<why>"] [--root DIR]
        fleetctl land cancel <task> [--root DIR]
        fleetctl land setup [--dry-run] [--machine SECTOR]
        fleetctl land clean-branches [--dry-run] [--root DIR]`;
@@ -72,6 +74,7 @@ interface Parsed {
   json: boolean;
   dryRun: boolean;
   machine?: string;
+  clashReason?: string;
 }
 
 function parse(args: string[]): Parsed | string {
@@ -85,6 +88,10 @@ function parse(args: string[]): Parsed | string {
       if (v === undefined || !isSectorName(v))
         return "option --machine needs a Sector name";
       out.machine = v;
+    } else if (a === CLASH_OPTION) {
+      const v = args[++i];
+      if (v === undefined) return `option ${a} needs the reason`;
+      out.clashReason = v;
     } else if (a === "--root" || a === "--repo") {
       const v = args[++i];
       if (v === undefined) return `option ${a} needs a value`;
@@ -426,7 +433,10 @@ export async function runLandCommand(
         );
         return 1;
       }
-      await enqueueLanding(root, task, lo);
+      await enqueueLanding(root, task, {
+        ...lo,
+        ...(p.clashReason === undefined ? {} : { clashReason: p.clashReason }),
+      });
       const r = await runLandQueue(root, lo);
       if (r.busy)
         o.out(

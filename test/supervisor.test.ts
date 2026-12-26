@@ -41,6 +41,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import { acceptItem, addItem, type Plan, setItem } from "../src/plan-store.ts";
 import { REPORT_KIND } from "../src/report.ts";
 import { joinAgent, runRosterCommand } from "../src/roster.ts";
+import { screenProgress } from "../src/stuck.ts";
 import {
   ASK_FRESH_MS,
   buildHandoffText,
@@ -58,7 +59,6 @@ import {
   markManualStop,
   NUDGE_POLL_MS,
   NUDGE_WAIT_MS,
-  normTail,
   queueOwnerNudge,
   READY_EVERY_MS,
   RESTART_WINDOW_MS,
@@ -236,13 +236,13 @@ describe("thresholds and pure helpers", () => {
     expect(CHAT_NUDGE_EVERY_MS).toBe(20_000);
   });
 
-  test("normTail ignores thinking/token/interrupt lines and spinners", () => {
+  test("screenProgress ignores thinking/token/interrupt lines and spinners", () => {
     const a =
       "Compiling module...\n⠋ Thinking (1234 tokens, esc to interrupt)\nDone step 1";
     const b =
       "Compiling module...\n⠙ Thinking (9999 tokens, esc to interrupt)\nDone step 1";
-    expect(normTail(a)).toBe(normTail(b));
-    expect(normTail(`${a}\nDone step 2`)).not.toBe(normTail(a));
+    expect(screenProgress(a)).toBe(screenProgress(b));
+    expect(screenProgress(`${a}\nDone step 2`)).not.toBe(screenProgress(a));
   });
 
   test("readyTasksFor filters todo tasks with satisfied deps and sorts by priority", () => {
@@ -511,7 +511,7 @@ describe("watcher supervisor rules (unit)", () => {
       wakes,
       now: 0,
     });
-    // Only the thinking/token line changes -> normTail is identical -> still quiet.
+    // Only the thinking/token line changes -> screenProgress is identical -> still quiet.
     screens.t1 = "Building project\n⠙ Thinking (500 tokens, esc to interrupt)";
     await runSupervisorPass(core.client, rt, {
       fleetHome: home,
@@ -1295,7 +1295,7 @@ describe("watcher supervisor rules (unit)", () => {
     expect(wakes[0]?.line).toContain("--from first-mate");
     expect(hasPendingChatMessages(rt, home)).toBe(false);
 
-    // Not running at all: kept for a later scan, and dropped after ASK_FRESH_MS.
+    // Not running at all: kept until it is back, however long that takes (task P30.SS1.SH1.T96; it was dropped before).
     await say(repo, "ty", "all", "anyone?", mirror);
     await scanChatNudges(none.client, rt, { fleetHome: home, now: 130_000 });
     expect(hasPendingChatMessages(rt, home)).toBe(true);
@@ -1303,7 +1303,7 @@ describe("watcher supervisor rules (unit)", () => {
       fleetHome: home,
       now: 130_000 + ASK_FRESH_MS + 1,
     });
-    expect(hasPendingChatMessages(rt, home)).toBe(false);
+    expect(hasPendingChatMessages(rt, home)).toBe(true);
   });
 
   test("fleetctl watch supervisor|manual-stop|reset-restarts CLI works", async () => {

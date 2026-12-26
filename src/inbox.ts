@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { agentMissing, agentState } from "./adapters.ts";
-import { BERTH_PREFIX, checkTaskName } from "./berth.ts";
+import { BERTH_PREFIX, berthRootOf, checkTaskName } from "./berth.ts";
 import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -32,6 +32,7 @@ import { readPaint } from "./herdr/paint.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { inboxHookInstalled, runInboxHookCommand } from "./inbox-hook.ts";
 import {
   appendEvent,
   LedgerError,
@@ -60,6 +61,7 @@ import {
   ReportError,
   resolveSpacedock,
 } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const INBOX_DIR = "inbox";
 /** The subfolder a message moves to when acknowledged. */
@@ -71,6 +73,8 @@ export const INBOX_DELIVERED = "inbox.delivered";
 export const INBOX_COMPLETED = "inbox.completed";
 export const INBOX_CANCELLED = "inbox.cancelled";
 export const INBOX_MOVED = "inbox.moved";
+/** The First Mate was told that the message stays unread (task P30.SS1.SH1.T83, src/inbox-unread.ts). */
+export const INBOX_UNREAD = "inbox.unread";
 export const CLAIM_SUFFIX = ".claim";
 /** How long after delivery an idle Commander counts as having finished the message when no working was seen. */
 export const COMPLETE_SETTLE_MS = 30_000;
@@ -175,8 +179,9 @@ function messageText(
   now: Date = new Date(),
   from = "supervisor",
   request?: string,
+  ahead = false,
 ): string {
-  return `from: ${from}\nsent: ${now.toISOString()}\n${request === undefined ? "" : `request: ${request}\n`}\n${line}\n`;
+  return `from: ${from}\nsent: ${now.toISOString()}\n${request === undefined ? "" : `request: ${request}\n`}${ahead ? "now: yes\n" : ""}\n${line}\n`;
 }
 
 /** The sender and send time in a message file's header; "supervisor" and "" when absent. */
@@ -185,6 +190,8 @@ export function parseMessageHeader(text: string): {
   sent: string;
   request: string;
   order: number | null;
+  /** Sent with `--now`. */
+  now: boolean;
 } {
   const i = text.indexOf("\n\n");
   const head = i === -1 ? text : text.slice(0, i);
@@ -195,6 +202,7 @@ export function parseMessageHeader(text: string): {
     sent: get("sent"),
     request: get("request"),
     order: /^-?\d+$/.test(get("order")) ? Number(get("order")) : null,
+    now: get("now") === "yes",
   };
 }
 
@@ -243,6 +251,7 @@ export function formatNumber(n: number): string {
 }
 
 function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, "a real project's inbox");
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
   });
@@ -274,26 +283,44 @@ export interface InboxMessage {
 /**
  * Send one message to the inbox of `task` in the repository at `root`. The number is
  * chosen under the inbox's ledger lock and the file is written by an atomic rename, so
- * concurrent sends get distinct numbers.
+ * concurrent sends get distinct numbers. With `ahead` (`--now`) it goes ahead of the waiting messages sent without it and
+ * behind those sent with it, so several in a row keep their order (task P30.SS1.SH1.T83); the place is taken in the
+ * same step, before anything can deliver it. A sender whose reply can get lost names its own `request` (task
+ * P28.SS1.SH1.T3): sent again under it, also after it was handled, the message stays the one it was, where it was, and
+ * the answer is its number with `again`.
  */
 export async function sendInbox(
   root: string,
   task: string,
   line: string,
-  o: InboxOptions & { from?: string } = {},
-): Promise<{ num: number; file: string; request: string }> {
+  o: InboxOptions & { from?: string; request?: string; ahead?: boolean } = {},
+): Promise<{ num: number; file: string; request: string; again: boolean }> {
   checkInboxTask(task);
   checkInboxLine(line);
   requireSilo(root, o);
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
-  const request = randomUUID();
+  const request = o.request ?? randomUUID();
   const r = await withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, () => {
+    const had =
+      o.request === undefined
+        ? undefined
+        : inboxHistory(root, task, o).find((m) => m.request === request);
+    if (had !== undefined)
+      return { num: had.num, file: had.file, again: true, place: undefined };
     const num = nextNumber(dir, o);
     const file = joinPath(p, dir, `${formatNumber(num)}${MESSAGE_SUFFIX}`);
-    writeAtomic(file, messageText(line, new Date(), o.from, request));
-    return { num, file };
+    writeAtomic(file, messageText(line, new Date(), o.from, request, o.ahead));
+    if (o.ahead !== true) return { num, file, again: false, place: undefined };
+    const all = queued(root, task, o);
+    const m = all.find((x) => x.num === num) as Queued;
+    const place = all.filter((x) => x.now && x.num !== num).length + 1;
+    placeAt(all, m, place);
+    return { num, file, again: false, place };
   });
+  // Sent before: only a receipt a stopped program never got to write is still owed.
+  if (r.again && readReceipts(root, o).get(request)?.accepted !== undefined)
+    return { num: r.num, file: r.file, request, again: true };
   // The message is saved first; the receipt follows. The watcher delivers it when the Commander is idle.
   await appendEvent(
     root,
@@ -305,7 +332,17 @@ export async function sendInbox(
     },
     o,
   );
-  return { ...r, request };
+  if (r.place !== undefined)
+    await appendEvent(
+      root,
+      {
+        kind: INBOX_MOVED,
+        actor: o.from ?? "supervisor",
+        data: { task, num: r.num, request, place: r.place },
+      },
+      o,
+    );
+  return { num: r.num, file: r.file, request, again: r.again };
 }
 
 const byOrder = (
@@ -314,16 +351,12 @@ const byOrder = (
 ) => a.order - b.order || a.num - b.num;
 
 /** Every pending message of `task`, in delivery order (number order until a move); an empty or missing inbox is none. */
-function listQueue(
-  root: string,
-  task: string,
-  o: InboxOptions = {},
-): (InboxMessage & { order: number })[] {
+function listQueue(root: string, task: string, o: InboxOptions = {}): Queued[] {
   checkInboxTask(task);
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
   if (!existsSync(dir)) return [];
-  const out: (InboxMessage & { order: number })[] = [];
+  const out: Queued[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (!e.isFile()) continue;
     const m = MESSAGE_RE.exec(e.name);
@@ -337,6 +370,8 @@ function listQueue(
       order: head.order ?? Number(m[1]),
       line: parseMessageBody(text, file),
       file,
+      from: head.from,
+      now: head.now,
     });
   }
   return out.sort(byOrder);
@@ -348,7 +383,9 @@ export function listInbox(
   task: string,
   o: InboxOptions = {},
 ): InboxMessage[] {
-  return listQueue(root, task, o).map(({ order: _o, ...m }) => m);
+  return listQueue(root, task, o).map(
+    ({ order: _o, from: _f, now: _n, ...m }) => m,
+  );
 }
 
 export interface InboxHistoryEntry extends InboxMessage {
@@ -417,6 +454,10 @@ export interface Receipt {
   delivered?: string;
   completed?: string;
   cancelled?: string;
+  /** Delivered, but only by a claim found with no record: it may never have been typed. */
+  doubtful?: boolean;
+  /** The First Mate was told that it stays unread. */
+  unreadTold?: boolean;
 }
 
 /** The receipts in the repository's ledger, by request id. */
@@ -427,7 +468,14 @@ export function readReceipts(
   const out = new Map<string, Receipt>();
   const file = ledgerPath(root, o);
   if (!existsSync(file)) return out;
+  const surely = new Set<string>();
   for (const r of readLedger(file).records) {
+    if (r.kind === INBOX_UNREAD && typeof r.data?.request === "string") {
+      const got = out.get(r.data.request) ?? { request: r.data.request };
+      got.unreadTold = true;
+      out.set(got.request, got);
+      continue;
+    }
     const slot =
       r.kind === INBOX_ACCEPTED
         ? "accepted"
@@ -442,6 +490,10 @@ export function readReceipts(
     if (slot === undefined || typeof request !== "string") continue;
     const got = out.get(request) ?? { request };
     got[slot] ??= r.ts; // the first record of a kind stands
+    if (slot === "delivered") {
+      if (r.data?.recovered !== true) surely.add(request);
+      got.doubtful = !surely.has(request);
+    }
     out.set(request, got);
   }
   return out;
@@ -466,6 +518,9 @@ export interface InboxView extends InboxHistoryEntry {
   deliveredAt: string | null;
   completedAt: string | null;
   cancelledAt: string | null;
+  /** Delivered by a claim found with no record: it may never have reached the agent. */
+  doubtful: boolean;
+  unreadTold: boolean;
 }
 
 /** Every message of `task` with its state and receipt times; the JSON of `inbox list --json`. */
@@ -484,6 +539,8 @@ export function inboxView(
       deliveredAt: r?.delivered ?? null,
       completedAt: r?.completed ?? null,
       cancelledAt: r?.cancelled ?? null,
+      doubtful: r?.doubtful === true,
+      unreadTold: r?.unreadTold === true,
     };
   });
 }
@@ -527,6 +584,20 @@ export function hasOpenMessage(
   });
 }
 
+function claimPath(
+  root: string,
+  task: string,
+  num: number,
+  o: InboxOptions,
+): string {
+  const p = { platform: plat(o), home: o.home };
+  return joinPath(
+    p,
+    inboxPath(root, task, o),
+    `${formatNumber(num)}${CLAIM_SUFFIX}`,
+  );
+}
+
 /**
  * Claim a message for typing: an exclusive create of `<NNNN>.claim`, which only one caller can win,
  * so a watcher restart (or a second watcher) between the claim and the `inbox.delivered` record never
@@ -539,12 +610,7 @@ export function claimMessage(
   request: string,
   o: InboxOptions = {},
 ): boolean {
-  const p = { platform: plat(o), home: o.home };
-  const file = joinPath(
-    p,
-    inboxPath(root, task, o),
-    `${formatNumber(num)}${CLAIM_SUFFIX}`,
-  );
+  const file = claimPath(root, task, num, o);
   try {
     const fd = openSync(file, "wx");
     try {
@@ -566,14 +632,7 @@ function isClaimed(
   num: number,
   o: InboxOptions,
 ): boolean {
-  const p = { platform: plat(o), home: o.home };
-  return existsSync(
-    joinPath(
-      p,
-      inboxPath(root, task, o),
-      `${formatNumber(num)}${CLAIM_SUFFIX}`,
-    ),
-  );
+  return existsSync(claimPath(root, task, num, o));
 }
 
 async function recordReceipt(
@@ -588,7 +647,12 @@ async function recordReceipt(
     root,
     {
       kind,
-      actor: "watcher",
+      // What the agent took itself, through its hook or its report, is its own act.
+      actor:
+        extra.by === "hook" ||
+        (extra.by === "report" && kind === INBOX_DELIVERED)
+          ? `${BERTH_PREFIX}${task}`
+          : "watcher",
       data: { task, num: m.num, request: m.request, ...extra },
     },
     o,
@@ -615,6 +679,81 @@ async function settleOrphanClaims(
       delivered: new Date().toISOString(),
     });
   }
+}
+
+/** Whether a message waits that nobody claimed yet. Reads only the folder: it is asked after every tool call. */
+export function hasUnclaimed(
+  root: string,
+  task: string,
+  o: InboxOptions = {},
+): boolean {
+  const dir = inboxPath(root, task, o);
+  if (!existsSync(dir)) return false;
+  const names = new Set(readdirSync(dir));
+  return [...names].some((f) => {
+    const m = MESSAGE_RE.exec(f);
+    return m !== null && !names.has(`${m[1]}${CLAIM_SUFFIX}`);
+  });
+}
+
+/** The most text handed over at once: Claude Code cuts a hook's words at 10,000 characters. */
+const GIVE_MAX = 9_000;
+
+/**
+ * Hand the agent its unread messages (task P30.SS1.SH1.T83): every one, whole, in delivery order, each claimed and
+ * ledgered `inbox.delivered` (`by`) so nothing gives it again. What does not fit in one text stays unread for the
+ * next call. With `doubtful` also those claimed before with no proof that they were typed: seen twice is better than
+ * never. It runs under the inbox's lock, so tool calls that end together cannot split the messages between them.
+ */
+export async function giveUnread(
+  root: string,
+  task: string,
+  by: "hook" | "report",
+  o: InboxOptions & { doubtful?: boolean } = {},
+): Promise<{ nums: number[]; text: string }> {
+  checkInboxTask(task);
+  const nums: number[] = [];
+  const p = { platform: plat(o), home: o.home };
+  const dir = inboxPath(root, task, o);
+  if (!existsSync(dir)) return { nums, text: "" };
+  const given: string[] = [];
+  let left = 0;
+  await withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, async () => {
+    const receipts = o.doubtful === true ? readReceipts(root, o) : undefined;
+    let size = 0;
+    for (const m of listQueue(root, task, o)) {
+      if (m.request === "") continue; // sent before receipts: whether it was read is not known
+      const claimed = isClaimed(root, task, m.num, o);
+      if (claimed) {
+        const r = receipts?.get(m.request);
+        if (receipts === undefined || (r?.delivered && !r.doubtful)) continue;
+      }
+      const text = `${messageForAgent(task, m.num, m.line, m.from)}${claimed ? " (it may have reached you before)" : ""}`;
+      if (left > 0 || (given.length > 0 && size + text.length > GIVE_MAX)) {
+        left++;
+        continue;
+      }
+      if (!claimed && !claimMessage(root, task, m.num, m.request, o)) continue;
+      given.push(text);
+      nums.push(m.num);
+      size += text.length + 1;
+      try {
+        await recordReceipt(root, INBOX_DELIVERED, task, m, { by }, o);
+      } catch {
+        // The agent still gets it; with no record it counts as doubtful and is shown once more.
+      }
+    }
+  });
+  if (given.length === 0) return { nums, text: "" };
+  const head =
+    given.length === 1
+      ? "A message came for you while you worked. Take it into your work now:"
+      : `${given.length} messages came for you while you worked. Take them into your work now, in this order:`;
+  const more =
+    left === 0
+      ? []
+      : [`${left} more follow${left === 1 ? "s" : ""} at your next step.`];
+  return { nums, text: [head, ...given, ...more].join("\n") };
 }
 
 /** What the watcher remembers between passes about messages delivered and not yet completed. */
@@ -772,12 +911,19 @@ export async function inboxPass(
   if (open) return { delivered, completed };
   if (!claimMessage(root, task, next.num, next.request, o))
     return { delivered, completed };
-  const head = parseMessageHeader(readFileSync(next.file, "utf8"));
-  await send(
-    terminal.address,
-    messageForAgent(task, next.num, next.line, head.from),
-    terminal.status?.state === "idle",
-  );
+  try {
+    await send(
+      terminal.address,
+      messageForAgent(task, next.num, next.line, next.from),
+      terminal.status?.state === "idle",
+    );
+  } catch (e) {
+    // The core typed nothing because the agent had just started to work: the message is unread as before. Any other
+    // failure leaves it open whether it was typed, so the claim stays.
+    if ((e as { kind?: unknown }).kind !== "status_mismatch") throw e;
+    unlinkSync(claimPath(root, task, next.num, o));
+    return { delivered, completed };
+  }
   await recordReceipt(
     root,
     INBOX_DELIVERED,
@@ -872,7 +1018,20 @@ export async function ackInbox(
 // Queue control: cancel, move, now (plan task P18.SS1.SH1.T2)
 
 /** Messages that can still be controlled: pending, tracked, never claimed or delivered. */
-type Queued = InboxMessage & { order: number };
+type Queued = InboxMessage & { order: number; from: string; now: boolean };
+
+/** Put `m` at the 1-based `place` of the waiting messages `all`: their delivery keys are handed out again in the new order. */
+function placeAt(all: Queued[], m: Queued, place: number): Queued[] {
+  const keys = all.map((x) => x.order); // sorted ascending
+  const rest = all.filter((x) => x.num !== m.num);
+  const seq = [...rest.slice(0, place - 1), m, ...rest.slice(place - 1)];
+  seq.forEach((x, i) => {
+    const key = keys[i] as number;
+    if (x.order !== key)
+      writeAtomic(x.file, withOrder(readFileSync(x.file, "utf8"), key));
+  });
+  return seq;
+}
 
 function queued(root: string, task: string, o: InboxOptions): Queued[] {
   const receipts = readReceipts(root, o);
@@ -973,14 +1132,7 @@ export async function moveInbox(
           : Math.min(to, all.length);
     if (typeof to === "number" && (!Number.isInteger(to) || to < 1))
       throw new InboxError(`invalid place "${to}"`);
-    const keys = all.map((x) => x.order); // sorted ascending
-    const rest = all.filter((x) => x.num !== m.num);
-    const seq = [...rest.slice(0, place - 1), m, ...rest.slice(place - 1)];
-    seq.forEach((x, i) => {
-      const key = keys[i] as number;
-      if (x.order !== key)
-        writeAtomic(x.file, withOrder(readFileSync(x.file, "utf8"), key));
-    });
+    const seq = placeAt(all, m, place);
     return { place, order: seq.map((x) => x.num), request: m.request };
   });
   await appendEvent(
@@ -1049,7 +1201,7 @@ export async function nowInbox(
 // Command line
 
 export const INBOX_USAGE = [
-  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--now] [--root <path>]",
+  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--request <id>] [--now] [--root <path>]",
   "       fleetctl inbox list [<task>] [--json] [--all] [--root <path>]",
   "       fleetctl inbox ack [<task>] <number> [--root <path>]",
   "       fleetctl inbox cancel [<task>] <number> [--root <path>]",
@@ -1144,6 +1296,13 @@ export async function tellAgent(
   now = false,
 ): Promise<string> {
   const later = "so it reads the message when it next checks its inbox";
+  const nextStep = inboxHookInstalled(
+    joinPath(
+      { platform },
+      berthRootOf(repo, platform),
+      `${BERTH_PREFIX}${task}`,
+    ),
+  );
   let spacedock: string;
   try {
     spacedock = spacedockNameOf(
@@ -1187,6 +1346,8 @@ export async function tellAgent(
       },
     );
     if (r.delivered.includes(num)) return `told the agent in ${agent.address}`;
+    if (nextStep && agentState(agent) === "working")
+      return "the agent is mid-turn and gets it at its next step (accepted)";
     if (r.held) return `${TYPED_WORDS} (accepted)`;
     return now
       ? `the agent is mid-turn, so the watcher delivers it at its next prompt, a background shell or not (accepted)`
@@ -1268,6 +1429,39 @@ async function nowViaCore(
   }
 }
 
+/** Whether the agent was given the message: handed over or typed for sure, or acknowledged by it. */
+function wasRead(m: InboxView): boolean {
+  return (
+    m.state !== "cancelled" &&
+    (m.handled || (m.deliveredAt !== null && !m.doubtful))
+  );
+}
+
+function ago(at: string): string {
+  const min = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (Number.isNaN(min)) return "at an unknown time";
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  return min < 48 * 60
+    ? `${Math.floor(min / 60)} h ${min % 60} min ago`
+    : `${Math.floor(min / 1440)} days ago`;
+}
+
+/** Whether the agent has read the message, in plain words, with the age. */
+function readWords(m: InboxView): string {
+  if (m.state === "cancelled") return `cancelled ${ago(m.cancelledAt ?? "")}`;
+  if (wasRead(m)) {
+    const at = m.deliveredAt ?? m.completedAt;
+    const read = at === null ? "read" : `read ${ago(at)}`;
+    return m.handled ? `${read}, handled` : read;
+  }
+  const sent = `sent ${ago(m.sent)}`;
+  if (m.state === "untracked") return `not known if read, ${sent}`;
+  return m.doubtful
+    ? `may not have reached the agent, ${sent}`
+    : `not read yet, ${sent}`;
+}
+
 function parseInboxArgs(rest: string[]): {
   positional: string[];
   root: string;
@@ -1275,6 +1469,7 @@ function parseInboxArgs(rest: string[]): {
   all: boolean;
   now: boolean;
   from?: string;
+  request?: string;
 } {
   const positional: string[] = [];
   let root = ".";
@@ -1282,6 +1477,7 @@ function parseInboxArgs(rest: string[]): {
   let all = false;
   let now = false;
   let from: string | undefined;
+  let request: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
     if (a === "--root") {
@@ -1299,7 +1495,12 @@ function parseInboxArgs(rest: string[]): {
         throw new InboxError("--from needs a value");
       from = v;
     } else if (a.startsWith("--from=")) from = a.slice(7);
-    else if (a.startsWith("--")) throw new InboxError(`unknown option ${a}`);
+    else if (a === "--request") {
+      const v = rest[++i];
+      if (v === undefined || !/^\w[\w@.:-]*$/.test(v))
+        throw new InboxError("--request needs an id of one word");
+      request = v;
+    } else if (a.startsWith("--")) throw new InboxError(`unknown option ${a}`);
     else positional.push(a);
   }
   return {
@@ -1309,6 +1510,7 @@ function parseInboxArgs(rest: string[]): {
     all,
     now,
     ...(from === undefined ? {} : { from }),
+    ...(request === undefined ? {} : { request }),
   };
 }
 
@@ -1331,6 +1533,8 @@ export async function runInboxCommand(
   o: InboxCommandOptions,
 ): Promise<number> {
   const verb = args[0];
+  // Run by the agent's own program after each step (task P30.SS1.SH1.T83).
+  if (verb === "hook") return runInboxHookCommand(args.slice(1), o);
   const usageIndex = ["send", "list", "ack", "cancel", "move", "now"].indexOf(
     verb ?? "",
   );
@@ -1346,7 +1550,10 @@ export async function runInboxCommand(
       all,
       now: sendNow,
       from: rawFrom,
+      request,
     } = parseInboxArgs(args.slice(1));
+    if (request !== undefined && verb !== "send")
+      throw new InboxError("--request is only valid for inbox send");
     if (rawFrom !== undefined && verb !== "send")
       throw new InboxError("--from is only valid for inbox send");
     if (sendNow && verb !== "send")
@@ -1420,10 +1627,17 @@ export async function runInboxCommand(
           return 1;
         }
       }
-      const r = await sendInbox(repo, task, line, { ...opts, from });
-      // --now: this message goes ahead of any still waiting, as `inbox now` does.
-      if (sendNow)
-        await moveInbox(repo, task, r.num, "first", { ...opts, from });
+      const r = await sendInbox(repo, task, line, {
+        ...opts,
+        from,
+        ...(request === undefined ? {} : { request }),
+        ahead: sendNow,
+      });
+      // Sent before under this request: nothing is moved or typed a second time.
+      if (r.again) {
+        o.out(`sent ${formatNumber(r.num)}; it was already there`);
+        return 0;
+      }
       if (firstMate && fingerprint !== null) {
         await writeLastNudge(
           repo,
@@ -1468,6 +1682,7 @@ export async function runInboxCommand(
               acceptedAt: m.acceptedAt,
               deliveredAt: m.deliveredAt,
               completedAt: m.completedAt,
+              read: wasRead(m),
             })),
             null,
             2,
@@ -1478,7 +1693,7 @@ export async function runInboxCommand(
       if (msgs.length === 0) o.out("no messages");
       else
         for (const m of msgs)
-          o.out(`${formatNumber(m.num)}  [${m.state}]  ${m.line}`);
+          o.out(`${formatNumber(m.num)}  ${readWords(m)}  ${m.line}`);
       return 0;
     }
     const num = parseMessageNumber(positional[1] as string);
