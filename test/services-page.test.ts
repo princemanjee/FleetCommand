@@ -275,6 +275,23 @@ describe("what is picked", () => {
     };
     expect(sv.alsoOn(none)).toBe("no other now");
     expect(sv.sameReason(none)).toBe("no Docker");
+    // Never "no other now" alone: the row says why, by machine when the reasons differ.
+    expect(sv.whyNoOther(none)).toEqual(["no Docker"]);
+    const two = (a: string, b: string, c: string) => ({
+      name: "lobby",
+      primary: "mac",
+      choices: [
+        { machine: "mac", ok: true, why: "" },
+        { machine: "pc", ok: false, why: a },
+        { machine: "server", ok: false, why: b },
+        { machine: "laptop", ok: false, why: c },
+      ],
+    });
+    expect(sv.whyNoOther(two("install it", "install it", "away"))).toEqual([
+      "pc, server: install it",
+      "laptop: away",
+    ]);
+    expect(sv.whyNoOther(choice)).toEqual([]);
     expect(sv.alsoOn({ ...choice, primary: "every" })).toBe("every machine");
   });
 });

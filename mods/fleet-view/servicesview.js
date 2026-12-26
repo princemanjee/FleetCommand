@@ -100,6 +100,16 @@ export function sameReason(choice) {
   const others = arr(choice?.choices).filter((m) => m.machine !== choice.primary);
   return choice?.primary !== "every" && others.length && others.every((m) => !m.ok && m.why === others[0].why) ? others[0].why : "";
 }
+/** What the row says of a service no other machine can run: the one reason, or each reason with its machines; [] when one can. */
+export function whyNoOther(choice) {
+  const same = sameReason(choice);
+  if (same) return [same];
+  const others = arr(choice?.choices).filter((m) => m.machine !== choice.primary);
+  if (choice?.primary === "every" || others.some((m) => m.ok)) return [];
+  const by = new Map();
+  for (const m of others) by.set(m.why, [...(by.get(m.why) ?? []), m.machine]);
+  return [...by].map(([why, on]) => `${on.join(", ")}: ${why}`);
+}
 
 export const STATE_LABEL = { up: "up", down: "DOWN", planned: "planned", unknown: "not checked" };
 const stateColor = (t, s) => (s === "up" ? OK : s === "down" ? BAD : s === "planned" ? WARN : t.dim);
@@ -295,7 +305,8 @@ function editPanel(t, row, cx) {
 
 function tableRow(t, row, cx) {
   const choice = CH.by[row.name];
-  const why = sameReason(choice) || row.locked;
+  const said = whyNoOther(choice);
+  const why = said.length || !row.locked ? said : [row.locked];
   const others = movesWith(choice);
   const open = ED.open?.name === row.name;
   return v_flex().id(`mp-sv-r-${row.name}`).w_full().py(T.sp.sm).px(T.sp.md).rounded(T.r.ctrl).when(!open, (e) => e.hover((s) => s.bg(t.hover)))
@@ -305,7 +316,7 @@ function tableRow(t, row, cx) {
         .child(div().truncate().text_size(T.text.sm).font_medium().child(row.name))
         .child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(row.saw ? `${row.what} · ${row.saw}` : row.what))
         .when(Boolean(others), (e) => e.child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(others)))
-        .when(Boolean(why), (e) => e.child(lockLine(t, `mp-sv-r-${row.name}`, why, Boolean(row.locked)))))
+        .children(why.map((w, i) => lockLine(t, `mp-sv-r-${row.name}-${i}`, w, Boolean(row.locked)))))
       .child(hostCell(t, `mp-sv-h-${row.name}`, row.host === "every" ? "every machine" : row.host ?? "not set up", Boolean(row.host)))
       .child(hostCell(t, `mp-sv-b-${row.name}`, row.host === "every" ? "—" : row.backup ?? "none", Boolean(row.backup)))
       .child(div().w(COL.can).flex_none().truncate().text_size(T.text.xs).text_color(t.muted).child(alsoOn(choice) || (CH.err ? "not known" : "asking…")))
