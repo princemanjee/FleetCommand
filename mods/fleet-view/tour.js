@@ -38,7 +38,7 @@ const zoomNow = () => { try { return Number(settings()?.zoom) || 1; } catch { re
 // px of a layout node by id (the live layout, so other parts may change it), else the fallback.
 function layoutPx(id, fallback) {
   try {
-    const walk = (n) => {
+    const walk = function walk(n) {
       if (!n || typeof n !== "object") return null;
       if (n.id === id) return n;
       for (const c of n.children ?? []) { const f = walk(c); if (f) return f; }

@@ -122,7 +122,9 @@ export const isOver = (bucket, v) => bucket === "decisions" && (Boolean(v?.answe
 /** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */
 export const CHAT_LINES = 400;
 /** What the chat beside every page reads: the project in view's messages, reports and approvals, on every machine. */
-export const chatReads = (c = {}) => (c.project ? [{ bucket: "log", filter: `*.${token(c.project)}.>`, last: CHAT_LINES }] : []);
+// Task P30.SS1.SH1.T96: and each other machine's (`machines`) by itself. A busy machine's reports filled the newest 400 of all of
+// them, and no line written on the other two was among them. `main`: the owner's, First Mate's and Director's lines beyond the 400.
+export const chatReads = (c = {}) => (c.project ? ["*", ...(c.machines ?? []).map(token)].map((m) => ({ bucket: "log", filter: `${m}.${token(c.project)}.>`, last: CHAT_LINES, ...(m === "*" ? {} : { main: true }) })) : []);
 /** The name of that read's own cache: the same on every page, so a page change reads nothing again. */
 export const chatCache = (c = {}) => (c.project ? `chat--${token(c.project)}`.slice(0, 120) : null);
 

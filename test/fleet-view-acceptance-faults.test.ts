@@ -46,10 +46,9 @@ describe("F11 / F12 / F13 / F14 wiring", () => {
       "filter((a) => !a?.commander && !a?.outside)",
     );
   });
-  it("the status bar uses the map's count, or one that leaves Commanders out", () => {
-    expect(src("status.js")).toContain("mp.mapCounts");
-    expect(src("status.js")).toContain("tasksKnown: false");
-    expect(src("mapview.js")).toContain("mp.mapCounts");
+  it("the status bar and the map count who waits with one function, at each draw", () => {
+    expect(src("status.js")).toContain("shipCounts(listNow).waiting");
+    expect(src("status.js") + src("mapview.js")).not.toContain("mp.mapCounts");
   });
   it("the Mailbox header takes its count from the list shown", () => {
     const m = src("mailbox.js");

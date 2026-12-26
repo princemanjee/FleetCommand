@@ -206,4 +206,8 @@ export function forgetLive(
   lib.setLiveState({ phase: "off", error: null });
   shared.delete("mp.view");
   shared.delete("mp.project");
+  // The start's steps: the next test file reads its own.
+  // biome-ignore lint/suspicious/noExplicitAny: the mod's own state
+  const steps = (globalThis as any).__fvCopyTrace;
+  if (steps) steps.length = 0;
 }

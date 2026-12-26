@@ -35,7 +35,9 @@ describe("V21 counts", () => {
   it("open tasks leave Planets out, in every screen", () => {
     expect(counts.openTaskCount(tasks)).toBe(8);
     expect(counts.openPlanetCount(tasks)).toBe(2);
-    expect(src("workspace.js")).toContain("openTaskCount(p.tasks)");
+    // The Overview's tiles count a plan once (task P30.SS1.SH1.T98), by the same rule.
+    expect(counts.taskTally(tasks).open).toBe(8);
+    expect(src("workspace.js")).toContain("taskTally(p.tasks)");
     expect(src("sidebar.js")).toContain("openTaskCount(full.tasks)");
     expect(src("workspace.js")).not.toContain(
       'p.tasks.filter((x) => x.status !== "done").length',

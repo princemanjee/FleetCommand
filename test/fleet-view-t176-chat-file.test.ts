@@ -251,15 +251,15 @@ describe("T176: the chat reads its own small file, never the whole ledger", () =
       texts((await saved.readSavedChat("local:shared-test")).events),
     ).toEqual(["mine", "cmd", "fm"]);
     expect(saved.savedKey("pc:shared-test")).toBe("pc:shared-test");
-    // A chat opened on it: the list is there before any read, then the chat file replaces it.
+    // A chat opened on it: the list is there before any read, then the chat file joins it.
     sharedStore.set("mp.project", "shared-test");
     const c = freshChat();
     c.showSaved(s, "shared-test");
     expect(typeof c.asOf).toBe("string");
     expect(texts(c.visible())).toEqual(["mine", "fm"]);
     await c.opening("shared-test", { notify: () => {} });
-    expect(c.asOf).toBeNull();
-    expect(texts(c.visible()).at(-1)).toBe("and a third.");
+    expect(typeof c.asOf).toBe("string"); // saved lines the file does not hold stand beside its own (P30.SS1.SH1.T96)
+    expect(texts(c.visible())).toContain("and a third.");
     sharedStore.delete("mp.chatLast");
   });
 

@@ -123,7 +123,7 @@ fleetctl install ui
 herdr-app do layout.switch --name fleet-view
 ```
 
-- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists each running agent with its task and state (the same as `fleetctl agent ls`; click an agent to open its terminal) and every registered repo's tasks with their state in plain words (waiting, working, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds. When it cannot read `fleetctl` it says why in plain words (for example that it cannot find `fleetctl`) instead of showing an empty list, and shows the tasks again by itself once `fleetctl` answers.
+- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists each running agent with its task and state (the same as `fleetctl agent ls`; click an agent to open its terminal) and every registered repo's tasks with their state in plain words (waiting, working only while an agent works on it, started, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds. When it cannot read `fleetctl` it says why in plain words (for example that it cannot find `fleetctl`) instead of showing an empty list, and shows the tasks again by itself once `fleetctl` answers.
 
 ### Upgrade FleetCommand (one command)
 
@@ -237,6 +237,15 @@ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --by fleet-admiral
 ```
 
 To start one Task without them, say so from your own terminal: `fleetctl dispatch <task> --owner-override "<your words>"`. The words are recorded on the Task.
+
+Say which files each Task will change, so two Tasks never change the same ones at once:
+
+```sh
+fleetctl plan set P1.SS1.SH1.T1 --files "src/camera.ts, docs/"   # none when it changes no file
+fleetctl clashes                                                  # which open branches clash, and the best merge order
+```
+
+A Task is not started while an unmerged Task changes the same files, and not accepted while its branch clashes with main or with a Task ahead of it in the merge line. The message names the Task and the files. Wait for that Task, or go on with a written reason, which the ledger keeps: `--despite-clash "<why>"` on `fleetctl dispatch`, `fleetctl task accept` or `fleetctl land retry`. The Director starts no build Task that has no list.
 
 ### Step 5: Launch the Ship and dispatch a Commander
 
@@ -365,7 +374,7 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
   fleetctl report resolved "Using v2 schema" --key schema-choice
   fleetctl report done "Implemented and verified"
   ```
-  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` and `fleetctl agent ls` (the plan status `review`); it never sets the task done, which needs `fleetctl task accept`.
+  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` (the plan status `review`), and its agent `finished` in `fleetctl agent ls` once it stops working; it never sets the task done, which needs `fleetctl task accept`.
 - **Hold and answer decisions for the Fleet Admiral:**
   ```sh
   fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --reason "Matches ops.toml" --option "JSON" --reason "Easier to parse" --recommend 1
@@ -849,7 +858,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 | 8a | Break down and approve | `fleetctl plan add --level item --parent P1.SS1.SH1.T1 ...`, then `fleetctl hold ... "Approve the spec <file> at commit <commit>?"` and `fleetctl answer <id> --option 1 --by fleet-admiral` | `fleetctl doctor` prints no `plan: no spec ...` line; without this step the dispatch of step 10 is refused |
 | 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
 | 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
-| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`idle`/`working`), berth `in-use`, `git status --porcelain` empty |
+| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`working`, `waiting for orders` or `asks a question`), berth `in-use`, `git status --porcelain` empty |
 | 12 | Report & clean up (optional) | `fleetctl report done "..."` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
 
 ### Recorded Checklist Runs

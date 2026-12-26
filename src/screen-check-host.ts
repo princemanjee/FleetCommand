@@ -47,7 +47,8 @@ export function element(): Drawn {
   return self;
 }
 
-const opsOf = (e: unknown): Op[] => (e as Drawn | undefined)?.__ops ?? [];
+export const opsOf = (e: unknown): Op[] =>
+  (e as Drawn | undefined)?.__ops ?? [];
 /** The direct children of a drawn element (strings and elements). */
 export function childrenOf(e: unknown): unknown[] {
   return opsOf(e).flatMap(([n, a]) =>

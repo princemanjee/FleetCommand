@@ -323,17 +323,20 @@ describe("B11: fleet watchers stay out of every agent list, ship and machine acc
     setTerminalsList([
       { address: "t6s", state: "live" },
       { address: "macstudios-mac-studio/t176", state: "live" },
+      // Agents by their label, as `fleetctl agent ls` lists them (task P30.SS1.SH1.T63).
       {
         address: "t9a",
         state: "live",
         status: "working",
         agent: "claude-code",
+        labels: { "fleet.class": "claude-code" },
       },
       {
         address: "t12j",
         state: "live",
         status: "working",
         agent: "claude-code",
+        labels: { "fleet.class": "claude-code" },
       },
     ]);
     const projects = [
