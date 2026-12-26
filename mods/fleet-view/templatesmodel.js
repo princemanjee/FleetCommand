@@ -2,7 +2,7 @@
 // `fleetctl agent template list|show --json` into rows and an editable draft, and a draft into the
 // `fleetctl agent template set` call. No UI and no fleetctl here, so a test can check all of it.
 
-export const RANKS = ["first-mate", "captain", "commander", "lieutenant"];
+export const RANKS = ["orchestrator", "machine", "first-mate", "admiral", "commodore", "captain", "commander", "lieutenant"];
 export const CLASSES = ["claude-code", "codex", "gemini", "opencode", "antigravity", "perplexity", "pi"];
 export const EFFORTS = ["low", "medium", "high"];
 // Models offered as buttons; the box beside them takes any name, and fleetctl says whether the class has it.

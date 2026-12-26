@@ -22,6 +22,9 @@
 //   screen live-save <fleet home>/live-last.<id>.tmp
 //       Renames the window's newly written live values over <fleet home>/live/last.json (task P26.SS3.SH1.T1); with a
 //       page's cache name after it, over <fleet home>/live/pages/<page>/last.json (task P30.SS1.SH1.T13).
+//   screen agent-here <terminal>
+//       { here: true } or { here: false, why }: whether an agent runs in that terminal of this machine and can take a
+//       line (src/agent-here.ts, task P30.SS1.SH1.T96).
 import {
   closeSync,
   mkdirSync,
@@ -36,6 +39,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { askAgentHere } from "./agent-here.ts";
 import { runEditorCommand } from "./editor-choice.ts";
 import {
   findEditor,
@@ -505,6 +509,18 @@ export function runScreenCommand(
       liveSave(args[1] as string, getFleetHome(), Date.now(), args[2]);
       return 0;
     }
+    // Asked before the owner's words are typed into a First Mate's terminal (task P30.SS1.SH1.T96).
+    if (args[0] === "agent-here" && args[1] !== undefined)
+      return askAgentHere(args[1]).then(
+        (r) => {
+          out(JSON.stringify(r));
+          return 0;
+        },
+        (e) => {
+          err(`fleetctl screen agent-here: ${(e as Error).message}`);
+          return 1;
+        },
+      );
     if (args[0] === "write-tree" && args.length === 3) {
       const bundle = JSON.parse(
         stripBom(readFileSync(args[1] as string, "utf8")),
@@ -517,7 +533,7 @@ export function runScreenCommand(
     return 1;
   }
   err(
-    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] [--older-days D] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms> | screen live-save <tmp>",
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] [--older-days D] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms> | screen live-save <tmp> | screen agent-here <terminal>",
   );
   return 1;
 }

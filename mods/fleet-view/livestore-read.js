@@ -46,10 +46,14 @@ export function seedValues(target, text) {
  * due, else { kind: "last" | "unreachable", text }. `own`: { at, error } of this machine's own records (ownread.js): `at` when
  * they were read just now, so what they say is current and only the other machines' values are old (task P30.SS1.SH1.T32).
  */
-export function downNote({ joined, phase, held, asOf, own = null }, asOfText) {
-  // Task P10.SS1.SH1.T231: only a poll that failed says so; while the first poll runs the held values draw quietly.
-  if (!joined || phase !== "down") return null;
+export function downNote({ joined, phase, quiet = false, held, asOf, own = null }, asOfText) {
+  if (!joined) return null;
   const old = asOf ? asOfText(asOf) : "as of earlier";
+  // Task P30.SS1.SH1.T64: the first poll takes minutes on a loaded PC, so the values drawn meanwhile say how old they are.
+  if (held && !quiet && (phase === "connecting" || phase === "loading"))
+    return { kind: "reading", text: own?.at ? `Reading the live store. This machine is current, from its own records; the other machines are ${old}` : `${old} · reading the live store; these are the last values` };
+  // Silent for a while (livestore.js QUIET_MS), though the link is not given up yet: said the same way (task P30.SS1.SH1.T64).
+  if (phase !== "down" && !(quiet && held)) return null;
   if (held && own?.at) return { kind: "last", text: `The live store is not answering. This machine is current, from its own records; the other machines are ${old}` };
   if (held && own?.error) return { kind: "last", text: `${old} · the live store is not answering, and this machine's own records could not be read (${own.error}); these are the last values` };
   if (held) return { kind: "last", text: `${asOf ? asOfText(asOf) : "as of earlier"} · the live store is not answering; these are the last values` };

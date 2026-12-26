@@ -306,7 +306,7 @@ describe("the state rules", () => {
         kind: "stopped",
         id: "P1.SS1.SH1.T1",
         title: "P1.SS1.SH1.T1 title",
-        text: "The Commander stopped responding. Last it said: half way",
+        text: "Its Commander has ended. Last it said: half way",
       },
     ]);
   });

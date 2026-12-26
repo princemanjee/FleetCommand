@@ -10,6 +10,7 @@
 // in the keys is a fleet name; this machine's is "local" on the pages.
 import { splitKey, token } from "./livestore-read.js";
 import { keepsSummaries } from "./pagereads.js";
+import { idPlace } from "./planedit.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
@@ -387,7 +388,7 @@ export function liveAgentRow(v, fleet, now = Date.now()) {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,
     state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: addressOn(v.terminal, fleet),
-    asleep: Boolean(v.asleep), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
+    asleep: Boolean(v.asleep), ...(v.asleep ? { asleepSince: str(v.sleptAt) || str(v.at) } : {}), ...(!status && !v.asleep && starting ? { starting: true } : {}), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
   };
 }
 
@@ -460,6 +461,10 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       if (x && x.id != null) planItems.push(x);
       if (planItems.length % 800 === 0) yield { reading: sd };
     }
+    // The store gives a plan's items in the order they last changed. They are put in the order of their ids, the order they were
+    // made in, so siblings the owner never moved stand still, and alike on every machine (task P30.SS1.SH1.T62).
+    const place = new Map(planItems.map((x) => [x, idPlace(x.id)]));
+    planItems.sort((a, b) => { const p = place.get(a), q = place.get(b); return p < q ? -1 : p > q ? 1 : 0; });
     yield { built: sd };
     const view = build(planItems, {
       ships: arr(listing.ships), berths: arr(listing.berths), holds: [], health: listing.health ?? null,
@@ -688,6 +693,7 @@ export const NO_INBOX_WORDS = "(sent with an older fleetctl: its words are not i
 /**
  * What was sent to the inbox of `task` of the project `name`, on every machine, from the `log` values, oldest first (task
  * P30.SS1.SH1.T26): the fields of `fleetctl inbox list --all --json` the chat draws, and the `machine` whose inbox holds it.
+ * One carried to its agent's machine is in both machines' inboxes under one request id, and is one message (T85).
  */
 export function liveInbox(values, name, task) {
   const sd = token(name), want = str(task).toLowerCase();
@@ -702,10 +708,17 @@ export function liveInbox(values, name, task) {
       if (!had || INBOX_STEP[s] > INBOX_STEP[had]) states.set(v.request, s);
     }
   }
-  return sent.map(({ v, machine }) => ({
-    id: str(v.id), machine, from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
+  sent.sort((a, b) => str(a.v.ts).localeCompare(str(b.v.ts)));
+  const seen = new Set();
+  return sent.filter(({ v }) => {
+    if (!v.request) return true;
+    if (seen.has(v.request)) return false;
+    seen.add(v.request);
+    return true;
+  }).map(({ v, machine }) => ({
+    id: str(v.id), machine, request: str(v.request), from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
     state: v.request ? states.get(v.request) ?? "accepted" : null,
-  })).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt));
+  }));
 }
 
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */

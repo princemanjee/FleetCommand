@@ -169,6 +169,7 @@ export async function makeStandinFleet(
       id: `T${i}`,
       parent: "SH1",
       title: `Stand-in task ${i}`,
+      desc: `Files: src/t${i}.ts`,
       status: "todo",
       // Mixed priorities: the urgent ones start first whatever their number.
       priority: PRIORITIES[(n - i) % 4 === 0 ? 0 : i % 3 === 0 ? 1 : 2],
