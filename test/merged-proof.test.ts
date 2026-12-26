@@ -196,7 +196,7 @@ function squash(builder: string): void {
   git(builder, "push", "-q", "origin", "main");
 }
 
-/** The watcher's reading of origin, then the sweep that `fleetctl bearings` runs (it never asks origin itself). */
+/** The watcher's reading of origin, then the sweep that `fleetctl bearings` runs. */
 async function settleReviews(root: string) {
   await readOrigin(root);
   return sweep(root);
@@ -971,6 +971,95 @@ describe("a landing that cannot reach origin", () => {
   });
 });
 
+describe("a commit pushed after the merge and after the watcher's last reading (P30.SS1.SH1.T89)", () => {
+  /** Merged on origin and read by the watcher here; then `late` is pushed, which that reading does not hold. */
+  async function lateCommit(merge: (builder: string) => void) {
+    const { builder, rog } = dispatched();
+    build(builder);
+    merge(builder);
+    await readOrigin(rog);
+    const late = build(builder, "late.txt", "one more");
+    return { builder, rog, late };
+  }
+
+  for (const [how, merge] of [
+    ["a merge commit", mergeCommit],
+    ["a squash", squash],
+  ] as const)
+    test(`${how}: the Task stays in review and the sweep names the commit that is not on main`, async () => {
+      const { rog, late } = await lateCommit(merge);
+      const r = await sweep(rog);
+      expect(r.closed).toEqual([]);
+      expect(status(rog)).toBe("review");
+      expect(r.unproven.map((u) => u.task)).toEqual([T]);
+      expect(r.unproven[0]?.why).toContain(
+        `${late.slice(0, 8)} is not on main`,
+      );
+    });
+
+  test("it is still named once the watcher has read the new commit, and closes when that is merged too", async () => {
+    const { builder, rog, late } = await lateCommit(mergeCommit);
+    const r = await settleReviews(rog);
+    expect(r.closed).toEqual([]);
+    expect(r.unproven[0]?.why).toContain(`${late.slice(0, 8)} is not on main`);
+    expect(r.unproven[0]?.why).toContain("merged an earlier part");
+    mergeCommit(builder);
+    expect((await settleReviews(rog)).closed).toEqual([T]);
+    expect(status(rog)).toBe("done");
+  });
+
+  test("origin does not answer: the Task stays in review and says so, also with the agent's report on record here", async () => {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    mergeCommit(builder);
+    await readOrigin(rog);
+    await appendEvent(rog, {
+      kind: "ship.report",
+      actor: `cmd-${T}`,
+      data: { state: "done", line: "built", sha: work, changed: 1 },
+    });
+    const url = git(rog, "remote", "get-url", "origin");
+    git(rog, "remote", "set-url", "origin", join(base, "no-such-origin.git"));
+    const r = await sweep(rog);
+    expect(r.closed).toEqual([]);
+    expect(status(rog)).toBe("review");
+    expect(r.unproven.map((u) => u.task)).toEqual([T]);
+    expect(r.unproven[0]?.why).toContain("origin did not answer");
+    git(rog, "remote", "set-url", "origin", url);
+    expect((await sweep(rog)).closed).toEqual([T]);
+  });
+
+  test("a landing does not pass it as landed while origin does not answer", async () => {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    mergeCommit(builder);
+    git(rog, "fetch", "-q", "origin");
+    git(rog, "branch", "-f", "--no-track", BRANCH, work);
+    const at = { base: "main", here: "rog", since };
+    expect(branchHome(rog, T, at).kind).toBe("in-origin");
+    git(rog, "remote", "set-url", "origin", join(base, "no-such-origin.git"));
+    // The branch is here with nothing reported, then with its report on record.
+    expect(branchHome(rog, T, at).kind).toBe("elsewhere");
+    await appendEvent(rog, {
+      kind: "ship.report",
+      actor: `cmd-${T}`,
+      data: { state: "done", line: "built", sha: work, changed: 1 },
+    });
+    const home = branchHome(rog, T, at);
+    expect(home).toMatchObject({ kind: "elsewhere" });
+    expect(home.kind === "elsewhere" && home.reason).toContain(
+      "origin did not answer",
+    );
+  });
+
+  test("the reading before a close leaves the watcher's own record as it was", async () => {
+    const { rog } = await lateCommit(mergeCommit);
+    const kept = readOriginRead(rog);
+    await sweep(rog);
+    expect(readOriginRead(rog)).toEqual(kept);
+  });
+});
+
 /** A path as git's shell reads it on every system: forward slashes (it eats a backslash). */
 const fwd = (path: string) => path.replaceAll("\\", "/");
 /** The command git runs for a script at `path`: through sh, the path quoted. */
@@ -1048,7 +1137,7 @@ describe("a sweep over many Tasks", () => {
     };
   }
 
-  test("the sweep never asks origin: 25 Tasks are swept in under 5 s on what the watcher read", async () => {
+  test("the sweep asks origin only about what it closes: 25 Tasks are swept in under 5 s on what the watcher read", async () => {
     const { rog, calls } = fleet();
     // Nothing read yet: the sweep asks nobody, closes nothing and says why.
     let t0 = performance.now();
@@ -1073,13 +1162,14 @@ describe("a sweep over many Tasks", () => {
     const r = await sweep(rog);
     expect(gitStartCount() - g1).toBeLessThan(120);
     expect(performance.now() - t0).toBeLessThan(5000);
-    expect(calls()).toBe(asked);
+    // The five it closes are read on origin once more, in one ls-remote; nothing moved, so nothing is fetched.
+    expect(calls()).toBe(asked + 1);
     expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
     expect(r.unproven).toEqual([]);
     expect(Date.now() - Date.parse(r.originRead ?? "")).toBeLessThan(60_000);
   });
 
-  test("a slow origin: each finished group is kept, the next pass goes on from there, and the sweep answers at once", async () => {
+  test("a slow origin: each finished group is kept, the next pass goes on from there, and the sweep waits for it once and closes nothing", async () => {
     const { rog, calls, slowFrom } = fleet();
     // The ls-remote, main and the first two groups arrive; after that origin does not answer in time.
     slowFrom(4);
@@ -1087,22 +1177,30 @@ describe("a sweep over many Tasks", () => {
     expect(cut.ok).toBe(true);
     expect(cut.read).toEqual(ids.slice(0, 10));
     expect(cut.left.length).toBe(15);
-    // The sweep does not wait for origin: it goes by the ten that were read, and says so of the rest.
+    // The sweep goes by the ten that were read. It asks origin once about the five that look merged, for 10 s at
+    // most, and closes none of them without an answer; the rest have not been read.
     const before = calls();
     const t0 = performance.now();
     const r = await sweep(rog);
-    expect(performance.now() - t0).toBeLessThan(5000);
-    expect(calls()).toBe(before);
-    expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
-    expect(r.unproven.map((u) => u.task).sort()).toEqual(ids.slice(10).sort());
-    expect(r.unproven[0]?.why).toContain("has not been read");
-    // Origin answers again: the five read and still in review are not fetched again, the 15 left are.
+    expect(performance.now() - t0).toBeLessThan(15_000);
+    expect(calls()).toBe(before + 1);
+    expect(r.closed).toEqual([]);
+    const why = new Map(r.unproven.map((u) => [u.task, u.why]));
+    expect([...why.keys()].sort()).toEqual(
+      [...ids.slice(0, 5), ...ids.slice(10)].sort(),
+    );
+    expect(why.get(ids[0] as string)).toContain("origin did not answer");
+    expect(why.get(ids[10] as string)).toContain("has not been read");
+    // Origin answers again: the ten read are not fetched again, the 15 left are.
     slowFrom(9999);
+    const asked = calls();
     const rest = await readOrigin(rog);
     expect(rest).toMatchObject({ ok: true, left: [] });
-    expect(rest.read.length).toBe(20);
-    expect(calls() - before).toBe(1 + 15 / 5);
-    expect((await sweep(rog)).unproven).toEqual([]);
+    expect(rest.read.length).toBe(COUNT);
+    expect(calls() - asked).toBe(1 + 15 / 5);
+    const last = await sweep(rog);
+    expect(last.closed.sort()).toEqual(ids.slice(0, 5).sort());
+    expect(last.unproven).toEqual([]);
   });
 
   test("an origin that does not answer at all changes nothing, and an old reading is not gone by", async () => {
