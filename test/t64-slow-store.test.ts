@@ -10,6 +10,7 @@ const mod = (f: string) =>
 const mock: Any = await import("./herdr-mod-mock.ts");
 const store: Any = await import(mod("livestore.js"));
 const copy: Any = await import(mod("localcopy.js"));
+const livestart: Any = await import(mod("livestart.js"));
 const read: Any = await import(mod("livestore-read.js"));
 const saved: Any = await import(mod("chatsaved.js"));
 const lib: Any = await import(mod("lib.js"));
@@ -108,18 +109,22 @@ describe("the start on a slow PC", () => {
   const start: Any = globalThis;
   let restore = () => {};
   beforeEach(() => {
+    livestart.forgetHomeForTest(); // the module keeps the home fleetctl said, also from the test file before this one
     restore = mock.keepModState();
     mock.sharedStore.set("fv.copyHome", HOME);
     mock.setReadTextFileHandler(async (p: string) =>
       p === `${HOME}/live-store/join.json` ? JOIN : null,
     );
   });
-  afterEach(() => {
+  afterEach(async () => {
     start.__fvFill?.fill?.stop();
     lib.claimJob("livestore"); // ends the start's loops
+    // A start on its way ends over its stand-ins: without them it looks for the default home, which is this machine's own.
+    await new Promise((r) => setTimeout(r, 30));
     mock.resetReadTextFileHandler();
     mock.resetWebSocketConnect();
     forgetLive(lib, mock.sharedStore);
+    livestart.forgetHomeForTest();
     restore();
   });
 
@@ -132,7 +137,7 @@ describe("the start on a slow PC", () => {
         return { code: 0, stdout: "x\n", stderr: "" };
       return new Promise(() => {}); // fleetctl never answers anything else
     });
-    const { startLiveStore }: Any = await import(mod("livestart.js"));
+    const { startLiveStore } = livestart;
     const cx = {
       spawn: (f: Any) => void Promise.resolve(f(cx)).catch(() => {}),
       timer: { after: (ms: number, f: () => void) => setTimeout(f, ms) },

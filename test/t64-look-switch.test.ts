@@ -36,7 +36,9 @@ let joined: Any = null;
 let homes = 0; // how often fleetctl was asked for the fleet home
 let home: () => Promise<Any> = never;
 beforeEach(() => {
+  start.forgetHomeForTest(); // the module keeps the home fleetctl said, also from the test file before this one
   restore = mock.keepModState();
+  forgetLive(lib, mock.sharedStore); // a window that knows of no store, whatever test file ran before
   joined = { machine: "pc", host: "127.0.0.1", wsPort: 65001 };
   homes = 0;
   home = never;
@@ -57,19 +59,21 @@ afterEach(async () => {
   fill()?.fill?.stop();
   fill().pages = null;
   lib.claimJob("livestore"); // ends the start's loops
+  // A start on its way ends over its stand-ins: without them it looks for the default home, which is this machine's own.
+  await wait(30);
   lib.setLivePending(false);
   lib.setLiveStepper(null);
   lib.dropOldRuns(); // what is never answered here holds no program's place in the next test file
   mock.resetReadTextFileHandler();
   mock.resetWebSocketConnect();
   forgetLive(lib, mock.sharedStore);
+  start.forgetHomeForTest();
   await wait(0);
   restore();
 });
 const remembered = () => mock.sharedStore.set("fv.copyHome", HOME);
 
 describe("every way out of the start ends the wait", () => {
-  // The first test here: the module keeps the home once fleetctl has said it.
   test("its question for the fleet home is never answered: the next start asks again", async () => {
     mock.sharedStore.delete("fv.copyHome");
     start.startLiveStore(cx); // no home remembered: it waits for fleetctl
