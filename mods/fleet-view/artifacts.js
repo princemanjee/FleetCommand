@@ -10,12 +10,12 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
-import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, rolledUp, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
-import { planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
+import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -242,12 +242,36 @@ export function cardText(r) {
 // open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
 // click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
+// Each item's Tasks (all, done) and how many items each level has, counted once per view of the plan (task P30.SS1.SH1.T98).
+const TALLIED = new WeakMap();
+function tallied(view) {
+  const had = TALLIED.get(view);
+  if (had) return had;
+  const { items, kids } = view, roll = new Map();
+  const count = (x) => {
+    const c = kids.get(x.id) ?? [];
+    let r;
+    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
+    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
+    if (x.level === "task") r = { n: 1, d: x.status === "done" ? 1 : 0 };
+    else if (!c.length) r = { n: 0, d: 0 };
+    else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
+    roll.set(x.id, r);
+    return r;
+  };
+  (kids.get("") ?? []).forEach(count);
+  if (kids.size) for (const x of items) if (x.level === "item") count(x);
+  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const x = { roll, totals };
+  TALLIED.set(view, x);
+  return x;
+}
 function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null } = {}) {
   const sort = planSort();
   // Worked out once per plan, change and sort, not on every draw: a plan holds thousands of items.
   const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
   A.views ??= {};
-  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rollUpStatuses(items), sort) };
+  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rolledUp(items), sort) };
   const words = levelNames(labels);
   return { host, ns, ctx, why, sort, view: A.views[ns].view, sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
     pick: (id) => { A.pick[ns] = id; }, close: (cx) => { delete A.pick[ns]; cx.notify(); }, refresh: refresh ?? (() => {}) };
@@ -271,30 +295,17 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
   const isOpen = (x) => open[x.id] ?? (x.level === "epic");
-  const roll = new Map();
-  const count = (x) => {
-    const c = kids.get(x.id) ?? [];
-    let r;
-    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
-    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
-    if (x.level === "task") r = { n: 1, d: x.status === "done" ? 1 : 0 };
-    else if (!c.length) r = { n: 0, d: 0 };
-    else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
-    roll.set(x.id, r);
-    return r;
-  };
+  const { roll, totals } = tallied(o.view);
   const roots = kids.get("") ?? [];
-  roots.forEach(count);
-  if (kids.size) for (const x of items) if (x.level === "item") count(x);
-  const rows = [];
+  const every = [];
   const walk = (x, guides, last, depth) => {
-    rows.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
+    every.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
     if (!isOpen(x)) return;
     const c = kids.get(x.id) ?? [];
     c.forEach((y, i) => walk(y, depth ? `${guides}${last ? "   " : "│  "}` : "", i === c.length - 1, depth + 1));
   };
   roots.forEach((x) => walk(x, "", true, 0));
-  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const most = A.most?.[ns] ?? ROWS, rows = every.slice(0, most);
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
@@ -343,7 +354,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
-        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense)))
+        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense))
+        .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
 

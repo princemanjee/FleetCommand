@@ -69,6 +69,15 @@ const emptyCounts = () => ({ total: 0, done: 0, byStatus: Object.fromEntries(STA
 
 // The model: items by id, children by parent, and for every item the counts of the tasks below it
 // (a task counts itself). `percent` is whole tasks done; an item with no tasks has 0 of 0.
+// What a plan's items come to by their Tasks is worked out once per list (task P30.SS1.SH1.T98), and can be ahead of the draw.
+const ROLLED = new WeakMap();
+export function rolledUp(items) {
+  if (!Array.isArray(items)) return rollUpStatuses(items);
+  let x = ROLLED.get(items);
+  if (!x || x.n !== items.length) ROLLED.set(items, (x = { n: items.length, list: rollUpStatuses(items) }));
+  return x.list;
+}
+
 export function buildPlanModel(items, labels) {
   const list = rollUpStatuses(items);
   const byId = new Map(list.map((i) => [i.id, i]));

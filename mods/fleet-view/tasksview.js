@@ -12,7 +12,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
+import { pause, crewNow, crewSign, machineShort, sinceText, seenText, execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, livePage, crewRows, crewOffRows, taskNow, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -50,6 +50,16 @@ export function tasksNow(rows, agents = agentsNow()) {
   return rows.map((x) => ({ ...x, state: taskNow(x, agents, OFF.rows) }));
 }
 const OFF = { sign: null, repos: null, rows: [] };
+// The page's Tasks by their repo's key, sorted out once a read: each repo went through every Task of the fleet at each draw.
+const OWN = { of: null, by: new Map() };
+function tasksOf(k) {
+  if (OWN.of !== S.tasks) {
+    OWN.of = S.tasks;
+    OWN.by = new Map();
+    for (const x of S.tasks) { const l = OWN.by.get(x.repo); if (l) l.push(x); else OWN.by.set(x.repo, [x]); }
+  }
+  return OWN.by.get(k) ?? [];
+}
 
 /** The page's last answer: { at, repos, tasks, agents, error, agentsError }. */
 export const tasksPage = () => S;
@@ -100,6 +110,8 @@ export async function refreshTasksPage() {
     S.agents = demo() ? page.agents : inOrder(page.agents);
     S.error = page.error;
     S.agentsError = page.agentsError;
+    // The agents that do not run, hundreds of them, are gone through here and not in the page's first draw.
+    if (!demo() && liveUsable()) { await pause(1); tasksNow([]); }
   } finally {
     S.loading = 0;
     S.at = Date.now();
@@ -211,7 +223,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       if (r.startError) root.child(line(t, `mp-tasks-starterr-${k}`, BAD, r.startError));
       continue;
     }
-    const all = S.tasks.filter((x) => x.repo === k);
+    const all = tasksOf(k);
     if (!all.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     const { open, finished } = splitFinished(all);
     const shown = (S.shown ??= new Set()).has(k);
