@@ -266,7 +266,7 @@ export const HEADER_NARROW = 820;
 export const headerTwoRows = (w) => Number.isFinite(w) && w > 0 && w < HEADER_NARROW;
 function layoutPxOf(id) {
   try {
-    const walk = (n) => { if (!n || typeof n !== "object") return null; if (n.id === id) return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return walk(n.root); };
+    const walk = function walk(n) { if (!n || typeof n !== "object") return null; if (n.id === id) return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return walk(n.root); };
     const px = Number(walk(layout())?.size?.px);
     return Number.isFinite(px) ? px : null;
   } catch { return null; }

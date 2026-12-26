@@ -263,6 +263,149 @@ describe("one answer written once for each line that waited for it", () => {
   });
 });
 
+describe("a project's page on a long history", () => {
+  const project: Any = {
+    slug: "local:FleetCommand",
+    name: "FleetCommand",
+    agents: [],
+    tasks: [],
+  };
+  const history = () => {
+    const g = globalThis as Any;
+    const items = Array.from({ length: 1500 }, (_, i) => ({
+      t: START + i * 45_000,
+      k: ["edit", "bash", "test", "commit", "error"][i % 5],
+      l: `Edit pier${i % 9}.ts`,
+      s: `s${i % 7}`,
+      a: `cmd-P1.SS1.SH1.T${i % 30}`,
+      x: i % 11 ? "ok" : "fail",
+    }));
+    g.__fvActivity.P[project.slug] = {
+      items,
+      sessions: {},
+      files: {},
+      days: {
+        "2026-12-20": {
+          "cmd-P1.SS1.SH1.T1\tclaude": [1, 2, 3, 4],
+          "cmd-P1.SS1.SH1.T2\tcodex": [5, 0, 0, 0],
+        },
+        "2026-12-21": { "cmd-P1.SS1.SH1.T1\tclaude": [10, 0, 0, 0] },
+      },
+      models: { "cmd-P1.SS1.SH1.T1": { opus: [11, 2, 3, 4] } },
+      errors: {},
+    };
+    return items;
+  };
+
+  test("its Activity reads a line's words before the draw, not in it, and lists the same runs", async () => {
+    const act: Any = await load("activity.js");
+    const view: Any = await load("projectactivity.js");
+    const items = history();
+    const events = counted(conversation(LINES), "lines", ["text", "ts"]);
+    let rests = 0;
+    await view.readyActivity(project, events, async () => {
+      rests++;
+    });
+    expect(rests).toBeGreaterThan(10); // in parts: a step of the script is cut off as a draw is
+    reads.lines = 0;
+    const runs = view.projectRuns({ events }, project, null);
+    expect(reads.lines).toBe(0);
+    expect(view.projectItems({ events }, project)).toBe(
+      view.projectItems({ events }, project),
+    );
+    const all = view.projectItems({ events }, project);
+    expect(all).toHaveLength(items.length + LINES);
+    expect(all.every((x: Any, i: number) => !i || all[i - 1].t >= x.t)).toBe(
+      true,
+    );
+    const steps = runs.flatMap((r: Any) => r.steps);
+    // Every step is in one run; the owner's own lines to the whole team are in none.
+    expect(new Set(steps).size).toBe(steps.length);
+    const edits = items.filter((x) => x.k === "edit").length;
+    const sum = runs.reduce((n: number, r: Any) => n + r.edits, 0);
+    expect(sum).toBe(edits);
+    expect(act.actItems(project.slug, "cmd-P1.SS1.SH1.T3")).toEqual(
+      items.filter((x) => x.a === "cmd-P1.SS1.SH1.T3").reverse(),
+    );
+  });
+
+  test("an agent's tokens are its own, the project's are everyone's, and a new step is seen", async () => {
+    const act: Any = await load("activity.js");
+    const items = history();
+    const one = act.actTokens(project.slug, "cmd-P1.SS1.SH1.T1");
+    expect(one.total).toEqual([11, 2, 3, 4]);
+    expect(one.models).toEqual({ opus: [11, 2, 3, 4] });
+    expect(Object.keys(one.byDay)).toEqual(["2026-12-20", "2026-12-21"]);
+    expect(act.actTokens(project.slug, null).total).toEqual([16, 2, 3, 4]);
+    expect(act.actTokens(project.slug, "nobody").has).toBe(false);
+    expect(act.actItems(project.slug, "new")).toHaveLength(0);
+    items.push({ ...(items[0] as Any), a: "new" });
+    expect(act.actItems(project.slug, "new")).toHaveLength(1);
+  });
+
+  test("a Task finds its agents by its own id, however many agents there were", async () => {
+    const model: Any = await load("tasksmodel.js");
+    const off = counted(
+      Array.from({ length: 1300 }, (_, i) => ({
+        repo: "FleetCommand",
+        task: `T${i}`,
+        say: `its agent ${i} ended`,
+      })),
+      "lines",
+      ["task"],
+    );
+    reads.lines = 0;
+    for (let i = 0; i < 100; i++)
+      expect(
+        model.taskAgent({ repo: "FleetCommand", id: `T${i}` }, off)?.say,
+      ).toBe(`its agent ${i} ended`);
+    expect(model.taskAgent({ repo: "Other", id: "T1" }, off)).toBeNull();
+    expect(reads.lines).toBeLessThanOrEqual(1300 * 3);
+  });
+
+  test("a plan with all of it open draws its first rows, and more on a press", async () => {
+    const art: Any = await load("artifacts.js");
+    const { ROWS }: Any = await load("planeditview.js");
+    herdrMock.setRecordElements(true);
+    const items = [
+      { id: "P1", level: "epic", title: "Harbour", status: "todo" },
+      ...Array.from({ length: 400 }, (_, i) => ({
+        id: `P1.T${i}`,
+        parent: "P1",
+        level: "task",
+        title: `Pier ${i}`,
+        status: i < 100 ? "done" : "todo",
+      })),
+    ];
+    const rowsIn = (el: Any) => {
+      const found = new Set<string>();
+      const words: string[] = [];
+      let more: Any = null;
+      const walk = function walk(x: Any) {
+        if (typeof x === "string") words.push(x);
+        else if (Array.isArray(x)) for (const c of x) walk(c);
+        if (!x?.__ops) return;
+        for (const [op, args] of x.__ops) {
+          if (op === "id" && /^mp-pt-t98-P1(\.T\d+)?$/.test(args[0]))
+            found.add(args[0]);
+          if (op === "id" && args[0] === "mp-pe-t98-more-rows") more = x;
+          if (op === "child" || op === "children") walk(args[0]);
+        }
+      };
+      walk(el);
+      return { rows: found.size, more, text: words.join(" ") };
+    };
+    const first = rowsIn(art.planTree(theme, items, "t98"));
+    expect(first.rows).toBe(ROWS);
+    expect(first.text).toContain("100 of 400 tasks done");
+    expect(first.more).not.toBeNull();
+    const press = first.more.__ops.find(([op]: Any) => op === "on_click")[1][0];
+    press(null, { notify: () => {} });
+    expect(rowsIn(art.planTree(theme, items, "t98")).rows).toBe(2 * ROWS);
+    herdrMock.setRecordElements(false);
+  });
+});
+
 // The plain way, as it stood before: each question against every later line. What the index gives must be the same.
 const threadOf = (e: Any) => (e && (e.thread ?? e.msgId ?? e.id)) || undefined;
 const loose = (x: Any) => !x?.thread || x.thread === x.id;
