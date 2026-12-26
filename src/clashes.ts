@@ -523,12 +523,16 @@ const FILES_LINE = /^[ \t]*files:[ \t]*(.*)$/im;
 
 /** The files and folders a Task says it will change; [] for `none`, undefined when it does not say. */
 export function taskFiles(desc: string): string[] | undefined {
-  const text = FILES_LINE.exec(desc)?.[1]?.trim();
+  // The list ends at its full stop: what follows is a sentence. A dot inside a name has no space after it.
+  const text = FILES_LINE.exec(desc)?.[1]
+    ?.replaceAll("`", "")
+    .replace(/(?<=[^\s.,])\.(?:\s.*)?$/, "")
+    .trim();
   if (text === undefined || text === "") return undefined;
   if (/^(none|no files?)\b/i.test(text)) return [];
   return text
     .split(",")
-    .map((s) => s.replaceAll("`", "").trim())
+    .map((s) => s.trim())
     .filter((s) => s !== "");
 }
 

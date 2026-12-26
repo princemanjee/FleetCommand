@@ -363,6 +363,29 @@ describe("the files a Task will change", () => {
     expect(withFilesLine(once, "docs/")).toBe("Do it.\nFiles: docs/");
   });
 
+  test("the list ends at its full stop; dots inside names stay", () => {
+    for (const [line, files] of [
+      [
+        "src/plan-home.ts, test/, docs/development.md.",
+        ["src/plan-home.ts", "test/", "docs/development.md"],
+      ],
+      [
+        "docs/, CHANGELOG.md. The agent counts are T63's; the plan pages T60's, and T62's.",
+        ["docs/", "CHANGELOG.md"],
+      ],
+      ["`src/a.ts`. More words, with a comma. And more.", ["src/a.ts"]],
+      [
+        ".gitignore, src/a.b.ts, .github/x.yml",
+        [".gitignore", "src/a.b.ts", ".github/x.yml"],
+      ],
+      ["src/a.b.ts, .gitignore.", ["src/a.b.ts", ".gitignore"]],
+      ["none. It only reads.", []],
+    ] as [string, string[]][])
+      expect(taskFiles(`Do it.\nFiles: ${line}\nTry it: 1. run.`)).toEqual(
+        files,
+      );
+  });
+
   test("a folder covers what is in it, a name that only starts the same does not", () => {
     for (const [a, b, same] of [
       ["src/land.ts", "src/land.ts", true],
