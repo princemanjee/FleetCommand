@@ -380,9 +380,19 @@ describe.skipIf(hc === undefined)("in a private core", () => {
     const contract = join(p.home, "contract.md");
     writeFileSync(contract, "# contract\n");
     // `hq` builds a new First Mate from the machine agent template (task P28.SS2.SH1.T1): the
-    // skills it names are in this made-up home, so the start has nothing to warn about.
-    for (const skill of ["prm-rules", "decide-as-prm", "write-as-prm"]) {
-      const d = join(p.home, ".claude", "skills", skill);
+    // skills it names are in this made-up home's plugin cache, so the start has nothing to warn about.
+    for (const skill of ["grilling", "domain-modeling", "to-spec"]) {
+      const d = join(
+        p.home,
+        ".claude",
+        "plugins",
+        "cache",
+        "market",
+        "mattpocock-skills",
+        "1.0.0",
+        "skills",
+        skill,
+      );
       mkdirSync(d, { recursive: true });
       writeFileSync(
         join(d, "SKILL.md"),
