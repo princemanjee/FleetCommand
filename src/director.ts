@@ -36,6 +36,14 @@ import {
   loadCharter,
   SHIP_CLASSES,
 } from "./charter.ts";
+import {
+  type ActiveTask,
+  activeTasks,
+  clashWith,
+  comparableFiles,
+  noFilesLine,
+  taskFiles,
+} from "./clashes.ts";
 import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
 import {
   type Asked,
@@ -71,6 +79,7 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
+import { startsAsScout } from "./dispatch-template.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -153,6 +162,8 @@ export interface ReadyTask {
   modelClass?: string;
   /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
   avoidLocal?: boolean;
+  /** The files it says it will change (task P30.SS1.SH1.T92); absent for one that changes none. */
+  files?: string[];
 }
 
 /**
@@ -383,6 +394,22 @@ export function planStarts(input: PlanInput): {
   const skips: Skip[] = [];
 
   for (const task of input.tasks) {
+    // Two ready Tasks that change the same files do not start in one pass (task P30.SS1.SH1.T92).
+    const beside = clashWith(
+      task.id,
+      task.files ?? [],
+      starts
+        .filter((s) => s.task.root === task.root)
+        .map((s) => ({
+          task: s.task.id,
+          status: "starts now",
+          files: s.task.files ?? [],
+        })),
+    );
+    if (beside !== undefined) {
+      skips.push({ task, why: beside });
+      continue;
+    }
     const routes = routesFor(def, task);
     const notes: string[] = [];
     const note = (s: string) => {
@@ -1594,6 +1621,7 @@ export async function runDirectorPass(
       continue;
     }
     if (plan === undefined) continue;
+    let active: ActiveTask[] | undefined;
     for (const t of readyForDirector(plan, d.name, d.root, (id) =>
       liveTasks.has(`${d.name}#${id}`),
     )) {
@@ -1607,7 +1635,29 @@ export async function runDirectorPass(
         unplanned.push({ task: t, why: refusal });
         continue;
       }
-      ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
+      const local = cloudOnly.has(taskKey(t)) ? { avoidLocal: true } : {};
+      const item = findItem(plan, t.id);
+      if (startsAsScout(d.root, item)) {
+        ready.push({ ...t, ...local });
+        continue;
+      }
+      // Nor one that changes the files of an unmerged Task, or does not say what it changes (task P30.SS1.SH1.T92).
+      const listed = taskFiles(item.desc);
+      let files: string[] = [];
+      let clash: string | undefined;
+      if (listed === undefined) clash = noFilesLine(t.id);
+      else
+        try {
+          files = await comparableFiles(d.root, listed);
+          if (files.length > 0) {
+            active ??= await activeTasks(d.root, plan);
+            clash = clashWith(t.id, files, active);
+          }
+        } catch (e) {
+          clash = `its clashes could not be checked: ${(e as Error).message}`;
+        }
+      if (clash === undefined) ready.push({ ...t, ...local, files });
+      else unplanned.push({ task: t, why: clash });
     }
   }
 

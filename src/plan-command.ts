@@ -12,6 +12,7 @@ import {
   writeBackfillMarker,
 } from "./agent-suggest.ts";
 import { BerthError, listBerths } from "./berth.ts";
+import { ClashError, passClash, withFilesLine } from "./clashes.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
 import {
@@ -19,6 +20,7 @@ import {
   enqueueLanding,
   type LandDeps,
   landElsewhereAt,
+  mergeLineClash,
   runLandQueue,
 } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
@@ -210,7 +212,7 @@ async function landAccepted(
     return;
   }
   try {
-    await enqueueLanding(root, id, opts);
+    await enqueueLanding(root, id, { ...opts, clashChecked: true });
     const r = await runLandQueue(root, opts);
     if (r.busy)
       o.out(
@@ -254,6 +256,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "program",
     "feature",
     "machine",
+    "files",
   ],
   set: [
     "title",
@@ -267,6 +270,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "agent",
     "machine",
     "no-items",
+    "files",
   ],
   move: ["above", "below"],
   next: [],
@@ -276,7 +280,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   done: [],
   block: ["reason"],
   note: ["by"],
-  accept: [],
+  accept: ["despite-clash"],
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
@@ -323,11 +327,12 @@ export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>]",
+  "         (--files is the files and folders a Task will change, with commas between, or none: the Files: line of its description; the Director starts no Task without it, and no Task starts while an unmerged one changes the same files)",
   "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
   "       fleetctl plan move <id> (--above <sibling id> | --below <sibling id> | --top | --bottom)   (its place among the items under the same parent, or among the epics; the id never changes; plan list, plan next and the Director follow it)",
@@ -335,7 +340,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
-  "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
+  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
@@ -1325,7 +1330,10 @@ export async function runPlanCommand(
             title,
             parent: str(p, "parent"),
             id: str(p, "id"),
-            desc: str(p, "desc"),
+            desc:
+              str(p, "files") === undefined
+                ? str(p, "desc")
+                : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
             status: pick(p, "status", STATUSES) ?? (adhoc ? "todo" : undefined),
             ref: int(p, "ref"),
             after: ids(p, "after"),
@@ -1356,9 +1364,16 @@ export async function runPlanCommand(
       case "set": {
         expectPositional(p, verb, 1);
         const id = p.positional[0] as string;
+        const files = str(p, "files");
         const changes: ItemChanges = {
           title: str(p, "title"),
-          desc: str(p, "desc"),
+          desc:
+            files === undefined
+              ? str(p, "desc")
+              : withFilesLine(
+                  str(p, "desc") ?? findItem(requirePlan(root, so), id).desc,
+                  files,
+                ),
           status: pick(p, "status", STATUSES) as Status | undefined,
           ref: int(p, "ref"),
           after: ids(p, "after"),
@@ -1398,6 +1413,23 @@ export async function runPlanCommand(
         await assertNotAgent("accept", cwd, platform, o);
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
+        requireTask(findItem(requirePlan(root, so), id), "task");
+        // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).
+        const clash = await mergeLineClash(root, id, {
+          ...so,
+          ...(o.land === false ? {} : o.land),
+        });
+        if (clash !== undefined)
+          o.out(
+            await passClash(
+              root,
+              id,
+              "task accept",
+              clash,
+              str(p, "despite-clash"),
+              so,
+            ),
+          );
         const item = await acceptItem(root, id, words, so);
         o.out(`accepted ${id}: "${item.accepted?.words}"`);
         if (
@@ -1594,7 +1626,7 @@ export async function runPlanCommand(
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }
-    if (e instanceof MailboxError) {
+    if (e instanceof MailboxError || e instanceof ClashError) {
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }
