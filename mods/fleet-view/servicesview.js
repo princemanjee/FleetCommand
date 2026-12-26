@@ -208,7 +208,7 @@ const COL = { state: 92, host: 170, can: 190, action: 90 };
 function lockLine(t, id, why, locked = true) {
   return h_flex().id(`${id}-rule`).gap(T.sp.sm).items_center().min_w(0)
     .when(locked, (e) => e.child(iconEl("lock", WARN, 12)))
-    .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(locked ? WARN : t.dim).child(why));
+    .child(div().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(locked ? WARN : t.dim).child(why));
 }
 
 function hostCell(t, id, name, now) {
@@ -218,7 +218,7 @@ function hostCell(t, id, name, now) {
 /** One machine to choose: greyed with its reason when it cannot run the service. */
 function option(t, id, o, onPick) {
   const label = o.machine === null ? "No backup" : `${o.machine}${o.here ? " (this machine)" : ""}`;
-  const mark = div().size(12).mt(2).flex_none().rounded_full().border_1().border_color(o.picked ? t.accent : o.ok ? t.muted : t.border).when(o.picked, (e) => e.bg(t.accent));
+  const mark = div().size(12).mt(T.sp.xs).flex_none().rounded_full().border_1().border_color(o.picked ? t.accent : o.ok ? t.muted : t.border).when(o.picked, (e) => e.bg(t.accent));
   return h_flex().id(id).w_full().min_h(T.h.rowDense).px(T.sp.md).py(T.sp.xs).gap(T.sp.md).items_start().rounded(T.r.ctrl)
     .when(o.picked, (e) => e.bg(t.selected))
     .when(o.ok, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => onPick(cx)))
