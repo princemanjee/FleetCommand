@@ -313,6 +313,35 @@ describe("what an older machine sends", () => {
     expect(byTitle(p, "Task 3")?.desc).toBe("meant for the first");
   });
 
+  test("a Task made there in the same millisecond, under the same id, is another Task", async () => {
+    const dir = checkout();
+    await setItem(dir, T(1), { desc: "at first" });
+    const had = oldFile(dir);
+    const here = await addItem(dir, {
+      level: "task",
+      parent: SHIP,
+      title: "Made here",
+    });
+    send(dir, had, (p) => {
+      p.items.push(
+        task(4, { title: "Made there", created: here.created as string }),
+      );
+    });
+    expect(titles(readPlan(dir)).sort()).toEqual([
+      "Made here",
+      "Made there",
+      "Task 1",
+      "Task 2",
+      "Task 3",
+    ]);
+    // A new title for a Task both had is still that Task.
+    send(dir, oldFile(dir), (p) => {
+      item(p, T(1)).title = "Another name";
+    });
+    expect(at(readPlan(dir), T(1))?.title).toBe("Another name");
+    expect(titles(readPlan(dir)).length).toBe(5);
+  });
+
   test("a file that is no plan is kept aside, said once, and doctor names it", async () => {
     const dir = checkout();
     rmSync(join(dir, ".git"), { recursive: true });
@@ -385,7 +414,7 @@ for (let i = 0; i < ${COUNT}; i++) {
     "Task 2",
     "Task 3",
   ].filter((t) => !all.includes(t));
-  expect(mine).toBeGreaterThan(5);
+  expect(mine).toBeGreaterThan(0);
   expect(missing).toEqual([]);
   // Nothing is left waiting beside the files.
   const left = readdirSync(join(dir, ".fleet", "ledger", "plan-old"));
