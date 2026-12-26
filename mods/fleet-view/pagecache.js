@@ -78,11 +78,12 @@ export const BASE_SAVE_EVERY_MS = 60000;
  * - values, cursors: the window's values and the client's cursors
  * - view(), project(): what is on screen, and the project in view: { name, machine } (whose copy the page shows) or null
  * - panel(): the name of the project whose Task is open in the side panel, or null: its chat is read too (P30.SS1.SH1.T26)
+ * - mate(): the project that keeps the First Mate conversation while the chat shows that one, or null (P30.SS1.SH1.T96)
  * - wasteList(): whether the waste report's list is open
  * - meta(): { here, home }; readFile(page, name): a cache file's text or null
  * - writeFile(name, text), commit(name, page): a new file in the fleet home, and `fleetctl screen live-save <name> <page>`
  */
-export function createPages({ values, cursors, view, project, panel = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
+export function createPages({ values, cursors, view, project, panel = () => null, mate = () => null, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
   // The plans whose store read ended since the window started, or that a saved copy complete with it brought (T230): a page's
@@ -110,7 +111,16 @@ export function createPages({ values, cursors, view, project, panel = () => null
   const inView = () => { const p = project(); return { project: p?.name ?? null, machine: p?.machine ?? null }; };
   const current = () => cacheName(view(), inView());
   // The projects whose chat is on screen: the one in view, and the open Task's.
-  const chats = () => [...new Set([inView().project, panel()].filter(Boolean))].map((name) => ({ project: name }));
+  // Task P30.SS1.SH1.T96: and the First Mate conversation's, with the machines beside this one that list the project.
+  const talked = () => [...new Set([inView().project, panel(), mate()].filter(Boolean))];
+  const chats = () => talked().map((name) => {
+    const own = token(meta()?.here ?? ""), sd = token(name), machines = [];
+    for (const [k] of values.entries("spacedocks")) {
+      const p = splitKey(k);
+      if (p?.spacedock === sd && /\.listing$/.test(k) && p.machine !== own) machines.push(p.machine);
+    }
+    return { project: name, machines: machines.sort() };
+  });
   // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
   const sharedOnly = () => readsOf(view(), inView()).length === 0;
 
@@ -123,7 +133,7 @@ export function createPages({ values, cursors, view, project, panel = () => null
     if (putting) return;
     fresh.add(`${bucket} ${key}`);
     if (bucket === "log") {
-      for (const x of chats()) if (inReads(chatReads(x), bucket, key)) dirty.add(chatCache(x));
+      for (const x of talked().map((project) => ({ project }))) if (inReads(chatReads(x), bucket, key)) dirty.add(chatCache(x));
       if (!inReads(readsOf(view(), inView()), bucket, key)) return;
     }
     if (inReads(BASE, bucket, key)) dirty.add(BASE_NAME);
@@ -275,7 +285,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
      * in. `done` after a read that went well: the data is here, and what moved is saved.
      */
     plan() {
-      const v = view(), p = inView(), name = cacheName(v, p), talk = chats();
+      const v = view(), p = inView(), name = cacheName(v, p);
+      let talk = chats();
       // Task P10.SS1.SH1.T230: the spacedocks' listing, then the plan in view (its Planets first), then the rest: the
       // plan is drawn before the base's other buckets and the decisions are read. `own` is what this page's cache keeps.
       const ownNow = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) });
@@ -308,7 +319,8 @@ export function createPages({ values, cursors, view, project, panel = () => null
         reads: [...listing, ...planRs.slice(0, 1), ...(planetsRead ? [planetsRead] : []), ...rest, () => openReads(decisionsNamed(values)),
           () => ownRest,
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
-          ...talk.flatMap(chatReads)],
+          // After the listings: they say which other machines hold the project (task P30.SS1.SH1.T96).
+          () => (talk = chats()).flatMap(chatReads)],
         async done() {
           const first = !ready.has(name);
           own = planned ? [...ownRest, ...planRs.slice(0, 1), ...planets] : ownRest;

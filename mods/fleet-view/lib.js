@@ -9,7 +9,7 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues, temporaryFolder } from "./livestore.js";
-import { loadCopy, loadCopySliced } from "./localcopy.js";
+import { COPY_HOME_KEY, loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
@@ -18,7 +18,7 @@ import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
-import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
+import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
 export { AGENT_WORDS, agentWord, doesText, groupText, seenText, wordText } from "./crew.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
@@ -1471,7 +1471,20 @@ export function panelProject() {
   return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
 }
 // Whether the chat of the project `name` comes from the local copy, and whether its lines are in it yet.
-const chatFromCopy = (name) => liveUsable() && livePaged() && Boolean(name) && (projectInView() === name || panelProject() === name);
+const chatFromCopy = (name) => liveUsable() && livePaged() && Boolean(name) && (projectInView() === name || panelProject() === name || mateChatProject() === name);
+/**
+ * Task P30.SS1.SH1.T96: with no project open, or one of Herdr's own spaces (the First Mate's), the chat is the conversation with
+ * the First Mate, which FleetCommand's copies keep: that project's name, else null. Its lines were not read into the local
+ * copy then, so every read of another machine's said "could not be read just now", with the machine right there.
+ */
+export function mateChatProject() {
+  if (demo()) return null;
+  const slug = currentSlug();
+  if (slug && !isHerdrSlug(slug)) return null;
+  try { return liveProjectsNow().find((p) => String(p.name).toLowerCase() === "fleetcommand")?.name ?? "FleetCommand"; } catch { return "FleetCommand"; }
+}
+/** The copy `slug` was not read (its machine is not listed now): chatNote says so until it is. */
+export const unreadCopy = (slug) => { if (!EVENTS_UNREAD.has(slug)) EVENTS_UNREAD.set(slug, "failed"); };
 const chatHere = (name) => Boolean(LIVE.pages?.chatReady?.(name));
 /**
  * The project in view and the machine whose copy of it the page shows: a project's own page, the copy that was opened;
@@ -2344,7 +2357,7 @@ export function isFirstMateSpace(p) {
   if (!o?.herdr || o.fm) return false;
   if (o.space === FIRST_MATE_SPACE) return true;
   let fm = null;
-  try { fm = firstMateTerminal(); } catch {}
+  try { fm = firstMateTerminal({ empty: true }); } catch {}
   return Boolean(fm?.address) && arr(o.agents).some((a) => a?.address === fm.address);
 }
 // The kinds of project every list mixes. "real" (and loose agents) are the engine's own; the others
@@ -3915,7 +3928,7 @@ export async function readChatFile(path) {
 export async function localSpacedockPath(slug) {
   const { fleet, name } = parseSpacedockSlug(slug);
   if (!name || !isLocalFleet(fleet)) return null;
-  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const list = parse(await readHere(`${knownFleetHome() ?? fleetHome()}/spacedocks.json`).catch(() => null), []);
   const hit = arr(list).find((e) => e && e.name === name && typeof e.path === "string");
   return hit ? slash(hit.path) : null;
 }
@@ -3925,9 +3938,17 @@ export async function localSpacedockPath(slug) {
  * null when it is not listed there.
  */
 export async function firstMateHomeCopy() {
-  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const known = knownFleetHome();
+  const list = parse(await readHere(`${known ?? fleetHome()}/spacedocks.json`).catch(() => null), []);
   const hit = arr(list).find((e) => e && String(e.name).toLowerCase() === "fleetcommand" && typeof e.path === "string");
-  return hit ? { name: String(hit.name), path: slash(hit.path) } : null;
+  return hit ? { name: String(hit.name), path: slash(hit.path), sure: known !== null } : null;
+}
+// The fleet home as fleetctl named it, now or for an earlier window (livestart.js remembers it); null while it is only guessed
+// (task P30.SS1.SH1.T96: the guess listed another copy of FleetCommand, and its lines stood in the chat).
+function knownFleetHome() {
+  if (FH.dir) return FH.dir;
+  try { const h = shared(COPY_HOME_KEY); if (typeof h === "string" && h) return h; } catch {}
+  return null;
 }
 export async function loadChatEvents(slug) {
   if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
@@ -3944,6 +3965,8 @@ export function logLocalChat(slug, ev) {
   const list = (LOCAL_CHAT[slug] ??= []);
   const entry = { type: "message", from: "ty", ts: new Date().toISOString(), ...ev };
   list.push(entry);
+  // One written earlier (kept before a restart of the window) goes back to its place: the list is oldest first.
+  if (ev.ts && list.length > 1 && String(list.at(-2).ts) > String(entry.ts)) list.sort((a, b) => (String(a.ts) < String(b.ts) ? -1 : String(a.ts) > String(b.ts) ? 1 : 0));
   if (list.length > 200) list.splice(0, list.length - 200);
   return entry;
 }
@@ -3971,6 +3994,8 @@ export function sentLineState(e, now = Date.now(), busy = true) {
   // until it lands.
   if (e?.saving) return { kind: "waiting", text: "Saving…" };
   if (e?.failed) return { kind: "failed", text: e.input ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
+  // Task P30.SS1.SH1.T96: nothing was typed, and it is not lost.
+  if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Kept · not typed yet: ${e.waitWhy}` : "Kept · the First Mate is not running; it gets this line when it is back" };
   if (e?.wait) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
@@ -3983,6 +4008,8 @@ export function sentLineState(e, now = Date.now(), busy = true) {
 }
 // What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
 export const localChat = (key) => [...arr(LOCAL_CHAT[key])];
+/** The one of them that carries the owner input `id` (ownerkeep.js), or null. */
+export const localLine = (key, id) => arr(LOCAL_CHAT[key]).find((e) => e.input === id) ?? null;
 // The First Mate's agent name: the watcher hands it a team message when the roster has no lead (src/supervisor.ts teamAnswerer).
 export const FIRST_MATE = "first-mate";
 // ------------------------------------------------------------ native handles kept across renders
@@ -4468,10 +4495,50 @@ export function hcAddress(project, name, live) {
   mach = mach ?? ag?.machine ?? project?.fmMachine ?? null;
   return mach ? `${mach}/${addr}` : addr;
 }
+// Task P30.SS1.SH1.T96: the terminals found to hold no agent though the window's lists still show one (a shell in which it
+// has ended keeps its last status). Until a later look finds an agent there, no First Mate runs in them.
+const NO_AGENT_AT = (globalThis.__fvNoAgentAt ??= new Set());
+/** Whether the last look at the terminal `address` found no agent in it. */
+export const foundEmpty = (address) => NO_AGENT_AT.has(String(address ?? ""));
+/**
+ * Task P30.SS1.SH1.T96: whether an agent runs in the terminal `addr` now and can take a line: { here: true, status } or
+ * { here: false, why, gone }. Asked before anything of the owner is typed there: on 25 Dec three of his lines were typed into
+ * the bare shell that stood where the First Mate had been. `gone`: no agent is there; without it, it starts or it cannot be
+ * told, and then nothing is typed either. Read from the core itself; its list in this window is only for when that fails.
+ */
+export async function agentInTerminal(addr) {
+  const at = String(addr);
+  const say = (r) => { if (r.here) NO_AGENT_AT.delete(at); else if (r.gone) NO_AGENT_AT.add(at); return r; };
+  let t = null, live = null;
+  try {
+    const r = await hc(["get", "--json", at]);
+    if (r.code === 0) t = JSON.parse(r.stdout || "null");
+    if (!t?.address) t = null; else live = String(t.status?.state ?? "") || null;
+  } catch {}
+  if (!t) { try { t = (terminals() ?? []).find((x) => String(x?.address) === at) ?? null; } catch {} }
+  if (!t) return say({ here: false, gone: true, why: "its terminal is gone" });
+  const state = terminalState(t);
+  if (state === "exited") return say({ here: false, gone: true, why: "its program has ended" });
+  if (state === "lost") return say({ here: false, gone: true, why: "only a shell is left in its terminal" });
+  if (state === "starting" && isLabelled(t)) return say({ here: false, gone: false, why: "it is still starting" });
+  // An agent started by hand inside a shell: the core names the shell whether it runs or has ended. Its machine looks at
+  // the programs in that shell (src/agent-here.ts).
+  if (promptShell(t.argv) && (!t.foreground || promptShell(t.foreground.argv))) {
+    const i = at.indexOf("/");
+    const r = await fleetctlUrgent(i > 0 ? at.slice(0, i) : "local", ["screen", "agent-here", at.slice(i + 1)], { write: false, timeout: 20000 }).catch(() => null);
+    const said = r?.ok ? parse(r.out, null) : null;
+    if (typeof said?.here !== "boolean") return say({ here: false, gone: false, why: `it cannot be told whether it runs (${plainWords(r?.err) || "fleetctl did not answer"})` });
+    if (!said.here) return say({ here: false, gone: /only a shell|has ended/.test(String(said.why)), why: String(said.why) });
+  }
+  return say({ here: true, status: live });
+}
+const plainWords = (e) => String(e ?? "").split(/\r?\n/)[0].trim().slice(0, 160);
 // Typing to and stopping an agent's terminal.
 export async function sendToAgent(project, name, live, text) {
   const addr = hcAddress(project, name, live);
   if (!addr) return `${name} has no live terminal to type into.`;
+  const at = await agentInTerminal(addr);
+  if (!at.here) return `${name} does not run there now: ${at.why}. Nothing was typed`;
   try {
     const r = await hc(["send", addr, String(text)]);
     return r.code === 0 ? null : (r.stderr || r.stdout || `hc send exited ${r.code}`).trim();
@@ -4479,15 +4546,33 @@ export async function sendToAgent(project, name, live, text) {
 }
 // A line for a First Mate: { err, queued }. queued: hc send typed it while the First Mate was still in its turn, so
 // its harness holds it until the step it is on ends (P1.SS2.SH1.T19).
-export async function sendToFirstMate(f, text) {
+// Task P30.SS1.SH1.T96: typed only while the First Mate runs there, and { err: null } only when it has the line: `away` says
+// that none runs (or none is ready yet), so nothing was typed.
+export async function sendToFirstMate(f, text, typing = () => {}) {
   const addr = hcAddress(null, f.name, { address: f.address, remote: Boolean(f.machine) });
-  if (!addr) return { err: `${f.name} has no live terminal to type into.`, queued: false };
+  if (!addr) return { err: `${f.name} has no live terminal to type into.`, queued: false, away: true, gone: true };
   try {
-    const r = await hc(["send", "--json", addr, String(text)]);
-    if (r.code !== 0) return { err: (r.stderr || r.stdout || `hc send exited ${r.code}`).trim(), queued: false };
-    let j = {};
-    try { j = JSON.parse(r.stdout || "{}"); } catch {}
-    return { err: null, queued: j?.status === "working" };
+    for (let i = 0; ; i++) {
+      const at = await agentInTerminal(addr);
+      if (!at.here) return { err: at.why, queued: false, away: true, gone: at.gone };
+      typing(); // it runs: from here the line is on its way
+      // The core itself refuses the line when the status is another by then: a shell in its place has none.
+      const only = at.status === "idle" || at.status === "working" ? ["--if", at.status] : [];
+      const r = await hc(["send", "--json", addr, String(text), ...only]);
+      if (r.code !== 0) {
+        const err = (r.stderr || r.stdout || `hc send exited ${r.code}`).trim();
+        if (only.length && i < 3 && /status_mismatch/.test(err)) continue;
+        return { err, queued: false };
+      }
+      let j = {};
+      try { j = JSON.parse(r.stdout || "{}"); } catch {}
+      // The core did not see it start on the line: it may have ended just then, and the line with it.
+      if (j?.started !== true) {
+        const after = await agentInTerminal(addr);
+        if (after.gone) return { err: after.why, queued: false, away: true, gone: true };
+      }
+      return { err: null, queued: j?.status === "working" };
+    }
   } catch (e) { return { err: String(e?.message ?? e), queued: false }; }
 }
 export async function stopAgentTerminal(project, name, live) {
@@ -4608,9 +4693,12 @@ function onScreen(sp, term) {
 // Answers what it did: "shown", "hidden", "gone" (it said so and offered the others) or "none".
 // The First Mate's terminal on this machine: from fleetctl's fleet-wide list (role first-mate), else the app's own
 // list (the space `fleetctl hq` gives it, fleet-hq, or a terminal named first-mate). null when none is running.
-export function firstMateTerminal() {
+// Task P30.SS1.SH1.T96: a terminal that holds only a shell is no First Mate, whatever its name and labels say. `empty`: also
+// one in which the last look found no agent (foundEmpty), for looking at it again.
+export function firstMateTerminal({ empty = false } = {}) {
+  const none = (x) => !empty && foundEmpty(x.address);
   try {
-    const t = (fleetTerminals() ?? []).find((x) => x && x.role === FIRST_MATE_ROLE && x.launched === "fleetcommand" && (x.fleet ?? "local") === "local" && !terminalGone(x));
+    const t = (fleetTerminals() ?? []).find((x) => x && x.role === FIRST_MATE_ROLE && x.launched === "fleetcommand" && (x.fleet ?? "local") === "local" && !terminalGone(x) && !none(x));
     if (t?.address) return { address: String(t.address), name: String(t.name || "first-mate") };
   } catch {}
   // Until the fleet-wide list has loaded: the terminal `fleetctl hq` started on this machine, from the core's own
@@ -4618,13 +4706,15 @@ export function firstMateTerminal() {
   // Only this machine's, and never a sub-agent (task P8.SS1.SH1.T41: any agent of the fleet-hq space or tab matched
   // before, so the First Mate's own sub-agents, which sit in its space, or another machine's could be called).
   const mine = (x) => x?.address && !String(x.address).includes("/") && !x.parent;
+  const lost = new Set();
   try {
-    const ts = (terminals() ?? []).filter((x) => mine(x) && String(x.state ?? "live") === "live");
+    for (const x of terminals() ?? []) if (x?.address && (noAgent(terminalState(x)) || none(x))) lost.add(String(x.address));
+    const ts = (terminals() ?? []).filter((x) => mine(x) && !lost.has(String(x.address)));
     const t = ts.find((x) => x.labels?.["fleet.role"] === FIRST_MATE_ROLE) ?? ts.find((x) => x.name === "first-mate");
     if (t) return { address: String(t.address), name: String(t.name || "first-mate") };
   } catch {}
   try {
-    const ags = (agents() ?? []).filter(mine);
+    const ags = (agents() ?? []).filter((x) => mine(x) && !lost.has(String(x.address)) && !none(x));
     const a = ags.find((x) => x.space === "fleet-hq" && x.tab_name === "first-mate") ?? ags.find((x) => x.space === "fleet-hq" || x.tab_name === "first-mate");
     if (a) return { address: String(a.address), name: "first-mate" };
   } catch {}
@@ -4665,17 +4755,17 @@ export function pageFleet(v = view()) {
 // own, decision D17). Each is { address, name, machine, remote, label }; a remote address is `machine/tN`.
 // On another machine's page (`fleet`), that machine's First Mate comes first and is named plainly; with none running
 // there it is still listed, as { none: true }, so the button says so instead of calling this machine's.
-export function firstMates(list = null, fleet = null) {
+export function firstMates(list = null, fleet = null, { empty = false } = {}) {
   const out = [];
   const page = fleet ?? (() => { try { return pageFleet(); } catch { return "local"; } })();
   const away = !isLocalFleet(page);
-  const here = firstMateTerminal();
+  const here = firstMateTerminal({ empty });
   if (here) out.push({ ...here, machine: null, remote: false, label: away ? `First Mate · ${hereName()}` : "First Mate" });
   try {
     for (const t of list ?? fleetTerminals() ?? []) {
       if (!t || t.role !== FIRST_MATE_ROLE || t.launched !== "fleetcommand" || !t.machine || terminalGone(t)) continue;
       const address = String(t.address).includes("/") ? String(t.address) : `${t.machine}/${t.address}`;
-      if (out.some((x) => x.address === address)) continue;
+      if ((!empty && foundEmpty(address)) || out.some((x) => x.address === address)) continue;
       out.push({ address, name: String(t.name || "first-mate"), machine: String(t.machine), remote: true, label: `First Mate · ${t.machine}` });
     }
   } catch {}
@@ -4688,11 +4778,13 @@ export function firstMates(list = null, fleet = null) {
 }
 // The First Mate a conversation was opened with, as it runs now: this machine's (or that machine's) live First Mate,
 // whatever its address was when the button was pressed (a restarted First Mate has a new terminal). null when none runs.
-export function liveFirstMate(fm) {
+export function liveFirstMate(fm, o = {}) {
   if (!fm) return null;
-  if (!fm.machine) return firstMateTerminal();
-  return firstMates(null, "local").find((x) => x.machine === fm.machine && !x.none) ?? null;
+  if (!fm.machine) return firstMateTerminal(o);
+  return firstMates(null, "local", o).find((x) => x.machine === fm.machine && !x.none) ?? null;
 }
+/** Task P30.SS1.SH1.T96: the conversation with this machine's First Mate while none runs: what is written waits for it. */
+export const awayFirstMate = () => ({ address: null, name: FIRST_MATE, machine: null, label: "First Mate", context: screenContext(), at: 0 });
 // Another machine's page whose First Mate is not running: said plainly, with no Start (that would start one here).
 function noFirstMateOn(machine) {
   toast(`No First Mate runs on ${machine}`, `${machine} has no First Mate running, so there is nobody there to talk to. This PC's First Mate has its own button.`, "info");
@@ -4821,7 +4913,9 @@ export function firstMateTalk() {
 }
 export function talkToFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
-  if (!pick) return noFirstMate();
+  // Task P30.SS1.SH1.T96: with none running the conversation opens all the same: it says so, has the button that starts one, and
+  // keeps what is written. The list over the page took the owner's words from him instead.
+  if (!pick) { setShared("mp.fmTalk", { ...awayFirstMate(), at: Date.now() }); return "opened"; }
   if (pick.none) return noFirstMateOn(pick.machine);
   setShared("mp.fmTalk", { address: pick.address, name: pick.name, machine: pick.machine ?? null, label: pick.label ?? "First Mate", context: screenContext(), at: Date.now() });
   return "opened";
