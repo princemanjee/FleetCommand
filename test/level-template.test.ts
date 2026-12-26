@@ -38,22 +38,22 @@ import { CHAIN_RANKS } from "../src/chain.ts";
 import { commission } from "../src/commission.ts";
 import { claudeLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { firstMateLaunchOptions, prepareFirstMateFolder } from "../src/hq.ts";
 import {
   bashPatterns,
   checkLevelCommand,
   runLevelHook,
 } from "../src/level-bash.ts";
-import { firstMateLaunchOptions, prepareFirstMateFolder } from "../src/hq.ts";
 import {
   builtBlockSection,
   hookWord,
   LevelTemplateError,
   levelBuiltLines,
   levelHookSettings,
-  SHELL_FORM_LINES,
   levelLaunch,
   levelReportLines,
   loadLevelTemplate,
+  SHELL_FORM_LINES,
   TEMPLATE_LEVELS,
 } from "../src/level-template.ts";
 import {
@@ -695,9 +695,12 @@ describe("a level's template for one run", () => {
       expect(hook[0].hooks[0].type).toBe("command");
       // The guard, then a shell tail that turns every end but 0 into a refusal (exit 2).
       expect(hook[0].hooks[0].command).toStartWith(
-        `fleetctl guard level --level ${level} --repo /work/repo; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo "Refused: the guard that holds your shell`,
+        `exec 3<&0; fleetctl guard level --level ${level} --repo /work/repo <&3 & g=$!; `,
       );
-      expect(hook[0].hooks[0].command).toEndWith('" >&2; exit 2');
+      expect(hook[0].hooks[0].command).toContain(
+        'wait $g; c=$?; kill $w 2>/dev/null; [ "$c" = 0 ] && exit 0; if [ "$c" -gt 128 ]; then echo "Refused: the guard that checks',
+      );
+      expect(hook[0].hooks[0].command).toEndWith('" >&2; fi; exit 2');
       expect(args).toHaveLength(8);
       expect(levelBuiltLines(b, "x").join("\n")).toContain(
         "Every other tool is refused by name (Edit, Write, MultiEdit, NotebookEdit, PowerShell are off altogether), and so is a shell command outside field 5.",
@@ -723,7 +726,7 @@ describe("a level's template for one run", () => {
     ).hooks.PreToolUse[0].hooks[0].command as string;
     expect(line).not.toContain("\\");
     expect(line).toStartWith(
-      'C:/Users/p/.bun/bin/bun.exe W:/Code/FleetCommand/src/cli.ts guard level --level captain --repo "W:/Code/my repo"; c=$?;',
+      'exec 3<&0; C:/Users/p/.bun/bin/bun.exe W:/Code/FleetCommand/src/cli.ts guard level --level captain --repo "W:/Code/my repo" <&3 & g=$!;',
     );
   });
 
@@ -1125,7 +1128,7 @@ describe("each orchestrator's brief has the block naming its template", () => {
     const commandsIn = (brief: string): string[] =>
       [
         ...brief.matchAll(
-          /(?<![A-Za-z])(?:fleetctl|git)(?: (?:'[^'\n]*'|<[^>\n]*>|[A-Za-z0-9_.\/:=,@%+|&-]+))+/g,
+          /(?<![A-Za-z])(?:fleetctl|git)(?: (?:'[^'\n]*'|<[^>\n]*>|[A-Za-z0-9_./:=,@%+|&-]+))+/g,
         ),
       ]
         .map((m) => m[0].replace(/[.,:]+$/, ""))
@@ -1180,19 +1183,20 @@ describe("each orchestrator's brief has the block naming its template", () => {
     const args = levelLaunch(CLAUDE, b, {
       probe: () => null,
       program: ["fleetctl"],
-      ship: "ship",
+      holds: "ship",
     }).extraArgs;
     const line = JSON.parse(args[args.indexOf("--settings") + 1] as string)
       .hooks.PreToolUse[0].hooks[0].command as string;
     expect(line).toContain(" guard level --level captain --repo ");
-    expect(line).toContain(" --ship ship; c=$?;");
-    // An Admiral's has none.
+    expect(line).toContain(" --ship ship <&3 & g=$!;");
+    // An Admiral's names its Planet instead.
     const admiral = levelLaunch(
       CLAUDE,
       loadLevelTemplate("admiral", { ...LOAD, repoRoot: repo }),
-      { probe: () => null, program: ["fleetctl"] },
+      { probe: () => null, program: ["fleetctl"], holds: "P1" },
     ).extraArgs.join(" ");
     expect(admiral).not.toContain("--ship");
+    expect(admiral).toContain(" --planet P1 <&3 & g=$!;");
     // Another Ship's Task, in the same plan.
     await addItem(
       repo,
@@ -1216,7 +1220,7 @@ describe("each orchestrator's brief has the block naming its template", () => {
           repoRoot: repo,
           home: base,
           fleetHome: join(base, "no-fleet-home"),
-          ...(ship === undefined ? {} : { ship }),
+          ...(ship === undefined ? {} : { holds: ship }),
         },
       );
     expect(hook("fleetctl task done ship-t1", "ship")).toEqual({ code: 0 });
