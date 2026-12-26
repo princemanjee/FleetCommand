@@ -367,6 +367,64 @@ describe("a project's page on a long history", () => {
     expect(reads.lines).toBeLessThanOrEqual(1300 * 3);
   });
 
+  test("a half-read plan's Tasks are put in the same order as before", async () => {
+    const { idPlace, planView, workPlaces }: Any = await load("planedit.js");
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    for (let round = 0; round < 60; round++) {
+      // Ships with their Tasks, and Tasks whose Ship is not read yet; some numbers twice or missing.
+      const items: Any[] = [];
+      for (let k = 0; k < 12; k++) {
+        const under = rnd(3) > 0;
+        if (under) items.push({ id: `P1.SS1.SH${k}`, level: "sprint" });
+        for (let i = 0; i < rnd(6); i++)
+          items.push({
+            id: `P1.SS1.SH${k}.T${rnd(90)}x${i}`,
+            parent: `P1.SS1.SH${k}`,
+            level: "task",
+            ref: rnd(5) ? rnd(40) : undefined,
+          });
+      }
+      const view = planView(null, items);
+      const num = (x: Any) => x.ref ?? Number.MAX_SAFE_INTEGER;
+      const place = (x: Any) => idPlace(x.id);
+      // The plain way: of all lists the one whose next Task comes first, the earlier list of two alike.
+      const heads = view.mine
+        .get("")
+        .map((x: Any) =>
+          x.level === "sprint" ? [...byRefOf(view.mine.get(x.id) ?? [])] : [x],
+        )
+        .filter((l: Any[]) => l.length);
+      function byRefOf(l: Any[]) {
+        return [...l].sort((x, y) =>
+          num(x) !== num(y)
+            ? num(x) - num(y)
+            : place(x) < place(y)
+              ? -1
+              : place(x) > place(y)
+                ? 1
+                : 0,
+        );
+      }
+      const want: string[] = [];
+      while (heads.length) {
+        let best = 0;
+        for (let h = 1; h < heads.length; h++) {
+          const x = heads[h][0];
+          const y = heads[best][0];
+          if (num(x) < num(y) || (num(x) === num(y) && place(x) < place(y)))
+            best = h;
+        }
+        want.push(heads[best].shift().id);
+        if (!heads[best].length) heads.splice(best, 1);
+      }
+      expect([...workPlaces(view).keys()]).toEqual(want);
+    }
+  });
+
   test("a plan with all of it open draws its first rows, and more on a press", async () => {
     const art: Any = await load("artifacts.js");
     const { ROWS }: Any = await load("planeditview.js");
