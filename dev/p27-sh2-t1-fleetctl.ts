@@ -176,7 +176,12 @@ fleet.run = async (machine, argv) => {
 const ask = fleet.fleetctl.bind(fleet);
 fleet.fleetctl = async (machine, args, o) => {
   if (args[1] === "data") await sleep(slow);
-  const r = await ask(machine, args, o);
+  // One service never answers on its new machine, so the page is seen putting everything back.
+  const mute =
+    args[1] === "probe" && JSON.parse(o?.input ?? "{}").name === "short-links";
+  const r = mute
+    ? { code: 1, out: "", err: "no answer on port 8092" }
+    : await ask(machine, args, o);
   save(fleet);
   return r;
 };

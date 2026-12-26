@@ -16,7 +16,7 @@ import {
   type ServiceDef,
   type ServicesFile,
 } from "./mac-services.ts";
-import { hostOf } from "./services.ts";
+import { hostOf, noteAnswer } from "./services.ts";
 import {
   askData,
   clearCopy,
@@ -530,9 +530,14 @@ export async function planChange(
     });
   const kept = keptOf(def.container?.volumes);
   const move = moves && from !== null && kept.length ? moveId() : undefined;
+  /** What the new one answered. */
+  let saw: string | undefined;
   const tell: Step = {
     text: `Tell every machine: ${name} runs on ${to}${backup ? `, its backup is ${backup}` : ", without a backup"}`,
     run: async () => {
+      // The list says it is up at once, not only after the new machine's next check.
+      if (saw !== undefined)
+        noteAnswer(c.fleetHome, to, { name, ok: true, saw });
       const told = await point(c, name, { host: to, backup }, [
         to,
         ...(from ? [from] : []),
@@ -549,7 +554,16 @@ export async function planChange(
     },
   };
   if (def.container === undefined) {
-    if (moves) plan.steps.push(moveProgram(c, name, to, from));
+    if (moves) {
+      const step = moveProgram(c, name, to, from);
+      plan.steps.push({
+        ...step,
+        run: async () => {
+          saw = await step.run();
+          return saw;
+        },
+      });
+    }
     plan.steps.push(tell);
     return plan;
   }
@@ -683,7 +697,10 @@ export async function planChange(
     },
     {
       text: `Wait until it answers on ${to}`,
-      run: () => untilAnswers(c, def, to),
+      run: async () => {
+        saw = await untilAnswers(c, def, to);
+        return saw;
+      },
     },
     tell,
   );
