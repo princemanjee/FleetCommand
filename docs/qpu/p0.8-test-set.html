@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P0.8 retrieval test set (reviewed) · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/qpu/p0.8-test-set.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">P0.8 retrieval test set (reviewed)</span>
+    <a class="pill" href="/FleetCommand/">Home</a>
+    <a class="pill" href="/FleetCommand/docs/">Docs</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Back to the home page</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/parts/">Section parts</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="p08-retrieval-test-set-reviewed">P0.8 retrieval test set (reviewed)</h1>
+
+<p>Date: 2026-11-29. Task P8.SS1.SH1.T79. Status: reviewed by the owner 2026-12-02. The set is accepted as drafted; no row was added, dropped or rewritten. The 8 open points below carry their answers. The baseline is run by MemPalace Task P1.SS1.SH1.T1 (<code class="language-plaintext highlighter-rouge">mempalace recall-eval</code>).</p>
+
+<h2 id="how-this-was-built">How this was built</h2>
+
+<ul>
+  <li><strong>Sources scanned:</strong> 2,506 session transcripts (JSONL). 2,350 were under <code class="language-plaintext highlighter-rouge">~/.claude/projects/...</code>, including subagent transcripts, and 156 were under a folder of exports. I also searched the non-JSONL files in that folder (the claude.ai export, the converted chats from Gemini, LMArena, Perplexity, Discord and others) and <code class="language-plaintext highlighter-rouge">~/.codex/sessions</code>. None of them held a palace search.</li>
+  <li><strong>Agent searches:</strong> a tool call whose name contains <code class="language-plaintext highlighter-rouge">mempalace_search</code> (the <code class="language-plaintext highlighter-rouge">query</code> input), or a Bash/PowerShell call running <code class="language-plaintext highlighter-rouge">mempalace search "&lt;query&gt;"</code>. 6 were found, all issued by an agent; in 3 cases the owner had just asked for a palace search in his own words. They give rows 1 to 6.</li>
+  <li><strong>Owner questions:</strong> user turns marked as typed by a human (<code class="language-plaintext highlighter-rouge">promptSource: typed</code>, <code class="language-plaintext highlighter-rouge">turnOrigin: human</code> where present), not subagent files, not tool results, not supervisor messages, wake notices or injected reminders, that ask what, when, why, where or which about earlier work. Each was rewritten as a palace search query, keeping his wording where possible; his original line is in its own column.</li>
+  <li><strong>Counts:</strong> 6 agent searches (6 distinct queries). Owner questions: a narrow past-event filter (when was/did, what did/was, why did, where is/did, which one, last time) matched 57 typed lines, and a broader question filter matched 325 typed lines, which I read by hand. About 55 were shortlisted as past-event questions about earlier work and 42 were kept (rows 9 to 50). Rows 7 and 8 are owner phrasings of agent searches. The set has 50 rows: 6 marked “agent search” and 44 marked “owner question”.</li>
+  <li><strong>Dropped:</strong> questions carrying secrets or contact details, legal, family or health matters, and questions about sessions the palace does not hold yet (most sessions after about 2026-11-16 are not mined yet, and neither is the FleetCommand repo, so FleetCommand-era questions were dropped). Near-duplicates were merged (for example two Actions-minutes questions and two “where are we” questions).</li>
+  <li><strong>How the expected IDs were found:</strong> reworded searches (<code class="language-plaintext highlighter-rouge">candidate_strategy: union</code>, <code class="language-plaintext highlighter-rouge">source_file</code> filters), never the current top results of the row’s own query, plus the answer the agent gave in the transcript.</li>
+</ul>
+
+<h2 id="test-set">Test set</h2>
+
+<p>The reviewed set has 50 rows. Its rows are real questions from real chats, so they are not on this public page: the three below are made-up ones that show the shape of a row. Row numbers in the open points are those of the reviewed set.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Query</th>
+      <th>Source</th>
+      <th>Issued by</th>
+      <th>Owner’s original line</th>
+      <th>Expected drawer IDs</th>
+      <th>Confidence</th>
+      <th>How confirmed</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>sourdough starter ratio trail bread recipe</td>
+      <td>agent search</td>
+      <td>agent (the owner asked for the bread recipe)</td>
+      <td> </td>
+      <td>drawer_example_recipes_0001; drawer_example_recipes_0002</td>
+      <td>high</td>
+      <td>The recipe with its ratio. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>where are the trail map tiles stored</td>
+      <td>owner question</td>
+      <td>owner</td>
+      <td>where are the map tiles?</td>
+      <td>drawer_example_trail_notes_0007</td>
+      <td>high</td>
+      <td>The answer that names the tiles folder. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>why did the shop checkout stop sending receipts</td>
+      <td>owner question</td>
+      <td>owner (context added: project)</td>
+      <td>why did receipts stop?</td>
+      <td>drawer_example_harbor_shop_0012; drawer_example_harbor_shop_0015</td>
+      <td>medium</td>
+      <td>Two causes, both in the mail queue. Read with get_drawers.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Confidence split of the reviewed set: high 36, medium 12, low 2. Every expected ID resolved and was read with <code class="language-plaintext highlighter-rouge">mempalace_get_drawers</code> on 2026-11-29 (67 distinct IDs for rows 9 to 50, plus the 20 for rows 1 to 8), with 0 errors.</p>
+
+<h2 id="open-points-for-the-owner">Open points for the owner</h2>
+
+<p>The owner accepted the draft and did not answer the points one by one. Each <strong>Answer</strong> below is the supervisor’s reading of that answer (supervisor message to P1.SS1.SH1.T1, 2026-12-02), not the owner’s own words.</p>
+
+<ol>
+  <li><strong>Answer (supervisor’s reading):</strong> a hit on any copy of the right content counts. Two drawers are the same content when their text matches after whitespace is normalised.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> row 6 stands as written.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the how-to rows (27, 28, 31, 41, 48, 50) stay.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the time-relative rows (9, 29, 46) stay and are scored against the listed drawers.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the context added in the rewrite (rows 18, 22, 35, 36, 41, 44) stays.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> answers stored beside the owner’s quoted question are accepted. Those rows are flagged and their recall is also reported apart.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the report records the search strategy and whether the hub and a mine were running.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> every expected ID is re-checked before the baseline; an ID that no longer exists is reported as missing and is not counted as a miss.</li>
+</ol>
+
+<p>The questions as drafted:</p>
+
+<ol>
+  <li><strong>Duplicates across wings.</strong> The same file is often mined several times. Should a hit on any copy of the right content count, or only the listed IDs?</li>
+  <li><strong>Row 6 intent.</strong> Please confirm or reword it.</li>
+  <li><strong>Some owner rows are how-to questions about earlier setup rather than strict past-event questions</strong> (rows 27, 28, 31, 41, 48, 50). They were kept because the palace answers them from earlier sessions. Swap them out if you want only strict past-event rows.</li>
+  <li><strong>Time-relative answers.</strong> Rows 9, 29 and 46 were true when asked and are not true now. Score them against the listed drawers, or drop them.</li>
+  <li><strong>Context added in the rewrite.</strong> Rows 18, 22, 35, 36, 41 and 44 add a project or topic name that the owner’s line left out, because the line only made sense inside its session.</li>
+  <li><strong>Owner-question answers mostly live in session transcripts.</strong> Many expected drawers are the agent’s reply in the mined session, and some begin with the owner’s own question quoted. A search that uses his exact words can then find the answer by matching the question. Decide whether that is acceptable.</li>
+  <li><strong>A risk to note before the baseline (not a measurement).</strong> While finding IDs, some default and wing-filtered searches returned unrelated OmniRoute translation pages, while <code class="language-plaintext highlighter-rouge">candidate_strategy: union</code> found the right drawers. During this work the MCP server also reported that the shared hub was down and it was serving the palace directly. The baseline should record the strategy and whether the hub and a mine are running.</li>
+  <li><strong>IDs can change.</strong> If the running mine re-chunks these sources, re-check every ID with <code class="language-plaintext highlighter-rouge">mempalace_get_drawers</code> before the baseline.</li>
+</ol>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.10.3</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

@@ -123,14 +123,16 @@ fleetctl spacedock ls
 <li>Keep commissioned repositories under <code>~/Documents/GitHub/&lt;repo&gt;</code> so they sit under the default fleet root.</li>
 <li>Run commands in <code>zsh</code> (or bash). Verify <code>fleetctl</code> resolves cleanly with <code>which -a fleetctl</code>.</li>
 </ul>
+<p><img src="../../how-to/img/mac-spacedock-overview.png" alt="The overview of the HarborShop Spacedock in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
 <ul>
-<li>Keep commissioned repositories under <code>W:\Code\Github\&lt;repo&gt;</code> so they sit under the default fleet root.</li>
+<li>Keep commissioned repositories under <code>C:\Code\&lt;repo&gt;</code> so they sit under the fleet root <code>$env:FLEET_ROOT</code> names.</li>
 <li>Run commands in PowerShell or Git Bash. Verify <code>fleetctl</code> resolves cleanly with <code>where.exe fleetctl</code>.</li>
 <li><code>fleetctl commission</code> sets <code>core.longpaths</code> in the repository's local git config (decision D14) so long paths inside agent Berths do not break git operations.</li>
 </ul>
+<p><img src="../../user/img/pc-project-overview.png" alt="The overview of the RecipeBox Spacedock in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify"><a href="#how-to-verify">How to verify</a></h3>
 <ul>
@@ -196,6 +198,7 @@ fleetctl chain P1.SS1.SH1.T1
 </code></pre>
 </li>
 </ul>
+<p><img src="../../how-to/img/mac-plan-tree.png" alt="Plan breakdown of HarborShop in FleetView on macOS, one Epic open down to its Features, Sprint, Tasks and work items" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h3>
@@ -203,6 +206,7 @@ fleetctl chain P1.SS1.SH1.T1
 <li>In PowerShell, wrap multi-word <code>--title</code> and <code>--desc</code> strings in double quotes (<code>&quot;...&quot;</code>) so PowerShell passes each flag value as one argument.</li>
 <li>Open <strong>Plan breakdown</strong> in FleetView with <code>Ctrl+K</code> → <code>Plan breakdown</code>, or run <code>herdr-app do fleet-view.plan-tree</code>.</li>
 </ul>
+<p><img src="../../user/img/pc-artifacts.png" alt="Plan breakdown of RecipeBox in FleetView on Windows (PC), one Epic open down to its Feature, Sprints and Tasks" /></p>
 </section>
 <h3 id="how-to-verify-1"><a href="#how-to-verify-1">How to verify</a></h3>
 <ul>
@@ -294,7 +298,7 @@ fleetctl dispatch P1.SS1.SH1.T1 --class antigravity --model gemini-3.8-flash-med
 <p>On a local model (OmniRoute's <code>omniroute/&lt;model&gt;</code>, or <code>--local</code>) the worker runs as the OpenCode agent <code>fleet_local</code>, which has the rea tools off: their definitions alone are larger than a local model's context window. For OmniRoute the key comes from the secret store, never from a file or the command line; put it there once:</p>
 <pre><code class="language-sh">fleetctl secret set OMNIROUTE_API_KEY -
 fleetctl dispatch P1.SS1.SH1.T1 --class opencode --model omniroute/local-coder
-fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://10.0.0.214:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
+fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://192.0.2.10:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
 </code></pre>
 <h4 id="hosted-or-default-opencode-worker"><a href="#hosted-or-default-opencode-worker">Hosted or default OpenCode worker</a></h4>
 <pre><code class="language-sh">fleetctl dispatch P1.SS1.SH1.T1 --class opencode
@@ -320,7 +324,7 @@ fleetctl route provider ls
 <pre><code class="language-json">{
   &quot;server&quot;: &quot;http://127.0.0.1:8000/v1&quot;,
   &quot;model&quot;: &quot;Qwen3.8-27B-Uncensored-oQ4e-mtp&quot;,
-  &quot;on&quot;: &quot;macstudios-mac-studio&quot;
+  &quot;on&quot;: &quot;my-mac&quot;
 }
 </code></pre>
 <p>Omit <code>&quot;on&quot;</code> on the machine that runs oMLX itself. Omit <code>&quot;key&quot;</code> for oMLX (if another OpenAI-compatible server needs a key, set <code>&quot;key&quot;</code> to the secret name stored via <code>fleetctl secret set</code>, never the raw key value). Then dispatch with:</p>
@@ -371,6 +375,7 @@ fleetctl dispatch P1.SS1.SH1.T3 --class perplexity
 <li>oMLX runs locally on loopback (<code>http://127.0.0.1:8000/v1</code>), so <code>--local</code> connects directly with no SSH tunnel (<code>--local-on</code> is not needed).</li>
 <li>Open the <strong>Tasks</strong> view in FleetView (<code>Ctrl+K</code> → <code>Tasks</code>, or <code>herdr-app do fleet-view.tasks-page</code>) to watch dispatched Commanders live.</li>
 </ul>
+<p><img src="../../how-to/img/mac-tasks.png" alt="Tasks and running agents screen in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h3>
@@ -380,7 +385,7 @@ fleetctl dispatch P1.SS1.SH1.T3 --class perplexity
 <pre><code class="language-powershell">fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode `
   --local-server http://127.0.0.1:8000/v1 `
   --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp `
-  --local-on macstudios-mac-studio
+  --local-on my-mac
 </code></pre>
 <p>FleetCommand opens a private <code>ssh -N -L</code> tunnel terminal to the Mac's loopback port and closes the tunnel automatically when the agent exits.</p>
 </li>
@@ -394,6 +399,7 @@ fleetctl dispatch P1.SS1.SH1.T3 --class perplexity
 <p>Open the <strong>Tasks</strong> page in FleetView (<code>Ctrl+K</code> → <code>Tasks</code>) to watch Commanders running across both Windows and macOS.</p>
 </li>
 </ul>
+<p><img src="../../user/img/pc-tasks.png" alt="Tasks and running agents screen in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="the-berth-sandbox"><a href="#the-berth-sandbox">The Berth sandbox</a></h3>
 <p>The Berth sandbox is off by default. It is a fleet setting that puts an operating-system boundary around each Berth. With it on, a Commander started by <code>fleetctl dispatch</code> can write only inside its own Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own state folders.</p>
@@ -429,10 +435,10 @@ fleetctl sandbox setup --apply
 <p>Send a single-line steering message to a Commander:</p>
 <pre><code class="language-sh">fleetctl inbox send P1.SS1.SH1.T1 &quot;Keep changes inside src/cart.ts; leave auth untouched.&quot;
 </code></pre>
-<p>If the Commander is running, FleetCommand types the message into its terminal with the exact <code>fleetctl inbox ack</code> command. If it is offline, the file waits until it starts.</p>
+<p>If the Commander is working, it gets the message at its next step (Claude Code, Antigravity and OpenCode) or at its next prompt; if it is idle, FleetCommand types the message into its terminal. The exact <code>fleetctl inbox ack</code> command comes with it. If it is offline, the file waits until it starts. A Commander cannot report <code>done</code> or <code>paused</code> while a message is unread: the refusal shows it the message.</p>
 </li>
 <li>
-<p>Check unread messages for a Task:</p>
+<p>See which messages the Commander has read and which not, with the age of each:</p>
 <pre><code class="language-sh">fleetctl inbox list P1.SS1.SH1.T1
 </code></pre>
 </li>
@@ -473,6 +479,7 @@ fleetctl recover
 <ul>
 <li>View tasks and open the First Mate chat column side by side in FleetView (<code>Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
+<p><img src="../../how-to/img/mac-spacedock-tasks.png" alt="Spacedock Tasks board and First Mate chat panel in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-3"><a href="#on-windows-pc-3">On Windows (PC)</a></h3>
@@ -481,11 +488,12 @@ fleetctl recover
 <li>If a message contains literal double quotes, escape them with backticks (<code>`&quot;</code>) in PowerShell or wrap the message in single quotes (<code>'...'</code>).</li>
 <li>View tasks and the First Mate chat column side by side in FleetView (<code>Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
+<p><img src="../../user/img/pc-project-tasks.png" alt="Spacedock Tasks board and First Mate chat panel in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-3"><a href="#how-to-verify-3">How to verify</a></h3>
 <ul>
 <li><code>fleetctl inbox send</code> prints <code>sent 0001; ...</code> and exits <code>0</code>.</li>
-<li><code>fleetctl inbox list &lt;task&gt;</code> lists pending messages, or prints <code>no messages</code> after the Commander runs <code>fleetctl inbox ack</code>.</li>
+<li><code>fleetctl inbox list &lt;task&gt;</code> lists pending messages, each with <code>read ... ago</code> or <code>not read yet, sent ... ago</code>, or prints <code>no messages</code> after the Commander runs <code>fleetctl inbox ack</code>.</li>
 <li><code>fleetctl status --task &lt;task&gt;</code> shows every order and report in chronological order.</li>
 </ul>
 <hr />
@@ -587,18 +595,18 @@ fleetctl pr merge --ship P1.SS1.SH1
 <h3 id="on-windows-pc-4"><a href="#on-windows-pc-4">On Windows (PC)</a></h3>
 <ul>
 <li>
-<p>Run the same review, accept, and merge commands from PowerShell or Git Bash inside the main repository checkout (<code>W:\Code\Github\&lt;repo&gt;</code>):</p>
-<pre><code class="language-powershell">cd W:\Code\Github\FleetCommand
+<p>Run the same review, accept, and merge commands from PowerShell or Git Bash inside the main repository checkout (<code>C:\Code\&lt;repo&gt;</code>):</p>
+<pre><code class="language-powershell">cd C:\Code\FleetCommand
 bun install
 bun run check
 </code></pre>
 <p>On Windows, Bun 1.4.2 occasionally hits a segmentation fault mid-suite; <code>bun run test</code> splits tests into four groups and automatically reruns a crashed group. If one group still exits, run <code>bun run check</code> again.</p>
 </li>
 <li>
-<p><strong>Check both machines from the PC:</strong> run <code>bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code>hc exec --on</code>, printing <code>windows: pass|fail</code> and <code>macos: pass|fail</code>. Pass <code>--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code>verify-sectors.example.json</code> to <code>.verify-sectors.json</code>.</p>
+<p><strong>Check both machines from the PC:</strong> run <code>bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code>hc exec --on</code>, printing <code>windows: pass|fail</code> and <code>macos: pass|fail</code>. Pass <code>--machine my-mac --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code>verify-sectors.example.json</code> to <code>.verify-sectors.json</code>.</p>
 </li>
 <li>
-<p><strong>Rebuild the Linux containers on the Mac:</strong> run <code>bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers, prints one <code>pass</code> or <code>FAIL</code> line each and joins each to the Mac's fleet as a Sector (<code>fc-ubuntu</code> to <code>fc-ubuntu-x64</code>, shown by <code>fleetctl sector ls</code>); reach one with <code>ssh -p &lt;port&gt; fleet@10.0.0.214</code> (ports 2221 to 2226, listed in <code>containers/linux/README.md</code>).</p>
+<p><strong>Rebuild the Linux containers on the Mac:</strong> run <code>bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers, prints one <code>pass</code> or <code>FAIL</code> line each and joins each to the Mac's fleet as a Sector (<code>fc-ubuntu</code> to <code>fc-ubuntu-x64</code>, shown by <code>fleetctl sector ls</code>); reach one with <code>ssh -p &lt;port&gt; fleet@192.0.2.10</code> (ports 2221 to 2226, listed in <code>containers/linux/README.md</code>).</p>
 </li>
 <li>
 <p><strong>Run the Linux smoke test and test suite in the containers:</strong> on the Mac, run <code>bun run smoke:linux</code> (add <code>-- --only &lt;name&gt;</code> for one container, <code>-- --no-suite</code> for the smoke steps only). It prints one <code>pass</code> or <code>FAIL</code> line per distribution and names the failing tests; logs are in <code>.fleet/linux/smoke/</code>. Commit first: the suite runs the last commit.</p>
@@ -743,9 +751,10 @@ The UI form for adding a machine with SSH or <code>sudo</code> passwords stays h
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-6"><a href="#on-a-mac-6">On a Mac</a></h3>
 <ul>
-<li><code>~/.ssh/config</code> holds your SSH host entries. Use short, lowercase host aliases (for example <code>Host prince-desktop</code>) that match your Sector name.</li>
+<li><code>~/.ssh/config</code> holds your SSH host entries. Use short, lowercase host aliases (for example <code>Host my-pc</code>) that match your Sector name.</li>
 <li>View all connected machines and fleets in FleetView via <code>Ctrl+K</code> → <code>Fleet topology</code> (<code>herdr-app do fleet-view.topology</code>).</li>
 </ul>
+<p><img src="../../how-to/img/mac-topology.png" alt="Fleet topology across two connected machines in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-6"><a href="#on-windows-pc-6">On Windows (PC)</a></h3>
@@ -755,23 +764,24 @@ The UI form for adding a machine with SSH or <code>sudo</code> passwords stays h
 </li>
 <li>
 <p>Because mDNS <code>.local</code> hostnames often fail to resolve on Windows (<code>ssh</code> exit code 255), configure a <code>Host</code> block with the Mac's LAN IP address, <code>HostKeyAlias</code> (so the IP and <code>.local</code> name share one <code>known_hosts</code> entry), and <code>BatchMode yes</code> (key-based login with no password prompt):</p>
-<pre><code class="language-sshconfig">Host macstudios-mac-studio
+<pre><code class="language-sshconfig">Host my-mac
   HostName &lt;mac-lan-ip&gt;
   User &lt;mac-user&gt;
-  HostKeyAlias MacStudios-Mac-Studio.local
+  HostKeyAlias my-mac.local
   BatchMode yes
 </code></pre>
-<p>Verify from PowerShell with <code>ssh macstudios-mac-studio &quot;echo ok&quot;</code> and <code>hc machine ls</code>.</p>
+<p>Verify from PowerShell with <code>ssh my-mac &quot;echo ok&quot;</code> and <code>hc machine ls</code>.</p>
 </li>
 <li>
 <p>When running commands on the Mac from PowerShell over <code>ssh</code>, wrap the remote command in single quotes (<code>'...'</code>) so <code>$HOME</code> and <code>$PATH</code> expand on the Mac instead of in PowerShell:</p>
-<pre><code class="language-powershell">ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'
+<pre><code class="language-powershell">ssh my-mac 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'
 </code></pre>
 </li>
 <li>
 <p>Run <code>fleetctl sector import --dry-run</code> and <code>fleetctl sector import</code> from PowerShell or Git Bash, then open <strong>Fleet topology</strong> (<code>Ctrl+K</code> → <code>Fleet topology</code>) in FleetView.</p>
 </li>
 </ul>
+<p><img src="../../user/img/pc-topology.png" alt="Fleet topology across both machines in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-6"><a href="#how-to-verify-6">How to verify</a></h3>
 <ul>
@@ -847,10 +857,10 @@ The UI form for adding a machine with SSH or <code>sudo</code> passwords stays h
 <tr><th>Location</th><th>Path</th></tr>
 </thead>
 <tbody>
-<tr><td>Default fleet root</td><td><code>W:\Code\Github</code> (override with <code>$env:FLEET_ROOT</code>)</td></tr>
+<tr><td>Fleet root in these examples</td><td><code>C:\Code</code> (name yours with <code>$env:FLEET_ROOT</code>)</td></tr>
 <tr><td>Old fleet home</td><td><code>%LOCALAPPDATA%\FleetCommand</code></td></tr>
-<tr><td>New fleet home</td><td><code>W:\Code\Github\FleetCommand\.fleet\home</code></td></tr>
-<tr><td>Old scratch folder</td><td><code>C:\fc-work</code> (copied automatically into <code>W:\Code\Github\FleetCommand\.fleet\fc-work</code>)</td></tr>
+<tr><td>New fleet home</td><td><code>C:\Code\FleetCommand\.fleet\home</code></td></tr>
+<tr><td>Old scratch folder</td><td><code>C:\fc-work</code> (copied automatically into <code>C:\Code\FleetCommand\.fleet\fc-work</code>)</td></tr>
 </tbody>
 </table>
 <p>If <code>FLEET_HOME</code> was set in PowerShell, clear it first with <code>Remove-Item Env:FLEET_HOME</code>.</p>
@@ -935,6 +945,7 @@ fleetctl usage --repo .
 <p>Open the <strong>Spend and usage</strong> screen in FleetView with <code>Ctrl+K</code> → <code>Spend and usage</code> (<code>herdr-app do fleet-view.spend</code>).</p>
 </li>
 </ul>
+<p><img src="../../how-to/img/mac-spend.png" alt="Spend and usage screen in FleetView on macOS" /></p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-8"><a href="#on-windows-pc-8">On Windows (PC)</a></h3>
@@ -952,6 +963,7 @@ Remove-Item .\value.txt
 <p>Open the <strong>Spend and usage</strong> screen in FleetView with <code>Ctrl+K</code> → <code>Spend and usage</code> (<code>herdr-app do fleet-view.spend</code>).</p>
 </li>
 </ul>
+<p><img src="../../user/img/pc-spend.png" alt="Spend and usage screen in FleetView on Windows (PC)" /></p>
 </section>
 <h3 id="how-to-verify-8"><a href="#how-to-verify-8">How to verify</a></h3>
 <ul>
@@ -974,11 +986,11 @@ Remove-Item .\value.txt
 <li>
 <p>Start it, naming each Species as <code>&lt;path&gt;@&lt;machine&gt;</code>:</p>
 <pre><code class="language-sh">fleetctl assimilation new \
-  --species &quot;/Applications/Notes.app@macstudios-mac-studio&quot; \
+  --species &quot;/Applications/Notes.app@my-mac&quot; \
   --species &quot;C:\Program Files\Obsidian\Obsidian.exe@windows&quot; \
   --understand &quot;How each program saves a draft and recovers it after a crash&quot; \
   --outcome &quot;Our editor saves every draft as you type&quot; \
-  --project wipEout
+  --project TrailNotes
 </code></pre>
 <p>Use <code>--new-project &lt;name&gt;</code> in place of <code>--project</code> to make and commission a new project. Leave out <code>--outcome</code> to stop after the findings. The words go to the workers as written; FleetCommand adds no filter and no confirmation step.</p>
 </li>
@@ -1009,7 +1021,7 @@ fleetctl assimilation stop &lt;id&gt;
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-9"><a href="#on-a-mac-9">On a Mac</a></h3>
 <ul>
-<li>Paths are written as they are on that machine, for example <code>/Applications/Notes.app@macstudios-mac-studio</code>. Quote a path with spaces.</li>
+<li>Paths are written as they are on that machine, for example <code>/Applications/Notes.app@my-mac</code>. Quote a path with spaces.</li>
 </ul>
 </section>
 <section class="platform" data-platform="pc">
@@ -1031,7 +1043,7 @@ fleetctl assimilation stop &lt;id&gt;
 <ol>
 <li>
 <p>Report it (or use <strong>Report a bug</strong> in the Bugs view):</p>
-<pre><code class="language-sh">fleetctl bug add --project wipEout --title &quot;Save button does nothing&quot; \
+<pre><code class="language-sh">fleetctl bug add --project TrailNotes --title &quot;Save button does nothing&quot; \
   --happens &quot;Clicking Save leaves the file unsaved&quot; \
   --should &quot;The file is saved&quot; \
   --steps &quot;1. Open a file 2. Change a line 3. Click Save&quot; \
@@ -1044,8 +1056,8 @@ fleetctl assimilation stop &lt;id&gt;
 </li>
 <li>
 <p>Follow it:</p>
-<pre><code class="language-sh">fleetctl bug list --project wipEout --state open
-fleetctl bug show B1 --project wipEout
+<pre><code class="language-sh">fleetctl bug list --project TrailNotes --state open
+fleetctl bug show B1 --project TrailNotes
 </code></pre>
 </li>
 </ol>
@@ -1107,7 +1119,7 @@ fleetctl waste show &lt;id&gt;
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-12"><a href="#on-windows-pc-12">On Windows (PC)</a></h3>
 <ul>
-<li>With no setting, the log is <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+<li>With no setting, the log is the path built into <code>src/waste.ts</code> (<code>DEFAULT_FAILURE_LOG_PC</code>).</li>
 </ul>
 </section>
 <h3 id="how-to-verify-12"><a href="#how-to-verify-12">How to verify</a></h3>

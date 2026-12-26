@@ -199,6 +199,8 @@ fleetctl status --task &lt;task&gt;
 t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     &lt;repo&gt;/.fleet/spacedock/cmd-P1.SS2.SH1.T13
 </code></pre>
 <p>In FleetView, a repository's <strong>Tasks</strong> page shows the same. The <strong>Blocked</strong> and <strong>Waiting</strong> filters along the top count the tasks that wait on someone.</p>
+<p><img src="../../support/img/tasks.png" alt="A repository's Tasks page with four tasks in progress" /></p>
+<p><em>The Tasks page. Each card is a task; the dot by the agent shows its state. The chat on the right talks to the First Mate.</em></p>
 <pre class="mermaid">flowchart TD
   A[&quot;fleetctl agent ls&quot;] --&gt; W[&quot;working&quot;]
   A --&gt; B[&quot;blocked&quot;]
@@ -278,6 +280,8 @@ fleetctl dispatch &lt;task&gt;
 fleetctl reject &lt;id&gt; --words &quot;Not this way&quot;
 </code></pre>
 <p>An agent waiting with <code>fleetctl wait-approval &lt;id&gt;</code> exits 0 on approval, 1 on rejection and 2 on its timeout.</p>
+<p><img src="../../support/img/mailbox.png" alt="The Mailbox with an open approval request" /></p>
+<p><em>The Mailbox. The line at the top counts the open decisions; the items below it are grouped by kind. The keys are shown along the top.</em></p>
 <h3 id="a-pop-up-asks-to-hold-or-run-now"><a href="#a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</a></h3>
 <p><strong>What you see:</strong> a small pop-up in the bottom-right corner counts down 30 seconds before a step that opens a window or takes a screenshot.</p>
 <p><strong>Why:</strong> you used the keyboard or mouse in the last 180 seconds, so FleetCommand asks before it moves anything.</p>
@@ -300,6 +304,8 @@ fleetctl exec --on &lt;machine&gt; -- git --version   # can it run a program?
 <tr><td>Listed as incompatible</td><td>Different release</td><td><a href="#build-mismatch-between-machines">Build mismatch between machines</a></td></tr>
 </tbody>
 </table>
+<p><img src="../../support/img/topology.png" alt="Fleet topology showing both fleets" /></p>
+<p><em>Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.</em></p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h3>
 <p>The PC reaches the Mac through <strong>Remote Login</strong>. Turn it on in <strong>System Settings &gt; General &gt; Sharing &gt; Remote Login</strong>. <code>scripts/new-machine.sh</code> tries to do it and prints the line to add this Mac on the other machine:</p>
@@ -323,11 +329,15 @@ fleetctl exec --on &lt;machine&gt; -- git --version   # can it run a program?
 </li>
 <li>
 <p><code>ssh</code> from the PC to the Mac fails with exit code 255: the Mac's <code>.local</code> name often does not resolve from Windows. Give the Mac a host block in <code>%USERPROFILE%\.ssh\config</code> with <code>HostName</code> set to its LAN address and <code>BatchMode yes</code> (ssh never asks for a password, so the PC's public key must be in the Mac's <code>~/.ssh/authorized_keys</code>). Then check:</p>
-<pre><code class="language-powershell">ssh macstudios-mac-studio &quot;echo ok&quot;
+<pre><code class="language-powershell">ssh my-mac &quot;echo ok&quot;
 hc machine ls
 </code></pre>
 </li>
 </ul>
+<p><img src="../../support/img/pc-machine-windows.png" alt="The PC's own page on the Machines screen" /></p>
+<p><em>The Machines page on the PC: <code>pc-desk</code> is this machine, the Mac (<code>my-mac</code>) is listed under it, and the status bar reads <code>2/2 online</code>.</em></p>
+<p><img src="../../support/img/pc-topology.png" alt="Fleet topology seen from the PC" /></p>
+<p><em>Fleet topology on the PC. <code>pc-desk</code> is the PC; the Mac's fleet, <code>my-mac</code>, is listed below it with its own agents.</em></p>
 </section>
 <h2 id="build-mismatch-between-machines"><a href="#build-mismatch-between-machines">Build mismatch between machines</a></h2>
 <p><strong>What you see:</strong> <code>fleetctl fleet ls</code> marks the other machine as incompatible, or <code>--fleet</code> refuses to run, or the other machine's pages are empty.</p>
@@ -392,7 +402,7 @@ bun run upgrade
 </ol>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h3>
-<p><strong>Past cause (2026-11-28):</strong> on the PC the fixed fleet root <code>W:\Code\Github</code> was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.</p>
+<p><strong>Past cause (2026-11-28):</strong> on the PC the fixed fleet root <code>C:\Code</code> was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.</p>
 </section>
 <h2 id="a-merge-was-refused"><a href="#a-merge-was-refused">A merge was refused</a></h2>
 <p><strong>What you see:</strong> <code>fleetctl ship merge &lt;task&gt;</code> or <code>fleetctl berth merge &lt;task&gt;</code> exits non-zero and says <code>nothing was merged</code>.</p>
@@ -487,7 +497,7 @@ fleetctl recover
 hc machine ls             # is the Mac connected?
 </code></pre>
 <ul>
-<li>The ledger is <code>&lt;repo&gt;\.fleet\ledger\events.jsonl</code>. Its mirror is in <code>W:\Code\Github\FleetCommand\.fleet\home\mirror\&lt;spacedock&gt;-&lt;hash&gt;\</code>.</li>
+<li>The ledger is <code>&lt;repo&gt;\.fleet\ledger\events.jsonl</code>. Its mirror is in <code>C:\Code\FleetCommand\.fleet\home\mirror\&lt;spacedock&gt;-&lt;hash&gt;\</code>.</li>
 <li>For a fault in the window, <code>herdr-app feedback &quot;&lt;what happened&gt;&quot;</code> drafts a report for you to review and send. It sends nothing by itself.</li>
 <li><strong>Before you share anything:</strong> screenshots and logs from the PC show <code>C:\Users\&lt;name&gt;\…</code> paths, the Mac's LAN address and agent conversations. Check them first. A secret value is never printed: secrets stay in Windows Credential Manager, and <code>fleetctl secret</code> shows only their names.</li>
 </ul>

@@ -234,8 +234,11 @@ Each machine is its own fleet (decision D17).</p>
   watcher -- wakes --&gt; agents
 </code></pre>
 
-<p>In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
+<p>This is the FleetView window on a Mac, with a made-up fleet.
+The left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.</p>
+
+<p><img src="img/mac-fleetview-overview.png" alt="The FleetView window on a Mac: spend, open tasks, today's activity and the running agents" /></p>
 
 <h2 id="2-herdr-core">2. herdr-core</h2>
 
@@ -611,6 +614,10 @@ Running it twice changes nothing.</p>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">[verify] guarded</code></td>
       <td>Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as <code class="language-plaintext highlighter-rouge">["ruff.toml", "config/*.ini"]</code>. An entry without a <code class="language-plaintext highlighter-rouge">/</code> matches that file name at any depth; an entry with a <code class="language-plaintext highlighter-rouge">/</code> matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a <code class="language-plaintext highlighter-rouge">..</code> segment is a charter error.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">test_runs</code> in the fleet’s <code class="language-plaintext highlighter-rouge">settings.json</code></td>
+      <td>The most full test runs at once on this machine: a whole number from 1 to 8 (2 when not set). It belongs to the machine, not to a repository’s charter. With a run going, one more starts only when a place is left under this number and the machine has 6 idle cores and 6 GB of free memory, measured just before; with none going, one always starts. <code class="language-plaintext highlighter-rouge">FLEET_TEST_RUNS</code> overrides it for one command. <code class="language-plaintext highlighter-rouge">fleetctl tests queue</code> shows what runs and what waits.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">[merge] policy</code></td>
@@ -1007,6 +1014,8 @@ FleetCommand keeps no machine list of its own. herdr-core’s machines are the o
 FleetView’s left rail shows both fleets the same way: “This fleet” is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked “also on This fleet”. <code class="language-plaintext highlighter-rouge">fleetctl shipslog --all</code> reads the Ship’s Log of every spacedock in one call; <code class="language-plaintext highlighter-rouge">--root &lt;path&gt;</code> names one.</p>
 
+<p><img src="img/mac-two-fleets-rail.png" alt="The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's" /></p>
+
 <h3 id="sectors">Sectors</h3>
 
 <p>A Sector is named by its herdr-core machine name (<code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> shows the names; <a href="../../adr/0003-sectors-past-two-machines.html">ADR 0003</a>).
@@ -1041,7 +1050,10 @@ Memory Alpha can be designated on this machine’s Sector or on any Sector in th
 
 <h2 id="15-on-windows-pc">15. On Windows (PC)</h2>
 
-<p>On the PC’s Fleet topology panel, “This fleet” is the PC, with its own First Mate; the Mac’s fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
+<p>This is the Fleet topology panel on the PC, with a made-up fleet.
+“This fleet” is the PC, with its own First Mate; the Mac’s fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
+
+<p><img src="img/pc-topology.png" alt="The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders" /></p>
 
 <h3 id="paths-on-the-pc">Paths on the PC</h3>
 
@@ -1055,19 +1067,19 @@ Memory Alpha can be designated on this machine’s Sector or on any Sector in th
   <tbody>
     <tr>
       <td>Fleet root</td>
-      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github</code></td>
+      <td><code class="language-plaintext highlighter-rouge">C:\Code</code> (an example; <code class="language-plaintext highlighter-rouge">$env:FLEET_ROOT</code> names it)</td>
     </tr>
     <tr>
       <td>Fleet home</td>
-      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\home</code></td>
+      <td><code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\home</code></td>
     </tr>
     <tr>
       <td>First Mate folder</td>
-      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\home\first-mate</code></td>
+      <td><code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\home\first-mate</code></td>
     </tr>
     <tr>
       <td>Berths</td>
-      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code></td>
+      <td><code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code></td>
     </tr>
     <tr>
       <td>Old fleet home (before task P8.SS1.SH1.T43)</td>
@@ -1104,7 +1116,7 @@ Memory Alpha can be designated on this machine’s Sector or on any Sector in th
   </tbody>
 </table>
 
-<p>The fleet root is looked for in <code class="language-plaintext highlighter-rouge">$FLEET_ROOT</code>, then <code class="language-plaintext highlighter-rouge">W:\Code\Github</code>.
+<p>The fleet root is the folder <code class="language-plaintext highlighter-rouge">$FLEET_ROOT</code> names, else <code class="language-plaintext highlighter-rouge">~/Documents/GitHub</code>.
 The release build is <code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-x64.exe</code>.</p>
 
 <h3 id="the-secret-store-on-the-pc">The secret store on the PC</h3>
@@ -1199,7 +1211,7 @@ The ssh settings are in the <a href="../instructions/">Instructions manual</a>.<
 
 <h3 id="the-failure-log">The failure log</h3>
 
-<p><code class="language-plaintext highlighter-rouge">fleetctl waste</code> (<code class="language-plaintext highlighter-rouge">src/waste.ts</code>) sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log, outside code blocks, and lists each failure (a heading inside a <code class="language-plaintext highlighter-rouge"># Part</code> of the log). The file is the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code>; unset, Windows uses <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code> and other systems have none. The Dashboard’s Dollars wasted tile checks the file’s size and time every 3 seconds (a file stat, no program start) and runs <code class="language-plaintext highlighter-rouge">fleetctl waste --json</code> again only when they change, else every 5 minutes.</p>
+<p><code class="language-plaintext highlighter-rouge">fleetctl waste</code> (<code class="language-plaintext highlighter-rouge">src/waste.ts</code>) sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log, outside code blocks, and lists each failure (a heading inside a <code class="language-plaintext highlighter-rouge"># Part</code> of the log). The file is the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code>; unset, Windows uses the path built into <code class="language-plaintext highlighter-rouge">src/waste.ts</code> (<code class="language-plaintext highlighter-rouge">DEFAULT_FAILURE_LOG_PC</code>) and other systems have none. The Dashboard’s Dollars wasted tile checks the file’s size and time every 3 seconds (a file stat, no program start) and runs <code class="language-plaintext highlighter-rouge">fleetctl waste --json</code> again only when they change, else every 5 minutes.</p>
 
 <h3 id="on-a-mac">On a Mac</h3>
 
@@ -1210,7 +1222,7 @@ The ssh settings are in the <a href="../instructions/">Instructions manual</a>.<
 <h3 id="on-windows-pc">On Windows (PC)</h3>
 
 <ul>
-  <li>With no <code class="language-plaintext highlighter-rouge">failure_log</code> setting, the log is <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+  <li>With no <code class="language-plaintext highlighter-rouge">failure_log</code> setting, the log is the path built into <code class="language-plaintext highlighter-rouge">src/waste.ts</code> (<code class="language-plaintext highlighter-rouge">DEFAULT_FAILURE_LOG_PC</code>).</li>
 </ul>
 
 <h2 id="index">Index</h2>

@@ -207,7 +207,7 @@ bun run upgrade
 <h3 id="how-do-i-tell-a-running-agent-something"><a href="#how-do-i-tell-a-running-agent-something">How do I tell a running agent something?</a></h3>
 <pre><code class="language-sh">fleetctl inbox send &lt;task&gt; &quot;Keep to src/auth.ts only.&quot;
 </code></pre>
-<p>The message is saved as a numbered file in <code>.fleet/ledger/inbox/&lt;task&gt;/</code>, so it survives a restart. It is also typed into the agent's terminal. The agent reads it with <code>fleetctl inbox list &lt;task&gt;</code> and acknowledges it with <code>fleetctl inbox ack &lt;task&gt; &lt;number&gt;</code>.</p>
+<p>The message is saved as a numbered file in <code>.fleet/ledger/inbox/&lt;task&gt;/</code>, so it survives a restart. A working agent gets it at its next step, an idle one has it typed into its terminal, and no agent can report <code>done</code> before it has read it. <code>fleetctl inbox list &lt;task&gt;</code> says whether it was read. The agent acknowledges it with <code>fleetctl inbox ack &lt;task&gt; &lt;number&gt;</code>.</p>
 <p>Use the inbox. Do not type into an agent's terminal yourself.</p>
 <h3 id="can-an-agent-accept-its-own-work"><a href="#can-an-agent-accept-its-own-work">Can an agent accept its own work?</a></h3>
 <p>No. Only you or the First Mate accepts a task. <code>fleetctl task accept</code> is refused from inside an agent's isolated copy. An agent's <code>report done</code> means &quot;ready for review&quot;, never &quot;accepted&quot;.</p>
@@ -289,6 +289,8 @@ fleetctl --fleet &lt;machine&gt; agent ls
 fleetctl --fleet &lt;machine&gt; --fleet-cwd &lt;repo folder there&gt; dispatch &lt;task&gt;
 </code></pre>
 <p><code>fleetctl fleet ls</code> lists <code>local</code> and every connected machine whose <code>fleetctl</code> answers. The command runs on that machine's own <code>fleetctl</code>, and you get its exact output and exit code. <code>fleetctl exec --on &lt;machine&gt; -- &lt;program&gt;</code> runs any other program there.</p>
+<p><img src="../../faq/img/machines.png" alt="The Machines page with both machines online" /></p>
+<p><em>The Machines page. Both machines are online; the status bar reads <code>2/2 online</code>.</em></p>
 <h3 id="why-is-the-other-machine-listed-as-incompatible"><a href="#why-is-the-other-machine-listed-as-incompatible">Why is the other machine listed as incompatible?</a></h3>
 <p>Its <code>fleetctl</code> is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (<code>git pull</code> then <code>bun run upgrade</code> there), then run <code>fleetctl fleet ls</code> again. Two builds of the <strong>same</strong> release work together.</p>
 <h3 id="how-do-i-check-both-machines-pass-the-tests"><a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a></h3>
@@ -340,17 +342,19 @@ fleetctl --version
 <pre><code class="language-powershell">where.exe fleetctl
 fleetctl --version
 </code></pre>
+<p><img src="../../faq/img/pc-upgrade.png" alt="fleetctl upgrade in PowerShell on the PC" /></p>
+<p><em><code>fleetctl upgrade</code> on the PC. It says it added the folder to the Windows user path, updates the screens, then <code>fleetctl --version</code> answers.</em></p>
 <h3 id="why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade"><a href="#why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade">Why does fleetctl not run in a PowerShell window that was open before the upgrade?</a></h3>
 <p><code>upgrade</code> adds the program's folder to your user <code>PATH</code>. Only new PowerShell windows read that change. Open a new window.</p>
 <h3 id="where-is-the-fleet-home-on-a-pc"><a href="#where-is-the-fleet-home-on-a-pc">Where is the fleet home on a PC?</a></h3>
-<p>Run <code>fleetctl fleet home</code>. The new place is <code>W:\Code\Github\FleetCommand\.fleet\home</code>, inside the repos folder and not in your profile. A fleet that has not been moved is still at <code>%LOCALAPPDATA%\FleetCommand</code>. <code>$env:FLEET_HOME</code> overrides both.</p>
+<p>Run <code>fleetctl fleet home</code>. The new place is <code>C:\Code\FleetCommand\.fleet\home</code>, inside the repos folder and not in your profile. A fleet that has not been moved is still at <code>%LOCALAPPDATA%\FleetCommand</code>. <code>$env:FLEET_HOME</code> overrides both.</p>
 <h3 id="what-is-fleetctlexeold"><a href="#what-is-fleetctlexeold">What is fleetctl.exe.old?</a></h3>
 <p>The previous <code>fleetctl.exe</code>. Windows lets you rename a running program but not overwrite it, so the upgrade renames the old one to <code>fleetctl.exe.old</code> and puts the new one beside it. Delete it once nothing is using it.</p>
 <h3 id="how-do-i-let-the-mac-reach-my-pc"><a href="#how-do-i-let-the-mac-reach-my-pc">How do I let the Mac reach my PC?</a></h3>
 <p>Run <code>scripts/install.ps1</code> (or <code>scripts/new-machine.ps1</code>, which forwards to it) as administrator. It installs and starts the OpenSSH server (<code>sshd</code>). If you sign in to the PC as an administrator, Windows reads SSH keys from <code>C:\ProgramData\ssh\administrators_authorized_keys</code>, not from your own folder. Put the Mac's public key there.</p>
 <h3 id="ssh-to-the-mac-fails-with-exit-code-255-what-now"><a href="#ssh-to-the-mac-fails-with-exit-code-255-what-now">ssh to the Mac fails with exit code 255. What now?</a></h3>
 <p>The Mac's <code>.local</code> name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:</p>
-<pre><code class="language-powershell">ssh macstudios-mac-studio &quot;echo ok&quot;
+<pre><code class="language-powershell">ssh my-mac &quot;echo ok&quot;
 </code></pre>
 <p>The host block is in <code>%USERPROFILE%\.ssh\config</code>. It sets <code>HostName</code> to the Mac's LAN address and <code>BatchMode yes</code>, so ssh never asks for a password. The PC's public key must be in the Mac's <code>~/.ssh/authorized_keys</code>.</p>
 <h3 id="why-does-the-install-say-ghidra-or-jadx-is-not-installed"><a href="#why-does-the-install-say-ghidra-or-jadx-is-not-installed">Why does the install say Ghidra or JADX is not installed?</a></h3>

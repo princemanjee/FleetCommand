@@ -265,13 +265,17 @@ fleetctl spacedock <span class="nb">ls</span>
   <li>Run commands in <code class="language-plaintext highlighter-rouge">zsh</code> (or bash). Verify <code class="language-plaintext highlighter-rouge">fleetctl</code> resolves cleanly with <code class="language-plaintext highlighter-rouge">which -a fleetctl</code>.</li>
 </ul>
 
+<p><img src="img/mac-spacedock-overview.png" alt="The overview of the HarborShop Spacedock in FleetView on macOS" /></p>
+
 <h3 id="on-windows-pc">On Windows (PC)</h3>
 
 <ul>
-  <li>Keep commissioned repositories under <code class="language-plaintext highlighter-rouge">W:\Code\Github\&lt;repo&gt;</code> so they sit under the default fleet root.</li>
+  <li>Keep commissioned repositories under <code class="language-plaintext highlighter-rouge">C:\Code\&lt;repo&gt;</code> so they sit under the fleet root <code class="language-plaintext highlighter-rouge">$env:FLEET_ROOT</code> names.</li>
   <li>Run commands in PowerShell or Git Bash. Verify <code class="language-plaintext highlighter-rouge">fleetctl</code> resolves cleanly with <code class="language-plaintext highlighter-rouge">where.exe fleetctl</code>.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl commission</code> sets <code class="language-plaintext highlighter-rouge">core.longpaths</code> in the repository’s local git config (decision D14) so long paths inside agent Berths do not break git operations.</li>
 </ul>
+
+<p><img src="../user/img/pc-project-overview.png" alt="The overview of the RecipeBox Spacedock in FleetView on Windows (PC)" /></p>
 
 <h3 id="how-to-verify">How to verify</h3>
 
@@ -357,12 +361,16 @@ fleetctl ship <span class="nb">ls
   </li>
 </ul>
 
+<p><img src="img/mac-plan-tree.png" alt="Plan breakdown of HarborShop in FleetView on macOS, one Epic open down to its Features, Sprint, Tasks and work items" /></p>
+
 <h3 id="on-windows-pc-1">On Windows (PC)</h3>
 
 <ul>
   <li>In PowerShell, wrap multi-word <code class="language-plaintext highlighter-rouge">--title</code> and <code class="language-plaintext highlighter-rouge">--desc</code> strings in double quotes (<code class="language-plaintext highlighter-rouge">"..."</code>) so PowerShell passes each flag value as one argument.</li>
   <li>Open <strong>Plan breakdown</strong> in FleetView with <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Plan breakdown</code>, or run <code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.plan-tree</code>.</li>
 </ul>
+
+<p><img src="../user/img/pc-artifacts.png" alt="Plan breakdown of RecipeBox in FleetView on Windows (PC), one Epic open down to its Feature, Sprints and Tasks" /></p>
 
 <h3 id="how-to-verify-1">How to verify</h3>
 
@@ -521,7 +529,7 @@ fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--class</span> antigravity <spa
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl secret <span class="nb">set </span>OMNIROUTE_API_KEY -
 fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--class</span> opencode <span class="nt">--model</span> omniroute/local-coder
-fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--local</span> <span class="nt">--local-server</span> https://10.0.0.214:20128/v1 <span class="nt">--local-model</span> local-coder <span class="nt">--local-key</span> OMNIROUTE_API_KEY
+fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--local</span> <span class="nt">--local-server</span> https://192.0.2.10:20128/v1 <span class="nt">--local-model</span> local-coder <span class="nt">--local-key</span> OMNIROUTE_API_KEY
 </code></pre></div></div>
 
 <h4 id="hosted-or-default-opencode-worker">Hosted or default OpenCode worker</h4>
@@ -555,7 +563,7 @@ fleetctl route provider <span class="nb">ls</span>
     <div class="language-json highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="p">{</span><span class="w">
   </span><span class="nl">"server"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8000/v1"</span><span class="p">,</span><span class="w">
   </span><span class="nl">"model"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Qwen3.8-27B-Uncensored-oQ4e-mtp"</span><span class="p">,</span><span class="w">
-  </span><span class="nl">"on"</span><span class="p">:</span><span class="w"> </span><span class="s2">"macstudios-mac-studio"</span><span class="w">
+  </span><span class="nl">"on"</span><span class="p">:</span><span class="w"> </span><span class="s2">"my-mac"</span><span class="w">
 </span><span class="p">}</span><span class="w">
 </span></code></pre></div>    </div>
 
@@ -632,6 +640,8 @@ fleetctl dispatch P1.SS1.SH1.T3 <span class="nt">--class</span> perplexity
   <li>Open the <strong>Tasks</strong> view in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>, or <code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.tasks-page</code>) to watch dispatched Commanders live.</li>
 </ul>
 
+<p><img src="img/mac-tasks.png" alt="Tasks and running agents screen in FleetView on macOS" /></p>
+
 <h3 id="on-windows-pc-2">On Windows (PC)</h3>
 
 <ul>
@@ -641,7 +651,7 @@ fleetctl dispatch P1.SS1.SH1.T3 <span class="nt">--class</span> perplexity
     <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">fleetctl</span><span class="w"> </span><span class="nx">dispatch</span><span class="w"> </span><span class="nx">P1.SS1.SH1.T1</span><span class="w"> </span><span class="nt">--local</span><span class="w"> </span><span class="nt">--class</span><span class="w"> </span><span class="nx">opencode</span><span class="w"> </span><span class="se">`
 </span><span class="w">  </span><span class="nt">--local-server</span><span class="w"> </span><span class="nx">http://127.0.0.1:8000/v1</span><span class="w"> </span><span class="se">`
 </span><span class="w">  </span><span class="nt">--local-model</span><span class="w"> </span><span class="nx">Qwen3.8-27B-Uncensored-oQ4e-mtp</span><span class="w"> </span><span class="se">`
-</span><span class="w">  </span><span class="nt">--local-on</span><span class="w"> </span><span class="nx">macstudios-mac-studio</span><span class="w">
+</span><span class="w">  </span><span class="nt">--local-on</span><span class="w"> </span><span class="nx">my-mac</span><span class="w">
 </span></code></pre></div>    </div>
 
     <p>FleetCommand opens a private <code class="language-plaintext highlighter-rouge">ssh -N -L</code> tunnel terminal to the Mac’s loopback port and closes the tunnel automatically when the agent exits.</p>
@@ -650,6 +660,8 @@ fleetctl dispatch P1.SS1.SH1.T3 <span class="nt">--class</span> perplexity
   <li>For Codex on a local route on Windows, FleetCommand passes <code class="language-plaintext highlighter-rouge">--dangerously-bypass-approvals-and-sandbox</code> because Codex’s Windows unelevated sandbox blocks child commands such as <code class="language-plaintext highlighter-rouge">fleetctl report</code>.</li>
   <li>Open the <strong>Tasks</strong> page in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>) to watch Commanders running across both Windows and macOS.</li>
 </ul>
+
+<p><img src="../user/img/pc-tasks.png" alt="Tasks and running agents screen in FleetView on Windows (PC)" /></p>
 
 <h3 id="the-berth-sandbox">The Berth sandbox</h3>
 
@@ -698,10 +710,10 @@ fleetctl sandbox on         <span class="c"># or: fleetctl sandbox off</span>
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl inbox send P1.SS1.SH1.T1 <span class="s2">"Keep changes inside src/cart.ts; leave auth untouched."</span>
 </code></pre></div>    </div>
 
-    <p>If the Commander is running, FleetCommand types the message into its terminal with the exact <code class="language-plaintext highlighter-rouge">fleetctl inbox ack</code> command. If it is offline, the file waits until it starts.</p>
+    <p>If the Commander is working, it gets the message at its next step (Claude Code, Antigravity and OpenCode) or at its next prompt; if it is idle, FleetCommand types the message into its terminal. The exact <code class="language-plaintext highlighter-rouge">fleetctl inbox ack</code> command comes with it. If it is offline, the file waits until it starts. A Commander cannot report <code class="language-plaintext highlighter-rouge">done</code> or <code class="language-plaintext highlighter-rouge">paused</code> while a message is unread: the refusal shows it the message.</p>
   </li>
   <li>
-    <p>Check unread messages for a Task:</p>
+    <p>See which messages the Commander has read and which not, with the age of each:</p>
 
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl inbox list P1.SS1.SH1.T1
 </code></pre></div>    </div>
@@ -747,6 +759,8 @@ fleetctl admiral ack P1 1 <span class="nt">--as</span> admiral
   <li>View tasks and open the First Mate chat column side by side in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
 
+<p><img src="img/mac-spacedock-tasks.png" alt="Spacedock Tasks board and First Mate chat panel in FleetView on macOS" /></p>
+
 <h3 id="on-windows-pc-3">On Windows (PC)</h3>
 
 <ul>
@@ -755,11 +769,13 @@ fleetctl admiral ack P1 1 <span class="nt">--as</span> admiral
   <li>View tasks and the First Mate chat column side by side in FleetView (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → select your Spacedock → <strong>Tasks</strong> tab).</li>
 </ul>
 
+<p><img src="../user/img/pc-project-tasks.png" alt="Spacedock Tasks board and First Mate chat panel in FleetView on Windows (PC)" /></p>
+
 <h3 id="how-to-verify-3">How to verify</h3>
 
 <ul>
   <li><code class="language-plaintext highlighter-rouge">fleetctl inbox send</code> prints <code class="language-plaintext highlighter-rouge">sent 0001; ...</code> and exits <code class="language-plaintext highlighter-rouge">0</code>.</li>
-  <li><code class="language-plaintext highlighter-rouge">fleetctl inbox list &lt;task&gt;</code> lists pending messages, or prints <code class="language-plaintext highlighter-rouge">no messages</code> after the Commander runs <code class="language-plaintext highlighter-rouge">fleetctl inbox ack</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl inbox list &lt;task&gt;</code> lists pending messages, each with <code class="language-plaintext highlighter-rouge">read ... ago</code> or <code class="language-plaintext highlighter-rouge">not read yet, sent ... ago</code>, or prints <code class="language-plaintext highlighter-rouge">no messages</code> after the Commander runs <code class="language-plaintext highlighter-rouge">fleetctl inbox ack</code>.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl status --task &lt;task&gt;</code> shows every order and report in chronological order.</li>
 </ul>
 
@@ -872,17 +888,17 @@ fleetctl <span class="nb">pr </span>merge <span class="nt">--ship</span> P1.SS1.
 
 <ul>
   <li>
-    <p>Run the same review, accept, and merge commands from PowerShell or Git Bash inside the main repository checkout (<code class="language-plaintext highlighter-rouge">W:\Code\Github\&lt;repo&gt;</code>):</p>
+    <p>Run the same review, accept, and merge commands from PowerShell or Git Bash inside the main repository checkout (<code class="language-plaintext highlighter-rouge">C:\Code\&lt;repo&gt;</code>):</p>
 
-    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">cd</span><span class="w"> </span><span class="nx">W:\Code\Github\FleetCommand</span><span class="w">
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">cd</span><span class="w"> </span><span class="nx">C:\Code\FleetCommand</span><span class="w">
 </span><span class="n">bun</span><span class="w"> </span><span class="nx">install</span><span class="w">
 </span><span class="n">bun</span><span class="w"> </span><span class="nx">run</span><span class="w"> </span><span class="nx">check</span><span class="w">
 </span></code></pre></div>    </div>
 
     <p>On Windows, Bun 1.4.2 occasionally hits a segmentation fault mid-suite; <code class="language-plaintext highlighter-rouge">bun run test</code> splits tests into four groups and automatically reruns a crashed group. If one group still exits, run <code class="language-plaintext highlighter-rouge">bun run check</code> again.</p>
   </li>
-  <li><strong>Check both machines from the PC:</strong> run <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code class="language-plaintext highlighter-rouge">hc exec --on</code>, printing <code class="language-plaintext highlighter-rouge">windows: pass|fail</code> and <code class="language-plaintext highlighter-rouge">macos: pass|fail</code>. Pass <code class="language-plaintext highlighter-rouge">--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code class="language-plaintext highlighter-rouge">verify-sectors.example.json</code> to <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>.</li>
-  <li><strong>Rebuild the Linux containers on the Mac:</strong> run <code class="language-plaintext highlighter-rouge">bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers, prints one <code class="language-plaintext highlighter-rouge">pass</code> or <code class="language-plaintext highlighter-rouge">FAIL</code> line each and joins each to the Mac’s fleet as a Sector (<code class="language-plaintext highlighter-rouge">fc-ubuntu</code> to <code class="language-plaintext highlighter-rouge">fc-ubuntu-x64</code>, shown by <code class="language-plaintext highlighter-rouge">fleetctl sector ls</code>); reach one with <code class="language-plaintext highlighter-rouge">ssh -p &lt;port&gt; fleet@10.0.0.214</code> (ports 2221 to 2226, listed in <code class="language-plaintext highlighter-rouge">containers/linux/README.md</code>).</li>
+  <li><strong>Check both machines from the PC:</strong> run <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code class="language-plaintext highlighter-rouge">hc exec --on</code>, printing <code class="language-plaintext highlighter-rouge">windows: pass|fail</code> and <code class="language-plaintext highlighter-rouge">macos: pass|fail</code>. Pass <code class="language-plaintext highlighter-rouge">--machine my-mac --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code class="language-plaintext highlighter-rouge">verify-sectors.example.json</code> to <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>.</li>
+  <li><strong>Rebuild the Linux containers on the Mac:</strong> run <code class="language-plaintext highlighter-rouge">bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers, prints one <code class="language-plaintext highlighter-rouge">pass</code> or <code class="language-plaintext highlighter-rouge">FAIL</code> line each and joins each to the Mac’s fleet as a Sector (<code class="language-plaintext highlighter-rouge">fc-ubuntu</code> to <code class="language-plaintext highlighter-rouge">fc-ubuntu-x64</code>, shown by <code class="language-plaintext highlighter-rouge">fleetctl sector ls</code>); reach one with <code class="language-plaintext highlighter-rouge">ssh -p &lt;port&gt; fleet@192.0.2.10</code> (ports 2221 to 2226, listed in <code class="language-plaintext highlighter-rouge">containers/linux/README.md</code>).</li>
   <li><strong>Run the Linux smoke test and test suite in the containers:</strong> on the Mac, run <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> (add <code class="language-plaintext highlighter-rouge">-- --only &lt;name&gt;</code> for one container, <code class="language-plaintext highlighter-rouge">-- --no-suite</code> for the smoke steps only). It prints one <code class="language-plaintext highlighter-rouge">pass</code> or <code class="language-plaintext highlighter-rouge">FAIL</code> line per distribution and names the failing tests; logs are in <code class="language-plaintext highlighter-rouge">.fleet/linux/smoke/</code>. Commit first: the suite runs the last commit.</li>
   <li><strong>Run the Linux smoke test from Windows:</strong> run <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> (requires WSL with <code class="language-plaintext highlighter-rouge">git</code>, <code class="language-plaintext highlighter-rouge">sh</code>, and <code class="language-plaintext highlighter-rouge">node</code>; prints <code class="language-plaintext highlighter-rouge">linux smoke: SKIPPED (&lt;reason&gt;)</code> when WSL is absent).</li>
   <li><strong>Build the Windows release and restore icons:</strong> run <code class="language-plaintext highlighter-rouge">bun run release</code> then <code class="language-plaintext highlighter-rouge">bun run release:verify</code> to build <code class="language-plaintext highlighter-rouge">dist\fleetctl-windows-x64.exe</code> (with the insignia icon) alongside the macOS, Linux, and UI packages. To put the original Herdr icon back on Windows, run <code class="language-plaintext highlighter-rouge">fleetctl icon restore</code>.</li>
@@ -1054,9 +1070,11 @@ The UI form for adding a machine with SSH or <code class="language-plaintext hig
 <h3 id="on-a-mac-6">On a Mac</h3>
 
 <ul>
-  <li><code class="language-plaintext highlighter-rouge">~/.ssh/config</code> holds your SSH host entries. Use short, lowercase host aliases (for example <code class="language-plaintext highlighter-rouge">Host prince-desktop</code>) that match your Sector name.</li>
+  <li><code class="language-plaintext highlighter-rouge">~/.ssh/config</code> holds your SSH host entries. Use short, lowercase host aliases (for example <code class="language-plaintext highlighter-rouge">Host my-pc</code>) that match your Sector name.</li>
   <li>View all connected machines and fleets in FleetView via <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Fleet topology</code> (<code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.topology</code>).</li>
 </ul>
+
+<p><img src="img/mac-topology.png" alt="Fleet topology across two connected machines in FleetView on macOS" /></p>
 
 <h3 id="on-windows-pc-6">On Windows (PC)</h3>
 
@@ -1065,23 +1083,25 @@ The UI form for adding a machine with SSH or <code class="language-plaintext hig
   <li>
     <p>Because mDNS <code class="language-plaintext highlighter-rouge">.local</code> hostnames often fail to resolve on Windows (<code class="language-plaintext highlighter-rouge">ssh</code> exit code 255), configure a <code class="language-plaintext highlighter-rouge">Host</code> block with the Mac’s LAN IP address, <code class="language-plaintext highlighter-rouge">HostKeyAlias</code> (so the IP and <code class="language-plaintext highlighter-rouge">.local</code> name share one <code class="language-plaintext highlighter-rouge">known_hosts</code> entry), and <code class="language-plaintext highlighter-rouge">BatchMode yes</code> (key-based login with no password prompt):</p>
 
-    <pre><code class="language-sshconfig">Host macstudios-mac-studio
+    <pre><code class="language-sshconfig">Host my-mac
   HostName &lt;mac-lan-ip&gt;
   User &lt;mac-user&gt;
-  HostKeyAlias MacStudios-Mac-Studio.local
+  HostKeyAlias my-mac.local
   BatchMode yes
 </code></pre>
 
-    <p>Verify from PowerShell with <code class="language-plaintext highlighter-rouge">ssh macstudios-mac-studio "echo ok"</code> and <code class="language-plaintext highlighter-rouge">hc machine ls</code>.</p>
+    <p>Verify from PowerShell with <code class="language-plaintext highlighter-rouge">ssh my-mac "echo ok"</code> and <code class="language-plaintext highlighter-rouge">hc machine ls</code>.</p>
   </li>
   <li>
     <p>When running commands on the Mac from PowerShell over <code class="language-plaintext highlighter-rouge">ssh</code>, wrap the remote command in single quotes (<code class="language-plaintext highlighter-rouge">'...'</code>) so <code class="language-plaintext highlighter-rouge">$HOME</code> and <code class="language-plaintext highlighter-rouge">$PATH</code> expand on the Mac instead of in PowerShell:</p>
 
-    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">ssh</span><span class="w"> </span><span class="nx">macstudios-mac-studio</span><span class="w"> </span><span class="s1">'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'</span><span class="w">
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">ssh</span><span class="w"> </span><span class="nx">my-mac</span><span class="w"> </span><span class="s1">'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'</span><span class="w">
 </span></code></pre></div>    </div>
   </li>
   <li>Run <code class="language-plaintext highlighter-rouge">fleetctl sector import --dry-run</code> and <code class="language-plaintext highlighter-rouge">fleetctl sector import</code> from PowerShell or Git Bash, then open <strong>Fleet topology</strong> (<code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Fleet topology</code>) in FleetView.</li>
 </ul>
+
+<p><img src="../user/img/pc-topology.png" alt="Fleet topology across both machines in FleetView on Windows (PC)" /></p>
 
 <h3 id="how-to-verify-6">How to verify</h3>
 
@@ -1185,8 +1205,8 @@ The UI form for adding a machine with SSH or <code class="language-plaintext hig
   </thead>
   <tbody>
     <tr>
-      <td>Default fleet root</td>
-      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github</code> (override with <code class="language-plaintext highlighter-rouge">$env:FLEET_ROOT</code>)</td>
+      <td>Fleet root in these examples</td>
+      <td><code class="language-plaintext highlighter-rouge">C:\Code</code> (name yours with <code class="language-plaintext highlighter-rouge">$env:FLEET_ROOT</code>)</td>
     </tr>
     <tr>
       <td>Old fleet home</td>
@@ -1194,11 +1214,11 @@ The UI form for adding a machine with SSH or <code class="language-plaintext hig
     </tr>
     <tr>
       <td>New fleet home</td>
-      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\home</code></td>
+      <td><code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\home</code></td>
     </tr>
     <tr>
       <td>Old scratch folder</td>
-      <td><code class="language-plaintext highlighter-rouge">C:\fc-work</code> (copied automatically into <code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\fc-work</code>)</td>
+      <td><code class="language-plaintext highlighter-rouge">C:\fc-work</code> (copied automatically into <code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\fc-work</code>)</td>
     </tr>
   </tbody>
 </table>
@@ -1306,6 +1326,8 @@ fleetctl spend <span class="nt">--period</span> <span class="nb">history
   </li>
 </ul>
 
+<p><img src="img/mac-spend.png" alt="Spend and usage screen in FleetView on macOS" /></p>
+
 <h3 id="on-windows-pc-8">On Windows (PC)</h3>
 
 <ul>
@@ -1325,6 +1347,8 @@ fleetctl spend <span class="nt">--period</span> <span class="nb">history
     <p>Open the <strong>Spend and usage</strong> screen in FleetView with <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Spend and usage</code> (<code class="language-plaintext highlighter-rouge">herdr-app do fleet-view.spend</code>).</p>
   </li>
 </ul>
+
+<p><img src="../user/img/pc-spend.png" alt="Spend and usage screen in FleetView on Windows (PC)" /></p>
 
 <h3 id="how-to-verify-8">How to verify</h3>
 
@@ -1355,11 +1379,11 @@ fleetctl spend <span class="nt">--period</span> <span class="nb">history
     <p>Start it, naming each Species as <code class="language-plaintext highlighter-rouge">&lt;path&gt;@&lt;machine&gt;</code>:</p>
 
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl assimilation new <span class="se">\</span>
-  <span class="nt">--species</span> <span class="s2">"/Applications/Notes.app@macstudios-mac-studio"</span> <span class="se">\</span>
+  <span class="nt">--species</span> <span class="s2">"/Applications/Notes.app@my-mac"</span> <span class="se">\</span>
   <span class="nt">--species</span> <span class="s2">"C:</span><span class="se">\P</span><span class="s2">rogram Files</span><span class="se">\O</span><span class="s2">bsidian</span><span class="se">\O</span><span class="s2">bsidian.exe@windows"</span> <span class="se">\</span>
   <span class="nt">--understand</span> <span class="s2">"How each program saves a draft and recovers it after a crash"</span> <span class="se">\</span>
   <span class="nt">--outcome</span> <span class="s2">"Our editor saves every draft as you type"</span> <span class="se">\</span>
-  <span class="nt">--project</span> wipEout
+  <span class="nt">--project</span> TrailNotes
 </code></pre></div>    </div>
 
     <p>Use <code class="language-plaintext highlighter-rouge">--new-project &lt;name&gt;</code> in place of <code class="language-plaintext highlighter-rouge">--project</code> to make and commission a new project. Leave out <code class="language-plaintext highlighter-rouge">--outcome</code> to stop after the findings. The words go to the workers as written; FleetCommand adds no filter and no confirmation step.</p>
@@ -1389,7 +1413,7 @@ fleetctl assimilation stop &lt;<span class="nb">id</span><span class="o">&gt;</s
 <h3 id="on-a-mac-9">On a Mac</h3>
 
 <ul>
-  <li>Paths are written as they are on that machine, for example <code class="language-plaintext highlighter-rouge">/Applications/Notes.app@macstudios-mac-studio</code>. Quote a path with spaces.</li>
+  <li>Paths are written as they are on that machine, for example <code class="language-plaintext highlighter-rouge">/Applications/Notes.app@my-mac</code>. Quote a path with spaces.</li>
 </ul>
 
 <h3 id="on-windows-pc-9">On Windows (PC)</h3>
@@ -1418,7 +1442,7 @@ fleetctl assimilation stop &lt;<span class="nb">id</span><span class="o">&gt;</s
   <li>
     <p>Report it (or use <strong>Report a bug</strong> in the Bugs view):</p>
 
-    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl bug add <span class="nt">--project</span> wipEout <span class="nt">--title</span> <span class="s2">"Save button does nothing"</span> <span class="se">\</span>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl bug add <span class="nt">--project</span> TrailNotes <span class="nt">--title</span> <span class="s2">"Save button does nothing"</span> <span class="se">\</span>
   <span class="nt">--happens</span> <span class="s2">"Clicking Save leaves the file unsaved"</span> <span class="se">\</span>
   <span class="nt">--should</span> <span class="s2">"The file is saved"</span> <span class="se">\</span>
   <span class="nt">--steps</span> <span class="s2">"1. Open a file 2. Change a line 3. Click Save"</span> <span class="se">\</span>
@@ -1431,8 +1455,8 @@ fleetctl assimilation stop &lt;<span class="nb">id</span><span class="o">&gt;</s
   <li>
     <p>Follow it:</p>
 
-    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl bug list <span class="nt">--project</span> wipEout <span class="nt">--state</span> open
-fleetctl bug show B1 <span class="nt">--project</span> wipEout
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl bug list <span class="nt">--project</span> TrailNotes <span class="nt">--state</span> open
+fleetctl bug show B1 <span class="nt">--project</span> TrailNotes
 </code></pre></div>    </div>
   </li>
 </ol>
@@ -1512,7 +1536,7 @@ fleetctl waste show &lt;<span class="nb">id</span><span class="o">&gt;</span>
 <h3 id="on-windows-pc-12">On Windows (PC)</h3>
 
 <ul>
-  <li>With no setting, the log is <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+  <li>With no setting, the log is the path built into <code class="language-plaintext highlighter-rouge">src/waste.ts</code> (<code class="language-plaintext highlighter-rouge">DEFAULT_FAILURE_LOG_PC</code>).</li>
 </ul>
 
 <h3 id="how-to-verify-12">How to verify</h3>

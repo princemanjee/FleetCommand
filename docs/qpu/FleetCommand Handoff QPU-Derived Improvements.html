@@ -155,7 +155,7 @@
   <main id="content" class="page ">
 <h1 id="fleetcommand-handoff-qpu-derived-improvements">FleetCommand Handoff: QPU-Derived Improvements</h1>
 
-<p>Nov 29, 2026 · @Prince Rehman Manjee</p>
+<p>Nov 29, 2026 · the owner</p>
 
 <h2 id="mission-and-scope">Mission and scope</h2>
 
@@ -194,16 +194,16 @@
   <li><strong>Discover before building.</strong> Phase 0 runs first. If a capability already exists in FleetCommand, OmniRoute or MemPalace, configure it instead of rebuilding it.</li>
   <li><strong>Deterministic by default.</strong> Same input, same cache key, same ranked output. No jitter, random picks or output rewording anywhere in these workstreams.</li>
   <li><strong>No QPU code.</strong> Implement from the ideas. Cite the QPU.js line range an idea came from in the commit message or PR description.</li>
-  <li><strong>Do not fork MemPalace casually.</strong> Prefer its plugin points, MCP tools, config and backend interface. A change to upstream code needs Prince’s yes first.</li>
-  <li><strong>Ask when intent is unclear.</strong> If a task can be read two ways, stop and ask Prince rather than picking one.</li>
+  <li><strong>Do not fork MemPalace casually.</strong> Prefer its plugin points, MCP tools, config and backend interface. A change to upstream code needs the owner’s yes first.</li>
+  <li><strong>Ask when intent is unclear.</strong> If a task can be read two ways, stop and ask the owner rather than picking one.</li>
   <li><strong>Report what was done, not what was intended.</strong> If a step was skipped or partial, say so plainly.</li>
-  <li><strong>Log your own mistakes.</strong> Append each one to Prince’s central error log (C:\Users\princ\.claude\FAILURE-LOG.md) the moment it is noticed, with date, project, what was claimed, what was true and the cause.</li>
+  <li><strong>Log your own mistakes.</strong> Append each one to the owner’s central error log (<code class="language-plaintext highlighter-rouge">FAILURE-LOG.md</code>) the moment it is noticed, with date, project, what was claimed, what was true and the cause.</li>
   <li><strong>No em dashes</strong> in any prose, docs, comments or commit messages.</li>
 </ol>
 
 <h2 id="phase-0-discovery-before-building">Phase 0: discovery before building</h2>
 
-<p>Phase 0 produces one written report and no code; Workstreams A to C do not start until Prince has read it. Each task names what to record.</p>
+<p>Phase 0 produces one written report and no code; Workstreams A to C do not start until the owner has read it. Each task names what to record.</p>
 
 <ul class="task-list">
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.1 FleetCommand call map.</strong> Find every place FleetCommand sends a request to a model. Record the language, the client library, the model per call site, and whether a request passes through OmniRoute.</li>
@@ -213,7 +213,7 @@
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.5 OmniRoute overlap.</strong> Check the installed OmniRoute version and config for routing strategies, prompt compression and any response or semantic cache. A third-party listing describes a Redis-backed semantic cache, but the part of the README read for this handoff did not mention one. Record what is actually present and enabled.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.6 MemPalace build.</strong> Record the version, whether it is upstream or a fork, the backend, the embedding model, and whether “Hybrid v4” and LLM rerank are on for normal <code class="language-plaintext highlighter-rouge">mempalace search</code>.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.7 Knowledge graph state.</strong> Count triples in the knowledge graph and record how existing ones were added (manual <code class="language-plaintext highlighter-rouge">kg_add</code>, an agent, or automatic). Check the installed source for any existing triple extraction before Workstream C.</li>
-  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.8 Retrieval baseline.</strong> Build a test set of at least 50 real queries Prince would ask MemPalace, each with the drawer IDs that should come back. Record recall at 5 and recall at 10 with current settings. Prince reviews the set before it is used.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.8 Retrieval baseline.</strong> Build a test set of at least 50 real queries the owner would ask MemPalace, each with the drawer IDs that should come back. Record recall at 5 and recall at 10 with current settings. The owner reviews the set before it is used.</li>
 </ul>
 
 <p>The report ends with a go or no-go recommendation per workstream, based on P0.3, P0.4, P0.5 and P0.8.</p>
@@ -232,7 +232,7 @@
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A1 Normalizer and cache key.</strong> Produce a canonical request: trimmed, whitespace collapsed, number words mapped to digits, volatile fields (timestamps, request IDs) removed. The key is a hash of the normalized prompt plus model, system-prompt hash, tool-schema version and temperature. A key that ignores context will serve wrong answers.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A2 Deterministic short-circuits.</strong> Handlers for arithmetic (a safe expression parser, never <code class="language-plaintext highlighter-rouge">eval</code>), fixed lookups from a config table, and template replies for confirmations. A handler fires only on an exact pattern match. Every short-circuit is logged with the handler name.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A3 Exact cache.</strong> Local SQLite table: key, response, model, created, last hit, hit count, TTL, source version. Cache only call sites that opt in, and never a turn that triggers tool calls with side effects.</li>
-  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A4 Semantic cache.</strong> Embedding similarity over prior prompts, scoped per call site and model. Reuse the embedding model MemPalace already runs locally (P0.6) rather than adding one. Tune the threshold on labeled pairs from P0.3 and keep a false-positive audit log. Library choice is a decision for Prince.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A4 Semantic cache.</strong> Embedding similarity over prior prompts, scoped per call site and model. Reuse the embedding model MemPalace already runs locally (P0.6) rather than adding one. Tune the threshold on labeled pairs from P0.3 and keep a false-positive audit log. Library choice is a decision for the owner.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A5 Rule router.</strong> Ordered pattern-to-target rules, each with a stable ID, first match wins, default falls through to today’s behavior. If OmniRoute already routes these calls (P0.5), write rules as OmniRoute config instead.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A6 In-flight dedup and invalidation.</strong> QPU’s fire-once idea, inverted: identical requests in flight share one model call; bumping a source version invalidates every entry tied to it.</li>
 </ul>
@@ -265,7 +265,7 @@
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>C5 Write with provenance.</strong> Use MemPalace’s own knowledge-graph add operation and store the source drawer ID with each triple. Workstream B3 depends on that link.</li>
 </ul>
 
-<p>Extraction is evaluated on 100 hand-labeled drawers chosen with Prince. Precision is reported before recall, because a wrong fact in the graph costs more than a missing one.</p>
+<p>Extraction is evaluated on 100 hand-labeled drawers chosen with the owner. Precision is reported before recall, because a wrong fact in the graph costs more than a missing one.</p>
 
 <h2 id="do-not-port">Do not port</h2>
 
@@ -315,7 +315,7 @@
 
 <h2 id="acceptance-criteria-and-metrics">Acceptance criteria and metrics</h2>
 
-<p>A task is done only when its metric is measured on real traffic or the P0.8 test set and beats the Phase 0 baseline. Numeric pass bars are left for Prince to set once the baseline exists; none are guessed here.</p>
+<p>A task is done only when its metric is measured on real traffic or the P0.8 test set and beats the Phase 0 baseline. Numeric pass bars are left for the owner to set once the baseline exists; none are guessed here.</p>
 
 <table>
   <thead>
@@ -331,19 +331,19 @@
       <td>A, all</td>
       <td>Tokens avoided per day</td>
       <td>Sum of tokens the layer answered without a model call, from A’s metrics</td>
-      <td>Set by Prince after P0.2</td>
+      <td>Set by the owner after P0.2</td>
     </tr>
     <tr>
       <td>A3, A4</td>
       <td>Cache hit rate</td>
       <td>Hits divided by eligible requests, per call site</td>
-      <td>Set by Prince after P0.3</td>
+      <td>Set by the owner after P0.3</td>
     </tr>
     <tr>
       <td>A4</td>
       <td>False-positive rate</td>
       <td>Manual audit of a random 50 semantic hits per week</td>
-      <td>Set by Prince; zero tolerance on side-effect call sites</td>
+      <td>Set by the owner; zero tolerance on side-effect call sites</td>
     </tr>
     <tr>
       <td>A2</td>
@@ -355,7 +355,7 @@
       <td>A, all</td>
       <td>Added latency on a miss</td>
       <td>p50 and p95 before and after, same sample</td>
-      <td>Set by Prince</td>
+      <td>Set by the owner</td>
     </tr>
     <tr>
       <td>B</td>
@@ -379,7 +379,7 @@
       <td>C</td>
       <td>Triple precision</td>
       <td>Correct triples divided by triples written, on the 100 labeled drawers</td>
-      <td>Set by Prince</td>
+      <td>Set by the owner</td>
     </tr>
     <tr>
       <td>C</td>
@@ -392,7 +392,7 @@
 
 <p>Every report states the sample size and the date range it covers.</p>
 
-<h2 id="decisions-for-prince">Decisions for Prince</h2>
+<h2 id="decisions-for-the-owner">Decisions for the owner</h2>
 
 <p>Five choices are his to make; agents stop and ask at each one rather than choosing.</p>
 
@@ -401,7 +401,7 @@
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Semantic cache library for A4:</strong> RedisVL <code class="language-plaintext highlighter-rouge">SemanticCache</code> (needs Redis 8 or Redis Cloud), GPTCache’s get and set API (maintainers no longer add support for new APIs or models), OmniRoute’s own cache if P0.5 finds one, or a small in-house index on MemPalace’s embedding model.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Where the router lives:</strong> FleetCommand rules or OmniRoute config, depending on P0.5.</li>
   <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Upstream changes to MemPalace:</strong> whether B or C may ever modify MemPalace itself, or must stay a wrapper.</li>
-  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Pass bars</strong> for every metric marked “Set by Prince” in the acceptance table.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Pass bars</strong> for every metric marked “Set by the owner” in the acceptance table.</li>
 </ul>
 
 <h2 id="sources">Sources</h2>

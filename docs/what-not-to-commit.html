@@ -183,23 +183,60 @@ To keep the repository clean from the first commit, contributors and automated a
 <h3 id="3-personal-names">3. Personal Names</h3>
 <p>The repository becomes public later. Do not record personal names of contributors or the owner. Refer to the owner as “the owner”.</p>
 
-<h3 id="4-code-with-unknown-or-incompatible-licences">4. Code With Unknown or Incompatible Licences</h3>
+<h3 id="4-private-data-on-the-public-pages">4. Private Data on the Public Pages</h3>
+<p>The docs, the site and every picture on them show a made-up fleet only. Never put these in <code class="language-plaintext highlighter-rouge">docs/</code>, <code class="language-plaintext highlighter-rouge">assets/</code>, the site’s pages or <code class="language-plaintext highlighter-rouge">README.md</code>:</p>
+<ul>
+  <li>the name of one of the owner’s projects</li>
+  <li>the name of a real machine or account</li>
+  <li>a private network address</li>
+  <li>real tasks, decisions or spend, in words or in a picture</li>
+  <li>words the owner typed, in quotation marks or not: say what was asked for in your own words. <code class="language-plaintext highlighter-rouge">docs/decisions.md</code>, <code class="language-plaintext highlighter-rouge">docs/adr/</code> and <code class="language-plaintext highlighter-rouge">docs/development.md</code> are the exception: they record the owner’s words exactly as typed, and nobody rewords them</li>
+  <li>an e-mail address, or the home folder of a named account</li>
+  <li>the file name or id of a real session, and the id of a real memory drawer</li>
+  <li>a folder of the owner’s own computers</li>
+</ul>
+
+<p>Use examples: <code class="language-plaintext highlighter-rouge">my-mac</code>, <code class="language-plaintext highlighter-rouge">my-pc</code>, <code class="language-plaintext highlighter-rouge">192.0.2.x</code>, and the made-up projects of <code class="language-plaintext highlighter-rouge">scripts/manual-fleet.ts</code>.</p>
+
+<p><code class="language-plaintext highlighter-rouge">bun run check:public</code>, a part of <code class="language-plaintext highlighter-rouge">bun run check</code>, refuses the names, the machines and the addresses. It reads the real names from this machine’s fleet home when it runs, so they are written down nowhere. It says the file, the line and the kind of name; <code class="language-plaintext highlighter-rouge">--show</code> prints the text. The few names that may stand are <code class="language-plaintext highlighter-rouge">ALLOWED_NAMES</code> in <code class="language-plaintext highlighter-rouge">scripts/public-names.ts</code>.</p>
+
+<p>It refuses private text too:</p>
+<ul>
+  <li>a quotation just after the words “the owner”, and any line the owner typed that this machine’s fleet home keeps. A quotation farther from those words can get past it, so read what you write. In the three places above the owner’s words may stand. A real name inside them is still refused, unless the supervisor or the owner put that quotation in <code class="language-plaintext highlighter-rouge">ALLOWED_QUOTES</code>; everything else there is checked as on any page.</li>
+  <li>a session’s file name, an id the line says is a session’s, and a drawer id that ends in a long hash. In examples use <code class="language-plaintext highlighter-rouge">11111111-1111-1111-1111-111111111111</code> and <code class="language-plaintext highlighter-rouge">drawer_example_notes_0001</code>.</li>
+  <li>a folder that is not in <code class="language-plaintext highlighter-rouge">KNOWN_FOLDERS</code> in the same script, and <code class="language-plaintext highlighter-rouge">/Users/&lt;name&gt;</code> or <code class="language-plaintext highlighter-rouge">/home/&lt;name&gt;</code> with a real name in it. In examples use <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/&lt;repo&gt;</code>, <code class="language-plaintext highlighter-rouge">C:\Code\&lt;repo&gt;</code> or plain words such as <code class="language-plaintext highlighter-rouge">~/projects/demo</code>. Put a button’s name or a program’s message in backticks, not in quotation marks.</li>
+  <li>an e-mail address. In examples use <code class="language-plaintext highlighter-rouge">me@example.com</code>.</li>
+  <li>one machine’s private address, also with a mask behind it (a whole range such as a network’s own address with <code class="language-plaintext highlighter-rouge">/8</code> may stand), and a machine name that Windows made: <code class="language-plaintext highlighter-rouge">LAPTOP-</code> or <code class="language-plaintext highlighter-rouge">DESKTOP-</code> with seven or eight letters and digits.</li>
+</ul>
+
+<p>A new kind of private text is one more line in <code class="language-plaintext highlighter-rouge">TEXT_RULES</code> in <code class="language-plaintext highlighter-rouge">scripts/public-names.ts</code>, with a case in <code class="language-plaintext highlighter-rouge">test/public-names.test.ts</code>.</p>
+
+<p>On a machine whose fleet home lists no project, the check says that the project names were not checked.</p>
+
+<p>Pictures have the same check: section 7.</p>
+
+<h3 id="5-code-with-unknown-or-incompatible-licences">5. Code With Unknown or Incompatible Licences</h3>
 <p>Do not commit third-party source files without a confirmed upstream licence. All carried components must be recorded in <code class="language-plaintext highlighter-rouge">NOTICE</code> with their upstream location and SPDX licence identifier. If an upstream component has no stated licence, it must not be carried into the codebase without explicit clearance.</p>
 
-<h3 id="5-formatting-and-commit-cleanliness">5. Formatting and Commit Cleanliness</h3>
+<h3 id="6-formatting-and-commit-cleanliness">6. Formatting and Commit Cleanliness</h3>
 <ul>
   <li><strong>Line Endings:</strong> All text files must use LF (<code class="language-plaintext highlighter-rouge">\n</code>) line endings (configured in <code class="language-plaintext highlighter-rouge">.gitattributes</code>).</li>
   <li><strong>Commit Messages:</strong> Imperative mood; never include attribution or AI trailer lines (e.g., <code class="language-plaintext highlighter-rouge">Co-authored-by: ...</code>, <code class="language-plaintext highlighter-rouge">Generated by ...</code>).</li>
   <li><strong>Untracked Stray Directories:</strong> Watch for stray workspace directories (such as <code class="language-plaintext highlighter-rouge">W:</code> or <code class="language-plaintext highlighter-rouge">.claude</code>) and never stage them; add files by explicit name.</li>
 </ul>
 
-<h3 id="6-pictures-of-a-real-fleet">6. Pictures of a Real Fleet</h3>
+<h3 id="7-pictures-of-a-real-fleet">7. Pictures of a Real Fleet</h3>
 <p>A picture of FleetView or a terminal shows machine names, project names, spend, chat and home folders. Never commit one taken from a real fleet, not even as proof of a fix: leave it in <code class="language-plaintext highlighter-rouge">.fleet/shots/</code>, which git ignores, and say in the report what it shows. Commit only pictures of a made-up fleet, and drawings.</p>
 
-<p><code class="language-plaintext highlighter-rouge">bun run check:public</code>, a part of <code class="language-plaintext highlighter-rouge">bun run check</code>, refuses every picture under <code class="language-plaintext highlighter-rouge">docs/</code>, <code class="language-plaintext highlighter-rouge">.scratch/</code> and <code class="language-plaintext highlighter-rouge">.fleet/shots/</code> that is not listed in <code class="language-plaintext highlighter-rouge">scripts/made-up-pictures.json</code>, and one that changed since it was listed. The check cannot tell a real fleet from a made-up one, so look at the picture edge to edge first, then list it:</p>
+<p><code class="language-plaintext highlighter-rouge">bun run check:public</code> refuses every picture in the repository whose content is not in <code class="language-plaintext highlighter-rouge">scripts/public-pictures.json</code>. It goes by the file’s first bytes, so another folder, another ending or none does not help, and a picture written as base64 into a text file counts too. Films and PDFs are pictures here. A copy or a new name of a listed picture needs nothing. The publish of the site asks the same list, for the commit and for the built pages.</p>
 
-<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>bun scripts/made-up-pictures.ts <span class="nt">--list</span> <span class="s2">"&lt;why it may be public&gt;"</span> &lt;picture&gt;...
+<p>The check cannot tell a real fleet from a made-up one, so look at the picture edge to edge first, then list it with the script that made it, or with the reason it may be public:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>bun scripts/public-names.ts <span class="nt">--list</span> scripts/manual-pictures.ts &lt;picture&gt;...
+bun scripts/public-names.ts <span class="nt">--list</span> <span class="s2">"&lt;why it may be public&gt;"</span> &lt;picture&gt;...
 </code></pre></div></div>
+
+<p>Listing reads the words drawn in the picture and refuses one with a private name in it. It needs <code class="language-plaintext highlighter-rouge">tesseract</code>; without it nothing is listed. When a drawn name is one of the program’s own built-in words, say so with <code class="language-plaintext highlighter-rouge">--names-ok "&lt;why&gt;"</code>; the list keeps the reason.</p>
 
 <h2 id="pre-commit-hook">Pre-Commit Hook</h2>
 

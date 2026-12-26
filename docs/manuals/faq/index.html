@@ -412,7 +412,7 @@ bun run upgrade
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl inbox send &lt;task&gt; <span class="s2">"Keep to src/auth.ts only."</span>
 </code></pre></div></div>
 
-<p>The message is saved as a numbered file in <code class="language-plaintext highlighter-rouge">.fleet/ledger/inbox/&lt;task&gt;/</code>, so it survives a restart. It is also typed into the agent’s terminal. The agent reads it with <code class="language-plaintext highlighter-rouge">fleetctl inbox list &lt;task&gt;</code> and acknowledges it with <code class="language-plaintext highlighter-rouge">fleetctl inbox ack &lt;task&gt; &lt;number&gt;</code>.</p>
+<p>The message is saved as a numbered file in <code class="language-plaintext highlighter-rouge">.fleet/ledger/inbox/&lt;task&gt;/</code>, so it survives a restart. A working agent gets it at its next step, an idle one has it typed into its terminal, and no agent can report <code class="language-plaintext highlighter-rouge">done</code> before it has read it. <code class="language-plaintext highlighter-rouge">fleetctl inbox list &lt;task&gt;</code> says whether it was read. The agent acknowledges it with <code class="language-plaintext highlighter-rouge">fleetctl inbox ack &lt;task&gt; &lt;number&gt;</code>.</p>
 
 <p>Use the inbox. Do not type into an agent’s terminal yourself.</p>
 
@@ -564,6 +564,10 @@ bun run upgrade
 
 <p><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and every connected machine whose <code class="language-plaintext highlighter-rouge">fleetctl</code> answers. The command runs on that machine’s own <code class="language-plaintext highlighter-rouge">fleetctl</code>, and you get its exact output and exit code. <code class="language-plaintext highlighter-rouge">fleetctl exec --on &lt;machine&gt; -- &lt;program&gt;</code> runs any other program there.</p>
 
+<p><img src="img/machines.png" alt="The Machines page with both machines online" /></p>
+
+<p><em>The Machines page. Both machines are online; the status bar reads <code class="language-plaintext highlighter-rouge">2/2 online</code>.</em></p>
+
 <h3 id="why-is-the-other-machine-listed-as-incompatible">Why is the other machine listed as incompatible?</h3>
 
 <p>Its <code class="language-plaintext highlighter-rouge">fleetctl</code> is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (<code class="language-plaintext highlighter-rouge">git pull</code> then <code class="language-plaintext highlighter-rouge">bun run upgrade</code> there), then run <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> again. Two builds of the <strong>same</strong> release work together.</p>
@@ -651,13 +655,17 @@ fleetctl <span class="nt">--version</span>
 </span><span class="n">fleetctl</span><span class="w"> </span><span class="nt">--version</span><span class="w">
 </span></code></pre></div></div>
 
+<p><img src="img/pc-upgrade.png" alt="fleetctl upgrade in PowerShell on the PC" /></p>
+
+<p><em><code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> on the PC. It says it added the folder to the Windows user path, updates the screens, then <code class="language-plaintext highlighter-rouge">fleetctl --version</code> answers.</em></p>
+
 <h3 id="why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade">Why does fleetctl not run in a PowerShell window that was open before the upgrade?</h3>
 
 <p><code class="language-plaintext highlighter-rouge">upgrade</code> adds the program’s folder to your user <code class="language-plaintext highlighter-rouge">PATH</code>. Only new PowerShell windows read that change. Open a new window.</p>
 
 <h3 id="where-is-the-fleet-home-on-a-pc">Where is the fleet home on a PC?</h3>
 
-<p>Run <code class="language-plaintext highlighter-rouge">fleetctl fleet home</code>. The new place is <code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\home</code>, inside the repos folder and not in your profile. A fleet that has not been moved is still at <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\FleetCommand</code>. <code class="language-plaintext highlighter-rouge">$env:FLEET_HOME</code> overrides both.</p>
+<p>Run <code class="language-plaintext highlighter-rouge">fleetctl fleet home</code>. The new place is <code class="language-plaintext highlighter-rouge">C:\Code\FleetCommand\.fleet\home</code>, inside the repos folder and not in your profile. A fleet that has not been moved is still at <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\FleetCommand</code>. <code class="language-plaintext highlighter-rouge">$env:FLEET_HOME</code> overrides both.</p>
 
 <h3 id="what-is-fleetctlexeold">What is fleetctl.exe.old?</h3>
 
@@ -671,7 +679,7 @@ fleetctl <span class="nt">--version</span>
 
 <p>The Mac’s <code class="language-plaintext highlighter-rouge">.local</code> name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac’s LAN address, and check it:</p>
 
-<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">ssh</span><span class="w"> </span><span class="nx">macstudios-mac-studio</span><span class="w"> </span><span class="s2">"echo ok"</span><span class="w">
+<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">ssh</span><span class="w"> </span><span class="nx">my-mac</span><span class="w"> </span><span class="s2">"echo ok"</span><span class="w">
 </span></code></pre></div></div>
 
 <p>The host block is in <code class="language-plaintext highlighter-rouge">%USERPROFILE%\.ssh\config</code>. It sets <code class="language-plaintext highlighter-rouge">HostName</code> to the Mac’s LAN address and <code class="language-plaintext highlighter-rouge">BatchMode yes</code>, so ssh never asks for a password. The PC’s public key must be in the Mac’s <code class="language-plaintext highlighter-rouge">~/.ssh/authorized_keys</code>.</p>

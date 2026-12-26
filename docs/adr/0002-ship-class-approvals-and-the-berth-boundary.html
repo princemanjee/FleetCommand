@@ -178,6 +178,7 @@
       <th>Launch arguments that bear on approvals</th>
       <th>How approvals are answered unattended</th>
       <th>What stops a write outside the Berth</th>
+      <th>Global instructions off, when the brief carries a rule card (task P29.SS5.SH1.T1)</th>
     </tr>
   </thead>
   <tbody>
@@ -186,39 +187,47 @@
       <td>none</td>
       <td>Not by FleetCommand. Claude Code starts in the permission mode its own settings give it (<code class="language-plaintext highlighter-rouge">permissions.defaultMode</code> and allow rules in the owner’s <code class="language-plaintext highlighter-rouge">~/.claude/settings.json</code>, and in the project’s <code class="language-plaintext highlighter-rouge">.claude/settings.json</code>, which the Berth carries because it is a checkout of the repo). In the default mode it asks before a file edit or a Bash command that no rule allows, and the Commander sits <code class="language-plaintext highlighter-rouge">blocked</code> until answered.</td>
       <td>Nothing at the operating-system level. In the default mode the approval prompt is the only check, and only for tools that prompt. Claude Code’s sandboxed Bash is opt-in in its settings and FleetCommand does not turn it on.</td>
+      <td>Off: <code class="language-plaintext highlighter-rouge">--setting-sources project,local</code> leaves the user scope out, and <code class="language-plaintext highlighter-rouge">claudeMdExcludes</code> in <code class="language-plaintext highlighter-rouge">--settings</code> names <code class="language-plaintext highlighter-rouge">~/.claude/CLAUDE.md</code> and <code class="language-plaintext highlighter-rouge">~/.claude/rules/</code>. Both are needed: on real launches (25 Dec 2026) a folder under the home folder, as every Berth on the Mac is, still had the global file with the user scope left out, and no longer had it once <code class="language-plaintext highlighter-rouge">claudeMdExcludes</code> named it. <code class="language-plaintext highlighter-rouge">local</code> stays because the Berth’s guard and permission hooks are in <code class="language-plaintext highlighter-rouge">.claude/settings.local.json</code>. With an agent template his hooks, deny rules and denied MCP servers come back through <code class="language-plaintext highlighter-rouge">--settings</code>. With none, every setting of his file comes back but a short named list: his <code class="language-plaintext highlighter-rouge">env</code> goes into the launch’s environment, never onto the command line, and his two co-author keys are replaced. When his settings file is missing or cannot be read, the user scope is not left out.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">codex</code></td>
       <td>none on the StarFleet Command route; <code class="language-plaintext highlighter-rouge">-c windows.sandbox="unelevated"</code> on Windows (<code class="language-plaintext highlighter-rouge">codexRouting</code>)</td>
       <td>Codex’s own defaults: in a trusted folder it runs with the <code class="language-plaintext highlighter-rouge">workspace-write</code> sandbox and the <code class="language-plaintext highlighter-rouge">on-request</code> approval policy, so it asks a person before a command that needs more than the sandbox allows (a write outside the folder, the network). The <code class="language-plaintext highlighter-rouge">--dangerously-bypass-approvals-and-sandbox</code> flag in <code class="language-plaintext highlighter-rouge">LOCAL_ROUTES.codex</code> (<code class="language-plaintext highlighter-rouge">src/local-route.ts</code>, Windows only) is never reached by dispatch: a local route runs only through OpenCode, and <code class="language-plaintext highlighter-rouge">providerRouteProblem</code> refuses <code class="language-plaintext highlighter-rouge">--class codex --local</code> in <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent launch</code>.</td>
       <td>Codex’s own sandbox: writes are limited to the working folder and the temp folders, and <code class="language-plaintext highlighter-rouge">.git</code>, the worktree’s <code class="language-plaintext highlighter-rouge">gitdir:</code> target and <code class="language-plaintext highlighter-rouge">.codex</code> are kept read-only (macOS Seatbelt; the unelevated sandbox on Windows). This is the only Ship Class with a sandbox on by default. Because the Berth’s <code class="language-plaintext highlighter-rouge">gitdir:</code> target is in the primary repository’s <code class="language-plaintext highlighter-rouge">.git</code>, a <code class="language-plaintext highlighter-rouge">git commit</code> in the Berth needs an approval, so an unattended Codex Commander can stop there.</td>
+      <td>None: FleetCommand knows no Codex option that leaves out <code class="language-plaintext highlighter-rouge">~/.codex/AGENTS.md</code> and keeps the Berth’s own <code class="language-plaintext highlighter-rouge">AGENTS.md</code>.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">antigravity</code></td>
       <td><code class="language-plaintext highlighter-rouge">--dangerously-skip-permissions</code></td>
       <td>Every approval is skipped. The flag was added because agy’s auto mode asked a person before <code class="language-plaintext highlighter-rouge">fleetctl report done</code> and the Commander sat blocked (plan task P8.SS1.SH1.T50).</td>
       <td>Nothing. FleetCommand turns on no sandbox for agy, and the record has no evidence that agy has one of its own.</td>
+      <td>None: FleetCommand knows no agy option that leaves out its global rules.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">opencode</code></td>
       <td><code class="language-plaintext highlighter-rouge">run --standalone --auto</code></td>
       <td><code class="language-plaintext highlighter-rouge">--auto</code> approves the tools an unattended Commander runs (<code class="language-plaintext highlighter-rouge">fleetctl report</code>, git, bun); <code class="language-plaintext highlighter-rouge">run</code> works the brief and ends.</td>
       <td>Nothing. OpenCode is started with no sandbox, and FleetCommand passes no permission settings in <code class="language-plaintext highlighter-rouge">OPENCODE_CONFIG_CONTENT</code>.</td>
+      <td>Off for the owner’s <code class="language-plaintext highlighter-rouge">~/.claude/CLAUDE.md</code>, which OpenCode reads too: <code class="language-plaintext highlighter-rouge">OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1</code> in the launch’s environment. OpenCode’s own <code class="language-plaintext highlighter-rouge">~/.config/opencode/AGENTS.md</code> has no such option.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">gemini</code></td>
       <td><code class="language-plaintext highlighter-rouge">--approval-mode yolo --skip-trust</code></td>
       <td><code class="language-plaintext highlighter-rouge">yolo</code> approves every tool call. The owner set Gemini aside on 2026-11-28 and its sign-in is refused, so every launch is blocked today.</td>
       <td>Nothing. Gemini CLI’s own sandbox (<code class="language-plaintext highlighter-rouge">--sandbox</code>) is not passed.</td>
+      <td>None: FleetCommand knows no Gemini CLI option that leaves out <code class="language-plaintext highlighter-rouge">~/.gemini/GEMINI.md</code>.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">perplexity</code></td>
       <td><code class="language-plaintext highlighter-rouge">--chrome</code> (the program is <code class="language-plaintext highlighter-rouge">claude</code>)</td>
       <td>As for <code class="language-plaintext highlighter-rouge">claude-code</code>: the settings decide, and FleetCommand answers nothing. The worker drives the owner’s own Chrome, already signed in, through Claude in Chrome.</td>
       <td>As for <code class="language-plaintext highlighter-rouge">claude-code</code>. In addition, by design it acts outside the Berth in the owner’s browser session.</td>
+      <td>Off: as for <code class="language-plaintext highlighter-rouge">claude-code</code>.</td>
     </tr>
   </tbody>
 </table>
+
+<p>The last column is about Task agents and work item agents only (task P29.SS5.SH1.T1), and only about a launch whose brief carries the rule card of its level. The card is made on each machine from its own copy of the rule pack into the fleet home (<code class="language-plaintext highlighter-rouge">launchRuleCard</code> in <code class="language-plaintext highlighter-rouge">src/rule-cards.ts</code>). A stored card is used only when it names this level, this machine and the pack as it is now, and its own text is unchanged; otherwise it is made again. With no rule pack, a pack that cannot be made into cards, or a card with no rule, the brief says nothing about cards and the launch keeps the global instructions as before. The same holds for a fresh start after a lost conversation: the card is sent again, or the global instructions stay. A Ship Class that is not in the table (<code class="language-plaintext highlighter-rouge">pi</code>, and the programs that run under an ACP host) has no such option. The Orchestrator and each First Mate start as before and keep the whole rule pack.</p>
 
 <p>Sources: <code class="language-plaintext highlighter-rouge">SHIP_CLASSES</code>, <code class="language-plaintext highlighter-rouge">CLAUDE_START_PROMPTS</code>, <code class="language-plaintext highlighter-rouge">codexRouting</code> and <code class="language-plaintext highlighter-rouge">launchAgent</code> in <code class="language-plaintext highlighter-rouge">src/adapters.ts</code>; <code class="language-plaintext highlighter-rouge">LOCAL_ROUTES</code> and <code class="language-plaintext highlighter-rouge">prepareLocalRoute</code> in <code class="language-plaintext highlighter-rouge">src/local-route.ts</code>; the provider-route check in <code class="language-plaintext highlighter-rouge">src/dispatch.ts</code> and <code class="language-plaintext highlighter-rouge">src/dispatch-cli.ts</code>; the class notes in <code class="language-plaintext highlighter-rouge">docs/development.md</code>; Claude Code’s permission-mode, settings and sandboxing documentation (code.claude.com/docs); Codex’s sandbox documentation and <code class="language-plaintext highlighter-rouge">workspace_write</code> policy (github.com/openai/codex, <code class="language-plaintext highlighter-rouge">codex-rs/core/README.md</code> and <code class="language-plaintext highlighter-rouge">codex-rs/protocol/src/permissions.rs</code>). No agent program was started to write this record; the harness behaviour comes from their own documentation and has not been tried here.</p>
 
