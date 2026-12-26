@@ -258,6 +258,23 @@ export function startKind(o: {
     : o.kind;
 }
 
+/** Whether a start of `item` from its own template, with no kind named, changes no file: a scout start. */
+export function startsAsScout(root: string, item: PlanItem): boolean {
+  if (item.agent === undefined) return false;
+  try {
+    const t = loadTemplates({ repoRoot: root }).find(
+      (x) => x.slug === item.agent,
+    );
+    if (t === undefined) return false;
+    const template = toAgentTemplate(t);
+    return (
+      startKind({ kind: "build", named: false, template, item }) === "scout"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The refusal of a template that cannot write, with the way out for this Task and this template. */
 function cannotWrite(
   template: Pick<AgentTemplate, "slug" | "title">,

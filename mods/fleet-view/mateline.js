@@ -47,9 +47,13 @@ export function giveMateLines(machine, send, hold = HOLD_MS) {
         const before = [...Q.keeping].filter((k) => k.machine === machine && (!next || k.at <= Date.parse(next.input.at)));
         if (before.length) { await Promise.allSettled(before.map((k) => k.done)); continue; }
         if (!next) return;
+        const known = new Set(mateLines(machine).map((s) => s.input.id));
         next.busy = true;
         const sent = Promise.resolve().then(() => send(next)).catch(() => ({ ok: false })).finally(() => { next.busy = false; });
         const r = await Promise.race([sent, new Promise((r) => { later(hold, () => r({ ok: true, held: true })); })]);
+        // A line kept while this send was failing joined this run, and nobody has said yet why it waits: one more look, the
+        // oldest line first as ever. Only a new line asks for it, so the run ends while the First Mate stays away.
+        if (!r?.ok && mateLines(machine).some((s) => !known.has(s.input.id))) continue;
         if (!r?.ok || (!r.held && !inputState(next.input.id)?.delivered)) return;
       }
     } finally {
