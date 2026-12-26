@@ -196,7 +196,7 @@ t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     <repo>/.flee
 
 In FleetView, a repository's **Tasks** page shows the same. The **Blocked** and **Waiting** filters along the top count the tasks that wait on someone.
 
-![A repository's Tasks page with seven tasks in progress](img/tasks.png)
+![A repository's Tasks page with four tasks in progress](img/tasks.png)
 
 *The Tasks page. Each card is a task; the dot by the agent shows its state. The chat on the right talks to the First Mate.*
 
@@ -319,9 +319,9 @@ fleetctl reject <id> --words "Not this way"
 
 An agent waiting with `fleetctl wait-approval <id>` exits 0 on approval, 1 on rejection and 2 on its timeout.
 
-![The Mailbox with open approval requests](img/mailbox.png)
+![The Mailbox with an open approval request](img/mailbox.png)
 
-*The Mailbox. Open items are grouped as Blocked, Review and Messages; the keys are shown along the top.*
+*The Mailbox. The line at the top counts the open decisions; the items below it are grouped by kind. The keys are shown along the top.*
 
 ### A pop-up asks to Hold or Run now
 
@@ -371,17 +371,17 @@ hc machine add <user>@<mac name>.local --install
 - `ssh` from the PC to the Mac fails with exit code 255: the Mac's `.local` name often does not resolve from Windows. Give the Mac a host block in `%USERPROFILE%\.ssh\config` with `HostName` set to its LAN address and `BatchMode yes` (ssh never asks for a password, so the PC's public key must be in the Mac's `~/.ssh/authorized_keys`). Then check:
 
   ```powershell
-  ssh macstudios-mac-studio "echo ok"
+  ssh my-mac "echo ok"
   hc machine ls
   ```
 
 ![The PC's own page on the Machines screen](img/pc-machine-windows.png)
 
-*The Machines page on the PC: `windows` is this machine, the Mac is listed under it, and the status bar reads `2/2 online`.*
+*The Machines page on the PC: `pc-desk` is this machine, the Mac (`my-mac`) is listed under it, and the status bar reads `2/2 online`.*
 
 ![Fleet topology seen from the PC](img/pc-topology.png)
 
-*Fleet topology on the PC. "This fleet" is the PC; the Mac's fleet is listed below it with its own agents.*
+*Fleet topology on the PC. `pc-desk` is the PC; the Mac's fleet, `my-mac`, is listed below it with its own agents.*
 
 ## Build mismatch between machines
 
@@ -454,7 +454,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 
 ### On Windows (PC)
 
-**Past cause (2026-11-28):** on the PC the fixed fleet root `W:\Code\Github` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
+**Past cause (2026-11-28):** on the PC the fixed fleet root `C:\Code` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
 
 ## A merge was refused
 
@@ -556,7 +556,7 @@ fleetctl recover
 hc machine ls             # is the Mac connected?
 ```
 
-- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `W:\Code\Github\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
+- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `C:\Code\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
 - For a fault in the window, `herdr-app feedback "<what happened>"` drafts a report for you to review and send. It sends nothing by itself.
 - **Before you share anything:** screenshots and logs from the PC show `C:\Users\<name>\…` paths, the Mac's LAN address and agent conversations. Check them first. A secret value is never printed: secrets stay in Windows Credential Manager, and `fleetctl secret` shows only their names.
 

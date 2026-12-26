@@ -53,7 +53,12 @@ function live() {
     watcher: { lastPassAt: new Date().toISOString() },
     stats: STATS,
   });
-  v.set("fleet", "pc._.machine", { reachable: true, os: "win32" });
+  // Its watcher passed just now: without a sign of the last minute its agents do not count as running (P30.SS1.SH1.T63).
+  v.set("fleet", "pc._.machine", {
+    reachable: true,
+    os: "win32",
+    watcher: { lastPassAt: new Date().toISOString() },
+  });
   for (const m of ["mac", "pc"])
     v.set("spacedocks", `${m}.Alpha.listing`, {
       name: "Alpha",

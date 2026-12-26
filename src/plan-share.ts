@@ -54,12 +54,14 @@ import {
   type SharedPlan,
   stable,
 } from "./plan-merge.ts";
+import { withNewerEdits } from "./plan-order.ts";
 import {
   type Plan,
   PlanError,
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
@@ -159,6 +161,7 @@ export function serializeShared(
 }
 
 function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, "a real project's shared plan");
   mkdirSync(join(file, ".."), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
   try {
@@ -233,6 +236,30 @@ function renamesSince(
     }));
 }
 
+/**
+ * The shared plan with every title, description, priority and order this machine has a later edit of (task
+ * P30.SS1.SH1.T61): an older shared file put back (a git checkout, a restored copy) does not undo them. An id the
+ * incoming file's merge gave to other work is left alone.
+ */
+function withLocalEdits(
+  shared: Plan,
+  local: Plan,
+  renamed: MergeResult["renamed"],
+): Plan {
+  const mine = new Map(local.items.map((i) => [i.id, i]));
+  const other = (id: string) =>
+    renamed.some((r) => id === r.from || id.startsWith(`${r.from}.`));
+  return {
+    ...shared,
+    items: shared.items.map((i) => {
+      const m = mine.get(i.id);
+      return m === undefined || m.level !== i.level || other(i.id)
+        ? i
+        : withNewerEdits(i, m);
+    }),
+  };
+}
+
 export function thisMachine(): string {
   return hostname();
 }
@@ -276,7 +303,7 @@ export function incoming(
     };
   if (base !== undefined && stable(stripConflicts(base)) === stable(local))
     return {
-      plan: stripConflicts(shared),
+      plan: withLocalEdits(stripConflicts(shared), local, renamed),
       conflicts: shared.conflicts ?? [],
       first: false,
       renamed,

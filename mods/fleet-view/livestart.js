@@ -9,16 +9,16 @@
 // another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectCopy, panelProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
-import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
+import { fleetHome, fleetctlNow, dropAskedRuns, pause, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, setLiveRetry, liveWaiting, holdPageCache, setLivePages, projectCopy, panelProject, mateChatProject, view, liveUsable, wasteListWanted, setLivePoll, setLiveStepper, setLiveOwn, ownCurrent, silentNow, liveProjectsBuilt, projectsBuildWanted, projectsBuildLost, runProjectsBuild, liveProjectsNow, copyChanged, crewBrief, setSharedIf, demo, liveDownNote } from "./lib.js";
+import { createLiveClient, parseJoin, proofWindowRefusal, PROBE_EVERY_MS, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
-import { createPages } from "./pagecache.js";
+import { createPages, createSaves } from "./pagecache.js";
+import { drawPace, drawsOpen, flushNotes, noteLater } from "./drawpace.js";
 import { liveSync } from "./decisions.js";
 import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
 import { readsProject } from "./pagereads.js";
 
 export const SECRET_WINDOW = "livestore-window";
-const REDRAW_MS = 250;
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
 // needs-decision report and a pending approval become holds). The Decisions page used to start it on every read; it reads
 // memory now, so this machine's own settles run from here, at most once a minute, off any page draw.
@@ -44,18 +44,98 @@ export function planHomeName(json, here) {
 // The fleet home as fleetctl names it (a FLEET_HOME override included), asked once at start and remembered for the next
 // open (COPY_HOME_KEY): the window's own fleetHome() only knows it after the first fleet-wide read.
 let HOME = null;
-async function liveHome() {
-  if (HOME) return HOME;
-  const r = await fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null);
-  const h = typeof r?.json?.home === "string" && r.json.home ? r.json.home.replace(/\\/g, "/") : null;
-  return (HOME = h ?? fleetHome());
+/** How long an answer is waited for before the same is asked again (ms), and how often it is asked. */
+export const ASK_AGAIN_MS = 4000;
+const ASKS = 5;
+/**
+ * Task P30.SS1.SH1.T62: the answer to `ask()`, asked again when none comes: a program whose view a layout switch dropped never
+ * answers, and what waited for it stood still for good. The first answer counts, so a slow computer's is not lost.
+ */
+export async function askedAgain(ask, sleep, forget = dropAskedRuns) {
+  const asked = [], none = {};
+  for (let i = 0; i < ASKS; i++) {
+    if (i) forget();
+    asked.push(ask());
+    const r = await Promise.race([...asked, sleep(ASK_AGAIN_MS).then(() => none)]);
+    if (r !== none) return r;
+  }
+  return null;
 }
+export async function liveHome(sleep = pause) {
+  if (HOME) return HOME;
+  const r = await askedAgain(() => fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null), sleep);
+  const h = typeof r?.json?.home === "string" && r.json.home ? r.json.home.replace(/\\/g, "/") : null;
+  // No answer (a slow PC) says nothing: the remembered home stands, and it is asked again the next time.
+  if (h) HOME = h;
+  return h ?? rememberedHome() ?? fleetHome();
+}
+/** The home for the saved files: the remembered one until fleetctl has said it, so a save never waits for a program. */
+export const savedHome = async () => HOME ?? rememberedHome() ?? liveHome();
+/** A test's own fleet home: the one an earlier test file was told is forgotten. */
+export function forgetHomeForTest() { HOME = null; }
 const rememberedHome = () => { try { const h = shared(COPY_HOME_KEY); return typeof h === "string" && h ? h : null; } catch { return null; } };
 export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome()}/live/last.json`; }
 
 /** Task options for work that outlives every view. */
 const FREE = { owner: null };
 const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 });
+/** How long the loop that builds the spacedocks may be silent before another takes over (ms). */
+export const BUILD_SILENT_MS = 5000;
+/**
+ * Task P30.SS1.SH1.T62: builds the spacedocks whenever one is `wanted`. The runtime ends a task whose slice runs over its
+ * limit, with nothing to catch: on a busy PC the loop ended so, and the window then listed 1 project of 14 for good, saying
+ * "Live". So a second task looks whether the loop still runs, and starts another where it does not.
+ */
+export function keepBuilding({ spawn, sleep, alive, wanted, build, lost, now = Date.now }) {
+  let turn = 0, beat = now();
+  const start = () => {
+    const mine = ++turn;
+    beat = now();
+    spawn(async () => {
+      for (;;) {
+        await sleep(wanted() ? 1 : 100);
+        if (!alive() || mine !== turn) return;
+        beat = now();
+        if (wanted()) await build(async (ms) => {
+          await sleep(ms);
+          // It was only silent (the PC slept) and another took over: it ends here, in a wait that never does, so that two
+          // builds never write the same list. An error thrown here would still run what the build does when it fails.
+          if (!alive() || mine !== turn) await new Promise(() => {});
+          beat = now();
+        });
+      }
+    });
+  };
+  start();
+  spawn(async () => {
+    for (;;) {
+      await sleep(1000);
+      if (!alive()) return;
+      if (now() - beat > BUILD_SILENT_MS) { lost(); start(); }
+    }
+  });
+}
+/** How often the window looks whether an agent started or ended, and how long after one the store is asked (ms). */
+export const CREW_EVERY_MS = 1000;
+export const CREW_ASK_MS = [2000, 6000];
+/**
+ * Looks at the crew every second until `alive()` is false: a change redraws the window, one that starts or ends asks the store
+ * again after each of CREW_ASK_MS, and shared "mp.crew" says what every place shows.
+ */
+export async function watchCrew({ sleep, alive, redraw, ask, brief = crewBrief, now = Date.now }) {
+  let was = null, due = [];
+  for (;;) {
+    await sleep(CREW_EVERY_MS);
+    if (!alive()) return;
+    const is = brief();
+    if (!is) continue;
+    if (was && is.all !== was.all) redraw();
+    if (was && is.who !== was.who) due = CREW_ASK_MS.map((ms) => now() + ms);
+    was = is;
+    setSharedIf("mp.crew", is.said);
+    if (due.length && now() >= due[0]) { due.shift(); ask(); }
+  }
+}
 /** How often the window looks whether another page or project was opened (ms). */
 export const VIEW_EVERY_MS = 100;
 
@@ -64,7 +144,7 @@ const TRACE = (globalThis.__fvCopyTrace ??= []);
 function trace(step) {
   TRACE.push(`${new Date().toISOString().slice(11, 23)} ${step}`);
   while (TRACE.length > 30) TRACE.shift();
-  try { setShared("mp.copyTrace", [...TRACE]); } catch {}
+  noteLater("mp.copyTrace", [...TRACE]);
 }
 
 /** The fill's state for the status bar and the proof: { store: { phase, error, okAt, ... } }, or null. */
@@ -82,12 +162,28 @@ export function checkLiveFill(cx, now = Date.now()) {
   return true;
 }
 
-export function startLiveStore(cx, { why = "open" } = {}) {
+/** A start that has not come through after this long is made again (fleetctl's own limit is 20 s), START_AGAIN times at most. */
+export const START_LATE_MS = 25000;
+const START_AGAIN = 2;
+/** A start's question to a file without an answer after this long is asked again beside the first; the first answer counts. */
+export const FILE_AGAIN_MS = 2000;
+const FILE_ASKS = 4;
+/** Before the first question of a start that a switch of the look made: what is asked while the views change may be lost. */
+const ASK_FIRST_MS = 300;
+/** The window waits this long at most to know whether this machine joined a store; then its own records are read. */
+export const PENDING_MAX_MS = 10000;
+export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LATE_MS, pendingMs = PENDING_MAX_MS, askMs = FILE_AGAIN_MS, probeMs = PROBE_EVERY_MS } = {}) {
   if (demo()) return;
+  // A switch of the look makes the views anew, not the store: a link that was live says so until a poll fails. A new one had
+  // no answer yet, so after 3 s every other machine counted as silent: "reading" and "1/2 online" in red (T64).
+  const link = liveState();
+  const linked = why === "open" && link?.phase === "live" && link.liveAt && !link.error && !link.quiet && liveUsable() ? { liveAt: link.liveAt } : null;
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
   FILL.fill = null;
   FILL.startedAt = Date.now();
+  // What a view that is gone asked may never be answered. A new set of views has forgotten it already (lib.js viewBegins).
+  if (why !== "open") dropAskedRuns();
   // cx.timer.after as a promise; once a newer start took over, this one stops at its next wait (a wait that never ends:
   // one that ended at once would spin a clock loop such as livestore.js's `after`).
   let mine = null;
@@ -99,61 +195,81 @@ export function startLiveStore(cx, { why = "open" } = {}) {
     if (!alive()) { mine?.stop(); return; }
     try { cx.timer.after(Math.max(1, Math.round(ms)), () => resolve(), FREE); } catch { resolve(); }
   });
+  // Task P30.SS1.SH1.T64: after a switch of the look the start's first read, of join.json, got no answer, and the link stayed on
+  // "reading the live store" until something started it again.
+  const asked = async (what, f) => {
+    const all = [];
+    for (let i = 0; i < FILE_ASKS; i++) {
+      all.push(Promise.resolve().then(f).then((v) => ({ v }), () => ({ v: null })));
+      const r = await Promise.race([...all, sleep(askMs).then(() => null)]);
+      if (r) return r.v;
+      trace(`${what}: no answer in ${askMs} ms, asked again`);
+    }
+    return (await Promise.race(all)).v;
+  };
+  const joinText = (home) => asked("join.json", () => readTextFile(`${home}/live-store/join.json`));
   const meta = () => ({ here: liveHere(), home: liveHomeName() });
   const redraw = createRedraw({
     now: Date.now,
-    every: REDRAW_MS,
+    every: drawPace,
+    busy: drawsOpen,
     after: (ms, f) => cx.timer.after(ms, () => f(), FREE),
     go: () => {
       const s = liveState(), v = liveValues();
       // The Decisions page's data and the badge's count follow the values, whichever page is open.
       try { liveSync(); } catch {}
       const f = FILL.fill?.state()?.store ?? null;
-      setShared("mp.live", { phase: s.phase, error: s.error, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: Date.now(), fill: f ? { phase: f.phase, okAt: f.okAt, error: f.error } : null, restarts: FILL.restarts, why });
+      flushNotes();
+      // Before the link's own first word the store is being read, as the start said: an undefined phase here took the time
+      // off every page and the entry off the status bar for 9 to 15 s (task P30.SS1.SH1.T64).
+      setShared("mp.live", { phase: s.phase ?? "loading", quiet: Boolean(s.quiet), note: liveDownNote()?.text ?? null, error: s.error ?? null, cause: s.error ? s.cause ?? null : null, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: Date.now(), fill: f ? { phase: f.phase, okAt: f.okAt, error: f.error } : null, restarts: FILL.restarts, why });
     },
   });
   // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a
   // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
   setLiveStepper({ sleep });
-  spawn(async () => {
-    for (;;) {
-      await sleep(projectsBuildWanted() ? 1 : 100);
-      if (!alive()) return;
-      if (!projectsBuildWanted()) continue;
+  keepBuilding({
+    spawn, sleep, alive, wanted: projectsBuildWanted, lost: projectsBuildLost,
+    build: async (sleep) => {
       const built = await runProjectsBuild(sleep);
-      setShared("mp.projBuilt", liveProjectsBuilt());
+      noteLater("mp.projBuilt", liveProjectsBuilt());
       if (built) redraw.request();
-    }
+    },
   });
   // The page caches. A cache is written part by part (a file call takes 1 MiB at most) as new files in the fleet home, then
   // `fleetctl screen live-save <file> <page>` renames them over live/pages/<page>/ (the same on every platform; it also
   // makes the folder and clears leftovers). A save that fails is what a restarted window would draw blank from: keep why.
+  const before = liveUsable() ? FILL.pages?.known?.() ?? null : null;
   try { FILL.pages?.stop(); } catch {}
   const pages = FILL.pages = createPages({
     values: liveValues(),
+    was: before,
     cursors: (FILL.cursors ??= new Map()),
-    view, project: projectCopy, panel: panelProject, wasteList: wasteListWanted, meta, sleep,
+    view, project: projectCopy, panel: panelProject, mate: mateChatProject, wasteList: wasteListWanted, meta, sleep,
     readFile: async (page, name) => {
       const home = HOME ?? rememberedHome();
-      return home ? readTextFile(`${copyDir(home)}/pages/${page}/${name}`).catch(() => null) : null;
+      return home ? asked(`${page}'s saved copy`, () => readTextFile(`${copyDir(home)}/pages/${page}/${name}`)) : null;
     },
-    writeFile: async (name, text) => writeTextFile(`${await liveHome()}/${name}`, text, null),
+    writeFile: async (name, text) => writeTextFile(`${await savedHome()}/${name}`, text, null),
     commit: async (name, page) => {
-      const done = await fleetctlNow("local", ["screen", "live-save", `${await liveHome()}/${name}`, page], {}, 20000);
+      const done = await fleetctlNow("local", ["screen", "live-save", `${await savedHome()}/${name}`, page], {}, 20000);
       if (!done?.ok) throw new Error(`could not save the ${page} page's cache: ${done?.err ?? "fleetctl did not answer"}`);
-      setShared("mp.liveSave", { error: null, page, at: Date.now() });
+      noteLater("mp.liveSave", { error: null, page, at: Date.now() });
     },
-    onError: (page, e) => setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), page, at: Date.now() }),
+    onError: (page, e) => noteLater("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), page, at: Date.now() }),
   });
   setLivePages(pages);
 
   // 1) The page on screen from its cache, at once. Until it is read no cross-machine read starts (liveDown).
   const loadFrom = async (home) => {
-    if (!copyDir(home) || liveUsable()) return false;
+    // Values already here (a layout switch or the watchdog starts this again) are no reason to leave the page's cache closed:
+    // these pages are new, and until the page on screen is opened it says it is reading (task P30.SS1.SH1.T62).
+    if (!copyDir(home) || pages.baseReady()) return false;
     const from = Date.now();
     try {
-      const join = parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
+      const join = parseJoin(await joinText(home));
       if (join && !liveHere()) setLiveWho({ here: join.machine });
+      if (join && !liveState()?.phase) setLiveState({ phase: "loading", error: null }); // so the first page drawn says how old it is
       trace(`join read: ${join?.machine ?? "none"}`);
       // Drawn as soon as what every page shares is in; the page's own plan, its chat and what is over follow.
       const drawShared = async (meta) => {
@@ -169,34 +285,61 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       };
       const r = holdPageCache(await pages.open(drawShared, drawOwn));
       trace(`${pages.current()} from its cache: ${pages.ready()} in ${Date.now() - from} ms`);
-      setShared("mp.liveSeed", { ms: Date.now() - from, page: pages.current(), ok: r.ok, ready: pages.ready(), home, at: Date.now() });
+      noteLater("mp.liveSeed", { ms: Date.now() - from, page: pages.current(), ok: r.ok, ready: pages.ready(), home, at: Date.now() });
       // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word; the redraw that
       // follows the load gets a slice of its own.
       await sleep(1);
       if (r.ok) { setLivePending(false); liveProjectsNow(); copyChanged(); redraw.request(); }
       return r.ok;
     } catch (e) {
-      setShared("mp.liveSeed", { error: String(e?.message ?? e).slice(0, 500), home, at: Date.now() });
+      noteLater("mp.liveSeed", { error: String(e?.message ?? e).slice(0, 500), home, at: Date.now() });
       return false;
     }
   };
 
   setLivePending(!liveUsable());
+  setLiveRetry(() => startLiveStore(cx, { why: "try again" }));
+  // Task P30.SS1.SH1.T64: a start whose step the runtime cut off, or whose question got no answer, runs no `finally`.
+  let through = false;
+  cx.timer.after(pendingMs, () => { if (alive() && liveWaiting()) { trace("still not known whether a store is joined: this machine's own records are read"); setLivePending(false); redraw.request(); } }, FREE);
+  cx.timer.after(lateMs, () => {
+    if (!alive() || through) return;
+    trace(`the start has not come through in ${lateMs} ms`);
+    if (again < START_AGAIN) startLiveStore(cx, { why: "the last one hung", again: again + 1, lateMs, pendingMs, askMs });
+    else if (liveWaiting()) { setLivePending(false); redraw.request(); }
+  }, FREE);
+  // Task P30.SS1.SH1.T64: the last window left "Live" in the shared values, and the status bar said it before the store was asked.
+  const was = shared("mp.live");
+  if (why === "open" && !linked && was?.phase && was.phase !== "off") setShared("mp.live", { ...was, phase: "loading", quiet: false, note: null, error: null, asOf: null, nextPollAt: null });
   spawn(async () => {
     try {
+      if (liveUsable()) await sleep(ASK_FIRST_MS);
+      if (!alive()) return; // a newer start took over in that time
       const remembered = rememberedHome();
       trace(`start (${why}): remembered home ${remembered ?? "none"}`);
       if (remembered) await loadFrom(remembered);
-      trace(`copy ${liveUsable() ? "drawn" : "not drawn"}; asking the fleet home`);
-      const home = await liveHome();
-      trace(`fleet home ${home}`);
-      if (home && home !== remembered) { try { setShared(COPY_HOME_KEY, home); } catch {} }
-      if (home && home !== remembered) await loadFrom(home);
+      trace(`copy ${liveUsable() ? "drawn" : "not drawn"}`);
+      const joinOf = async (home) => parseJoin(await joinText(home));
+      // Task P30.SS1.SH1.T64: the store is asked at once from the remembered home; `fleetctl fleet home` took up to 20 s on a
+      // loaded PC, and the link waited for it at every start. When it names another home, all starts again from there.
+      let join = remembered ? await joinOf(remembered) : null;
+      if (join) spawn(async () => {
+        const home = await liveHome(sleep);
+        trace(`fleet home ${home}`);
+        if (!alive() || !home || home === remembered) return;
+        try { setShared(COPY_HOME_KEY, home); } catch {}
+        startLiveStore(cx, { why: "another fleet home" });
+      });
+      else {
+        const home = await liveHome(sleep);
+        trace(`fleet home ${home}`);
+        if (home && home !== remembered) { try { setShared(COPY_HOME_KEY, home); } catch {} }
+        if (home && home !== remembered) await loadFrom(home);
+        join = await joinOf(home);
+      }
       if (!alive()) return;
 
       // 2) The fill. Today: the live store poll, where this machine joined the store.
-      const joinText = await readTextFile(`${home}/live-store/join.json`).catch(() => null);
-      const join = parseJoin(joinText);
       if (!join) { setLiveState({ phase: "off", error: null }); return; }
       setLiveWho({ here: join.machine });
       const refused = proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), join);
@@ -226,7 +369,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       spawn(async () => {
         let readAt = 0, polledAt = 0, awayAt = 0, backAt = 0, seen = null, quiet = "", trouble = null;
         // A change of the window's shared state draws too, so it is written only with news.
-        const tell = () => { setLiveOwn(own.state()); setShared("mp.liveOwn", own.state()); };
+        const tell = () => { setLiveOwn(own.state()); noteLater("mp.liveOwn", own.state()); };
         const news = ownNews(() => { tell(); liveProjectsNow(); copyChanged(); redraw.request(); });
         const readOwn = async () => {
           const r = await own.read();
@@ -275,15 +418,23 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         join,
         own,
         connect: (url) => WebSocket.connect(url),
-        password: () => readSecretValue(SECRET_WINDOW),
+        // The store may have moved since this window started: its address is read again after a failed connection.
+        rejoin: async () => {
+          const j = await joinOf(HOME ?? remembered ?? fleetHome());
+          return j && !proofWindowRefusal((() => { try { return appHome(); } catch { return ""; } })(), j) ? j : null;
+        },
+        password: () => readSecretValue(SECRET_WINDOW, undefined, { urgent: true }),
         values: liveValues(),
         sleep,
         now: Date.now,
         cursors: FILL.cursors,
-        onState: (s) => { setLiveState(s); news(s); },
+        linked,
+        probeEveryMs: probeMs,
+        onState: (s) => { if (!alive()) return; setLiveState(s); news(s); }, // not one a newer start took over from
         onBatch: () => redraw.request(),
       });
       mine = client;
+      const saves = createSaves({ now: Date.now, sleep, onError: (e) => trace(`the page's copy was not saved: ${String(e?.message ?? e).split(/\r?\n/)[0]}`) });
       const fill = createFill({
         values: liveValues(),
         now: Date.now,
@@ -295,6 +446,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           everyMs: POLL_EVERY_MS,
           downMs: POLL_DOWN_MS,
           limitMs: POLL_LIMIT_MS + 10000,
+          heardAt: () => client.heardAt?.() ?? 0, // livestore.js (task P10.SS1.SH1.T227)
           read: async () => {
             // Again when another page was opened meanwhile: its click found the fill reading, so nothing else would read it.
             for (let changed = false; ;) {
@@ -302,7 +454,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
               const first = !pages.ready() || !pages.chatsReady();
               const r = await client.pollOne(plan.reads, plan.urgent);
               if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
-              await plan.done();
+              await saves((x) => plan.done(x));
               changed ||= r.changed || first; // a page that turned out to hold nothing must stop saying "reading"
               if (pages.current() === plan.name && pages.chatsReady()) return changed;
               if (changed) copyChanged();
@@ -315,12 +467,22 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       // Task P10.SS1.SH1.T231: a click polls at once (the owner's spec: "updated every couple minutes or when it was
       // clicked"): the status bar's live entry, and any change of page.
       setLivePoll(() => { ownWanted = true; fill.pollNow(); });
+      // An idle window asks the store nothing for five minutes: it looks whether the store is there, and polls if it is not.
+      spawn(async () => {
+        for (;;) {
+          await sleep(probeMs);
+          if (!alive()) return;
+          if (liveState()?.phase === "live" && !(await client.probe())) fill.pollNow();
+        }
+      });
     } catch (e) {
       trace(`start failed: ${String(e?.message ?? e).split(/\r?\n/)[0]}`);
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw.request();
     } finally {
-      setLivePending(false);
+      // Every way out ends the wait; one that a newer start took over from leaves it to that one, which waits for its own answer.
+      through = true;
+      if (alive()) { setLivePending(false); redraw.request(); }
     }
   });
   spawn(async () => {
@@ -330,7 +492,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       await sleep(VIEW_EVERY_MS);
       if (!alive()) return;
       let v = null;
-      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}|${panelProject() ?? ""}|${wasteListWanted()}`; } catch {}
+      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}|${panelProject() ?? ""}|${mateChatProject() ?? ""}|${wasteListWanted()}`; } catch {}
       if (seen !== null && v !== seen) {
         const before = liveValues().rev;
         await pages.open().catch(() => null);
@@ -340,6 +502,10 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       seen = v;
     }
   });
+  // Task P30.SS1.SH1.T63: the window's terminals say at once that an agent started or ended; the store, asked every five
+  // minutes, says what became of it (it sleeps, its Task). So it is asked again a few seconds after such a change, when that
+  // machine's watcher has put it: every list is right within 10 s.
+  spawn(() => watchCrew({ sleep, alive, redraw: () => { copyChanged(); redraw.request(); }, ask: () => FILL.fill?.pollNow() }));
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this
   // machine only, never another machine's, and never started by a page draw.
   spawn(async () => {

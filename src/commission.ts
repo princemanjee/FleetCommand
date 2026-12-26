@@ -28,6 +28,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import { enclosingRepo } from "./scratch.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
@@ -141,6 +142,7 @@ function ensureFile(
   changes: string[],
 ): void {
   if (existsSync(file)) return;
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, content);
   changes.push(`created ${label}`);
 }
@@ -269,6 +271,7 @@ export function commission(
     !readFileSync(mirrorCharter).equals(opsBytes)
   ) {
     mkdirSync(joinPath(p, mirrorCharter, ".."), { recursive: true });
+    refuseRealWrite(mirrorCharter, "the real fleet home");
     writeFileSync(mirrorCharter, opsBytes);
     changes.push("mirrored the charter to the fleet home");
   }

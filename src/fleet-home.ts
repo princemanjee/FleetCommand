@@ -11,10 +11,13 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot, toPortable } from "./portable-path.ts";
 import { isSectorName, localSectorName, sectorOf } from "./sector-names.ts";
+import { isInTempFolder, refuseRealWrite } from "./test-guard.ts";
+
+export { isInTempFolder, systemTempRoots } from "./test-guard.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
 
@@ -268,6 +271,12 @@ export interface FleetSettings {
    */
   skills_dir?: string;
   /**
+   * The owner's rule pack, a markdown file (task P29.SS5.SH1.T1): `bun scripts/rule-cards.ts`
+   * reads it and writes one rule card per level of the chain. Unset: the script must be given
+   * the file.
+   */
+  rule_pack?: string;
+  /**
    * Minimum free disk space in GB required on the Berth's volume before dispatch (default 20;
    * task P17.SS2.SH1.T1, src/disk-guard.ts).
    */
@@ -282,6 +291,11 @@ export interface FleetSettings {
    * to sleep (task P16.SS2.SH1.T1; src/idle-sleep.ts). Unset: 30. 0 turns sleep off.
    */
   sleep_after_minutes?: number;
+  /**
+   * The most full test runs at once on this machine, 1 to 8 (task P30.SS1.SH1.T71; src/test-queue.ts). Unset: 2.
+   * The cores, load and free memory measured just before may allow fewer, never none.
+   */
+  test_runs?: number;
   /**
    * Minutes a working Commander may show no progress before it is asked if it is stuck (unset 20), minutes after
    * that before the First Mate is woken (unset 15), and minutes after that before its work is saved, its stuck
@@ -451,6 +465,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       parsed.skills_dir.trim() !== ""
         ? { skills_dir: parsed.skills_dir }
         : {}),
+      ...(typeof parsed.rule_pack === "string" && parsed.rule_pack.trim() !== ""
+        ? { rule_pack: parsed.rule_pack }
+        : {}),
       ...(typeof parsed.min_free_disk_gb === "number" &&
       Number.isFinite(parsed.min_free_disk_gb) &&
       parsed.min_free_disk_gb >= 0
@@ -465,6 +482,12 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.sleep_after_minutes) &&
       parsed.sleep_after_minutes >= 0
         ? { sleep_after_minutes: parsed.sleep_after_minutes }
+        : {}),
+      ...(typeof parsed.test_runs === "number" &&
+      Number.isInteger(parsed.test_runs) &&
+      parsed.test_runs >= 1 &&
+      parsed.test_runs <= 8
+        ? { test_runs: parsed.test_runs }
         : {}),
       ...(typeof parsed.stuck_ask_minutes === "number" &&
       Number.isFinite(parsed.stuck_ask_minutes) &&
@@ -518,6 +541,7 @@ export function writeFleetSettings(
   homeDir: string,
   settings: FleetSettings,
 ): void {
+  refuseRealWrite(homeDir, "the real fleet home's settings");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "settings.json");
@@ -577,6 +601,7 @@ export function writeSpacedockRegistry(
   homeDir: string,
   entries: SpacedockEntry[],
 ): void {
+  refuseRealWrite(homeDir, "the real project registry");
   mkdirSync(homeDir, { recursive: true });
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "spacedocks.json");
@@ -606,18 +631,6 @@ export function repoName(root: string, platform?: Platform): string {
   });
   const parts = norm.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? "spacedock";
-}
-
-export function systemTempRoots(): string[] {
-  const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp"];
-  for (const r of [...roots]) {
-    try {
-      roots.push(realpathSync(r));
-    } catch {
-      // not there on this machine
-    }
-  }
-  return roots;
 }
 
 /**
@@ -655,17 +668,6 @@ function sameFolder(a: string, b: string, opts: FleetHomeOptions): boolean {
     home: opts.home ?? homedir(),
   };
   return registryKey(normalizePath(a, p), p) === registryKey(b, p);
-}
-
-/** True when `path` is the system's temporary folder or lies inside it (any spelling of it). */
-export function isInTempFolder(path: string, tempRoots?: string[]): boolean {
-  const norm = (s: string): string =>
-    s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
-  const target = norm(path);
-  return (tempRoots ?? systemTempRoots()).some((r) => {
-    const root = norm(r);
-    return root !== "" && (target === root || target.startsWith(`${root}/`));
-  });
 }
 
 /**

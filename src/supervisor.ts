@@ -43,6 +43,7 @@ import {
   launchAgent,
   type ShipClass,
 } from "./adapters.ts";
+import { onlyShellIn } from "./agent-here.ts";
 import {
   agentsInWindow,
   placementLabels,
@@ -89,6 +90,7 @@ import {
 import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { countedPriority, pickOrder, priorityRank } from "./plan-order.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { withoutPromptText } from "./prompt-idle.ts";
 import { PROOF_SENDER } from "./proof-source.ts";
@@ -136,6 +138,7 @@ import {
   lastStatusEver,
   taskHistory,
 } from "./teardown.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -200,12 +203,6 @@ const isNonSupervisedRole = (role: string): boolean =>
   ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
 const isHumanSender = (name: string): boolean =>
   name === ADMIRAL || name === "ty";
-const PRIORITY_RANK: Record<string, number> = {
-  urgent: 0,
-  high: 1,
-  normal: 2,
-  low: 3,
-};
 const MAX_ACTIONS = 100;
 const HANDOFF_READ_LINES = 40;
 
@@ -472,6 +469,7 @@ export function readHandoffText(
 function writeAtomic(file: string, content: string): void {
   mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, content);
   renameSync(tmp, file);
 }
@@ -671,7 +669,11 @@ export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   return parts.length > 0 ? ` Handoff: ${clip(parts.join(" "), 1500)}` : "";
 }
 
-/** Tasks in `todo` whose `after` dependencies are all `done`, ordered by priority then id. */
+/**
+ * Tasks in `todo` whose `after` dependencies are all `done`: the most urgent first, a Task counting with the most
+ * urgent of its own priority and those of its Ship, Space Station and Planet, then in the owner's order from the
+ * Planet down (src/plan-order.ts). Of equally urgent ones, `preferredTaskId` goes first.
+ */
 export function readyTasksFor(
   plan: Plan,
   preferredTaskId?: string,
@@ -681,23 +683,23 @@ export function readyTasksFor(
     const target = byId.get(dep);
     return target === undefined || target.status === "done";
   };
-  return plan.items
+  const ready = plan.items
     .filter(
       (i) =>
         i.level === "task" &&
         i.status === "todo" &&
         (i.after ?? []).every(depDone),
     )
-    .sort(
-      (a, b) =>
-        (PRIORITY_RANK[a.priority ?? "normal"] ?? 2) -
-          (PRIORITY_RANK[b.priority ?? "normal"] ?? 2) ||
-        (a.id === preferredTaskId ? 0 : 1) -
-          (b.id === preferredTaskId ? 0 : 1) ||
-        (a.ref ?? Number.MAX_SAFE_INTEGER) -
-          (b.ref ?? Number.MAX_SAFE_INTEGER) ||
-        a.id.localeCompare(b.id),
-    );
+    .sort(pickOrder(plan));
+  const mine = ready.find((i) => i.id === preferredTaskId);
+  if (mine === undefined) return ready;
+  const counts = (i: PlanItem) => countedPriority(plan, i, byId).priority;
+  const rest = ready.filter((i) => i !== mine);
+  const at = rest.findIndex(
+    (i) => priorityRank(counts(i)) >= priorityRank(counts(mine)),
+  );
+  rest.splice(at === -1 ? rest.length : at, 0, mine);
+  return rest;
 }
 
 /** Team lead from the agent roster: flagged lead, else lead/architect/coordinator, else first. */
@@ -792,7 +794,7 @@ export function findFirstMateTerminal(
   return terminals.find(
     (t) =>
       t.state !== "finished" &&
-      !agentMissing(t) &&
+      !onlyShellIn(t) &&
       t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
       (agent === FIRST_MATE_ROLE ||
         t.name === agent ||
@@ -1422,6 +1424,7 @@ export async function runSupervisorPass(
           runtime.tails.set(key, text);
           const hf = handoffFile(paths, dock.name, agent);
           mkdirSync(joinPath(PLAT, hf, ".."), { recursive: true });
+          refuseRealWrite(hf, "the real fleet home");
           writeFileSync(hf, withoutSecrets(text));
         }
       } catch {
@@ -2370,9 +2373,12 @@ interface PendingChatTarget {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
-  /** The last team message that named this agent (a team message is in no one's inbox, so the nudge carries it). */
-  text?: string;
-  /** When it was first queued; dropped undelivered after ASK_FRESH_MS. */
+  /**
+   * The team messages that named this agent and were not handed over yet, oldest first (a team message is in no one's
+   * inbox, so the nudge carries them; task P30.SS1.SH1.T96: only the newest was kept).
+   */
+  text?: string[];
+  /** When it was first queued; dropped undelivered after ASK_FRESH_MS, except for the First Mate. */
   since: number;
   /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
   id?: string;
@@ -2421,11 +2427,16 @@ function collectPendingChatTargets(
       string,
       {
         why: "direct" | "mention" | "lead";
-        text?: string;
+        text?: string[];
         id: string;
         ts: string;
       }
     >();
+    // A team message goes behind the ones of the same look that are not handed over yet.
+    const told = (n: string, text: string) => [
+      ...(who.get(n)?.text ?? []),
+      text,
+    ];
     for (const r of fresh) {
       const from =
         typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
@@ -2439,16 +2450,31 @@ function collectPendingChatTargets(
       if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
         if (to !== from && !isHumanSender(to))
-          who.set(to, { why: "direct", id: r.id, ts: r.ts });
+          who.set(to, {
+            why: "direct",
+            text: who.get(to)?.text,
+            id: r.id,
+            ts: r.ts,
+          });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
-        who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
+        who.set(n, {
+          why: "mention",
+          text: told(n, text),
+          id: r.id,
+          ts: r.ts,
+        });
       if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
-          who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });
+          who.set(answerer, {
+            why: "lead",
+            text: told(answerer, text),
+            id: r.id,
+            ts: r.ts,
+          });
       }
     }
 
@@ -2459,9 +2485,12 @@ function collectPendingChatTargets(
         dockName: dock.name,
         dockPath: dock.path,
         agent,
-        // A direct message stays "direct" (its inbox lists it); the newest team text is the one carried.
+        // A direct message stays "direct" (its inbox lists it); every team text not handed over yet is carried.
         why: had?.why === "direct" && w.why !== "direct" ? "direct" : w.why,
-        text: w.text ?? had?.text,
+        text:
+          had?.text === undefined && w.text === undefined
+            ? undefined
+            : [...(had?.text ?? []), ...(w.text ?? [])],
         since: had?.since ?? now,
         id: w.id,
         ts: w.ts,
@@ -2502,15 +2531,22 @@ export function chatNudgeText(target: {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
-  text?: string;
+  /** The words, or several messages oldest first. */
+  text?: string | readonly string[];
 }): string {
   const n = target.agent;
-  if (target.why === "direct" || target.text === undefined)
-    return `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
-  const said = target.text.replace(/\s+/g, " ").trim();
+  const texts = [target.text ?? []].flat();
+  const inbox = `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
+  if (texts.length === 0) return inbox;
+  // The team messages are in no one's inbox: beside a direct message they are said too.
+  if (target.why === "direct")
+    return `${inbox} ${chatNudgeText({ ...target, why: "lead" })}`;
+  const said = texts
+    .map((x) => x.replace(/\s+/g, " ").trim())
+    .join('" and then "');
   const reply = `fleetctl say ${ADMIRAL} "<your answer>" --from ${n} --root "${target.dockPath}"`;
   // Files the Admiral attached (task P4.SS1.SH1.T21) were copied to this machine; each "[attached]" line names one.
-  const files = /(^|\s)\[attached\] /.test(target.text)
+  const files = texts.some((x) => /(^|\s)\[attached\] /.test(x))
     ? " The [attached] files are on this machine: read each at its path (pictures too) before you answer."
     : "";
   if (target.why === "mention")
@@ -2540,8 +2576,10 @@ export async function scanChatNudges(
       .filter((d) => d.status === "paused")
       .map((d) => d.name),
   );
+  // A First Mate that was away for longer still gets the owner's lines when it is back (task P30.SS1.SH1.T96).
   for (const [key, target] of runtime.chatPending)
-    if (now - target.since > ASK_FRESH_MS) runtime.chatPending.delete(key);
+    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE)
+      runtime.chatPending.delete(key);
   const targets = [...runtime.chatPending.entries()].filter(
     ([, t]) => !paused.has(t.dockName),
   );

@@ -167,6 +167,175 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(calls.some((a) => a.includes("inbox"))).toBe(false);
   });
 
+  // Task P30.SS2.SH5.T4: a Task with an agent template shows the template's name as its worker, which is no agent
+  // card, so the panel drew no Start button and dispatch's refusal could never be seen there.
+  it("the task panel starts a Task whose worker is its template, with or without an agent card", async () => {
+    const tp = await load("taskpanel.js");
+    const x = {
+      id: "P1.SS1.SH1.T8",
+      title: "Build it",
+      status: "backlog",
+      agent: "researcher",
+    };
+    expect(tp.startableAgent(project([x]), x)).toEqual({ name: "researcher" });
+    const dana = { name: "dana", app: "claude" };
+    const assigned = { ...x, assignee: "dana" };
+    expect(
+      tp.startableAgent({ ...project(), agents: [dana] }, assigned),
+    ).toEqual(dana);
+    expect(tp.startableAgent(project(), { ...x, status: "done" })).toBeNull();
+    expect(tp.startableAgent(project(), { ...x, agent: "" })).toBeNull();
+    tp.startTaskAgent(project([x]), x);
+    const a = (await dispatches())[0] ?? [];
+    expect(a).toContain("P1.SS1.SH1.T8");
+    // No card, so no engine is forced: the template's own class is used.
+    expect(a).not.toContain("--class");
+  });
+
+  // A notice shows one short line of each, so a refusal for tools that cannot write leads with the template to use.
+  it("a refusal for tools that cannot write names the template first and keeps the whole text for the panel", async () => {
+    const lib = await load("lib.js");
+    const said =
+      "fleetctl dispatch: cannot_write: P1.SS1.SH1.T9 must change files and template researcher can only read; use template builder: fleetctl plan set P1.SS1.SH1.T9 --agent builder, then start it again.";
+    setExecHandler(
+      async (_command, args) =>
+        ({
+          code: (args ?? []).includes("dispatch") ? 1 : 0,
+          stdout: "",
+          stderr: said,
+        }) as ExecResult,
+      { raw: true },
+    );
+    lib.startAgent(project(), { name: "dana" }, undefined, {
+      task: "P1.SS1.SH1.T9",
+    });
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(notifyCalls[0]?.title).toBe("Use the builder template");
+    expect(String(notifyCalls[0]?.body)).toBe("researcher cannot write files");
+    expect(lib.startRefused(project(), "P1.SS1.SH1.T9")).toContain(
+      "--agent builder",
+    );
+    expect(lib.startRefused(project(), "P1.SS1.SH1.T1")).toBe("");
+  });
+
+  it("a refused review is not told to use builder", async () => {
+    const lib = await load("lib.js");
+    setExecHandler(
+      async (_command, args) =>
+        ({
+          code: (args ?? []).includes("dispatch") ? 1 : 0,
+          stdout: "",
+          stderr:
+            'fleetctl dispatch: cannot_write: P1.SS1.SH1.T10 must change files (its Files line names files) and template security-review can only read; if it writes no file, take the Files line out of its description (fleetctl plan set P1.SS1.SH1.T10 --desc "<text>"); if it must write, make a review template that can (fleetctl agent template new)',
+        }) as ExecResult,
+      { raw: true },
+    );
+    lib.startAgent(project(), { name: "dana" }, undefined, {
+      task: "P1.SS1.SH1.T10",
+    });
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(notifyCalls[0]?.title).toBe("security-review cannot write files");
+    expect(notifyCalls[0]?.body).toBe("Way out: the Terminal tab");
+  });
+
+  it("the panel's Start agent names no kind; Start as build sends --kind build", async () => {
+    const tp = await load("taskpanel.js");
+    const x = {
+      id: "P1.SS1.SH1.T11",
+      title: "Build it",
+      status: "backlog",
+      agent: "researcher",
+    };
+    tp.startTaskAgent(project([x]), x);
+    expect((await dispatches())[0]).not.toContain("--kind");
+    calls.length = 0;
+    tp.startTaskAgent(project([x]), x, "build");
+    const a = (await dispatches())[0] ?? [];
+    expect(a[a.indexOf("--kind") + 1]).toBe("build");
+  });
+
+  it("the panel's two buttons are wired so: Start agent with no kind, Start as build with build", () => {
+    const tp = readFileSync(joinPath(p, modDir, "taskpanel.js"), "utf8");
+    expect(tp).toContain('"Start agent", () => startTaskAgent(p, x),');
+    expect(tp).toContain(
+      '"Start as build", () => startTaskAgent(p, x, "build"),',
+    );
+  });
+
+  it("a start says one thing at a time: Starting, then the refusal in plain words", async () => {
+    const lib = await load("lib.js");
+    const tp = await load("taskpanel.js");
+    let answer: ((r: ExecResult) => void) | undefined;
+    setExecHandler(
+      (_command, args) =>
+        (args ?? []).includes("P1.SS1.SH1.T12")
+          ? new Promise<ExecResult>((r) => {
+              answer = r;
+            })
+          : Promise.resolve({ code: 0, stdout: "", stderr: "" } as ExecResult),
+      { raw: true },
+    );
+    const x = {
+      id: "P1.SS1.SH1.T12",
+      title: "Build it",
+      status: "backlog",
+      agent: "looker",
+    };
+    tp.startTaskAgent(project([x]), x, "build");
+    for (let i = 0; i < 200 && !answer; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(lib.startPending(project(), x.id)).toBe(true);
+    expect(notifyCalls).toEqual([]);
+    answer?.({
+      code: 1,
+      stdout: "",
+      stderr: `cannot_write: ${x.id} must change files (--kind build was asked for) and template looker can only read; use template builder: fleetctl plan set ${x.id} --agent builder, then start it again. Or if it writes no file: fleetctl dispatch ${x.id} --kind scout`,
+    } as ExecResult);
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(notifyCalls.map((n) => n.title)).toEqual([
+      "Use the builder template",
+    ]);
+    expect(lib.refusalText(lib.startRefused(project(), x.id))).toBe(
+      "The looker template can only read, and it was started as a build. Press Use builder, then Start as build. If it writes no file, press Start agent instead.",
+    );
+    expect(
+      lib.refusalText("fleetctl dispatch: not_built: Build it first.", x.id),
+    ).toBe("Build it first.");
+  });
+
+  it("Use builder gives the Task that template and forgets the refusal", async () => {
+    const lib = await load("lib.js");
+    const id = "P1.SS1.SH1.T13";
+    setExecHandler(
+      async (_command, args) => {
+        calls.push(args ?? []);
+        return {
+          code: (args ?? []).includes("dispatch") ? 1 : 0,
+          stdout: "",
+          stderr: `cannot_write: ${id} must change files and template finder can only read; use template builder: fleetctl plan set ${id} --agent builder`,
+        } as ExecResult;
+      },
+      { raw: true },
+    );
+    lib.startAgent(project(), { name: "dana" }, undefined, { task: id });
+    for (let i = 0; i < 100 && !lib.startRefused(project(), id); i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(lib.fitTemplate(lib.startRefused(project(), id))).toBe("builder");
+    calls.length = 0;
+    await lib.useFitTemplate(project(), id);
+    const a = calls.find((c) => c.includes("plan")) ?? [];
+    expect(a.slice(a.indexOf("plan"), a.indexOf("plan") + 3)).toEqual([
+      "plan",
+      "set",
+      id,
+    ]);
+    expect(a[a.indexOf("--agent") + 1]).toBe("builder");
+    expect(lib.startRefused(project(), id)).toBe("");
+  });
+
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
     const files = readdirSync(modDir).filter((f) => f.endsWith(".js"));
     for (const f of files.filter((f) => f !== "lib.js" && f !== "lcars.js")) {
@@ -177,7 +346,7 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     }
     // The task panel names the Task it starts the agent on.
     const tp = readFileSync(joinPath(p, modDir, "taskpanel.js"), "utf8");
-    expect(/startAgent\(p, agent, [^\n]*\{ task: x\.id \}\)/.test(tp)).toBe(
+    expect(/startAgent\(p, agent, [^\n]*\{ task: x\.id, kind,/.test(tp)).toBe(
       true,
     );
   });

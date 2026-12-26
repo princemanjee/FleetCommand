@@ -70,6 +70,7 @@ import {
   letIntoGit,
   repoVisibility,
 } from "./repo-visibility.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The folder of decision files at a repository's root; tracked by git, unlike `.fleet/`. */
 export const DECISIONS_DIR = ".fleet-decisions";
@@ -220,6 +221,7 @@ export function writeDecisionFile(root: string, r: DecisionRecord): boolean {
   } catch {
     // no file yet
   }
+  refuseRealWrite(file, "a real project's decision file");
   mkdirSync(dir, { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, text);

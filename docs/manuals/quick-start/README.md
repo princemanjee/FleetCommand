@@ -301,13 +301,13 @@ fleetctl status
 
 ## Step 9: Answer a decision
 
-When an agent needs your choice, it asks with options and a recommendation. The **Decisions** page lists every open question, grouped by repository. Click **Decide** to answer, or **Open task** to see the task first. Once decided, the row clears; deciding it again does not make a second decision. A long reason scrolls in its own box, so **Record decision** stays in view.
+When an agent needs your choice, it asks with options and a recommendation. The **Decisions** page lists every open question, grouped by repository. Click **Decide** to answer. A blocked task with no question of its own also has **Open task**. Once decided, the row clears; deciding it again does not make a second decision. A long reason scrolls in its own box, so **Record decision** stays in view.
 
 The First Mate decides routine choices itself and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once.
 
 ### On a Mac
 
-![The Decisions page on a Mac: each open question with its Open task and Decide buttons](img/mac-decisions.png)
+![The Decisions page on a Mac: each open question with its recommended answer and its Decide button](img/mac-decisions.png)
 
 ### On Windows (PC)
 

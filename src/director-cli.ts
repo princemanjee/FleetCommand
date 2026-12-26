@@ -6,8 +6,10 @@ import {
   checkLoginsHere,
   createDirectorRuntime,
   type DirectorDeps,
+  fleetctlOnMachine,
   freeGbHere,
   passLines,
+  questionHolder,
   runDirectorPass,
 } from "./director.ts";
 import {
@@ -166,17 +168,43 @@ function runQuestions(rest: string[], o: DirectorCommandOptions): number {
   return 0;
 }
 
-/** `director answer <id> <words>`: the Orchestrator's answer to one of the Director's questions. */
+/**
+ * `director answer <id> <words>`: the Orchestrator's answer to one of the Director's questions. An id names the
+ * machine whose Director asked (`DQ-mac-3`); on another machine the answer is taken there (task P28.SS1.SH1.T3).
+ * `--here`, first, is how it is run there: a question that machine does not hold is refused, not passed on again.
+ */
 async function runAnswer(
   rest: string[],
   o: DirectorCommandOptions,
 ): Promise<number> {
-  const [id, ...words] = rest;
+  const here = rest[0] === "--here";
+  const [id, ...words] = here ? rest.slice(1) : rest;
   if (id === undefined || words.length === 0) {
     o.err('Usage: fleetctl director answer <id> "<words>"');
     return 1;
   }
   const fleetHome = o.fleetHome ?? getFleetHome();
+  const asker = here ? undefined : questionHolder(id, fleetHome, o.deps?.self);
+  if (asker !== undefined) {
+    const r = await (o.deps?.fleetctlOn ?? fleetctlOnMachine)(asker, [
+      "director",
+      "answer",
+      "--here",
+      id,
+      words.join(" "),
+    ]);
+    const said = r.out.trim();
+    if (r.code === 0) {
+      o.out(said);
+      return 0;
+    }
+    o.err(
+      r.code === null
+        ? `fleetctl director answer: ${asker} did not answer in time, so it is not known whether ${id} has the answer; run it again`
+        : said || `fleetctl director answer: ${asker} ended with ${r.code}`,
+    );
+    return 1;
+  }
   try {
     const q = await answerQuestion(fleetHome, id, words.join(" "), {
       note: async (root, kind, data) => {
