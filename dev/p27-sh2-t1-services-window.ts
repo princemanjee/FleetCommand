@@ -66,7 +66,8 @@ const run = (a: string[]) =>
 const frame = (f = join(root, "scratch.png")) => run(["shot", f]);
 /** A window nobody sees draws only when a frame is asked for. */
 async function wait(ms: number): Promise<void> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) frame();
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(1000))
+    frame();
 }
 
 let win: ProofWindow | undefined;

@@ -627,9 +627,15 @@ describe("fleetctl services set, progress, choices and add", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, "web.json"),
-      JSON.stringify({ state: "running", pid: 2 ** 30, steps: [], why: "" }),
+      JSON.stringify({
+        state: "running",
+        pid: 2 ** 30,
+        steps: [{ text: "Stop the old one on mac", state: "done", result: "" }],
+        why: "",
+      }),
     );
     const p = JSON.parse((await cli(t, "progress", "web", "--json")).text);
+    expect(p.why).toContain("The old one is stopped on mac");
     expect(p).toMatchObject({
       state: "failed",
       why: expect.stringContaining("ended in the middle"),

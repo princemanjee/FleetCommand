@@ -135,12 +135,20 @@ export function readProgress(
   } catch {
     return undefined;
   }
-  if (p.state === "running" && !runs(p.pid))
+  if (p.state === "running" && !runs(p.pid)) {
+    const stopped = p.steps.find(
+      (s) => /^Stop the old one/.test(s.text) && s.state === "done",
+    );
     return {
       ...p,
       state: "failed",
-      why: "The program that did it ended in the middle, so nothing was put back. Look at the last step, then choose again.",
+      why: `The program that did it ended in the middle, so nothing was put back. Look at the last step, then choose again.${
+        stopped
+          ? ` The old one is stopped${stopped.text.slice("Stop the old one".length)} and its data is there: start it there with docker start.`
+          : ""
+      }`,
     };
+  }
   return p;
 }
 
