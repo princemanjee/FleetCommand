@@ -533,11 +533,16 @@ describe("the landing queue", () => {
     ]);
     let live = 0;
     let most = 0;
+    // T1's merge goes on until the second run has looked, however long queueing T2 takes.
+    let looked = () => {};
+    const second = new Promise<void>((r) => {
+      looked = r;
+    });
     const s = stubs({
       merge: async (root, task): Promise<MergeResult> => {
         live++;
         most = Math.max(most, live);
-        await new Promise((r) => setTimeout(r, 150));
+        await second;
         // Really merged: since T163 a landing is done only once the branch is in main.
         git(root, "merge", "-q", "--no-ff", "-m", "m", `fleet/cmd/${task}`);
         live--;
@@ -556,8 +561,9 @@ describe("the landing queue", () => {
     const first = runLandQueue(dir, s);
     await new Promise((r) => setTimeout(r, 30));
     await enqueueLanding(dir, "T2", s);
-    const second = await runLandQueue(dir, s);
-    expect(second.busy).toBe(true);
+    const busy = (await runLandQueue(dir, s)).busy;
+    looked();
+    expect(busy).toBe(true);
     const r = await first;
     // The run that held the lock landed what was queued behind it.
     expect(r.landed).toEqual(["T1", "T2"]);

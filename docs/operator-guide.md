@@ -238,6 +238,15 @@ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --by fleet-admiral
 
 To start one Task without them, say so from your own terminal: `fleetctl dispatch <task> --owner-override "<your words>"`. The words are recorded on the Task.
 
+Say which files each Task will change, so two Tasks never change the same ones at once:
+
+```sh
+fleetctl plan set P1.SS1.SH1.T1 --files "src/camera.ts, docs/"   # none when it changes no file
+fleetctl clashes                                                  # which open branches clash, and the best merge order
+```
+
+A Task is not started while an unmerged Task changes the same files, and not accepted while its branch clashes with main or with a Task ahead of it in the merge line. The message names the Task and the files. Wait for that Task, or go on with a written reason, which the ledger keeps: `--despite-clash "<why>"` on `fleetctl dispatch`, `fleetctl task accept` or `fleetctl land retry`. The Director starts no build Task that has no list.
+
 ### Step 5: Launch the Ship and dispatch a Commander
 
 Launch the Ship (creates integration branch `fleet/ship/sprint-P1.SS1.SH1` without touching your checked-out working tree):
