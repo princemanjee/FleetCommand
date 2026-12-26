@@ -10,20 +10,21 @@ import { theme, run, shared, setShared, exec, layout, settings, appHome } from "
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
   currentSlug, startAgent, loadProject, watchData, liveAgent, crewOfProject, agentsText, terminalsKnown, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
-  openTab, showCenter, clear, OK, BAD, colorFor, tile,
+  openTab, showCenter, clear, OK, BAD, colorFor, tile, openDecisions,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv,
-  chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild,
+  chatUnread, chatNote, liveInboxNow, isHerdrSlug, WARN, everyPageReady, repeat, isCurrentBuild, isFirstMateSpace, FIRST_MATE_SPACE_SLUG, firstMateHomeCopy, demo,
 } from "./lib.js";
-import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs, typedLines } from "./ownerkeep.js";
 import { plainError } from "./ownerinputs.js";
 import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
-import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
+import { loadConversation, loadFirstMateConversation, forgetConversation, conversationOf } from "./conversation.js";
+import { decisionsNow } from "./decisions.js";
 import { routeSlug } from "./onechat.js";
 import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
@@ -32,7 +33,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread } from "./counts.js";
+import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
@@ -64,6 +65,24 @@ export function mainVoices(project) {
 // A line the main chat lists: the owner's own lines and lines from the First Mate or the Director (task
 // P10.SS1.SH1.T136: a Commander's line to the First Mate showed in the main chat; it is in that Commander's box).
 export const mainLine = (e, voices) => e?.from === "ty" || voices.has(e?.from);
+// Task P30.SS1.SH1.T91: the one conversation with the First Mate. With the First Mate's own space open (its terminal, or
+// its agent page), or no project, the chat lists what FleetCommand's main chat lists: the First Mate writes there, and the
+// owner's lines to it are kept there. The saved list (chatsaved.js) goes under this name.
+export const FM_CHAT = "first-mate-chat";
+const CHAT_KINDS = new Set(["message", "task", "approval"]);
+/** FleetCommand itself: its main chat is that conversation too, so it lists the lines typed in the First Mate's space. */
+export const isFirstMateHomeProject = (p) => Boolean(p) && isEngineProject(p) && !p.loose && String(p.name ?? "").toLowerCase() === "fleetcommand";
+/**
+ * `list` with the owner's typed lines `typed` (ownerkeep.js typedLines) in time order. A line this window sent itself is
+ * in `list` already, with its input's id: it is not listed twice.
+ */
+export function withTyped(list, typed) {
+  if (!typed?.length) return list;
+  const have = new Set(list.map((e) => e?.input).filter(Boolean));
+  const more = typed.filter((e) => !have.has(e.input));
+  if (!more.length) return list;
+  return [...list, ...more].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+}
 // Agent names compare without case (task P10.SS1.SH1.T136): a Commander's terminal is `cmd-p16.ss1.sh1.t1`
 // (src/dispatch.ts terminalNameOf lower-cases it) while its reports are ledgered by `cmd-P16.SS1.SH1.T1`, so its box
 // said "No messages yet" over several reports.
@@ -321,7 +340,8 @@ export class Chat {
     try { KC(this).fh = cx.focus_handle(); } catch {}
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
-    { const slug = currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
+    // Task P30.SS1.SH1.T91: with the First Mate's space open, or no project, the First Mate conversation's.
+    { const slug = this.firstMateHome() ? FM_CHAT : currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
     // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
     // idle chat did not draw for minutes, so the line waited (the proof window, 21 Dec): the watch asks for a frame.
     const scripted = () => {
@@ -345,7 +365,7 @@ export class Chat {
     if (m.control || m.alt || m.platform || !KC(this).fh?.is_focused?.()) return;
     const list = this.visible();
     const allEv = withSent(this.events, this.sent).events;
-    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && !this.questionState(x, allEv).answered ? i : -1)).filter((i) => i >= 0);
+    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && !x.fm && x.to === "ty" && asksSomething(x) && ((st) => !st.answered && !st.page)(this.questionState(x, allEv)) ? i : -1)).filter((i) => i >= 0);
     const cur = this.hoverMsg != null && asks.includes(this.hoverMsg) ? this.hoverMsg : asks.includes(this.selMsg) ? this.selMsg : null;
     const q = QUICK.find(([key]) => key === k);
     if (q && cur != null) this.answerAsk(cx, list[cur], q[0], q[3]);
@@ -476,6 +496,7 @@ export class Chat {
   // are listed (a laptop asleep that wrote nothing here is no news), and in another machine's agent's box of that machine.
   note(list) {
     const p = this.project;
+    if (this.firstMateHome()) return this.homeNote(list);
     if (!p || this.fmTo || isHerdrSlug(p.slug)) return null;
     const all = this.convCopies?.length ? this.convCopies : [p.slug];
     const f = this.pair ? null : this.filter;
@@ -487,6 +508,54 @@ export class Chat {
     const said = chatNote(theirs.length ? theirs : list.length ? all.filter((s) => from.has(s)) : all, list.length > 0);
     const inbox = f && this.boxInbox?.[f]?.failed ? `What was sent to ${f} could not be read. FleetView tries again by itself.` : null;
     return [said ?? (list.length ? null : chatUnread(p.slug)), inbox].filter(Boolean).join(" ") || null;
+  }
+
+  // Task P30.SS1.SH1.T91: whether the chat is the one conversation with the First Mate: its own space is open (its
+  // terminal or its agent page: both are that space), or no project is. Not after the pill's × (`fmLeft`), which goes
+  // back to the space's own list (or the list of projects) until another project opens or the window starts again.
+  firstMateHome() {
+    if (this.fmLeft || demo()) return false;
+    const s = currentSlug(), p = this.project;
+    return p ? p.slug === s && isFirstMateSpace(p) : !s || isFirstMateSpace(s);
+  }
+  // Whether the lines held are that conversation's (a reload has read them, or the saved list is drawn).
+  homeLines() { return this.eventsSlug === FM_CHAT && this.firstMateHome(); }
+  // What stands over the First Mate conversation when its lines are not the newest, or nothing can be sent; null when all is well.
+  homeNote(list) {
+    const h = this.homeChat, out = [];
+    const copies = this.convCopies?.length ? chatNote(this.convCopies, list.length > 0) : null;
+    if (copies) out.push(copies);
+    else if (h?.why === "unread" && list.length) out.push(`The First Mate's messages in ${h.name} could not be read just now. These are the last lines read.`);
+    if (list.length && !this.fmTo) out.push("No First Mate runs on this machine now, so nothing can be sent from here. Start it with the First Mate button.");
+    return out.join(" ") || null;
+  }
+  // Task P30.SS1.SH1.T91: a chat with no line says which conversation it is and why it is empty, in words; never a bare
+  // empty panel. `note`: what note() gave (a read that failed, a machine out of reach).
+  emptyText(note = null) {
+    const p = this.project;
+    if (this.firstMateHome()) {
+      const h = this.homeChat, what = "This is your conversation with the First Mate";
+      const send = this.fmTo ? " Write below: it is typed into the First Mate's terminal with the screen you are on, and kept here."
+        : " No First Mate runs on this machine now: start it with the First Mate button.";
+      if (this.eventsSlug !== FM_CHAT || !h) return `${what}. Reading its messages…`;
+      if (h.why === "none") return `${what}, which the FleetCommand project keeps. It is empty because FleetCommand is not a project on this computer, so there is no kept line to read.${send}`;
+      const where = `${h.name}${h.path ? ` (${h.path})` : ""}`;
+      if (h.why === "unread") return `${what}, kept in ${where}. It is empty because its messages could not be read just now; FleetView tries again by itself.`;
+      if (note) return `${what}, kept in ${where}. It is empty because: ${note}`;
+      return `${what}, kept in ${where}. It is empty because neither of you has written in it yet.${send}`;
+    }
+    if (this.fmTo) {
+      const label = this.fmTo.label ?? "the First Mate";
+      const kept = p && isEngineProject(p) ? `as the project ${p.name} keeps it` : "as this window holds it";
+      return `This is your conversation with ${label}, ${kept}. It is empty because neither of you has written in it there yet. Write below: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`;
+    }
+    if (!p) return null;
+    if (note) return note;
+    if (isEngineProject(p)) return p.loose
+      ? "No messages yet. Write below to brief the team, or @name to ask one agent."
+      : `No messages yet in the team chat of ${p.name}: nobody has written in it. Write below to brief the team, or @name to ask one agent.`;
+    const kind = p.fm ? "a project run by firstmate" : "a plain Herdr space";
+    return `This is ${p.name}, ${kind}: it has no team chat, so only the lines you type here into its agents' terminals are listed. It is empty because you have typed none. Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`;
   }
 
   // Lines on screen for the open spacedock while its project is not loaded yet (the window just started).
@@ -503,22 +572,28 @@ export class Chat {
   // A list to draw before the project is known (task P10.SS1.SH1.T176): what this window saved last, marked "as of"
   // (the shared store's copy is drawn in init, the first frame; else the saved file), then this machine's chat file
   // read straight from the saved folder. None of it needs fleetctl.
-  async opening(slug, cx) {
-    if (!slug || this.project || this.openedFor === slug) return;
-    if (this.events.length && !(this.asOf && savedKey(this.eventsSlug) === savedKey(slug))) return;
-    this.openedFor = slug;
+  // Task P30.SS1.SH1.T91: `home`: the First Mate conversation (its own space open, or no project): its saved list, then
+  // FleetCommand's chat file on this machine, found in the fleet home's list.
+  async opening(slug, cx, home = false) {
+    const key = home ? FM_CHAT : slug;
+    const still = () => (home ? this.firstMateHome() : currentSlug() === slug);
+    if (!key || this.project || this.openedFor === key) return;
+    if (this.events.length && !(this.asOf && savedKey(this.eventsSlug) === savedKey(key))) return;
+    this.openedFor = key;
     let saved = this.events.length ? this.savedFrom : null;
     if (!saved) {
-      saved = await readSavedChat(slug);
-      if (currentSlug() !== slug || this.events.length) return;
-      if (saved?.events.length) { this.showSaved(saved, slug); cx.notify(); }
+      saved = await readSavedChat(key);
+      if (!still() || this.events.length) return;
+      if (saved?.events.length) { this.showSaved(saved, key); cx.notify(); }
     }
     // Nothing saved yet (the first start): the folder from the fleet home's list of spacedocks, read as a file.
-    const path = saved ? (saved.fleet && saved.fleet !== "local" ? null : saved.path) : await localSpacedockPath(slug);
+    const copy = home && !saved?.path ? await firstMateHomeCopy().catch(() => null) : null;
+    const path = saved?.path ? (saved.fleet && saved.fleet !== "local" ? null : saved.path) : home ? copy?.path ?? null : saved ? null : await localSpacedockPath(slug);
     const fresh = path ? await readChatFile(path) : null;
-    if (!fresh?.length || currentSlug() !== slug || this.project) return;
+    if (!fresh?.length || !still() || this.project) return;
     this.events = fresh;
-    this.eventsSlug = slug;
+    this.eventsSlug = key;
+    if (home) this.homeChat ??= { home: null, name: copy?.name ?? "FleetCommand", path, why: null };
     this.savedVoices ??= mainVoices(null);
     this.asOf = null;
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
@@ -528,30 +603,45 @@ export class Chat {
   reload(cx) {
     return cx.spawn(async (cx) => {
       const slug = currentSlug();
-      await this.opening(slug, cx);
+      const homeAtStart = !this.project && this.firstMateHome();
+      await this.opening(slug, cx, homeAtStart);
       // Read before the projects are built from the local copy, there was no project ("Open a project to chat with its team"
       // stood over the opened one) until a later reload (task P30.SS1.SH1.T26).
-      if (slug && !this.project) await everyPageReady(cx);
+      if (slug && !this.project && !homeAtStart) await everyPageReady(cx);
       if (!slug) this.pickList = (await listProjects().catch(() => [])).filter((x) => !x.loose);
       const project = slug ? await loadProject(slug) : null;
+      const switched = project?.slug !== this.project?.slug;
+      if (switched && project) this.fmLeft = false;
+      // Task P30.SS1.SH1.T91: the First Mate's own space, or no project: the one conversation with the First Mate, read
+      // where FleetCommand keeps it. A Herdr space has no log of its own, so its chat stood empty over 341 messages.
+      const home = !this.fmLeft && !demo() && (project ? isFirstMateSpace(project) : !slug || isFirstMateSpace(slug));
+      const key = home ? FM_CHAT : slug;
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
       // `sendSlug` is where a new line goes (the plan home's copy).
-      const conv = await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
+      const conv = home ? await loadFirstMateConversation({ fresh: !isCollapsed(RIGHT) }) : await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
       const marks = await readMarksNow().catch(() => null);
       if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
       // A read that came back empty never draws over the lines on screen for the same project (task T176: at the
       // window's start the project list may not be in yet, and the conversation then reads nothing).
-      const keep = slug && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(slug);
+      const keep = key && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(key);
       const events = keep ? this.events : conv.events;
       const wasSaved = Boolean(this.asOf);
-      if (!keep) { this.asOf = null; this.eventsSlug = slug; }
+      if (!keep) { this.asOf = null; this.eventsSlug = key; }
       this.sendSlug = conv.send;
       this.convMany = conv.many;
       this.convCopies = conv.copies ?? [];
-      const switched = project?.slug !== this.project?.slug;
+      if (home) {
+        // The lines on screen stand while a read gives none: why it gave none is not why the list is empty.
+        this.homeChat = keep && this.homeChat ? this.homeChat : { home: conv.home, name: conv.name, path: conv.path, why: conv.why };
+        if (conv.send) this.fmSlugSeen = conv.send;
+        const fc = conv.home ? await loadProject(conv.home).catch(() => null) : null;
+        this.homeVoices = fc ? mainVoices(fc) : this.homeVoices ?? null;
+      } else this.homeChat = null;
       this.project = project;
-      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; if (project) this.fmLeft = false; }
-      if (!keep && slug && project && !project.loose) {
+      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
+      if (!keep && home && events.length) {
+        saveChat(FM_CHAT, { path: conv.path ?? null, fleet: conv.fleet ?? null, voices: this.homeVoices ?? mainVoices(null), events }).catch(() => {});
+      } else if (!keep && slug && project && !project.loose) {
         const sd = cachedSpacedock(project.slug);
         saveChat(slug, { path: sd?.path ?? null, fleet: sd?.fleet ?? null, voices: mainVoices(project), events }).catch(() => {});
       }
@@ -709,20 +799,49 @@ export class Chat {
     // project picker instead).
     // A line the owner has just sent shows at once, before the ledger read has it (task P4.SS1.SH1.T2).
     syncOwnerLines(this);
-    const events = withSent(this.events, this.sent).events;
+    const home = Chat.prototype.firstMateHome.call(this);
+    // Task P30.SS1.SH1.T91: the First Mate conversation's lines belong to no other list: after the pill's ×, until the
+    // next read, the space's own list is not drawn from them.
+    const events = this.eventsSlug === FM_CHAT && !home ? [] : withSent(this.events, this.sent).events;
+    if (home && this.eventsSlug === FM_CHAT) {
+      // What FleetCommand's main chat lists (the owner's lines and the main voices'), whatever agent's page is open; with
+      // the lines typed in the First Mate's space, which only the owner-input backup holds; and this window's own lines
+      // to the First Mate until the ledger read has them.
+      const voices = this.homeVoices ?? (this.savedVoices?.size ? this.savedVoices : mainVoices(null));
+      const led = events.filter((e) => CHAT_KINDS.has(e.type) && mainLine(e, voices));
+      const mine = this.fmTo ? unrecordedLocal(localChat(`fm:${this.fmTo.name}`), events) : [];
+      const typed = typedLines([FIRST_MATE_SPACE_SLUG, this.project?.slug]);
+      const all = mine.length ? [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))) : led;
+      return withTyped(all, typed).slice(-SHOW);
+    }
     if (this.fmTo) {
       const n = this.fmTo.name;
       // Lines kept in the ledger (task P10.SS1.SH1.T132) show from there; the window's copy only until then.
       const mine = unrecordedLocal(localChat(`fm:${n}`), events);
+      // Task P30.SS1.SH1.T91: in FleetCommand itself, talking to this machine's First Mate is the same conversation as in
+      // its space: the main chat's voices only, with the lines typed there (the window's picture of 25 Dec: coming from the
+      // space, the pill still on, this list had a Commander's line the space had not, and lacked the line typed there).
+      const same = isFirstMateHomeProject(this.project) && !this.fmTo.machine;
       // The owner's lines to the team are lines to the First Mate when it is who answers the team (no lead on the
       // roster, src/supervisor.ts teamAnswerer), so they are in this conversation, in order with its answers (task
       // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
       const answerer = leadOf(this.project) ?? FIRST_MATE;
       const toIt = answerer === FIRST_MATE || answerer === n;
       const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
+      if (same) {
+        const voices = mainVoices(this.project);
+        const all = [...mine, ...led.filter((e) => mainLine(e, voices))].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+        return withTyped(all, typedLines([FIRST_MATE_SPACE_SLUG])).slice(-SHOW);
+      }
       return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
     }
     let list = events;
+    // Task P30.SS1.SH1.T91: a Herdr space has no log; the lines typed to its agents are in the owner-input backup, and
+    // are listed from there (after a restart the list was empty over them). FleetCommand's own chat lists the lines
+    // typed in the First Mate's space: it is the same conversation.
+    const p0 = this.project;
+    if (p0 && !isEngineProject(p0)) list = withTyped(list, typedLines([p0.slug]));
+    else if (isFirstMateHomeProject(p0)) list = withTyped(list, typedLines([FIRST_MATE_SPACE_SLUG]));
     // A fleetctl approval request (ledger approval.ask) is a question to you like any message (task P8.SS1.SH1.T10:
     // the chat showed "No messages yet" over two asks, so its Approve / Reject never appeared).
     if (this.tab === "chat") list = list.filter((e) => e.type === "message" || e.type === "task" || e.type === "approval");
@@ -758,7 +877,9 @@ export class Chat {
 
   // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
   leaveFirstMate() {
-    this.fmLeft = !this.project; // no project open: the list of projects stays until one opens (task P30.SS1.SH1.T13)
+    // No project open: the list of projects stays until one opens (task P30.SS1.SH1.T13). The First Mate's own space
+    // (task P30.SS1.SH1.T91): the space's own list of typed lines, until another project opens.
+    this.fmLeft = !this.project || Chat.prototype.firstMateHome.call(this);
     this.fmTo = null;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
@@ -857,7 +978,8 @@ export class Chat {
   // First Mate and every machine's chat read it; with no project open, FleetCommand's, the fleet's own project.
   async firstMateSlug() {
     const p = this.project;
-    if (p && !p.loose) return this.destSlug(FIRST_MATE);
+    // A Herdr space keeps no ledger (task P30.SS1.SH1.T91: a line sent with one open was written in no project).
+    if (p && !p.loose && isEngineProject(p)) return this.destSlug(FIRST_MATE);
     const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
     const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
     if (!fc) return null;
@@ -867,7 +989,8 @@ export class Chat {
   // The same without waiting (task P10.SS1.SH1.T164): the open project's copy, else FleetCommand's as found last time.
   firstMateSlugNow() {
     const p = this.project;
-    if (p && !p.loose) return this.destSlug(FIRST_MATE);
+    // A Herdr space keeps no ledger (task P30.SS1.SH1.T91: a line sent with one open was written in no project).
+    if (p && !p.loose && isEngineProject(p)) return this.destSlug(FIRST_MATE);
     return this.fmSlugSeen ?? null;
   }
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
@@ -1005,6 +1128,12 @@ export class Chat {
       return;
     }
     if (text && this.fmTo && scripted == null) { this.sendFirstMate(cx, text); return; }
+    // Task P30.SS1.SH1.T91: the First Mate conversation with no First Mate running: said, never typed to another agent
+    // of its space as a line nobody keeps.
+    if (text && !this.fmTo && this.firstMateHome()) {
+      toast("Not sent: no First Mate runs on this machine", "Start it with the First Mate button; your words are still in the box.", "error");
+      return;
+    }
     if (!text || !this.project) return;
     const kept = this.draft;
     this.draft = text;
@@ -1101,9 +1230,15 @@ export class Chat {
     const doneShared = shared("mp.mailboxDone");
     const done = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
     const superseded = evIdx >= 0 && supersededInThread(allEv, evIdx);
-    const rawAns = evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done, keys: this.doneKeys(e), answerer }) : null;
+    // Task P30.SS1.SH1.T91: a question that "is on the Decisions page" is answered there: once its decision is, the
+    // line shows that answer and no buttons (the First Mate's of 25 Dec 17:25 kept Approve, Reject and Wait).
+    let onPage = null;
+    try { onPage = decisionsPageAnswer(e, decisionsNow()); } catch {}
+    const rawAns = (onPage?.kind === "hold" ? onPage : null) ?? (evIdx >= 0 ? questionAnswer(allEv, evIdx, { holds, done, keys: this.doneKeys(e), answerer }) : null);
+    // Which decision it is cannot be told from here: no quick answers under it, and a link to the Decisions page.
+    const page = onPage?.kind === "page" && !rawAns;
     const ans = superseded && rawAns?.kind === "done" ? null : rawAns;
-    return { ans, superseded, answered: Boolean(ans) || superseded };
+    return { ans, superseded, answered: Boolean(ans) || superseded, page: page && !superseded };
   }
 
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on
@@ -1154,7 +1289,8 @@ export class Chat {
     const listKb = Boolean(KC(this).fh?.is_focused?.());
     const kbSel = listKb && this.selMsg === i && this.hoverMsg == null;
     // Key hints (A R W) while the row is hovered or keyboard-selected.
-    const hints = askedMe && !answered && (hovered || kbSel);
+    const onPage = Boolean(qState.page);
+    const hints = askedMe && !answered && !onPage && (hovered || kbSel);
     const quick = (id, label, color, text, key) => h_flex().id(id).h(22).pl(8).pr(hints ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()
       .border_1().border_color(t.border).text_color(color).text_size(T.text.xs).font_medium().hover((s) => s.bg(t.hover).border_color(t.input))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -1196,7 +1332,10 @@ export class Chat {
         .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
         // A question to you: answer with one click; once answered or marked done, show what was decided and when.
-        .when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
+        .when(askedMe && onPage, (el) => el.child(h_flex().pt(3).pb(2).child(div().id(`mp-c-dec-${i}`).cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
+          .hover((s) => s.opacity(0.8)).tooltip("This question is answered on the Decisions page")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => { openDecisions(); showCenter("mp-view"); }).child("Open Decisions"))))
+        .when(askedMe && !answered && !onPage, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
           .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key)))))
         .when(askedMe && Boolean(ans), (el) => el.child(h_flex().id(`mp-c-ans-${i}`).pt(3).pb(2).gap(6).items_center()
           .child(wrapText().text_size(T.text.xs).text_color(t.dim).child(formatAnswerLabel(ans)))
@@ -1246,7 +1385,7 @@ export class Chat {
         sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
         toast(`Not delivered to ${name}`, err, "error", { live: l });
         if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else { sentOk(input); logLocalChat(slug, { to: name, text }); }
+      } else { sentOk(input); logLocalChat(slug, { to: name, text, input }); } // `input`: the backup's line is this one (lines)
       this.reload(cx);
     });
   }
@@ -1301,7 +1440,7 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripAgents(p, this.events, this.filter)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripAgents(p, this.homeLines() ? [] : this.events, this.filter)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
@@ -1405,7 +1544,8 @@ export class Chat {
     }
     // Task P30.SS1.SH1.T13 (review 1): with no project open the chat is the First Mate's at once, with no project to pick
     // ("Open a project to chat with its team" stood there). Its × goes back to the list of projects until one opens.
-    if (!this.project && !this.fmTo && !this.fmLeft && !this.openingList()) {
+    // Task P30.SS1.SH1.T91: in the First Mate's own space too, where the lines went to its terminal and into no history.
+    if (!this.fmTo && !this.fmLeft && (this.project ? this.firstMateHome() : !this.openingList())) {
       const f = firstMateTalk();
       if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
     }
@@ -1413,9 +1553,13 @@ export class Chat {
     if (ft && ft.at !== this.ftAt) {
       this.ftAt = ft.at;
       this.fmTo = ft;
+      // Task P30.SS1.SH1.T91: the button opens the conversation again after the pill's ×, with its kept lines.
+      const back = Boolean(this.fmLeft);
+      this.fmLeft = false;
       this.pickInput();
       this.draft = this.input.value();
       cx.spawn(async (cx) => {
+        if (back) this.reload(cx);
         if (shared("mp.taskPanel")) setShared("mp.taskPanel", null);
         // A hidden column is opened by the button (toolbar.js talkFromHeader); while it slides in, mp.chatHidden is
         // still set, and opening it again here would restart the slide from nothing.
@@ -1481,7 +1625,8 @@ export class Chat {
       .child(div().h(2).rounded_full().bg(this.tab === k ? t.accent : clear));
 
     // The side strip stays beside the conversation, open or full width (task P10.SS1.SH1.T133).
-    const strip = Boolean(p) && !p.loose;
+    // Not over the First Mate conversation (task P30.SS1.SH1.T91): its lines name FleetCommand's agents, not this space's.
+    const strip = Boolean(p) && !p.loose && !this.homeLines();
     return h_flex().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border).overflow_hidden().text_color(t.foreground)
       .on_size_change((size, cx) => { measure("chat")(size); if (Math.abs((this.w ?? 0) - size.width) > 6) { this.w = size.width; cx.notify(); } })
       // A click anywhere in the panel makes "chat" the last keyboard zone (an overlay closing gives it back).
@@ -1504,6 +1649,8 @@ export class Chat {
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     const note = this.noted = this.note(list);
+    const home = this.firstMateHome();
+    const empty = list.length === 0 ? this.emptyText(note) : null;
     // While the column slides open it is a few pixels wide: the text keeps this width and is cut at the edge, where it broke
     // after every letter (task P30.SS1.SH1.T63).
     return v_flex().id("mp-chat-body").flex_1().min_w(240).h_full()
@@ -1520,24 +1667,24 @@ export class Chat {
           .child(asOfText(this.asOf))))
         .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`Each message goes with the screen you are on: ${screenContext()} Press × to go back to the team chat.`)
-          .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
+          .on_click((_e, cx) => { this.leaveFirstMate(); this.reload(cx); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
+        // Task P30.SS1.SH1.T91: with no project and no First Mate running, the header still names the conversation.
+        .when(!p && home && !this.fmTo, (el) => el.child(div().id("mp-chat-home").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child("· First Mate")))
         // The First Mate's conversation is no agent's box: its own pill stands alone, for two of them ran on under the strip's
         // top icon (task P30.SS1.SH1.T63).
-        .when(Boolean(p) && Boolean(fLabel) && !this.fmTo, (el) => el.child(pill())))
+        .when(Boolean(p) && Boolean(fLabel) && !this.fmTo && !home, (el) => el.child(pill())))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
         .text_size(T.text.xs).text_color(WARN).whitespace_normal().child(note)))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
-        .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
-        .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(note ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
-            : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`))))
-        .when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))
+        // Task P30.SS1.SH1.T91: an empty chat says which conversation it is and why it is empty (emptyText).
+        .when(list.length === 0 && Boolean(empty), (el) => el.child(div().id("mp-chat-empty").w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
+          .child(empty)))
+        .when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
       .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)

@@ -2320,6 +2320,22 @@ export function cachedSpacedock(slug) {
 // (slug "herdr-…", herdr: true), one agent per tab. So an agent started in any layout shows here too.
 const HERDR_APPS = { "claude-code": "claude", claude: "claude", codex: "codex", gemini: "gemini", antigravity: "antigravity", agy: "antigravity" };
 export const isHerdrSlug = (slug) => String(slug ?? "").startsWith("herdr-");
+// Task P30.SS1.SH1.T91: the First Mate's own space (`fleetctl hq` puts it in the Herdr space fleet-hq, src/hq.ts). The owner,
+// 25 Dec 17:52, with that space open: "Why [...] is chat empty AGAIN??". Its chat was the list of a plain Herdr space,
+// the lines typed since the window started, while the First Mate writes to FleetCommand's ledger. Accepts a project or a
+// slug; a space that holds this machine's First Mate terminal counts too, whatever it is called.
+export const FIRST_MATE_SPACE = "fleet-hq";
+export const FIRST_MATE_SPACE_SLUG = `herdr-${FIRST_MATE_SPACE}`;
+export function isFirstMateSpace(p) {
+  const o = p && typeof p === "object" ? p : null;
+  const slug = String((o ? o.slug : p) ?? "");
+  if (slug === FIRST_MATE_SPACE_SLUG) return true;
+  if (!o?.herdr || o.fm) return false;
+  if (o.space === FIRST_MATE_SPACE) return true;
+  let fm = null;
+  try { fm = firstMateTerminal(); } catch {}
+  return Boolean(fm?.address) && arr(o.agents).some((a) => a?.address === fm.address);
+}
 // The kinds of project every list mixes. "real" (and loose agents) are the engine's own; the others
 // are read from elsewhere and the engine refuses them. Accepts a project or a slug.
 export function projectKind(p) {
@@ -3891,6 +3907,16 @@ export async function localSpacedockPath(slug) {
   const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
   const hit = arr(list).find((e) => e && e.name === name && typeof e.path === "string");
   return hit ? slash(hit.path) : null;
+}
+/**
+ * Task P30.SS1.SH1.T91: this machine's copy of FleetCommand, where the conversation with the First Mate is kept, from the
+ * fleet home's `spacedocks.json` with no fleetctl call (a window just started knows no spacedock yet): { name, path }, or
+ * null when it is not listed there.
+ */
+export async function firstMateHomeCopy() {
+  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const hit = arr(list).find((e) => e && String(e.name).toLowerCase() === "fleetcommand" && typeof e.path === "string");
+  return hit ? { name: String(hit.name), path: slash(hit.path) } : null;
 }
 export async function loadChatEvents(slug) {
   if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
