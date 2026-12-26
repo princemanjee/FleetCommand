@@ -468,6 +468,13 @@ describe("owner-only file (B16)", () => {
         const sid = spawnSync(windowsWhoami(), ["/user", "/fo", "csv", "/nh"], {
           encoding: "utf8",
         }).stdout.match(/S-1-[\d-]+/)?.[0];
+        // Started from PowerShell 7, the run's PSModulePath names that one's modules, and Windows PowerShell then cannot
+        // load Get-Acl (task P30.SS1.SH1.T97). Without the variable it makes its own.
+        const env = Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([k]) => k.toLowerCase() !== "psmodulepath",
+          ),
+        );
         const acl = spawnSync(
           "powershell",
           [
@@ -475,7 +482,7 @@ describe("owner-only file (B16)", () => {
             "-Command",
             "(Get-Acl -LiteralPath $env:F).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value + '|' + $_.IsInherited + '|' + $_.FileSystemRights }",
           ],
-          { encoding: "utf8", env: { ...process.env, F: r.file } },
+          { encoding: "utf8", env: { ...env, F: r.file } },
         );
         expect(sid).toBeDefined();
         const entries = acl.stdout.trim().split(/\r?\n/);
