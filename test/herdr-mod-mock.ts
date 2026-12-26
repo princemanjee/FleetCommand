@@ -399,7 +399,11 @@ export function keepModState(): () => void {
       const was = { ...o };
       undo.push(() => {
         for (const k of Object.keys(o)) if (!(k in was)) delete o[k];
-        Object.assign(o, was);
+        // What has only a getter (the live values' own view) cannot be written, and never needs to be.
+        for (const [k, x] of Object.entries(was)) {
+          const d = Object.getOwnPropertyDescriptor(o, k);
+          if (!d || d.writable || d.set) o[k] = x;
+        }
       });
       Object.values(was).forEach(keep);
     }

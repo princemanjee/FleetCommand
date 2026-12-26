@@ -14,6 +14,10 @@ const load = (f: string): Promise<Any> =>
 const counts: Any = await load("counts.js");
 const chat: Any = await load("chat.js");
 
+// What this file leaves in the mod's globals goes with it: the next test file finds them as they were.
+const undo = herdrMock.keepModState();
+afterAll(() => undo());
+
 const LINES = 2000;
 const DECISIONS = 2400;
 const START = Date.parse("2026-12-20T08:00:00.000Z");
