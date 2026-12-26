@@ -220,6 +220,10 @@ const placeOf = (s: string) =>
     .toLowerCase();
 /** Known: under one of KNOWN_FOLDERS, or a folder on the way to one. */
 export function knownFolder(path: string): boolean {
+  // A built page's search index runs a sentence's next words on ("~/Documents/GitHub Fleet Home").
+  const [first = "", ...rest] = path.split(" ");
+  if (rest.length && !/[\\/]/.test(rest.join(" ")) && knownFolder(first))
+    return true;
   const p = placeOf(path);
   if (
     p
@@ -355,6 +359,20 @@ const PUBLISHED_TEXT = /\.(md|html?|ya?ml|json|txt|css|js|xml|sh|ps1|cmd)$/i;
 /** A library's own code is not ours. */
 const MINIFIED = /\.min\.(js|css)$/i;
 
+/**
+ * A line of a built page as it is shown: a tag ends a path, and "<" written as a code is "<", so that the example
+ * folders ("C:/Users/<name>") are seen for what they are. What a tag holds is still read.
+ */
+const asShown = (l: string): string =>
+  l
+    .replace(/<\/?[a-z][^<>]*>/gi, " | $& | ")
+    .replace(/\\u003c/gi, "<")
+    .replace(/\\u003e/gi, ">")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+
 /** What a publish refuses in one file's text: by the rules above, and the names this machine knows. */
 export function findPublished(
   file: string,
@@ -364,8 +382,9 @@ export function findPublished(
   if (!PUBLISHED_TEXT.test(file) || MINIFIED.test(file)) return [];
   const rules = PUBLISH_RULES();
   const res = names.map((n) => ({ what: `real ${n.kind}`, find: matcher(n) }));
+  const page = /\.(html?|json|js|xml)$/i.test(file);
   return text.split("\n").flatMap((whole, i) => {
-    const l = asRead(whole);
+    const l = asRead(page ? asShown(whole) : whole);
     return [...ruled(l, rules, file), ...ruled(unnamed(file, l), res)].map(
       (f) => ({ ...f, file, line: i + 1 }),
     );

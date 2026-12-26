@@ -42,6 +42,17 @@ test("a publish refuses a home folder on any drive, however written, and an e-ma
   expect(found("C:\\Users\\<name>\\notes and me@example.com")).toBe(false);
 });
 
+test("a built page's example folders pass: the build writes their marks as codes and runs words on", () => {
+  for (const l of [
+    "<p><code>C:\\Users\\&lt;name&gt;</code>. Then</p>",
+    "<code>~/Documents/GitHub/FleetCommand</code>",
+    '"text":"C:\\\\Users\\\\\\u003cname> and C:\\\\Code\\\\FleetCommand Set-Location"',
+  ])
+    expect([l, findPublished("docs/a.html", l)]).toEqual([l, []]);
+  const real = `<code>D:\\${j("Har", "bour")}\\x</code>`;
+  expect(found(real, "docs/a.html")).toBe(true);
+});
+
 test("the surname alone, an underscore, a space that does not break: all are the same name", () => {
   for (const l of [
     `ask ${LAST}`,
