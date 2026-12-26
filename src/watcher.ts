@@ -45,6 +45,7 @@ import {
   type DirtyTracker,
 } from "./berth-push.ts";
 import {
+  describeNeeds,
   ensureBaseline,
   firstMateIsHere,
   firstMateIsRemote,
@@ -190,6 +191,7 @@ import {
   DEFAULT_STALE_SCAN_MS,
   type StaleTracker,
   scanStale,
+  staleAgainMs,
   taskIsDone,
 } from "./stale.ts";
 import {
@@ -645,8 +647,8 @@ export interface WatchOptions {
   /** How often mailbox/chat nudges are checked; `null` never. Default 3 s. */
   chatPollMs?: number | null;
   /**
-   * How often the timed sweep runs (task P15.SS1.SH1.T1, src/change-check.ts): it wakes the First Mate only when what
-   * it watches changed since its last wake, and otherwise appends `supervisor.sweep_skipped`. `null` never. Default:
+   * How often the timed sweep runs (task P15.SS1.SH1.T1, src/change-check.ts): it wakes the First Mate only when
+   * something needs it that no wake has told, and otherwise appends `supervisor.sweep_skipped`. `null` never. Default:
    * the fleet setting `supervisor_sweep_minutes` (30 when unset, 0 off), read again each minute.
    */
   sweepMs?: number | null;
@@ -786,7 +788,7 @@ async function deliverQueued(
       o.log?.(`handed ${r.handed} wake(s) to the First Mate's machine`);
     if ("delivered" in r) {
       o.log?.(`delivered ${r.delivered} wake(s)`);
-      // The First Mate now knows the state: the change check's next sweep compares against this (task P15.SS1.SH1.T1).
+      // The state at this wake, for the sweep's records and log. It marks nothing as told (task P15.SS1.SH1.T1).
       try {
         const { terminals } = await client.call("terminal.list", {});
         setBaseline(
@@ -1079,6 +1081,8 @@ async function scanScreens(
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
       ...homeOpt(o),
       held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
+      againMs: staleAgainMs(fleetHome),
+      keptFile: joinPath(PLAT, fleetHome, "watcher", "quiet.json"),
     });
     if (woken.length > 0) o.log?.(`stale agent(s): ${woken.join(", ")}`);
   } catch (e) {
@@ -1201,7 +1205,7 @@ async function coreTerminals(o: WatchOptions): Promise<readonly Terminal[]> {
 }
 
 /**
- * One timed sweep (task P15.SS1.SH1.T1): wakes the First Mate only when what it watches changed since its last wake.
+ * One timed sweep (task P15.SS1.SH1.T1): wakes the First Mate only when something needs it that no wake has told.
  * A core that cannot be reached skips the sweep (Commander states unknown) rather than reporting them all gone.
  */
 async function sweepOnce(
@@ -1219,7 +1223,7 @@ async function sweepOnce(
     return;
   }
   if (!firstMateIsHere(terminals)) {
-    // The baseline stays, so on the First Mate's own machine the next sweep once it is back tells the change.
+    // Nothing is marked as told, so on the First Mate's own machine the next sweep once it is back tells it.
     o.log?.(
       "sweep: no First Mate on this machine; the watcher beside it sweeps",
     );
@@ -1235,8 +1239,8 @@ async function sweepOnce(
   });
   o.log?.(
     r.woke
-      ? `sweep: woke the First Mate (${r.change})`
-      : `sweep: nothing changed; skipped (${r.skipped} skipped in all)`,
+      ? `sweep: woke the First Mate (${describeNeeds(r.told)})`
+      : `sweep: nothing new needs the First Mate${r.change === "" ? "" : ` (changed: ${r.change})`}; skipped (${r.skipped} skipped in all)`,
   );
 }
 
@@ -1668,8 +1672,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         lastDeliver = Date.now();
         await deliverQueued(wakes, o, wakeIdle);
       }
-      // The change check (task P15.SS1.SH1.T1). A fleet home with no baseline takes one silently on the first pass,
-      // so a first start tells no backlog; then every sweep interval wakes the First Mate only on a change.
+      // The change check (task P15.SS1.SH1.T1). A fleet home with no baseline takes one on the first pass; then every
+      // sweep interval wakes the First Mate only for what needs it and was not told.
       if (o.sweepMs === undefined && Date.now() - lastSweepSettings >= 60_000) {
         lastSweepSettings = Date.now();
         sweepEvery = sweepEveryMs(sweepHome);
@@ -1686,7 +1690,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             ),
           );
         } catch (e) {
-          // No core yet: the first sweep compares against the baseline on file, or wakes once without one.
+          // No core yet: the first sweep takes it.
           o.log?.(
             `sweep baseline: ${e instanceof Error ? e.message : String(e)}`,
           );
