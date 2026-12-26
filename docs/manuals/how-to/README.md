@@ -372,7 +372,7 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 
 ### On Windows (PC)
 
-- To reach oMLX running on the Mac Studio from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
+- To reach oMLX running on the Mac from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
 
   ```powershell
   fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode `
