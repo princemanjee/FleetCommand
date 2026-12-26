@@ -328,7 +328,7 @@ fleetctl hc status
 </code></pre></div></div>
 
 <ul>
-  <li>The <strong>Tasks</strong> page is the top icon of FleetView’s activity bar (a ticked box), or <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>. It lists each running agent with its task and state (the same as <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code>; click an agent to open its terminal) and every registered repo’s tasks with their state in plain words (waiting, working, waiting on you, ready for you, accepted, done), the same as <code class="language-plaintext highlighter-rouge">fleetctl task list</code>, and reads them again every few seconds. When it cannot read <code class="language-plaintext highlighter-rouge">fleetctl</code> it says why in plain words (for example that it cannot find <code class="language-plaintext highlighter-rouge">fleetctl</code>) instead of showing an empty list, and shows the tasks again by itself once <code class="language-plaintext highlighter-rouge">fleetctl</code> answers.</li>
+  <li>The <strong>Tasks</strong> page is the top icon of FleetView’s activity bar (a ticked box), or <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>. It lists each running agent with its task and state (the same as <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code>; click an agent to open its terminal) and every registered repo’s tasks with their state in plain words (waiting, working only while an agent works on it, started, waiting on you, ready for you, accepted, done), the same as <code class="language-plaintext highlighter-rouge">fleetctl task list</code>, and reads them again every few seconds. When it cannot read <code class="language-plaintext highlighter-rouge">fleetctl</code> it says why in plain words (for example that it cannot find <code class="language-plaintext highlighter-rouge">fleetctl</code>) instead of showing an empty list, and shows the tasks again by itself once <code class="language-plaintext highlighter-rouge">fleetctl</code> answers.</li>
 </ul>
 
 <h3 id="upgrade-fleetcommand-one-command">Upgrade FleetCommand (one command)</h3>
@@ -439,6 +439,14 @@ fleetctl answer P1.SS1.SH1.T1.D1 <span class="nt">--option</span> 1 <span class=
 </code></pre></div></div>
 
 <p>To start one Task without them, say so from your own terminal: <code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt; --owner-override "&lt;your words&gt;"</code>. The words are recorded on the Task.</p>
+
+<p>Say which files each Task will change, so two Tasks never change the same ones at once:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl plan <span class="nb">set </span>P1.SS1.SH1.T1 <span class="nt">--files</span> <span class="s2">"src/camera.ts, docs/"</span>   <span class="c"># none when it changes no file</span>
+fleetctl clashes                                                  <span class="c"># which open branches clash, and the best merge order</span>
+</code></pre></div></div>
+
+<p>A Task is not started while an unmerged Task changes the same files, and not accepted while its branch clashes with main or with a Task ahead of it in the merge line. The message names the Task and the files. Wait for that Task, or go on with a written reason, which the ledger keeps: <code class="language-plaintext highlighter-rouge">--despite-clash "&lt;why&gt;"</code> on <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code>, <code class="language-plaintext highlighter-rouge">fleetctl task accept</code> or <code class="language-plaintext highlighter-rouge">fleetctl land retry</code>. The Director starts no build Task that has no list.</p>
 
 <h3 id="step-5-launch-the-ship-and-dispatch-a-commander">Step 5: Launch the Ship and dispatch a Commander</h3>
 
@@ -564,7 +572,7 @@ fleetctl report blocked <span class="s2">"Need API schema choice"</span> <span c
 fleetctl report resolved <span class="s2">"Using v2 schema"</span> <span class="nt">--key</span> schema-choice
 fleetctl report <span class="k">done</span> <span class="s2">"Implemented and verified"</span>
 </code></pre></div>    </div>
-    <p>Dispatch shows the task <code class="language-plaintext highlighter-rouge">doing</code> in the plan. <code class="language-plaintext highlighter-rouge">report done</code> from the berth shows it <code class="language-plaintext highlighter-rouge">ready for you</code> in <code class="language-plaintext highlighter-rouge">fleetctl task list</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> (the plan status <code class="language-plaintext highlighter-rouge">review</code>); it never sets the task done, which needs <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>.</p>
+    <p>Dispatch shows the task <code class="language-plaintext highlighter-rouge">doing</code> in the plan. <code class="language-plaintext highlighter-rouge">report done</code> from the berth shows it <code class="language-plaintext highlighter-rouge">ready for you</code> in <code class="language-plaintext highlighter-rouge">fleetctl task list</code> (the plan status <code class="language-plaintext highlighter-rouge">review</code>), and its agent <code class="language-plaintext highlighter-rouge">finished</code> in <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> once it stops working; it never sets the task done, which needs <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>.</p>
   </li>
   <li><strong>Hold and answer decisions for the Fleet Admiral:</strong>
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hold &lt;task-id&gt; <span class="nt">--prompt</span> <span class="s2">"Choose storage format?"</span> <span class="nt">--option</span> <span class="s2">"TOML"</span> <span class="nt">--reason</span> <span class="s2">"Matches ops.toml"</span> <span class="nt">--option</span> <span class="s2">"JSON"</span> <span class="nt">--reason</span> <span class="s2">"Easier to parse"</span> <span class="nt">--recommend</span> 1
@@ -1125,7 +1133,7 @@ fleetctl memory flush
       <td>11</td>
       <td>Confirm live Commander</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> and <code class="language-plaintext highlighter-rouge">fleetctl berth ls</code></td>
-      <td>Commander listed live (<code class="language-plaintext highlighter-rouge">idle</code>/<code class="language-plaintext highlighter-rouge">working</code>), berth <code class="language-plaintext highlighter-rouge">in-use</code>, <code class="language-plaintext highlighter-rouge">git status --porcelain</code> empty</td>
+      <td>Commander listed live (<code class="language-plaintext highlighter-rouge">working</code>, <code class="language-plaintext highlighter-rouge">waiting for orders</code> or <code class="language-plaintext highlighter-rouge">asks a question</code>), berth <code class="language-plaintext highlighter-rouge">in-use</code>, <code class="language-plaintext highlighter-rouge">git status --porcelain</code> empty</td>
     </tr>
     <tr>
       <td>12</td>
