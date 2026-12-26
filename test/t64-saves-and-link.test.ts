@@ -206,6 +206,7 @@ describe("the start", () => {
   let s: FakeStore;
   let writes: () => Promise<Any>;
   beforeEach(() => {
+    start.forgetHomeForTest(); // the module keeps the home fleetctl said, also from the test file before this one
     restore = mock.keepModState();
     s = seeded();
     writes = async () => {};
@@ -233,6 +234,8 @@ describe("the start", () => {
     G.__fvFill?.fill?.stop();
     G.__fvFill.pages = null;
     lib.claimJob("livestore"); // ends the start's loops
+    // A start on its way ends over its stand-ins: without them it looks for the default home, which is this machine's own.
+    await wait(30);
     lib.setLivePending(false);
     lib.setLiveStepper(null);
     lib.setLiveRetry(null);
@@ -241,6 +244,7 @@ describe("the start", () => {
     mock.resetReadTextFileHandler();
     mock.resetWebSocketConnect();
     forgetLive(lib, mock.sharedStore);
+    start.forgetHomeForTest();
     await wait(0);
     restore();
   });
@@ -346,6 +350,7 @@ describe("the start", () => {
   });
 
   test("Try again on a page that waits too long starts the read again", async () => {
+    (G.__fvCopyTrace as string[]).length = 0; // the steps of the tests before it
     mock.setWebSocketConnect(never as Any);
     start.startLiveStore(cx);
     mock.setRecordElements(true);
@@ -367,5 +372,10 @@ describe("the start", () => {
     clicks[0]({}, { notify() {} });
     expect(await until(() => steps().includes("start (try again)"))).toBe(true);
     expect(ws.waitedLong()).toBe(false);
+    // The start is through before the test ends: what it asks later is counted by the next test file. The one it took over
+    // from has stopped at its next wait, or was ahead of it.
+    expect(await until(() => steps().includes("this machine's records"))).toBe(
+      true,
+    );
   });
 });

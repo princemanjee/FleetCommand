@@ -74,6 +74,7 @@ const waiting: ((r: Any) => void)[] = [];
 const noAnswer = () => new Promise((r) => waiting.push(r));
 let restore = () => {};
 beforeEach(() => {
+  start.forgetHomeForTest(); // the module keeps the home fleetctl said, also from the test file before this one
   restore = mock.keepModState();
   mock.sharedStore.set("fv.copyHome", HOME);
 });
@@ -82,11 +83,14 @@ afterEach(async () => {
   await wait(0);
   (globalThis as Any).__fvFill?.fill?.stop();
   lib.claimJob("livestore"); // ends the start's loops
+  // A start on its way ends over its stand-ins: without them it looks for the default home, which is this machine's own.
+  await wait(30);
   lib.setLivePending(false);
   mock.setRecordElements(false);
   mock.resetReadTextFileHandler();
   mock.resetWebSocketConnect();
   forgetLive(lib, mock.sharedStore);
+  start.forgetHomeForTest();
   restore();
 });
 
