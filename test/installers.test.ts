@@ -513,7 +513,10 @@ function install(args: string[], m: Machine = {}) {
   };
 }
 
-/** The positions of the given texts in the output, which must each appear, in this order. */
+/** The output without the throwaway folder's own path: its random name can hold any three letters. */
+const withoutBox = (out: string) => out.replaceAll(/\S*fc-install-\w+/g, "");
+
+/** The positions of the given texts in the output,which must each appear, in this order. */
 function inOrder(out: string, texts: string[]): void {
   let from = 0;
   for (const text of texts) {
@@ -555,7 +558,7 @@ describe.skipIf(shell === undefined)("the Mac installer's dry run", () => {
       "DRY RUN finished: nothing was changed.",
     ]);
     // No Bun for a download.
-    expect(r.out).not.toContain("bun");
+    expect(withoutBox(r.out)).not.toContain("bun");
     expect(r.homeUnchanged).toBe(true);
     for (const line of r.started) expect(line).toMatch(READ_ONLY);
   });
@@ -892,7 +895,7 @@ describe.skipIf(shell === undefined)("the Linux installer", () => {
         `${archive.replace(".tar.gz", "")} upgrade --to `,
         "== 5. Agent programs",
       ]);
-      expect(r.out).not.toContain("bun");
+      expect(withoutBox(r.out)).not.toContain("bun");
       expect(r.out).not.toContain("git clone");
       expect(r.homeUnchanged).toBe(true);
       for (const line of r.started) expect(line).toMatch(LINUX_READ_ONLY);
