@@ -11,7 +11,9 @@
 //   fc <args as JSON>     fleetctl on the throwaway fleet; the project's folder is {root}
 //   expect <id> <field> <JSON value>   what the plan's own file holds
 //   order <parent or -> <ids,...>      the siblings as `plan list` gives them
-//   restart               the window closed and opened again
+//   restart [layout]      the window closed and opened again; with a layout, it comes back in it (else fleet-view)
+//   after <s>             wait until <s> seconds after the last restart was asked for
+// (T62_CHAT=1, with --live: a throwaway FleetCommand with the First Mate's conversation, and a stand-in First Mate in its space)
 //   install               the mods as they are now put in (then restart)
 //   lag <ms>              (--live) how far the live store is behind the plan's file;   store off | on;   phase <word>
 //   machine off | on      (--live) the stand-in machine "mac" is not heard from and takes no command;   on: it is back
@@ -181,6 +183,25 @@ const inPlan = (id: string): Record<string, unknown> =>
  * watcher's own functions, `feedLag` ms behind the plan's file: the older copy an edit must stand over.
  */
 const live = process.argv.includes("--live");
+/** What the chats hold, so that an empty one shows: Harbour's team, and (T62_CHAT) the First Mate's in FleetCommand. */
+const fmDock = join(root, "FleetCommand");
+const TALK: [string, string, string, string][] = [
+  ["Harbour", "ty", "first-mate", "Is the pier drawn yet?"],
+  ["Harbour", "first-mate", "admiral", "Nearly: the depth is measured."],
+  ["Harbour", "ty", "first-mate", "Paint it blue when it is."],
+  ["Harbour", "first-mate", "admiral", "Blue it is, Fleet Admiral."],
+];
+if (process.env.T62_CHAT)
+  for (const n of [1, 2, 3])
+    TALK.push(
+      ["FleetCommand", "ty", "first-mate", `Question ${n}: what is running?`],
+      [
+        "FleetCommand",
+        "first-mate",
+        "admiral",
+        `Answer ${n}: three agents are at work.`,
+      ],
+    );
 const PASSWORD_LINE = "password: () => readSecretValue(SECRET_WINDOW)";
 const URGENT_LINE =
   'const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];\n  const all = [...prefix, ...(positional ?? []).map(String)];\n  if (write)';
@@ -293,6 +314,26 @@ async function startStore(): Promise<void> {
   };
   let seen = readFileSync(planFile, "utf8");
   feed(seen);
+  const { recordChanges, liveKey } = await import("../src/livestore-keys.ts");
+  const { ledgerPath, readLedger } = await import("../src/ledger.ts");
+  for (const [name, at] of [
+    ["Harbour", proj],
+    ...(process.env.T62_CHAT ? [["FleetCommand", fmDock]] : []),
+  ] as [string, string][]) {
+    const of = { machine, spacedock: name };
+    if (at !== proj)
+      apply(
+        dockPassChanges(of, {
+          name,
+          path: at,
+          portable: `~/${name}`,
+          remote: "",
+        } as Parameters<typeof dockPassChanges>[1]),
+      );
+    for (const r of readLedger(ledgerPath(at)).records)
+      for (const c of recordChanges(of, r))
+        if (c.op === "append") store.log(liveKey(of, r.id), c.value);
+  }
   const awayFile = join(away, ".fleet", "ledger", "plan.json");
   let seenAway = readFileSync(awayFile, "utf8");
   feed(seenAway, there);
@@ -531,21 +572,32 @@ function draws(): string {
 
 let win: ProofWindow | undefined;
 let inputs = 0;
-async function open(): Promise<void> {
+let openedAt = 0;
+let helper: Promise<void> = Promise.resolve();
+const said = (argv: string[]) =>
+  Bun.spawn(argv, {
+    env: env as Record<string, string>,
+    stdout: "ignore",
+    stderr: "ignore",
+    windowsHide: true,
+  }).exited;
+async function open(layout = "fleet-view"): Promise<void> {
   const name = `fc-proof-t62-${process.pid}-${Date.now().toString(36)}`;
+  openedAt = Date.now();
   win = openProofWindow({ app, env, appHome, name });
-  for (let i = 0; run(["status"]).status !== 0; i++) {
+  // None of this stops this program: the stand-in store in it answers the window from its first second.
+  for (let i = 0; (await said([app, "status"])) !== 0; i++) {
     if (i > 100) throw new Error("no window");
-    await sleep(300);
+    await sleep(100);
   }
-  run(["do", "layout.switch", "--name", "fleet-view"]);
+  await said([app, "do", "layout.switch", "--name", layout]);
   const folder = join(input, name);
   mkdirSync(folder);
   inputs = 0;
   inputTo = folder;
-  const r = spawnSync(
+  helper = said([
     "pwsh",
-    [
+    ...[
       "-NoProfile",
       "-File",
       join(top, "dev", "hidden-desktop.ps1"),
@@ -558,13 +610,15 @@ async function open(): Promise<void> {
       String(win.pid),
       folder,
     ],
-    { encoding: "utf8", windowsHide: true, timeout: 30_000 },
-  );
-  if (r.status !== 0) throw new Error(`input: ${r.stderr}`);
+  ]).then((code) => {
+    if (code !== 0) throw new Error(`the input helper ended with ${code}`);
+  });
+  helper.catch(() => {});
 }
 let inputTo = "";
 async function hand(line: string): Promise<string> {
   if (inputTo === "") return "no window to work in";
+  await helper;
   const n = ++inputs;
   const tmp = join(inputTo, `${n}.tmp`);
   writeFileSync(tmp, `${line}\n`);
@@ -646,8 +700,11 @@ async function step(line: string): Promise<string> {
       return "";
     case "restart":
       await close();
-      await open();
+      await open(rest || undefined);
       return "";
+    case "after":
+      await wait(openedAt + Number(rest) * 1000 - Date.now());
+      return `${((Date.now() - openedAt) / 1000).toFixed(1)} s`;
     case "lag":
       feedLag = Number(rest);
       return "";
@@ -802,6 +859,42 @@ try {
     );
   }
   plan();
+  if (process.env.T62_CHAT) {
+    mkdirSync(fmDock);
+    spawnSync("git", ["init", "-q", "-b", "main"], {
+      cwd: fmDock,
+      windowsHide: true,
+    });
+    must("commission", fmDock);
+    const firstMate = join(root, "First Mate");
+    mkdirSync(firstMate);
+    const r = spawnSync(
+      hc,
+      [
+        ...["run", "--bg", "--json", "--no-parent", "--name", "first-mate"],
+        ...["--label", "fleet.role=first-mate"],
+        ...["--label", "herdr.space=fleet-hq"],
+        ...["--label", "herdr.tab=first-mate"],
+        ...["--label", "fleet.class=claude-code"],
+        ...["--", "pwsh", "-NoProfile", "-Command"],
+        "[Console]::Write([char]27 + ']7501;state=idle' + [char]7); Start-Sleep 900",
+      ],
+      {
+        cwd: firstMate,
+        env: core.env,
+        encoding: "utf8",
+        timeout: 30_000,
+        windowsHide: true,
+      },
+    );
+    if (r.status !== 0) throw new Error(`the First Mate: ${r.stderr}`);
+  }
+  // The throwaway ledgers' lines, the owner's too: `fleetctl say` lets no agent's shell speak as the owner.
+  process.env.FLEET_HOME = fleetHome;
+  const { say } = await import("../src/mailbox.ts");
+  if (live)
+    for (const [dock, from, to, text] of TALK)
+      await say(join(root, dock), from, to, text);
   if (live) await startStore();
   if (process.env.T62_CROWD) crowd?.();
   install();
