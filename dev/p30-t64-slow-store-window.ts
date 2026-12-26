@@ -9,8 +9,11 @@
 //      takes longer than the window waits for it: the chat and Plans show at once, and no page is cut off.
 //   4. Five restarts with every processor busy, pictured at 1, 3, 8, 15 and 30 s.
 //   5. Only when asked for: the look switched 20 times, once and twice within a second, and at the start of two windows.
+//   6. Only when asked for: every page at the real size with the store connected, slow, away and back, in the standard look
+//      and in LCARS (`--look standard` or `--look lcars`: one of them), with the slowest draw of each page.
+// The processor is loaded by at most 4 programs below the usual priority, each for 60 s; a longer step starts them again.
 // Any picture in which a part of the window says it could not be drawn fails the run.
-//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3,4,5] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
+//   bun dev/p30-t64-slow-store-window.ts <out folder> [--steps 1,2,3,4,5,6] [--pages dashboard,overview] [--minutes <n>] [--late 15000] [--load <busy programs>] [--src <another copy's src folder>]
 // `--src` runs the same steps on another build's window, for example main's, to see what they find there.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
@@ -20,7 +23,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { availableParallelism, loadavg, tmpdir } from "node:os";
+import {
+  availableParallelism,
+  constants,
+  loadavg,
+  setPriority,
+  tmpdir,
+} from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
@@ -48,13 +57,12 @@ const out = resolve(process.argv[2] ?? "t64-shots");
 mkdirSync(out, { recursive: true });
 const MINUTES = Number(flag("minutes") ?? 0);
 const LATE = Number(flag("late") ?? 15_000);
-// Half the processors for the ten minutes, since others work on the machine too; all of them for the short restarts.
-const LOAD = Number(flag("load") ?? Math.ceil(availableParallelism() / 2));
+/** Busy programs: others work on the machine too, so never more than four, and none for longer than a minute. */
+const LOAD_MOST = 4;
+const LOAD_MS = 60_000;
+const LOAD = Math.min(LOAD_MOST, Number(flag("load") ?? LOAD_MOST));
 // The Tasks of the plan on screen: with its Planets, Stations and Ships 2,400 items.
 const ITEMS = Number(flag("tasks") ?? 1930);
-// --hard: four busy programs for each processor and a frame every 20 ms, so that a hidden window on a Mac draws often and is
-// often kept waiting in the middle of a draw. Programs at an ordinary priority starve it instead: it cuts nothing, nor goes live.
-const HARD = process.argv.includes("--hard");
 const RESTARTS = Number(flag("restarts") ?? 5);
 const STEPS = (flag("steps") ?? "1,2,3,4").split(",");
 const root = resolve(import.meta.dir, "..");
@@ -182,11 +190,7 @@ const awake = async (ms: number) => {
 // A window hidden on a Mac draws a frame only when a picture is taken, so a page's first picture is its first draw, from
 // before anything it asked for came in. Frames nobody keeps, 250 ms apart, stand for the ones a window in view draws.
 const frames = async (ms: number) => {
-  for (
-    const to = Date.now() + ms;
-    Date.now() < to;
-    await sleep(HARD ? 20 : 250)
-  )
+  for (const to = Date.now() + ms; Date.now() < to; await sleep(250))
     await frame();
 };
 // biome-ignore lint/suspicious/noExplicitAny: the window's shared values
@@ -361,20 +365,45 @@ let busy: ChildProcess[] = [];
 // macOS runs an app that is not in view at its lowest priority (4; one in view has 46, an ordinary program 31), so beside
 // ordinary busy programs a hidden window gets no turn at all, which no window in view ever meets. There the busy programs run
 // at that same lowest priority: the window has as good a claim as each of them, and a window in view has a better one.
-const load = (n: number) => {
+let loading: ReturnType<typeof setInterval> | undefined;
+const load = (n: number, again = false) => {
+  clearInterval(loading);
   for (const p of busy) p.kill();
+  busy = [];
+  if (n === 0) return;
   const spin = [
     process.execPath,
     "-e",
-    "const e=Date.now()+1800000;while(Date.now()<e);",
+    `const e=Date.now()+${LOAD_MS};while(Date.now()<e);`,
   ];
   const [program = "", ...rest] =
     process.platform === "darwin" ? ["taskpolicy", "-b", ...spin] : spin;
-  busy = Array.from({ length: n }, () =>
-    spawn(program, rest, { stdio: "ignore", windowsHide: true }),
-  );
+  busy = Array.from({ length: Math.min(n, LOAD_MOST) }, () => {
+    const p = spawn(program, rest, { stdio: "ignore", windowsHide: true });
+    if (p.pid && process.platform !== "darwin")
+      try {
+        setPriority(p.pid, constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {}
+    return p;
+  });
+  if (again) loading = setInterval(() => load(n, true), LOAD_MS + 500);
 };
+const alive = (pid: number | undefined) => {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const openings: number[] = [];
+/** Opens the window; resolves with when it first answered, which is what a page's time is counted from: the launch is not its own. */
 const openWindow = async (n: number) => {
+  // The one before may still be on its way out, with the same home.
+  for (let i = 0; i < 100 && alive(win?.pid); i++) await sleep(100);
+  if (alive(win?.pid))
+    note(`  the window before it (${win?.pid}) still runs after 10 s`);
   const from = Date.now();
   win = openProofWindow({
     app,
@@ -383,11 +412,16 @@ const openWindow = async (n: number) => {
     name: `fc-proof-t64-${n}-${process.pid}`,
     show: showWindowFlag(),
   });
-  while (run(["status"]).status !== 0) {
-    if (Date.now() - from > 120_000) throw new Error("no window");
+  for (let r = run(["status"]); r.status !== 0; r = run(["status"])) {
+    if (Date.now() - from > 120_000)
+      // What there is to know of a window that does not open (review point f).
+      throw new Error(
+        `no window ${n} in 120 s: its program (${win.pid ?? "no id"}) ${alive(win.pid) ? "runs" : "is gone"}; status says: ${`${r.stderr}${r.stdout}`.trim().slice(0, 400) || r.error?.message || "nothing"}`,
+      );
     await sleep(100);
   }
-  return from;
+  openings.push(Date.now() - from);
+  return Date.now();
 };
 async function stop() {
   clearInterval(feeding);
@@ -539,7 +573,7 @@ if (a.includes("secret") && a.includes("get")) {
   );
   writeFileSync(
     join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
+    JSON.stringify({ state: "windowed", bounds: [30000, 30000, 2000, 1300] }),
   );
 
   await openWindow(1);
@@ -552,7 +586,7 @@ if (a.includes("secret") && a.includes("get")) {
     note(
       `---- 1. ${LOAD} busy programs on ${availableParallelism()} processors, every answer ${LATE} ms late, ${MINUTES} minutes`,
     );
-    load(LOAD);
+    load(LOAD, true);
     late = LATE;
     const from = Date.now();
     const before = answers;
@@ -666,11 +700,9 @@ if (a.includes("secret") && a.includes("get")) {
   }
 
   if (STEPS.includes("4")) {
-    const n = availableParallelism() * (HARD ? 4 : 1);
     note(
-      `---- 4. ${RESTARTS} restarts with ${n} busy programs on ${availableParallelism()} processors`,
+      `---- 4. ${RESTARTS} restarts with ${LOAD} busy programs on ${availableParallelism()} processors`,
     );
-    load(n);
     for (let i = 1; i <= RESTARTS; i++) {
       // Every other one with no store at all; else its answers are late.
       const away = i % 2 === 0;
@@ -680,6 +712,7 @@ if (a.includes("secret") && a.includes("get")) {
       await sleep(1500);
       late = LATE;
       if (away) stopStore();
+      load(LOAD);
       const at = await openWindow(10 + i);
       for (const s of [1, 3, 8, 15, 30]) {
         await frames(s * 1000 - (Date.now() - at));
@@ -698,14 +731,20 @@ if (a.includes("secret") && a.includes("get")) {
       }
       await drawn(`4-restart-${i}`);
       const seen = (
-        (shared()["mp.planSeen"] ?? []) as { what: string; at: number }[]
-      ).filter((x) => x.at >= at);
+        (shared()["mp.planSeen"] ?? []) as {
+          what: string;
+          at: number;
+          ms?: number;
+        }[]
+      ).filter((x) => x.at >= at - 10_000);
+      // Since the window's own script began, which the window says itself.
+      const ms = (x: { at: number; ms?: number }) => x.ms ?? x.at - at;
       const first = seen.find((x) => x.what !== "none");
       check(
         first !== undefined &&
-          first.at - at < 1000 &&
+          ms(first) < 1000 &&
           !seen.some((x) => x.what === "none" && x.at > first.at),
-        `4-restart-${i}: the plan is there within 1 s and stays: ${seen.map((x) => `${x.what} at ${x.at - at} ms`).join(", ")}`,
+        `4-restart-${i}: the plan is there within 1 s and stays: ${seen.map((x) => `${x.what} at ${ms(x)} ms`).join(", ")}`,
       );
       if (away) start();
       late = 0;
@@ -716,7 +755,7 @@ if (a.includes("secret") && a.includes("get")) {
 
   if (STEPS.includes("3")) {
     note(
-      `---- 3. ${availableParallelism()} busy programs (load average ${loadavg()[0]?.toFixed(0)} before them), the window again, answers late`,
+      `---- 3. ${LOAD} busy programs (load average ${loadavg()[0]?.toFixed(0)} before them), the window again, answers late`,
     );
     const reopen = async (n: number, name: string) => {
       // Closed on the project's Plan tab, whose chat is beside it: that is what the next window opens with.
@@ -724,6 +763,7 @@ if (a.includes("secret") && a.includes("get")) {
       await sleep(6000);
       win?.close();
       await sleep(1500);
+      load(LOAD);
       const at = await openWindow(n);
       for (const ms of [0, 1500, 3000]) {
         await frames(ms - (Date.now() - at));
@@ -736,7 +776,6 @@ if (a.includes("secret") && a.includes("get")) {
       note(`trace:\n${(shared()["mp.copyTrace"] ?? []).join("\n")}`);
       await drawn(name);
     };
-    load(availableParallelism());
     late = LATE;
     await reopen(2, "3-late");
     late = 0;
@@ -812,17 +851,25 @@ if (a.includes("secret") && a.includes("get")) {
       if (tried % 5 === 1) {
         await frames(Math.max(300, 3000 - (Date.now() - from)));
         shot(`${name}-3s`);
+        const l = shared()["mp.live"];
+        check(
+          l?.phase === "live" && !l.note,
+          `${name}: 3 s after the switch the bar says the link is ${l?.phase}${l?.note ? ` (${l.note})` : ""}`,
+        );
       }
     };
     for (let i = 0; i < 20; i++) {
       go(WHERE[i % WHERE.length] as string);
       await sleep(800);
+      // The clock is read before the last switch: what it draws may be there before the command returns.
+      let from = Date.now();
       flip();
       if (i % 2) {
         await sleep(700);
+        from = Date.now();
         flip();
       }
-      await reads(`5-look-${i + 1}-${i % 2 ? "double" : "single"}`, Date.now());
+      await reads(`5-look-${i + 1}-${i % 2 ? "double" : "single"}`, from);
     }
     for (const n of [8, 9]) {
       win?.close();
@@ -831,16 +878,71 @@ if (a.includes("secret") && a.includes("get")) {
       await sleep(500);
       flip();
       await sleep(700);
+      const from = Date.now();
       flip();
-      await reads(`5-look-at-start-${n - 7}`, Date.now());
+      await reads(`5-look-at-start-${n - 7}`, from);
     }
     // Before the fix the link too stayed on "reading the live store" after a switch, in every window.
-    await until(() => phase() === "live", 10_000, "live after the switches");
+    const after = Date.now();
+    await until(
+      () => (shared()["mp.live"]?.liveAt ?? 0) > after - 1000,
+      10_000,
+      "the store has answered after the switches",
+    );
     check(
       read === tried,
       `the page reads after ${read} of ${tried} switches of the look, the slowest ${slowest} ms after it`,
     );
   }
+  if (STEPS.includes("6")) {
+    const only = flag("look");
+    PAGES.push(
+      ["epics", `go:project:local:${DOCK}@epics`],
+      ["board", `go:project:local:${DOCK}@tasks`],
+      ["activity", `go:project:local:${DOCK}@activity`],
+      ["agents", `go:project:local:${DOCK}@agents`],
+      ["spend", "go:spend"],
+      ["map", "go:map"],
+      ["projects", "projects-page"],
+    );
+    for (const [look, layout] of [
+      ["standard", "fleet-view"],
+      ["lcars", "fleet-view-lcars"],
+    ] as [string, string][]) {
+      if (only && only !== look) continue;
+      note(`---- 6. every page in the ${look} look, 2000 by 1300`);
+      run(["do", "layout.switch", "--name", layout]);
+      await until(() => phase() === "live", 30_000, `${look}: connected`);
+      await pictures(`6-${look}-connected`);
+      late = LATE;
+      await pictures(`6-${look}-slow`);
+      check(
+        phase() === "live",
+        `${look}: live while every answer is ${LATE} ms late`,
+      );
+      late = 0;
+      await until(() => phase() === "live", 30_000, `${look}: quick again`);
+      stopStore();
+      go("go:machines");
+      await until(() => phase() === "down", 60_000, `${look}: away, and known`);
+      await pictures(`6-${look}-away`);
+      start();
+      await until(() => phase() === "live", 10_000, `${look}: back`);
+      await pictures(`6-${look}-back`);
+      const d = shared()["mp.drawCuts"];
+      note(
+        `the slowest draw of each view and page (ms):\n${Object.entries(
+          (d?.slowestMs ?? {}) as Record<string, number>,
+        )
+          .sort((a, b) => b[1] - a[1])
+          .map(([name, ms]) => `  ${ms}\t${name}`)
+          .join("\n")}\n  cut off: ${JSON.stringify(d?.cut ?? {})}`,
+      );
+    }
+  }
+  note(
+    `the window opened ${openings.length} times, in ${openings.map((x) => (x / 1000).toFixed(1)).join(", ")} s`,
+  );
   try {
     note(
       `the chat's first lines:\n${readFileSync(join(appHome, "mods/fleet-view/.gen/chat-first.log"), "utf8").trim()}`,
