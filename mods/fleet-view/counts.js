@@ -42,7 +42,26 @@ export function waitsOnYou(it) {
   if (!it) return false;
   if (it.kind === "approval" || it.type === "approval") return !it.hold; // one with a decision is counted as that decision
   if (it.kind !== "ask" && !(it.type === "message" && asksSomething(it))) return false;
-  return !isAutomatic(it.from) && !DECISION_ID.test(String(it.text ?? ""));
+  return !isAutomatic(it.from) && !DECISION_ID.test(String(it.text ?? "")) && !ON_DECISIONS_PAGE.test(String(it.text ?? ""));
+}
+// Task P30.SS1.SH1.T91: a message that says its question "is on the Decisions page" names no decision id, yet it is that
+// decision: the Decisions page counts it while it is open, and its answer is given there. On 25 Dec the First Mate's line
+// of 17:25 still offered Approve, Reject and Wait after its decision was answered at 17:42, and counted in NEED YOU.
+export const ON_DECISIONS_PAGE = /\bon the Decisions page\b/i;
+/**
+ * The answer to such a message: the first decision answered after it was written, among `answered` (each
+ * { id, at, option, words }), as questionAnswer gives a hold's; null while none was, or for any other message.
+ */
+export function decisionsPageAnswer(e, answered) {
+  if (!e || !ON_DECISIONS_PAGE.test(String(e.text ?? ""))) return null;
+  const from = Date.parse(String(e.ts ?? ""));
+  if (!Number.isFinite(from)) return null;
+  let hit = null;
+  for (const a of Array.isArray(answered) ? answered : []) {
+    const at = Date.parse(String(a?.at ?? ""));
+    if (Number.isFinite(at) && at > from && (!hit || at < hit.ms)) hit = { ms: at, a };
+  }
+  return hit ? { kind: "hold", text: formatHoldAnswer(hit.a), at: hit.a.at, decision: hit.a.id ?? null } : null;
 }
 // Needs you, the Mailbox's part: questions and approvals not answered, done or snoozed. Task P30.SS1.SH1.T27: it said 72 with
 // no question open, for it held the watcher's notices and the Tasks in review (the First Mate's to look at).
@@ -180,7 +199,7 @@ export function answeredLater(events, i, opts = {}) {
 // Done / Reply only (task P8.SS1.SH1.T40: Approve on the First Mate's "received" lines sent a bare
 // "Approved. Go ahead." it could not place). Words that also end a statement ("approved", "confirmed",
 // "go ahead with") do not count.
-export const ASK_RE = /\?|\b(please (approve|confirm|decide|advise)|approve (this|the|it|my)|need your|your (approval|go.?ahead|ok|sign.?off|decision|call)|permission|ok to|okay to|may i|can i|shall i|should i|do you want|waiting for (you|your))\b/i;
+export const ASK_RE = /\?|\b(please (approve|confirm|decide|advise)|approve (this|the|it|my)|need your|your (approval|go.?ahead|ok|sign.?off|decision|call(?! apps?\b))|permission|ok to|okay to|may i|can i|shall i|should i|do you want|waiting for (you|your))\b/i;
 export const asksSomething = (e) => Boolean(e) && (e.type === "approval" || e.kind === "approval" || ASK_RE.test(String(e.text ?? "")));
 // The thread a quick answer goes in, so the asker sees which message it answers (`fleetctl say --thread`
 // takes a message id or a thread id).

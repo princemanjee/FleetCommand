@@ -194,6 +194,29 @@ export function waitingInputs(pred = () => true) {
   return [...S.states.values()].filter((s) => !s.superseded && (!s.delivered || (!s.kept && s.copyErr)) && pred(s.input)).sort((a, b) => a.input.at.localeCompare(b.input.at));
 }
 
+/**
+ * Task P30.SS1.SH1.T91: the owner's lines typed into a terminal from the chat of one of the spaces `wheres` (a Herdr space's
+ * slug), oldest first, as chat lines. They are in no ledger: the backup is their only record, so a chat that lists only
+ * what this window sent lost them at every restart (the owner's lines to the First Mate of 25 Dec 17:52 and 18:01). A line
+ * whose words went back into the box (superseded) is not listed; a proof window's lines only in a proof window.
+ */
+const TYPED = { key: null, list: [] };
+export function typedLines(wheres) {
+  const set = new Set((Array.isArray(wheres) ? wheres : [wheres]).filter(Boolean).map(String));
+  const key = `${S.version}|${S.states.size}|${[...set].join("|")}`;
+  if (TYPED.key === key) return TYPED.list;
+  let proofWindow = false;
+  try { proofWindow = Boolean(temporaryFolder(appHome())); } catch {}
+  const list = [...S.states.values()]
+    .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && !s.superseded && (proofWindow || !s.input.proof))
+    .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
+    .map((s) => ({ type: "message", from: "ty", to: String(s.input.to ?? "all"), text: String(s.input.text ?? ""), ts: s.input.at, id: `input:${s.input.id}`, input: s.input.id, typed: true,
+      ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : {}) }));
+  TYPED.key = key;
+  TYPED.list = list;
+  return list;
+}
+
 /** At the window's start: reads the backup, and sends again whatever had not landed when the window last closed. */
 export async function startOwnerInputs() {
   if (S.started) return;
