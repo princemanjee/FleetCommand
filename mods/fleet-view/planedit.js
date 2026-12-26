@@ -151,7 +151,7 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
   if (sort === "priority") {
     const place = pickPlaces({ byId, mine, placed }), first = new Map();
     // [rank, place]: a Task's own; else those of the first unfinished Task under the item; else its priority, after the Tasks alike.
-    const of = (x) => {
+    const of = function of(x) {
       if (first.has(x.id)) return first.get(x.id);
       let best = [RANK[priorityOf(byId, x).value], place.get(x.id) ?? Infinity];
       if (!isTask(x)) {
@@ -184,20 +184,34 @@ export function workPlaces(v) {
         return p < q ? -1 : p > q ? 1 : 0;
       });
     }
-    const heads = lists.filter((l) => l.length).map((list) => ({ list, n: 0 })), out = [];
-    while (heads.length) {
-      let best = 0;
-      for (let h = 1; h < heads.length; h++) {
-        const a = heads[h].list[heads[h].n], b = heads[best].list[heads[best].n];
-        if (num(a) < num(b) || (num(a) === num(b) && idPlace(a.id) < idPlace(b.id))) best = h;
+    // The list whose next Task comes first, each time; of two alike the earlier list. A heap finds it: a plan half read has hundreds
+    // of lists, and going through them all for each Task took longer than one draw may (task P30.SS1.SH1.T98).
+    const heap = [], out = [];
+    const less = (p, q) => (p.num !== q.num ? p.num < q.num : p.id !== q.id ? p.id < q.id : p.i < q.i);
+    const head = (h) => { h.num = num(h.list[h.n]); h.id = idPlace(h.list[h.n].id); return h; };
+    const sink = (at) => {
+      for (;;) {
+        const l = 2 * at + 1, r = l + 1;
+        let m = at;
+        if (l < heap.length && less(heap[l], heap[m])) m = l;
+        if (r < heap.length && less(heap[r], heap[m])) m = r;
+        if (m === at) return;
+        [heap[at], heap[m]] = [heap[m], heap[at]];
+        at = m;
       }
-      const head = heads[best];
-      out.push(head.list[head.n++]);
-      if (head.n === head.list.length) heads.splice(best, 1);
+    };
+    lists.forEach((list, i) => { if (list.length) heap.push(head({ list, i, n: 0 })); });
+    for (let at = (heap.length >> 1) - 1; at >= 0; at--) sink(at);
+    while (heap.length) {
+      const h = heap[0];
+      out.push(h.list[h.n++]);
+      if (h.n < h.list.length) head(h);
+      else { const last = heap.pop(); if (heap.length) heap[0] = last; }
+      sink(0);
     }
     return out;
   };
-  const under = (k) => {
+  const under = function under(k) {
     const all = v.mine.get(k) ?? [], tasks = (x) => (isTask(x) ? [x] : under(x.id));
     return [...all.filter((x) => v.placed.has(x.id)).flatMap(tasks), ...byRef(all.filter((x) => !v.placed.has(x.id)).map(tasks))];
   };
@@ -287,7 +301,8 @@ export function whyNot(err, where = "") {
 
 /** One change to a project's plan at a time, in the order they were made. */
 function inTurn(key, work) {
-  const run = (E.queues.get(key) ?? Promise.resolve()).then(work);
+  holdRuntime(+1); // an update waits for it (modreg.js viewsOf)
+  const run = (E.queues.get(key) ?? Promise.resolve()).then(work).finally(() => holdRuntime(-1));
   E.queues.set(key, run.catch(() => {}));
   return run;
 }
@@ -373,6 +388,7 @@ export async function readFull(key, read, { force = false, now = Date.now } = {}
 export const draftKey = (key, id) => `plan-edit|${key}|${id}`;
 export function packDraft(d) { return JSON.stringify({ title: str(d.title), desc: str(d.desc), priority: d.priority ?? null, base: d.base }); }
 export function unpackDraft(text) {
+  if (!text) return null; // most rows: a parse that throws, twice a row, took a third of the Plan page's draw (task P30.SS1.SH1.T98)
   try {
     const d = JSON.parse(text);
     return d && typeof d.title === "string" && typeof d.desc === "string" && d.base ? d : null;
@@ -404,5 +420,5 @@ export function clashesOf(d, item) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planedit.js";
-import { registerMod } from "./modreg.js";
+import { holdRuntime, registerMod } from "./modreg.js";
 registerMod("planedit", SELF_MOD);

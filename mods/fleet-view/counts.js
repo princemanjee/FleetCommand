@@ -12,6 +12,21 @@ export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a wo
 // The Tasks of a plan: its Planets are counted on their own.
 export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((x) => x && !isPlanet(x) && !isDecision(x));
 
+const TALLY = new WeakMap();
+/** A plan's Tasks by status, for a page's tiles: { open, doing, blocked, review, done }, counted once per plan (T98). */
+export function taskTally(tasks) {
+  const list = Array.isArray(tasks) ? tasks : NO_LINES;
+  let x = TALLY.get(list);
+  if (x && x.n === list.length) return x;
+  x = { n: list.length, open: 0, doing: 0, blocked: 0, review: 0, done: 0 };
+  for (const t of tasksOnly(list)) {
+    if (t.status !== "done") x.open++;
+    if (t.status === "done" ? !isClosedDuplicate(t) : t.status === "doing" || t.status === "blocked" || t.status === "review") x[t.status]++;
+  }
+  TALLY.set(list, x);
+  return x;
+}
+
 // Open tasks: not done, Planets (epics) are counted on their own.
 export function openTaskCount(tasks) {
   return tasksOnly(tasks).filter((x) => x.status !== "done").length;
@@ -42,7 +57,9 @@ export function waitsOnYou(it) {
   if (!it) return false;
   if (it.kind === "approval" || it.type === "approval") return !it.hold; // one with a decision is counted as that decision
   if (it.kind !== "ask" && !(it.type === "message" && asksSomething(it))) return false;
-  return !isAutomatic(it.from) && !DECISION_ID.test(String(it.text ?? "")) && !ON_DECISIONS_PAGE.test(String(it.text ?? ""));
+  if (isAutomatic(it.from)) return false;
+  const { onPage, id } = aboutText(String(it.text ?? ""));
+  return !onPage && !id;
 }
 // Task P30.SS1.SH1.T91: a message that says its question "is on the Decisions page" names no decision id, yet it is that
 // decision: the Decisions page counts it while it is open, and its answer is given there. On 25 Dec the First Mate's line
@@ -61,21 +78,72 @@ export const ON_DECISIONS_PAGE = /\bon the Decisions page\b/i;
  * null for a message that is about no decision.
  */
 const flat = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+// Task P30.SS1.SH1.T98: a draw has about 50 ms, and the chat asks this of every question on show at every draw. With the
+// owner's 2,414 decisions each asking went through every title, and the chat was cut off. What a text says of decisions is
+// kept by the text, the decisions are looked up in an index made once per list, and each answer is kept as long as its list.
+const KEPT_TEXTS = 20000;
+const keptBy = (map, key, make) => {
+  let v = map.get(key);
+  if (v === undefined) {
+    if (map.size >= KEPT_TEXTS) map.clear();
+    map.set(key, (v = make()));
+  }
+  return v;
+};
+const ABOUT = new Map();
+/** What a text says of decisions: { onPage, id (lower-cased, or null) }. */
+const aboutText = (text) => keptBy(ABOUT, text, () => ({ onPage: ON_DECISIONS_PAGE.test(text), id: DECISION_ID.exec(text)?.[0]?.toLowerCase() ?? null }));
+const TITLES = new Map();
+const HEAD = 12; // a title shorter than this names nothing
+const DECISIONS = new WeakMap();
+/** A list of decisions by id and by the first letters of the title; how many are open; the two answered last. */
+function decisionIndex(list) {
+  let x = DECISIONS.get(list);
+  if (x && x.n === list.length) return x;
+  x = { n: list.length, ids: new Map(), heads: new Map(), open: 0, last: null, lastAt: Number.NaN, nextAt: Number.NaN, said: new Map() };
+  const add = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+  for (const d of list) {
+    if (!d) continue;
+    add(x.ids, String(d.id ?? "").toLowerCase(), d);
+    const raw = String(d.title ?? ""), title = keptBy(TITLES, raw, () => flat(raw));
+    if (title.length >= HEAD) add(x.heads, title.slice(0, HEAD), { title, d });
+    if (d.open) { x.open++; continue; }
+    const at = Date.parse(String(d.at ?? ""));
+    if (!Number.isFinite(at)) continue;
+    if (!(at <= x.lastAt)) { x.nextAt = x.lastAt; x.lastAt = at; x.last = d; }
+    else if (!(at <= x.nextAt)) x.nextAt = at;
+  }
+  DECISIONS.set(list, x);
+  return x;
+}
+/** The decisions a message names, by id or by title, each once. */
+function namedIn(x, text, id) {
+  const out = new Set(id ? x.ids.get(id) : null);
+  if (x.heads.size) {
+    const words = flat(text);
+    for (let i = 0; i + HEAD <= words.length; i++)
+      for (const c of x.heads.get(words.slice(i, i + HEAD)) ?? []) if (words.startsWith(c.title, i)) out.add(c.d);
+  }
+  return [...out];
+}
 export function decisionsPageAnswer(e, decisions) {
   if (!e) return null;
-  const text = String(e.text ?? ""), onPage = ON_DECISIONS_PAGE.test(text);
-  const list = Array.isArray(decisions) ? decisions : [];
-  const id = DECISION_ID.exec(text)?.[0]?.toLowerCase() ?? null;
-  const words = flat(text);
-  const named = list.filter((d) => (id && String(d?.id ?? "").toLowerCase() === id) || (flat(d?.title).length >= 12 && words.includes(flat(d.title))));
+  const x = decisionIndex(Array.isArray(decisions) ? decisions : NO_LINES);
+  const key = `${e.ts}|${e.text}`;
+  let said = x.said.get(key);
+  if (said === undefined) x.said.set(key, (said = pageAnswer(e, x)));
+  return said;
+}
+function pageAnswer(e, x) {
+  const text = String(e.text ?? ""), { onPage, id } = aboutText(text);
+  const named = namedIn(x, text, id);
   const answer = (d) => ({ kind: "hold", text: formatHoldAnswer(d), at: d.at, decision: d.id ?? null });
   if (named.length === 1) return named[0].at && !named[0].open ? answer(named[0]) : onPage ? { kind: "page" } : null;
   if (!onPage) return null;
   if (named.length > 1) return { kind: "page" };
   const from = Date.parse(String(e.ts ?? ""));
   if (!Number.isFinite(from)) return { kind: "page" };
-  const then = list.filter((d) => d?.open || Date.parse(String(d?.at ?? "")) > from);
-  return then.length === 1 && !then[0].open && then[0].at ? answer(then[0]) : { kind: "page" };
+  return !x.open && x.lastAt > from && !(x.nextAt > from) ? answer(x.last) : { kind: "page" };
 }
 // Needs you, the Mailbox's part: questions and approvals not answered, done or snoozed. Task P30.SS1.SH1.T27: it said 72 with
 // no question open, for it held the watcher's notices and the Tasks in review (the First Mate's to look at).
@@ -104,30 +172,118 @@ const formatHoldAnswer = (a) => {
   if (words && words.toLowerCase() !== opt.toLowerCase()) return `${opt}: ${words}`;
   return opt;
 };
-const findAnsweredHold = (e, holds) => {
-  if (!holds) return null;
-  const list = Array.isArray(holds) ? holds : [];
-  if (!list.length) return null;
-  const apId = e.type === "approval" ? approvalIdOf(e) : null;
-  const decMatch = DECISION_ID.exec(String(e.text ?? ""))?.[0]?.toLowerCase() ?? null;
-  const holdId = e.hold ? String(e.hold).toLowerCase() : null;
-  const msgId = e.id ? String(e.id) : null;
-  for (const item of list) {
+const HOLDS = new WeakMap();
+/** A plan's answered decisions by id and by what they were asked from, the first of each: { h, n (its place) }. */
+function holdIndex(list) {
+  let x = HOLDS.get(list);
+  if (x && x.n === list.length) return x;
+  x = { n: list.length, ids: new Map(), sources: new Map() };
+  list.forEach((item, n) => {
     const h = item?.hold ?? item;
-    if (!h || h.state !== "answered" || !h.answer) continue;
-    const id = String(item?.id ?? "").toLowerCase();
-    const src = String(h.source ?? "");
-    const match = (holdId && id === holdId)
-      || (decMatch && id === decMatch)
-      || (apId != null && src === `approval:${apId}`)
-      || (msgId != null && src === `message:${msgId}`);
-    if (match) return h;
-  }
-  return null;
+    if (!h || h.state !== "answered" || !h.answer) return;
+    const id = String(item?.id ?? "").toLowerCase(), src = String(h.source ?? "");
+    if (!x.ids.has(id)) x.ids.set(id, { h, n });
+    if (src && !x.sources.has(src)) x.sources.set(src, { h, n });
+  });
+  HOLDS.set(list, x);
+  return x;
+}
+const findAnsweredHold = (e, holds) => {
+  if (!Array.isArray(holds) || !holds.length) return null;
+  const x = holdIndex(holds);
+  const apId = e.type === "approval" ? approvalIdOf(e) : null;
+  const { id } = aboutText(String(e.text ?? ""));
+  let first = null;
+  for (const hit of [
+    e.hold ? x.ids.get(String(e.hold).toLowerCase()) : null,
+    id ? x.ids.get(id) : null,
+    apId != null ? x.sources.get(`approval:${apId}`) : null,
+    e.id ? x.sources.get(`message:${e.id}`) : null,
+  ]) if (hit && (!first || hit.n < first.n)) first = hit;
+  return first?.h ?? null;
 };
 
-const isOpenAsk = (q) => Boolean(q) && q.from !== "ty" && !q.fm && q.to === "ty" && asksSomething(q);
 const isUnthreaded = (x) => !x?.thread || x.thread === x.id;
+
+// Task P30.SS1.SH1.T98: whether a question was answered was found by going through every later line, for every question, at
+// every draw: the chat and the Overview were cut off at 50 ms on the owner's conversation. The lines are gone through once per
+// list and kept with it; a question then looks at the few lines that can answer it. Places are kept in rising order.
+const NO_LINES = [];
+const LINES = new WeakMap();
+const LAST_FROM = new WeakMap();
+/** The newest line each one wrote, by name: gone through once per list (each agent's row looked for its own through them all). */
+export function lastLineFrom(events, name) {
+  if (!Array.isArray(events)) return null;
+  let x = LAST_FROM.get(events);
+  if (!x || x.n !== events.length) {
+    x = { n: events.length, m: new Map() };
+    for (const e of events) if (e) x.m.set(e.from, e);
+    LAST_FROM.set(events, x);
+  }
+  return x.m.get(name) ?? null;
+}
+function lineIndex(list) {
+  let x = LINES.get(list);
+  if (x && x.n === list.length && x.end === list[list.length - 1]) return x;
+  x = { n: list.length, end: list[list.length - 1], at: new Map(), byId: null, decided: [],
+    replies: new Map(), // the owner's lines in a thread, by the thread
+    toOne: new Map(), toTeam: [], // the owner's lines in no thread, by whom they are to
+    asked: new Map(), askedBy: new Map(), askedAll: [] }; // lines to the owner that may ask, by thread and by who wrote them
+  const add = (m, k, i) => { const l = m.get(k); if (l) l.push(i); else m.set(k, [i]); };
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (!e) continue;
+    if (!x.at.has(e)) x.at.set(e, i);
+    if (e.answers != null) x.decided.push(i);
+    if (e.from === "ty") {
+      if (e.answers == null && /^(Approved|Rejected) #/.test(e.text ?? "")) x.decided.push(i);
+      if (!isUnthreaded(e)) add(x.replies, e.thread, i);
+      else if (!e.to || e.to === "all") x.toTeam.push(i);
+      else add(x.toOne, e.to, i);
+    } else if (e.to === "ty" && !e.fm) {
+      const th = replyThread(e);
+      if (th) add(x.asked, th, i);
+      add(x.askedBy, e.from, i);
+      x.askedAll.push(i);
+    }
+  }
+  LINES.set(list, x);
+  return x;
+}
+/** Where in the rising `places` the first one after `i` stands. */
+function after(places, i) {
+  let lo = 0, hi = places.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (places[mid] > i) hi = mid; else lo = mid + 1; }
+  return lo;
+}
+const nextOf = (places, i) => places?.[after(places, i)] ?? -1;
+/** Whether one of `places` between `i` and `end` asks the owner something. */
+function askBetween(list, places, i, end = Number.POSITIVE_INFINITY) {
+  if (!places) return false;
+  for (let k = after(places, i); k < places.length && places[k] < end; k++) if (asksSomething(list[places[k]])) return true;
+  return false;
+}
+/** Goes through a list once, outside a draw, so that the next draw finds it done. */
+export function readyLines(events) { if (Array.isArray(events)) lineIndex(events); }
+/** Whether two reads gave the same lines: then the list on screen stays, with all that was worked out from it. */
+export function sameLines(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i], y = b[i];
+    if (x.id !== y.id || x.ts !== y.ts || x.src !== y.src || x.type !== y.type || x.text !== y.text) return false;
+  }
+  return true;
+}
+/** The place of a line in `events`: the line itself, else the one with its id; -1 when it is not there. */
+export function placeOf(events, e) {
+  if (!Array.isArray(events) || !e) return -1;
+  const x = lineIndex(events), i = x.at.get(e);
+  if (i !== undefined) return i;
+  if (!e.id) return -1;
+  if (!x.byId) { x.byId = new Map(); events.forEach((v, n) => { if (v?.id && !x.byId.has(v.id)) x.byId.set(v.id, n); }); }
+  return x.byId.get(e.id) ?? -1;
+}
 
 /** Whether a mailbox done Set marks event `e` done (by bare id, legacy id, thread, approvalId, hold, or `<key>:<id>`). */
 export function isMarkedDone(e, done, keys = []) {
@@ -152,31 +308,27 @@ export function questionAnswer(events, i, opts = {}) {
   const list = Array.isArray(events) ? events : [];
   const e = list[i];
   if (!e) return null;
-  const later = list.slice(i + 1);
+  const ix = lineIndex(list);
   if (e.type === "approval") {
     const apId = approvalIdOf(e);
     const re = apId != null ? new RegExp(`^(Approved|Rejected) #${apId}\\b`) : null;
-    const hit = later.find((x) => (apId != null && x.answers === apId)
-      || (re && x.from === "ty" && x.to === e.from && re.test(x.text ?? "")));
-    if (hit) return { kind: "approval", text: String(hit.text ?? "").trim() || "Decided", at: hit.ts ?? null, event: hit };
+    for (let k = apId == null ? ix.decided.length : after(ix.decided, i); k < ix.decided.length; k++) {
+      const x = list[ix.decided[k]];
+      if (x.answers === apId || (x.from === "ty" && x.to === e.from && re.test(x.text ?? "")))
+        return { kind: "approval", text: String(x.text ?? "").trim() || "Decided", at: x.ts ?? null, event: x };
+    }
   } else {
     const th = replyThread(e);
     const answerer = opts.answerer ? String(opts.answerer) : null;
-    const hit = later.find((x, off) => {
-      if (x.from !== "ty") return false;
-      // 1) Explicit reply in this question's thread: always answers this question.
-      if (th != null && replyThread(x) === th && !isUnthreaded(x)) return true;
-      if (e.id != null && x.thread === e.id && x.id !== e.id) return true;
-      // 2) An unthreaded line from ty answers only the newest open question before it.
-      if (!isUnthreaded(x)) return false;
-      const toMe = x.to === e.from;
-      const toTeam = Boolean(answerer && e.from === answerer && (!x.to || x.to === "all"));
-      if (!toMe && !toTeam) return false;
-      const end = i + 1 + off;
-      const between = list.slice(i + 1, end);
-      const hasNewer = between.some((q) => isOpenAsk(q) && (toTeam || q.from === e.from));
-      return !hasNewer;
-    });
+    // 1) A reply in this question's thread always answers it. 2) A line of the owner's in no thread, to who asked or to the
+    // team, answers only the newest open question before it: the first such line, for a later one has no fewer between.
+    const found = [th != null ? nextOf(ix.replies.get(th), i) : -1, e.id != null && e.id !== th ? nextOf(ix.replies.get(e.id), i) : -1];
+    const toMe = nextOf(ix.toOne.get(e.from), i);
+    if (toMe >= 0 && !askBetween(list, ix.askedBy.get(e.from), i, toMe)) found.push(toMe);
+    const toTeam = answerer && e.from === answerer ? nextOf(ix.toTeam, i) : -1;
+    if (toTeam >= 0 && !askBetween(list, ix.askedAll, i, toTeam)) found.push(toTeam);
+    const first = found.reduce((a, b) => (b >= 0 && (a < 0 || b < a) ? b : a), -1);
+    const hit = first >= 0 ? list[first] : null;
     if (hit) return { kind: "reply", text: String(hit.text ?? "").trim() || "Answered", at: hit.ts ?? null, event: hit };
   }
   const hold = findAnsweredHold(e, opts.holds);
@@ -199,7 +351,7 @@ export function supersededInThread(events, i) {
   const e = list[i];
   const th = replyThread(e);
   if (!e || !th) return false;
-  return list.slice(i + 1).some((x) => isOpenAsk(x) && replyThread(x) === th);
+  return askBetween(list, lineIndex(list).asked.get(th), i);
 }
 
 export function answeredLater(events, i, opts = {}) {
@@ -223,9 +375,10 @@ export const asksSomething = (e) => {
   if (!e) return false;
   if (e.type === "approval" || e.kind === "approval") return true;
   const text = String(e.text ?? "");
-  if (NOTHING_NEEDED.test(text) && !text.includes("?")) return false;
-  return ASK_RE.test(text);
+  // A question mark always asks. The rest is kept by the text: every draw of the chat asks it of every line on show (T98).
+  return text.includes("?") || keptBy(ASKS, text, () => !NOTHING_NEEDED.test(text) && ASK_RE.test(text));
 };
+const ASKS = new Map();
 // The thread a quick answer goes in, so the asker sees which message it answers (`fleetctl say --thread`
 // takes a message id or a thread id).
 export const replyThread = (e) => (e && (e.thread ?? e.msgId ?? e.id)) || undefined;

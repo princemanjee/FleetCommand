@@ -169,9 +169,24 @@ export function agentRows(agents, repos) {
  * The running agent of one task row ({ repo, id }): the one whose repo and task are both the row's, else null.
  * A task id another repo shares never opens that repo's terminal (task P2.SS1.SH1.T74).
  */
+const BY_TASK = new WeakMap();
+const taskOf = (repo, task) => `${repo}\u0000${task}`;
+// The rows of a list by their Task: every started Task looked through all agents there ever were (task P30.SS1.SH1.T98).
+function byTask(agents) {
+  let x = BY_TASK.get(agents);
+  if (x && x.n === agents.length) return x.m;
+  x = { n: agents.length, m: new Map() };
+  for (const a of agents) {
+    if (!a || a.task == null) continue;
+    const k = taskOf(a.repo, a.task), l = x.m.get(k);
+    if (l) l.push(a); else x.m.set(k, [a]);
+  }
+  BY_TASK.set(agents, x);
+  return x.m;
+}
 export function taskAgent(row, agents) {
-  if (!row) return null;
-  const on = arr(agents).filter((a) => a && a.repo === row.repo && a.task != null && String(a.task) === String(row.id));
+  if (!row || !Array.isArray(agents)) return null;
+  const on = byTask(agents).get(taskOf(row.repo, row.id)) ?? [];
   // A Commander and its Fighters share a Task: the one that works stands for them.
   return on.find((a) => a.state === AGENT_WORDS.working) ?? on[0] ?? null;
 }
