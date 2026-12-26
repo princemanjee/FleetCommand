@@ -1265,15 +1265,15 @@ function coreLinks(now = Date.now()) {
 }
 /**
  * Task P30.SS1.SH1.T37: the fleet's member list and the watcher's look at them, read from the fleet home (beacon.js, every few
- * seconds): two small files, no program and no other machine. Returns whether anything a page draws of them changed, or null when they were not read.
+ * seconds): three small files, no program and no other machine. Returns whether anything a page draws of them changed, or null when they were not read.
  */
 export async function readFleetRoster() {
   if (demo()) return null;
   if (!FH.dir) await primeFleetHome();
   if (!FH.dir) return null; // fleetctl has not said where it is: another home's list is no answer
-  const [members, presence] = await Promise.all(["fleet-members.json", "fleet-presence.json"].map((n) => readBig(`${fleetHome()}/${n}`).catch(() => null)));
+  const [members, presence, failures] = await Promise.all(["fleet-members.json", "fleet-presence.json", "fleet-member-failures.json"].map((n) => readBig(`${fleetHome()}/${n}`).catch(() => null)));
   if (members == null) return null; // not there, or replaced this moment: what was read stays
-  const next = readFleet(members, presence);
+  const next = readFleet(members, presence, failures);
   if (!next) return null;
   const changed = next.stamp !== LIVE.fleet?.stamp;
   next.rev = (LIVE.fleet?.rev ?? 0) + (changed ? 1 : 0);
@@ -4899,6 +4899,44 @@ export const adhocTitle = (message) => String(message ?? "").split(/\r?\n/).find
 // titled with the message's first line and described by the whole message, and assigned to the agent so a later
 // Start or Restart finds and reuses it; then that Task is dispatched. A message (`goal`) for an agent that already
 // has a Task goes to that Task's inbox after the dispatch (`fleetctl inbox send`), or the user is told it was not sent.
+// Why the last start of a Task was refused, whole, for its panel; "" when it was not. A new start forgets it.
+const refusalKey = (project, id) => `${project?.slug}|${id}`;
+export const startRefused = (project, id) => shared("mp.startRefused")?.[refusalKey(project, id)] ?? "";
+// Whether a start of the Task is on its way: its panel says so until fleetctl answers, then the refusal or the agent.
+export const startPending = (project, id) => Boolean(shared("mp.starting")?.[refusalKey(project, id)]);
+const keepPending = (project, id, on) => setShared("mp.starting", { ...shared("mp.starting"), [refusalKey(project, id)]: on });
+// A refusal as the page says it: plain words, no error code and no command (task P30.SS2.SH5.T4). The command line keeps both.
+// The template a refusal for tools that cannot write offers, or undefined (a review is offered none).
+export const fitTemplate = (why) => (/cannot_write: /.test(String(why)) ? /; use template ([\w-]+)/.exec(String(why))?.[1] : undefined);
+// "Use <template>" under the refusal: gives the Task that template and forgets the refusal.
+export function useFitTemplate(project, id) {
+  const fit = fitTemplate(startRefused(project, id));
+  if (!fit) return;
+  const failed = (why) => toast(`Template not changed`, why, "error");
+  return fleetctlFor(project?.fleet, ["plan", "set", id], { root: project?.path || projectDir(project.slug), agent: fit })
+    .then((r) => {
+      if (!r?.ok) return failed(r?.err || `fleetctl plan set ${id} failed`);
+      keepRefusal(project, id, "");
+      dropTaskCache(project.slug);
+    })
+    .catch((e) => failed(String(e?.message ?? e)));
+}
+export function refusalText(why) {
+  const said = String(why ?? "").replace(/^(fleetctl dispatch: )?([a-z]+(_[a-z]+)+: )?/, "");
+  const template = /cannot_write: .*? template (\S+) can only read/.exec(String(why))?.[1];
+  if (!template) return said;
+  const because = said.includes("writes a findings report") ? "it writes a findings report" : said.includes("Files line names files") ? "its Files line names files to change" : "it was started as a build";
+  const fit = fitTemplate(why);
+  const way = fit ? [`Press Use ${fit}, then Start as build.`]
+    : said.includes("review template") ? ["If it must write, make a review template that can write."]
+    : ["Make a Commander template that can write."];
+  if (said.includes("take the Files line out")) way.push("If it writes no file, take the Files line out of its description.");
+  else if (said.includes("--kind scout")) way.push("If it writes no file, press Start agent instead.");
+  return [`The ${template} template can only read, and ${because}.`, ...way].join(" ");
+}
+function keepRefusal(project, id, why) {
+  if (why || startRefused(project, id)) setShared("mp.startRefused", { ...shared("mp.startRefused"), [refusalKey(project, id)]: why });
+}
 export function startAgent(project, agent, goal, opts = {}) {
   const who = agent?.name ?? "agent";
   // Only the engine's own projects have a folder and a contract to start an agent in.
@@ -4911,8 +4949,25 @@ export function startAgent(project, agent, goal, opts = {}) {
   if (demo()) { toast(`Start: ${who}`, "Demo mode: nothing was sent.", "success"); return false; }
   const root = project?.path || projectDir(project.slug);
   const cls = ENGINE_CLASS[agent?.app];
-  const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
-    .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
+  const dispatch = (id) => {
+    keepRefusal(project, id, "");
+    keepPending(project, id, true);
+    // `opts.kind` is the kind the owner picked (the panel's Start as build); with none, fleetctl decides.
+    return fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}), ...(opts?.kind ? { kind: opts.kind } : {}) })
+      .then((r) => {
+        if (r?.ok) return opts?.onStarted?.();
+        const why = r?.err || `fleetctl dispatch ${id} failed`;
+        keepRefusal(project, id, why);
+        // A notice shows one short line of each, so this one leads with what to do (task P30.SS2.SH5.T4).
+        const cannot = /cannot_write: .*? template (\S+) can only read/.exec(why);
+        const fit = /; use template ([\w-]+)/.exec(why)?.[1];
+        // A review is offered no template to build with: its way out is in the whole message.
+        if (cannot && fit) toast(`Use the ${fit} template`, `${cannot[1]} cannot write files`, "error");
+        else if (cannot) toast(`${cannot[1]} cannot write files`, "Way out: the Terminal tab", "error");
+        else toast(`Not started: ${who}`, refusalText(why), "error");
+      })
+      .finally(() => keepPending(project, id, false));
+  };
   const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
   const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text, "--from", "admiral"], { root })
     .then((r) => { if (!r?.ok) toast(`Message not sent to ${who}`, r?.err || `fleetctl inbox send ${id} failed`, "error"); })

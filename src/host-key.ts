@@ -27,12 +27,28 @@ export function hostKeyArgs(target: string): string[] {
   return sshArgs(target, "accept-new");
 }
 
-/** The same run with strict checking: it only looks at the key held for `target` and records nothing. */
+/**
+ * The same run with strict checking: it only looks at the key held for `target` and records nothing. Where the key
+ * held is the one that answers, ssh would go on to log in; it is given no way to (task P30.SS1.SH1.T78), so the
+ * server refuses the login and the key has been compared by then. A connection the account's ssh settings share is not
+ * used either: over one, ssh logs in without looking at the key.
+ */
 export function hostKeyCheckArgs(target: string): string[] {
-  return sshArgs(target, "yes");
+  return sshArgs(target, "yes", [
+    "PreferredAuthentications=none",
+    "PubkeyAuthentication=no",
+    "PasswordAuthentication=no",
+    "KbdInteractiveAuthentication=no",
+    "ControlMaster=no",
+    "ControlPath=none",
+  ]);
 }
 
-function sshArgs(target: string, checking: "accept-new" | "yes"): string[] {
+function sshArgs(
+  target: string,
+  checking: "accept-new" | "yes",
+  more: string[] = [],
+): string[] {
   const t = target.trim().replace(/^ssh:\/\//i, "");
   const m = /^(.*):(\d+)$/.exec(t);
   const plain = m !== null && !(m[1] ?? "").includes(":");
@@ -49,6 +65,7 @@ function sshArgs(target: string, checking: "accept-new" | "yes"): string[] {
     "ForwardAgent=no",
     "-o",
     "ClearAllForwardings=yes",
+    ...more.flatMap((o) => ["-o", o]),
     ...(plain ? ["-p", m?.[2] as string] : []),
     ...sshDestinationArgs(dest),
     "exit",
@@ -61,7 +78,7 @@ const realSsh: SshRun = (argv) =>
   runCaptured("ssh", argv, { timeoutMs: HOST_KEY_TIMEOUT_MS });
 
 const NOT_REACHED =
-  /ssh: (connect to host|Could not resolve hostname)|Connection (refused|timed out)/i;
+  /ssh: (connect to host|Could not resolve hostname)|Connection (refused|timed out|reset)|kex_exchange_identification/i;
 
 /** The key this machine holds for a host: the one that answers, none, another one, or the host did not answer. */
 export type HostKeyState = "held" | "unknown" | "changed" | "unreached";
@@ -69,7 +86,7 @@ export type HostKeyState = "held" | "unknown" | "changed" | "unreached";
 /**
  * Look at the key held for `target` without recording anything (strict checking). The member sync asks this of
  * every Tailscale address of a machine before it records a key at one of them (second review of task
- * P30.SS1.SH1.T69): a key that changed at the machine's name must not be passed over by recording a fresh one at
+ * P30.SS1.SH1.T69), and of any other address that was refused for its key, to say when the key held there changed: a key that changed at the machine's name must not be passed over by recording a fresh one at
  * its address. A refusal that does not say the key is merely unknown counts as changed.
  */
 export async function hostKeyState(

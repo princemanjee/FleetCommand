@@ -18,11 +18,14 @@ import {
   findShipClass,
   type LaunchOptions,
 } from "../src/adapters.ts";
+import { COMMANDER_ENV } from "../src/command-guard-hook.ts";
 import { commission } from "../src/commission.ts";
 import { DISPATCH_EVENT, dispatchTask } from "../src/dispatch.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
 import type { HarnessLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import { sendInbox } from "../src/inbox.ts";
+import { inboxHookInstalled, runInboxHook } from "../src/inbox-hook.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import {
   claudeModeArgs,
@@ -176,6 +179,7 @@ async function dispatched(o: {
   limits?: HarnessLimits;
   ready?: boolean;
   first?: string;
+  ruleCard?: () => string[] | null;
 }) {
   const repo = await makeRepo();
   const core = fakeCore(o.screen ?? AUTO);
@@ -189,7 +193,12 @@ async function dispatched(o: {
       model: "haiku",
       ...(o.limits === undefined ? {} : { limits: o.limits }),
     },
-    { home: base, ledger: LEDGER, sleep: async () => {} },
+    {
+      home: base,
+      ledger: LEDGER,
+      sleep: async () => {},
+      ...(o.ruleCard === undefined ? {} : { ruleCard: o.ruleCard }),
+    },
   );
   core.lose();
   const argv = core.runs[0] as string[];
@@ -202,7 +211,11 @@ async function dispatched(o: {
 }
 
 /** Resumes with a fake program; returns the arguments it was given. */
-async function resumed(repo: string, core: ReturnType<typeof fakeCore>) {
+async function resumed(
+  repo: string,
+  core: ReturnType<typeof fakeCore>,
+  ruleCard?: () => string[] | null,
+) {
   let argv: string[] = [];
   let opts: LaunchOptions = {};
   const launch: ResumeDeps["launch"] = async (_c, cls, o) => {
@@ -218,7 +231,12 @@ async function resumed(repo: string, core: ReturnType<typeof fakeCore>) {
   const r = await resumeTask(
     core.client,
     { task: TASK, repo },
-    { home: base, ledger: LEDGER, launch },
+    {
+      home: base,
+      ledger: LEDGER,
+      launch,
+      ...(ruleCard === undefined ? {} : { ruleCard }),
+    },
   );
   return { r, argv, opts };
 }
@@ -285,6 +303,93 @@ describe("a resumed agent", () => {
       "--permission-mode",
       "auto",
     ]);
+  });
+
+  test("a dispatch whose brief carried a rule card comes back with the global instructions off; one without does not (task P29.SS5.SH1.T1)", async () => {
+    const card = await dispatched({
+      ruleCard: () => ["Rule card (Commander)", "  - A made-up rule."],
+    });
+    expect(card.record?.data?.rule_card).toBe(true);
+    expect(card.argv).toContain("--setting-sources");
+    const again = (await resumed(card.repo, card.core)).argv;
+    expect(again[again.indexOf("--setting-sources") + 1]).toBe("project,local");
+    expect(again).toContain("--settings");
+
+    const none = await dispatched({ ruleCard: () => null });
+    expect(none.record?.data?.rule_card).toBeUndefined();
+    expect(none.argv).not.toContain("--setting-sources");
+    expect((await resumed(none.repo, none.core)).argv).not.toContain(
+      "--setting-sources",
+    );
+  });
+
+  test("a lost conversation: the fresh start sends the rule card again, and with no card now it starts with the global instructions on (task P29.SS5.SH1.T1)", async () => {
+    const CARD = ["Rule card (Commander)", "  - A made-up rule."];
+    // With no template.
+    const sent = await dispatched({ ruleCard: () => CARD, ready: false });
+    const again = await resumed(sent.repo, sent.core, () => CARD);
+    expect(again.argv).not.toContain("--resume");
+    expect(again.opts.message).toContain("You were restarted");
+    expect(again.opts.message).toContain(`\n\n${CARD.join("\n")}`);
+    expect(again.argv).toContain("--setting-sources");
+
+    const lost = await dispatched({ ruleCard: () => CARD, ready: false });
+    const plain = await resumed(lost.repo, lost.core, () => null);
+    expect(plain.argv).not.toContain("--resume");
+    expect(plain.opts.message).not.toContain("Rule card");
+    expect(plain.argv).not.toContain("--setting-sources");
+    expect(plain.argv).not.toContain("--settings");
+
+    // With a template: the strict settings stay, but his global files are skipped only with a card.
+    const excludes = (argv: string[]) =>
+      JSON.parse(argv[argv.indexOf("--settings") + 1] as string)
+        .claudeMdExcludes;
+    const t1 = await dispatched({
+      limits: LIMITS,
+      ruleCard: () => CARD,
+      ready: false,
+    });
+    const withCard = await resumed(t1.repo, t1.core, () => CARD);
+    expect(withCard.opts.message).toContain(CARD.join("\n"));
+    expect(excludes(withCard.argv)).toHaveLength(2);
+    const t2 = await dispatched({
+      limits: LIMITS,
+      ruleCard: () => CARD,
+      ready: false,
+    });
+    const without = await resumed(t2.repo, t2.core, () => null);
+    expect(without.opts.message).not.toContain("Rule card");
+    expect(excludes(without.argv)).toBeUndefined();
+  });
+
+  test("gets its rule card in the first message and its unread orders at its first step, resumed or started afresh (tasks P29.SS5.SH1.T1 and P30.SS1.SH1.T83)", async () => {
+    const CARD = ["Rule card (Commander)", "  - A made-up rule."];
+    for (const ready of [true, false]) {
+      const d = await dispatched({ ruleCard: () => CARD, ready });
+      await sendInbox(d.repo, TASK, "a made-up order");
+      // An isolated copy from before the inbox hook: the resume writes it.
+      rmSync(join(d.berth, ".claude", "settings.local.json"));
+      const { r, argv, opts } = await resumed(d.repo, d.core, () => CARD);
+      expect(r.how).toBe(ready ? "resume" : "fresh");
+      // The hook is in the `local` settings, which a launch with a card must still read.
+      expect(inboxHookInstalled(d.berth)).toBe(true);
+      expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("project,local");
+      expect(opts.env?.[COMMANDER_ENV]).toBe(TASK);
+      // A resumed conversation has the card from its brief; a fresh one is sent it again.
+      expect(opts.message?.includes(CARD.join("\n"))).toBe(!ready);
+      expect(opts.message).not.toContain("a made-up order");
+      const step = () =>
+        runInboxHook(
+          JSON.stringify({
+            hook_event_name: "PostToolUse",
+            session_id: r.session,
+          }),
+          { repo: d.repo, task: TASK, harness: "claude-code" },
+          { env: opts.env ?? {} },
+        );
+      expect(await step()).toContain("a made-up order");
+      expect(await step()).toBe("");
+    }
   });
 
   test("a REA task's server and copied skills are given again", async () => {
