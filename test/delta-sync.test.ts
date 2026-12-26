@@ -310,6 +310,31 @@ test("the check finds and mends a copy that differs, both ways, and says nothing
   expect(mac.state().lastCheck?.differed).toEqual([]);
 });
 
+test("a check asked for while one is running is answered by the next one, not by the older one", async () => {
+  const { mac } = await pair();
+  await until("the check after connecting", () => !!mac.state().lastCheck);
+  // Each check's question is held back here, so that one is running for as long as the test needs.
+  const held: (() => void)[] = [];
+  const inner = mac as unknown as { send: (m: { t: string }) => void };
+  const send = inner.send.bind(mac);
+  inner.send = (m) => {
+    if (m.t === "check") held.push(() => send(m));
+    else send(m);
+  };
+  const first = mac.check();
+  await until("the first check runs", () => held.length === 1);
+  let answered = false;
+  const second = mac.check().then(() => {
+    answered = true;
+  });
+  held[0]?.();
+  await first;
+  await until("the second check runs", () => held.length === 2);
+  expect(answered).toBe(false);
+  held[1]?.();
+  await second;
+});
+
 test("a master that lost its volume is filled again from the machines, with no false flags", async () => {
   const first = startMaster(folder());
   const pc = startMachine("pc", folder(), first.port);

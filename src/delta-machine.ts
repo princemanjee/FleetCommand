@@ -213,6 +213,8 @@ export class DeltaMachine {
   private stateText = "";
   private stateAt = 0;
   private waiters: (() => void)[] = [];
+  /** The waiters the running check answers: those who asked before it began. */
+  private asked: (() => void)[] = [];
   private readonly lock: string;
   private readonly now: () => number;
 
@@ -496,6 +498,8 @@ export class DeltaMachine {
     this.ready = false;
     this.inFlight = undefined;
     this.checking = null;
+    // The check they asked for is lost with the connection: the next one answers them.
+    this.waiters.unshift(...this.asked.splice(0));
     this.failures += 1;
     this.retryAt =
       this.now() +
@@ -621,6 +625,7 @@ export class DeltaMachine {
   private beginCheck(): void {
     this.wantCheck = false;
     this.checkAt = this.now();
+    this.asked = this.waiters.splice(0);
     this.checking = { differed: [], got: 0, sent: 0 };
     this.send({ t: "check", types: this.copy.digests() });
   }
@@ -635,7 +640,7 @@ export class DeltaMachine {
       this.o.log?.(
         `delta: the check mended ${c.differed.join(", ")} (${c.got} changes taken, ${c.sent} sent)`,
       );
-    for (const f of this.waiters.splice(0)) f();
+    for (const f of this.asked.splice(0)) f();
   }
 
   /** Check the whole copy against the master's now. Resolves when it is done. */
