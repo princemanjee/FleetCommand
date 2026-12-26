@@ -2294,7 +2294,7 @@ export function cachedSpacedock(slug) {
 const HERDR_APPS = { "claude-code": "claude", claude: "claude", codex: "codex", gemini: "gemini", antigravity: "antigravity", agy: "antigravity" };
 export const isHerdrSlug = (slug) => String(slug ?? "").startsWith("herdr-");
 // Task P30.SS1.SH1.T91: the First Mate's own space (`fleetctl hq` puts it in the Herdr space fleet-hq, src/hq.ts). The owner,
-// 25 Dec 17:52, with that space open: "Why the fuck is chat empty AGAIN??". Its chat was the list of a plain Herdr space,
+// 25 Dec 17:52, with that space open: "Why [...] is chat empty AGAIN??". Its chat was the list of a plain Herdr space,
 // the lines typed since the window started, while the First Mate writes to FleetCommand's ledger. Accepts a project or a
 // slug; a space that holds this machine's First Mate terminal counts too, whatever it is called.
 export const FIRST_MATE_SPACE = "fleet-hq";
