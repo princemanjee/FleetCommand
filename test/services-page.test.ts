@@ -1,0 +1,280 @@
+// Machines > Services: choosing a service's primary and backup (task P27.SS1.SH2.T1). fleetctl's answers come from a
+// made-up fleet: mac runs the service, pc has no Docker, laptop is away, server can run it. What the page draws is read
+// back, and its own buttons are pressed.
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import { runServicesCommand } from "../src/services-cli.ts";
+import { syncList } from "../src/services-fleet.ts";
+import { stamped, writeList } from "../src/services-store.ts";
+import {
+  keepModState,
+  setExecHandler,
+  setRecordElements,
+} from "./herdr-mod-mock.ts";
+import { FakeFleet } from "./services-made-up-fleet.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+
+let sv: Any;
+let fleet: FakeFleet;
+let asked: string[] = [];
+let restore: () => void;
+
+beforeAll(async () => {
+  sv = await import(pathToFileURL(joinPath(p, modDir, "servicesview.js")).href);
+  restore = keepModState();
+});
+afterAll(() => {
+  setRecordElements(false);
+  restore();
+});
+
+const g = globalThis as Any;
+beforeEach(async () => {
+  Object.assign(g.__fvServices, { at: 0, loading: 0, rows: [], err: "" });
+  Object.assign(g.__fvServiceChoices, { at: 0, loading: 0, by: {}, err: "" });
+  g.__fvServiceEdit.open = null;
+  g.__fvReads?.cache.clear();
+  asked = [];
+  fleet = new FakeFleet("mac", "pc", "laptop", "server");
+  fleet.at("pc").docker = { ...fleet.at("pc").docker, installed: false };
+  fleet.at("laptop").away = "it is away; turn it on and connect it";
+  const mac = fleet.at("mac");
+  mac.images.add("nginx:alpine");
+  mac.boxes.set("web", {
+    running: true,
+    image: "nginx:alpine",
+    labels: {},
+    restart: "always",
+    env: [],
+    volumes: [],
+  });
+  const web = {
+    name: "web",
+    what: "a page",
+    probe: { http: "http://127.0.0.1:8099/" },
+    host: "mac",
+    container: { name: "web", image: "nginx:alpine", ports: ["8099:80"] },
+  };
+  const { container: _c, ...plain } = web;
+  writeList(mac.home, {
+    services: [
+      stamped(web, "mac"),
+      stamped(
+        { ...plain, name: "store", may_run_on: ["mac"], locked: "a rule" },
+        "mac",
+      ),
+      stamped({ ...plain, name: "watcher", host: "every" }, "mac"),
+    ],
+  });
+  await syncList(mac.home, fleet);
+  setExecHandler(async (_c, args = []) => {
+    const at = args.indexOf("services");
+    if (at < 0) return { code: 1, stdout: "", stderr: "not here" };
+    const words = args.slice(at).filter((a) => a !== "--background");
+    asked.push(words.join(" "));
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runServicesCommand(words.slice(1), {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      fleetHome: mac.home,
+      fleet,
+      sleep: async () => {},
+      probeWithinMs: 0,
+    });
+    // `--background` only says that it was started.
+    return args.includes("--background")
+      ? { code: 0, stdout: "started", stderr: "" }
+      : { code, stdout: out.join("\n"), stderr: err.join("\n") };
+  });
+});
+
+const t = new Proxy({}, { get: () => "#123456" });
+const cx: Any = {
+  notify() {},
+  spawn: (f: (c: Any) => Promise<unknown>) => void f(cx),
+  timer: { after: (ms: number, f: () => void) => setTimeout(f, ms) },
+};
+
+/** Every element of a drawn tree, in the order it is read. */
+function walk(x: Any, out: Any[] = []): Any[] {
+  if (Array.isArray(x)) for (const y of x) walk(y, out);
+  else if (typeof x === "string") out.push(x);
+  else if (x?.__ops) {
+    out.push(x);
+    for (const [op, args] of x.__ops)
+      if (op === "child" || op === "children") walk(args[0], out);
+  }
+  return out;
+}
+const draw = () => {
+  setRecordElements(true);
+  try {
+    return walk(sv.servicesOverview({}, t, cx));
+  } finally {
+    setRecordElements(false);
+  }
+};
+const text = () =>
+  draw()
+    .filter((x) => typeof x === "string")
+    .join("\n");
+const op = (el: Any, name: string) =>
+  el.__ops?.find(([n]: [string]) => n === name)?.[1];
+const find = (id: string) => draw().find((el) => op(el, "id")?.[0] === id);
+const press = (id: string) => {
+  const click = find(id) && op(find(id), "on_click");
+  if (!click) throw new Error(`nothing to press at ${id}`);
+  click[0]({}, cx);
+};
+const until = async (has: string) => {
+  for (let i = 0; i < 200; i++) {
+    if (text().includes(has)) return text();
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`never drew "${has}":\n${text()}`);
+};
+
+describe("the Services page", () => {
+  it("shows each service's primary, backup and where else it can run", async () => {
+    draw();
+    const page = await until("server");
+    expect(page).toContain("Can also run on");
+    expect(page).toContain("a rule"); // the lock's reason, under its row
+    expect(page).toContain("every machine");
+    expect(find("mp-sv-a-web")).toBeDefined();
+    expect(find("mp-sv-a-watcher")).toBeUndefined();
+  });
+
+  it("greys a machine that cannot run it, with its reason, and it cannot be picked", async () => {
+    draw();
+    await until("server");
+    press("mp-sv-a-web");
+    const page = await until("Primary: it runs here");
+    expect(page).toContain("mac (this machine) · now");
+    expect(page).toContain("Docker is not installed there; install Docker");
+    expect(page).toContain("it is away; turn it on and connect it");
+    const can = (m: string) =>
+      op(find(`mp-sv-e-web-1-${m}`), "on_click") !== undefined;
+    expect(["mac", "pc", "laptop", "server"].map(can)).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    // Nothing is chosen yet, so there is nothing to save.
+    expect(find("mp-sv-e-web-steps")).toBeUndefined();
+  });
+
+  it("shows the steps before anything is done, then each step with its result", async () => {
+    draw();
+    await until("server");
+    press("mp-sv-a-web");
+    await until("Primary: it runs here");
+    press("mp-sv-e-web-1-server");
+    press("mp-sv-e-web-steps");
+    const steps = await until("Nothing is changed yet");
+    expect(steps).toContain("7. Stop the old one on mac");
+    expect(fleet.at("server").boxes.size).toBe(0);
+    press("mp-sv-e-web-save");
+    const done = await until("Done.");
+    expect(done).toContain("5. Wait until it answers on server · HTTP 200");
+    expect(done).toContain("stopped; it and its data stay there");
+    expect(fleet.at("server").boxes.get("web")?.running).toBe(true);
+    expect(asked).toContain("services set web --primary server");
+  });
+
+  it("a step that fails is shown with what was put back and why", async () => {
+    fleet.at("server").answers = false;
+    draw();
+    await until("server");
+    press("mp-sv-a-web");
+    await until("Primary: it runs here");
+    press("mp-sv-e-web-1-server");
+    press("mp-sv-e-web-steps");
+    await until("Nothing is changed yet");
+    press("mp-sv-e-web-save");
+    const page = await until("Not done.");
+    expect(page).toContain("put back: the new one is stopped");
+    expect(page).toContain("Everything is as it was before.");
+    expect(fleet.at("mac").boxes.get("web")?.running).toBe(true);
+  });
+
+  it("a machine that cannot any more is refused when the steps are asked for", async () => {
+    draw();
+    await until("server");
+    press("mp-sv-a-web");
+    await until("Primary: it runs here");
+    press("mp-sv-e-web-1-server");
+    fleet.at("server").freeMemory = 10;
+    press("mp-sv-e-web-steps");
+    expect(await until("too little memory")).not.toContain(
+      "Nothing is changed",
+    );
+    expect(find("mp-sv-e-web-save")).toBeUndefined();
+  });
+});
+
+describe("what is picked", () => {
+  const choice = {
+    name: "web",
+    primary: "mac",
+    backup: "server",
+    choices: ["mac", "server", "pc"].map((machine) => ({
+      machine,
+      ok: machine !== "pc",
+      why: machine === "pc" ? "no Docker" : "",
+    })),
+  };
+  it("the backup chosen as the primary changes places with it", () => {
+    const d = sv.withPrimary(sv.draftOf(choice), "server");
+    expect(d).toEqual({ primary: "server", backup: "mac" });
+    expect(sv.setArgs(choice, d)).toEqual([
+      "services",
+      "set",
+      "web",
+      "--primary",
+      "server",
+      "--backup",
+      "mac",
+    ]);
+    expect(sv.setArgs(choice, { primary: "mac", backup: null })).toEqual([
+      "services",
+      "set",
+      "web",
+      "--backup",
+      "none",
+    ]);
+  });
+  it("the primary cannot be its own backup, and no backup is always a choice", () => {
+    const { backup } = sv.pickList(choice, sv.draftOf(choice));
+    expect(backup.map((o: Any) => [o.machine, o.ok, o.why])).toEqual([
+      [null, true, ""],
+      ["mac", false, "it is the primary"],
+      ["server", true, ""],
+      ["pc", false, "no Docker"],
+    ]);
+  });
+  it("names where else it can run, or that it can nowhere", () => {
+    expect(sv.alsoOn(choice)).toBe("server");
+    const none = {
+      ...choice,
+      choices: choice.choices.filter((c) => c.machine !== "server"),
+    };
+    expect(sv.alsoOn(none)).toBe("no other now");
+    expect(sv.sameReason(none)).toBe("no Docker");
+    expect(sv.alsoOn({ ...choice, primary: "every" })).toBe("every machine");
+  });
+});
