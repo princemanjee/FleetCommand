@@ -373,6 +373,7 @@ export async function readFull(key, read, { force = false, now = Date.now } = {}
 export const draftKey = (key, id) => `plan-edit|${key}|${id}`;
 export function packDraft(d) { return JSON.stringify({ title: str(d.title), desc: str(d.desc), priority: d.priority ?? null, base: d.base }); }
 export function unpackDraft(text) {
+  if (!text) return null; // most rows: a parse that throws, twice a row, took a third of the Plan page's draw (task P30.SS1.SH1.T98)
   try {
     const d = JSON.parse(text);
     return d && typeof d.title === "string" && typeof d.desc === "string" && d.base ? d : null;
