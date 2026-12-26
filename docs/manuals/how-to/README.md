@@ -372,7 +372,7 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 
 ### On Windows (PC)
 
-- To reach oMLX running on the Mac Studio from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
+- To reach oMLX running on the Mac from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
 
   ```powershell
   fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode `
@@ -430,7 +430,7 @@ Never type directly into a Commander's terminal to steer it. Always use the **st
    fleetctl inbox send P1.SS1.SH1.T1 "Keep changes inside src/cart.ts; leave auth untouched."
    ```
 
-   If the Commander is working, it gets the message at its next step (Claude Code, Antigravity and OpenCode) or at its next prompt; if it is idle, FleetCommand types the message into its terminal. The exact `fleetctl inbox ack` command comes with it. If it is offline, the file waits until it starts. A Commander cannot report `done` or `paused` while a message is unread: the refusal shows it the message.
+   If the Commander is working, it gets the message at its next step (Claude Code, Antigravity and OpenCode) or at its next prompt; if it is idle, FleetCommand types the message into its terminal. The exact `fleetctl inbox ack` command comes with it. If it is offline, the file waits until it starts. If it runs on another machine, the message goes into the inbox there; `NOT SENT yet` means that machine did not take it, and it goes by itself once it does. A Commander cannot report `done` or `paused` while a message is unread: the refusal shows it the message.
 2. See which messages the Commander has read and which not, with the age of each:
 
    ```sh

@@ -21,7 +21,7 @@ const cache: any = await import("../mods/fleet-view/pagecache.js");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One window: its values, its page and project on screen, and the fleet home its caches are kept in. */
-function windowOn(home: string, s: FakeStore) {
+function windowOn(home: string, s: FakeStore, clock = {}) {
   const values = new store.LiveValues();
   const cursors = new Map();
   const at = {
@@ -45,6 +45,7 @@ function windowOn(home: string, s: FakeStore) {
     commit: async (name: string, page: string) =>
       liveSave(join(home, name), home, Date.now(), page),
     sleep,
+    ...clock,
   });
   const client = clientOf(s, values, cursors);
   return {
@@ -101,6 +102,50 @@ describe("a page's cache", () => {
       expect(w.values.keys("tasks").length).toBe(5);
       expect(s.sent.some((x) => x.includes("Beta.T"))).toBe(false);
       expect(s.sent.some((x) => x.includes("$KV.decisions"))).toBe(false);
+    }));
+
+  // Task P30.SS1.SH1.T64: the runtime ends a step past 50 ms without a word, and the poll that waited for the save ended with it.
+  test("is saved in short steps", () =>
+    withHome(async (home) => {
+      const s = filled();
+      for (let i = 0; i < 300; i++)
+        s.put("tasks", `mac.Alpha.M${i}`, { id: `M${i}`, status: "todo" });
+      let t = 1_000_000;
+      let from = t;
+      let longest = 0;
+      const w = windowOn(home, s, {
+        now: () => ++t, // each look at the clock is a millisecond of work
+        sleep: async (ms: number) => {
+          longest = Math.max(longest, t - from);
+          await sleep(0);
+          t += ms;
+          from = t;
+        },
+      });
+      await w.pages.open();
+      await w.poll();
+      expect(w.pages.saves()).toBeGreaterThan(0);
+      expect(longest).toBeLessThan(cache.SAVE_SLICE_MS * 3);
+    }));
+
+  test("whose save was cut off is saved after the next read, though nothing changed", () =>
+    withHome(async (home) => {
+      const s = filled();
+      let cut = false;
+      const w = windowOn(home, s, {
+        sleep: (ms: number) => (cut ? new Promise(() => {}) : sleep(ms)),
+      });
+      await w.pages.open();
+      cut = true;
+      w.poll(); // never ends, as a step the runtime cut off
+      await sleep(50);
+      expect(w.pages.ready()).toBe(true);
+      expect(w.pages.saves()).toBe(0);
+      cut = false;
+      await w.poll();
+      const b = windowOn(home, s);
+      await b.pages.open();
+      expect(b.values.keys("tasks").length).toBe(5);
     }));
 
   test("the next window draws the page from its cache with the store down, then reads only changes", () =>

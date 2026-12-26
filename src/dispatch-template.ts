@@ -8,6 +8,7 @@ import type { ShipClass } from "./adapters.ts";
 import {
   type AgentTemplate,
   CLASS_MODELS,
+  type LoadedTemplate,
   loadTemplates,
   templateSkills,
   toAgentTemplate,
@@ -30,7 +31,7 @@ import {
 export const FALLBACK_TEMPLATE = "builder";
 
 /** Where the template in force was named. */
-export type TemplateSource = "flag" | "task" | "card" | "fallback";
+export type TemplateSource = "flag" | "task" | "card" | "fallback" | "level";
 
 export interface TemplateChoice {
   slug: string;
@@ -67,6 +68,8 @@ export function sourceWords(source: TemplateSource, task?: string): string {
       return "the assignee's card";
     case "fallback":
       return "no template named";
+    case "level":
+      return "its level in the chain of command";
   }
 }
 
@@ -94,16 +97,20 @@ export interface ChosenTemplate {
 export function loadChosenTemplate(
   choice: TemplateChoice,
   o: {
-    repoRoot: string;
+    repoRoot?: string;
     home?: string;
     install?: PluginInstaller | false;
+    /** The templates to choose from, in place of the repo's files (an orchestrator level's). */
+    templates?: readonly LoadedTemplate[];
   } & SkillsLibraryOptions,
 ): ChosenTemplate {
-  const all = loadTemplates({
-    repoRoot: o.repoRoot,
-    ...(o.home === undefined ? {} : { home: o.home }),
-    ...(o.platform === undefined ? {} : { platform: o.platform }),
-  });
+  const all =
+    o.templates ??
+    loadTemplates({
+      repoRoot: o.repoRoot,
+      ...(o.home === undefined ? {} : { home: o.home }),
+      ...(o.platform === undefined ? {} : { platform: o.platform }),
+    });
   const found = all.find((t) => t.slug === choice.slug);
   if (found === undefined)
     throw new DispatchError(
@@ -208,6 +215,16 @@ export function machineMatches(templateMachine: string, here: string): boolean {
   return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
 }
 
+/** Whether two machine names are one machine's, by any alias. */
+export function sameMachine(a: string, b: string): boolean {
+  return (
+    a.toLowerCase() === b.toLowerCase() ||
+    Object.keys(MACHINE_ALIASES).some(
+      (m) => machineMatches(m, a) && machineMatches(m, b),
+    )
+  );
+}
+
 /**
  * Whether a template's tools can change a file: not read-only, and its allow list (when it has
  * one, the harness is held to it) names a write tool. A `Bash(...)` pattern is not one.
@@ -256,6 +273,23 @@ export function startKind(o: {
     mustChangeFiles(o.item, o.named) === undefined
     ? "scout"
     : o.kind;
+}
+
+/** Whether a start of `item` from its own template, with no kind named, changes no file: a scout start. */
+export function startsAsScout(root: string, item: PlanItem): boolean {
+  if (item.agent === undefined) return false;
+  try {
+    const t = loadTemplates({ repoRoot: root }).find(
+      (x) => x.slug === item.agent,
+    );
+    if (t === undefined) return false;
+    const template = toAgentTemplate(t);
+    return (
+      startKind({ kind: "build", named: false, template, item }) === "scout"
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** The refusal of a template that cannot write, with the way out for this Task and this template. */

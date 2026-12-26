@@ -789,6 +789,12 @@ describe("dispatch copies skills into the Berth", () => {
   });
 });
 
+// The built-in machine template names the owner's three plain skills, and lint looks plain names up in the library.
+function writeMachineSkills(lib: string): void {
+  for (const name of ["prm-rules", "decide-as-prm", "write-as-prm"])
+    writeSkill(lib, name);
+}
+
 describe("fleetctl lint skills checks named skills", () => {
   // The built-in agent templates name plugin skills (builder: mattpocock-skills:tdd); `lint skills` looks
   // them up under the home folder's plugin cache. A fixture home holds one, so these tests do not depend
@@ -820,6 +826,7 @@ describe("fleetctl lint skills checks named skills", () => {
   test("passes when every skill named on Tasks and agent cards exists and is valid", async () => {
     const repo = await freshRepo(fleetHome);
     const lib = join(base, `lib-${seq++}`);
+    writeMachineSkills(lib);
     writeSkill(lib, "tdd");
     writeSkill(lib, "code-review");
 
@@ -880,6 +887,7 @@ describe("fleetctl lint skills checks named skills", () => {
   test("supports --task, --agent, FLEET_SKILLS_DIR, empty named set and multi-line front matter", async () => {
     const repo = await freshRepo(fleetHome);
     const lib = join(base, `lib-${seq++}`);
+    writeMachineSkills(lib);
     writeSkill(lib, "good-skill", {
       content:
         "---\nname: good-skill\ndescription: >\n  A multi-line description\n  that still passes lint.\n---\n\nBody text.\n",

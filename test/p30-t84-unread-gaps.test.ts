@@ -267,6 +267,21 @@ describe("a ledger that cannot be written", () => {
     mend();
   });
 
+  test("a message that is in another machine's inbox too holds the turn once as well", async () => {
+    const { repo } = withBerth();
+    const r = await sendInbox(repo, TASK, "steer");
+    await appendEvent(repo, {
+      kind: "inbox.carried",
+      data: { task: TASK, request: r.request, machine: "rog", there: 4 },
+    });
+    const mend = breakLedger(repo);
+    expect(await hook(repo, event("PostToolUse"))).toBe("");
+    expect(await hook(repo, event("Stop"))).toContain("steer");
+    expect(await hook(repo, event("Stop"))).toBe("");
+    expect(wakesFor(repo)).toHaveLength(1);
+    mend();
+  });
+
   test("once it can be written again, done still shows what was never proved read", async () => {
     const { repo } = withBerth();
     await sendInbox(repo, TASK, "steer");
