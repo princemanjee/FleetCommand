@@ -281,6 +281,29 @@ describe("what the panel says of an authorized Task", () => {
   });
 });
 
+test("while an authorized Task has not started, the open plan is read again soon and its newer copy is drawn", async () => {
+  const view = await load("planeditview.js");
+  const ctx = { ...CTX, key: "local|c:/follow", root: "C:/follow" };
+  const timers: number[] = [];
+  const c = {
+    ...cx,
+    spawn() {},
+    timer: { after: (ms: number) => timers.push(ms) },
+  };
+  const plain = [task(1)];
+  expect(view.followAuthorized(ctx, plain, 1, c)).toBe(plain);
+  expect(timers).toEqual([]);
+  const waiting = [task(1, { authorized: { at: NOW() } })];
+  view.followAuthorized(ctx, waiting, 1, c);
+  view.followAuthorized(ctx, waiting, 1, c);
+  expect(timers).toEqual([view.FOLLOW_MS]);
+  const items = [task(1, { status: "doing", authorized: { at: NOW() } })];
+  await pe.readFull(ctx.key, async () => ({ items }), { force: true });
+  expect(view.followAuthorized(ctx, waiting, 1, c)).toBe(items);
+  const later = Date.now() + 1000;
+  expect(view.followAuthorized(ctx, waiting, later, c)).toBe(waiting);
+});
+
 test("a copy of the plan that has a newer mark wins over the one drawn here", async () => {
   const view = (x: Any) => pe.planView(CTX.key, [x]).byId.get(T1).authorized;
   const send = async () => ({ ok: true });

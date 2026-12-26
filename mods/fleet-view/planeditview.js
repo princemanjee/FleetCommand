@@ -190,6 +190,23 @@ export function wantFull(ctx, cx, force = false) {
   if (!force && f && (f.loading || Date.now() - f.at < FULL_MS)) return;
   cx.spawn(async (cx) => { if (await readFull(ctx.key, () => readPlan(ctx), { force })) cx.notify(); });
 }
+/**
+ * While an authorized Task of the open plan has not started, its plan is read every FOLLOW_MS, so the panel says soon what the
+ * Director did (task P30.SS1.SH1.T109): the page's own list is up to a minute old. Gives the newer copy of the two.
+ */
+export const FOLLOW_MS = 10000;
+const following = new Set(); // the plans a next look is already asked for
+export function followAuthorized(ctx, items, readAt, cx) {
+  if (!ctx || demo()) return items;
+  const f = fullPlan(ctx.key), now = f?.items && f.at > (readAt ?? 0) ? f.items : items;
+  if (!now.some((x) => x.authorized?.at && !x.authorized.off && ["backlog", "todo", "blocked"].includes(x.status))) return now;
+  if (!f || (!f.loading && Date.now() - f.at >= FOLLOW_MS)) wantFull(ctx, cx, true);
+  if (!following.has(ctx.key)) {
+    following.add(ctx.key);
+    cx.timer.after(FOLLOW_MS, (cx) => { following.delete(ctx.key); cx.notify(); });
+  }
+  return now;
+}
 /** The item as the plan's own file has it at this moment, or null when that cannot be read. */
 async function itemNow(o, id) {
   if (demo()) return null;
@@ -528,8 +545,8 @@ function authLine(o, t, item) {
   const color = all.some((x) => x.state === "waiting") ? WARN : OK;
   const line = (text) => div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(text);
   return h_flex().id(`mp-pe-${o.ns}-auth`).gap(T.sp.md).items_start()
-    .child(div().flex_none().pt(T.sp.xxs).child(iconEl("play", color, 13)))
-    .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
+    .child(div().flex_none().pt(T.sp.sm).child(iconEl("play", color, 13)))
+    .child(v_flex().flex_1().min_w(0).pt(T.sp.xs).gap(T.sp.xs)
       .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(`${authorizedAt(all.map((x) => x.at).sort().at(-1))} · ${words}`))
       .children(waiting.slice(0, MOST_WAITING).map((x) => line(`${x.task.id}: ${x.words}`)))
       .when(waiting.length > MOST_WAITING, (el) => el.child(line(`and ${waiting.length - MOST_WAITING} more`))))
