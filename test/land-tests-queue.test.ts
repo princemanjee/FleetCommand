@@ -23,7 +23,13 @@ import {
 } from "../src/land.ts";
 import { runLandCommand } from "../src/land-cli.ts";
 import { CHECK_WAIT_SAY_MS, runRepoCheck } from "../src/merge-guard.ts";
-import { runPlacePath, testQueueDir } from "../src/test-lock.ts";
+import {
+  runPlacePath,
+  takeKeptPlace,
+  takeTestLock,
+  testQueueDir,
+  testQueueNow,
+} from "../src/test-lock.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-landtests-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -269,6 +275,102 @@ describe("fleetctl land status", () => {
       expect(waitingLine(w as NonNullable<typeof w>)).not.toContain("tests");
     });
   }, 60_000);
+});
+
+// Task P30.SS1.SH1.T86: the note of a kept place named the Task and the kind only, so two projects
+// with a Task of the same number shared one, and the first to retry took the other's waiting time.
+describe("a killed run's kept place belongs to its repository", () => {
+  const dead = { alive: () => false, now: AT };
+  test.each([
+    ["landing", "merge-check/T1+first", "merge-check/T1+second"],
+    ["agent", "spacedock/cmd-T1", "spacedock/cmd-T1"],
+  ])(
+    "two projects with a Task of the same number each keep their own (%s)",
+    (kind, was, is) => {
+      const lock = lockFile();
+      waits(lock, 1, {
+        task: "T1",
+        kind,
+        cwd: `/repos/one/.fleet/${was}`,
+        since: ago(40),
+      });
+      waits(lock, 2, {
+        task: "T1",
+        kind,
+        cwd: `/repos/two/.fleet/${was}`,
+        since: ago(20),
+      });
+      const retry = (name: string) =>
+        takeKeptPlace(
+          lock,
+          { task: "T1", kind, cwd: `/repos/${name}/.fleet/${is}` },
+          dead,
+        );
+      expect(retry("three")).toBeUndefined();
+      expect(retry("two")).toBe(ago(20));
+      expect(retry("one")).toBe(ago(40));
+      expect(retry("one")).toBeUndefined();
+    },
+  );
+
+  test("a landing names its repository, however the path is written; its folder does not say it", () => {
+    const lock = lockFile();
+    const landing = { task: "T1", kind: "landing", cwd: "/elsewhere" };
+    waits(lock, 1, { ...landing, repo: "W:\\Repos\\One", since: ago(40) });
+    waits(lock, 2, { ...landing, repo: "W:\\Repos\\Two", since: ago(20) });
+    const retry = (repo: string) =>
+      takeKeptPlace(lock, { ...landing, repo }, dead);
+    expect(retry("w:/repos/two/")).toBe(ago(20));
+    expect(retry("w:/repos/one")).toBe(ago(40));
+  });
+
+  test("through the queue: each project's killed landing, tried again, waits since its own time", async () => {
+    const lock = lockFile();
+    const gone = new Set([1, 2]);
+    const living = (pid: number) => !gone.has(pid);
+    const since = [40, 20].map((m) =>
+      new Date(Date.now() - m * 60_000).toISOString(),
+    );
+    const roots = ["/repos/one", "/repos/two"];
+    for (const i of [0, 1])
+      waits(lock, i + 1, {
+        task: "T1",
+        kind: "landing",
+        repo: roots[i],
+        since: since[i],
+      });
+    runs(lock, 1, { pid: 5, started: new Date().toISOString() });
+    // The second project's landing is tried again first.
+    const retries = [1, 0].map((i) =>
+      takeTestLock({
+        path: lock,
+        env: {},
+        pid: 10 + i,
+        born: "b",
+        cwd: "/elsewhere",
+        root: roots[i],
+        task: "T1",
+        kind: "landing",
+        most: 1,
+        pollMs: 10,
+        alive: living,
+        bornOf: () => undefined,
+        parents: () => new Map(),
+      }),
+    );
+    await Bun.sleep(100);
+    const line = testQueueNow(lock, {
+      alive: living,
+      bornOf: () => undefined,
+    }).waiting.map((t) => [t.repo, t.since]);
+    gone.add(5);
+    // Each lets its place go for the next, whichever goes first.
+    await Promise.all(retries.map(async (r) => (await r)()));
+    expect(line).toEqual([
+      [roots[0], since[0]],
+      [roots[1], since[1]],
+    ]);
+  }, 30_000);
 });
 
 describe("the landing check's own lines", () => {
