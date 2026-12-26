@@ -1,110 +1,80 @@
-# P27.SS1.SH2.T2: Backup takeover, sync, and hand-back plan
+# P27.SS1.SH2.T2: the backup takes over, syncs and hands back
 
-Approved by the supervisor on 26 Dec 2026 with corrections 1–6 folded in below. Machine names in examples are `mac` (primary), `rog` (backup), and `pc` (witness).
+Approved by the supervisor on 26 Dec 2026 with corrections 1 to 6. Changed the same day after the review of 6bf7b9cd (messages 7 to 14): the rules were there, but nothing ran them. This is the design as it is built. Machine names in examples: `mac` (primary), `rog` (backup), `pc` (the third machine).
 
-## Goals & constraints
+## The rules that stay
 
-1. **Optional backup.** A service with `backup: null` (including the live store) stays exactly as it is today: healthy, no failover machinery, no warning.
-2. **Never two in charge; nothing lost.** At most one machine holds the active role for a service at any moment, and changes written while the backup is in charge reach the primary before hand-back completes.
-3. **Live store first.** The live store (`livestore`, ADR 0012) is the first service supported, with `mac` as primary and `rog` as backup in production. **Nothing is turned on for the owner's real store in this task**; everything is built and proved with throwaway stores, homes, and containers on other names and ports, removed afterwards.
-4. **One machine name everywhere.** On the Services page, every read (`list`, `choices`, `here`, `active`, `saw`) maps names through `fleetNameOf()` / `hereIn()` so this machine never appears as `macos` in one read and its fleet name in another.
-5. **No `--force`.** Never auto-promote or force-promote without a majority.
-6. **Deferred integration files.** Do not modify `src/livestore-feed.ts`, `src/livestore-rebuild.ts`, or `mods/fleet-view/livestore.js` until the supervisor clears them (paused work changes them). Build and prove everything else first, then report `needs-decision`.
+1. A backup is an option. A service without one, the live store too, stays exactly as it is: no loop, no guard, no warning.
+2. Never two in charge at once. Nothing written meanwhile is lost.
+3. A takeover needs a majority of the voters. With two machines there is none, so the live store takes no backup before three machines have joined, and the page says why.
+4. No force option.
+5. Nothing is turned on for the owner's own store. All proofs use throwaway stores, homes and containers.
+6. One name for a machine everywhere on the Services page.
 
-## 1. Who decides the primary is gone (majority vote + monotonic lease)
+## Who runs it
 
-A service with a `backup` has a voter set (the machines feeding it — for the live store, the members that have joined; 3 machines in the standard fleet: `mac`, `rog`, `pc`) and an active record carried with `services.json`:
+**The feeds' thread of the watcher** (`src/feeds.ts`), on every machine that joined the store. Not the watcher's own loop: git holds that up for seconds at a time (one block was measured at 7 s), and a lease cannot wait for it. The loop is `src/livestore-keeper.ts`. It reads the live store's row in `services.json`; without a backup there it does nothing.
+
+The row carries what every voter must agree on, so no machine works it out for itself:
 
 ```json
-"active": {
-  "holder": "rog",
-  "term": 4,
-  "since_ms": 1766788000000,
-  "reason": "mac (primary) stopped answering; 2 of 3 agreed"
+"backup": "rog",
+"voting": {
+  "voters": ["mac", "pc", "rog"],
+  "lease_ms": 30000,
+  "stores": { "mac": { "host": "100.x", "tcpPort": 4222, "wsPort": 8080 }, "rog": { "host": "100.y", "tcpPort": 4222, "wsPort": 8080 } }
 }
 ```
 
-- **Quorum:** strictly more than half the voters (`Math.floor(voters.length / 2) + 1`, so **2 of 3**).
-- **Two machines only:** with only 2 machines there is **no majority** that can survive one machine going down (quorum is 2 of 2, so if either goes down the other has only 1). The Services page explicitly says: **"a takeover needs a third machine"**.
-- **Term ordering:** higher `term` always wins when two copies of `services.json` meet (tie broken deterministically by `holder`, never wall-clock time). Each voter persists `{ term, votedFor, leaseUntilMonoMs, leaseDurationMs, leaseHolder }` on disk so a restart cannot double-vote in the same term.
-- **Monotonic lease (correction 2):**
-  - The current holder serves **only while a majority confirmed it within the lease time**, measured with a **clock that never jumps** (`performance.now()` / injected monotonic clock `monoMs()`).
-  - The holder **stops serving before its lease time ends** (safety margin: e.g. `leaseMs - guardMs`).
-  - A voter **grants nobody else before the lease it last confirmed has surely ended** (using its own monotonic clock + full lease duration).
-  - A backup **starts to serve only after** it has quorum confirmations **and** the previous holder's lease window has surely expired.
-  - Tested explicitly with a **frozen holder** and a **slow holder** (clock jumps or delayed renewals cannot produce overlapping leadership).
-- **Trigger:** a backup probes the current `holder`. After consecutive failures (default 3 misses), the backup asks the other voters via `fleetctl services vote`:
-  - "Can you reach `<holder>` right now? Will you grant term `T + 1` to `<backup>`?"
-- **Independent check:** every voter probes `<holder>` itself before voting — it never trusts the requester's claim alone.
-- **Network split between primary and backup:**
-  - The witness (`pc`) breaks the tie.
-  - If `pc` sees `mac` up → `pc` denies `rog`'s vote. `rog` stays at 1 of 3 (< 2) and does **not** take over. `mac` keeps majority with `pc` (2 of 3) and stays in charge.
-  - If `pc` sees `mac` down and `rog` up → `pc` grants `rog`'s vote. `rog` waits until the lease it last confirmed has ended, then has 2 of 3, increments `term` to `T + 1`, writes the new term into its store, and takes over.
+## The lease
 
-## 2. Store term fencing (correction 3)
+- **Clock:** `src/steady-clock.ts`, the time since the machine started, sleep included. `performance.now()` stands still while a Mac sleeps, and it starts at 0 in every process, so a vote given by one process meant nothing to the next.
+- **A voter's promise** is on disk (written and flushed) before it is given: "until this time I give the store to nobody else". The primary's terms are odd and the backup's even, so two machines can never hold the same term, also after a voter lost its memory.
+- **The holder** counts up a number in the store (`charge` bucket, `_.lease`). Each voter sees it over its own connection to the store, makes its promise, and answers with that number. When a majority answered, the holder may serve until *the moment it gave out that number* plus the lease, less a guard. If the answers do not come that way, it asks for them over the fleet's own connection.
+- **The store stops by itself.** Its container runs `containers/live-store/guard.sh`, which starts the server in one of two ways: *active* (every feed and window may sign in) or *standby* (only the two keepers may). It is active only until a time the holder wrote into a shared folder, in the container's own clock. So when fleetctl is dead or frozen, the store goes to standby on its own and drops every connection. The time is counted from a clock reading the holder took *before* it asked, so a late or frozen writer can never lengthen it.
+- **A feed checks too.** It counts a write as done only while it has seen the lease renewed recently enough. A write to a store that was frozen or whose machine slept is not counted, its position does not move, and the feed sends it again to the store in charge.
+- **A damaged or missing voter file** is never read as "free". That voter gives nothing for a whole lease and keeps the highest term it can still find.
 
-Because a store's Docker container can keep running — or be restarted by Docker — while `fleetctl` on that machine is dead:
+## Taking over
 
-- **Every store carries its term** (stored in JetStream KV key `fleet._.term` as `{ term, holder, since_ms, reason }`).
-- **Every feed and window checks the store's term** before reading or writing. Nobody reads from or writes to a store whose term is **lower** than the highest term that machine/window knows (via `services.json` or prior contact).
-- **A primary that restarts** comes up in **standby** until it obtains and holds the active term (via hand-back or election). It must never advertise or accept an active term simply because Docker restarted its container.
+1. The backup's loop no longer gets into the store in charge, three times in a row.
+2. It asks the voters over the fleet's own connection (`fleetctl services vote`). Each voter tries the holder itself and never takes the asker's word. It refuses while the holder answers it, or while its own promise to the holder still runs.
+3. With a majority the backup's store goes active under the new term.
+4. The feeds and windows follow: each machine's loop writes who is in charge into `live-store/charge.json`, which both read from disk.
 
-## 3. Running copy on the backup & replay position (correction 1)
+A machine whose copy never finished does not ask. One whose copy is older than the last term waits longer, so the machine with the newer copy goes first.
 
-- **Before anything fails**, the backup holds a **running copy** of the primary's store (receiving replicated KV state continuously / on sync from the primary).
-- **At a takeover**, each machine replays from the position that the **backup's copy** holds for it — **never** from its own cursor with the primary. Using the machine's own primary cursor would silently lose records that the primary accepted but had not yet copied to the backup before failing.
-- For the live store, each machine's replay position is persisted/readable in the backup store (e.g. `fleet.<machine>._.cursor` or equivalent per-machine sequence/offset key copied with the store).
+**Only the network between primary and backup is cut:** the third machine still reaches the primary and refuses. The primary keeps two of three.
 
-## 4. What happens when only one machine is left
+**One machine left:** no majority. The store goes to standby, also when that machine is the primary; pages keep the last values marked "as of" (ADR 0012, D4), and the page says why.
 
-- A lone machine has only **1 of 3** votes (< quorum).
-- **If the lone machine is the backup:** it does **not** promote itself. It stays standing by, and the Services page shows `standing by: only 1 of 3 machines reachable (need 2 to take over)`.
-- **If the lone machine is the primary:** it cannot renew its majority lease, so it stops serving before the lease ends, reports `no majority (1 of 3 reachable)`, and does not start a new term. For the live store, windows keep ADR 0012 D4 (last saved values marked `as of <time>`) until a store answers again.
+## The copy, and nothing lost
 
-## 5. What each machine and window does at failover
+- The machine in standby copies all the time from the store in charge: every bucket and the Ship's Log. A first or broken-off copy is whole, and it also removes keys the source no longer has.
+- After every confirmed batch each feed writes its position into the store (`<machine>.cursor`): how far each ledger was read, and a mark for each plan. The copy reads these positions first and writes them last, so a copy never claims more than it holds.
+- When the store in charge changes, a feed takes the position *that store* holds for it and sends everything after it again. For a plan whose mark differs, it compares with what the store holds and also deletes what is gone.
 
-**Backup (`rog`), once it holds quorum and the old lease has ended:**
-1. Persist `term = T + 1`, `votedFor = rog`.
-2. Ensure its backup store container is running (**listening on its Tailscale address only, as the primary does** — correction 6) with the same `users.conf` bcrypt hashes (no plaintext passwords).
-3. Write the new term `{ term: T + 1, holder: "rog", since_ms, reason }` into the backup store's `fleet._.term`.
-4. Update `services.json`: `active = { holder: "rog", term: T + 1, since_ms, reason: "<primary> stopped answering; <k> of <N> agreed" }`, bump `changed.rev`, and push `services.json` to every reachable machine (`syncList`).
-5. Read its own replay position from the **backup's copy** and replay any missing records into the backup store.
+## Handing back
 
-**Other machines (`pc`, witness):**
-1. Receive the new `active` via `services.json`.
-2. Check the backup store's term (`storeTerm >= knownTerm`).
-3. Replay from the position that the **backup's copy** holds for them (correction 1), then continue feeding the backup.
+1. The primary comes back in standby. It copies until nothing is missing, and stays that way for one lease.
+2. It says so in the store in charge. The backup checks that this is fresh, puts its own store in standby, and waits until the container says it is.
+3. Only then the backup tells the voters that it gave up its term. A voter that does not hear it waits until its promise ends.
+4. The primary copies the last changes and asks the voters for the next term.
 
-**FleetView windows (correction 5):**
-1. Read `active.holder` (and `term`) from `services.json` **on their own disk** — never start a program for each read.
-2. Keep drawing last saved values marked `as of <time>` (ADR 0012 D4) during the switchover.
-3. Connect WebSocket to `ws://<holder>:<port>` using the existing `livestore-window` secret, verify the store's term is not lower than the known term, then replace `as of` with live values.
+There is no "resume". If the primary fails after step 2, or its answers are lost, the backup asks for a new term like anyone else, and the voters give it only when no promise to the primary runs. Two in charge would need two majorities at the same time.
 
-**Services page:**
-- Shows who is in charge (`active.holder`), whether it is the `primary` or `backup`, its `term`, and why (`active.reason`).
-- With only 2 machines: says that a takeover needs a third machine.
-- Shows one consistent machine name everywhere (via `fleetNameOf()` / `hereIn()`).
+## Turning it on (not done in this Task)
 
-## 6. Sync and hand-back when the primary returns
+`fleetctl livestore backup <machine>` on the primary, and `fleetctl livestore backup none` to turn it off. It makes a keeper user on both machines (`fleetctl secret`; only hashes travel), starts both stores with the guard, and gives the row to every machine. On the page the live store stays locked, with this command as the way.
 
-When `mac` (the configured `primary`) comes back online and sees `active.holder === "rog"` with `term >= localTerm`:
+## Known limits
 
-1. **Stay standby first.** `mac` does **not** grab control and does **not** accept active reads/writes while its term is lower than `rog`'s.
-2. **Catch up.** `mac` copies every key/value currently in `rog`'s `fleet` bucket into `mac`'s store, recording the backup's sequence/revision watermark.
-3. **Final delta & quiesce.** `mac` asks `rog` to hand back (checked with quorum: `mac` and `rog` both up = 2 of 3). `rog` pauses accepting the active role, sends any keys updated after the step-2 watermark, and waits for `mac` to confirm receipt up to the final sequence number.
-4. **Atomic hand-back.**
-   - `rog` stops serving as active (container stopped or put in standby; volume kept).
-   - `mac` increments `term` to `T + 2`, writes `fleet._.term` with `term: T + 2, holder: "mac"`, updates `services.json` `active`, bumps `changed.rev`, and pushes `services.json` to all reachable machines.
-5. **Re-point.** Every machine checks the new term, replays from `mac`'s position if needed, and resumes feeding `mac`. Windows read the new `active` from `services.json` on disk.
-6. **Failure safety.** If sync or hand-back fails at any step, `rog` stays `active.holder`, `mac` stays standby, and the reason is recorded and shown on the Services page.
+- A Docker VM that sleeps with its Mac does not count the sleep. For a moment after the Mac wakes, its store may still accept a sign-in. The keeper on the Mac counts the sleep and puts the store in standby at once, and a feed does not count a write made then.
+- A backup in charge while the primary is off has the primary's changes only up to its last copy. The rest is in the primary's own ledger and comes when it is back.
+- If the watchers of two of the three machines are off and neither machine can be reached, the store stops. That is the price of rule 2.
 
-## 7. Modules & files
+## Proof
 
-- `src/services-backup.ts` (new): pure quorum/election/monotonic-lease state machine (`quorumFor`, `decideVote`, `mergeActive`, `leaseState`, `canTakeOver`, `canHandBack`, `twoMachineNotice`, `activeSummary`), persisted voter state, and failover/hand-back orchestration.
-- `src/livestore-backup.ts` (new): store term read/write/check (`STORE_TERM_KEY`, `readStoreTerm`, `writeStoreTerm`, `acceptStoreTerm`), per-machine replay position lookup from the backup copy (`backupCursorFor`), KV snapshot & delta sync between two NATS stores (`syncStoreFrom`, `copyKvSnapshot`, `copyKvDelta`), Tailscale-only backup listen-address builder, and active endpoint resolution from disk (`activeLiveStoreFromDisk`).
-- `src/services-store.ts`, `src/services.ts`, `src/services-cli.ts`, `src/services-choose-cli.ts`, `src/services-fleet.ts`: carry optional `active` record on services with `backup`, `services vote` / `services failover` / `services handback` commands, `active` and consistent `fleetNameOf()` naming in `services list --json`.
-- `src/livestore-nats.ts`: expose `kvKeys` / `kvList` / `kvGet` / `kvPut` / `kvStreamSeq` helpers needed for snapshot/delta copy and term checks.
-- `mods/fleet-view/servicesview.js`: display who is in charge and why, two-machine notice, and one consistent machine name everywhere.
-- `docs/adr/0012-fleetview-reads-a-live-store-copy-not-every-machine.md`: document the optional backup (Mac primary, ROG backup) while preserving D2 and D4.
-- **Not touched until supervisor clears:** `src/livestore-feed.ts`, `src/livestore-rebuild.ts`, `mods/fleet-view/livestore.js`.
-- Tests: `test/services-backup.test.ts`, `test/livestore-backup.test.ts`, `test/services-page.test.ts`, `test/services-setup.test.ts`.
+`dev/p27-sh2-t2-three-machines.ts`: three Linux containers with their own herdr-core, fleetctl and fleet home, joined over SSH, and a store container beside two of them. It stops, freezes and cuts real programs and networks and hands nothing in. An observer writes down every second which stores accept a feed. Steps: the four of the Task, the holder frozen past its lease and woken, and the store running while its fleetctl is dead.
+
+Tests: `test/services-backup.test.ts` (the voter's rules), `test/livestore-backup.test.ts` (copy, positions, fence, the loop against real stores), `test/services-page.test.ts`.
