@@ -261,7 +261,12 @@ describe("a merge never takes a gap for a removal", () => {
       machine: "pc",
       now: NOW,
     });
-    const r = merge(b, planOf([task(1), task(2)]), b);
+    // As an old copy is: with no seal that says it has seen the removal.
+    const seen = sealed(b);
+    const r = mergePlans(seen, planOf([task(1), task(2)]), sealed(b, seen), {
+      machine: "mac",
+      now: NOW,
+    });
     expect(titles(r.plan)).toEqual(["Task 1"]);
     // A new Task under the same id is another Task: it is kept.
     const fresh = task(2, { title: "New", created: NOW });

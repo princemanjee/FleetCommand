@@ -382,7 +382,7 @@ describe("two machines and the plan home", () => {
     );
     expect(found.length).toBe(1);
     expect(found[0]?.line).toContain("prince-desktop");
-    expect(found[0]?.line).toContain(".fleet-plan/plan.json");
+    expect(found[0]?.line).toContain(".fleet-plan/v2/plan.json");
     expect(found[0]?.line).toContain("not valid JSON");
     // The First Mate is told once, however often it is found again.
     const said: string[] = [];
@@ -546,7 +546,7 @@ describe("two machines and the plan home", () => {
       const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
       return `${r.stdout}${r.stderr}`.trim();
     };
-    const rel = ".fleet-plan/plan.json";
+    const rel = ".fleet-plan/v2/plan.json";
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.invalid");
     await setItem(dir, `${SH}.T1`, { desc: "shared" });
@@ -564,7 +564,7 @@ describe("two machines and the plan home", () => {
     // in conflict, holding this side's text.
     await setItem(dir, `${SH}.T2`, { desc: "ours" });
     expect(commitDecisions(dir).committed).toBe(true);
-    git("config", "merge.fleet-plan.driver", "exit 1");
+    git("config", "merge.fleet-plan-2.driver", "exit 1");
     git("merge", "--no-edit", "theirs");
     expect(git("ls-files", "-u", "--", rel)).not.toBe("");
     const head = git("rev-parse", "HEAD");

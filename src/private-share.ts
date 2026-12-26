@@ -3,7 +3,7 @@
 // of git, so the T84/T90 commit-push-pull cannot carry them. `fleetctl sync` does instead, through herdr-core's
 // file calls to the other Sector (the same link it already fetches main over):
 //
-//   * the plan: the other Sector's `.fleet-plan/plan.json` is merged with this one's, three-way against the text
+//   * the plan: the other Sector's `.fleet-plan/v2/plan.json` is merged with this one's, three-way against the text
 //     this machine and that Sector last agreed (`.fleet/ledger/plan.v2-pair-base-<sector>.json`; none yet: a merge
 //     with no base, which keeps every item of both), and the merge is written to both and becomes that pair's base;
 //     each machine's next plan read takes it in (src/plan-share.ts `incoming`). Task P10.SS1.SH1.T105: the base used

@@ -17,8 +17,9 @@ import { join } from "node:path";
 
 export interface UnreadablePlan {
   /**
-   * Which copy: `here` (this checkout's `.fleet-plan/plan.json`), `home` (the plan home's) or `sector:<name>`; or a
-   * sync that did not get through: `home-busy`, `busy:<name>`.
+   * Which copy: `here` (this checkout's `.fleet-plan/v2/plan.json`), `home` (the plan home's) or `sector:<name>`; or a
+   * sync that did not get through: `home-busy`, `busy:<name>`; or the file older FleetCommands know (src/plan-old.ts):
+   * `old-file` (what one wrote could not be taken in), `old-copy` (the copy for them could not be written).
    */
   where: string;
   /** The copy in words: its file here, or the machine that holds it. */
@@ -46,7 +47,9 @@ export function readUnreadable(root: string): UnreadablePlan[] {
         typeof r === "object" &&
         typeof r.where === "string" &&
         typeof r.file === "string" &&
-        typeof r.why === "string",
+        typeof r.why === "string" &&
+        // Dealt with once somebody deleted the file kept.
+        (r.where !== "old-file" || existsSync(r.file)),
     );
   } catch {
     return [];
@@ -143,6 +146,9 @@ export function unreadableAdvice(why: string): string {
 export function unreadableLine(r: UnreadablePlan): string {
   if (isBusy(r.where))
     return `plan not synced: ${r.file} was not written: ${r.why}; both copies are kept as they are, and the next sync tries again`;
+  if (r.where === "old-copy") return `plan synced, but ${r.why} (${r.file})`;
+  if (r.where === "old-file")
+    return `plan: what a machine on an older FleetCommand wrote was not taken in: ${r.why}; it is kept as ${r.file}: put its changes in the plan by hand, then delete that file`;
   const kind = unreadableKind(r.why);
   const what =
     kind === "unmerged"
