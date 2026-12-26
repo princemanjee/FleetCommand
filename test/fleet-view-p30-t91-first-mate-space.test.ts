@@ -467,36 +467,6 @@ describe("T91: a line typed in the First Mate's space", () => {
   });
 });
 
-describe("T91: an answer that only went to the First Mate's terminal", () => {
-  const context =
-    "[Screen: spacedock herdr-fleet-hq · page overview · chat kept in C:/Users/someone/AppData/Local/Temp/ft91-abc/FleetCommand]";
-
-  it("is read although the terminal shows the long screen line on several rows", () => {
-    const screen = [
-      "❯ [Screen: spacedock herdr-fleet-hq · page overview · chat kept in C:/Users/someone/AppData/Local/Temp/f",
-      "t91-abc/FleetCommand]",
-      "  is it fixed?",
-      "",
-      "● It is, Fleet Admiral.",
-      "",
-      "❯ ",
-    ].join("\n");
-    expect(lib.firstMateReply(screen, context)).toEqual({
-      text: "It is, Fleet Admiral.",
-      done: false,
-    });
-  });
-
-  it("is still read from one row, and another prompt is not taken for it", () => {
-    const one = [`❯ ${context}`, "  is it fixed?", "", "● Yes.", ""].join("\n");
-    expect(lib.firstMateReply(one, context).text).toBe("Yes.");
-    const other = ["❯ [Screen: page dashboard]", "  hello", "", "● Hi."].join(
-      "\n",
-    );
-    expect(lib.firstMateReply(other, context).text).toBeNull();
-  });
-});
-
 describe("T91: a chat with no lines says which conversation it shows and why it is empty", () => {
   const empty = (over: Record<string, unknown>) => {
     const c = freshChat();

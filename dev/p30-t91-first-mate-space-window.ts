@@ -1,6 +1,6 @@
 // Task P30.SS1.SH1.T91 proof: the First Mate's own space in the real Herdr window, never on the owner's screen
 // (dev/proof-window.ts), with a Herdr home, a private core and a fleet home of its own. FleetCommand is a throwaway
-// copy with a filled ledger; a stand-in First Mate (dev/t132-fake-first-mate.ts) runs in the space fleet-hq.
+// copy with a filled ledger; a stand-in First Mate (dev/p30-t91-fake-first-mate.ts) runs in the space fleet-hq.
 //
 //   bun dev/p30-t91-first-mate-space-window.ts [.fleet/shots/P30.SS1.SH1.T91] [--mod <fleet-view folder>]
 //
@@ -260,7 +260,7 @@ try {
       await client.call("terminal.run", {
         argv: [
           process.execPath,
-          resolve(import.meta.dir, "t132-fake-first-mate.ts"),
+          resolve(import.meta.dir, "p30-t91-fake-first-mate.ts"),
         ],
         name: "first-mate",
         labels: {
