@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
@@ -16,6 +16,9 @@ const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; 
 import { liveBars } from "./charts.js";
 
 const LOCAL_EVERY = 10000;
+// This computer's figures not answered after this long are asked for again: `fleetctl stats` itself ends at 15 s, and the answer to
+// what was asked before a switch of the look may never come (task P30.SS1.SH1.T64).
+const LOCAL_ASK_MS = 20000;
 const VM_EVERY = 15000;
 
 // Two CPU/network samples 1 s apart, memory, disk "/", OS, cores, uptime.
@@ -139,7 +142,7 @@ export function liveEntry(lv, at) {
 export class Status {
   init(cx) {
     this.s = null;
-    this.busy = false;
+    this.busy = 0; // when this computer's figures were asked for; 0: no answer awaited
     const kept = keptLists(); // what the window last listed, until this copy's own read is in
     this.machines = kept.machines ?? [];
     this.machinesRead = Boolean(kept.machines);
@@ -147,6 +150,7 @@ export class Status {
     this.stats = { ...vmStats() };
     this.history = {}; // machine -> recent CPU samples
     this.local = { cpu: [], ram: [], disk: [] };
+    if (kept.local) ({ s: this.s, local: this.local } = kept.local); // the figures the bar before a switch of the look had
     try { KS(this).fh = cx.focus_handle(); } catch {}
     const alive = claimJob("status");
     this.probeLocal(cx);
@@ -170,7 +174,7 @@ export class Status {
   }
 
   probeLocal(cx) {
-    if (this.busy) return;
+    if (this.busy && Date.now() - this.busy < LOCAL_ASK_MS) return;
     // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
@@ -178,7 +182,7 @@ export class Status {
     // hidden; reading what it has starts no program, so a hidden window still shows the last figures.
     if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
     this.localAt = Date.now();
-    this.busy = true;
+    const asked = (this.busy = Date.now());
     cx.spawn(async (cx) => {
       try {
         const r = await loadLocalStats();
@@ -201,9 +205,10 @@ export class Status {
           push("cpu", cpu);
           push("ram", ramTotal > 0 ? (100 * ramUsed) / ramTotal : 0);
           push("disk", diskTotal > 0 ? (100 * diskUsed) / diskTotal : 0);
+          keepLists({ local: { s: this.s, local: this.local } });
         }
       } catch {}
-      this.busy = false;
+      if (this.busy === asked) this.busy = 0;
       // This machine's page and row take the first figures at once, not at the next round over the machines.
       if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
       cx.notify();
