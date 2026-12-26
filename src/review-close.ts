@@ -33,7 +33,7 @@ import {
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
-import { autoLandOn } from "./land.ts";
+import { autoLandOn, mergeLineClash } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
   type MergedProofInput,
@@ -239,6 +239,12 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
       continue;
     }
+    // (2) One that clashes with main or an accepted Task ahead of it waits for that (P30.SS1.SH1.T92).
+    const clash = await clashWait(root, t.id, o);
+    if (clash !== undefined) {
+      out.waiting.push({ task: t.id, why: clash });
+      continue;
+    }
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
     if (last === undefined) {
       const held = await holdTask(root, { origin: t.id, ...d }, o);
@@ -248,6 +254,19 @@ export async function settleReviews(
     out.accepted.push(t.id);
   }
   return out;
+}
+
+/** Why `task` waits for the merge line, or undefined; a repository git cannot compare holds nothing up. */
+async function clashWait(
+  root: string,
+  task: string,
+  o: DecisionFileOptions,
+): Promise<string | undefined> {
+  try {
+    return await mergeLineClash(root, task, o);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Why `task` waits for window proof before it can be accepted automatically, or undefined. */

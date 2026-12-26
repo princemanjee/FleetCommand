@@ -46,6 +46,8 @@ export function runGitFree(
   args: string[],
   timeoutMs?: number,
   env?: Record<string, string>,
+  /** Text for git's standard input. */
+  input?: string,
 ): Promise<{ code: number; out: string; err: string; timedOut?: boolean }> {
   starts += 1;
   return new Promise((res) => {
@@ -78,6 +80,8 @@ export function runGitFree(
         });
       },
     );
-    child.stdin?.end();
+    // git may end before it has read everything; its exit code says why.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input);
   });
 }
