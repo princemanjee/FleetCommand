@@ -242,6 +242,13 @@ describe("the New agent builder (P27.SS4.SH1.T3)", () => {
     expect(bad.problems.join("\n")).toContain("rank commodore) allows Edit");
     expect(B.rankStart("commodore", d.from, bad)).toBe("commodore");
     expect(B.rankStart("commander", d.from, bad)).toBe("");
+    // The line beside the greyed-out Save says why, whenever something blocks the save.
+    expect(B.whyNotSaved(d, bad)).toBe(
+      `The check fails: fix the ${bad.problems.length} problems listed above`,
+    );
+    expect(B.whyNotSaved(d, null)).toBe("Checking…");
+    expect(B.whyNotSaved(B.blankDraft(), bad)).toContain("Give it a name");
+    expect(B.whyNotSaved(d, { ok: true, refused: "", problems: [] })).toBe("");
     d.from = "commodore";
     const good = await ask();
     // The stand-in home has none of its skills; nothing else is wrong with it.

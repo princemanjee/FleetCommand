@@ -190,13 +190,6 @@ try {
     "Commodore for {task}: plans every Ship of its Space Station, hands each one to its Captain with plain Try it steps, reads what the Captains report, and sends one line of status up; it edits no code and asks its Admiral when two Ships need the same file.";
   go("new");
   go("name", "my-commodore");
-  go("from", "back-end");
-  go("bset", "rank=commodore");
-  await pause();
-  shot("8-commodore-on-a-building-template-save-is-off");
-  go("bsave");
-  await sleep(3000);
-  log.push(`save while off wrote a file: ${existsSync(file)}`);
   go("from", "commodore");
   go("bset", `role=${long}`);
   go("bset", `done=${long}`);
@@ -216,6 +209,19 @@ try {
   go("pick", "my-commodore");
   await pause();
   shot("12-long-text-on-the-templates-page");
+  go("new");
+  go("name", "off-demo");
+  go("from", "back-end");
+  go("bset", "rank=commodore");
+  await sleep(2000);
+  run(["shot", join(tree, "draw.png")]); // a hidden window draws only for a frame, and the check is asked on a draw
+  await pause();
+  shot("8-commodore-on-a-building-template-save-is-off");
+  go("bsave");
+  await sleep(3000);
+  log.push(
+    `save while off wrote a file: ${existsSync(join(repo, ".fleet", "agents", "off-demo.toml"))}`,
+  );
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));
 } finally {

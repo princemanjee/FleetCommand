@@ -149,6 +149,16 @@ export function saveBlockers(draft, preview) {
   return out;
 }
 
+// The same in a few words, for the line beside Save: a missing name, a check still running, or how many problems it found.
+export function whyNotSaved(draft, preview) {
+  const name = slugProblem(draft?.slug);
+  if (name) return name;
+  if (!preview) return "Checking…";
+  if (preview.refused || preview.ok) return preview.refused;
+  const n = preview.problems.length;
+  return n ? `The check fails: fix the ${n === 1 ? "problem" : `${n} problems`} listed above` : "The check fails";
+}
+
 // `fleetctl agent kit list` prints a table: SLUG, TITLE, COPY, WHAT, separated by two or more spaces.
 export function kitsOfList(text) {
   const lines = String(text ?? "").split(/\r?\n/).filter((l) => l.trim());

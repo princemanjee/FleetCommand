@@ -282,7 +282,7 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
   const secRole = sect()
     .child(rowOf("Rank", wrap("mp-bld-rank", B.RANKS.map(([r, text]) => chip(`mp-bld-rank-${r}`, text, B.rankId(eff("rank")) === r, () => { d.rank = r; }))),
       div().id("mp-bld-rank-rule").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(B.rankRule(eff("rank"))),
-      ...(rankFrom ? [button(t, "mp-bld-rank-from", `Start from ${rankFrom}, whose tools fit this rank`, (_e, cx2) => { d.from = rankFrom; cx2.notify(); }, { small: true })] : [])))
+      ...(rankFrom ? [h_flex().child(button(t, "mp-bld-rank-from", `Start from ${rankFrom}, whose tools fit this rank`, (_e, cx2) => { d.from = rankFrom; cx2.notify(); }, { small: true }))] : [])))
     .child(rowOf("Role", longEl("role"), div().text_size(T.text.xs).text_color(t.dim).child(d.role ? "" : `From ${d.from || "a blank template"} until you type one; {task} stands for the Task`)))
     .child(rowOf("Program", wrap("mp-bld-class", TM.CLASSES.map((c) => chip(`mp-bld-class-${c}`, c, eff("class") === c, () => { d.class = c; })))))
     .child(rowOf("Model", inputEl("model", 260), wrap("mp-bld-models", TM.MODEL_SUGGESTIONS.map((m) => chip(`mp-bld-model-${safe(m)}`, m, eff("model") === m, () => { d.model = m; setVal("model", m); })))))
@@ -370,8 +370,8 @@ export function builderView(t, sd, cx, { onBack, rows, width }) {
       .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(l.ok ? t.muted : BAD).child(l.text))))
     .child(div().pl(21).text_size(T.text.sm).text_color(t.muted).child(f ? `Sent each turn: ${B.loadLine(B.loadOf(f))}` : ""));
 
-  // Why Save is off, beside the button; the check above lists every problem.
-  const whyNot = S.saving || !blockers.length ? "" : blockers.length > 1 ? `${blockers[0]} (and ${blockers.length - 1} more)` : blockers[0];
+  // Why Save is off, beside the button; the check just above lists every problem in fleetctl's words.
+  const whyNot = S.saving ? "" : B.whyNotSaved(d, checked());
   const save = v_flex().id("mp-bld-save").px(T.pad.card).py(T.sp.lg).gap(T.sp.md).border_t_1().border_color(t.border)
     .child(h_flex().gap(T.sp.lg).items_center()
       .child(div().text_size(T.text.sm).text_color(t.muted).child("Save for"))
