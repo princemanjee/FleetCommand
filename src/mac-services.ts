@@ -25,6 +25,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { readFleetSettings } from "./fleet-home.ts";
+import type { ActiveRecord } from "./services-backup.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export interface ServiceProbe {
@@ -162,6 +163,8 @@ export interface ServiceDef {
   primary?: string | null;
   /** The machine that stands ready to take over. */
   backup?: string | null;
+  /** Which machine is currently in charge (only for services with a backup). */
+  active?: ActiveRecord;
   /** How its container is made on a machine. */
   container?: ContainerDef;
   /** The same for a group: they move together, and start in this order. */

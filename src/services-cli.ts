@@ -29,6 +29,12 @@ import {
   recordCheck,
 } from "./services.ts";
 import {
+  activeSummary,
+  decideVote,
+  readVoterState,
+  writeVoterState,
+} from "./services-backup.ts";
+import {
   CHOOSE_COMMANDS,
   CHOOSE_USAGE,
   probeSent,
@@ -116,7 +122,9 @@ export async function runServicesCommand(
     sub !== "move" &&
     sub !== "stop" &&
     sub !== "start" &&
-    sub !== "probe"
+    sub !== "probe" &&
+    sub !== "vote" &&
+    sub !== "active"
   ) {
     o.err(`${SERVICES_USAGE}\n${CHOOSE_USAGE}`);
     return 1;
@@ -241,6 +249,69 @@ export async function runServicesCommand(
   }
   // Every command but list works on the services this machine hosts, and no others.
   const file = localServices(all, fleetHome);
+  if (sub === "vote") {
+    const service = args[1];
+    const candAt = args.indexOf("--candidate");
+    const termAt = args.indexOf("--term");
+    const candidate = candAt >= 0 ? args[candAt + 1] : undefined;
+    const term = termAt >= 0 ? Number(args[termAt + 1]) : Number.NaN;
+    if (!service || !candidate || !Number.isInteger(term) || term <= 0) {
+      o.err(
+        "Usage: fleetctl services vote <service> --candidate <machine> --term <n> [--holder-alive] [--json]",
+      );
+      return 2;
+    }
+    const list = readList(fleetHome);
+    const def = list?.services.find((s) => s.name === service);
+    if (!def?.backup) {
+      o.err(`service ${service} has no backup configured`);
+      return 1;
+    }
+    const currentHolder = def.active?.holder ?? def.primary ?? def.host ?? null;
+    const holderAlive = args.includes("--holder-alive");
+    const nowMono = performance.now();
+    const state = readVoterState(fleetHome, service, nowMono);
+    const decision = decideVote(
+      state,
+      { candidate, term, holderAlive, currentHolder },
+      nowMono,
+    );
+    if (decision.grant) writeVoterState(fleetHome, service, decision.nextState);
+    if (args.includes("--json"))
+      o.out(
+        JSON.stringify({
+          service,
+          candidate,
+          term,
+          grant: decision.grant,
+          why: decision.why,
+        }),
+      );
+    else o.out(`${decision.grant ? "grant" : "deny"}: ${decision.why}`);
+    return decision.grant ? 0 : 1;
+  }
+  if (sub === "active") {
+    const list = readList(fleetHome);
+    if (!list) {
+      o.err(`no ${servicesPath(fleetHome)}: copy examples/services.json there`);
+      return 1;
+    }
+    const voterCount = Object.keys(list.machines ?? {}).length || undefined;
+    const only = args[1] && !args[1].startsWith("--") ? args[1] : undefined;
+    const items = list.services
+      .filter((s) => s.backup && (!only || s.name === only))
+      .map((s) => ({ name: s.name, ...activeSummary(s, voterCount) }));
+    if (args.includes("--json")) o.out(JSON.stringify({ services: items }));
+    else if (items.length === 0) o.out("no services have a backup configured");
+    else
+      for (const it of items) {
+        const note = it.notice ? ` (${it.notice})` : "";
+        o.out(
+          `${it.name}: ${it.holder ?? "unset"} (${it.role ?? "unknown"}, term ${it.term}) — ${it.reason}${note}`,
+        );
+      }
+    return 0;
+  }
   if (sub === "list") {
     if (args.includes("--check"))
       recordCheck(fleetHome, checkAll(file, run), {}, undefined, all.machines);

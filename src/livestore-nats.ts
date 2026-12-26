@@ -385,6 +385,73 @@ export async function streamSubjects(
   throw new NatsError(`could not list ${stream}: too many pages`);
 }
 
+/** Highest stream sequence currently stored in `KV_<bucket>`, or 0 when empty/missing. */
+export async function kvLastSeq(c: NatsConn, bucket: string): Promise<number> {
+  const j = api(
+    await c.request(`$JS.API.STREAM.INFO.KV_${bucket}`, "{}", 10_000),
+  );
+  const e = apiError(j);
+  if (e !== null) {
+    if (e.code === 404 || e.err === 10059) return 0;
+    throw new NatsError(
+      `could not inspect ${bucket}: error ${e.err || e.code}`,
+    );
+  }
+  return Number((j.state as { last_seq?: number } | undefined)?.last_seq ?? 0);
+}
+
+/**
+ * Read the first entry in `KV_<bucket>` at or after `seq` (using JetStream `next_by_subj: $KV.<bucket>.>`).
+ * Returns null when there are no more entries.
+ */
+export async function kvGetSeq(
+  c: NatsConn,
+  bucket: string,
+  seq: number,
+): Promise<{
+  seq: number;
+  key: string;
+  value: string;
+  deleted: boolean;
+  time: string;
+} | null> {
+  const prefix = `$KV.${bucket}.`;
+  const j = api(
+    await c.request(
+      `$JS.API.STREAM.MSG.GET.KV_${bucket}`,
+      JSON.stringify({ seq: Math.max(1, seq), next_by_subj: `${prefix}>` }),
+    ),
+  );
+  const e = apiError(j);
+  if (e !== null) {
+    if (e.code === 404 || e.err === 10037 || e.err === 10059) return null;
+    throw new NatsError(`get seq ${seq} failed: error ${e.err || e.code}`);
+  }
+  const msg = j.message as {
+    seq?: number;
+    subject?: string;
+    data?: string;
+    time?: string;
+    hdrs?: string;
+  };
+  const subj = msg.subject ?? "";
+  const key = subj.startsWith(prefix) ? subj.slice(prefix.length) : subj;
+  const deleted =
+    typeof msg.hdrs === "string" &&
+    /KV-Operation:\s*(DEL|PURGE)/i.test(
+      Buffer.from(msg.hdrs, "base64").toString("utf8"),
+    );
+  return {
+    seq: Number(msg.seq ?? seq),
+    key,
+    value: deleted
+      ? ""
+      : Buffer.from(msg.data ?? "", "base64").toString("utf8"),
+    deleted,
+    time: msg.time ?? "",
+  };
+}
+
 /** Delete one key: the same delete marker a key-value client leaves, so a watcher sees the key go. */
 export async function kvDelete(
   c: NatsConn,

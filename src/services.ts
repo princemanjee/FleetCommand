@@ -20,6 +20,7 @@ import {
   type ServicesFile,
 } from "./mac-services.ts";
 import { isPlanHome } from "./plan-home.ts";
+import { type ActiveSummary, activeSummary } from "./services-backup.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export const canon = (s: string | undefined) =>
@@ -27,6 +28,22 @@ export const canon = (s: string | undefined) =>
     .trim()
     .toLowerCase()
     .replace(/\.local$/, "");
+
+/** What the fleet calls a machine named by its Sector (`macos`) or host, when one machine matches it. */
+function fleetLabelOf(
+  name: string,
+  machines: Record<string, MachineNames> | undefined,
+): string {
+  const all = Object.entries(machines ?? {});
+  if (name === EVERY || all.some(([n]) => canon(n) === canon(name)))
+    return name;
+  const byHost = all.filter(([, m]) => canon(m.host) === canon(name));
+  if (byHost.length === 1) return (byHost[0] as [string, MachineNames])[0];
+  const bySector = all.filter(([, m]) => canon(m.sector) === canon(name));
+  return bySector.length === 1
+    ? (bySector[0] as [string, MachineNames])[0]
+    : name;
+}
 
 /** What the fleet calls this machine, from the list's own machines; else its Sector name. */
 export function hereIn(
@@ -163,6 +180,8 @@ export interface ServiceRow {
   host: string | null;
   /** The machine that stands ready to take over, or null. */
   backup: string | null;
+  /** Who is in charge and why (only when a backup is configured; null otherwise). */
+  active?: ActiveSummary | null;
   /** The machines it may run on; empty: any. */
   may_run_on: string[];
   /** The rule that locks it to its Sectors (a locked service is not movable). */
@@ -188,14 +207,36 @@ export function listRows(
     if (!cache.has(host)) cache.set(host, readCheck(fleetHome, host));
     return cache.get(host);
   };
+  const voterCount = Object.keys(file.machines ?? {}).length || undefined;
   return file.services.map((s): ServiceRow => {
-    const host = hostOf(s, fleetHome) ?? null;
+    const rawHost = hostOf(s, fleetHome) ?? null;
+    const host = rawHost ? fleetLabelOf(rawHost, file.machines) : null;
+    const backup = s.backup ? fleetLabelOf(s.backup, file.machines) : null;
+    const active = backup
+      ? activeSummary(
+          {
+            ...s,
+            primary: host,
+            backup,
+            ...(s.active
+              ? {
+                  active: {
+                    ...s.active,
+                    holder: fleetLabelOf(s.active.holder, file.machines),
+                  },
+                }
+              : {}),
+          },
+          voterCount,
+        )
+      : null;
     const may = s.may_run_on ?? (host === EVERY ? [EVERY] : []);
     const base = {
       name: s.name,
       what: s.what,
       host,
-      backup: s.backup ?? null,
+      backup,
+      ...(active ? { active } : {}),
       may_run_on: may,
       locked: s.locked ?? null,
       movable:

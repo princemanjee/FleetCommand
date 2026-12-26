@@ -58,3 +58,9 @@ The alternatives were:
 - FleetView carries a small NATS client of its own, since no npm package runs in the mod runtime. fleetctl gains the NATS JavaScript client for the feeds.
 - Values are designed per thing, never per fleet. The store's 1 MB message limit is a design rule, not a setting to raise.
 - While the store is down, another machine's change does not show anywhere until it is back. That is the owner's choice (D4) over keeping a slow fallback.
+
+## Optional backup (P27.SS1.SH2.T2)
+
+- A backup is **optional**, never required. Without one, the live store stays as described above, healthy and without a warning.
+- When a backup is configured (Mac primary, ROG backup), a strict majority of the three feeding machines decides a takeover using monotonic-clock leases, each store carries its fenced term (`_.term`) so a stale restarted container is rejected, the backup holds a running copy so each machine replays from the backup's cursor, the backup listens on its Tailscale address only, and windows find the active holder from `services.json` on their own disk without spawning a program.
+- While no store answers or only one machine is left (no majority), D4 still applies: pages draw their last saved values marked "as of <time>".

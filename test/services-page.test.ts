@@ -294,4 +294,61 @@ describe("what is picked", () => {
     expect(sv.whyNoOther(choice)).toEqual([]);
     expect(sv.alsoOn({ ...choice, primary: "every" })).toBe("every machine");
   });
+  it("shows who is in charge and why, two-machine notice, and one machine name everywhere", () => {
+    expect(sv.canonicalHost("macos", "mac-studio")).toBe("mac-studio");
+    expect(sv.canonicalHost("rog", "mac-studio")).toBe("rog");
+    const rows = sv.serviceRows(
+      {
+        this_host: "mac-studio",
+        services: [
+          {
+            name: "livestore",
+            what: "live store",
+            host: "macos",
+            backup: "rog",
+            state: "up",
+            saw: "answering",
+            active: {
+              holder: "rog",
+              role: "backup",
+              term: 3,
+              reason: "mac-studio stopped answering; 2 of 3 agreed",
+              notice: null,
+            },
+          },
+          {
+            name: "solo",
+            what: "no backup",
+            host: "macos",
+            backup: null,
+            state: "up",
+            saw: "answering",
+          },
+        ],
+      },
+      "mac-studio",
+    );
+    expect(rows[0].host).toBe("mac-studio");
+    expect(rows[0].backup).toBe("rog");
+    expect(rows[0].active.holder).toBe("rog");
+    expect(sv.activeLine(rows[0])).toBe(
+      "rog (backup) in charge · mac-studio stopped answering; 2 of 3 agreed",
+    );
+    // A service without a backup stays unchanged with no warning.
+    expect(rows[1].host).toBe("mac-studio");
+    expect(rows[1].active).toBeNull();
+    expect(sv.activeLine(rows[1])).toBe("");
+    // Two-machine notice is surfaced.
+    expect(
+      sv.activeLine({
+        active: {
+          holder: "mac-studio",
+          role: "primary",
+          term: 0,
+          reason: "mac-studio (primary) in charge",
+          notice: "a takeover needs a third machine",
+        },
+      }),
+    ).toContain("a takeover needs a third machine");
+  });
 });
