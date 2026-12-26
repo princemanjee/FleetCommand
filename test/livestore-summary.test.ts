@@ -137,6 +137,22 @@ describe("a spacedock's summary", () => {
     expect(one(s).agents.T1?.live).toBeUndefined();
   });
 
+  // Task P30.SS1.SH1.T63: every page has the same Asleep group, with since when.
+  test("lists an agent that sleeps with since when, until its Task is done", () => {
+    const s = new Summaries(() => NOW);
+    const sleptAt = "2026-12-21T14:20:00Z";
+    s.note("agents", "pc.A.T1", {
+      task: "T1",
+      name: "cmd-T1",
+      state: "done",
+      asleep: true,
+      sleptAt,
+    });
+    expect(one(s).agents.T1).toMatchObject({ asleep: true, sleptAt });
+    s.note("tasks", "pc.A.T1", { id: "T1", status: "done", title: "One" });
+    expect(one(s).agents).toEqual({});
+  });
+
   test("only a spacedock that moved is put again", () => {
     const s = new Summaries(() => NOW);
     s.note("tasks", "pc.A.T1", { id: "T1", status: "todo" });

@@ -9,15 +9,16 @@ import { h_flex, v_flex, Popover } from "gpui-base";
 import { run, shared, setShared } from "herdr";
 import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
-  liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
-  ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
+  liveAgent, currentTask, nextTask, taskWithId, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
+  ENGINES, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
-  sendStartRequest, offWord,
+  sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
- hereFleetName, agentsOf } from "./lib.js";
+ hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
+import { lastLineFrom } from "./counts.js";
 import { markManualStop, resetRestarts } from "./supervisor.js";
 import { openAgentPage } from "./toolbar.js";
 
@@ -35,14 +36,14 @@ export function agentMachines(a, p) {
   // still read "all 0" after the first fix).
   return { machines: [a.machine ?? (isLocalFleet(p.fleet) ? hereFleetName() ?? "this machine" : String(p.fleet))], allMachines: false };
 }
-const linkedTask = (p, a) => (a?.task != null ? (p.tasks ?? []).find((x) => String(x.id) === String(a.task)) ?? null : null);
+const linkedTask = (p, a) => (a?.task != null ? taskWithId(p.tasks, a.task) : null);
 // One row of data per agent (everything the table shows and sorts by).
-export function agentFacts(ws, p, a) {
-  const live = liveAgent(p, a.name);
+export function agentFacts(ws, p, a, live = liveAgent(p, a.name)) {
   const cur = currentTask(p, a.name);
   const now = live ? actCurrent(p.slug, a.name) : null;
   const items = actItems(p.slug, a.name);
-  const lastEv = [...(ws.events ?? [])].reverse().find((e) => e.from === a.name);
+  const lastEv = lastLineFrom(ws.events, a.name);
+  const linked = linkedTask(p, a), next = cur || linked ? null : nextTask(p, a.name);
   const lastT = Math.max(items[0]?.t ?? 0, lastEv ? new Date(lastEv.ts).getTime() || 0 : 0);
   const tk = actTokens(p.slug, a.name);
   // Model: what dispatch recorded first (right for remote agents too), else the newest session's or most used one.
@@ -56,11 +57,11 @@ export function agentFacts(ws, p, a) {
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
     engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
-    status: live ? (live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status) : offWord(a),
+    status: stateText(p, a, live), word: wordOf(p, a, live),
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines,
     // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
-    task: cur ? `#${cur.id} ${cur.title}` : linkedTask(p, a) ? `#${linkedTask(p, a).id} ${linkedTask(p, a).title} · ${TASK_EN[linkedTask(p, a).status] ?? linkedTask(p, a).status}` : nextTask(p, a.name) ? `Next: #${nextTask(p, a.name).id} ${nextTask(p, a.name).title}` : "",
+    task: cur ? `#${cur.id} ${cur.title}` : linked ? `#${linked.id} ${linked.title} · ${TASK_EN[linked.status] ?? linked.status}` : next ? `Next: #${next.id} ${next.title}` : "",
   };
 }
 
@@ -123,7 +124,7 @@ export function agentMachineAccess(p, a, live, allMachines = []) {
 // [key, label, width ("grow" = flexible), right-aligned, sort value, minimum view width to show]
 const COLS = [
   ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
-  ["status", "Status", 124, false, (f) => f.statusRank, 0],
+  ["status", "Status", 210, false, (f) => f.statusRank, 0],
   ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1020],
   ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 760],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
@@ -254,13 +255,48 @@ function bulkBar(ws, t, p, sel) {
       .on_click((_e, cx) => { sel.clear(); cx.notify(); }).child("Clear").child(kbd(t, "Esc")));
 }
 
+/**
+ * Task P30.SS1.SH1.T63: a project's agents as its pages list them, on every machine that holds a copy of it: { on, asleep,
+ * away, working }, facts of the crew (crew.js) and of those started by hand; `f.p` is the copy an agent is in, `f.own` whether it is `p`.
+ */
+// `brief`: without the ended ones and those last seen long ago, for a place that lists neither (the Overview's card worked out
+// every agent the project ever had, hundreds of them, at every draw: task P30.SS1.SH1.T98).
+export function projectAgents(ws, p, { brief = false } = {}) {
+  const crew = crewOfProject(p);
+  const mine = new Map(agentsOf(p).map((a) => [a.name, a]));
+  const factOf = (r, live) => {
+    const own = r.p?.slug === p.slug && mine.has(r.a.name);
+    const q = own ? p : r.p, a = own ? mine.get(r.a.name) : r.a;
+    if (own) mine.delete(r.a.name);
+    return { ...agentFacts(ws, q, a, live), p: q, own, listed: r.listed !== false };
+  };
+  const on = crew.running.map((r) => ({ ...factOf(r, crewLive(r)), works: r.state === "working", word: r.word, status: wordText(r.word) }));
+  const asleep = crew.asleep.map((r) => ({ ...factOf(r, null), status: offText(r) }));
+  if (brief) for (const r of [...crew.ended, ...crew.away.filter((m) => m.old).flatMap((m) => m.rows)]) if (r.p?.slug === p.slug) mine.delete(r.a.name);
+  const ended = (brief ? [] : crew.ended).map((r) => ({ ...factOf(r, null), word: r.word, status: offText(r) }));
+  // One whose last live sign is old keeps its row, with what it was last seen doing: it is counted nowhere.
+  const seen = brief ? [] : crew.away.filter((m) => m.old).flatMap((m) => m.rows).map((r) => ({ ...factOf(r, null), status: wordText(seenText(r)) }));
+  // The ones of a machine not heard from: nothing says whether they run, so they are named with the machine and nowhere else.
+  const away = crew.away.filter((m) => !m.old && m.rows.length);
+  for (const m of away) for (const r of m.rows) if (r.p?.slug === p.slug) mine.delete(r.a.name);
+  for (const a of mine.values()) {
+    if (brief && !a.asleep && !liveAgent(p, a.name)) continue;
+    const f = { ...agentFacts(ws, p, a), p, own: true, listed: true };
+    if (f.live) on.push({ ...f, works: false }); // started by hand, or known to this page alone
+    else (a.asleep ? asleep : ended).push({ ...f, status: offTextOf(a) });
+  }
+  return { on, seen, asleep, ended, away, working: crew.working.length };
+}
+
 // ------------------------------------------------------------ the tab
 export function agentsTab(ws, t, p) {
   const sel = selOf(ws, p);
   const W = ws.width;
   const cols = visibleCols(W);
-  const agents = agentsOf(p);
-  const facts = sortAgents(ws, p, agents.map((a) => agentFacts(ws, p, a)));
+  const A = projectAgents(ws, p);
+  const every = sortAgents(ws, p, A.on), slept = sortAgents(ws, p, A.asleep), over = sortAgents(ws, p, A.ended);
+  const agents = [...every, ...A.seen, ...slept, ...over];
+  const facts = agents.filter((f) => f.own); // the ones a selection can act on: this copy's
   const s = ws.agSort ?? { key: "status", dir: 1 };
   const all = facts.length > 0 && facts.every((f) => sel.has(f.a.name));
   const some = facts.some((f) => sel.has(f.a.name));
@@ -279,18 +315,30 @@ export function agentsTab(ws, t, p) {
       .on_click((_e, cx) => { setSort(ws, c[0]); cx.notify(); })
       .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(s.key === c[0] ? t.foreground : t.dim).hover((x) => x.text_color(t.foreground)).child(c[1]))
       .when(s.key === c[0], (el) => el.child(iconEl(s.dir > 0 ? "chevron-up" : "chevron-down", t.muted, 10))), c)));
-  const rows = facts.map((f) => row(ws, t, p, f, cols, sel.has(f.a.name), () => toggle(f.a.name)));
-  const live = facts.filter((f) => f.live).length;
+  const rowsOf = (l) => l.map((f) => row(ws, t, f.p, f, cols, f.own && sel.has(f.a.name), f.own ? () => toggle(f.a.name) : null));
+  // The ones that sleep, and the ones that ended: closed until opened. The ended ones are in no count, so theirs has no number.
+  const group = (key, id, label, l, n) => (!l.length ? [] : [h_flex().id(id).h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer().hover((x) => x.bg(t.hover))
+    .on_click((_e, cx) => { ws[key] = !ws[key]; cx.notify(); })
+    .child(iconEl(ws[key] ? "chevron-down" : "chevron-right", t.dim, 12))
+    .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
+    .when(n != null, (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)))), ...(ws[key] ? rowsOf(l) : [])]);
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${agents.length} · ${live} live`))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${every.length} running · ${A.working} working${slept.length ? ` · ${slept.length} asleep` : ""}`))
       .child(div().flex_1())
       .child(button(t, "mp-agt-add", "Add Agent", () => openForm("agent-new", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
     .child(card(t, "mp-agt").overflow_hidden()
-      .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-agt-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
-      .when(agents.length > 0, (el) => el.child(head).children(rows)))
+      .when(agents.length === 0 && !A.away.length,(el) => el.child(emptyLine(t, "mp-agt-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+      .when(agents.length > 0 || A.away.length > 0, (el) => el.child(head).children(rowsOf(every)).children(rowsOf(A.seen))
+        .children(A.away.map((m) => h_flex().id(`mp-agt-away-${m.machine}`).h(T.h.rowDense).px(T.sp.lg).gap(T.sp.sm).items_center()
+          .tooltip(m.rows.map((r) => r.a.name).join(", "))
+          .child(iconEl("alert", WARN, 12))
+          .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(machineShort(m.machine)))
+          .child(div().text_size(T.text.xs).text_color(t.dim).child(`${awayLine(m)} · ${m.rows.length} agent${m.rows.length === 1 ? "" : "s"} not counted`))))
+        .children(group("agAsleep", "mp-agt-asleep", "Asleep", slept, slept.length))
+        .children(group("agEnded", "mp-agt-ended", groupText(over), over))))
     .child(h_flex().gap(T.sp.lg).items_center().text_size(T.text.xs).text_color(t.dim)
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "Space")).child("select"))
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "↵")).child("open"))
@@ -301,7 +349,8 @@ export function agentsTab(ws, t, p) {
 
 function row(ws, t, p, f, cols, on, toggle) {
   const a = f.a;
-  const open = () => openAgentPage(p.slug, a.name, "projects");
+  const id = f.own === false ? `${p.slug}-${a.name}` : a.name;
+  const open = () => (f.listed === false ? showAgentTerminal(p, a.name, f.live) : openAgentPage(p.slug, a.name, "projects"));
   const r = RISKS.find((x) => x[0] === f.risk);
   const cellOf = (c) => {
     switch (c[0]) {
@@ -338,34 +387,35 @@ function row(ws, t, p, f, cols, on, toggle) {
   };
   const tip = (c) => c[0] === "task" ? (f.now ? f.now.text : f.task) : c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
     : c[0] === "machines" ? (f.machines.length ? f.machines.join(", ") : "No machines") : c[0] === "risk" ? r[2] : c[0] === "engine" ? `${f.engine}${f.model ? " · " + f.model : ""}` : null;
-  const el = h_flex().id(`mp-agt-r-${a.name}`).h(T.h.rowTall).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
+  const el = h_flex().id(`mp-agt-r-${id}`).h(T.h.rowTall).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
     .when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { open(); cx.notify(); })
-    .child(checkbox(t, `mp-agt-c-${a.name}`, on, false, toggle))
+    // Another machine's copy: its page opens, and it is not acted on in bulk from here.
+    .child(toggle ? checkbox(t, `mp-agt-c-${a.name}`, on, false, toggle) : div().flex_none().size(14))
     .children(cols.map((c) => {
       let x = cellOf(c);
       x = c[2] === "grow" ? x.flex_1().min_w(80) : x.flex_none().w(c[2]);
       if (c[3]) x = x.text_right().justify_end();
       const tp = tip(c);
-      return tp ? h_flex().id(`mp-agt-${c[0]}-${a.name}`).min_w(0).when(c[2] === "grow", (e) => e.flex_1()).when(c[2] !== "grow", (e) => e.flex_none()).when(c[3], (e) => e.justify_end()).tooltip(tp).child(x) : x;
+      return tp ? h_flex().id(`mp-agt-${c[0]}-${id}`).min_w(0).when(c[2] === "grow", (e) => e.flex_1()).when(c[2] !== "grow", (e) => e.flex_none()).when(c[3], (e) => e.justify_end()).tooltip(tp).child(x) : x;
     }));
   return ws.navMark(el, {
-    key: `a:${a.name}`, open, ref: { kind: "agent", slug: p.slug, name: a.name },
-    keys: { space: toggle, x: toggle },
+    key: `a:${id}`, open, ref: { kind: "agent", slug: p.slug, name: a.name },
+    keys: toggle ? { space: toggle, x: toggle } : {},
   });
 }
 
 // ------------------------------------------------------------ overview summary
 export function agentsSummary(ws, t, p) {
-  const agents = agentsOf(p);
-  const facts = agents.map((a) => agentFacts(ws, p, a));
-  const by = (k) => facts.filter((f) => (k === "stopped" ? !f.live : f.live?.status === k)).length;
-  const stats = [["working", "working", OK], ["blocked", "waiting", WARN], ["idle", "idle", "#9aa3ad"], ["done", "finished", INFO], ["stopped", "stopped", t.dim]].map(([k, label, c]) => [by(k), label, c]).filter(([n]) => n);
+  const A = projectAgents(ws, p, { brief: true });
+  const agents = [...A.on, ...A.asleep], facts = A.on;
+  const by = (k) => (k === "asleep" ? A.asleep.length : k === "working" ? A.working : facts.filter((f) => f.word === k).length);
+  const stats = [["working", OK], ["waiting", WARN], ["asks", WARN], ["error", BAD], ["starting", t.dim], ["silent", BAD], ["finished", INFO], ["asleep", t.dim]].map(([k, c]) => [by(k), wordText(k).toLowerCase(), c]).filter(([n]) => n);
   const tok = facts.reduce((s, f) => s + f.tok7, 0);
   const waiting = facts.filter((f) => f.live?.status === "blocked" || f.cur?.status === "blocked").slice(0, 3);
   const open = (_e, cx) => { openTab("agents"); cx?.notify?.(); };
   return card(t, "mp-agents").overflow_hidden()
-    .child(cardHead(t, `Agents (${agents.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
+    .child(cardHead(t, `Agents (${facts.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(open).child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open table")).child(iconEl("chevron-right", t.accent, 11))))
     .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
@@ -376,19 +426,19 @@ export function agentsSummary(ws, t, p) {
         .child(div().flex_1())
         .when(tok > 0, (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`${fmtTok(tok)} tokens · 7d`))))
       .child(h_flex().px(T.pad.card).pb(waiting.length ? T.sp.sm : T.pad.card).gap(T.sp.xs).flex_wrap()
-        .children(sortAgents({ agSort: { key: "status", dir: 1 } }, p, facts).map((f) => ws.navMark(h_flex().id(`mp-ag-chip-${f.a.name}`).h(T.h.btnSm).pl(T.sp.xs).pr(T.sp.md).gap(T.sp.sm).items_center()
+        .children(sortAgents({ agSort: { key: "status", dir: 1 } }, p, facts).map((f) => ws.navMark(h_flex().id(`mp-ag-chip-${f.p.slug}-${f.a.name}`).h(T.h.btnSm).pl(T.sp.xs).pr(T.sp.md).gap(T.sp.sm).items_center()
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
-          .on_click((_e, cx) => { openAgentPage(p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16, p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
+          .on_click((_e, cx) => { openAgentPage(f.p.slug, f.a.name, "projects"); cx.notify(); })
+          .child(agentAvatar(t, f.a.name, f.live, 16, f.p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(f.p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
-        { key: `a:${f.a.name}`, open: () => openAgentPage(p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: p.slug, name: f.a.name } }))))
+        { key: `a:${f.p.slug}:${f.a.name}`, open: () => openAgentPage(f.p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: f.p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)
         .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { openAgentPage(p.slug, f.a.name, "projects"); cx.notify(); })
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live?.status === "blocked" ? WARN : BAD))
         .child(div().flex_none().text_size(T.text.sm).font_medium().child(f.a.name))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-          .child(f.live?.status === "blocked" ? "is waiting for you" : `blocked: ${f.cur.title}${f.cur.blocked_reason ? " — " + f.cur.blocked_reason : ""}`))))
+          .child(f.live?.status === "blocked" ? "asks a question" : `blocked: ${f.cur.title}${f.cur.blocked_reason ? " — " + f.cur.blocked_reason : ""}`))))
       .when(waiting.length > 0, (e) => e.child(div().h(T.sp.md))));
 }
 

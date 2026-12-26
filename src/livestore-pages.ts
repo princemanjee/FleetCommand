@@ -311,7 +311,7 @@ export const PAGE_FIELDS: PageField[] = [
   },
   {
     page: "tasks",
-    field: "Each Task: id, title, status, priority, machine, level",
+    field: "Each Task: id, title, status, priority, order, machine, level",
     recorded: "tasks",
     bucket: "tasks",
     key: TASK,
@@ -320,6 +320,7 @@ export const PAGE_FIELDS: PageField[] = [
       "plan:title",
       "plan:status",
       "plan:priority",
+      "plan:order",
       "plan:machine",
       "plan:level",
       "plan:parent",

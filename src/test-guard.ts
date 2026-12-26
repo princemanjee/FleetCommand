@@ -17,7 +17,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   commandLinesProc,
   isDescendant,
-  programNamesWindows,
   sampleParents,
 } from "./process-tree.ts";
 
@@ -115,8 +114,8 @@ function commandLines(all: number[]): Map<number, string> {
   }
   if (process.platform === "win32") {
     // Every program asks this before its first real write; PowerShell is started only when a parent is a Bun.
-    const names = programNamesWindows();
-    if (names !== undefined)
+    const names = new Map<number, string>();
+    if (sampleParents(names) !== undefined)
       pids = pids.filter((p) => /^bun(\.exe)?$/i.test(names.get(p) ?? ""));
     if (pids.length === 0) return new Map();
   }

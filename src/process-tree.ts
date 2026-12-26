@@ -9,15 +9,18 @@ import { readdirSync, readFileSync } from "node:fs";
 
 /**
  * Parent of every process, read with no process started; `undefined` where the system
- * cannot tell (the watch then counts every new PowerShell, as before).
+ * cannot tell (the watch then counts every new PowerShell, as before). `names`, when given,
+ * gets each process's program name.
  */
-export function sampleParents(): Map<number, number> | undefined {
-  if (process.platform === "win32") return sampleParentsWindows();
+export function sampleParents(
+  names?: Map<number, string>,
+): Map<number, number> | undefined {
+  if (process.platform === "win32") return sampleParentsWindows(names);
   if (process.platform === "linux") {
-    const fromProc = sampleParentsProc();
+    const fromProc = sampleParentsProc("/proc", names);
     if (fromProc !== undefined) return fromProc;
   }
-  const r = spawnSync("ps", ["-eo", "pid=,ppid="], {
+  const r = spawnSync("ps", ["-eo", "pid=,ppid=,comm="], {
     encoding: "utf8",
     windowsHide: true,
     timeout: 30_000,
@@ -25,10 +28,11 @@ export function sampleParents(): Map<number, number> | undefined {
   if (r.error !== undefined || r.status !== 0) return undefined;
   const parents = new Map<number, number>();
   for (const line of (r.stdout ?? "").split(/\r?\n/)) {
-    const [a, b] = line.trim().split(/\s+/);
+    const [a, b, ...name] = line.trim().split(/\s+/);
     if (a === undefined || b === undefined) continue;
     if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) continue;
     parents.set(Number(a), Number(b));
+    names?.set(Number(a), name.join(" ").split("/").at(-1) ?? "");
   }
   return parents.size > 0 ? parents : undefined;
 }
@@ -40,15 +44,16 @@ export function sampleParents(): Map<number, number> | undefined {
  */
 export function sampleParentsProc(
   procDir = "/proc",
+  names?: Map<number, string>,
 ): Map<number, number> | undefined {
-  let names: string[];
+  let entries: string[];
   try {
-    names = readdirSync(procDir);
+    entries = readdirSync(procDir);
   } catch {
     return undefined;
   }
   const parents = new Map<number, number>();
-  for (const name of names) {
+  for (const name of entries) {
     if (!/^\d+$/.test(name)) continue;
     let stat: string;
     try {
@@ -60,8 +65,12 @@ export function sampleParentsProc(
       .slice(stat.lastIndexOf(")") + 1)
       .trim()
       .split(/\s+/)[1];
-    if (ppid !== undefined && /^\d+$/.test(ppid))
-      parents.set(Number(name), Number(ppid));
+    if (ppid === undefined || !/^\d+$/.test(ppid)) continue;
+    parents.set(Number(name), Number(ppid));
+    names?.set(
+      Number(name),
+      stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")")),
+    );
   }
   return parents.size > 0 ? parents : undefined;
 }
@@ -87,20 +96,9 @@ export function commandLinesProc(
  * Windows: the process snapshot from kernel32 (`wmic` is gone from current Windows, and asking
  * PowerShell would start the very process the watch looks for).
  */
-function sampleParentsWindows(): Map<number, number> | undefined {
-  const all = processesWindows();
-  return all && new Map(all.map((p) => [p.pid, p.ppid]));
-}
-
-/** Windows: the program file's name (`bun.exe`) of every process, with no program started. */
-export function programNamesWindows(): Map<number, string> | undefined {
-  const all = processesWindows();
-  return all && new Map(all.map((p) => [p.pid, p.name]));
-}
-
-function processesWindows():
-  | { pid: number; ppid: number; name: string }[]
-  | undefined {
+function sampleParentsWindows(
+  names?: Map<number, string>,
+): Map<number, number> | undefined {
   try {
     // biome-ignore lint/style/noCommonJs: bun:ffi is loaded only on Windows.
     const { dlopen, FFIType, ptr } =
@@ -122,27 +120,36 @@ function processesWindows():
     });
     const snap = k.symbols.CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
     if (snap === null || Number(snap) === -1) return undefined;
-    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32, the program
-    // file's name at 44 (260 UTF-16 characters, ended by a zero).
+    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32, program name at 44.
     const buf = new Uint8Array(568);
     const view = new DataView(buf.buffer);
     view.setUint32(0, 568, true);
-    const utf16 = new TextDecoder("utf-16le");
-    const all: { pid: number; ppid: number; name: string }[] = [];
+    const parents = new Map<number, number>();
     let ok = k.symbols.Process32FirstW(snap, ptr(buf));
     while (ok) {
-      all.push({
-        pid: view.getUint32(8, true),
-        ppid: view.getUint32(32, true),
-        name: utf16.decode(buf.subarray(44, 564)).split("\0")[0] as string,
-      });
+      parents.set(view.getUint32(8, true), view.getUint32(32, true));
+      names?.set(
+        view.getUint32(8, true),
+        Buffer.from(buf.subarray(44, 564)).toString("utf16le").split("\0")[0] ??
+          "",
+      );
       ok = k.symbols.Process32NextW(snap, ptr(buf));
     }
     k.symbols.CloseHandle(snap);
-    return all.length > 0 ? all : undefined;
+    return parents.size > 0 ? parents : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The names of the programs `pid` started that still run; `undefined` where the system cannot tell. */
+export function childNames(pid: number): string[] | undefined {
+  const names = new Map<number, string>();
+  const parents = sampleParents(names);
+  if (parents === undefined) return undefined;
+  return [...parents]
+    .filter(([child, parent]) => parent === pid && child !== pid)
+    .map(([child]) => names.get(child) || `process ${child}`);
 }
 
 /** True when `pid` is `root` or one of its descendants in `parents`. */

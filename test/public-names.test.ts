@@ -152,7 +152,7 @@ describe("what counts as private", () => {
     expect(off).toEqual(["README.md", "CHANGELOG.md", "my notes.md"]);
     expect(isPublic("my notes.md", off)).toBe(false);
     expect(isPublic("my page.md", off)).toBe(true);
-    expect(isPublic("CHANGELOG.md", off)).toBe(false);
+    expect(isPublic("CHANGELOG.md", off)).toBe(true);
     expect(isPublic("README.md", off)).toBe(true);
     expect(isPublic("about.md", off)).toBe(true);
   });

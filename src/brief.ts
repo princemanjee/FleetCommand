@@ -12,6 +12,7 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import { countedPriority } from "./plan-order.ts";
 import {
   article,
   findItem,
@@ -270,7 +271,7 @@ export function renderBrief(input: BriefInput): string {
     `  ${rea ? "You are to study a program with REA's tools, plan, build and check what you find; the work ships from your berth." : BRIEF_TEMPLATES.aim[kind]}`,
     `  id: ${item.id}`,
     `  title: ${item.title}`,
-    `  priority: ${item.priority ?? "normal"}`,
+    `  priority: ${countedPriority(plan, item).priority}`,
     `  status: ${item.status}`,
     `  depends on: ${dependenciesOf(plan, item)}`,
   ];
