@@ -1,6 +1,6 @@
 # FleetCommand Handoff: QPU-Derived Improvements
 
-Nov 29, 2026 · @Prince Rehman Manjee
+Nov 29, 2026 · the owner
 
 ## Mission and scope
 
@@ -32,15 +32,15 @@ Every agent working this handoff follows these rules; they exist because earlier
 2. **Discover before building.** Phase 0 runs first. If a capability already exists in FleetCommand, OmniRoute or MemPalace, configure it instead of rebuilding it.
 3. **Deterministic by default.** Same input, same cache key, same ranked output. No jitter, random picks or output rewording anywhere in these workstreams.
 4. **No QPU code.** Implement from the ideas. Cite the QPU.js line range an idea came from in the commit message or PR description.
-5. **Do not fork MemPalace casually.** Prefer its plugin points, MCP tools, config and backend interface. A change to upstream code needs Prince's yes first.
-6. **Ask when intent is unclear.** If a task can be read two ways, stop and ask Prince rather than picking one.
+5. **Do not fork MemPalace casually.** Prefer its plugin points, MCP tools, config and backend interface. A change to upstream code needs the owner's yes first.
+6. **Ask when intent is unclear.** If a task can be read two ways, stop and ask the owner rather than picking one.
 7. **Report what was done, not what was intended.** If a step was skipped or partial, say so plainly.
-8. **Log your own mistakes.** Append each one to Prince's central error log (C:\\Users\\princ\\.claude\\FAILURE-LOG.md) the moment it is noticed, with date, project, what was claimed, what was true and the cause.
+8. **Log your own mistakes.** Append each one to the owner's central error log (`FAILURE-LOG.md`) the moment it is noticed, with date, project, what was claimed, what was true and the cause.
 9. **No em dashes** in any prose, docs, comments or commit messages.
 
 ## Phase 0: discovery before building
 
-Phase 0 produces one written report and no code; Workstreams A to C do not start until Prince has read it. Each task names what to record.
+Phase 0 produces one written report and no code; Workstreams A to C do not start until the owner has read it. Each task names what to record.
 
 - [ ] **P0.1 FleetCommand call map.** Find every place FleetCommand sends a request to a model. Record the language, the client library, the model per call site, and whether a request passes through OmniRoute.
 - [ ] **P0.2 Spend profile.** From logs or a 7-day sample, record requests and tokens per call site and per model. Rank call sites by tokens. If no logs exist, add request logging first and say so.
@@ -49,7 +49,7 @@ Phase 0 produces one written report and no code; Workstreams A to C do not start
 - [ ] **P0.5 OmniRoute overlap.** Check the installed OmniRoute version and config for routing strategies, prompt compression and any response or semantic cache. A third-party listing describes a Redis-backed semantic cache, but the part of the README read for this handoff did not mention one. Record what is actually present and enabled.
 - [ ] **P0.6 MemPalace build.** Record the version, whether it is upstream or a fork, the backend, the embedding model, and whether "Hybrid v4" and LLM rerank are on for normal `mempalace search`.
 - [ ] **P0.7 Knowledge graph state.** Count triples in the knowledge graph and record how existing ones were added (manual `kg_add`, an agent, or automatic). Check the installed source for any existing triple extraction before Workstream C.
-- [ ] **P0.8 Retrieval baseline.** Build a test set of at least 50 real queries Prince would ask MemPalace, each with the drawer IDs that should come back. Record recall at 5 and recall at 10 with current settings. Prince reviews the set before it is used.
+- [ ] **P0.8 Retrieval baseline.** Build a test set of at least 50 real queries the owner would ask MemPalace, each with the drawer IDs that should come back. Record recall at 5 and recall at 10 with current settings. The owner reviews the set before it is used.
 
 The report ends with a go or no-go recommendation per workstream, based on P0.3, P0.4, P0.5 and P0.8.
 
@@ -66,7 +66,7 @@ A hit at A2, A3 or A4 ends the request; only a miss on all three reaches the rou
 - [ ] **A1 Normalizer and cache key.** Produce a canonical request: trimmed, whitespace collapsed, number words mapped to digits, volatile fields (timestamps, request IDs) removed. The key is a hash of the normalized prompt plus model, system-prompt hash, tool-schema version and temperature. A key that ignores context will serve wrong answers.
 - [ ] **A2 Deterministic short-circuits.** Handlers for arithmetic (a safe expression parser, never `eval`), fixed lookups from a config table, and template replies for confirmations. A handler fires only on an exact pattern match. Every short-circuit is logged with the handler name.
 - [ ] **A3 Exact cache.** Local SQLite table: key, response, model, created, last hit, hit count, TTL, source version. Cache only call sites that opt in, and never a turn that triggers tool calls with side effects.
-- [ ] **A4 Semantic cache.** Embedding similarity over prior prompts, scoped per call site and model. Reuse the embedding model MemPalace already runs locally (P0.6) rather than adding one. Tune the threshold on labeled pairs from P0.3 and keep a false-positive audit log. Library choice is a decision for Prince.
+- [ ] **A4 Semantic cache.** Embedding similarity over prior prompts, scoped per call site and model. Reuse the embedding model MemPalace already runs locally (P0.6) rather than adding one. Tune the threshold on labeled pairs from P0.3 and keep a false-positive audit log. Library choice is a decision for the owner.
 - [ ] **A5 Rule router.** Ordered pattern-to-target rules, each with a stable ID, first match wins, default falls through to today's behavior. If OmniRoute already routes these calls (P0.5), write rules as OmniRoute config instead.
 - [ ] **A6 In-flight dedup and invalidation.** QPU's fire-once idea, inverted: identical requests in flight share one model call; bumping a source version invalidates every entry tied to it.
 
@@ -94,7 +94,7 @@ Fill MemPalace's existing temporal knowledge graph automatically from drawers, w
 - [ ] **C4 Review gate.** Only candidates above a confidence threshold are written. Anything below it, or anything that conflicts with a current triple, goes to a review queue. Nothing is invalidated automatically.
 - [ ] **C5 Write with provenance.** Use MemPalace's own knowledge-graph add operation and store the source drawer ID with each triple. Workstream B3 depends on that link.
 
-Extraction is evaluated on 100 hand-labeled drawers chosen with Prince. Precision is reported before recall, because a wrong fact in the graph costs more than a missing one.
+Extraction is evaluated on 100 hand-labeled drawers chosen with the owner. Precision is reported before recall, because a wrong fact in the graph costs more than a missing one.
 
 ## Do not port
 
@@ -111,24 +111,24 @@ These QPU behaviors stay out of every workstream, because each one breaks cachin
 
 ## Acceptance criteria and metrics
 
-A task is done only when its metric is measured on real traffic or the P0.8 test set and beats the Phase 0 baseline. Numeric pass bars are left for Prince to set once the baseline exists; none are guessed here.
+A task is done only when its metric is measured on real traffic or the P0.8 test set and beats the Phase 0 baseline. Numeric pass bars are left for the owner to set once the baseline exists; none are guessed here.
 
 | Area | Metric | How it is measured | Pass bar |
 | --- | --- | --- | --- |
-| A, all | Tokens avoided per day | Sum of tokens the layer answered without a model call, from A's metrics | Set by Prince after P0.2 |
-| A3, A4 | Cache hit rate | Hits divided by eligible requests, per call site | Set by Prince after P0.3 |
-| A4 | False-positive rate | Manual audit of a random 50 semantic hits per week | Set by Prince; zero tolerance on side-effect call sites |
+| A, all | Tokens avoided per day | Sum of tokens the layer answered without a model call, from A's metrics | Set by the owner after P0.2 |
+| A3, A4 | Cache hit rate | Hits divided by eligible requests, per call site | Set by the owner after P0.3 |
+| A4 | False-positive rate | Manual audit of a random 50 semantic hits per week | Set by the owner; zero tolerance on side-effect call sites |
 | A2 | Short-circuit errors | Handler answers that differ from the model's answer on a replayed sample | Zero |
-| A, all | Added latency on a miss | p50 and p95 before and after, same sample | Set by Prince |
+| A, all | Added latency on a miss | p50 and p95 before and after, same sample | Set by the owner |
 | B | Recall at 5 and at 10 | P0.8 test set, before and after each stage | Higher than baseline, or the stage is not merged |
 | B3 | Contradicted results in top 5 | Count of drawers asserting invalidated facts in the top 5, P0.8 set | Lower than baseline |
 | B, all | Determinism | Same query run 10 times returns the same ranked IDs | Identical every run |
-| C | Triple precision | Correct triples divided by triples written, on the 100 labeled drawers | Set by Prince |
+| C | Triple precision | Correct triples divided by triples written, on the 100 labeled drawers | Set by the owner |
 | C | Provenance coverage | Share of new triples carrying a source drawer ID | 100% |
 
 Every report states the sample size and the date range it covers.
 
-## Decisions for Prince
+## Decisions for the owner
 
 Five choices are his to make; agents stop and ask at each one rather than choosing.
 
@@ -136,7 +136,7 @@ Five choices are his to make; agents stop and ask at each one rather than choosi
 - [ ] **Semantic cache library for A4:** RedisVL `SemanticCache` (needs Redis 8 or Redis Cloud), GPTCache's get and set API (maintainers no longer add support for new APIs or models), OmniRoute's own cache if P0.5 finds one, or a small in-house index on MemPalace's embedding model.
 - [ ] **Where the router lives:** FleetCommand rules or OmniRoute config, depending on P0.5.
 - [ ] **Upstream changes to MemPalace:** whether B or C may ever modify MemPalace itself, or must stay a wrapper.
-- [ ] **Pass bars** for every metric marked "Set by Prince" in the acceptance table.
+- [ ] **Pass bars** for every metric marked "Set by the owner" in the acceptance table.
 
 ## Sources
 

@@ -5,14 +5,14 @@
 The PC reaches the Mac Studio with Windows' own OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`). The host block sits in `%USERPROFILE%\.ssh\config`:
 
 ```
-Host macstudios-mac-studio
-  HostName 10.0.0.214
-  User macstudio
-  HostKeyAlias MacStudios-Mac-Studio.local
+Host my-mac
+  HostName 192.0.2.10
+  User me
+  HostKeyAlias my-mac.local
   BatchMode yes
 ```
 
-- The `Host` name matches the machine name herdr-core gives the Mac (`hc machine ls` shows `macstudios-mac-studio`).
+- The `Host` name matches the machine name herdr-core gives the Mac (`hc machine ls` shows `my-mac`).
 - `HostName` is the Mac's LAN address. The `.local` name often fails to resolve from Windows.
 - `HostKeyAlias` lets the address and the `.local` name share one `known_hosts` entry.
 - `BatchMode yes`: ssh never asks for a password. The tunnel and `hc exec --on` need key login, so the PC's public key must be in the Mac's `~/.ssh/authorized_keys`. The block names no `IdentityFile`, so OpenSSH's default keys (`%USERPROFILE%\.ssh\id_ed25519` and the rest) are tried.
@@ -20,14 +20,14 @@ Host macstudios-mac-studio
 Check it from PowerShell:
 
 ```powershell
-ssh macstudios-mac-studio "echo ok"
+ssh my-mac "echo ok"
 hc machine ls
 ```
 
 To run a command on the Mac with the Mac's tools on its `PATH`:
 
 ```powershell
-ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
+ssh my-mac 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
 ```
 
 Use single quotes in PowerShell, so that `$HOME` and `$PATH` reach the Mac's shell unexpanded.
