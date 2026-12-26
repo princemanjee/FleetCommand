@@ -36,6 +36,14 @@ import {
   loadCharter,
   SHIP_CLASSES,
 } from "./charter.ts";
+import {
+  type ActiveTask,
+  activeTasks,
+  clashWith,
+  comparableFiles,
+  noFilesLine,
+  taskFiles,
+} from "./clashes.ts";
 import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
 import {
   type Asked,
@@ -43,9 +51,15 @@ import {
   DIRECTOR_SENDER,
   type DirectorQuestion,
   type FirstMateTarget,
+  machineOfQuestion,
+  NotSentError,
   questionLine,
+  questionMachine,
+  questionRequest,
+  readQuestions,
   recordHandOff,
   type Told,
+  type Tried,
   type WaitingFor,
 } from "./director-handoff.ts";
 import {
@@ -65,6 +79,7 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
+import { startsAsScout } from "./dispatch-template.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -77,7 +92,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
-import { ackInbox, sendInbox } from "./inbox.ts";
+import { ackInbox, listInbox, sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -90,6 +105,7 @@ import {
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
+import { countedPriority, priorityRank } from "./plan-order.ts";
 import { findItem, type PlanItem, readPlan, setItem } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
@@ -100,6 +116,7 @@ import {
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
 import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -134,6 +151,7 @@ export interface ReadyTask {
   root: string;
   id: string;
   title: string;
+  /** The most urgent of its own and those of its Ship, Space Station and Planet (src/plan-order.ts). */
   priority: string;
   /** The class the Task names, when it names one: it gets that class only. */
   namesClass?: string;
@@ -144,6 +162,8 @@ export interface ReadyTask {
   modelClass?: string;
   /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
   avoidLocal?: boolean;
+  /** The files it says it will change (task P30.SS1.SH1.T92); absent for one that changes none. */
+  files?: string[];
 }
 
 /**
@@ -238,21 +258,13 @@ interface Route {
   model?: string;
 }
 
-const PRIORITY_RANK: Record<string, number> = {
-  urgent: 0,
-  high: 1,
-  normal: 2,
-  low: 3,
-};
-
 /** Sort ready Tasks of every spacedock together: priority first, then the order each plan gave. */
 export function byPriority(tasks: readonly ReadyTask[]): ReadyTask[] {
   return tasks
     .map((t, i) => ({ t, i }))
     .sort(
       (a, b) =>
-        (PRIORITY_RANK[a.t.priority] ?? 2) -
-          (PRIORITY_RANK[b.t.priority] ?? 2) || a.i - b.i,
+        priorityRank(a.t.priority) - priorityRank(b.t.priority) || a.i - b.i,
     )
     .map((x) => x.t);
 }
@@ -382,6 +394,22 @@ export function planStarts(input: PlanInput): {
   const skips: Skip[] = [];
 
   for (const task of input.tasks) {
+    // Two ready Tasks that change the same files do not start in one pass (task P30.SS1.SH1.T92).
+    const beside = clashWith(
+      task.id,
+      task.files ?? [],
+      starts
+        .filter((s) => s.task.root === task.root)
+        .map((s) => ({
+          task: s.task.id,
+          status: "starts now",
+          files: s.task.files ?? [],
+        })),
+    );
+    if (beside !== undefined) {
+      skips.push({ task, why: beside });
+      continue;
+    }
     const routes = routesFor(def, task);
     const notes: string[] = [];
     const note = (s: string) => {
@@ -689,6 +717,7 @@ export function readyForDirector(
     slug,
   ) => templateModelOf(root, slug),
 ): ReadyTask[] {
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
   return readyTasksFor(plan)
     .filter(
       (i) =>
@@ -708,7 +737,7 @@ export function readyForDirector(
         root,
         id: i.id,
         title: i.title,
-        priority: i.priority ?? "normal",
+        priority: countedPriority(plan, i, byId).priority,
         ...(cls === undefined ? {} : { namesClass: cls }),
         ...(i.machine === undefined ? {} : { machine: i.machine }),
       };
@@ -746,6 +775,7 @@ export function readLoginBook(fleetHome: string): LoginBook {
 export function writeLoginBook(fleetHome: string, book: LoginBook): void {
   const file = loginBookPath(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(book, null, 2)}\n`);
 }
 
@@ -808,6 +838,50 @@ const lastLine = (s: string): string =>
     .map((l) => l.trim())
     .filter((l) => l !== "")
     .at(-1) ?? "";
+
+/** Runs a fleetctl command on another machine, by that machine's own fleetctl. */
+export const fleetctlOnMachine = (
+  core: string,
+  args: string[],
+): Promise<{ code: number | null; out: string }> =>
+  runProgram([...selfCommand(), "--fleet", core, ...args], 120_000);
+
+/** The number of the message that carries a request id, when it is still to be handled. */
+const lineOf = (
+  messages: readonly { num: number; request: string; handled?: boolean }[],
+  request: string,
+): number | undefined =>
+  messages.find((m) => m.request === request && m.handled !== true)?.num;
+
+/**
+ * The core name of the other machine whose Director holds a question, from its id; undefined when it is this
+ * machine's own, or an id from before ids named a machine.
+ */
+export function questionHolder(
+  id: string,
+  fleetHome: string,
+  self: string = thisSector({ fleetHome }),
+): string | undefined {
+  const named = machineOfQuestion(id);
+  if (named === undefined || named === questionMachine(self)) return undefined;
+  const low = id.toLowerCase();
+  if (readQuestions(fleetHome).some((q) => q.id.toLowerCase() === low))
+    return undefined;
+  for (const s of listSpacedocks({ fleetHome })) {
+    if (!s.exists || s.status === "paused") continue;
+    let def: DirectorDef | undefined;
+    try {
+      def = loadCharter(s.path).charter.director;
+    } catch {
+      continue; // not a readable charter: the next spacedock
+    }
+    if (def === undefined) continue;
+    const m = def.machines.find((x) => questionMachine(x.name) === named);
+    if (m === undefined) break;
+    return isSelfMachine(m, self) ? undefined : coreName(m);
+  }
+  return named;
+}
 
 /** Finds a program: its full path (null when nowhere) and the PATH to run it with. */
 export type FindLoginProgram = (program: string) => {
@@ -1088,16 +1162,21 @@ export interface DirectorDeps {
   closeWorker?: (address: string) => Promise<void>;
   /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
   releaseTask?: (root: string, id: string) => Promise<void>;
+  /** Runs a fleetctl command on another machine; default `fleetctlOnMachine`. */
+  fleetctlOn?: (
+    core: string,
+    args: string[],
+  ) => Promise<{ code: number | null; out: string }>;
   /**
    * Puts a question's line in the inbox of the First Mate on a machine (task P28.SS1.SH1.T2) and rejects when it
    * could not; default: this machine's inbox, or another machine's through its own fleetctl.
    */
   tellFirstMate?: (
-    target: FirstMateTarget,
+    target: Tried,
     q: DirectorQuestion,
   ) => Promise<{ root: string; inbox: string; num: number }>;
-  /** Clears a line told earlier, once its question is answered or closed; default: an inbox acknowledge there. */
-  clearTold?: (told: Told) => Promise<void>;
+  /** Clears a question's line, once it is answered or closed; default: an inbox acknowledge there. */
+  clearTold?: (line: Told | Tried, q: DirectorQuestion) => Promise<void>;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
@@ -1542,6 +1621,7 @@ export async function runDirectorPass(
       continue;
     }
     if (plan === undefined) continue;
+    let active: ActiveTask[] | undefined;
     for (const t of readyForDirector(plan, d.name, d.root, (id) =>
       liveTasks.has(`${d.name}#${id}`),
     )) {
@@ -1555,7 +1635,29 @@ export async function runDirectorPass(
         unplanned.push({ task: t, why: refusal });
         continue;
       }
-      ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
+      const local = cloudOnly.has(taskKey(t)) ? { avoidLocal: true } : {};
+      const item = findItem(plan, t.id);
+      if (startsAsScout(d.root, item)) {
+        ready.push({ ...t, ...local });
+        continue;
+      }
+      // Nor one that changes the files of an unmerged Task, or does not say what it changes (task P30.SS1.SH1.T92).
+      const listed = taskFiles(item.desc);
+      let files: string[] = [];
+      let clash: string | undefined;
+      if (listed === undefined) clash = noFilesLine(t.id);
+      else
+        try {
+          files = await comparableFiles(d.root, listed);
+          if (files.length > 0) {
+            active ??= await activeTasks(d.root, plan);
+            clash = clashWith(t.id, files, active);
+          }
+        } catch (e) {
+          clash = `its clashes could not be checked: ${(e as Error).message}`;
+        }
+      if (clash === undefined) ready.push({ ...t, ...local, files });
+      else unplanned.push({ task: t, why: clash });
     }
   }
 
@@ -1587,8 +1689,10 @@ export async function runDirectorPass(
   // the Orchestrator is asked, once per cause. A full queue is no question, and a Task dispatch
   // itself refuses (the plan gate) is not a placement.
   const askWaiting = async (dryRun: boolean) => {
+    const fleetctlOn = deps.fleetctlOn ?? fleetctlOnMachine;
     const w = await askAboutWaiting({
       fleetHome,
+      machine: def.machines.find((m) => isSelfMachine(m, self))?.name ?? self,
       now,
       waitMinutes: def.director_wait_minutes,
       skips: waiting,
@@ -1601,34 +1705,30 @@ export async function runDirectorPass(
         deps.tellFirstMate ??
         (async (target, q) => {
           const inbox = machineInbox(target.machine);
-          const first = q.tasks[0];
-          if (first === undefined) throw new Error(`${q.id} names no Task`);
           const line = questionLine(q);
+          const request = questionRequest(q);
           if (target.core === undefined) {
-            const sent = await sendInbox(first.root, inbox, line, {
+            const sent = await sendInbox(target.root, inbox, line, {
               from: DIRECTOR_SENDER,
+              request,
             });
-            return { root: first.root, inbox, num: sent.num };
+            return { root: target.root, inbox, num: sent.num };
           }
           // Another machine's inbox is written there, by its own fleetctl, in the folder it registered.
-          const where = await rootOn(target.core, first.spacedock);
-          if ("error" in where) throw new Error(where.error);
-          const r = await runProgram(
-            [
-              ...selfCommand(),
-              "--fleet",
-              target.core,
-              "inbox",
-              "send",
-              inbox,
-              line,
-              "--from",
-              DIRECTOR_SENDER,
-              "--root",
-              where.root,
-            ],
-            120_000,
-          );
+          const where = await rootOn(target.core, target.spacedock);
+          if ("error" in where) throw new NotSentError(where.error);
+          const r = await fleetctlOn(target.core, [
+            "inbox",
+            "send",
+            inbox,
+            line,
+            "--from",
+            DIRECTOR_SENDER,
+            "--request",
+            request,
+            "--root",
+            where.root,
+          ]);
           const sent = /sent (\d+)/.exec(r.out);
           if (r.code !== 0 || sent === null)
             throw new Error(
@@ -1639,30 +1739,42 @@ export async function runDirectorPass(
         }),
       clear:
         deps.clearTold ??
-        (async (told) => {
-          if (told.core === undefined) {
-            await ackInbox(told.root, told.inbox, told.num);
+        (async (line, q) => {
+          const there = line.core;
+          if (there === undefined) {
+            const inbox =
+              "num" in line ? line.inbox : machineInbox(line.machine);
+            const num =
+              "num" in line
+                ? line.num
+                : lineOf(listInbox(line.root, inbox), questionRequest(q));
+            if (num !== undefined) await ackInbox(line.root, inbox, num);
             return;
           }
-          const r = await runProgram(
-            [
-              ...selfCommand(),
-              "--fleet",
-              told.core,
-              "inbox",
-              "ack",
-              told.inbox,
-              String(told.num),
-              "--root",
-              told.root,
-            ],
-            120_000,
-          );
-          if (r.code !== 0)
-            throw new Error(
-              lastLine(r.out) ||
-                `inbox ack on ${told.core} ended with ${r.code ?? "a time-out"}`,
-            );
+          const inboxThere = async (verb: string, ...args: string[]) => {
+            const r = await fleetctlOn(there, ["inbox", verb, ...args]);
+            if (r.code !== 0)
+              throw new Error(
+                lastLine(r.out) ||
+                  `inbox ${verb} on ${there} ended with ${r.code ?? "a time-out"}`,
+              );
+            return r.out;
+          };
+          if ("num" in line) {
+            const { inbox, num, root } = line;
+            await inboxThere("ack", inbox, String(num), "--root", root);
+            return;
+          }
+          // Sent there without a reply: its number is found by the request id, if it arrived at all.
+          const where = await rootOn(there, line.spacedock);
+          if ("error" in where) throw new Error(where.error);
+          const inbox = machineInbox(line.machine);
+          const at = ["--root", where.root];
+          const text = await inboxThere("list", inbox, "--json", ...at);
+          const listed = JSON.parse(text.slice(Math.max(0, text.indexOf("["))));
+          const num = lineOf(listed, questionRequest(q));
+          if (num !== undefined)
+            await inboxThere("ack", inbox, String(num), ...at);
         }),
       ...(deps.log === undefined ? {} : { log: deps.log }),
     });

@@ -10,6 +10,7 @@
 // Standard library only.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** What one local request may take: a 64k-token prompt on a 30B model needs minutes, not 110 s. */
 export const LOCAL_REQUEST_TIMEOUT_MS = 600_000;
@@ -119,6 +120,7 @@ export function writeCapacity(
   const p = capacityPath(fleetHome);
   mkdirSync(dirname(p), { recursive: true });
   const tmp = `${p}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify({ measuredAt, machines }, null, 2)}\n`);
   renameSync(tmp, p);
 }
@@ -152,6 +154,7 @@ export function writeCloudOnly(fleetHome: string, keys: Set<string>): void {
   const p = cloudOnlyPath(fleetHome);
   mkdirSync(dirname(p), { recursive: true });
   const tmp = `${p}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify([...keys].sort(), null, 2)}\n`);
   renameSync(tmp, p);
 }

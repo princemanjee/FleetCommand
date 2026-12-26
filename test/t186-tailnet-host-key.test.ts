@@ -168,6 +168,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       addresses: () => [ROG_TS.ip],
       tailscale: () => ROG_TS,
       tailscalePeers: () => peers,
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return true;
@@ -213,6 +214,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
         ...PEERS,
         { name: "other.tail0000.ts.net", ips: [ROG_TS.ip] },
       ],
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return false;
@@ -274,8 +276,9 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
         return true;
       },
     });
-    // The name is looked at first; once it is found changed nothing more is asked.
-    expect(checked).toEqual([`tester@${MAC_TS}`]);
+    // The home addresses are looked at as each is refused (task P30.SS1.SH1.T78). Of the Tailscale ones the name is
+    // looked at first; once it is found changed nothing more is asked.
+    expect(checked).toEqual(["tester@studio.local", `tester@${MAC_TS}`]);
     // Nothing was recorded, the address was not tried a second time, and the name not at all.
     expect(learned).toEqual([]);
     expect(f.added.filter((t) => t === `tester@${MAC_IP}`)).toHaveLength(1);
@@ -428,6 +431,7 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
       incoming: { schema_version: 1, members: [mac()] },
       addresses: () => ["192.168.1.20"],
       tailscale: () => undefined,
+      checkHostKey: async () => "unknown",
       learnHostKey: async (t) => {
         learned.push(t);
         return true;

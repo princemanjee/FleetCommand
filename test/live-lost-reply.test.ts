@@ -67,7 +67,7 @@ describe("a write the socket never completes", () => {
     const reads = [{ bucket: "tasks", filter: "mac.Alpha.>" }];
     const first = await client.pollOne(reads);
     expect(first.ok).toBe(false);
-    expect(String(first.error)).toContain("300 ms");
+    expect(String(first.error)).toContain("no answer to CONNECT");
     stuck = false;
     expect((await client.pollOne(reads)).ok).toBe(true);
     expect(values.keys("tasks").length).toBe(ITEMS);

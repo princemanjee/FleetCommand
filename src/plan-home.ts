@@ -57,6 +57,7 @@ import {
 } from "./plan-unreadable.ts";
 import { mergePlanTexts, type OtherSide } from "./private-share.ts";
 import { isSectorName } from "./sector-names.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The plan home named in the fleet settings, or undefined when none is set. */
 export function planHome(o: FleetHomeOptions = {}): string | undefined {
@@ -158,6 +159,7 @@ function snapshotHere(root: string): HereSnapshot {
 }
 
 function writeAtomic(file: string, text: string): void {
+  refuseRealWrite(file, "a real project's shared plan");
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
   try {

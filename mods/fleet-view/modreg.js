@@ -14,15 +14,29 @@ export function registerMod(name, ns) {
   REG[name] = ns;
 }
 
+/** Herdr starts a window's mods again at most once a minute (herdr-app src/window.rs, recover_mods); a little over that. */
+export const FRESH_AFTER_MS = 65000;
+/** A change being written that only this runtime knows of: +1 when it begins, -1 when it ends. None is cut off by an update. */
+export function holdRuntime(n) { globalThis.__fvHeld = Math.max(0, (globalThis.__fvHeld ?? 0) + n); }
+
 /**
  * The views main.js hands Herdr: the ones this window loaded for build `id`, else what `load()` gives, kept for the next
  * time. "dev" (a source checkout) is always loaded.
+ *
+ * Another build in a window that has one (an update, task P30.SS1.SH1.T94) is not loaded beside it: the script runtime never
+ * lets go of a module, so each update cost the window's heap some 10 MiB for good, up to the ceiling where herdr-app 0.1.21
+ * crashes. For an error that says "out of memory" Herdr closes every mod of the window and loads them in a new runtime
+ * (terminals stay), which reads the new build. It does so once a minute at most: a runtime younger than that, or one with a
+ * change still being written, loads the build in place.
  */
-export async function viewsOf(id, load) {
+export async function viewsOf(id, load, now = Date.now()) {
   const have = globalThis.__fvViews;
   if (have && id !== "dev" && have.id === id) return have.views;
+  const since = have ? have.since ?? 0 : now; // a build from before this one kept no time: old enough
+  if (have && id !== "dev" && now - since >= FRESH_AFTER_MS && !globalThis.__fvHeld)
+    throw new Error("FleetView was updated: it starts again in a new script runtime, so the old build is not kept beside it (out of memory otherwise)");
   const views = load();
-  globalThis.__fvViews = { id, views }; // the promise: two blocks mounted at once share one load
+  globalThis.__fvViews = { id, views, since }; // the promise: two blocks mounted at once share one load
   try {
     return await views;
   } catch (e) {

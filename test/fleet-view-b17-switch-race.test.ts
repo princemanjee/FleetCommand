@@ -139,4 +139,34 @@ describe("switching spacedocks quickly (B17)", () => {
     );
     expect(reads).toEqual(programs);
   });
+
+  it("a page made anew by a switch of the look has the open project's last lines from its first draw (P30.SS1.SH1.T64)", async () => {
+    const fast = lib.cachedSpacedock("fastdock");
+    const slow = lib.cachedSpacedock("slowdock");
+    const lines = [{ id: "m1", ts: "2026-12-26T01:00:00Z", text: "made up" }];
+    lib.keepLists({ lines: { slug: fast.slug, events: lines } });
+    const opened = async (slug: string) => {
+      sharedStore.set("mp.view", { kind: "project", slug, tab: "overview" });
+      const w = Object.create(ws.Workspace.prototype);
+      Object.assign(w, { usage: {}, projects: [], events: [] });
+      const drawn: unknown[] = [];
+      const cx = {
+        notify: () => {
+          if (w.project) drawn.push([w.eventsOf, w.events]);
+        },
+        spawn: (fn: (c: unknown) => unknown) => fn(cx),
+      };
+      await w.reload(cx);
+      return { w, first: drawn[0] };
+    };
+    expect((await opened(fast.slug)).first).toEqual([fast.slug, lines]);
+    // Another project's lines are never taken for this one's, and its own are kept once they are read.
+    const other = await opened(slow.slug);
+    expect(other.first).toEqual([null, []]);
+    expect(lib.keptLists().lines).toEqual({
+      slug: slow.slug,
+      events: other.w.events,
+    });
+    lib.keptLists().lines = undefined;
+  });
 });

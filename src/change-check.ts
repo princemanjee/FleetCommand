@@ -41,6 +41,7 @@ import {
   type WakeQueuePaths,
   withdrawWakes,
 } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The ledger kind of a sweep the change check skipped. */
 export const SWEEP_SKIPPED_KIND = "supervisor.sweep_skipped";
@@ -245,6 +246,7 @@ function writeSweep(fleetHome: string, r: SweepRecord): void {
   const file = sweepFile(fleetHome);
   mkdirSync(join(fleetHome, "watcher"), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(r)}\n`);
   renameSync(tmp, file);
 }

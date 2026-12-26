@@ -45,6 +45,7 @@ import {
   type WakeEntry,
   wakeQueuePaths,
 } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export { ANSWER_REASON };
 /** The wake state of an owner's answer. */
@@ -115,6 +116,7 @@ function writeState(fleetHome: string, state: AnswerState): void {
   mkdirSync(join(fleetHome, "watcher"), { recursive: true });
   const file = answerWakesState(fleetHome);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ since: state.since, told: state.told.slice(-MAX_TOLD) })}\n`,
