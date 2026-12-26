@@ -2014,7 +2014,9 @@ Plan task 70. Three read-only commands, each with `--json`, none of which needs 
 
 `src/session-logs.ts` reads Claude Code logs (`~/.claude/projects/**/*.jsonl`) and Codex logs (`~/.codex/sessions/**/*.jsonl`) incrementally. A cache in the fleet home (`usage-cache.json`) holds, for each log, the bytes already read and their totals, so a later run reads only what was appended; a log that shrank is read again from the start, and a half-written last line waits for the next run.
 
-The check is `bun test test/reports.test.ts`, the same in PowerShell and zsh: it runs against fixture logs and a scratch repository.
+A log is never held whole (task P30.SS1.SH1.T105): `linesInParts` in `src/token-readings.ts` reads it a megabyte at a time, and only a line that can count is decoded and parsed (`COUNTED` in `src/session-logs.ts`; also a line that names a folder, until the session's folder is known). A new kind of line to count needs its word there, or it is passed over. `test/usage-memory.test.ts` fails when the peak memory grows with the number of logs or their size.
+
+The check is `bun test test/reports.test.ts test/usage-memory.test.ts`, the same in PowerShell and zsh: it runs against fixture logs and a scratch repository.
 
 ## StarFleet Command service check
 
