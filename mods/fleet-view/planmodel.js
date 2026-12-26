@@ -31,7 +31,7 @@ export function rollUpStatuses(items) {
   const list = arr(items);
   const kids = new Map();
   for (const i of list) if (i?.parent != null) (kids.get(String(i.parent)) ?? kids.set(String(i.parent), []).get(String(i.parent))).push(i);
-  const openTaskSince = (item, since, seen) => {
+  const openTaskSince = function openTaskSince(item, since, seen) {
     if (since == null || seen.has(String(item.id))) return false;
     seen.add(String(item.id));
     for (const k of kids.get(String(item.id)) ?? []) {
@@ -41,7 +41,7 @@ export function rollUpStatuses(items) {
     }
     return false;
   };
-  const rolled = (item, path) => {
+  const rolled = function rolled(item, path) {
     path.add(String(item.id));
     const statuses = [];
     for (const k of kids.get(String(item.id)) ?? []) {
@@ -89,7 +89,7 @@ export function buildPlanModel(items, labels) {
     children.get(key).push(i);
   }
   const counts = new Map();
-  const tally = (item) => {
+  const tally = function tally(item) {
     const c = emptyCounts();
     if (isTaskItem(item) && !isClosedDuplicate(item)) {
       c.total = 1;
@@ -118,7 +118,7 @@ export const childrenOf = (model, id) => model.children.get(id ?? null) ?? [];
 // The tree stops at Ships unless a Ship is opened (its tasks) and a task is opened (its targets).
 export function treeRows(model, open) {
   const rows = [];
-  const walk = (item, depth) => {
+  const walk = function walk(item, depth) {
     const kids = childrenOf(model, item.id);
     const isOpen = open?.has?.(item.id) ?? false;
     rows.push({ item, depth, counts: countsOf(model, item.id), hasKids: kids.length > 0, open: isOpen });

@@ -248,7 +248,7 @@ function tallied(view) {
   const had = TALLIED.get(view);
   if (had) return had;
   const { items, kids } = view, roll = new Map();
-  const count = (x) => {
+  const count = function count(x) {
     const c = kids.get(x.id) ?? [];
     let r;
     // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
@@ -298,7 +298,7 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const { roll, totals } = tallied(o.view);
   const roots = kids.get("") ?? [];
   const every = [];
-  const walk = (x, guides, last, depth) => {
+  const walk = function walk(x, guides, last, depth) {
     every.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
     if (!isOpen(x)) return;
     const c = kids.get(x.id) ?? [];
@@ -388,7 +388,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const o = planObj(items, ns, labels, edit);
   items = o.view.items;
   const name = o.names, { kids, byId } = o.view;
-  const tasksOf = (x) => (x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap(tasksOf));
+  const tasksOf = function tasksOf(x) { return x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)); };
   const hot = (s) => s === "doing" || s === "review";
   const sum = (x) => mapSum(x, tasksOf(x));
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };

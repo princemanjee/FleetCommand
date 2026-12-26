@@ -148,9 +148,10 @@ export class Workspace {
   watchWait(cx, said) {
     this.waitSaid = said;
     if (Date.now() - (this.waitLook ?? 0) < 1000) return;
-    const look = (cx) => {
-      if (livePageWait() !== this.waitSaid) { this.waitLook = 0; try { cx.notify(); } catch {} return; }
-      this.waitLook = Date.now();
+    const self = this;
+    const look = function look(cx) {
+      if (livePageWait() !== self.waitSaid) { self.waitLook = 0; try { cx.notify(); } catch {} return; }
+      self.waitLook = Date.now();
       cx.timer.after(100, look);
     };
     this.waitLook = Date.now();

@@ -2,7 +2,7 @@
 // the owner's screen (dev/proof-window.ts), with a Herdr home, a private core and a fleet home of its own.
 //
 //   bun dev/p30-t98-full-chat-window.ts <out folder> --from <repo> [--inputs <owner-inputs folder>] [--times 10]
-//       [--mod <fleet-view folder>] [--parts] [--pages [--half 0|1] [--only plan,epics]] [--say]
+//       [--mod <fleet-view folder>] [--look standard] [--parts] [--pages [--half 0|1] [--only plan,epics]] [--say]
 //
 // The ledger, the plan and the owner-input backup are only read where they are and copied into a temporary folder, which
 // goes at the end. They are private: <out folder> must be outside the repository (it is public), or under .fleet/.
@@ -427,6 +427,7 @@ const shot = async (name: string) => {
     note(`no picture ${name}`);
 };
 let opened = 0;
+const LOOK = flag("look") === "standard" ? "fleet-view" : "fleet-view-lcars";
 async function open(): Promise<void> {
   win = openProofWindow({
     app,
@@ -438,7 +439,7 @@ async function open(): Promise<void> {
     if (i > 240) throw new Error("no window");
     await sleep(250);
   }
-  await run(["do", "layout.switch", "--name", "fleet-view-lcars"]);
+  await run(["do", "layout.switch", "--name", LOOK]);
 }
 async function close(): Promise<void> {
   win?.close();
@@ -599,15 +600,16 @@ try {
 } finally {
   await close();
   core?.stop();
-  // A program the window had started may hold a folder some seconds more. Nothing private stays behind.
-  for (const dir of [appHome, root])
-    for (let i = 0; existsSync(dir) && i < 40; i++) {
+  // A program the window had started may hold a folder some seconds more, or end later and write its cache back into it
+  // (the token counts did): the folders are looked at until they have stayed away for 6 s. Nothing private stays behind.
+  for (let i = 0, away = 0; away < 12 && i < 60; i++) {
+    for (const dir of [appHome, root])
       try {
         rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
-      } catch {
-        await sleep(500);
-      }
-    }
+      } catch {}
+    away = existsSync(appHome) || existsSync(root) ? 0 : away + 1;
+    await sleep(500);
+  }
   note(`the copy is gone: ${!existsSync(root) && !existsSync(appHome)}`);
   writeFileSync(join(out, "run-log.txt"), log.join("\n"));
 }
