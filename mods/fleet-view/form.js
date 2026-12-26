@@ -22,6 +22,19 @@ import {
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 
+// A box for a sentence or more (Role and Done means of an agent): it wraps, and grows with its text from two rows to eight.
+// `prev` is the box the page already holds; a one-line box kept from before an upgrade is replaced, with its text.
+export function longBoxState(prev, placeholder) {
+  if (typeof prev?.set_auto_grow === "function") return prev;
+  let value = "";
+  try { value = String(prev?.value() ?? ""); } catch {}
+  const st = TextareaState.new({ placeholder, value, rows: 2 });
+  try { st.set_soft_wrap(true); st.set_auto_grow(2, 8); } catch {}
+  return st;
+}
+export const longBox = (t, st) => Textarea.new(st).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).rounded(T.r.ctrl).border_1().border_color(t.border)
+  .bg(t.background).text_size(T.text.sm).text_color(t.foreground);
+
 // Task P10.SS1.SH1.T234: a dialog that takes the owner's words keeps them in the owner-input backup before it does
 // anything else. Never a value meant for the secret store or a password (those dialogs, and every masked field, are
 // left out). A decision's answer and a message are sent again until they land; the other dialogs' words are kept.
