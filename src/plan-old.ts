@@ -48,7 +48,12 @@ import {
   short,
   stable,
 } from "./plan-merge.ts";
-import { EDIT_FIELDS, type EditField, markEdited } from "./plan-order.ts";
+import {
+  EDIT_FIELDS,
+  type EditField,
+  markEdited,
+  tidyKeys,
+} from "./plan-order.ts";
 import { remember } from "./plan-seal.ts";
 import {
   parseShared,
@@ -121,6 +126,8 @@ interface Entry {
   c?: string[];
   /** Item -> field -> values an older build gave that this plan's own won over. */
   no?: Record<string, Record<string, string>>;
+  /** The time given to an older build's edit ({@link STAMP}) -> the one its copies go on showing ("": none). */
+  ed?: Record<string, string>;
 }
 
 interface Value {
@@ -146,6 +153,7 @@ export class OldLog {
   readonly hidden = new Set<string>();
   readonly records = new Set<string>();
   readonly refused = new Set<string>();
+  readonly shown = new Map<string, string>();
   private readonly copies = new Map<string, number>();
   private readonly there = new Map<string, { n: number; is: boolean }[]>();
   private readonly values = new Map<string, Map<string, Value[]>>();
@@ -175,6 +183,7 @@ export class OldLog {
     for (const id of e.del ?? []) this.mark(id, e.n, false);
     for (const id of e.hide ?? []) this.hidden.add(id);
     for (const c of e.c ?? []) this.records.add(c);
+    for (const [k, was] of Object.entries(e.ed ?? {})) this.shown.set(k, was);
     for (const [id, fields] of Object.entries(e.no ?? {}))
       for (const [f, h] of Object.entries(fields))
         this.refused.add(`${id}\u0000${f}\u0000${h}`);
@@ -225,7 +234,8 @@ export class OldLog {
 }
 
 /** What a file taken in adds to the next line of the log. */
-type Notes = Pick<Taken, "taken" | "refused" | "hide">;
+type Notes = Pick<Taken, "taken" | "refused" | "hide" | "shown">;
+const nothing = (): Notes => ({ taken: {}, refused: {}, hide: [], shown: {} });
 
 const RECORD = (c: PlanConflict) => hashOf(conflictKey(c));
 
@@ -270,6 +280,7 @@ function entryFor(
   );
   if (Object.keys(old).length > 0) e.old = old;
   if (Object.keys(from.refused).length > 0) e.no = from.refused;
+  if (Object.keys(from.shown).length > 0) e.ed = from.shown;
   if (hide.length > 0) e.hide = hide;
   const c = (plan.conflicts ?? [])
     .filter((x) => x.kind !== "seal" && x.kind !== "gone")
@@ -295,6 +306,39 @@ function changedMeaning(log: OldLog, plan: SharedPlan): string[] {
       return was !== "-" && was !== hashOf(i.created);
     })
     .map((i) => i.id);
+}
+
+/** What names the time `at` that this build gave an older one's edit of `f` in `i`. */
+const STAMP = (i: PlanItem, f: string, at: string) =>
+  `${i.created ?? i.id}\u0000${f}\u0000${at}`;
+
+/**
+ * `plan` with the edit times older builds had, where this build gave a time to an edit of theirs. With the new one the
+ * machine that made the edit would take its own text for changed here, and keep a Task it has just removed.
+ */
+function asTheyHadIt(
+  plan: SharedPlan,
+  shown: ReadonlyMap<string, string>,
+): SharedPlan {
+  if (shown.size === 0) return plan;
+  return {
+    ...plan,
+    items: plan.items.map((i) => {
+      let edited: Record<string, string> | undefined;
+      for (const [f, at] of Object.entries(i.edited ?? {})) {
+        const was = shown.get(STAMP(i, f, at));
+        if (was === undefined) continue;
+        edited ??= { ...i.edited };
+        if (was === "") delete edited[f];
+        else edited[f] = was;
+      }
+      if (edited === undefined) return i;
+      const { edited: _e, ...rest } = i;
+      return Object.keys(edited).length === 0
+        ? rest
+        : tidyKeys({ ...rest, edited });
+    }),
+  };
 }
 
 /** What an older build is shown of `plan`: all but the hidden ids and what hangs on them. */
@@ -370,6 +414,8 @@ export interface Taken {
   refused: Record<string, Record<string, string>>;
   /** Ids that mean another item in `file` than here. */
   hide: string[];
+  /** The times given to edits of the older build ({@link Entry.ed}). */
+  shown: Record<string, string>;
 }
 
 /** How long after the first start a file with no mark is taken for one that an older build was sending then. */
@@ -417,6 +463,25 @@ export function takeOld(
     list.push({ at, on: OLDER, ...c });
   const taken: Taken["taken"] = {};
   const refused: Taken["refused"] = {};
+  const shown: Taken["shown"] = {};
+  /** `i` with those of `fields` it took from the older build's `w` marked as edited now: that build gives no time. */
+  const stamped = (i: PlanItem, fields: string[], w: PlanItem | undefined) => {
+    const out = markEdited(i, fields, at);
+    for (const f of EDIT_FIELDS) {
+      const its = w?.edited?.[f] ?? "";
+      const time = out.edited?.[f];
+      const had = i.edited?.[f] ?? "";
+      // An earlier edit of that build has such a time already.
+      const key = STAMP(i, f, had);
+      if (
+        fields.includes(f) &&
+        time !== undefined &&
+        (shown[key] ?? log.shown.get(key) ?? had) === its
+      )
+        shown[STAMP(out, f, time)] = its;
+    }
+    return out;
+  };
   const items = new Map(now.items.map((i) => [i.id, i]));
   const byMade = new Map<string, PlanItem[]>();
   for (const i of now.items)
@@ -596,7 +661,8 @@ export function takeOld(
     if (known) {
       // It was here and was removed. An older build that changed it meanwhile did not know: it is kept and listed.
       const changed = [...fieldsOf(w)].some(
-        ([f, v]) => f !== "after" && !log.ever(known, f, hashOf(v)),
+        ([f, v]) =>
+          f !== "after" && f !== "edited" && !log.ever(known, f, hashOf(v)),
       );
       if (!changed) continue;
       kept = "removed here but changed on";
@@ -627,6 +693,11 @@ export function takeOld(
     items.set(id, { ...w, id, ...(parent === undefined ? {} : { parent }) });
     taken[id] = [...fieldsOf(w).keys()];
     if (kept !== "") {
+      // Its texts of that build are newer than what was removed here.
+      const texts = [...fieldsOf(w)]
+        .filter(([f, v]) => !log.ever(known as string, f, hashOf(v)))
+        .map(([f]) => f);
+      items.set(id, stamped(items.get(id) as PlanItem, texts, w));
       say({
         kind: "removed",
         id,
@@ -722,7 +793,7 @@ export function takeOld(
       } else if (s.value === undefined) delete out[f];
       else out[f] = s.value;
       // An older build gives its edit no time, and without one the edit it replaced would win at the next merge.
-      out = { ...markEdited(out as unknown as PlanItem, [f], at) };
+      out = { ...stamped(out as unknown as PlanItem, [f], w) };
       taken[id] = [...(taken[id] ?? []), f];
     }
     if (out !== undefined) items.set(id, out as unknown as PlanItem);
@@ -764,7 +835,8 @@ export function takeOld(
         last.old &&
         !log.ever(id, f, hashOf(c.other))
       ) {
-        items.set(id, markEdited({ ...i, [f]: c.other } as PlanItem, [f], at));
+        const w = file.items.find((x) => x.id === c.id);
+        items.set(id, stamped({ ...i, [f]: c.other } as PlanItem, [f], w));
         taken[id] = [...(taken[id] ?? []), f];
         list.push({ ...c, id, kept: c.other, other: c.kept });
         continue;
@@ -895,7 +967,7 @@ export function takeOld(
     acknowledged.size > 0 ||
     Object.keys(taken).length > 0 ||
     gone.size > 0;
-  return { plan, changed, taken, refused, hide };
+  return { plan, changed, taken, refused, hide, shown };
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,8 +1101,7 @@ function moveIn(root: string): boolean {
   // The first line of the log is the plan from before: what an older build made from it carries no mark.
   mkdirSync(dirOf(root), { recursive: true });
   const log = readLog(root);
-  const none = { taken: {}, refused: {}, hide: [] };
-  const e = entryFor(log, plan, copyHash(plan), [], none);
+  const e = entryFor(log, plan, copyHash(plan), [], nothing());
   if (e !== undefined) writeLog(root, log, { ...e, start: Date.now() });
   // As it is, with no seal of this build: what an older build took away in it has no record, and the next merge must
   // see that it was one (src/plan-merge.ts `recorded`).
@@ -1076,7 +1147,7 @@ function settleFiles(root: string, old: string, shared: string): void {
   mkdirSync(dir, { recursive: true });
   const state = readState(root);
   let aside = state.aside ?? [];
-  const from: Notes = { taken: {}, refused: {}, hide: [] };
+  const from = nothing();
 
   const take = (file: string): boolean => {
     const { plan: its, why } = readAside(file);
@@ -1101,6 +1172,7 @@ function settleFiles(root: string, old: string, shared: string): void {
     for (const [id, f] of Object.entries(r.refused))
       from.refused[id] = { ...from.refused[id], ...f };
     from.hide.push(...r.hide);
+    Object.assign(from.shown, r.shown);
     if (!r.changed) return true;
     const plain = stripConflicts(r.plan);
     const problems = validatePlan(plain);
@@ -1214,7 +1286,7 @@ export function copyFor(
   const its = parseShared(there);
   if (its === undefined || !isCopy(its)) return undefined;
   mkdirSync(dirOf(root), { recursive: true });
-  return note(root, { taken: {}, refused: {}, hide: [] }, plan).text;
+  return note(root, nothing(), plan).text;
 }
 
 /** Put the shared plan as it is now in the log, and give the copy made from it. */
@@ -1234,12 +1306,14 @@ function note(
     log = readLog(root);
     log.last = was.last;
     for (const id of was.hidden) log.hidden.add(id);
+    from.shown = { ...Object.fromEntries(was.shown), ...from.shown };
   }
   const hide = [
     ...new Set([...from.hide, ...changedMeaning(log, plan)]),
   ].filter((id) => !log.hidden.has(id));
   const hidden = new Set([...log.hidden, ...hide]);
-  const view = viewFor(plan, hidden);
+  const shown = new Map([...log.shown, ...Object.entries(from.shown)]);
+  const view = asTheyHadIt(viewFor(plan, hidden), shown);
   const hash = copyHash(view);
   const e = entryFor(
     log,
@@ -1252,6 +1326,7 @@ function note(
   from.taken = {};
   from.refused = {};
   from.hide = [];
+  from.shown = {};
   const left = plan.items.length - view.items.length;
   const lines: PlanConflict[] =
     left === 0

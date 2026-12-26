@@ -1,10 +1,10 @@
 // Task P30.SS1.SH1.T76: random work on one plan by three machines, checked by one rule.
 //
 //   bun dev/p30-t76-random-plans.ts [--mix all-new|one-old|two-old]... [--seeds 200] [--from 1] [--jobs <cores>]
-//                                   [--steps 40] [--blind]
+//                                   [--steps 40] [--blind] [--build <commit>]
 //
 // The plan home is always on this build. In "one-old" the Mac, in "two-old" the Mac and the ROG run the build before this
-// task (BEFORE, taken from git). Each seed is a process of its own with throwaway folders; as many run side by side as
+// task (BEFORE, or the commit --build names, taken from git). Each seed is a process of its own with throwaway folders; as many run side by side as
 // there are cores. A seed decides every step, and what other machines do between the read and the write of a sync.
 //
 // The rule, at the end, when every machine has synced with nothing else going on:
@@ -39,12 +39,12 @@ export const MIXES = ["all-new", "one-old", "two-old"] as const;
 export type Mix = (typeof MIXES)[number];
 
 /** The build before this task, unpacked in `dir`; undefined when this clone does not have it. */
-export function unpackBefore(dir: string): string | undefined {
+export function unpackBefore(dir: string, build = BEFORE): string | undefined {
   const tar = `${dir}.tar`;
   const run = (cmd: string, args: string[]) =>
     spawnSync(cmd, args, { cwd: ROOT, windowsHide: true }).status === 0;
   mkdirSync(dir, { recursive: true });
-  if (!run("git", ["archive", "-o", tar, BEFORE])) return undefined;
+  if (!run("git", ["archive", "-o", tar, build])) return undefined;
   if (!run("tar", ["-xf", tar, "-C", dir])) return undefined;
   symlinkSync(
     join(ROOT, "node_modules"),
@@ -480,7 +480,8 @@ async function main(argv: string[]): Promise<number> {
     return bad.length > 0 ? 1 : 0;
   }
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "fc-t76b-")));
-  const before = unpackBefore(join(dir, "before"));
+  const build = values("--build")[0] ?? BEFORE;
+  const before = unpackBefore(join(dir, "before"), build);
   const seeds = number("--seeds", 200);
   const from = number("--from", 1);
   const jobs = number("--jobs", availableParallelism());
@@ -488,7 +489,7 @@ async function main(argv: string[]): Promise<number> {
   try {
     for (const mix of mixes.length > 0 ? mixes : MIXES) {
       if (mix !== "all-new" && before === undefined) {
-        console.log(`${mix}: not run, ${BEFORE} is not in this clone`);
+        console.log(`${mix}: not run, ${build} is not in this clone`);
         failed++;
         continue;
       }

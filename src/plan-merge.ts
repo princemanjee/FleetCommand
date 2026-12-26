@@ -26,6 +26,7 @@
 //     is listed; what it only wrote over, from an old copy, is put back and listed (`caughtUp`).
 import {
   EDIT_FIELDS,
+  type Edited,
   type EditField,
   mergeEdited,
   sameButRetitled,
@@ -184,6 +185,10 @@ export function recordGone(
       kind: "gone",
       id: item.id,
       ...(field === undefined ? {} : { field }),
+      // The edits it had when it was removed: one made before them elsewhere does not bring it back.
+      ...(field === undefined && item.edited !== undefined
+        ? { kept: item.edited }
+        : {}),
       ...(item.created === undefined ? {} : { other: item.created }),
       line: `${item.id} "${short(item.title)}": ${what} on ${o.machine}`,
       acknowledged: true,
@@ -288,6 +293,27 @@ interface Side {
    * old too, unless it was set later than that. Undefined when the side lacks none.
    */
   behind(id: string, field?: GoneField): string | undefined;
+  /** The edit times `item` had when this side removed it. */
+  saw(item: PlanItem): Edited;
+}
+
+/** The texts of `x` that differ from the base's `b`, when each is an edit older than the one the remover saw. */
+function olderTexts(
+  b: PlanItem,
+  x: PlanItem,
+  saw: Edited,
+): EditField[] | undefined {
+  const [B, X] = [b, x] as unknown as Record<string, unknown>[];
+  const out: EditField[] = [];
+  for (const k of new Set([...Object.keys(b), ...Object.keys(x)])) {
+    if (k === "edited" || same(B?.[k], X?.[k])) continue;
+    const f = EDIT_FIELDS.find((e) => e === k);
+    const at = f === undefined ? undefined : x.edited?.[f];
+    if (f === undefined || at === undefined || at > (saw[f] ?? ""))
+      return undefined;
+    out.push(f);
+  }
+  return out;
 }
 
 function sideOf(
@@ -306,6 +332,7 @@ function sideOf(
       if (b === undefined) return undefined;
       return (mine.get(goneKey(id, field))?.at ?? "") < b.at ? b.at : undefined;
     },
+    saw: (item) => (mine.get(goneKey(item.id))?.kept ?? {}) as Edited,
   };
 }
 
@@ -503,8 +530,24 @@ function renameIn<P extends Plan>(
   keep: (id: string) => boolean,
 ): P {
   const m = (id: string) => (keep(id) ? id : moved(id, from, to));
+  // What was taken away from an item that moves is still recorded for it, under its new id.
+  const made = new Map(plan.items.map((i) => [i.id, i.created]));
+  const { conflicts } = plan as SharedPlan;
+  const follows = (c: PlanConflict) =>
+    c.kind === "gone" &&
+    c.field !== undefined &&
+    m(c.id) !== c.id &&
+    made.has(c.id) &&
+    c.other === made.get(c.id);
   return {
     ...plan,
+    ...(conflicts?.some(follows)
+      ? {
+          conflicts: conflicts.map((c) =>
+            follows(c) ? { ...c, id: m(c.id) } : c,
+          ),
+        }
+      : {}),
     items: plan.items.map((i) => {
       const out: PlanItem = { ...i, id: m(i.id) };
       if (i.parent !== null) out.parent = m(i.parent);
@@ -1317,7 +1360,20 @@ export function mergePlans(
       if (lacks.side.took(it)) return; // added and removed since these two last met
       return emit(it); // added there
     }
-    if (!same(it, bi)) {
+    const older = lacks.side.took(bi)
+      ? olderTexts(bi, it, lacks.side.saw(bi))
+      : undefined;
+    if (older !== undefined) {
+      // Untouched, or only a text that the one who removed it saw a later edit of: it goes, and that text is listed.
+      for (const f of older)
+        conflict(ctx, {
+          kind: "field",
+          id: it.id,
+          field: f,
+          other: it[f],
+          line: `${it.id} "${short(it.title)}": removed on ${lacks.name} after a later edit of its ${f}; ${has.name}'s older ${short(it[f])} went with it`,
+        });
+    } else if (!same(it, bi)) {
       emit(repaired(bi, it, has.side, has.name, ctx));
       conflict(ctx, {
         kind: "removed",

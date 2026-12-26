@@ -605,6 +605,52 @@ describe("a save on the home does not write over what a machine just sent", () =
   });
 });
 
+describe("what a sync does to a change made while it runs", () => {
+  test("a rejection stands when that same sync gave the Task another id", async () => {
+    const { pc, mac } = await fleet(planOf([task(1)]));
+    const made = await addItem(mac, {
+      level: "task",
+      parent: SHIP,
+      title: "Made on the Mac",
+    });
+    await acceptItem(mac, made.id, "good");
+    await addItem(pc, { level: "task", parent: SHIP, title: "Made at home" });
+    // The Mac rejects it after its sync read both plans; the sync gives it the next free id at the home.
+    const side = during(pc, () => rejectItem(mac, made.id));
+    await syncWithHome(mac, side, opts("mac"));
+    readPlan(pc);
+    await syncWithHome(mac, folderSide(pc), opts("mac"));
+    for (const dir of [pc, mac]) {
+      const p = readPlan(dir);
+      const its = p?.items.filter((i) => i.title === "Made on the Mac") ?? [];
+      expect(its.length).toBe(1);
+      expect(its[0]?.id).not.toBe(made.id);
+      expect(its[0]?.accepted).toBeUndefined();
+    }
+  });
+
+  test("an edit older than the one a remover saw does not bring the Task back; a later one does", async () => {
+    const { pc, mac } = await fleet(planOf([task(1), task(2), task(3)]));
+    await setItem(mac, T1, { desc: "older" });
+    await setItem(mac, T2, { desc: "older" });
+    await sleep(5);
+    await setItem(pc, T1, { desc: "newer" });
+    await removeItem(pc, T1);
+    await removeItem(pc, T2);
+    await syncWithHome(mac, folderSide(pc), opts("mac"));
+    for (const dir of [pc, mac]) {
+      expect(titles(readPlan(dir)).sort()).toEqual(["Task 2", "Task 3"]);
+      expect(at(readPlan(dir), T2)?.desc).toBe("older");
+    }
+    // The text that went with it is listed.
+    expect(
+      sharedConflicts(pc)
+        .map((c) => c.line)
+        .join("\n"),
+    ).toContain("older older went with it");
+  });
+});
+
 describe("the owner's word to start a Task (P30.SS1.SH1.T109)", () => {
   const starts = (dir: string, id: string) =>
     isAuthorized(at(readPlan(dir), id) as PlanItem);
