@@ -596,6 +596,15 @@ try {
     await shot("5-fleetcommand-5s");
     await wait(8000);
     draws("the FleetCommand space");
+    if (!has("parts")) {
+      await close();
+      await open();
+      await wait(5000);
+      await shot("6-fleetcommand-restart-5s");
+      await wait(25000);
+      await shot("7-fleetcommand-restart-30s");
+      draws("the FleetCommand space after a restart");
+    }
   }
 } finally {
   await close();
