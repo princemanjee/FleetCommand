@@ -16,13 +16,20 @@
 // minutes) is ended after a few minutes of a whole core with no output and no program started, and
 // is then handled as a crash: split and run again.
 //
+// One chance failure does not refuse a merge (task P30.SS1.SH1.T122: on 27 Dec one of 8,943 tests failed by
+// chance after 30 minutes). Each file that failed runs again: after the files before it in its group, and once
+// alone. Only when both pass does the group pass, and the run says which file failed first; the names are
+// counted in `.fleet/chance-failures.json`, so a test that does it often is seen. When nothing fails, nothing
+// runs again.
+//
 // One run at a time on a machine (task P10.SS1.SH1.T235, src/test-lock.ts): a run waits, saying
 // whose run it waits for, while another holds the machine's test lock. Test files named on the
 // command line run instead of all of them.
 // The groups run side by side (task P10.SS1.SH1.T236): one after another they took 25.7 minutes on the
 // PC, against the landing check's 30-minute limit. Each group's output is printed whole, in order.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { Glob } from "bun";
 import { processTreeEnd } from "../src/proc.ts";
 import { sampleParents } from "../src/process-tree.ts";
@@ -76,6 +83,10 @@ export const PARALLEL = 4;
 export const DRAIN_MS = 10_000;
 /** How often a running group says it is still running. */
 export const HEARTBEAT_MS = 60_000;
+/** More failing files than this in one group, and none is run again: that is no chance. */
+export const RUN_AGAIN_MAX = 5;
+/** A test file that failed, with the names of its failing tests. */
+export type FileFailure = { file: string; tests: string[] };
 export type Counts = { pass: number; fail: number; skip: number };
 export type GroupResult = {
   files: string[];
@@ -93,6 +104,12 @@ export type GroupResult = {
   timedOut?: boolean;
   /** Bun ended but a process it started still held the output open; reading stopped. */
   heldOpen?: boolean;
+  /** The files that failed, each with the `order` it ran in, itself last; undefined when a failure's file is not known. */
+  failures?: (FileFailure & { order?: string[] })[];
+  /** Files that failed first and passed both times they ran again (`runAgain`). */
+  passedAfter?: FileFailure[];
+  /** Files that ran again and failed again, and how they ran then. */
+  failedAgain?: (FileFailure & { how: string })[];
 };
 
 /** The group time limit in milliseconds: FLEET_TEST_GROUP_MINUTES when it is a positive number. */
@@ -270,7 +287,7 @@ export function halves(files: string[]): [string[], string[]] | null {
 /**
  * Run a group. If Bun crashes (no totals printed) or is ended for looping, run it again as two halves, splitting further
  * down to single files, and add the totals up. A single file that still crashes is named in
- * `crashedFiles`. A group that reports failing tests is never run again.
+ * `crashedFiles`. A group that reports failing tests is not split; `runAgain` looks at those.
  */
 export async function runSplitting(
   files: string[],
@@ -283,7 +300,15 @@ export async function runSplitting(
 ): Promise<GroupResult> {
   const r = await run(files);
   if (r.counts !== null || r.timedOut)
-    return { ...r, splits: 0, crashedFiles: [] };
+    return {
+      ...r,
+      splits: 0,
+      crashedFiles: [],
+      failures: r.failures?.map((f) => ({
+        ...f,
+        order: files.slice(0, files.indexOf(f.file) + 1),
+      })),
+    };
   const parts = halves(files);
   if (parts === null) {
     return {
@@ -318,7 +343,151 @@ export async function runSplitting(
     stalled: r.stalled || sub.some((x) => x.stalled),
     timedOut: sub.some((x) => x.timedOut),
     heldOpen: sub.some((x) => x.heldOpen),
+    // One half with a failure nobody can name leaves the whole group's unknown.
+    failures: sub.some((x) => x.counts?.fail && !x.failures)
+      ? undefined
+      : sub.flatMap((x) => x.failures ?? []),
   };
+}
+
+/**
+ * The files that failed and their tests, from what Bun wrote about a run of `files`. Undefined when that does
+ * not account for all `fail` failures, or when one may be a check of the whole run (test/preload.ts looks
+ * for processes and files the run left behind): Bun prints that as an unnamed test of the last file, and
+ * running fewer files again could hide it.
+ */
+export function failuresByFile(
+  output: string,
+  files: string[],
+  fail: number,
+): FileFailure[] | undefined {
+  const plain = (f: string) => f.replaceAll("\\", "/").replace(/^\.\//, "");
+  const byName = new Map(files.map((f) => [plain(f), f]));
+  const found = new Map<string, string[]>();
+  let file: string | undefined;
+  let seen = 0;
+  for (const line of output.split(/\r?\n/)) {
+    // Bun's list at the end names every failure a second time.
+    if (/^\d+ tests? (failed|skipped|todo):$/.test(line)) break;
+    const header = line.endsWith(":")
+      ? byName.get(plain(line.slice(0, -1)))
+      : undefined;
+    if (header !== undefined) {
+      file = header;
+      continue;
+    }
+    const name = line.startsWith("# Unhandled error between tests")
+      ? "an error outside its tests"
+      : /^\(fail\) (.*?)(?: \[[\d.]+ ?m?s\])?$/.exec(line)?.[1];
+    if (name === undefined) continue;
+    if (file === undefined) return undefined;
+    if (name === "(unnamed)" && file === files.at(-1)) return undefined;
+    seen++;
+    found.set(file, [...(found.get(file) ?? []), name]);
+  }
+  if (seen !== fail) return undefined;
+  return [...found].map(([f, tests]) => ({ file: f, tests }));
+}
+
+/**
+ * Run each failing file of a finished group again: after the files that ran before it, then alone. When both
+ * pass for every one of them the group passes, with the files in `passedAfter`; a file that fails again
+ * keeps the group failed. Nothing runs again when nothing failed, when the group fails anyway (a crash, the
+ * time limit), when more than `RUN_AGAIN_MAX` files failed or when a failure's file is not known.
+ */
+export async function runAgain(
+  r: GroupResult,
+  run: (files: string[]) => Promise<GroupResult>,
+  say: (line: string) => void = () => {},
+): Promise<GroupResult> {
+  const failures = r.failures ?? [];
+  if (
+    r.exitCode === 0 ||
+    r.counts === null ||
+    r.timedOut ||
+    r.crashedFiles?.length ||
+    failures.length === 0 ||
+    failures.length > RUN_AGAIN_MAX
+  )
+    return r;
+  const passedAfter: FileFailure[] = [];
+  const failedAgain: (FileFailure & { how: string })[] = [];
+  for (const { file, tests, order = [file] } of failures) {
+    let how: string | undefined;
+    for (const [files, words] of [
+      [order, "after the files before it"],
+      [[file], "alone"],
+    ] as const) {
+      say(`${file} failed (${tests.join("; ")}); running it again ${words}`);
+      const again = await run([...files]);
+      if (again.exitCode === 0 && again.counts?.fail === 0) continue;
+      how = words;
+      break;
+    }
+    if (how === undefined) passedAfter.push({ file, tests });
+    else failedAgain.push({ file, tests, how });
+  }
+  if (failedAgain.length > 0) return { ...r, passedAfter, failedAgain };
+  const passed = passedAfter.reduce((n, f) => n + f.tests.length, 0);
+  return {
+    ...r,
+    exitCode: 0,
+    counts: { ...r.counts, pass: r.counts.pass + passed, fail: 0 },
+    passedAfter,
+  };
+}
+
+/**
+ * Where the files that failed first and passed after are counted: `.fleet/chance-failures.json` of the
+ * repository `cwd` belongs to, never of a merge's check worktree, which is removed after the check.
+ */
+export function chanceFile(cwd = "."): string {
+  const r = Bun.spawnSync(["git", "rev-parse", "--git-common-dir"], {
+    cwd,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const common = resolve(cwd, new TextDecoder().decode(r.stdout).trim());
+  const root =
+    r.exitCode === 0 && basename(common) === ".git" ? dirname(common) : cwd;
+  return join(resolve(root), ".fleet", "chance-failures.json");
+}
+
+type ChanceEntry = {
+  count: number;
+  first: string;
+  last: string;
+  tests: Record<string, number>;
+};
+
+/** Count each of `failures` in `path`; how many times each file has done it now, in the same order. */
+export function noteChance(
+  path: string,
+  failures: FileFailure[],
+  at: string,
+): number[] {
+  let all: Record<string, ChanceEntry> = {};
+  try {
+    const kept = JSON.parse(readFileSync(path, "utf8"));
+    if (kept !== null && typeof kept === "object" && !Array.isArray(kept))
+      all = kept;
+  } catch {
+    // None yet, or a damaged one: the count starts again.
+  }
+  const counts = failures.map(({ file, tests }) => {
+    const was = all[file];
+    const named = { ...was?.tests };
+    for (const t of tests) named[t] = (named[t] ?? 0) + 1;
+    const count = (was?.count ?? 0) + 1;
+    all[file] = { count, first: was?.first ?? at, last: at, tests: named };
+    return count;
+  });
+  mkdirSync(dirname(path), { recursive: true });
+  // Whole or not at all, also when two runs end at once.
+  const part = `${path}.${process.pid}.tmp`;
+  writeFileSync(part, `${JSON.stringify(all, null, 2)}\n`);
+  renameSync(part, path);
+  return counts;
 }
 
 /**
@@ -398,6 +567,18 @@ export function summarize(results: GroupResult[]): {
           : `${f} crashed Bun on its own (run alone, no totals printed)`,
       );
     }
+    for (const f of r.passedAfter ?? [])
+      notes.push(
+        `${f.file} failed first and passed after (${f.tests.join("; ")}): it ran again after the files before it in group ${i + 1} and once alone, and passed both times`,
+      );
+    for (const f of r.failedAgain ?? [])
+      problems.push(
+        `${f.file} failed again, run ${f.how} (${f.tests.join("; ")})`,
+      );
+    if ((r.failures?.length ?? 0) > RUN_AGAIN_MAX)
+      notes.push(
+        `group ${i + 1}: ${r.failures?.length} files failed, more than ${RUN_AGAIN_MAX}, so none was run again`,
+      );
     if (r.heldOpen) {
       notes.push(
         `group ${i + 1}: Bun ended but a process a test started still held its output open; the runner stopped reading after ${DRAIN_MS / 1000} s`,
@@ -514,6 +695,7 @@ export async function runCommandGroup(
     () => new Promise((r) => setTimeout(r, opts.drainMs ?? DRAIN_MS)),
   );
   let text = "";
+  let bunText = ""; // stderr: Bun's own lines, apart from what the tests print
   const sink = (write?: (s: string) => void) => (s: string) => {
     text += s;
     watch?.output();
@@ -522,13 +704,24 @@ export async function runCommandGroup(
   try {
     const ended = await Promise.all([
       readUntil(proc.stdout, sink(opts.stdout), drained),
-      readUntil(proc.stderr, sink(opts.stderr), drained),
+      readUntil(
+        proc.stderr,
+        sink((s) => {
+          bunText += s;
+          opts.stderr?.(s);
+        }),
+        drained,
+      ),
     ]);
     const exitCode = await proc.exited;
+    const counts = timedOut || stalled ? null : parseCounts(text);
     return {
       files,
       exitCode,
-      counts: timedOut || stalled ? null : parseCounts(text),
+      counts,
+      failures: counts?.fail
+        ? failuresByFile(bunText, files, counts.fail)
+        : undefined,
       timedOut,
       stalled,
       heldOpen: ended.includes(false),
@@ -544,13 +737,14 @@ export async function runCommandGroup(
 function runGroup(
   label: string,
   write: (s: string) => void,
+  limitMs: () => number = () => groupLimitMs(process.env),
 ): (files: string[]) => Promise<GroupResult> {
   return (files) =>
     runCommandGroup(
       [process.execPath, "test", "--timeout", TIMEOUT_MS, ...files],
       files,
       {
-        limitMs: groupLimitMs(process.env),
+        limitMs: limitMs(),
         stallMs: stallMsFrom(process.env),
         onStall: () =>
           console.log(
@@ -655,7 +849,8 @@ if (import.meta.main) {
       kept[i] += s;
     };
     write(`\n=== ${label}: ${g.length} files ===\n`);
-    const r = await runSplitting(
+    const groupStarted = Date.now();
+    const first = await runSplitting(
       g,
       runGroup(label, write),
       (f, code, stalled) =>
@@ -663,6 +858,13 @@ if (import.meta.main) {
           `\nBun ${stalled ? "looped without end" : `crashed (exit code ${code})`} running ${f.length} files; running them again as two halves\n`,
         ),
     );
+    // Within the group's own time limit, so a run with a real failure still ends before the landing's step limit.
+    const left = () =>
+      Math.max(60_000, groupLimitMs(process.env) - (Date.now() - groupStarted));
+    const r = await runAgain(first, runGroup(label, write, left), (l) => {
+      write(`\n${l}\n`);
+      console.log(`... ${label}: ${l}`);
+    });
     write(
       `=== ${label} ended in ${Math.round((Date.now() - started) / 1000)} s ===\n`,
     );
@@ -681,6 +883,22 @@ if (import.meta.main) {
   console.log(
     `TIME: ${Math.floor(secs / 60)} min ${secs % 60} s for the whole test run`,
   );
+  const chance = results.flatMap((r) => r.passedAfter ?? []);
+  if (chance.length > 0) {
+    try {
+      const file = chanceFile();
+      const counts = noteChance(file, chance, new Date().toISOString());
+      chance.forEach((f, i) => {
+        s.notes.push(
+          `${f.file} has failed first and passed after ${counts[i]} time(s) on this machine; ${file} keeps the count`,
+        );
+      });
+    } catch (e) {
+      s.notes.push(
+        `the files that failed first and passed after were not counted: ${(e as Error).message}`,
+      );
+    }
+  }
   for (const n of s.notes) console.log(`NOTE: ${n}`);
   for (const p of [...s.problems, ...strays]) console.error(`FAILED: ${p}`);
   const ok = s.ok && strays.length === 0;
