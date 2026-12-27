@@ -1,5 +1,6 @@
 // Sector statistics (plan task 70): processor, memory and disk of this machine through
-// portable Node calls, with no PowerShell, WMI or POSIX tools.
+// portable Node calls, with no PowerShell or WMI. Only macOS needs a program, vm_stat, for its free memory.
+import { execFile } from "node:child_process";
 import { statfsSync } from "node:fs";
 import {
   arch,
@@ -13,6 +14,7 @@ import {
   uptime,
 } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 
 export interface SectorStats {
   host: string;
@@ -57,6 +59,32 @@ function cpuTimes(): { busy: number; total: number } {
 
 const pct = (a: number, b: number) =>
   b <= 0 ? 0 : Math.round((a / b) * 1000) / 10;
+
+/** Free + inactive + speculative pages of a `vm_stat` answer in bytes, as `freeGbHere` in src/director.ts counts them. */
+export function vmStatFree(out: string): number | undefined {
+  const size = Number(/page size of (\d+) bytes/.exec(out)?.[1] ?? 16384);
+  const pages = (name: string) =>
+    Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(out)?.[1] ?? 0);
+  const free = pages("free") + pages("inactive") + pages("speculative");
+  return free > 0 ? free * size : undefined;
+}
+
+const readVmStat = async () =>
+  (await promisify(execFile)("vm_stat", { timeout: 10_000 })).stdout;
+
+/**
+ * Memory this machine can still give, in bytes. On macOS freemem() counts only the pages nothing uses, which is near
+ * zero on a healthy Mac, so vm_stat is read there (about 3 ms; the watcher samples every 15 s). On Linux freemem() is
+ * MemAvailable already.
+ */
+export async function availableMemory(
+  os: NodeJS.Platform = platform(),
+  vmStat: () => Promise<string> = readVmStat,
+): Promise<number> {
+  if (os !== "darwin") return freemem();
+  const out = await vmStat().catch(() => "");
+  return vmStatFree(out) ?? freemem();
+}
 
 /** This machine's processor, memory and disk as its watcher puts them in the live store: percentages, bytes and when. */
 export interface MachineStats {
@@ -122,14 +150,18 @@ export function statsSampler(
 
 /** Statistics for this machine. `path` picks the disk (default: the current folder's). */
 export async function collectStats(
-  opts: { path?: string; sampleMs?: number } = {},
+  opts: {
+    path?: string;
+    sampleMs?: number;
+    freeMemory?: () => Promise<number>;
+  } = {},
 ): Promise<SectorStats> {
   const before = cpuTimes();
   await sleep(opts.sampleMs ?? 100);
   const after = cpuTimes();
   const list = cpus();
   const totalMem = totalmem();
-  const freeMem = freemem();
+  const freeMem = await (opts.freeMemory ?? availableMemory)();
   const path = opts.path ?? process.cwd();
   let disk: SectorStats["disk"] = null;
   try {
