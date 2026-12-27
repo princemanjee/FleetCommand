@@ -16,6 +16,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
+import { readClaudeResult } from "./claude-result.ts";
 import { recordDecision } from "./decision-files.ts";
 import type { DecisionOption } from "./decision-options.ts";
 import { normalizeOptions } from "./decision-options.ts";
@@ -463,21 +464,10 @@ export const askClaudeHaiku: AskModel = (system, user) =>
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code !== 0) {
-        reject(
-          new LessonError(
-            `claude exited ${code}: ${cut(err || out, 300) || "no output"}`,
-          ),
-        );
-        return;
-      }
       try {
-        const j = JSON.parse(out) as { result?: unknown; is_error?: boolean };
-        if (j.is_error === true || typeof j.result !== "string")
-          reject(new LessonError(`claude failed: ${cut(out, 300)}`));
-        else resolve(j.result);
-      } catch {
-        resolve(out);
+        resolve(readClaudeResult(out, err, code).text);
+      } catch (e) {
+        reject(new LessonError(cut((e as Error).message, 400)));
       }
     });
     child.stdin.end(user);

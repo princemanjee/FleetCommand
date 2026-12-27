@@ -21,6 +21,7 @@ import {
   validateTemplateTable,
 } from "./agent-templates.ts";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX, defaultBase } from "./berth.ts";
+import { readClaudeResult } from "./claude-result.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { worktreeOf } from "./land-worker.ts";
@@ -129,7 +130,7 @@ export function claudeArgs(call: Omit<RetroCall, "user">): string[] {
   ];
 }
 
-const askClaude: AskRetro = (call) =>
+export const askClaude: AskRetro = (call) =>
   new Promise((resolve, reject) => {
     const env = { ...process.env };
     // The owner's login, never a paid key that happens to be in the environment.
@@ -160,19 +161,11 @@ const askClaude: AskRetro = (call) =>
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      let j: { result?: unknown; is_error?: boolean } | undefined;
       try {
-        j = JSON.parse(out);
-      } catch {
-        j = undefined;
+        resolve(readClaudeResult(out, err, code).text);
+      } catch (e) {
+        reject(new RetroError(clean((e as Error).message)));
       }
-      if (code !== 0 || j?.is_error === true)
-        reject(
-          new RetroError(
-            `claude failed (exit ${code}): ${clean(String(j?.result ?? (err || out)))}`,
-          ),
-        );
-      else resolve(typeof j?.result === "string" ? j.result : out);
     });
     child.stdin.end(call.user);
   });
