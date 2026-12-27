@@ -229,6 +229,20 @@
   <li>While the store is down, another machine’s change does not show anywhere until it is back. That is the owner’s choice (D4) over keeping a slow fallback.</li>
 </ul>
 
+<h2 id="optional-backup-p27ss1sh2t2">Optional backup (P27.SS1.SH2.T2)</h2>
+
+<ul>
+  <li>A backup is <strong>optional</strong>, never required. Without one, the live store stays as described above, healthy and without a warning.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl livestore backup &lt;machine&gt;</code> sets one up and <code class="language-plaintext highlighter-rouge">fleetctl livestore backup none</code> takes it away. A takeover needs at least three machines that vote; with fewer the command refuses.</li>
+  <li>A loop in the feeds’ thread of each machine’s watcher (<code class="language-plaintext highlighter-rouge">src/livestore-keeper.ts</code>) decides who is in charge. The holder’s lease runs only while a majority keeps answering it, each voter tries the holder itself, and a term is odd for the primary and even for the backup, so no term belongs to two machines. A voter that lost its record gives no vote for one whole lease.</li>
+  <li>Both servers run under a guard (<code class="language-plaintext highlighter-rouge">containers/live-store/guard.sh</code>) that lets feeds and windows in only until the lease ends, by the container’s own clock. A holder whose fleetctl is dead or frozen stops by itself, and that ends the connections it had.</li>
+  <li>A feed counts what it sent only while the holder’s lease was confirmed after it connected (<code class="language-plaintext highlighter-rouge">LeaseFence</code>), so a write into a store that lost its place is sent again to the one in charge.</li>
+  <li>The store in standby keeps a copy of the other one, with each machine’s position in it. After a change each feed goes on from the position the new store holds, never from its own.</li>
+  <li>The primary comes back in standby, copies what it missed and only then asks for control. The backup stops its store before it gives the term up. If the primary is lost at that moment, the backup asks for a new term like any other.</li>
+  <li>Who is in charge is in <code class="language-plaintext highlighter-rouge">live-store/charge.json</code> on each machine’s own disk; its feed and its windows read it and start no program for it.</li>
+  <li>While no store answers, or only one machine is left (no majority), D4 still applies: pages draw their last saved values marked “as of <time>".</time></li>
+</ul>
+
   </main>
 </div>
 <footer class="lcars-bottom">
