@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { TAR } from "../dev/p30-t76-random-plans.ts";
 import { homeBasePath, setPlanHome, syncWithHome } from "../src/plan-home.ts";
 import { runHomeSync } from "../src/plan-home-cli.ts";
 import {
@@ -109,7 +110,7 @@ beforeAll(async () => {
     if (r.status !== 0) throw new Error(`${cmd}: ${r.stderr}`);
   };
   run("git", ["archive", "-o", tar, BEFORE]);
-  run("tar", ["-xf", tar, "-C", dir]);
+  run(TAR, ["-xf", tar, "-C", dir]);
   symlinkSync(
     join(ROOT, "node_modules"),
     join(dir, "node_modules"),

@@ -2,6 +2,7 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { agentCaller, refuseAgent } from "./agent-guard.ts";
 import {
   type BackfillRow,
@@ -307,7 +308,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   sync: ["delay"],
   conflicts: ["clear", "acknowledge"],
   "merge-driver": [],
-  swap: ["expect"],
+  swap: ["expect", "from"],
   home: [],
   fold: ["from"],
   detail: [],
@@ -377,7 +378,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan settle [--dry-run] [--json]   (one shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it; a plan write that changes a Task does the same for what is above it)",
   "       fleetctl plan backfill-agents [--dry-run] [--json]   (one shot: every open Task of every plan on this machine, or of --root's only, gets an agent template, the suggestion from its title, description and skills where it names none; prints each choice; after it, dispatch refuses a Task with no template)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/v2/plan.json, or of the copy for older builds)",
-  "       fleetctl plan swap --expect <sha256|none>   (another machine's sync runs it here: the plan on standard input is written over .fleet-plan/v2/plan.json only when that file is still the copy named, under the plan's lock; prints written or changed)",
+  "       fleetctl plan swap --expect <sha256|none> [--from <name>]   (another machine's sync runs it here: the plan on standard input, or in the file it sent to .fleet/ledger, is written over .fleet-plan/v2/plan.json only when that file is still the copy named, under the plan's lock; prints written or changed)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -1078,8 +1079,19 @@ export async function runPlanCommand(
           throw new PlanError(
             "--expect takes the sha256 of the plan to write over, or none",
           );
+        // A plan larger than one command's input was sent as a file; only such a file of this ledger is read.
+        const from = str(p, "from");
+        if (
+          from !== undefined &&
+          !/^plan\.sent-[0-9a-f-]{36}\.json$/.test(from)
+        )
+          throw new PlanError(
+            "--from takes the name of a plan another machine sent here (plan.sent-<id>.json)",
+          );
         const text = Buffer.from(
-          (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))(),
+          from !== undefined
+            ? readFileSync(join(root, ".fleet", "ledger", from))
+            : (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))(),
         ).toString("utf8");
         o.out(`plan-swap: ${await swapShared(root, expect, text)}`);
         return 0;

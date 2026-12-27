@@ -38,6 +38,12 @@ const ROOT = resolve(import.meta.dir, "..");
 export const MIXES = ["all-new", "one-old", "two-old"] as const;
 export type Mix = (typeof MIXES)[number];
 
+/** Windows' own tar by its full path: Git's `tar` on the PATH takes the `C:` of a path for the name of a machine. */
+export const TAR =
+  process.platform === "win32"
+    ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
+    : "tar";
+
 /** The build before this task, unpacked in `dir`; undefined when this clone does not have it. */
 export function unpackBefore(dir: string, build = BEFORE): string | undefined {
   const tar = `${dir}.tar`;
@@ -45,7 +51,7 @@ export function unpackBefore(dir: string, build = BEFORE): string | undefined {
     spawnSync(cmd, args, { cwd: ROOT, windowsHide: true }).status === 0;
   mkdirSync(dir, { recursive: true });
   if (!run("git", ["archive", "-o", tar, build])) return undefined;
-  if (!run("tar", ["-xf", tar, "-C", dir])) return undefined;
+  if (!run(TAR, ["-xf", tar, "-C", dir])) return undefined;
   symlinkSync(
     join(ROOT, "node_modules"),
     join(dir, "node_modules"),
