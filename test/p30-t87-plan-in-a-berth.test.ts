@@ -280,9 +280,7 @@ describe("in an agent's copy on a machine that is not the plan home", () => {
     expect(readFileSync(sharedPlanPath(mac), "utf8")).toContain(
       "words the home wrote later",
     );
-    // This copy is another Task's, so it may not note this one (task P28.SS2.SH1.T3); a follow-up is a write it may make.
-    const add = ["task", "add", "--parent", "P1.SS1.SH1", "--title", "more"];
-    expect((await run(copy, off, ...add)).code).toBe(0);
+    expect((await run(copy, off, "task", "note", TASK, "a note")).code).toBe(0);
     expect(readFileSync(sharedPlanPath(copy), "utf8")).toBe(stale);
     expect(readdirSync(join(copy, ".fleet"))).toEqual(["shots"]);
   });

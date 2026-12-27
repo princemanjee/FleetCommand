@@ -176,12 +176,38 @@ describe("each rank changes what it holds and what is under it", () => {
       expect(requirePlan(repo).items.some((i) => i.id === "T5")).toBe(false);
     });
 
-  test("the owner's own terminal, one the core does not know, changes everything", async () => {
-    const { repo } = await sample();
-    for (const callerLabels of [terminal(undefined), noCore])
-      expect(
-        (await run("task", ["start", "T5"], { cwd: repo, callerLabels })).err,
-      ).toBe("");
+  test("a terminal with neither variable is the owner's, whatever the folder", async () => {
+    const { repo, copy } = await sample();
+    for (const cwd of [repo, copy])
+      for (const callerLabels of [terminal(undefined), noCore])
+        for (const env of [
+          {},
+          { HC_TERMINAL_ID: "", FLEET_COMMANDER_TASK: " " },
+        ])
+          for (const id of ALL) {
+            const args = ["set", id, "--title", `new ${id}`];
+            const r = await run("plan", args, { cwd, callerLabels, env });
+            expect([cwd, id, r.code, r.err]).toEqual([cwd, id, 0, ""]);
+          }
+  });
+
+  test("with one of the variables set and unknown to the core, the folder decides", async () => {
+    const { repo, copy } = await sample();
+    for (const env of [
+      { HC_TERMINAL_ID: "t9" },
+      { FLEET_COMMANDER_TASK: "T1" },
+    ]) {
+      const io = { env, callerLabels: terminal(undefined) };
+      const inCopy = await run("task", ["start", "T5"], { ...io, cwd: copy });
+      expect(inCopy.err).toContain("refused: the Commander of T1 runs this");
+      const own = await run("task", ["start", "T1"], { ...io, cwd: copy });
+      expect(own.err).toBe("");
+      const outside = await run("task", ["note", "T5", "x"], {
+        ...io,
+        cwd: repo,
+      });
+      expect(outside.err).toBe("");
+    }
   });
 });
 
@@ -211,7 +237,8 @@ describe("a Commander in its isolated copy", () => {
     ["plan", ["home", "elsewhere"]],
   ];
 
-  // The three ways it is told: its terminal, the variable from dispatch, and its folder alone.
+  // The three ways it is told: its terminal, the variable from dispatch, and its folder when the core knows neither.
+  const unknown = { env: { HC_TERMINAL_ID: "t9" } };
   const callers = (name: string): [string, Partial<RightsIo>][] => [
     [
       "terminal",
@@ -224,7 +251,7 @@ describe("a Commander in its isolated copy", () => {
       },
     ],
     ["variable", { callerLabels: noCore, env: { FLEET_COMMANDER_TASK: "T1" } }],
-    ["folder", {}],
+    ["folder", unknown],
   ];
 
   test("is refused every change to another Task and to the whole plan", async () => {
@@ -271,7 +298,7 @@ describe("a Commander in its isolated copy", () => {
 
   test("the refusal names who may, nearest first", async () => {
     const { copy } = await sample();
-    const r = await run("task", ["rm", "T3"], { cwd: copy });
+    const r = await run("task", ["rm", "T3"], { cwd: copy, ...unknown });
     expect(r.err).toContain(
       "T3 is changed by the Commander of T3, the Captain of S2, the Commodore of F1, the Admiral of P1, the First Mate or the owner",
     );
@@ -280,7 +307,7 @@ describe("a Commander in its isolated copy", () => {
 
   test("an unknown id is still said to be unknown", async () => {
     const { copy } = await sample();
-    const r = await run("task", ["rm", "T99"], { cwd: copy });
+    const r = await run("task", ["rm", "T99"], { cwd: copy, ...unknown });
     expect(r.code).toBe(1);
     expect(r.err).not.toContain("refused");
     expect(r.err).toContain("T99");
@@ -410,16 +437,19 @@ describe("what herdr-core says of the caller", () => {
   });
 });
 
-test("the real command, run in an agent's copy, refuses to remove another Task and blocks its own", async () => {
+test("the real command, run by an agent in its copy, refuses to remove another Task and blocks its own; the owner removes it there", async () => {
   const { repo, copy } = await sample();
   const cli = join(import.meta.dir, "..", "src", "cli.ts");
-  const real = (...args: string[]) =>
+  const as = (own: Record<string, string>, ...args: string[]) =>
     spawnSync(process.execPath, [cli, ...args], {
       cwd: copy,
       encoding: "utf8",
-      env: { ...process.env, FLEET_HOME: fleetHome },
+      // The preload took both variables out of process.env.
+      env: { ...process.env, FLEET_HOME: fleetHome, ...own },
       windowsHide: true,
     });
+  const real = (...args: string[]) =>
+    as({ FLEET_COMMANDER_TASK: "T1" }, ...args);
   const rm = real("task", "rm", "T2");
   expect(rm.status).toBe(1);
   expect(rm.stderr).toContain("refused: the Commander of T1 runs this");
@@ -428,4 +458,8 @@ test("the real command, run in an agent's copy, refuses to remove another Task a
   expect(block.status).toBe(0);
   expect(findItem(requirePlan(repo), "T1").status).toBe("blocked");
   expect(findItem(requirePlan(repo), "T2").status).not.toBe("blocked");
+  const owner = as({}, "task", "rm", "T5");
+  expect(owner.stderr).toBe("");
+  expect(owner.status).toBe(0);
+  expect(requirePlan(repo).items.some((i) => i.id === "T5")).toBe(false);
 });

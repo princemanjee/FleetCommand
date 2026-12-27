@@ -11,7 +11,9 @@
 //   - the labels of its terminal, when herdr-core knows it as a live one;
 //   - FLEET_COMMANDER_TASK, when the core cannot be asked, or says that Task's Commander is live. A window or core an
 //     agent once started still carries the variable, and is the owner's;
-//   - the folder: `cmd-<task>`, an agent's isolated copy.
+//   - the folder: `cmd-<task>`, an agent's isolated copy, when HC_TERMINAL_ID or FLEET_COMMANDER_TASK is set and the
+//     core does not know it. An agent always has one of them: with neither, the caller is the owner, in any folder
+//     (the supervisor's answer to P28.SS2.SH1.T3.D1). src/agent-guard.ts keeps its own, stricter folder rule.
 // Like src/agent-guard.ts this stops mistakes; it is not a lock.
 import { existsSync } from "node:fs";
 import { type CallerIo, callerDefaults } from "./agent-guard.ts";
@@ -109,12 +111,14 @@ export async function labelsFromCore(
   return live.find((t) => t.state === "live")?.labels;
 }
 
+/** Whether `env` carries neither variable an agent's terminal has: the owner's own terminal. */
+const ownersEnv = (env: Env): boolean =>
+  [env.HC_TERMINAL_ID, env[COMMANDER_ENV]].every(
+    (v) => (v ?? "").trim() === "",
+  );
+
 async function askCore(env: Env): Promise<Labels | undefined> {
-  if (
-    (env.HC_TERMINAL_ID ?? "").trim() === "" &&
-    (env[COMMANDER_ENV] ?? "").trim() === ""
-  )
-    return undefined;
+  if (ownersEnv(env)) return undefined;
   const session = await connectHc();
   try {
     const client = createHcClient(session);
@@ -174,7 +178,7 @@ export async function planHolder(
       return { rank, item: own, spacedock };
     return { rank, item: envTask ?? copy?.task, spacedock, repo: copy?.repo };
   }
-  return copy === undefined
+  return copy === undefined || ownersEnv(env)
     ? undefined
     : { rank: "commander", item: copy.task, repo: copy.repo };
 }
