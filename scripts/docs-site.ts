@@ -479,7 +479,7 @@ const SCRIPT = `
   var toc=document.querySelector("details.contents");
   if(toc&&window.matchMedia){var narrow=matchMedia("(max-width:760px)");var fold=function(){toc.open=!narrow.matches};fold();narrow.addEventListener("change",fold);
     document.addEventListener("keydown",function(ev){if(ev.key==="Escape"&&narrow.matches&&toc.open){toc.open=false;toc.querySelector("summary").focus()}})}
-  if(window.mermaid){var dark=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches;mermaid.initialize({startOnLoad:true,theme:dark?"dark":"default",securityLevel:"strict"})}
+  if(window.mermaid){mermaid.initialize({startOnLoad:true,theme:"dark",securityLevel:"strict"})}
 })();
 `;
 

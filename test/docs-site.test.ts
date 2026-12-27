@@ -274,6 +274,13 @@ describe("a build from a stand-in manuals folder", () => {
     expect(html).toContain(`FleetCommand ${VERSION}`);
   });
 
+  // The page is black whatever the system's light setting, so a light diagram loses its lines.
+  test("diagrams are drawn dark whatever the system's light setting", () => {
+    const js = readFileSync(join(out, "assets", "site.js"), "utf8");
+    expect(js).toContain('mermaid.initialize({startOnLoad:true,theme:"dark"');
+    expect(js).not.toContain("prefers-color-scheme");
+  });
+
   test("the search index covers every manual, with platform tags", () => {
     const js = readFileSync(join(out, "search-index.js"), "utf8");
     const entries = JSON.parse(
