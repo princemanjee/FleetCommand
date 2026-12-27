@@ -2,7 +2,8 @@
 // (mods/fleet-view/) or a src/ file a FleetView page reads through is not accepted
 // (`fleetctl task accept`) or merged (`fleetctl ship merge`) until it carries window proof:
 // pictures of the named pages, taken in the real window on the branch's head commit and
-// recorded with `fleetctl task proof`. Proof taken on an older commit does not count. Only the
+// recorded with `fleetctl task proof`. Proof taken on an older commit counts only while nothing but
+// plain merges of the default branch came after it (`madeOld`, task P30.SS1.SH1.T88). Only the
 // owner can pass the gate without proof, with `--owner-override "<his words>"`, which is
 // recorded; an agent (the First Mate included) cannot.
 //
@@ -26,7 +27,8 @@ import {
 import { basename, join } from "node:path";
 import { newestBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
-import { freshenOrigin, originUnreached } from "./origin-base.ts";
+import { readMergeTree } from "./merge-tree.ts";
+import { freshenOrigin, originBase, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
 
@@ -521,7 +523,8 @@ export type GateResult =
       state: "passed";
       head: string;
       via: "proof" | "override";
-      proof?: WindowProof;
+      /** The proofs that show the pages together, newest first; each may be from before a plain merge of main. */
+      proofs?: WindowProof[];
       override?: OwnerOverride;
     }
   | {
@@ -532,9 +535,139 @@ export type GateResult =
       message: string;
     };
 
-function covers(proof: WindowProof, pages: readonly string[]): string[] {
+/** The pages of `pages` that `proof` does not show. */
+function lacks(proof: WindowProof, pages: readonly string[]): string[] {
   const seen = proof.pages.map((p) => p.toLowerCase());
   return pages.filter((p) => !seen.includes(p));
+}
+
+/** A few file names for a sentence: those a page reads through first. */
+function named(files: readonly string[]): string {
+  const page = new Set(gatedFiles(files).map((g) => g.file));
+  const all = [
+    ...files.filter((f) => page.has(f)),
+    ...files.filter((f) => !page.has(f)),
+  ];
+  if (all.length === 0) return "no file";
+  return all.length > 3
+    ? `${all.slice(0, 3).join(", ")} and ${all.length - 3} more`
+    : all.join(", ");
+}
+
+/** The files that differ between two commits or trees. */
+function changedBetween(root: string, a: string, b: string): string[] {
+  const d = git(root, [
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--name-only",
+    "--no-renames",
+    a,
+    b,
+  ]);
+  if (!d.ok)
+    throw new WindowProofError(
+      `git cannot compare ${short(a)} with ${short(b)}; nothing was checked`,
+    );
+  return d.out === "" ? [] : d.out.split(/\r?\n/);
+}
+
+/** The page files the branch changed as of `commit`, against where it had left the default branch then. */
+function ownPageFiles(root: string, commit: string): string[] {
+  const fork = git(root, ["merge-base", newestBase(root), commit]);
+  if (!fork.ok)
+    throw new WindowProofError(
+      `cannot tell where the branch had left the default branch at ${short(commit)}; nothing was checked`,
+    );
+  return gatedFiles(changedBetween(root, fork.out, commit)).map((g) => g.file);
+}
+
+/**
+ * The files of a merge that are not as git's own merge of its two parents leaves them: each file that conflicted, and
+ * each that was changed beside. Undefined when git cannot make that merge again.
+ */
+function settledByHand(
+  root: string,
+  commit: string,
+  parents: readonly string[],
+): string[] | undefined {
+  // Not `git()`: a merge with conflicts ends with 1 and still prints what is asked for.
+  const r = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.quotePath=false",
+      "merge-tree",
+      "--write-tree",
+      "--name-only",
+      "--no-messages",
+      ...parents,
+    ],
+    { cwd: root, encoding: "utf8", windowsHide: true },
+  );
+  if (r.status !== 0 && r.status !== 1) return undefined;
+  try {
+    const { tree, rest } = readMergeTree(r.stdout ?? "");
+    const files = new Set([...rest, ...changedBetween(root, tree, commit)]);
+    // A conflict with no file to name is a conflict all the same.
+    return r.status === 1 && files.size === 0 ? undefined : [...files];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why pictures taken on `commit` are old on the branch's head, or undefined when they still count (task
+ * P30.SS1.SH1.T88): every commit after it is a merge of origin's default branch that git makes the same by itself, and
+ * none changes a page file the Task changes. Only the commits are read, never a message. Origin's default branch is its
+ * own line of commits: neither a commit only this machine's copy has, nor a side branch, landed since or not, is a merge
+ * of it. Whatever git cannot say makes the pictures old.
+ */
+function madeOld(
+  root: string,
+  change: BranchChange,
+  commit: string,
+): string | undefined {
+  if (commit === change.head) return undefined;
+  const line = git(root, [
+    "rev-list",
+    "--first-parent",
+    "--parents",
+    change.head,
+  ]);
+  const commits = line.ok
+    ? line.out.split(/\r?\n/).map((l) => l.split(" "))
+    : [];
+  const at = commits.findIndex((c) => c[0] === commit);
+  if (at < 0) {
+    if (!git(root, ["cat-file", "-e", `${commit}^{commit}`]).ok)
+      return `commit ${short(commit)} is not on this machine`;
+    return `commit ${short(commit)} is no longer on the branch's own line, which differs from it in ${named(changedBetween(root, commit, change.head))}`;
+  }
+  const mains = git(root, ["rev-list", "--first-parent", originBase(root)]);
+  const ofMain = new Set(mains.ok ? mains.out.split(/\r?\n/) : []);
+  // As the branch was then and as it is now: a merge may have made one of its files main's.
+  const own = new Set([
+    ...gatedFiles(change.files).map((g) => g.file),
+    ...ownPageFiles(root, commit),
+  ]);
+  for (const [c = "", ...parents] of commits.slice(0, at).reverse()) {
+    const [mine = "", other = ""] = parents;
+    const files = changedBetween(root, mine, c);
+    if (parents.length !== 2)
+      return `commit ${short(c)} after it changed ${named(files)}`;
+    if (!ofMain.has(other))
+      return `the merge ${short(c)} after it is not one of origin's default branch and changed ${named(files)}`;
+    const hand = settledByHand(root, c, parents);
+    if (hand === undefined)
+      return `git cannot make the merge ${short(c)} after it again, which changed ${named(files)}`;
+    if (hand.length > 0)
+      return `the merge ${short(c)} after it was settled by hand in ${named(hand)}`;
+    const touched = files.filter((f) => own.has(f));
+    if (touched.length > 0)
+      return `the merge ${short(c)} of the default branch changed ${named(touched)}`;
+  }
+  return undefined;
 }
 
 /**
@@ -560,10 +693,25 @@ function gateAsKnown(root: string, task: string): GateResult {
   if (gated.length === 0) return { state: "not-gated", head: change.head };
   const pages = requiredPages(gated);
   const rec = readProofs(root, task);
-  const onHead = rec.proofs.filter((p) => p.commit === change.head);
-  for (const proof of [...onHead].reverse())
-    if (proof.pictures.length > 0 && covers(proof, pages).length === 0)
-      return { state: "passed", head: change.head, via: "proof", proof };
+  // Newest first. Proofs add up: a branch's pages may be taken on two machines (task P30.SS1.SH1.T88).
+  const old = new Map<string, string | undefined>();
+  const why = (p: WindowProof): string | undefined => {
+    if (!old.has(p.commit)) old.set(p.commit, madeOld(root, change, p.commit));
+    return old.get(p.commit);
+  };
+  const shown = [...rec.proofs].reverse().filter((p) => p.pictures.length > 0);
+  const proofs: WindowProof[] = [];
+  let lacking = pages;
+  for (const p of shown) {
+    if (proofs.length > 0 && lacking.length === 0) break;
+    const left = lacks(p, lacking);
+    if (proofs.length > 0 && left.length === lacking.length) continue;
+    if (why(p) !== undefined) continue;
+    proofs.push(p);
+    lacking = left;
+  }
+  if (proofs.length > 0 && lacking.length === 0)
+    return { state: "passed", head: change.head, via: "proof", proofs };
   const override = [...rec.overrides]
     .reverse()
     .find((x) => x.commit === change.head);
@@ -571,23 +719,29 @@ function gateAsKnown(root: string, task: string): GateResult {
     return { state: "passed", head: change.head, via: "override", override };
 
   const files = gated.map((g) => g.file);
-  const shown =
+  const changed =
     files.length > 4
       ? `${files.slice(0, 4).join(", ")} and ${files.length - 4} more`
       : files.join(", ");
+  // What the proofs that count show already is not asked for again.
   const want =
-    pages.length > 0
-      ? `the ${pages.join(", ")} page${pages.length === 1 ? "" : "s"}`
+    lacking.length > 0
+      ? `the ${lacking.join(", ")} page${lacking.length === 1 ? "" : "s"}`
       : "each page it changes";
   let missing: string;
-  const latest = rec.proofs[rec.proofs.length - 1];
-  if (onHead.length > 0) {
-    const lacking = covers(onHead[onHead.length - 1] as WindowProof, pages);
-    missing = `its window proof on ${short(change.head)} does not show the ${lacking.join(", ")} page${lacking.length === 1 ? "" : "s"}`;
-  } else if (latest !== undefined)
-    missing = `its window proof was taken on commit ${short(latest.commit)}, not on the branch head ${short(change.head)}, so it does not count`;
+  // The newest proof that would have helped, had nothing made it old.
+  const stale = shown.find(
+    (p) =>
+      why(p) !== undefined &&
+      (pages.length === 0 || lacks(p, lacking).length < lacking.length),
+  );
+  const latest = stale ?? shown.find((p) => why(p) !== undefined);
+  if (proofs.length > 0)
+    missing = `its window proof on ${short(change.head)} does not show the ${lacking.join(", ")} page${lacking.length === 1 ? "" : "s"}${stale === undefined ? "" : ` (the one taken on commit ${short(stale.commit)} does not count: ${why(stale)})`}`;
+  else if (latest !== undefined)
+    missing = `its window proof was taken on commit ${short(latest.commit)}, not on the branch head ${short(change.head)}, and does not count: ${why(latest)}`;
   else missing = "it has no window proof";
-  const message = `${task} changes FleetView (${shown}) and ${missing}. It needs pictures of ${want} seen working in the real window on commit ${short(change.head)}: take them, then run fleetctl task proof ${task} --pictures <folder> --pages ${pages.length > 0 ? pages.join(",") : "<pages>"} --machine <name>`;
+  const message = `${task} changes FleetView (${changed}) and ${missing}. It needs pictures of ${want} seen working in the real window on commit ${short(change.head)}: take them, then run fleetctl task proof ${task} --pictures <folder> --pages ${lacking.length > 0 ? lacking.join(",") : "<pages>"} --machine <name>`;
   return { state: "refused", head: change.head, gated, pages, message };
 }
 

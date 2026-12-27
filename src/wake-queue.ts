@@ -560,6 +560,43 @@ export function stopHookOutput(
   });
 }
 
+/** The hook events that end a step of a turn, not the turn. */
+export const STEP_EVENTS: readonly string[] = [
+  "PostToolUse",
+  "PostToolUseFailure",
+];
+/** Claude Code cuts a hook's text at 10,000 characters. */
+const STEP_MAX = 9_000;
+
+/**
+ * What `fleetctl wake hook` prints after a step of a working First Mate (task P30.SS2.SH5.T2): the wakes in `tell`,
+ * claimed, as text Claude Code adds to the step's result. Before, they waited for the end of the turn. A batch too long
+ * for one step stays queued for the Stop hook. `claimed` is what the caller finishes once the text is out.
+ */
+export function stepHookOutput(
+  paths: WakeQueuePaths,
+  event: string,
+  tell: readonly WakeEntry[],
+  closed?: (spacedock: string, task: string | undefined) => boolean,
+): { text: string; claimed: WakeEntry[] } {
+  const none = { text: "", claimed: [] };
+  if (tell.length === 0) return none;
+  if (formatWakeMessage([...tell]).length > STEP_MAX) return none;
+  const ids = new Set(tell.map((e) => e.id));
+  const claimed = claimPending(paths, (e) => ids.has(e.id));
+  const got = pruneWakes(claimed, closed);
+  if (got.length === 0) return { text: "", claimed };
+  return {
+    text: JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: event,
+        additionalContext: formatWakeMessage(got),
+      },
+    }),
+    claimed,
+  };
+}
+
 /** The wake message with the lessons block (src/lesson-wake.ts) after it, when there is one. */
 export function withLessons(message: string, lessons: string): string {
   return lessons === "" ? message : `${message} ${lessons}`;
