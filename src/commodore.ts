@@ -20,7 +20,7 @@ import {
   closeAgent,
   launchAgent,
 } from "./adapters.ts";
-import { type StopOptions, stoppedClean, stopLine } from "./agent-tree.ts";
+import { type StopOptions, stopLine, stoppedClean } from "./agent-tree.ts";
 import { placementLabels } from "./agent-window.ts";
 import { LABEL_RANK } from "./captain.ts";
 import {
@@ -55,6 +55,7 @@ import {
   levelLaunch,
 } from "./level-template.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { LABEL_STATION } from "./plan-rights.ts";
 import {
   childrenOf,
   findItem,
@@ -71,7 +72,6 @@ export const COMMODORE_MESSAGE_EVENT = "commodore.message";
 export const COMMODORE_ACK_EVENT = "commodore.ack";
 export const COMMODORE_FAILED_EVENT = "commodore.start_failed";
 
-export const LABEL_STATION = "fleet.station";
 export const ROLE_COMMODORE = "commodore";
 export const RANK_COMMODORE = "commodore";
 

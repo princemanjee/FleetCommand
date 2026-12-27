@@ -11,6 +11,7 @@ import { listSpacedocks, type SpacedockRecord } from "./fleet-home.ts";
 import { fleetctlOn, listFleets } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
+import { LABEL_STATION } from "./plan-rights.ts";
 import {
   readPlan,
   type TaskVerification,
@@ -152,7 +153,6 @@ const L_ROLE = "fleet.role";
 const L_TARGET = "fleet.target";
 const L_CLASS = "fleet.class";
 const L_PLANET = "fleet.planet";
-const L_STATION = "fleet.station";
 
 export function emptyCounts(): TopologyCounts {
   return { spacedocks: 0, ships: 0, captains: 0, commanders: 0, fighters: 0 };
@@ -210,8 +210,8 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
     ...(rank === "admiral" && labels[L_PLANET] !== undefined
       ? { planet: labels[L_PLANET] }
       : {}),
-    ...(rank === "commodore" && labels[L_STATION] !== undefined
-      ? { station: labels[L_STATION] }
+    ...(rank === "commodore" && labels[LABEL_STATION] !== undefined
+      ? { station: labels[LABEL_STATION] }
       : {}),
     state: agentState(t as Parameters<typeof agentState>[0]),
     status: t.status?.state ?? null,

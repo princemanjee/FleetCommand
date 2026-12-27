@@ -41,6 +41,7 @@ import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { listInbox } from "../src/inbox.ts";
 import { readLedger } from "../src/ledger.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem, findItem, type Plan, readPlan } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 import { buildFleet, runTopologyCommand } from "../src/topology.ts";
@@ -300,6 +301,44 @@ describe("start, stop and messages against a scripted core", () => {
     expect(
       (await stopCommodore(core.client, { station: SS, repo }, deps)).stopped,
     ).toBe(false);
+  });
+
+  test("with the labels it is started with, it changes its own Space Station's items and no other", async () => {
+    const repo = await sampleRepo();
+    await addItem(
+      repo,
+      { level: "feature", id: "P1.SS2", parent: "P1", title: "Other station" },
+      OPTS,
+    );
+    const core = fakeCore();
+    const r = await startCommodore(
+      core.client,
+      { station: SS, repo, shipClass: COM },
+      deps,
+    );
+    const set = async (id: string) => {
+      const err: string[] = [];
+      const code = await runPlanCommand(
+        "plan",
+        ["set", id, "--title", `new ${id}`, "--root", repo],
+        {
+          env: {},
+          cwd: base,
+          home: base,
+          callerLabels: async () => r.labels,
+          out: () => {},
+          err: (l) => err.push(l),
+        },
+      );
+      return { code, err: err.join("\n") };
+    };
+    for (const id of [SS, SHIP, `${SHIP}.T1`])
+      expect([id, await set(id)]).toEqual([id, { code: 0, err: "" }]);
+    for (const id of ["P1", "P1.SS2"]) {
+      const refused = await set(id);
+      expect([id, refused.code]).toEqual([id, 1]);
+      expect(refused.err).toContain(`the Commodore of ${SS} runs this`);
+    }
   });
 
   test("a stop that leaves a program running says so and does not say closed", async () => {
