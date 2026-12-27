@@ -473,6 +473,23 @@ export function findPrivateText(
   return out;
 }
 
+/**
+ * What the owner typed in one input. A decision's `choice` is the text of the button pressed, which FleetCommand wrote:
+ * it is left out, also where FleetView puts it before the typed words in `text` ("<choice>. <words>").
+ */
+function typedIn(input: Record<string, unknown> | null): string[] {
+  const { kind, choice, words, text } = input ?? {};
+  const own = [text];
+  if (kind === "decision" && typeof choice === "string" && choice) {
+    own[0] = words;
+    if (typeof text === "string" && text !== choice)
+      own.push(
+        text.startsWith(`${choice}. `) ? text.slice(choice.length + 2) : text,
+      );
+  }
+  return own.filter((t) => typeof t === "string");
+}
+
 /** The lines the owner typed that this machine's fleet home keeps (five words or more), read when the check runs. */
 export function typedHere(home: string): string[] {
   const dir = join(home, "owner-inputs");
@@ -480,13 +497,13 @@ export function typedHere(home: string): string[] {
   const out = new Set<string>();
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".jsonl")))
     for (const l of readFileSync(join(dir, f), "utf8").split("\n")) {
-      let text: unknown;
+      let own: string[] = [];
       try {
-        text = JSON.parse(l).text;
+        own = typedIn(JSON.parse(l));
       } catch {}
-      if (typeof text !== "string") continue;
-      for (const part of text.split(/\n|(?<=[.!?])\s/))
-        if (plainWords(part).split(" ").length >= 5) out.add(part);
+      for (const text of own)
+        for (const part of text.split(/\n|(?<=[.!?])\s/))
+          if (plainWords(part).split(" ").length >= 5) out.add(part);
     }
   return [...out];
 }
