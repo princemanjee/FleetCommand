@@ -40,6 +40,7 @@ import {
 import { runColorsCommand } from "./colors.ts";
 import { runGuardCommand } from "./command-guard-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
+import { runCommodoreCommand } from "./commodore-cli.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
 import { runCursorDriver } from "./cursor-driver.ts";
 import {
@@ -52,7 +53,6 @@ import { readOnlyRefusal } from "./deep-search.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
-import { runTestsCommand } from "./test-queue-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -157,6 +157,7 @@ import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
 import { runTermCommand } from "./term-cli.ts";
+import { runTestsCommand } from "./test-queue-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import {
   type InstalledPlace,
@@ -199,7 +200,7 @@ export const HELP_LINES: readonly string[] = [
   "",
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
-  "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
+  "  commodore, consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
@@ -937,6 +938,8 @@ export function main(
     });
   if (args[0] === "admiral")
     return runAdmiralCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "commodore")
+    return runCommodoreCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "chain")
     return runChainCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "topology")

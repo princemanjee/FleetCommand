@@ -998,7 +998,10 @@ describe("what a Captain's shell may run", () => {
       each(
         [
           "fleetctl plan show",
-          "fleetctl captain send SH1 'hold' --to captain",
+          // The Admiral orders its Commodores, the Commodore its Captains (decision D31).
+          slug === "admiral"
+            ? "fleetctl commodore send SS1 'hold' --to commodore"
+            : "fleetctl captain send SH1 'hold' --to captain",
           `fleetctl ${slug} send P1 'x' --to first-mate`,
           "fleetctl chain P1",
           "fleetctl recover",

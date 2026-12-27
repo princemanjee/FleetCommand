@@ -34,6 +34,7 @@ export type TopologyRank =
   | "orchestrator"
   | "first-mate"
   | "admiral"
+  | "commodore"
   | "captain"
   | "commander"
   | "fighter";
@@ -71,6 +72,8 @@ export interface TopologyAgent {
   target?: string;
   /** For an Admiral: the Planet it holds. */
   planet?: string;
+  /** For a Commodore: the Space Station it holds. */
+  station?: string;
   /** Normalised state: starting, idle, working, blocked, error, exited or unknown. */
   state: AgentState;
   /** The program's own status word, when it reported one. */
@@ -96,6 +99,8 @@ export interface TopologySpacedock {
   exists: boolean;
   /** The Admiral of each Planet that has one running (decision D18). */
   admirals: TopologyAgent[];
+  /** The Commodore of each Space Station that has one running (decision D31); absent from an older fleetctl. */
+  commodores?: TopologyAgent[];
   /** Other clones of the same remote on this machine, from the stray cache (omitted when none). */
   strays?: string[];
   ships: TopologyShip[];
@@ -147,6 +152,7 @@ const L_ROLE = "fleet.role";
 const L_TARGET = "fleet.target";
 const L_CLASS = "fleet.class";
 const L_PLANET = "fleet.planet";
+const L_STATION = "fleet.station";
 
 export function emptyCounts(): TopologyCounts {
   return { spacedocks: 0, ships: 0, captains: 0, commanders: 0, fighters: 0 };
@@ -189,9 +195,11 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
       ? "captain"
       : role === "admiral"
         ? "admiral"
-        : role === "fighter"
-          ? "fighter"
-          : "commander";
+        : role === "commodore"
+          ? "commodore"
+          : role === "fighter"
+            ? "fighter"
+            : "commander";
   return {
     address: t.address,
     name: t.name ?? null,
@@ -201,6 +209,9 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
     ...(labels[L_TARGET] === undefined ? {} : { target: labels[L_TARGET] }),
     ...(rank === "admiral" && labels[L_PLANET] !== undefined
       ? { planet: labels[L_PLANET] }
+      : {}),
+    ...(rank === "commodore" && labels[L_STATION] !== undefined
+      ? { station: labels[L_STATION] }
       : {}),
     state: agentState(t as Parameters<typeof agentState>[0]),
     status: t.status?.state ?? null,
@@ -400,11 +411,16 @@ export function buildFleet(
       };
     });
     const admirals: TopologyAgent[] = [];
+    const commodores: TopologyAgent[] = [];
     const loose = mine.flatMap((t) => {
       if (used.has(t.address)) return [];
       const a = agentOf(t);
       if (a?.rank === "admiral") {
         admirals.push(a);
+        return [];
+      }
+      if (a?.rank === "commodore") {
+        commodores.push(a);
         return [];
       }
       return a ? [a] : [];
@@ -414,6 +430,7 @@ export function buildFleet(
       path: d.path,
       exists: d.exists,
       admirals,
+      commodores,
       ...(strays && strays.length > 0 ? { strays } : {}),
       ships,
       loose,
@@ -602,6 +619,10 @@ function describe(f: TopologyFleet): string[] {
     for (const a of d.admirals ?? [])
       lines.push(
         `    admiral ${a.name ?? a.address}${a.planet ? ` (Planet ${a.planet})` : ""}  ${a.state}`,
+      );
+    for (const a of d.commodores ?? [])
+      lines.push(
+        `      commodore ${a.name ?? a.address}${a.station ? ` (Space Station ${a.station})` : ""}  ${a.state}`,
       );
     for (const s of d.ships) {
       const v = s.verification

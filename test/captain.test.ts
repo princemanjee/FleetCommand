@@ -252,9 +252,11 @@ describe("the Captain's brief", () => {
     expect(brief).not.toContain("small-t1");
     expect(brief).toContain("after big-t1");
     expect(brief).toContain("at most 2 Commanders active at once");
-    // The Captain reports up the chain of command to its Planet's Admiral (decision D18).
-    expect(brief).toContain("When you must ask the Admiral of P1");
-    expect(brief).toContain("fleetctl captain send big '<line>' --to admiral");
+    // The Captain reports up the chain of command to its Space Station's Commodore (D31).
+    expect(brief).toContain("When you must ask the Commodore of SS1");
+    expect(brief).toContain(
+      "fleetctl captain send big '<line>' --to commodore",
+    );
     expect(brief).not.toContain("--to first-mate");
     expect(brief).toContain("fleetctl inbox list big");
     expect(brief).not.toContain(repo);
@@ -391,15 +393,15 @@ describe("start, stop and messages against a scripted core", () => {
     expect(kindsOf(repo)).toContain(CAPTAIN_START_EVENT);
   });
 
-  test("a Captain's report goes to its Planet's Admiral, in the Admiral's inbox", async () => {
+  test("a Captain's report goes to its Space Station's Commodore, in the Commodore's inbox", async () => {
     const repo = await sampleRepo();
     const m = await sendCaptainMessage(
-      { sprint: "big", repo, to: "admiral", line: "big-t1 is done" },
+      { sprint: "big", repo, to: "commodore", line: "big-t1 is done" },
       deps,
     );
-    expect(m.inbox).toBe("adm-P1");
-    expect(inboxNameOf("big", "admiral", "P1")).toBe("adm-P1");
-    const waiting = listInbox(repo, "adm-P1", OPTS);
+    expect(m.inbox).toBe("com-SS1");
+    expect(inboxNameOf("big", "commodore", "SS1")).toBe("com-SS1");
+    const waiting = listInbox(repo, "com-SS1", OPTS);
     expect(waiting).toHaveLength(1);
     expect(waiting[0]?.line).toBe("Captain of big: big-t1 is done");
   });

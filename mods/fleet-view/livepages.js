@@ -803,7 +803,7 @@ function topologyAgent(v) {
   const status = str(v.live.status);
   const name = str(v.name) || str(v.task) || address;
   // The First Mate's value comes from the terminal list alone and has no rank; a Commander's rank is its template's ("build").
-  const rank = /^first-mate(@|$)/.test(name) ? "first-mate" : ["captain", "fighter", "lieutenant", "admiral"].includes(str(v.rank)) ? str(v.rank) : "commander";
+  const rank = /^first-mate(@|$)/.test(name) ? "first-mate" : ["captain", "fighter", "lieutenant", "admiral", "commodore"].includes(str(v.rank)) ? str(v.rank) : "commander";
   return { address, name, rank, task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
 }
 
@@ -837,7 +837,7 @@ export function liveTopology(values, { here, silent = null, heardText = () => "n
       const p = splitKey(k);
       if (!p || p.machine !== m || p.id !== "listing") continue;
       const l = obj(values.get("spacedocks", k));
-      const d = { name: str(l.name) || p.spacedock, path: str(l.path), exists: l.missing !== true, admirals: [], ships: [], loose: [] };
+      const d = { name: str(l.name) || p.spacedock, path: str(l.path), exists: l.missing !== true, admirals: [], commodores: [], ships: [], loose: [] };
       const shipIds = new Set();
       for (const s of arr(l.ships)) {
         const id = str(s?.id);
@@ -851,6 +851,10 @@ export function liveTopology(values, { here, silent = null, heardText = () => "n
         });
       }
       for (const [g, agents] of byShip) if (g.startsWith(`${p.spacedock}\u0000`) && !shipIds.has(g.slice(p.spacedock.length + 1))) d.loose.push(...agents);
+      // An Admiral and a Commodore hold no Ship: each has its own list, as `topology` gives them.
+      d.admirals = d.loose.filter((a) => a.rank === "admiral");
+      d.commodores = d.loose.filter((a) => a.rank === "commodore");
+      d.loose = d.loose.filter((a) => a.rank !== "admiral" && a.rank !== "commodore");
       for (const a of d.loose) if (a.rank === "commander" || a.rank === "captain" || a.rank === "fighter") f.counts[`${a.rank}s`]++;
       f.spacedocks.push(d);
       f.counts.spacedocks++;
