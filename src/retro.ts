@@ -719,7 +719,7 @@ async function offerRuleChanges(
 }
 
 /**
- * Offer every waiting retro lesson as one choice on the Decisions page, when none is open already. Each lesson is
+ * Offer every waiting retro lesson as one choice the First Mate holds, when none is open already. Each lesson is
  * offered once. Only the plan home offers, so two machines never offer the same ones.
  */
 export async function offerRetroLessons(
@@ -765,7 +765,7 @@ export async function offerRetroLessons(
             f.done =
               id === undefined
                 ? "already a lesson or offered"
-                : `on the Decisions page: ${id}`;
+                : `held by the First Mate: ${id}`;
           }
         return r;
       },

@@ -20,7 +20,9 @@ import { readClaudeResult } from "./claude-result.ts";
 import { recordDecision } from "./decision-files.ts";
 import type { DecisionOption } from "./decision-options.ts";
 import { normalizeOptions } from "./decision-options.ts";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { addHold } from "./hold.ts";
+import type { Holder, HoldLevelFields } from "./hold-levels.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import {
   addLesson,
@@ -47,8 +49,11 @@ import {
   standingShip,
   updatePlan,
 } from "./plan-store.ts";
+import { QUESTION_REASON, questionLine } from "./question-wakes.ts";
 import { OWNER_DECISIONS_TITLE } from "./recorded-decisions.ts";
 import { REPORT_KIND } from "./report.ts";
+import type { QueuedQuestion } from "./standing-orchestrators.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 /** A scan decision's `hold.source` starts with this, then the scan's id. */
 export const SCAN_SOURCE = "lesson-scan:";
@@ -592,7 +597,15 @@ async function holdChoice(
   prompt: string,
   reasons: string,
   o: ScanOptions,
+  toMate = false,
 ): Promise<string> {
+  // The First Mate's question is marked woken as it is made, and its wake queued below: so it never counts as the
+  // owner's for want of a wake, and the watcher does not wake a second time.
+  const at = (o.planNow?.() ?? new Date()).toISOString();
+  const levels: HoldLevelFields | undefined = toMate
+    ? { with: "orchestrator", category: "routine", asked: at, woken: at }
+    : undefined;
+  const chooser = toMate ? "First Mate" : "owner";
   const id = await updatePlan(root, o, (current) => {
     if (current === undefined)
       throw new LessonError(
@@ -619,7 +632,7 @@ async function holdChoice(
     if (standing !== undefined) {
       origin = {
         ...stampStatus(standing, "blocked", now),
-        blocked_reason: "Waits on the owner's choice of lessons.",
+        blocked_reason: `Waits on the ${chooser}'s choice of lessons.`,
       };
       plan = {
         ...plan,
@@ -635,7 +648,7 @@ async function holdChoice(
         parent: ship,
         title: SCAN_TASK_TITLE,
         status: "blocked",
-        blocked_reason: "Waits on the owner's choice of lessons.",
+        blocked_reason: `Waits on the ${chooser}'s choice of lessons.`,
         desc: SCAN_TASK_DESC,
         created: now,
         ref: Math.max(0, ...refs) + 1,
@@ -652,11 +665,35 @@ async function holdChoice(
       reasons,
       noAuto: true,
       source: `${SCAN_SOURCE}${scanId}`,
+      ...(levels === undefined ? {} : { levels }),
     });
     return { plan: r.plan, result: r.item.id };
   });
   await recordDecision(root, id, o);
+  if (toMate) wakeMate(root, id, at, o);
   return id;
+}
+
+/** The wake of a question the First Mate holds, as src/question-wakes.ts queues one. */
+function wakeMate(root: string, id: string, at: string, o: ScanOptions): void {
+  const item = readPlan(root, o)?.items.find((i) => i.id === id);
+  if (item === undefined) return;
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  const dock = spacedockNameOf(root, { fleetHome, home: o.home });
+  const name =
+    listSpacedocks({ fleetHome }).find((s) => s.path === root)?.name ?? dock;
+  const holder: Holder = { level: "orchestrator" };
+  const entry: QueuedQuestion = {
+    id: `question-${name}-${id}-0`,
+    ts: at,
+    spacedock: name,
+    actor: `cmd-${item.hold?.origin}`,
+    state: "needs-decision",
+    line: questionLine(name, item, holder),
+    reason: QUESTION_REASON,
+    question: { id, step: 0, holder, dock },
+  };
+  enqueueWake(wakeQueuePaths(fleetHome), entry);
 }
 
 /** A retro's choice carries the scan's source, so its answer is settled the same way; it never holds a scan up. */
@@ -732,7 +769,7 @@ async function proposeRetroLesson(
 }
 
 /**
- * Offer a retro's lessons as one choice on the Decisions page (task P29.SS3.SH1.T2). Those already saved or offered
+ * Offer a retro's lessons as one choice the First Mate holds (tasks P29.SS3.SH1.T2 and T4). Those already saved or offered
  * are left out; with none left, nothing is held.
  */
 export async function holdLessons(
@@ -768,6 +805,7 @@ export async function holdLessons(
     `Which of these lessons from the retros of ${item} should the First Mate keep?`,
     "Each chosen one becomes a rule the First Mate recalls, a precedent and never permission. The rest are dropped.",
     o,
+    true,
   );
 }
 
