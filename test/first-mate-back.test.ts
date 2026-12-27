@@ -442,7 +442,13 @@ describe.skipIf(hc === undefined)("in a private core", () => {
       expect(await hq()).toContain("started the First Mate as");
       await crash();
       // A program a person runs in that shell: attached to, named, and never ended.
-      const [shell] = await mates();
+      // The core names the shell before it runs: until it has a process, the core takes no input for it
+      // ("is lost, waiting for its new shell", task P30.SS1.SH1.T115).
+      let shell: Terminal | undefined;
+      await until("the new shell's process", async () => {
+        [shell] = await mates();
+        return typeof shell?.pid === "number";
+      });
       const s = await core.connect();
       try {
         await createTerminalOps(createHcClient(s)).send(
@@ -462,7 +468,15 @@ describe.skipIf(hc === undefined)("in a private core", () => {
       expect(left).toMatch(/bun(\.exe)? runs in the shell/);
       expect((await mates())[0]?.address).toBe(shell?.address as string);
       expect(childNames(pid)?.some((x) => /^bun/.test(x))).toBe(true);
-      await until("its end", async () => childNames(pid)?.length === 0);
+      // The core names an ended program for a moment longer than the system does, and `hq` asks the core.
+      await until("its end", async () => {
+        const [t] = await mates();
+        return (
+          childNames(pid)?.length === 0 &&
+          t !== undefined &&
+          agentMissingHere(t)
+        );
+      });
       // Asked by hand: before this task it said "attached" to the empty shell.
       expect(await hq()).toContain("in its last conversation");
       const [byHand] = await mates();
