@@ -10,7 +10,7 @@ import * as fs from "./safefs.js";
 import { markdownOf, pathTarget, openArgs, allRefs } from "./textrefs.js";
 import { hostOs, openerFor, iconButton, toast } from "./lib.js";
 import { wordText } from "./words.js";
-import { answerMarkdown } from "./answershape.js";
+import { answerParts, CELL_PX } from "./answershape.js";
 
 // What is selected in each text, and the one open right-click menu. Kept across redraws and reloads.
 const S = (globalThis.__fvSelect ??= { sel: new Map(), menu: null });
@@ -77,13 +77,27 @@ export function selectable(t, id, text, { size = T.text.sm, color = null, weight
 export function answerView(t, id, text, { cols, size = T.text.sm, color = null, line = null, root = "", fleet = "local" }) {
   const raw = String(text ?? "");
   const ref = (url) => (/^https?:\/\//i.test(url) ? { kind: "url", text: url } : /^[a-z][\w+.-]+:/i.test(url) ? null : { kind: "path", text: url });
-  return shown(t, id, raw, answerMarkdown(raw, cols), { size, color, line }, ref, { root, fleet });
+  const parts = answerParts(raw, cols);
+  return shown(t, id, raw, parts.length === 1 && parts[0].md ? parts[0].md : (textOf) => v_flex().w_full().min_w(0).gap(T.sp.md)
+    .children(parts.map((part, n) => (part.md ? textOf(`${id}-${n}`, part.md) : tableOf(t, `${id}-${n}`, part, textOf)))), { size, color, line }, ref, { root, fleet });
 }
 
+// A table with the widths of its columns; the last one takes the room that is left. Each cell is a text of its own.
+const tableOf = (t, id, { rows, widths }, textOf) => v_flex().id(id).w_full().min_w(0).border_1().border_color(t.border)
+  .children(rows.map((cells, r) => h_flex().id(`${id}-${r}`).w_full().items_stretch()
+    .when(r === 0, (el) => el.bg(t.raised ?? t.hover))
+    .when(r > 0, (el) => el.border_t_1().border_color(t.border))
+    .children(widths.map((w, c) => div().px(CELL_PX / 2).py(T.sp.xs).min_w(0)
+      .when(c < widths.length - 1, (el) => el.flex_none().w(w))
+      .when(c === widths.length - 1, (el) => el.flex_1())
+      .when(c > 0, (el) => el.border_l_1().border_color(t.border))
+      .child(textOf(`${id}-${r}-${c}`, cells[c] ?? ""))))));
+
 // `md` in a TextView, with the right-click menu that copies `raw`. `refOf`: what a clicked link's address stands for.
+// `md` as a function draws more than one text: it is given what makes a TextView of an id and its Markdown.
 function shown(t, id, raw, md, { size, color = null, weight = null, line = null }, refOf, where) {
   wordText(raw); // a check's own window keeps the words it draws (words.js); nothing elsewhere
-  const view = TextView.markdown(id, md).selectable(true).raw_html(false)
+  const textOf = (textId, words) => TextView.markdown(textId, words).selectable(true).raw_html(false)
     .w_full().text_size(size).text_color(color ?? t.foreground)
     .when(Boolean(weight), (el) => el.font_weight(weight))
     .when(Boolean(line), (el) => el.line_height(`${line}px`))
@@ -95,7 +109,7 @@ function shown(t, id, raw, md, { size, color = null, weight = null, line = null 
       cx.stop_propagation();
       cx.notify();
     })
-    .child(view);
+    .child(typeof md === "function" ? md(textOf) : textOf(id, md));
   if (S.menu?.id !== id) return wrap;
   // The menu hangs from a point where the pointer was, in the layer above the page. The point is placed by an
   // element of its own: a Popup pins to its trigger's box and takes no offset from the trigger itself.

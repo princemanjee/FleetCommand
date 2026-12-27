@@ -325,6 +325,32 @@ describe("the Markdown the chat draws", () => {
     expect(md).toContain("- the lamp of pier 2");
   });
 
+  it("is drawn with columns as wide as their longest cell, and its words keep their spaces", () => {
+    const parts = shape.answerParts(ANSWER, 200);
+    const at = parts.findIndex((x: Any) => x.rows);
+    const { rows, widths } = parts[at];
+    expect(rows.flat()).toContain("**Pier 2**");
+    expect(widths.length).toBe(rows[0].length);
+    expect(widths[0]).toBeGreaterThanOrEqual("Pier 2".length * 6.2 + 16);
+    expect(parts[at - 1].md).toContain("- the lamp of pier 2");
+    // No part is lost, and none has a letter that copying would bring along.
+    expect(parts.length).toBeGreaterThan(at + 1);
+    expect(JSON.stringify(parts)).not.toMatch(/\u00a0|\u200b|\u2060/);
+  });
+
+  it("a table in a code block is code, and a cell that starts like a list is words", () => {
+    const code = "```\n| a | b |\n|---|---|\n| 1 | 2 |\n```";
+    expect(shape.answerParts(code, 200)).toEqual([{ md: code }]);
+    const [t] = shape.answerParts(
+      "| a | b |\n|---|---|\n| - | 1. one |\n| # x | --- |",
+      200,
+    );
+    expect(t.rows.slice(1)).toEqual([
+      ["\\-", "1\\. one"],
+      ["\\# x", "\\---"],
+    ]);
+  });
+
   it("one that does not fit is rows of name and value", () => {
     const wide =
       "| Pier | State |\n|---|---|\n| `one` | lit \\| warm |\n| two | dark |";

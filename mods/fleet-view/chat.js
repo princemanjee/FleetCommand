@@ -37,7 +37,7 @@ import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } fr
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
-import { isPlain } from "./answershape.js";
+import { isPlain, LETTER_PX } from "./answershape.js";
 import { answerView } from "./selectable.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
@@ -330,8 +330,29 @@ const MATE_LOOK_MS = 9000;
 /** How long the agent's Stop hook has to write its answer before the window writes what it read from the screen. */
 const HOOK_FIRST_MS = 20000;
 /** The room of an answer's words in the chat, in characters: the column without the avatar and the edges (item()). */
-const LETTER_PX = 6.2;
 export const answerCols = (width, full) => Math.max(24, Math.floor((Math.min(width || 380, full ? READ_W : Infinity) - 60) / LETTER_PX / 4) * 4);
+
+// Task P30.SS2.SH4.T10: the end of the chat's list. `scroll_to_item` shows the top of an item that is higher than the list, so
+// the end of a long answer stayed under the box. The list ends in a mark of its own (END_MARK_PX), and that is scrolled to.
+const END_MARK_PX = 12;
+/** When the list is looked at after a draw, each after the one before (ms). */
+const END_LOOKS_MS = [80, 250, 700];
+/** The most lines a page gets over PAGE for a reader who scrolled up. */
+const HELD_MORE = 40;
+const scrollPlace = (scroll) => { try { return { y: scroll.offset().y, all: scroll.content_size().height, seen: scroll.viewport_size().height }; } catch { return null; } };
+const nearEnd = (at, px) => at.y + at.seen >= at.all - px;
+/** Whether the reader is at the end of the list, also while a line just drawn is not in view yet; false once they scrolled up. */
+export function atListEnd(chat) {
+  const now = scrollPlace(chat.scroll), was = chat.endWas;
+  return !now || !was || nearEnd(now, 16) || Boolean(was.end && now.y >= was.y - 1);
+}
+/** Shows the end of the list, and again when the lines turn out higher than they were (stayAtEnd). */
+export function toEnd(chat, lines = Chat.prototype.visible.call(chat).length) {
+  chat.scroll.scroll_to_item(lines);
+  chat.held = null;
+  chat.jumped = null;
+  chat.endWas = { y: -Infinity, end: true };
+}
 /** The window's own copy of the ledger's line `e`, which knows how its sending went; `e` itself when there is none. */
 export const ownCopy = (e) => (e.input && localLine(`fm:${e.to}`, e.input)) || e;
 /** The chat's line of a kept input (mateline.js): the one this window drew at the press, else made from the backup. */
@@ -557,7 +578,7 @@ export class Chat {
     if (this.back) return;
     for (const ms of [50, 400]) cx.timer.after(ms, (cx) => {
       if (this.back || isCollapsed(RIGHT)) return;
-      try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+      try { toEnd(this); } catch {}
       cx.notify();
     });
   }
@@ -622,7 +643,7 @@ export class Chat {
       try { rows = r?.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { rows = null; }
       const read = Array.isArray(rows), was = this.boxInbox[name];
       this.boxInbox[name] = { at: Date.now(), busy: false, own: read ? rows : was?.own ?? null, failed: !read, lines: read ? linesOf(rows) : was?.lines ?? [] };
-      if (this.filter === name) { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }
+      if (this.filter === name) { if (atListEnd(this)) toEnd(this); cx.notify(); }
     });
   }
   // What the chat says when the lines on screen are not the newest (task P30.SS1.SH1.T26), or null: of the machines whose lines
@@ -705,7 +726,7 @@ export class Chat {
     this.asOf = saved.at;
     this.savedFrom = saved;
     this.savedVoices = new Set(saved.voices.length ? [...saved.voices, ORCHESTRATOR] : []); // saved before it was a voice
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
   }
   // A list to draw before the project is known (task P10.SS1.SH1.T176): what this window saved last, marked "as of"
   // (the shared store's copy is drawn in init, the first frame; else the saved file), then this machine's chat file
@@ -737,7 +758,7 @@ export class Chat {
     if (home) this.homeChat ??= { home: null, name: copy?.name ?? "FleetCommand", path, why: null };
     this.savedVoices ??= mainVoices(null);
     this.asOf = joined.length > fresh.length ? saved.at : null;
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
     cx.notify();
   }
 
@@ -792,11 +813,13 @@ export class Chat {
       }
       // Lines that replace a saved list are not new to the owner (no unread count), but the list still scrolls down.
       const grew = wasSaved ? 0 : events.length - this.events.length;
-      if (wasSaved && !this.asOf) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      const atEnd = atListEnd(this); // one who scrolled up to read stays there (task P30.SS2.SH4.T10)
+      if (wasSaved && !this.asOf && atEnd) toEnd(this);
+      if (!atEnd && !switched) this.held ??= this.page?.lines[0] ?? null;
       if (grew > 0 && !switched) { this.lastAt = Date.now(); if (isCollapsed(RIGHT)) this.unread += grew; }
       this.events = events;
       this.sent = withSent(events, this.sent).left;
-      if (grew || switched) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      if ((grew && atEnd) || switched) toEnd(this);
       const tp = shared("mp.taskPanel");
       if (tp?.slug) {
         this.tpProject = tp.slug === project?.slug ? project : await loadProject(tp.slug);
@@ -952,32 +975,43 @@ export class Chat {
   visible() {
     // Another conversation, or a line just sent, goes back to the newest lines.
     const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.mateBox, this.tab, this.sent?.length ?? 0].join("|");
-    if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
-    const page = chatPage(Chat.prototype.lines.call(this), this.back, this.shortDraw && !this.back ? PAGE_LIGHT : PAGE);
+    if (k !== this.pageKey) { this.pageKey = k; this.back = 0; this.held = null; }
+    const list = Chat.prototype.lines.call(this);
+    // New lines take the oldest off the page, and what a reader who scrolled up reads would move: the page keeps its first
+    // line (`held`) for them, up to HELD_MORE lines more (task P30.SS2.SH4.T10).
+    const from = this.held && !this.back ? list.findIndex((e) => (this.held.id ? e.id === this.held.id : e === this.held)) : -1;
+    const size = this.shortDraw && !this.back ? PAGE_LIGHT : from < 0 ? PAGE : Math.min(PAGE + HELD_MORE, Math.max(PAGE, list.length - from));
+    const page = chatPage(list, this.back, size);
     this.page = page;
     return page.lines;
   }
   // A short draw (drawpace.js) that ends brings earlier lines in above, which pushed the newest out of view.
   stayNewest(list) {
-    if (this.wasShort && !this.shortDraw && !this.back) this.scroll.scroll_to_item(Math.max(0, list.length - 1));
+    if (this.wasShort && !this.shortDraw && !this.back && atListEnd(this)) toEnd(this, list.length);
     this.wasShort = Boolean(this.shortDraw);
   }
   // Task P30.SS2.SH4.T7: a line that grows after the list went to its end ("Delivered" under one, a mark that comes later) pushed
   // the newest answer half under the box. A list that stood at its end goes back there; one the owner scrolled up stays.
+  // The text of a long answer, its table or its code box can get its height after the chat was drawn, and that draws no chat
+  // again: so it looks three times after a draw (task P30.SS2.SH4.T10).
   stayAtEnd(cx) {
+    this.endLooks = 0;
     if (this.endLook || typeof this.scroll?.offset !== "function") return;
-    this.endLook = true;
-    cx.timer?.after?.(80, (cx) => {
-      this.endLook = false;
-      let now;
-      try { now = { y: this.scroll.offset().y, all: this.scroll.content_size().height, seen: this.scroll.viewport_size().height }; } catch { return; }
-      const was = this.endWas;
-      const moved = was?.end && now.y >= was.y - 1 && (now.all !== was.all || now.seen !== was.seen) && !this.back;
-      this.endWas = { ...now, end: moved || now.y + now.seen >= now.all - 16 };
-      if (!moved) return;
-      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
-      cx.notify();
-    });
+    const look = (cx) => { // the draw's own cx is no good after the draw: each look is given its own
+      this.endLook = true;
+      cx.timer?.after?.(END_LOOKS_MS[this.endLooks++], (cx) => {
+        this.endLook = false;
+        const now = scrollPlace(this.scroll);
+        if (!now) return;
+        const end = atListEnd(this), key = `${now.y}|${now.all}|${now.seen}`;
+        this.endWas = { ...now, end };
+        if (end) this.held = null;
+        // Once for each place it stands at: a jump that changed nothing is not made again.
+        if (end && !this.back && !nearEnd(now, 1) && this.jumped !== key) { toEnd(this); this.jumped = key; cx.notify(); }
+        if (this.endLooks < END_LOOKS_MS.length && !this.endLook) look(cx);
+      });
+    };
+    look(cx);
   }
   lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
@@ -1085,7 +1119,7 @@ export class Chat {
     this.mateBox = false;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
   }
 
   /**
@@ -1113,7 +1147,7 @@ export class Chat {
       clearDraft(from, words);
     }
     this.draft = this.input.value();
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
     try { this.input.focus(); } catch {}
     if (homeWas !== this.firstMateHome()) this.reload(cx);
     cx.notify();
@@ -1167,7 +1201,7 @@ export class Chat {
       return;
     }
     const line = logLocalChat(key, { to: f.name, text, wait: !now ? "away" : busy ? "queued" : "sending" });
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
     notify();
     cx.spawn(async (cx) => {
       // Where the conversation is kept, named in the screen line, so the First Mate's Stop hook writes its answer
@@ -1247,10 +1281,10 @@ export class Chat {
       const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
       // The hook has the words as they were written, and the screen wrapped (task P30.SS2.SH4.T10): it goes first.
       this.keepFirstMateLine(cx, said, who, "admiral", answer, { slug, after: kept, once: true, wait: / · chat kept in /.test(context) ? this.hookFirstMs ?? HOOK_FIRST_MS : 0 });
-      if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      if (this.fmTo?.name === f.name && atListEnd(this)) toEnd(this);
       cx.notify();
     });
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    if (atListEnd(this)) toEnd(this);
     cx.notify();
     return { ok: true };
   }
@@ -1505,7 +1539,7 @@ export class Chat {
     if (thread) line.thread = thread;
     line.saving = true;
     this.sent = [...(this.sent ?? []), line].slice(-20);
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
     if (!inRender) cx.notify();
     const dest = this.destSlug(to, thread);
     // Called while the chat draws (a palette line), the work starts from a timer: file reads begun inside a draw did
@@ -1536,7 +1570,7 @@ export class Chat {
         if (this.project?.slug === p.slug && events.length >= this.events.length) { if (!sameLines(this.events, events)) this.events = events; this.sent = withSent(events, this.sent).left; }
         loadMailbox().then((m) => publishCount(m.open)).catch(() => {});
       }
-      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      if (atListEnd(this)) toEnd(this);
       cx.notify();
       this.reload(cx);
     });
@@ -1651,7 +1685,7 @@ export class Chat {
               .tooltip(`Show only ${e.from}`).on_click((_e, cx) => this.filterTo(e.from, cx)).child(e.from))
           .when(direct, (el) => el.child(div().id(`mp-c-pair-${i}`).cursor_pointer().text_size(T.text.xs).text_color(t.dim)
             .hover((s) => s.text_color(t.accent))
-            .on_click((_e, cx) => { this.pair = [e.from, e.to]; this.filter = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); })
+            .on_click((_e, cx) => { this.pair = [e.from, e.to]; this.filter = null; toEnd(this); cx.notify(); })
             .tooltip("Show only this conversation")
             .child(`→ ${e.to === "ty" ? "you" : e.to}`)))
           .when(Boolean(e.task), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
@@ -1683,7 +1717,7 @@ export class Chat {
   filterTo(name, cx) {
     if (sameName(name, ORCHESTRATOR)) { this.openBox(this.mateBox ? null : name, cx); cx.notify(); return; }
     this.pick(this.filter === name && !this.pair ? null : name);
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    toEnd(this);
     cx.notify();
   }
 
@@ -1817,7 +1851,7 @@ export class Chat {
       this.pickInput();
       try { this.draft = this.input.value(); } catch {}
       if (!was && cx) this.reload(cx);
-      try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+      try { toEnd(this); } catch {}
       return;
     }
     if (this.mateBox && name == null && cx) { this.mateBox = false; this.writeTo(FIRST_MATE, cx); return; }
@@ -1825,7 +1859,7 @@ export class Chat {
     this.pick(name ?? null);
     this.selMsg = null;
     this.hoverMsg = null;
-    try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+    try { toEnd(this); } catch {}
   }
   // Whether there is an Orchestrator to show a box for: one runs here, or the lines held name it.
   hasOrchestrator() {
@@ -1908,7 +1942,7 @@ export class Chat {
     const ctx = p?.loose ? null : agentCtxOf();
     if (ctx !== this.agentCtx) {
       this.agentCtx = ctx;
-      if (p && (!ctx || p.agents.some((a) => a.name === ctx))) { this.pick(ctx); this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); }
+      if (p && (!ctx || p.agents.some((a) => a.name === ctx))) { this.pick(ctx); toEnd(this); }
     }
     // Older code opens tasks with mp.openTask: show them in this panel.
     const ot = shared("mp.openTask");
@@ -2026,10 +2060,10 @@ export class Chat {
     const fLabel = this.pair ? `${this.pair[0]} ⇄ ${this.pair[1] === "ty" ? "you" : this.pair[1]}` : this.filter ? (this.filter === "ty" ? "you" : this.filter) : null;
     const pill = () => h_flex().id("mp-chat-filter").flex_shrink(1).min_w(0).h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
       .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).hover((s) => s.bg(`${t.accent}33`)).tooltip("Show everyone")
-      .on_click((_e, cx) => { this.pick(null); this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); })
+      .on_click((_e, cx) => { this.pick(null); toEnd(this); cx.notify(); })
       .when(Boolean(this.filter) && !this.pair, (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(colorFor(`agent:${this.filter}`))))
       .child(div().min_w(0).max_w(160).truncate().child(fLabel)).child(iconEl("x", t.accent, 11));
-    const tab = (k, label) => v_flex().id(`mp-ct-${k}`).flex_none().cursor_pointer().on_click((_e, cx) => { this.tab = k; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); })
+    const tab = (k, label) => v_flex().id(`mp-ct-${k}`).flex_none().cursor_pointer().on_click((_e, cx) => { this.tab = k; toEnd(this); cx.notify(); })
       .child(div().h(40).px(2).pt(13).text_size(T.text.sm).font_medium().text_color(this.tab === k ? t.foreground : t.muted).child(label))
       .child(div().h(2).rounded_full().bg(this.tab === k ? t.accent : clear));
 
@@ -2050,7 +2084,7 @@ export class Chat {
   pager(t) {
     const { earlier, newer, lines } = this.page;
     const go = (id, label, back) => div().id(id).cursor_pointer().text_color(t.accent).hover((s) => s.opacity(0.8))
-      .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }).child(label);
+      .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; toEnd(this); cx.notify(); }).child(label);
     return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
       .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + lines.length)))
@@ -2069,7 +2103,7 @@ export class Chat {
     if (over !== this.overLines) {
       this.overLines = over;
       if (this.madeAt && Date.now() - this.madeAt < 60000 && !this.back)
-        cx.timer?.after?.(60, (cx) => { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); });
+        cx.timer?.after?.(60, (cx) => { if (atListEnd(this)) toEnd(this); cx.notify(); });
     }
     // While the column slides open it is a few pixels wide: the text keeps this width and is cut at the edge, where it broke
     // after every letter (task P30.SS1.SH1.T63).
@@ -2106,13 +2140,14 @@ export class Chat {
       .when(this.mateAway(), (el) => el.child(v_flex().id("mp-chat-away").flex_none().w_full().px(16).py(8).gap(8).items_start().border_b_1().border_color(t.border)
         .child(div().w_full().text_size(T.text.xs).text_color(WARN).whitespace_normal().child(this.awayNote()))
         .when(!this.fmTo?.machine && this.fmTo?.role !== ORCHESTRATOR, (el) => el.child(this.startMateButton(t)))))
-      .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
+      .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         // Task P30.SS1.SH1.T91: an empty chat says which conversation it is and why it is empty (emptyText).
         .when(list.length === 0 && Boolean(empty), (el) => el.child(div().id("mp-chat-empty").w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(empty)))
         .when(!p && !this.fmTo && !this.openingList() && !home, (el) => el.child(this.picker(t)))
-        .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
+        .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))
+        .child(div().id("mp-chat-end").flex_none().w_full().h(END_MARK_PX))))
       .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(`Replying to ${this.replyTo.from}: ${this.replyTo.text}`))
