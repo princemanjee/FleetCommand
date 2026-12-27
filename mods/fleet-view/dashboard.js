@@ -489,7 +489,7 @@ function askInput(cx) {
     cx.timer.after(1, (cx) => {
       A.due = false;
       if (!liveHandle(A.input)) {
-        const inp = InputState.new({ value: A.text ?? "", placeholder: "Ask for something: a fix, a change, a new goal…" });
+        const inp = InputState.new({ value: A.text ?? "", placeholder: "Ask for a fix, a change or a goal" });
         inp.on("change", () => { A.text = inp.value(); });
         inp.on("submit", (_e, cx) => submitAsk(cx));
         A.input = inp;
