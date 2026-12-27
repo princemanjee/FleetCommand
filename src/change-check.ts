@@ -45,6 +45,7 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { type Plan, readPlan } from "./plan-store.ts";
+import { isQuestionWake } from "./question-wakes.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { REPORT_SOURCE } from "./reported-decisions.ts";
 import { RESUME_EVENT } from "./resume.ts";
@@ -504,6 +505,8 @@ export function needsNow(o: NeedsInput): Needs {
     look(() => {
       for (const h of openHolds(d.path)) {
         if (h.state !== "open") continue;
+        // A level below the First Mate holds it, or it was passed up to the owner: the First Mate has nothing to do.
+        if (h.with !== undefined && h.with !== "orchestrator") continue;
         const source = plan?.items.find((i) => i.id === h.id)?.hold?.source;
         add(
           "question",
@@ -511,12 +514,13 @@ export function needsNow(o: NeedsInput): Needs {
           `${h.id} (${short(h.prompt)})`,
           // The needs-decision report it was made from woke the First Mate by itself.
           (e) =>
-            source !== undefined &&
-            e.kind === REPORT_KIND &&
-            e.state === "needs-decision" &&
-            e.line === h.prompt &&
-            (source === `${REPORT_SOURCE}${e.id}` ||
-              source === `${REPORT_SOURCE}${e.actor}#${e.key}`),
+            isQuestionWake(e, d.name, h.id) ||
+            (source !== undefined &&
+              e.kind === REPORT_KIND &&
+              e.state === "needs-decision" &&
+              e.line === h.prompt &&
+              (source === `${REPORT_SOURCE}${e.id}` ||
+                source === `${REPORT_SOURCE}${e.actor}#${e.key}`)),
         );
       }
     });

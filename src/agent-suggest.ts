@@ -70,9 +70,43 @@ export function templateWords(
 }
 
 export interface Suggestion {
-  slug: string;
+  /** Undefined when the Task is of a kind `builder` is not for and no one template fits it (`kind`). */
+  slug: string | undefined;
   /** The Task's words that matched the template, in the order they scored; empty for the default. */
   words: string[];
+  /** The kind of a Task that builds nothing. */
+  kind?: TaskKindWord;
+}
+
+/**
+ * The kinds of work that build nothing (task P28.SS4.SH1.T1), with the words of a template that does it. Such a Task
+ * gets the template of its kind or none, never `builder`.
+ */
+const KINDS = {
+  grill: ["grill"],
+  spec: ["spec"],
+  research: ["research"],
+  review: ["review"],
+  docs: ["doc", "documentation"],
+} as const;
+export type TaskKindWord = keyof typeof KINDS;
+
+/**
+ * The kind word a title starts with, after a "Name:" in front and after "write the", "do a" and the like. A kind word
+ * further on says nothing: "Fix the review page" is a build.
+ */
+const KIND_TITLE =
+  /^\s*(?:[^:]*:\s*)?(?:(?:write|draft|update|do|run|make|prepare|finish|revise)\s+(?:up\s+)?(?:(?:the|a|an|its|our)\s+)?)?(grill|spec|research|review|doc)(?:s|ed|ing|ification|ifications|umentation|ument)?\b/i;
+
+/** The kind of a Task that builds nothing, by the start of its title or by its skills; undefined for a build. */
+export function taskKind(input: SuggestInput): TaskKindWord | undefined {
+  const word = KIND_TITLE.exec(input.title)?.[1]?.toLowerCase();
+  if (word !== undefined)
+    return word === "doc" ? "docs" : (word as TaskKindWord);
+  const skills = wordsOf(
+    (input.skills ?? []).map((s) => s.split(":").pop() ?? s).join(" "),
+  );
+  return (["grill", "spec", "research"] as const).find((k) => skills.has(k));
 }
 
 /** What a suggestion is made from: the Task's title, description and skills. */
@@ -93,6 +127,7 @@ export const MIN_SCORE = 1;
  * halved when it is only in the description. `builder` when no template reaches `MIN_SCORE` or
  * two templates tie for the top. A word of the title alone is enough when only one template has
  * it; a description needs two such words, so one stray word in a long description decides nothing.
+ * A Task that builds nothing (`taskKind`) chooses among the templates of its kind only, and gets none when none stands out.
  */
 export function suggestTemplate(
   templates: readonly Pick<
@@ -108,7 +143,15 @@ export function suggestTemplate(
     ].join(" "),
   );
   const task = new Set([...strong, ...wordsOf(input.desc ?? "")]);
-  const commanders = templates.filter((t) => t.rank === "commander");
+  const kind = taskKind(input);
+  const commanders = templates.filter(
+    (t) =>
+      t.rank === "commander" &&
+      (kind === undefined ||
+        KINDS[kind].some((w: string) => templateWords(t).has(w))),
+  );
+  if (kind !== undefined && commanders.length === 1)
+    return { slug: commanders[0]?.slug, words: [kind], kind };
   const words = new Map(commanders.map((t) => [t.slug, templateWords(t)]));
   const df = new Map<string, number>();
   for (const ws of words.values())
@@ -131,8 +174,10 @@ export function suggestTemplate(
     top === undefined ||
     (next !== undefined && Math.abs(top.score - next.score) < 1e-9)
   )
-    return { slug: DEFAULT_TEMPLATE, words: [] };
-  return { slug: top.slug, words: top.hits };
+    return kind === undefined
+      ? { slug: DEFAULT_TEMPLATE, words: [] }
+      : { slug: undefined, words: [], kind };
+  return { slug: top.slug, words: top.hits, ...(kind && { kind }) };
 }
 
 /** The templates a suggestion may name: the valid Commander templates in force for a repo. */
@@ -160,11 +205,14 @@ export function suggestableTemplates(o: {
 
 /** The plain-words line `plan add` prints for a suggestion. */
 export function suggestionLine(s: Suggestion, id?: string): string {
+  const set = `fleetctl plan set ${id ?? "<id>"} --agent <slug>`;
+  if (s.slug === undefined)
+    return `no agent is set: this is a ${s.kind} Task and no one template fits it; name one with ${set}`;
   const why =
     s.words.length > 0
       ? `suggested from: ${s.words.join(", ")}`
       : `suggested: no template's role or skills matched, so ${DEFAULT_TEMPLATE}`;
-  return `agent ${s.slug} (${why}; change it with fleetctl plan set ${id ?? "<id>"} --agent <slug>)`;
+  return `agent ${s.slug} (${why}; change it with ${set})`;
 }
 
 /** Whether a Task is open: not done. */
@@ -175,10 +223,12 @@ export function isOpenTask(i: Pick<PlanItem, "level" | "status">): boolean {
 export interface BackfillRow {
   id: string;
   title: string;
-  slug: string;
-  /** `set`: chosen now; `kept`: the Task already named a template. */
-  state: "set" | "kept";
+  /** Undefined for `none`. */
+  slug: string | undefined;
+  /** `set`: chosen now; `kept`: the Task already named a template; `none`: no template fits its `kind`. */
+  state: "set" | "kept" | "none";
   words: string[];
+  kind?: TaskKindWord;
 }
 
 /**
@@ -212,9 +262,11 @@ export function backfillPlan(
       id: i.id,
       title: i.title,
       slug: s.slug,
-      state: "set",
+      state: s.slug === undefined ? "none" : "set",
       words: s.words,
+      ...(s.kind === undefined ? {} : { kind: s.kind }),
     });
+    if (s.slug === undefined) return i;
     changed = true;
     return { ...i, agent: s.slug };
   });

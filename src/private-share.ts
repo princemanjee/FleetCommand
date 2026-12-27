@@ -24,6 +24,7 @@ import { join } from "node:path";
 import {
   DECISIONS_DIR,
   type DecisionRecord,
+  further,
   readDecisionFiles,
   writeDecisionFile,
 } from "./decision-files.ts";
@@ -84,6 +85,8 @@ export function pickDecision(
   const at = there.answer?.at;
   if (ah !== undefined && at !== undefined && ah !== at)
     return String(ah) > String(at) ? "here" : "there";
+  const ahead = further(here, there);
+  if (ahead !== 0) return ahead > 0 ? "here" : "there";
   return here.held_on === me ? "here" : "there";
 }
 

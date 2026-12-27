@@ -87,6 +87,32 @@ export function routedHold(h) {
   return !outwardWork(h.prompt) && !outwardWork(h.gates?.title);
 }
 
+// Task P28.SS5.SH1.T1: a question is held by the level above who asked (src/hold-levels.ts). `with` absent or "owner": it
+// waits for the owner, as every decision from before does.
+const LEVEL_TITLES = { commander: "Commander", captain: "Captain", commodore: "Commodore", admiral: "Admiral" };
+export function holderName(d) {
+  if (!d?.with || d.with === "owner") return "the owner";
+  if (d.with === "orchestrator") return "the Orchestrator (First Mate)";
+  const title = LEVEL_TITLES[d.with] ?? String(d.with);
+  return d.holder ? `the ${title} of ${d.holder}` : `the ${title}`;
+}
+// The watcher wakes a holder within seconds. One not woken in this time has no watcher at work, so nobody was told.
+export const UNTOLD_MS = 2 * 60_000;
+/** When a question held below the owner counts as his after all, because its holder was not told; Infinity when it was. */
+export function untoldAt(d) {
+  if (!d?.with || d.with === "owner" || d.woken) return Infinity;
+  const since = Date.parse(String(d.since ?? ""));
+  return Number.isFinite(since) ? since + UNTOLD_MS : 0;
+}
+export const waitsOnMe = (d, now = Date.now()) => !d?.with || d.with === "owner" || now >= untoldAt(d);
+/** The holder's line on an open row: who has it, and why it is shown to the owner when its holder was not told. */
+export function holderNote(d, now = Date.now()) {
+  const who = holderName(d);
+  const name = who[0].toUpperCase() + who.slice(1);
+  if (waitsOnMe(d, now) && d?.with && d.with !== "owner") return `${name}, not told yet`;
+  return name;
+}
+
 // The "decision" dialog: a drop-down of the options (check boxes when `multi`), every option's reason, and a
 // write-my-own box on every decision. d.options may be objects or strings; d.why is the fallback reason.
 export function decisionFormSpec(given = {}) {

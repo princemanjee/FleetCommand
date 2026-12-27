@@ -85,7 +85,7 @@ import {
   assertDispatchable,
   builtBlockLines,
   fighterTemplateLines,
-  hasTryItSteps,
+  hasTrySteps,
   startKind,
   type TemplateSource,
   writingTemplateFor,
@@ -626,7 +626,7 @@ export async function dispatchTask(
         }),
     });
     warnings.push(...(input.template.warnings ?? []));
-    if (!input.template.tryIt && !hasTryItSteps(item.desc))
+    if (!input.template.tryIt && !hasTrySteps(item))
       warnings.push(
         `${item.id} has no try-it steps in its description; a Task started from a named template is refused without them`,
       );

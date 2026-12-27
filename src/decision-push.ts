@@ -24,6 +24,7 @@ import {
   commitInBackground,
   DECISIONS_DIR,
   type DecisionRecord,
+  further,
   RANK,
   readDecisionFiles,
   SHARED_DIRS,
@@ -31,8 +32,8 @@ import {
   thisMachine,
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
-import { stripBom } from "./paths.ts";
 import { tryWithLedgerLockSync } from "./ledger.ts";
+import { stripBom } from "./paths.ts";
 import { type MergeResult, mergePlans, type SharedPlan } from "./plan-merge.ts";
 import { copyFor, OLD_PLAN_REL } from "./plan-old.ts";
 import {
@@ -314,6 +315,8 @@ function localWins(
     if (sameAnswer(local, there)) return false;
     return String(local.answer?.at) > String(there.answer?.at);
   }
+  const ahead = further(local, there);
+  if (ahead !== 0) return ahead > 0;
   return local.held_on === thisMachine();
 }
 

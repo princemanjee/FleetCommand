@@ -173,6 +173,12 @@ import {
 import { processAlive, processEnd } from "./proc.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import {
+  heldByLevels,
+  QUESTION_EVERY_MS,
+  type QuestionRuntime,
+  questionTick,
+} from "./question-wakes.ts";
+import {
   DEFAULT_QUOTA_SCAN_MS,
   isCommanderQuotaHeld,
   quotaContinuePass,
@@ -679,6 +685,11 @@ export interface WatchOptions {
    * difference (task P28.SS3.SH1.T2, src/standing-orchestrators.ts); `null` never. Default 30 s. It starts no agent.
    */
   standingMs?: number | null;
+  /**
+   * How often the level that holds a question is looked for and woken (task P28.SS5.SH1.T1, src/question-wakes.ts);
+   * `null` never, and then every needs-decision report wakes the First Mate. Default 5 s.
+   */
+  questionMs?: number | null;
   /** What that pass compares with; tests pass a stand-in. Default: the core's terminal.list. */
   standingCore?: () => Promise<CoreView>;
   signal?: AbortSignal;
@@ -1410,6 +1421,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   }
   const stop = new AbortController();
   o.signal?.addEventListener("abort", () => stop.abort(), { once: true });
+  const questions: QuestionRuntime = {
+    seen: new Map(),
+    open: new Set(),
+    asked: [],
+  };
   const sink = (name: string, record: LedgerRecord) => {
     refuseRealWrite(paths.records, "the real fleet home");
     appendFileSync(
@@ -1418,8 +1434,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     );
     // An actionable record is queued before its position is saved, like the record itself.
     const wake = wakeFromRecord(name, record);
+    // A question that a level holds wakes that level, through the question pass, and no one else.
     if (wake !== undefined)
-      enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), wake);
+      if (o.questionMs !== null && heldByLevels(o.fleetHome, name, record))
+        questions.asked.push({ spacedock: name, record, wake });
+      else enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), wake);
     try {
       o.alerts?.(name, record);
     } catch (e) {
@@ -1505,6 +1524,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let directorRun: Promise<void> | undefined;
   // The first pass is one interval after the start, when the other machines have had time to connect.
   let lastStanding = Date.now();
+  let lastQuestions = 0;
   let lastStandingDelivery = 0;
   const standingSeen: StandingSeen = new Map();
   let lastFirstMate = 0;
@@ -1748,7 +1768,21 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         );
       }
       if (
-        o.standingMs !== null &&
+        o.questionMs !== null &&
+        Date.now() - lastQuestions >= (o.questionMs ?? QUESTION_EVERY_MS)
+      ) {
+        lastQuestions = Date.now();
+        await questionTick(questions, {
+          fleetHome: sweepHome,
+          connect: o.connect,
+          view: o.standingCore,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`questions: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
+      if (
+        (o.standingMs !== null || o.questionMs !== null) &&
         Date.now() - lastStandingDelivery >= STANDING_DELIVER_MS
       ) {
         lastStandingDelivery = Date.now();

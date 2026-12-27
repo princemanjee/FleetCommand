@@ -299,6 +299,7 @@ export const RECORD_KINDS: Record<string, Bucket[]> = {
   "approval.decide": ["decisions", "log"],
   "message.say": ["decisions", "log"],
   "message.ack": ["log"],
+  "question.up": ["log"],
   "usage.tokens": ["spend"],
   "workflow.run": ["spend"],
   "workflow.call": ["spend"],

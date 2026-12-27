@@ -15,7 +15,13 @@ import { homedir } from "node:os";
 import { SILO_DIR } from "./commission.ts";
 import { openQuestionsOf } from "./director-handoff.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
-import { answeredHolds, type BearingHold, openHolds } from "./hold.ts";
+import {
+  answeredHolds,
+  type BearingHold,
+  heldByName,
+  openHolds,
+} from "./hold.ts";
+import { answeredByLevel, waitsForOwner } from "./hold-fields.ts";
 import { inboxHistory } from "./inbox.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
@@ -95,8 +101,10 @@ export interface TaskStatus {
 
 export interface Decided extends Said {
   task: string;
-  /** `owner` for an answered hold, `resolved` for a Commander closing its key. */
-  by: "owner" | "resolved";
+  /** `owner` for an answered hold, `level` for one a level below him held, `resolved` for a Commander closing its key. */
+  by: "owner" | "level" | "resolved";
+  /** Who that level is: "the Captain of P1.SS1.SH1". */
+  level?: string;
 }
 
 export interface Finished extends Said {
@@ -146,7 +154,10 @@ export interface DockStatus {
   sinceHours: number;
   inFlight: TaskStatus[];
   queued: number;
+  /** The decisions that wait for the owner. */
   waiting: BearingHold[];
+  /** The questions a level below the owner holds (task P28.SS5.SH1.T1). */
+  questions: BearingHold[];
   /**
    * The Director's open questions that name a Task here (task P28.SS1.SH1.T2): held for the Orchestrator, never
    * the owner's to answer, so they are not in `waiting`.
@@ -294,7 +305,9 @@ export function readStatus(
       decided.push({
         task: a.id,
         at: a.at,
-        by: "owner",
+        ...(answeredByLevel(a, a.by)
+          ? { by: "level", level: heldByName(a) }
+          : { by: "owner" }),
         line: `${a.prompt} -> ${a.option}${a.words && a.words !== a.option ? ` (${a.words})` : ""}`,
       });
   const finished: Finished[] = [];
@@ -327,6 +340,7 @@ export function readStatus(
       finished.push({ task, at: r.ts, how: "done", line: text(r.data?.line) });
   }
   const newest = (a: Said, b: Said) => b.at.localeCompare(a.at);
+  const holds = plan === undefined ? [] : openHolds(root, po);
   return {
     spacedock: name,
     path: root,
@@ -334,7 +348,8 @@ export function readStatus(
     sinceHours,
     inFlight,
     queued,
-    waiting: plan === undefined ? [] : openHolds(root, po),
+    waiting: holds.filter(waitsForOwner),
+    questions: holds.filter((h) => !waitsForOwner(h)),
     held: heldQuestions(root, o),
     ...planGateOf(root, plan),
     decided: decided.sort(newest),
@@ -410,6 +425,8 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
   const out: string[] = [];
   const parts = [`${s.inFlight.length} in flight`, `${s.queued} queued`];
   if (s.waiting.length > 0) parts.push(`${s.waiting.length} waiting on you`);
+  if (s.questions.length > 0)
+    parts.push(`${s.questions.length} held by other levels`);
   if (s.held.length > 0)
     parts.push(`${s.held.length} held for the Orchestrator`);
   const opens = s.inFlight.reduce((n, t) => n + t.open.length, 0);
@@ -418,6 +435,10 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
   for (const h of s.waiting)
     out.push(
       `  WAITING ON YOU ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}${h.recommendation ? ` [recommended: ${c(h.recommendation)}]` : ""}`,
+    );
+  for (const h of s.questions)
+    out.push(
+      `  HELD BY ${heldByName(h).toUpperCase()} ${h.id} (gates ${h.gates.id}${h.since === undefined ? "" : `; ${ago(h.since, now)}`}): ${c(h.prompt)}${h.category === undefined || h.category === "routine" ? "" : ` [${h.category}: the owner answers it]`}`,
     );
   for (const q of s.held)
     out.push(
@@ -452,7 +473,7 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
     out.push(`  decided (last ${s.sinceHours}h):`);
     for (const d of cap(s.decided))
       out.push(
-        `    ${d.at.slice(11, 16)} ${d.task} ${d.by === "owner" ? "you decided" : "resolved"}: ${c(d.line)}`,
+        `    ${d.at.slice(11, 16)} ${d.task} ${d.by === "owner" ? "you decided" : d.by === "level" ? `${d.level} decided` : "resolved"}: ${c(d.line)}`,
       );
     more(s.decided);
   }

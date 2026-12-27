@@ -39,7 +39,11 @@ afterEach(() => {
 
 /** A project with start = false and `n` ready Tasks, each with its own file. */
 async function off(n = 3): Promise<StandinFleet> {
-  fleet = await makeStandinFleet({ tasks: n, charter: OFF });
+  fleet = await makeStandinFleet({
+    tasks: n,
+    charter: OFF,
+    prepared: false,
+  });
   for (let i = 1; i <= n; i++)
     await setItem(fleet.repo, `T${i}`, { desc: READY(`src/t${i}.ts`) });
   return fleet;
