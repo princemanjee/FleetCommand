@@ -885,6 +885,40 @@ describe("a Task whose files a running Task changes (task P30.SS1.SH1.T92)", () 
   });
 });
 
+// Task P28.SS4.SH1.T1.
+describe("a prepared Task", () => {
+  const prepared = {
+    at: "2026-12-27T10:00:00.000Z",
+    model: "haiku",
+    read: ["docs/a.md"],
+    try: ["bun test"],
+  };
+  const task = { agent: "alpha", desc: "Build it.", prepared };
+  const modelOf = (r: Awaited<ReturnType<typeof cli>>) =>
+    r.argv?.[r.argv.indexOf("--model") + 1];
+
+  test("starts on the model and with the steps it was prepared with", async () => {
+    const r = await cli([], task);
+    expect([r.code, r.errText]).toEqual([0, expect.any(String)]);
+    expect(modelOf(r)).toBe("haiku");
+    expect(r.brief).toContain("Read first");
+    expect(r.brief).toContain("1. bun test");
+  });
+
+  test("--model, another template and another class each win over its model", async () => {
+    expect(modelOf(await cli(["--model", "opus"], task))).toBe("opus");
+    expect(modelOf(await cli(["--agent", "builder"], task))).not.toBe("haiku");
+    const other = await cli(["--class", "antigravity"], task);
+    expect(other.argv?.join(" ")).not.toContain("haiku");
+  });
+
+  test("one nobody prepared still starts by hand", async () => {
+    const r = await cli([], { agent: "alpha", desc: WITH_TRY_IT });
+    expect(r.code).toBe(0);
+    expect(r.brief).not.toContain("Read first");
+  });
+});
+
 describe("a Task that must change files needs a template that can write", () => {
   const readOnlyToml = (slug: string) =>
     COMMANDER_TOML(slug)

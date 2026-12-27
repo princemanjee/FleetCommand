@@ -99,6 +99,20 @@ export interface StandinFleet {
 
 const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 
+/** Marks every open Task prepared (task P28.SS4.SH1.T1), with no template named, so each takes any route. */
+export async function markPrepared(repo: string): Promise<void> {
+  const prepared = { at: "2026-12-01T00:00:00.000Z", try: ["Look at it."] };
+  await updatePlan(repo, {}, (p) => ({
+    plan: p && {
+      ...p,
+      items: p.items.map((i) =>
+        i.level === "task" && i.status !== "done" ? { ...i, prepared } : i,
+      ),
+    },
+    result: null,
+  }));
+}
+
 export async function makeStandinFleet(
   o: {
     tasks?: number;
@@ -182,18 +196,7 @@ export async function makeStandinFleet(
       // Mixed priorities: the urgent ones start first whatever their number.
       priority: PRIORITIES[(n - i) % 4 === 0 ? 0 : i % 3 === 0 ? 1 : 2],
     });
-  // With no template named, so a Task takes any route.
-  const prepared = { at: "2026-12-01T00:00:00.000Z", try: ["Look at it."] };
-  if (o.prepared !== false)
-    await updatePlan(repo, {}, (p) => ({
-      plan: p && {
-        ...p,
-        items: p.items.map((i) =>
-          i.level === "task" && i.status !== "done" ? { ...i, prepared } : i,
-        ),
-      },
-      result: null,
-    }));
+  if (o.prepared !== false) await markPrepared(repo);
 
   const terminals: Terminal[] = [];
   const machines: MachineView[] = ["rog", "pc"].map((name) => ({

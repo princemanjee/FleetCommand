@@ -13,6 +13,7 @@ import {
 import { join } from "node:path";
 import {
   makeStandinFleet,
+  markPrepared,
   ownerCharter,
   type StandinFleet,
 } from "../scripts/director-standin.ts";
@@ -736,6 +737,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       desc: "Files: src/next.ts",
       status: "todo",
     });
+    await markPrepared(fleet.repo);
     expect(
       await runDirectorCommand(["plan"], {
         out: (l: string) => out.push(l),
