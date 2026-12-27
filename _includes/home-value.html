@@ -1,9 +1,9 @@
 <!-- The value section (task P24.SS2.SH1.T9; owner, 20 Dec 2026: diagrams that show value delivered, time back, real
      numbers from the last 30 days). Three parts: cost per finished task as a bar chart, how the savings stack as a
      layer diagram, and a time-back band. Every figure is read from _data/home_value.yml, which keeps who measured it,
-     how it was priced, its date and basis; per-task cost and the drop are computed here from those totals. Each figure
-     carries the label Measured, and anything not measured says so (Not measured yet, Our expectation). The money
-     figures are API list-price equivalents, not the subscription bill, and the page says so beside them. -->
+     how it was priced, its date and basis; the drop is computed here from them. Each figure
+     carries the label Measured, and anything not measured says so (Not measured yet, Our expectation). Cost is
+     compared at API list-price equivalents, not the subscription bill, and the page says so beside it. No money is shown. -->
 {%- assign hv = site.data.home_value -%}
 <section id="value" class="hyp-panel hyp-m-panel home-section home-value" aria-labelledby="value-title">
   <header class="hyp-titlebar hyp-m-titlebar">
@@ -11,35 +11,30 @@
   </header>
   <div class="hyp-panel-body">
     <div class="home-value-head">
-      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from the last 30 days. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
+      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from 13 to 20 December 2026. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
       {% include home-art.html slot="value-16x9" icon="cache" %}
     </div>
 
 {%- assign rows = hv.cost_per_task -%}
 {%- if rows and rows.size > 0 %}
-{%- assign max_per = 0 -%}
-{%- for r in rows -%}{%- assign per = r.usd | times: 1.0 | divided_by: r.tasks -%}{%- if per > max_per -%}{%- assign max_per = per -%}{%- endif -%}{%- endfor -%}
-{%- assign first = rows | first -%}{%- assign last = rows | last -%}
-{%- assign first_per = first.usd | times: 1.0 | divided_by: first.tasks -%}
-{%- assign last_per = last.usd | times: 1.0 | divided_by: last.tasks -%}
-{%- assign drop = last_per | divided_by: first_per | times: 100 | minus: 100 | times: -1 | round: 0 -%}
+{%- assign first = rows | first -%}{%- assign last = rows | where: "id", "dec-18" | first -%}
+{%- assign drop = first.percent | minus: last.percent | floor -%}
     <figure class="hyp-card hyp-m-card home-chart" aria-labelledby="value-chart-title">
       <figcaption class="home-chart-head">
         <h3 id="value-chart-title" class="hyp-label home-chart-title">Cost per finished task</h3>
-        <p class="home-chart-headline"><span class="hyp-display home-chart-big">{{ drop }}% lower</span> <span class="hyp-body home-chart-span">from {{ first.short }} to {{ last.short }}</span> <span class="hyp-badge hyp-badge--success hyp-small">Measured</span></p>
-        <p class="hyp-small home-basis">Computed from the totals below: ${{ first_per | round: 2 }} a task ({{ first.period }}) against ${{ last_per | round: 2 }} a task ({{ last.period }}).</p>
+        <p class="home-chart-headline"><span class="hyp-display home-chart-big">{{ drop }}% lower</span> <span class="hyp-body home-chart-span">cost per Task, from {{ first.short }} to {{ last.short }}</span> <span class="hyp-badge hyp-badge--success hyp-small">Measured</span></p>
+        <p class="hyp-small home-basis">Each bar is the cost of one finished task as a share of what it was from {{ first.period }}.</p>
       </figcaption>
       <table class="home-bars">
-        <caption class="hyp-sr">Merged tasks, what they cost and the cost per task, by period</caption>
+        <caption class="hyp-sr">Merged tasks and the cost per task, by period</caption>
         <thead class="hyp-sr"><tr><th scope="col">Period</th><th scope="col">Cost per task</th><th scope="col">Basis</th></tr></thead>
         <tbody>
 {%- for r in rows %}
-{%- assign per = r.usd | times: 1.0 | divided_by: r.tasks -%}
-{%- assign w = per | divided_by: max_per | times: 100 | round: 1 -%}{%- if w < 3 -%}{%- assign w = 3 -%}{%- endif %}
+{%- assign w = r.percent -%}{%- if w < 3 -%}{%- assign w = 3 -%}{%- endif %}
           <tr class="home-bar-row">
             <th scope="row" class="hyp-label home-bar-period">{{ r.short }}</th>
-            <td class="home-bar-cell"><span class="home-bar" style="--w: {{ w }}%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">${{ per | round: 2 }}</span></td>
-            <td class="hyp-small home-bar-basis">{{ r.tasks }} merged tasks for ${{ r.usd }}, {{ r.period }}</td>
+            <td class="home-bar-cell"><span class="home-bar" style="--w: {{ w }}%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">{{ r.percent | round }}%</span></td>
+            <td class="hyp-small home-bar-basis">{{ r.tasks }} merged tasks, {{ r.period }}</td>
           </tr>
 {%- endfor %}
         </tbody>

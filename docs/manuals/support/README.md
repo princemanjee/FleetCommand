@@ -396,8 +396,8 @@ fleetctl fleet ls
 ```
 
 ```text
-local                    0.10.2 (3210c34 2026-12-16)     reachable
-<machine>                0.10.2 (3210c34 2026-12-16)     reachable
+local                    0.10.3 (3210c34 2026-12-16)     reachable
+<machine>                0.10.3 (3210c34 2026-12-16)     reachable
 ```
 
 The part in brackets is the build's commit and date. Two builds of the same release work together, but the same commit on both is the safe state.
@@ -581,7 +581,7 @@ The first lines are the machine essentials, one line each, saying `ok` or what i
 $ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
-fleetctl: ok, ~/.local/bin/fleetctl 0.10.2 (<build>)
+fleetctl: ok, ~/.local/bin/fleetctl 0.10.3 (<build>)
 git: ok, git version 2.47.1
 ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
 ship class codex: codex not on PATH (optional; install it to use this class)
@@ -736,7 +736,7 @@ flowchart TD
 - **still blocked after 60000 ms** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **stopped responding** — [The agent stopped responding](#the-agent-stopped-responding), [fleetctl recover](#fleetctl-recover)
 - **sync** — [Build mismatch between machines](#build-mismatch-between-machines)
-- **teardown --force** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
+- **`teardown --force`** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **Updating…** — [A page shows "Updating…" after an upgrade](#a-page-shows-updating-after-an-upgrade)
 - **verify:sectors** — [Build mismatch between machines](#build-mismatch-between-machines)
 - **wait-approval** — [An approval request waits for you](#an-approval-request-waits-for-you)

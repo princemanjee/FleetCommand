@@ -484,7 +484,15 @@ export interface Dispatched {
   /** The terminal's name in the core. */
   name: string;
   class: string;
-  berth: { path: string; branch: string | null; action: string };
+  berth: {
+    path: string;
+    branch: string | null;
+    action: string;
+    /** The commit the Berth stands on at the start (task P30.SS1.SH1.T110). */
+    commit: string;
+    /** The ref that commit was taken from; absent when the Berth was held or its branch was kept. */
+    base?: string;
+  };
   /** Every label on the terminal, as the core reported them. */
   labels: Record<string, string>;
   space: string;
@@ -954,6 +962,7 @@ export async function dispatchTask(
   // --- Act: from here on, a failure is undone.
   let berth: Berth;
   let action: string;
+  let startedFrom: string | undefined;
   try {
     const got = getBerth(repo, item.id, {
       ...popts,
@@ -962,6 +971,9 @@ export async function dispatchTask(
     });
     berth = got.berth;
     action = got.action;
+    startedFrom = got.base;
+    // Origin away, or commits missing: the agent may be building on old code (task P30.SS1.SH1.T110).
+    if (got.baseNote !== undefined) warnings.push(got.baseNote);
     // A berth started from the default branch because the task's Ship is not launched is the
     // normal case for one task, so it brings no warning.
   } catch (e) {
@@ -1399,6 +1411,7 @@ export async function dispatchTask(
           name,
           berth: berth.path,
           branch: berth.branch,
+          commit: berth.head,
           space,
           tab,
           ...(runModel === undefined ? {} : { model: runModel }),
@@ -1513,7 +1526,13 @@ export async function dispatchTask(
     address: launched.address,
     name,
     class: input.shipClass.name,
-    berth: { path: berth.path, branch: berth.branch, action },
+    berth: {
+      path: berth.path,
+      branch: berth.branch,
+      action,
+      commit: berth.head,
+      ...(startedFrom === undefined ? {} : { base: startedFrom }),
+    },
     labels,
     space,
     tab,

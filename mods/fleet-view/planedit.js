@@ -7,6 +7,7 @@
 // it back; one that says the new value, or a third one, is newer and wins, and the change is dropped.
 
 const E = (globalThis.__fvPlanEdits ??= { fields: new Map(), orders: new Map(), queues: new Map(), notes: new Map(), full: new Map(), last: new Map(), ver: 0 });
+E.marks ??= new Map(); // the owner's authorizations given or taken back here (task P30.SS1.SH1.T109), as `fields`
 
 export const SORTS = [["mine", "My order"], ["priority", "Priority"]];
 export const PRIORITY_IDS = ["urgent", "high", "normal", "low"];
@@ -20,7 +21,7 @@ const str = (x) => (x == null ? "" : String(x));
 const local = (fleet) => !fleet || fleet === "local";
 const bump = () => { E.ver++; };
 export const editVersion = () => E.ver;
-export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last"]) E[k].clear(); bump(); }
+export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last", "marks"]) E[k].clear(); bump(); }
 
 /**
  * Where a page's plan is written: { key, name, fleet, root }, or null when the page's tree is no plan of a project. `key`
@@ -101,6 +102,7 @@ function fieldNow(o, name, row, now) {
 }
 /** `item` with the changes made here that its copy does not have yet. */
 export function edited(key, item, now = Date.now()) {
+  if (E.marks.size) item = withMark(key, item, now);
   const o = E.fields.get(at(key, item.id));
   if (!o) return item;
   let out = item;
@@ -110,6 +112,12 @@ export function edited(key, item, now = Date.now()) {
   }
   if (!FIELDS.some((n) => o[n])) E.fields.delete(at(key, item.id));
   return out;
+}
+function withMark(key, item, now) {
+  const k = at(key, item.id), m = E.marks.get(k);
+  if (!m) return item;
+  if (m.saved && (str(item.authorized?.at) !== m.was || now - m.saved > HOLD_MS)) { E.marks.delete(k); return item; }
+  return { ...item, authorized: m.value };
 }
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 function ordered(key, parent, list, now) {
@@ -233,6 +241,40 @@ export function withEdits(model, key, sort) {
   return { ...model, items: v.items, byId: v.byId, children, mine: v.mine, placed: v.placed, place: undefined };
 }
 
+// ------------------------------------------------------------ the owner's authorization (task P30.SS1.SH1.T109)
+/** A Task still to start: no decision, no REA task (the Director starts none), not done and not at work. */
+const toStart = (x) => x.level === "task" && !isDecision(x) && x.kind !== "rea" && !["doing", "review", "done"].includes(x.status);
+const isAuthorized = (x) => Boolean(x.authorized?.at) && !x.authorized.off;
+function tasksIn(view, item) {
+  if (item.level === "task") return [item];
+  if (item.level === "item") { const up = view.byId.get(item.parent); return up ? tasksIn(view, up) : []; } // it stands for its Task
+  return (view.kids.get(item.id) ?? []).flatMap((x) => tasksIn(view, x));
+}
+/**
+ * The Tasks a press on Start work covers: the item, the Task of a work item that is not done, or every one inside it, that is
+ * to start and not authorized yet.
+ */
+export const startable = (view, item) => (item.level === "item" && item.status === "done" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !isAuthorized(x)));
+/** With no word from the Director for this long, a Task is not said to be starting. */
+export const DIRECTOR_MS = 5 * 60 * 1000;
+/**
+ * How an authorized Task stands: { at, state, words, started }, or null for one that is not authorized, waits for the owner's
+ * look or is done. A Task before it is named at once; the other reasons are the Director's, which looks once a minute.
+ */
+export function authOf(view, x, now = Date.now()) {
+  if (x.level !== "task" || !isAuthorized(x) || x.status === "review" || x.status === "done") return null;
+  const a = x.authorized, of = (state, words, started = false) => ({ at: a.at, state, words, started });
+  if (x.status === "doing") return of("working", "Working", true);
+  if (x.status === "blocked" && str(x.started) > a.at) return of("waiting", "Blocked", true);
+  const first = (Array.isArray(x.after) ? x.after : []).map((id) => view.byId.get(id)).filter((y) => y && y.status !== "done");
+  if (first.length && x.status !== "blocked") return of("waiting", `Waits for ${first.map((y) => `${y.id} "${y.title}"`).join(" and ")}`);
+  if (a.waits) return of("waiting", `Waits for ${a.waits}`);
+  const heard = Math.max(Date.parse(a.at) || 0, Date.parse(a.checked ?? "") || 0);
+  return now - heard > DIRECTOR_MS ? of("waiting", "Waits for the Director, which has not started it yet") : of("starting", "Starting");
+}
+/** The authorized Tasks of an item: [{ task, ...authOf }]. */
+export const authorizedIn = (view, item) => tasksIn(view, item).map((task) => ({ task, ...authOf(view, task) })).filter((x) => x.state);
+
 // ------------------------------------------------------------ moving a row
 /** Where `id` goes for "up", "down" or "top" among its siblings' ids: { ids, how: ["--above", id] | ... }, or null when it is there. */
 export function stepMove(ids, id, way) {
@@ -342,6 +384,32 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
   return why;
 }
 
+/**
+ * Authorizes `tasks`, the ones inside `item` that are to start (`on`), or takes that back. Shown at once, as saveFields; what
+ * is saved needs no word of its own, since the panel then says the authorization itself.
+ */
+export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", redraw = () => {} } = {}) {
+  const value = { at: new Date().toISOString(), ...(on ? {} : { off: true }) };
+  const mine = tasks.map((x) => {
+    const k = at(ctx.key, x.id), before = E.marks.get(k) ?? null;
+    const m = { value, was: before ? before.was : str(x.authorized?.at), before, saved: 0 };
+    E.marks.set(k, m);
+    return [k, m];
+  });
+  note(ctx.key, item.id, { state: "saving", what: ["authorized"] });
+  redraw();
+  const r = await inTurn(ctx.key, () => send(["task", "authorize", str(item.id), ...(on ? [] : ["--off"]), "--root", ctx.root])).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
+  for (const [k, m] of mine) {
+    if (r.ok) m.saved = Date.now();
+    else if (E.marks.get(k) === m) { if (m.before?.saved) E.marks.set(k, m.before); else E.marks.delete(k); }
+  }
+  const why = r.ok ? null : whyNot(r.err, where);
+  if (why) note(ctx.key, item.id, { state: "failed", what: ["authorized"], why });
+  else { E.notes.delete(at(ctx.key, item.id)); bump(); }
+  redraw();
+  return why;
+}
+
 /** Puts an item elsewhere among its siblings (`move` from stepMove or slotMove; `was` their ids as they stood). */
 export async function saveOrder(ctx, item, move, was, send, { where = "", redraw = () => {} } = {}) {
   const k = at(ctx.key, item.parent ?? "");
@@ -421,4 +489,5 @@ export function clashesOf(d, item) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planedit.js";
 import { holdRuntime, registerMod } from "./modreg.js";
+import { isDecision } from "./counts.js";
 registerMod("planedit", SELF_MOD);

@@ -1,7 +1,8 @@
 // Commander berths (plan task P2.SS2.SH3.T2): git worktrees for Commanders, one per Task, at
 // `.fleet/spacedock/cmd-<task>/` on `fleet/cmd/<task>` branches. A berth is started from its
-// Ship's branch when that Ship has been launched, from the default branch otherwise, and is
-// kept for reuse when returned. The charter may move berths outside the repository.
+// Ship's branch when that Ship has been launched, from the newest commit of the default branch
+// (origin's or the local one) otherwise, and is kept for reuse when returned. The charter may
+// move berths outside the repository.
 // Standard library only; every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
 import {
@@ -22,6 +23,7 @@ import {
 import { SILO_DIR } from "./commission.ts";
 import { gitPathQuick, topLevelQuick, worktreesQuick } from "./git-disk.ts";
 import { BaseBranchError, charterBaseBranch } from "./git-refs.ts";
+import { runGitHidden } from "./git-run.ts";
 import {
   isAbsolutePath,
   isReservedWindowsName,
@@ -62,10 +64,12 @@ export interface GetResult {
   berth: Berth;
   /** What this call did. */
   action: "created" | "reused" | "held";
-  /** The ref the berth branch was started from; undefined when the branch already existed. */
+  /** The ref the berth branch was started from (or moved up to); undefined when a branch with work was kept. */
   base?: string;
-  /** Set when a Ship was named but is not launched, so the default branch was used. */
+  /** Set when a Ship was named but is not launched, so the default branch was used; holds `baseNote` too. */
   note?: string;
+  /** One line when the berth may not stand on the newest commit: origin was not reached, or commits are missing. */
+  baseNote?: string;
 }
 
 export interface ReturnResult {
@@ -216,6 +220,99 @@ export function describeBase(root: string): BaseBranch {
  */
 export function defaultBase(root: string): string {
   return describeBase(root).branch;
+}
+
+/** How long a start waits for origin before it goes on with what is here. */
+const START_FETCH_MS = 20_000;
+
+/** Whether `ref`'s commit is in `other`'s history. */
+function isIn(root: string, ref: string, other: string): boolean {
+  return runGit(root, ["merge-base", "--is-ancestor", ref, other]).ok;
+}
+
+/** "3 commits": how many commits `ref` has that `other` lacks. */
+function lacking(root: string, ref: string, other: string): string {
+  const n = runGit(root, ["rev-list", "--count", `${other}..${ref}`]).out;
+  return `${n} commit${n === "1" ? "" : "s"}`;
+}
+
+/**
+ * The newest commit of the base branch known here, as a ref (task P30.SS1.SH1.T110): `origin/main` when the local
+ * branch is behind it, the local branch when it holds commits origin does not have. Only the machine that lands work
+ * moves the local branch, so work is compared with this one. Origin is not asked; `defaultBase` stays the branch to
+ * land on.
+ */
+export function newestBase(root: string): string {
+  const local = defaultBase(root);
+  const remote = `origin/${local}`;
+  return refExists(root, `refs/remotes/${remote}`) &&
+    isIn(root, `refs/heads/${local}`, `refs/remotes/${remote}`) &&
+    !isIn(root, `refs/remotes/${remote}`, `refs/heads/${local}`)
+    ? remote
+    : local;
+}
+
+/**
+ * Bring `refs/remotes/origin/<name>` up to date; no local branch moves. Returns why origin could not be read, or
+ * undefined when it was, or when the repository has no origin.
+ */
+function fetchBase(
+  root: string,
+  name: string,
+  limitMs: number,
+): string | undefined {
+  if (!runGit(root, ["remote", "get-url", "origin"]).ok) return undefined;
+  const fetch = () =>
+    runGitHidden(
+      root,
+      [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--refmap=", // the remote's own refspecs could name local branches
+        "origin",
+        `+refs/heads/${name}:refs/remotes/origin/${name}`,
+      ],
+      limitMs,
+      { GIT_TERMINAL_PROMPT: "0" },
+    );
+  let r = fetch();
+  // Two starts at once: the other one was writing the same ref.
+  if (r.code !== 0 && /cannot lock ref/i.test(r.err)) r = fetch();
+  if (r.code === 0) return undefined;
+  if (r.timedOut) return `no answer in ${Math.round(limitMs / 1000)} seconds`;
+  const line = r.err.split(/\r?\n/).find((l) => l.trim() !== "");
+  return (line ?? `git exited ${r.code}`)
+    .trim()
+    .replace(/(:\/\/)[^@/\s'"]+@/g, "$1***@");
+}
+
+/** Where a berth starts on the base branch, after asking origin, and the line to say when it may not be the newest. */
+function startBase(
+  root: string,
+  limitMs: number,
+): { base: string; note?: string } {
+  const name = defaultBase(root).replace(/^origin\//, "");
+  const away = fetchBase(root, name, limitMs);
+  const base = newestBase(root);
+  if (away !== undefined) {
+    const at = runGit(root, ["rev-parse", "--short=8", base]).out;
+    return {
+      base,
+      note: `origin could not be reached (${away}); started from ${base} as it is here, commit ${at}, which may not be the newest`,
+    };
+  }
+  const remote = `refs/remotes/origin/${name}`;
+  if (
+    base === name &&
+    refExists(root, remote) &&
+    !isIn(root, remote, `refs/heads/${name}`)
+  )
+    return {
+      base,
+      note: `the local ${name} holds commits origin does not have, so the copy starts from it; it lacks ${lacking(root, remote, base)} of origin/${name}`,
+    };
+  return { base };
 }
 
 /** The repository's default branch (what `origin/HEAD` names, else main, master or HEAD's branch). */
@@ -569,6 +666,8 @@ export interface GetOptions extends BerthOptions {
   ship?: string;
   /** Where a new branch starts, in place of the Ship's or the default branch (a fork: the source's last pushed commit). */
   base?: string;
+  /** How long to wait for origin, in ms (default 20 s). */
+  fetchMs?: number;
 }
 
 /**
@@ -607,23 +706,51 @@ function takeBerth(repo: string, task: string, opts: GetOptions): GetResult {
   if (existing !== undefined && existing.state === "in-use")
     return { berth: existing, action: "held" };
 
-  // Where the branch starts: the Ship's branch when launched, else the default branch.
+  // Where the branch starts: the Ship's branch when launched, else the newest commit of the default branch.
   let base: string | undefined;
   let note: string | undefined;
-  if (!branchExists(c.root, branch)) {
+  let baseNote: string | undefined;
+  const fetchMs = opts.fetchMs ?? START_FETCH_MS;
+  const shipLaunched =
+    opts.ship !== undefined &&
+    branchExists(c.root, `${SHIP_BRANCH_PREFIX}${opts.ship}`);
+  const old = branchExists(c.root, branch);
+  if (!old) {
     if (opts.base !== undefined) base = opts.base;
-    else if (opts.ship !== undefined) {
-      const shipBranch = `${SHIP_BRANCH_PREFIX}${opts.ship}`;
-      if (branchExists(c.root, shipBranch)) base = shipBranch;
-      else
-        note = `Ship ${opts.ship} is not launched; started from the default branch`;
+    else if (shipLaunched) base = `${SHIP_BRANCH_PREFIX}${opts.ship}`;
+    else if (opts.ship !== undefined)
+      note = `Ship ${opts.ship} is not launched; started from the default branch`;
+    if (base === undefined) {
+      const start = startBase(c.root, fetchMs);
+      base = start.base;
+      baseNote = start.note;
     }
-    base ??= defaultBase(c.root);
+  } else if (opts.base === undefined && !shipLaunched) {
+    // The task's branch from an earlier start: with nothing built on it, it moves up; work on it stays as it is.
+    const start = startBase(c.root, fetchMs);
+    const own = `refs/heads/${branch}`;
+    baseNote = start.note;
+    if (isIn(c.root, own, start.base)) base = start.base;
+    else if (!isIn(c.root, start.base, own)) {
+      const behind = `${branch} holds work from an earlier start and was kept; it lacks ${lacking(c.root, start.base, own)} of ${start.base}`;
+      baseNote = baseNote === undefined ? behind : `${baseNote}; ${behind}`;
+    }
   }
+  if (baseNote !== undefined)
+    note = note === undefined ? baseNote : `${note}; ${baseNote}`;
+  // `--no-track`: started from origin/main, a plain push or pull in the berth would otherwise aim at main.
+  const create = old ? "-B" : "-b";
   const checkout = (path: string): void => {
     if (base === undefined) git(path, ["checkout", branch]);
-    else git(path, ["checkout", "-b", branch, base]);
+    else git(path, ["checkout", "--no-track", create, branch, base]);
   };
+  const result = (action: GetResult["action"]): GetResult => ({
+    berth: refresh(c, rootDir, task),
+    action,
+    base,
+    note,
+    ...(baseNote === undefined ? {} : { baseNote }),
+  });
 
   const target = joinPath(ctxOptions(c), rootDir, `${BERTH_PREFIX}${task}`);
 
@@ -635,7 +762,7 @@ function takeBerth(repo: string, task: string, opts: GetOptions): GetResult {
       );
     checkout(existing.path);
     writeState(c, existing.path, "in-use", task);
-    return { berth: refresh(c, rootDir, task), action: "reused", base, note };
+    return result("reused");
   }
 
   // Another task's returned berth keeps its installed dependencies: rename it and reuse it.
@@ -644,15 +771,24 @@ function takeBerth(repo: string, task: string, opts: GetOptions): GetResult {
     git(c.root, ["worktree", "move", spare.path, target]);
     checkout(target);
     writeState(c, target, "in-use", task);
-    return { berth: refresh(c, rootDir, task), action: "reused", base, note };
+    return result("reused");
   }
 
   if (existsSync(target))
     throw new BerthError(`${target} exists but is not a berth known to git`);
   if (base === undefined) git(c.root, ["worktree", "add", target, branch]);
-  else git(c.root, ["worktree", "add", "-b", branch, target, base]);
+  else
+    git(c.root, [
+      "worktree",
+      "add",
+      "--no-track",
+      create,
+      branch,
+      target,
+      base,
+    ]);
   writeState(c, target, "in-use", task);
-  return { berth: refresh(c, rootDir, task), action: "created", base, note };
+  return result("created");
 }
 
 export interface ReturnOptions extends BerthOptions {

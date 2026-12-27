@@ -31,12 +31,12 @@ The script runs the matching command itself between set and remove and prints it
 
 | Measurement | Windows 11, Bun 1.4.2 | macOS |
 |---|---|---|
-| set | about 3 ms (3.1 to 3.7) | _to fill_ |
-| get | about 4 ms (3.5 to 4.2) | _to fill_ |
-| remove | about 0.6 ms | _to fill_ |
-| Entry visible in system tool between set and remove | yes, `cmdkey /list` showed `LegacyGeneric:target=fleetctl-spike/throwaway-<id>` | _to fill_ |
-| Left behind after the run | nothing (`cmdkey /list` shows no `fleetctl` entry) | _to fill_ |
-| Prompt shown by the operating system | none | _to fill_ |
+| set | about 3 ms (3.1 to 3.7) | not recorded |
+| get | about 4 ms (3.5 to 4.2) | not recorded |
+| remove | about 0.6 ms | not recorded |
+| Entry visible in system tool between set and remove | yes, `cmdkey /list` showed `LegacyGeneric:target=fleetctl-spike/throwaway-<id>` | not recorded |
+| Left behind after the run | nothing (`cmdkey /list` shows no `fleetctl` entry) | not recorded |
+| Prompt shown by the operating system | none | not recorded |
 
 Three Windows runs were made (two by the script, one earlier probe); all succeeded.
 
@@ -45,4 +45,4 @@ Three Windows runs were made (two by the script, one earlier probe); all succeed
 - Removing an entry that does not exist returns `false` rather than throwing.
 - Setting an existing name replaces its value.
 - Windows stores the entry as a Generic credential with the target `<service>/<name>`, persisted for the logged-in user.
-- On macOS, the first access to a Keychain item created by another program can prompt; items this tool creates itself should not. That is the thing to watch in the macOS run, and the table above is to be filled from it.
+- On macOS, the first access to a Keychain item created by another program can prompt; items this tool creates itself should not. The macOS figures were not recorded for this spike.
