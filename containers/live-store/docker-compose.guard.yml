@@ -1,0 +1,7 @@
+# Added to docker-compose.yml by `fleetctl livestore up` only where the live store has a backup (task P27.SS1.SH2.T2):
+# the server runs under guard.sh, which keeps it in standby unless this machine is in charge.
+services:
+  nats:
+    entrypoint: ["/bin/sh", "/guard/guard.sh"]
+    volumes:
+      - "${LIVESTORE_GUARD_DIR:?set by fleetctl livestore up}:/guard"

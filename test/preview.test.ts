@@ -111,7 +111,14 @@ test("a dev server on another Sector is reachable at the printed URL; --stop clo
   expect(out[0]).toContain("stopped");
   expect(existsSync(previewFile(home, "T1", port))).toBe(false);
   expect(processAlive(rec.pid)).toBe(false);
-  await expect(fetch(url)).rejects.toThrow();
+  // Awaited here, not with `expect(fetch(url)).rejects`: Bun 1.4.2 on Windows runs its event loop
+  // inside that matcher, and after this refused fetch the next listen then crashed Bun or looped
+  // without end in about 4 of 10 runs (task P30.SS1.SH1.T111).
+  const closed = await fetch(url).then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  expect(closed).toBeInstanceOf(Error);
 });
 
 test("a refused ssh says why, leaves no record and no process", async () => {

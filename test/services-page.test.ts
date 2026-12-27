@@ -158,6 +158,27 @@ describe("the Services page", () => {
     expect(find("mp-sv-a-watcher")).toBeUndefined();
   });
 
+  it("reads again at once when another machine took the live store over", async () => {
+    const lists = () =>
+      asked.filter((a) => a.startsWith("services list")).length;
+    const lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    const was = lib.liveState();
+    try {
+      lib.setLiveState({ phase: "live", term: 1 });
+      draw();
+      await until("server");
+      const before = lists();
+      draw();
+      expect(lists()).toBe(before); // what was read a moment ago is kept
+      lib.setLiveState({ phase: "live", term: 2 });
+      draw();
+      for (let i = 0; i < 100 && lists() === before; i++) await Bun.sleep(10);
+      expect(lists()).toBe(before + 1);
+    } finally {
+      lib.setLiveState(was);
+    }
+  });
+
   it("greys a machine that cannot run it, with its reason, and it cannot be picked", async () => {
     draw();
     await until("server");
@@ -293,5 +314,62 @@ describe("what is picked", () => {
     ]);
     expect(sv.whyNoOther(choice)).toEqual([]);
     expect(sv.alsoOn({ ...choice, primary: "every" })).toBe("every machine");
+  });
+  it("shows who is in charge and why, two-machine notice, and one machine name everywhere", () => {
+    expect(sv.canonicalHost("macos", "mac-studio")).toBe("mac-studio");
+    expect(sv.canonicalHost("rog", "mac-studio")).toBe("rog");
+    const rows = sv.serviceRows(
+      {
+        this_host: "mac-studio",
+        services: [
+          {
+            name: "livestore",
+            what: "live store",
+            host: "macos",
+            backup: "rog",
+            state: "up",
+            saw: "answering",
+            active: {
+              holder: "rog",
+              role: "backup",
+              term: 3,
+              reason: "mac-studio stopped answering; 2 of 3 agreed",
+              notice: null,
+            },
+          },
+          {
+            name: "solo",
+            what: "no backup",
+            host: "macos",
+            backup: null,
+            state: "up",
+            saw: "answering",
+          },
+        ],
+      },
+      "mac-studio",
+    );
+    expect(rows[0].host).toBe("mac-studio");
+    expect(rows[0].backup).toBe("rog");
+    expect(rows[0].active.holder).toBe("rog");
+    expect(sv.activeLine(rows[0])).toBe(
+      "rog (backup) in charge · mac-studio stopped answering; 2 of 3 agreed",
+    );
+    // A service without a backup stays unchanged with no warning.
+    expect(rows[1].host).toBe("mac-studio");
+    expect(rows[1].active).toBeNull();
+    expect(sv.activeLine(rows[1])).toBe("");
+    // Two-machine notice is surfaced.
+    expect(
+      sv.activeLine({
+        active: {
+          holder: "mac-studio",
+          role: "primary",
+          term: 0,
+          reason: "mac-studio (primary) in charge",
+          notice: "a takeover needs a third machine",
+        },
+      }),
+    ).toContain("a takeover needs a third machine");
   });
 });

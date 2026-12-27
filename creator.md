@@ -8,8 +8,6 @@ sources:
   - https://princerehman.com
 ---
 
-<p class="draft-note">Draft for owner review: this page has not been approved for publication yet.</p>
-
 # The creator
 
 I'm Prince Rehman Manjee, and I designed and built FleetCommand.
