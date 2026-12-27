@@ -1,9 +1,6 @@
 // `fleetctl wake` (plan task 50): the command line over src/wake-queue.ts.
-import {
-  readHookInput,
-  recordChatAnswers,
-  transcriptOf,
-} from "./chat-answer.ts";
+import { runAgentHook } from "./agent-hook.ts";
+import { readHookInput } from "./chat-answer.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
@@ -36,6 +33,7 @@ export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
        fleetctl wake hook
        fleetctl wake deliver
        fleetctl wake compact
+       fleetctl wake typed
        fleetctl wake hand | ask | told | stands
   ls     the wakes queued and not yet delivered
   hook     the Claude Code Stop hook: writes the First Mate's answer to each chat line to the chat's
@@ -44,6 +42,8 @@ export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
   deliver  one delivery pass to the First Mate's terminal (label fleet.role=first-mate)
   compact  forget which lessons the First Mate was given, so its next wake carries the full set.
            Set it as a SessionStart hook in the First Mate's settings (a new session or a compaction).
+  typed    the UserPromptSubmit hook in the First Mate's settings: what the Fleet Admiral types in its terminal
+           is kept and put in the chat at once
   hand     used between machines: another machine's watcher puts its wakes (JSON on standard input) in the queue
            here, each id once, and gets a receipt
   ask      used between machines: another machine's watcher asks which of its wakes (JSON on standard input)
@@ -69,6 +69,18 @@ export async function runWakeCommand(
     resetLessonsSent(home);
     return 0;
   }
+  if (sub === "typed" && args.length === 1) {
+    try {
+      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+        home,
+        who: "first-mate",
+        err: o.err,
+      });
+    } catch (e) {
+      o.err(`line not kept: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return 0;
+  }
   if (
     sub === "ls" &&
     (args.length === 1 || (args.length === 2 && args[1] === "--json"))
@@ -86,11 +98,11 @@ export async function runWakeCommand(
     // read, and that answer is written to the chat's ledger before anything else (task P10.SS1.SH1.T164). A problem
     // there never stops the wakes; it is said on stderr, which Claude Code shows only in its debug log.
     try {
-      const input = await (o.stdin ?? readHookInput)();
-      const transcript = transcriptOf(input);
-      if (transcript !== "")
-        for (const n of await recordChatAnswers(transcript, { home }))
-          if (n.includes("not kept")) o.err(n);
+      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+        home,
+        who: "first-mate",
+        err: o.err,
+      });
     } catch (e) {
       o.err(
         `chat answer not kept: ${e instanceof Error ? e.message : String(e)}`,

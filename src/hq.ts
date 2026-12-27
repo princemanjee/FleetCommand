@@ -34,6 +34,7 @@ import {
   contractMessage,
   FIRST_MATE_NAME,
 } from "./first-mate-back.ts";
+import { addHooks } from "./claude-hooks.ts";
 import { fleetCommandRepo, getFleetHome } from "./fleet-home.ts";
 import {
   createHcClient,
@@ -335,53 +336,22 @@ export function excludeOuterClaudeMd(dir: string): void {
 export const WAKE_HOOK_COMMAND = "fleetctl wake hook";
 /** The SessionStart hook: a new or compacted First Mate session gets the full set of lessons with its next wake. */
 export const WAKE_COMPACT_COMMAND = "fleetctl wake compact";
+/** The UserPromptSubmit hook: what the owner types in the First Mate's terminal is kept at once (src/typed-lines.ts). */
+export const WAKE_TYPED_COMMAND = "fleetctl wake typed";
 
 /**
  * Put `fleetctl wake hook` in the First Mate folder's `.claude/settings.json` as a Stop hook, and
  * `fleetctl wake compact` as a SessionStart hook (plan task P15.SS3.SH1.T1: the lessons block is sent in
- * full again after a new start or a compaction), keeping every other setting and hook, and adding nothing a
+ * full again after a new start or a compaction) and `fleetctl wake typed` as a UserPromptSubmit hook, keeping every other setting and hook, and adding nothing a
  * second time. Without the Stop hook a working Claude Code First Mate is never woken: delivery leaves wakes
  * to it.
  */
 export function installFirstMateHook(dir: string): void {
-  const p = { platform: process.platform as Platform };
-  const folder = joinPath(p, dir, ".claude");
-  const file = joinPath(p, folder, "settings.json");
-  let settings: Record<string, unknown> = {};
-  if (existsSync(file)) {
-    try {
-      const parsed = JSON.parse(stripBom(readFileSync(file, "utf8")));
-      if (parsed !== null && typeof parsed === "object") settings = parsed;
-    } catch {
-      // unreadable settings are replaced
-    }
-  }
-  const hooks = { ...((settings.hooks ?? {}) as Record<string, unknown>) };
-  let changed = false;
-  for (const [event, command] of [
+  addHooks(dir, [
     ["Stop", WAKE_HOOK_COMMAND],
     ["SessionStart", WAKE_COMPACT_COMMAND],
-  ] as const) {
-    const list = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
-    const has = list.some((g) =>
-      ((g as { hooks?: { command?: string }[] }).hooks ?? []).some(
-        (h) => h.command === command,
-      ),
-    );
-    if (has) continue;
-    list.push({ hooks: [{ type: "command", command }] });
-    hooks[event] = list;
-    changed = true;
-  }
-  if (!changed) return;
-  settings.hooks = hooks;
-  mkdirSync(folder, { recursive: true });
-  refuseRealWrite(file, "the real fleet home");
-  writeFileSync(
-    file,
-    `${JSON.stringify(settings, null, 2)}
-`,
-  );
+    ["UserPromptSubmit", WAKE_TYPED_COMMAND],
+  ]);
 }
 
 /**

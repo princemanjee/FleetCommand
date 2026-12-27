@@ -13,6 +13,9 @@
 // ledger lines between words (chatChunks), once: an answer already in that thread (the window's copy) is never
 // written again, and a line answered here is remembered in the fleet home. Chat lines that came in one after the other
 // with no words between them have one answer: it is written once and names them all (task P30.SS1.SH1.T102).
+//
+// Task P30.SS2.SH4.T7: the Orchestrator's answers too (`fleetctl orchestrator hook`), and a line the owner typed in the
+// agent's own terminal, which has no screen line: it is kept (src/typed-lines.ts) and answered in the chat of `root`.
 import {
   closeSync,
   existsSync,
@@ -24,13 +27,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { chatChunks } from "./chat-text.ts";
+import { ledgerPath, readLedger } from "./ledger.ts";
 import {
   alreadyAnswered,
   inbox,
   type Message,
+  sameWords,
   say,
   withAnswerLock,
 } from "./mailbox.ts";
+import { keepTypedLine, ownersWords } from "./typed-lines.ts";
+
+export { CHAT_LINE_MAX, chatChunks } from "./chat-text.ts";
 
 /** The chat's screen line, as FleetView types it in front of the owner's words (mods/fleet-view/lib.js screenContext). */
 const SCREEN = /^\[Screen: ([^\n]*)\]\s*(?:\n|$)/;
@@ -39,28 +48,9 @@ const KEPT = / · chat kept in (.+)$/;
 export const ANSWER_LOOKBACK_MS = 6 * 60 * 60 * 1000;
 /** How much of the transcript's end is read: a First Mate's transcript grows to many megabytes. */
 export const TRANSCRIPT_TAIL_BYTES = 8 * 1024 * 1024;
-/** A ledger line is at most 500 characters (src/report.ts MAX_LINE); the chat cuts at 480 (CHAT_LINE_MAX). */
-export const CHAT_LINE_MAX = 480;
 /** The owner's own name in the ledger (FleetView's HUMAN_NAME) and the First Mate's. */
 const OWNER = "ty";
 const FIRST_MATE = "first-mate";
-
-/** A long answer as ledger lines, cut between words; line breaks become spaces (the same as FleetView's chatChunks). */
-export function chatChunks(text: string, max = CHAT_LINE_MAX): string[] {
-  const flat = String(text ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const out: string[] = [];
-  let rest = flat;
-  while (rest.length > max) {
-    let cut = rest.lastIndexOf(" ", max);
-    if (cut < max / 2) cut = max;
-    out.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trim();
-  }
-  if (rest) out.push(rest);
-  return out;
-}
 
 /** One chat line found in a transcript, with the answer the First Mate gave it (null while its turn is open). */
 export interface ChatTurn {
@@ -71,6 +61,8 @@ export interface ChatTurn {
   root: string;
   /** What the owner typed, without the screen line. */
   text: string;
+  /** Typed in the agent's own terminal, not sent from the chat. */
+  typed?: boolean;
   answer: string | null;
   /** The chat lines just before this one that got no words of their own: this answer is theirs too. */
   also: ChatTurn[];
@@ -90,11 +82,20 @@ function textOf(content: unknown): string | null {
   return t.length ? t.join("\n") : null;
 }
 
+/** Whether Claude Code says a person typed it. What a program types into the terminal it calls a person's too. */
+const byHand = (e: Entry): boolean =>
+  (e.origin as { kind?: string } | undefined)?.kind === "human";
+
 /**
  * The chat lines of a transcript (Claude Code's JSON lines) and their answers. `closed`: the transcript is read at a
- * stop, so the last turn is over too.
+ * stop, so the last turn is over too. `root`: where the lines typed in the terminal itself are kept; without it they are
+ * left out.
  */
-export function chatTurns(lines: string[], closed = true): ChatTurn[] {
+export function chatTurns(
+  lines: string[],
+  closed = true,
+  root?: string,
+): ChatTurn[] {
   const turns: ChatTurn[] = [];
   // The turn being read: its chat line (if it began with one) and the runs of text written since its last tool call.
   let cur: { turn: ChatTurn | null; run: string[] } | null = null;
@@ -111,8 +112,13 @@ export function chatTurns(lines: string[], closed = true): ChatTurn[] {
     } else if (cur) waiting = []; // a wake or a hook came between
     cur = null;
   };
-  const begin = (prompt: string | null, e: Entry) => {
+  // The typed line an interrupt cut off: the same words sent again are that line.
+  let cutOff: ChatTurn | null = null;
+  const begin = (prompt: string | null, e: Entry, human = false) => {
+    const was: ChatTurn | null = cur?.turn ?? null;
     end();
+    if (was?.typed && /^\[Request interrupted by user/.test(prompt ?? ""))
+      cutOff = was;
     let turn: ChatTurn | null = null;
     const m = prompt === null ? null : SCREEN.exec(prompt);
     const kept = m ? KEPT.exec(m[1] ?? "") : null;
@@ -126,6 +132,23 @@ export function chatTurns(lines: string[], closed = true): ChatTurn[] {
         also: [],
       };
       turns.push(turn);
+    } else if (root !== undefined && human && typeof e.uuid === "string") {
+      const text = ownersWords(prompt);
+      if (text !== null && cutOff?.text === text) {
+        turn = cutOff;
+        waiting = waiting.filter((w) => w !== turn);
+      } else if (text !== null) {
+        turn = {
+          key: e.uuid,
+          ts: String(e.timestamp ?? ""),
+          root,
+          text,
+          typed: true,
+          answer: null,
+          also: [],
+        };
+        turns.push(turn);
+      }
     }
     cur = { turn, run: [] };
   };
@@ -151,7 +174,7 @@ export function chatTurns(lines: string[], closed = true): ChatTurn[] {
         begin(null, e);
         continue;
       }
-      begin(t, e);
+      begin(t, e, byHand(e));
       continue;
     }
     if (e.type === "attachment") {
@@ -159,11 +182,16 @@ export function chatTurns(lines: string[], closed = true): ChatTurn[] {
         type?: string;
         prompt?: unknown;
         commandMode?: string;
+        origin?: { kind?: string };
       };
       if (a.type !== "queued_command") continue;
       // A line typed while the First Mate was working, taken in mid-turn: a new prompt.
       const t = textOf(a.prompt);
-      begin(t, { ...e, uuid: e.uuid ?? (a as Entry).source_uuid });
+      begin(
+        t,
+        { ...e, uuid: e.uuid ?? (a as Entry).source_uuid },
+        a.commandMode === "prompt" && byHand(a as Entry),
+      );
       continue;
     }
     if (e.type === "assistant" && cur !== null) {
@@ -221,6 +249,10 @@ function writeAnswered(file: string, keys: string[]): void {
 
 export interface RecordOptions {
   home: string;
+  /** Whose transcript it is (default: the First Mate's). */
+  who?: string;
+  /** The spacedock whose chat takes what the owner types in that agent's own terminal; without it those are left out. */
+  root?: string;
   now?: () => number;
   /** How long to wait for the owner's line to reach the ledger (FleetView writes it just after typing it). */
   waitMs?: number;
@@ -231,17 +263,35 @@ export interface RecordOptions {
  * The owner's line in the ledger at `root` that the chat line `t` is: the same words (its first ledger
  * line, as FleetView cuts it) within 15 minutes, the nearest in time when the owner sent them more than once.
  */
-function ownerLine(root: string, t: ChatTurn): Message | undefined {
+function ownerLine(
+  root: string,
+  t: ChatTurn,
+  who: string,
+): Message | undefined {
   const first = chatChunks(t.text)[0];
   if (first === undefined) return undefined;
   const at = Date.parse(t.ts);
   const gap = (ts: string) =>
     Number.isNaN(at) ? 0 : Math.abs(Date.parse(ts) - at);
-  return inbox(root, FIRST_MATE)
+  return inbox(root, who)
     .filter(
       (m) => m.from === OWNER && m.text === first && gap(m.ts) < 15 * 60 * 1000,
     )
     .sort((a, b) => gap(a.ts) - gap(b.ts))[0];
+}
+
+/**
+ * Whether `had` is only what the window read from the terminal's screen, in other words than `answer`: a tool's heading
+ * ("Read") was taken for the answer to a line that came in the middle of a turn, and the real one was then left out.
+ */
+function onlyMisread(root: string, had: Message[], answer: string): boolean {
+  if (sameWords(had.map((m) => m.text).join(" "), answer)) return false;
+  if (had.some((m) => m.answersFrom === "transcript")) return false;
+  const ids = new Set(had.map((m) => m.id));
+  const kept = readLedger(ledgerPath(root)).records.filter((r) =>
+    ids.has(r.id),
+  );
+  return kept.length > 0 && kept.every((r) => r.data?.delivered === "terminal");
 }
 
 /** What one stop of the First Mate wrote: one line per chat line answered or skipped, in plain words. */
@@ -252,19 +302,39 @@ export async function recordChatAnswers(
   const notes: string[] = [];
   if (!transcript || !existsSync(transcript)) return notes;
   const now = (o.now ?? Date.now)();
+  const who = o.who ?? FIRST_MATE;
   const file = answeredFile(o.home);
   const done = readAnswered(file);
   const lines = tailLines(transcript);
   // The hook runs at every stop: a transcript with no chat line in it costs no parsing.
-  if (!lines.some((l) => l.includes(" chat kept in "))) return notes;
-  const turns = chatTurns(lines).filter((t) => {
+  if (
+    !lines.some(
+      (l) =>
+        l.includes(" chat kept in ") ||
+        (o.root !== undefined && l.includes('"kind":"human"')),
+    )
+  )
+    return notes;
+  const turns = chatTurns(lines, true, o.root).filter((t) => {
     const at = Date.parse(t.ts);
     return (
       !done.includes(t.key) &&
-      t.answer !== null &&
+      (t.answer !== null || t.typed === true) &&
       (Number.isNaN(at) || now - at < ANSWER_LOOKBACK_MS)
     );
   });
+  const typed = new Map<string, Message | undefined>();
+  /** The owner's line in the ledger; a typed one is kept there now, unless it is already. */
+  const lineOf = async (t: ChatTurn): Promise<Message | undefined> => {
+    if (!t.typed) return ownerLine(t.root, t, who);
+    if (!typed.has(t.key))
+      typed.set(
+        t.key,
+        (await keepTypedLine(t, { home: o.home, who, root: t.root })) ??
+          undefined,
+      );
+    return typed.get(t.key);
+  };
   const sleep =
     o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (const t of turns) {
@@ -276,30 +346,37 @@ export async function recordChatAnswers(
       continue;
     }
     try {
-      let own = ownerLine(t.root, t);
+      let own = await lineOf(t);
+      if (t.answer === null) continue; // kept; a later stop has its answer
       for (
         let waited = 0;
-        own === undefined && waited < (o.waitMs ?? 8000);
+        !t.typed && own === undefined && waited < (o.waitMs ?? 8000);
         waited += 500
       ) {
         await sleep(500);
-        own = ownerLine(t.root, t);
+        own = await lineOf(t);
       }
-      const lines = [...t.also.map((a) => ownerLine(t.root, a)), own].filter(
-        (m): m is Message => m !== undefined,
-      );
+      const lines: Message[] = [];
+      for (const a of [...t.also, t]) {
+        const m = a === t ? own : await lineOf(a);
+        if (m !== undefined) lines.push(m);
+      }
       const answers = [...new Set(lines.map((m) => m.id))];
       const answer = t.answer ?? "";
       const note = await withAnswerLock(t.root, {}, async () => {
         let thread = lines.at(-1)?.thread;
+        const had =
+          thread === undefined
+            ? []
+            : alreadyAnswered(t.root, thread, who, "admiral", answer);
         if (
           thread !== undefined &&
-          alreadyAnswered(t.root, thread, FIRST_MATE, "admiral", answer)
-            .length > 0
+          had.length > 0 &&
+          !onlyMisread(t.root, had, answer)
         )
           return `chat answer already kept in thread ${thread.slice(0, 8)}`;
         for (const part of chatChunks(answer)) {
-          const m = await say(t.root, FIRST_MATE, "admiral", part, {
+          const m = await say(t.root, who, "admiral", part, {
             thread,
             delivered: "terminal",
             answers,
