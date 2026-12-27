@@ -32,8 +32,10 @@ import {
 } from "./ledger.ts";
 import {
   holdLessons,
+  holdRuleChanges,
   openRetroChoice,
   readsLikeInstruction,
+  sameLesson,
   widensPermission,
 } from "./lesson-scan.ts";
 import { spacedockNameOf } from "./memory-filing.ts";
@@ -50,11 +52,15 @@ import { proofFile } from "./proof.ts";
 import {
   covers,
   dueOf,
+  type EpicRecord,
+  epicRetroOf,
   type RetroDefect,
   type RetroFix,
   type RetroRecord,
+  renderEpicRetro,
   renderRetro,
   retroOf,
+  withEpicRetro,
   withRetro,
 } from "./retro-record.ts";
 import { redactSecrets } from "./secrets-check.ts";
@@ -254,7 +260,12 @@ export function showRetro(
   id: string,
   o: RetroOptions = {},
 ): string | undefined {
-  const retro = retroOf(itemOf(readPlan(root, planOptions(o)), id));
+  const item = itemOf(readPlan(root, planOptions(o)), id);
+  if (item.level === "epic") {
+    const epic = epicRetroOf(item);
+    return epic === undefined ? undefined : renderEpicRetro(id, epic);
+  }
+  const retro = retroOf(item);
   return retro === undefined ? undefined : renderRetro(id, retro);
 }
 
@@ -347,7 +358,7 @@ export async function passOverRetro(
 // What the retro reads
 
 /** Text that is safe to keep: one line, no secret, no home folder, no command marks. */
-function clean(text: unknown, max = MAX_LINE): string {
+export function clean(text: unknown, max = MAX_LINE): string {
   const t = redactSecrets(String(text ?? ""))
     .replaceAll(homedir(), "~")
     .replace(/`/g, "")
@@ -476,7 +487,7 @@ function parseAnswer(reply: string): Answer {
 // ---------------------------------------------------------------------------
 // The fixes
 
-const suspect = (text: string): boolean =>
+export const suspect = (text: string): boolean =>
   readsLikeInstruction(text) || widensPermission(text);
 
 /** A lesson about one Task teaches nothing about the next. */
@@ -491,7 +502,7 @@ function namesOneTask(plan: Plan, text: string): boolean {
   return named.length === 1 || /\bthis task\b/i.test(text);
 }
 
-async function followUp(
+export async function followUp(
   root: string,
   item: PlanItem,
   title: string,
@@ -523,7 +534,7 @@ async function followUp(
 }
 
 /** A project `trial` template: the item's own, with the fix as one more line of its brief. */
-async function trialTemplate(
+export async function trialTemplate(
   root: string,
   item: PlanItem,
   lines: string[],
@@ -630,6 +641,90 @@ async function applyFixes(
   return { fixes, defects };
 }
 
+/** Change the epic retro on the Planet's item, and write the readable copy from what now stands. */
+export async function recordEpic(
+  root: string,
+  planet: string,
+  change: (had: EpicRecord | undefined) => EpicRecord,
+  o: RetroOptions = {},
+): Promise<EpicRecord> {
+  const made = await updatePlan(root, planOptions(o), (current) => {
+    const item = itemOf(current, planet);
+    const next = withEpicRetro(item, change(epicRetroOf(item)));
+    return {
+      plan: {
+        ...(current as Plan),
+        items: (current as Plan).items.map((i) => (i.id === planet ? next : i)),
+      },
+      result: epicRetroOf(next) as EpicRecord,
+    };
+  });
+  const path = join(root, retroFile(planet));
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, renderEpicRetro(planet, made));
+  return made;
+}
+
+/** The first epic retro with rule changes still waiting, offered as one choice (task P29.SS3.SH1.T3). */
+async function offerRuleChanges(
+  root: string,
+  plan: Plan,
+  o: RetroOptions,
+): Promise<string | undefined> {
+  const planet = plan.items.find(
+    (i) =>
+      i.level === "epic" &&
+      epicRetroOf(i)?.mistakes.some((m) => m.rule === "waiting"),
+  );
+  if (planet === undefined) return undefined;
+  const changes = (epicRetroOf(planet) as EpicRecord).mistakes
+    .filter((m) => m.rule === "waiting")
+    .slice(0, MAX_OFFERED);
+  const id = await holdRuleChanges(
+    root,
+    planet.id,
+    changes.map((m) => ({
+      words: m.text,
+      meaning: `Repeated ${m.count} times in ${planet.id}: ${m.items.join(", ")}.`,
+    })),
+    spacedockNameOf(root, { fleetHome: o.fleetHome, home: o.home }),
+    { platform: o.platform, home: o.home, fleetHome: o.fleetHome },
+  );
+  const asked = (text: string) => changes.some((m) => sameLesson(m.text, text));
+  await recordEpic(
+    root,
+    planet.id,
+    (had) => {
+      const r = had as EpicRecord;
+      for (const m of r.mistakes)
+        if (m.rule === "waiting" && asked(m.text)) m.rule = id;
+      return r;
+    },
+    o,
+  );
+  // The same words are not asked a second time as an agent retro's lesson.
+  const same = (f: RetroFix) =>
+    f.tag === "lesson" && !f.offered && asked(f.text);
+  for (const item of plan.items) {
+    if (!retroOf(item)?.fixes.some(same)) continue;
+    await record(
+      root,
+      item.id,
+      (now) => {
+        const r = retroOf(now) as RetroRecord;
+        for (const f of r.fixes)
+          if (same(f)) {
+            f.offered = true;
+            f.done = `asked as a rule change: ${id}`;
+          }
+        return r;
+      },
+      o,
+    );
+  }
+  return id;
+}
+
 /**
  * Offer every waiting retro lesson as one choice on the Decisions page, when none is open already. Each lesson is
  * offered once. Only the plan home offers, so two machines never offer the same ones.
@@ -642,6 +737,9 @@ export async function offerRetroLessons(
   if (!isPlanHome(planHome(fleet), {}, fleet)) return undefined;
   const plan = readPlan(root, planOptions(o));
   if (plan === undefined || openRetroChoice(plan)) return undefined;
+  // An epic's proposed rule changes take the turn first.
+  const rules = await offerRuleChanges(root, plan, o);
+  if (rules !== undefined) return rules;
   const waiting = plan.items.flatMap((item) =>
     (retroOf(item)?.fixes ?? []).flatMap((f) =>
       f.tag === "lesson" && !f.offered ? [{ task: item.id, text: f.text }] : [],
@@ -695,6 +793,8 @@ export async function runRetro(
 ): Promise<{ record: RetroRecord }> {
   const plan = readPlan(root, planOptions(o));
   const item = itemOf(plan, id);
+  if (item.level === "epic")
+    throw new RetroError(`${id} is a Planet; run fleetctl retro epic ${id}`);
   const records = readLedger(ledgerPath(root, o)).records;
   const due = dueOf(item);
   const commit = due?.commit || branchOf(root, id)?.tip;
