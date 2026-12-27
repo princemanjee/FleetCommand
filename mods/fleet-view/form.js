@@ -1001,7 +1001,7 @@ export class Form {
         const r = await fleetctlFor(c.fleet, c.positional, c.options, 60000);
         if (!r.ok) return r.err || "The bug could not be reported.";
         const b = r.json ?? {};
-        toast(`Bug ${b.id ?? ""} reported`.replace("  ", " "), b.task ? `Fix Task ${b.task} made in ${sd.name}'s Bugs Ship` : sd.name, "success");
+        toast(`Bug ${b.id ?? ""} reported`.replace("  ", " "), b.task ? `Intake Task ${b.task} made under ${sd.name}'s Bugs Planet` : sd.name, "success");
         bugsChanged();
         openBugs();
         return null;

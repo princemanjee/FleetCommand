@@ -36,6 +36,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "health",
     "backfill-agents",
     "needs-plan",
+    "tickets",
   ],
   task: [
     "add",

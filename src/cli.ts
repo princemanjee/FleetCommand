@@ -186,6 +186,7 @@ export const HELP_LINES: readonly string[] = [
   "Commands:",
   "  commission [path]           Register a repository",
   "  spacedock ls                List registered repositories",
+  '  ask "<the ask>"             Ask for work: it gets its questions, spec and tickets before any build',
   "  task add --title <text>     Add a task to the plan",
   "  task list                   List tasks and their status",
   "  task show <id>              Show task details and acceptance",
@@ -996,8 +997,15 @@ export function main(
       err,
       home: homedir(),
     });
+  // An ask for work gets its Intake (task P29.SS1.SH1.T1); an agent's approval request keeps the same word.
+  if (args[0] === "ask")
+    return import("./ask.ts").then((m) => {
+      const io = { out, err, home: homedir() };
+      return m.isApprovalAsk(args.slice(1))
+        ? runApprovalCommand("ask", args.slice(1), io)
+        : m.runAskCommand(args.slice(1), io);
+    });
   if (
-    args[0] === "ask" ||
     args[0] === "approve" ||
     args[0] === "reject" ||
     args[0] === "wait-approval"

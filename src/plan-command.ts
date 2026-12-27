@@ -66,6 +66,7 @@ import {
   swapShared,
 } from "./plan-share.ts";
 import {
+  ADHOC_TITLE,
   acceptItem,
   addItem,
   article,
@@ -109,7 +110,6 @@ import {
   settleStatuses,
   statusWords,
   syncPlan,
-  TITLE_MAX,
   updatePlan,
 } from "./plan-store.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
@@ -199,6 +199,7 @@ const CHANGES_ITEM = [
   "handoff",
   "prepare",
   "rm",
+  "tickets",
 ];
 
 /** What a command does to the whole plan, or undefined when it does not change it as a whole. */
@@ -415,6 +416,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   settle: [],
   "backfill-agents": [],
   "needs-plan": ["why"],
+  tickets: ["file", "nothing"],
 };
 /** Options that may be given more than once. */
 const LIST_FLAGS: Record<string, string[]> = {
@@ -470,7 +472,8 @@ export const PLAN_USAGE = [
   '       fleetctl task prepare <id> --agent <template> [--model <m>] [--target "<text>"]... [--read <path>]... --try "<step>"...   (what its agent is built from, its work items, what it reads first and the steps that show it works; for its Captain or a level above, never its own agent. The Director starts by itself only prepared Tasks. Preparing it again replaces all but the work items, which are only added to)',
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>] [--input <owner input id>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
-  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
+  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (the same as fleetctl ask with the message: its Intake Task, in a Space Station of its own under the Ad hoc Planet; the title is the message's first line unless given)",
+  '       fleetctl plan tickets <intake task> (--file <json> | --nothing "<why>")   (what the grill of an ask leads to: the tickets as Tasks of build Ships, at most 5 Space Stations for a new goal and one for a small ask, in backlog until the owner\'s go, which is fleetctl task authorize; or why there is nothing to build. The file: {"stations":[{"title","ships":[{"title","tickets":[{"title","desc","files","try":[...],"after":[<number of an earlier ticket>],"priority","items":[...]}]}]}]})',
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/v2/plan.json, committed and pushed with the decisions)",
@@ -1127,6 +1130,7 @@ export async function runPlanCommand(
               "close-items",
               "settle",
               "backfill-agents",
+              "tickets",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -1653,31 +1657,43 @@ export async function runPlanCommand(
         return 0;
       }
       case "add": {
-        // `task add --adhoc`: a Task for an agent started from FleetView without one (D20), in the
-        // standing Ad hoc Ship. The description is the whole message; the title, unless given, is
-        // its first line with words in it.
+        // `task add --adhoc`: what an older FleetView runs for an agent started without a Task (D20). It is an ask
+        // like any other (D32, task P29.SS1.SH1.T1): the whole message gets an Intake Task under the Ad hoc Planet.
         const adhoc = p.flags.get("adhoc") === true;
         if (adhoc) {
           if (group !== "task")
             throw new PlanError("--adhoc is for fleetctl task add");
           if (str(p, "parent") !== undefined)
             throw new PlanError(
-              "--adhoc puts the task in the Ad hoc Ship; leave out --parent",
+              "--adhoc puts the task under the Ad hoc Planet; leave out --parent",
             );
-          if ((str(p, "desc") ?? "").trim() === "")
+          const ask = str(p, "desc") ?? "";
+          if (ask.trim() === "")
             throw new PlanError("--adhoc needs --desc: the message");
+          const title =
+            str(p, "title") ??
+            (p.positional.length > 0 ? p.positional.join(" ") : undefined);
+          const priority = pick(p, "priority", PRIORITIES);
+          const assignee = assigneeOf(p);
+          const { recordAsk } = await import("./ask.ts");
+          const made = await recordAsk(
+            root,
+            {
+              ask,
+              place: { standing: ADHOC_TITLE },
+              ...(title === undefined ? {} : { title }),
+              ...(priority === undefined ? {} : { priority }),
+              ...(assignee === undefined ? {} : { assignee }),
+            },
+            { ...so, project: repoName(root, platform), err: o.err },
+          );
+          o.out(`added ${made.task}`);
+          return 0;
         }
         // The title is --title, or the words after the options.
         const title =
           str(p, "title") ??
-          (p.positional.length > 0 ? p.positional.join(" ") : undefined) ??
-          (adhoc
-            ? (str(p, "desc") ?? "")
-                .split(/\r?\n/)
-                .find((l) => l.trim() !== "")
-                ?.trim()
-                .slice(0, TITLE_MAX)
-            : undefined);
+          (p.positional.length > 0 ? p.positional.join(" ") : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
         checkTitle(title);
@@ -1695,7 +1711,7 @@ export async function runPlanCommand(
         // First Mate confirms or changes it with plan set --agent.
         const named = agentOf(p);
         const suggestion =
-          level === "task" && !adhoc && named === undefined
+          level === "task" && named === undefined
             ? suggestTemplate(suggestableTemplates({ repoRoot: root, ...so }), {
                 title,
                 desc: str(p, "desc"),
@@ -1714,7 +1730,7 @@ export async function runPlanCommand(
               str(p, "files") === undefined
                 ? str(p, "desc")
                 : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
-            status: pick(p, "status", STATUSES) ?? (adhoc ? "todo" : undefined),
+            status: pick(p, "status", STATUSES),
             ref: int(p, "ref"),
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
@@ -1731,7 +1747,6 @@ export async function runPlanCommand(
                 strictId: true,
                 newPlan: emptyPlan(repoName(root, platform)),
                 defaultSprint: true,
-                adhoc,
               }
             : { ...so, strictId: true },
         );
@@ -1739,6 +1754,31 @@ export async function runPlanCommand(
         if (suggestion !== undefined)
           o.out(suggestionLine(suggestion, item.id));
         o.out(`added ${item.id}`);
+        return 0;
+      }
+      case "tickets": {
+        expectPositional(p, verb, 1);
+        const file = str(p, "file");
+        const nothing = str(p, "nothing");
+        if ((file === undefined) === (nothing === undefined))
+          throw new PlanError(
+            'tickets needs one of --file <json> and --nothing "<why>"',
+          );
+        let tickets = "";
+        if (file !== undefined)
+          try {
+            tickets = readFileSync(resolve(file), "utf8");
+          } catch (e) {
+            throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
+          }
+        const { addAskTickets } = await import("./ask.ts");
+        const lines = await addAskTickets(
+          root,
+          p.positional[0] as string,
+          nothing === undefined ? { tickets } : { nothing },
+          { ...so, project: repoName(root, platform), err: o.err },
+        );
+        for (const l of lines) o.out(l);
         return 0;
       }
       case "set": {

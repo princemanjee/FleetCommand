@@ -13,6 +13,7 @@ import {
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions, engineHas,
+  button, currentSlug, fleetctlFor, fleetLabel, isEngineProject,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -437,6 +438,77 @@ function row(t, r, i) {
       .child(liveHandle(S.input) ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
     .when(Boolean(r.approve), (e) => e.child(ghost(t, `${k}-ok`, ["Approve", r.approve])))
     .child(hoverAction(t, `${k}-x`, "Cancel", () => { S.replyId = null; }, "Esc")));
+}
+// ------------------------------------------------------------ the ask box (task P29.SS1.SH1.T1)
+// One line that asks for work in a project: `fleetctl ask` on the machine that holds it keeps the words as typed and
+// makes their Intake (questions, spec, tickets). Nothing is started from here.
+const A = (globalThis.__fvAsk ??= { input: null, slug: null, goal: false, pick: false, busy: false, focused: 0 });
+export const askProjects = (projects) => arr(projects).filter((p) => p && !p.loose && isEngineProject(p));
+// The project the next ask goes to: the one picked, else the one in view, else FleetCommand, else the first.
+export function askProject(projects, picked, current) {
+  const list = askProjects(projects);
+  return list.find((p) => p.slug === picked) ?? list.find((p) => p.slug === current) ?? list.find((p) => p.name === "FleetCommand") ?? list[0] ?? null;
+}
+export const askCall = (sd, text, goal) => ({
+  fleet: sd?.fleet ?? "local",
+  positional: ["ask"],
+  options: { text, project: sd?.name, ...(goal ? { "new-planet": true } : {}), json: true },
+});
+// Sends the ask; true when it was taken, so the box may be emptied.
+export async function sendAsk(sd, text, goal) {
+  if (text.trim() === "") return false;
+  if (!sd) { toast("Not asked", "No project to ask in. Add one first.", "error"); return false; }
+  if (demo()) { toast("Demo mode", "Nothing was asked.", "info"); return false; }
+  const c = askCall(sd, text, goal);
+  const r = await fleetctlFor(c.fleet, c.positional, c.options, 60000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
+  if (!r?.ok) { toast("Not asked", r?.err || "fleetctl ask failed", "error"); return false; }
+  toast(`Asked in ${sd.name}`, `${r.json?.task ?? "Its Intake"}: questions, spec and tickets come first`, "success");
+  return true;
+}
+function submitAsk(cx) {
+  const inp = liveHandle(A.input);
+  if (!inp || A.busy) return;
+  const text = inp.value();
+  if (text.trim() === "") return;
+  const sd = askProject(S.projects, A.slug, currentSlug());
+  A.busy = true;
+  cx.spawn(async (cx) => {
+    try { if (await sendAsk(sd, text, A.goal)) { liveHandle(A.input)?.set_value(""); A.goal = false; } }
+    finally { A.busy = false; }
+    cx.notify();
+  });
+}
+function askInput() {
+  A.input = liveHandle(A.input);
+  if (!A.input) {
+    A.input = InputState.new({ placeholder: "Ask for something: a fix, a change, a new goal…" });
+    A.input.on("submit", (_e, cx) => submitAsk(cx));
+  }
+  return A.input;
+}
+function askBox(t) {
+  const inp = askInput();
+  // The palette's "Ask for work" puts the cursor here.
+  const want = shared("mp.askFocus") ?? 0;
+  if (want && want !== A.focused) { A.focused = want; inp.focus(); }
+  const list = askProjects(S.projects);
+  const sd = askProject(S.projects, A.slug, currentSlug());
+  const nameOf = (p) => (isLocalFleet(p.fleet) ? p.name : `${p.name} · ${fleetLabel(p.fleet)}`);
+  const chip = (id, label, on, fn) => h_flex().id(id).flex_none().h(T.h.btn).px(T.sp.md).rounded(T.r.ctrl).items_center().cursor_pointer()
+    .border_1().border_color(on ? t.accent : t.border).bg(on ? t.raised : clear).hover((s) => s.bg(t.hover))
+    .text_size(T.text.sm).text_color(on ? t.foreground : t.muted)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((_e, cx) => { fn(cx); cx.notify(); }).child(label);
+  return v_flex().id("mp-dk-ask").w_full().min_w(0).gap(T.sp.sm)
+    .child(h_flex().w_full().min_w(0).flex_wrap().gap(T.sp.sm).items_center()
+      .child(h_flex().id("mp-dk-ask-in").flex_1().min_w(220).h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(Input.new(inp).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground)))
+      .child(chip("mp-dk-ask-project", sd ? `In ${nameOf(sd)}` : "No project", A.pick, () => { A.pick = !A.pick; }))
+      .child(chip("mp-dk-ask-goal", "New goal", A.goal, () => { A.goal = !A.goal; }))
+      .child(button(t, "mp-dk-ask-send", A.busy ? "Asking…" : "Ask", (_e, cx) => { submitAsk(cx); cx.notify(); }, { primary: true, disabled: A.busy || !sd })))
+    .when(A.pick, (e) => e.child(h_flex().id("mp-dk-ask-projects").w_full().flex_wrap().gap(T.sp.xs)
+      .children(list.map((p) => chip(`mp-dk-ask-p-${p.slug.replace(/[^A-Za-z0-9_-]/g, "_")}`, nameOf(p), p.slug === sd?.slug, () => { A.slug = p.slug; A.pick = false; })))));
 }
 function tabs(t, G) {
   const all = GROUPS.map(([g, label]) => [g, label, groupCount(g, G[g])]);
@@ -923,10 +995,12 @@ export function dashboardView(ws, t, cx) {
   // to 50 ms, and a slow PC cut it off each time.
   if (ws.shortDraw) {
     return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
+      .when(!S.lower, (e) => e.child(askBox(t)))
       .children(S.lower ? [tokensPanel(t, X, small), boardPanel(t, cw), side()] : [tiles(t, G, X, cw, cx, true), wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(v_flex().flex_1().min_w(0).child(activityPanel(t, X, chartH))) : needs()])
       .child(link(t, "mp-dk-half", S.lower ? "Show the top of this page" : "Show the rest of this page", () => { S.lower = !S.lower; }));
   }
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
+    .child(askBox(t))
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
     .when(Boolean(strays), (e) => e.child(strays))

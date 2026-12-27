@@ -309,9 +309,11 @@ function requireReaReport(
     findings = item?.findings;
     if (plan && item && isGrillTask(plan, item)) {
       isGrill = true;
-      const m = /write\s+(docs\/assimilations\/[^\s)]+\/spec\.md)/.exec(
-        item.desc,
-      );
+      // An Assimilation's spec, or an ask's (src/ask.ts) in .scratch, never outside it.
+      const m =
+        /write\s+(docs\/assimilations\/[^\s)]+\/spec\.md|\.scratch\/(?!\S*\.\.)[^\s)]+\/spec\.md)/.exec(
+          item.desc,
+        );
       if (m) specPathFile = m[1];
     }
   } catch {

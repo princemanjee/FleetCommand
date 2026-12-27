@@ -1,31 +1,27 @@
-// Bugs (plan task P8.SS1.SH1.T71): a bug the owner reports becomes, at once, a fix Task in that
-// project's plan, and the two stay linked.
+// Bugs (plan task P8.SS1.SH1.T71): a bug the owner reports gets, at once, its work in that project's
+// plan, and the two stay linked.
 //   - The bug's record lives beside the plan, in `<project>/.fleet/ledger/bugs.json`.
-//   - Its fix Task goes in the project's standing Bugs Ship (Planet "Bugs" > Space Station "Bugs" >
-//     Ship "Bugs"), made on first use and found again by those titles.
-//   - The Task's description is the bug's words as written; the First Mate dispatches it on the
-//     normal path like any other Task.
-//   - A bug's state is read from its Task: open while the Task waits, fixing while it is worked or
-//     reviewed, closed once the Task is done.
+//   - It is an ask like any other (D32, task P29.SS1.SH1.T1, src/ask.ts): a Space Station of its own under the
+//     project's standing Bugs Planet, which starts with an Intake Ship. Its fix Tasks come from the Intake's tickets.
+//   - The Intake Task's description holds the bug's words as written.
+//   - A bug's state is read from the Tasks of its Space Station: open while they wait, fixing while one is worked or
+//     reviewed, closed once they are done. A bug from before that has one fix Task, in the Bugs Ship.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { ASK_KEYS, detailText, recordAsk } from "./ask.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { withLedgerLock } from "./ledger.ts";
 import { joinPath, type Platform, stripBom } from "./paths.ts";
-import { emptyPlan } from "./plan-command.ts";
 import {
-  nextId,
   type Plan,
   type PlanItem,
   type Priority,
   readPlan,
   type Status,
-  standingShip,
-  updatePlan,
 } from "./plan-store.ts";
 
 export const BUGS_FILE = "bugs.json";
 
-/** The titles of the standing Planet, Space Station and Ship that hold every bug's fix Task. */
+/** The title of the standing Planet that holds every bug. */
 export const BUGS_TITLE = "Bugs";
 
 export const SEVERITIES = ["critical", "high", "normal", "low"] as const;
@@ -53,10 +49,12 @@ export interface BugRecord {
   severity: Severity;
   /** A path to a screenshot, as the owner gave it; "" for none. */
   screenshot: string;
-  /** The fix Task's id in the project's plan. */
+  /** Its Intake Task's id in the project's plan; the fix Task's for a bug from before asks had an Intake. */
   task: string;
-  /** The Bugs Ship the Task sits in. */
+  /** The Ship that Task sits in. */
   ship: string;
+  /** Its Space Station; none for a bug from before asks had an Intake. */
+  station?: string;
   created: string;
   /**
    * The creation order: epoch milliseconds with a sub-millisecond part, strictly increasing within a
@@ -126,8 +124,10 @@ function orderOf(b: BugRecord): number {
   return b.order ?? (Date.parse(b.created) || 0);
 }
 
-/** The fix Task's description: the bug's words, as written. */
-export function taskDescription(b: Omit<BugRecord, "task" | "ship">): string {
+/** The ask a bug is: its words, as written. */
+export function bugAsk(
+  b: Omit<BugRecord, "task" | "ship" | "station">,
+): string {
   const lines = [
     `Bug ${b.id} (${b.severity}), reported ${b.created.slice(0, 10)}.`,
     "",
@@ -141,14 +141,10 @@ export function taskDescription(b: Omit<BugRecord, "task" | "ship">): string {
   if (b.screenshot.trim() !== "") lines.push("", `Screenshot: ${b.screenshot}`);
   lines.push(
     "",
-    `Fix it so what should happen does. The bug closes when this Task is done (fleetctl bug show ${b.id} --project ${b.project}).`,
+    `Fix it so what should happen does. The bug closes when its fix Tasks are done (fleetctl bug show ${b.id} --project ${b.project}).`,
   );
   return lines.join("\n");
 }
-
-/** What the standing Bugs Ship says it is for. */
-const BUGS_SHIP_DESC =
-  "The standing Ship for bug fixes: every bug reported with fleetctl bug add gets its fix Task here.";
 
 export interface NewBug {
   root: string;
@@ -161,10 +157,11 @@ export interface NewBug {
   screenshot?: string;
 }
 
-/** Record the bug and, in one plan write, its fix Task in the Bugs Ship; returns the record. */
+/** Record the bug and, as an ask under the Bugs Planet, its Intake; returns the record. */
 export async function addBug(
   input: NewBug,
   now: () => Date = () => new Date(),
+  err?: (line: string) => void,
 ): Promise<BugRecord> {
   const title = input.title.replace(/\s+/g, " ").trim();
   if (title === "") throw new BugError("--title needs the words");
@@ -192,28 +189,17 @@ export async function addBug(
     screenshot: (input.screenshot ?? "").trim(),
     created: at,
   };
-  const link = await updatePlan(input.root, {}, (stored) => {
-    const plan: Plan = stored ?? emptyPlan(input.project);
-    const made: PlanItem[] = [];
-    const ship = standingShip(plan, made, at, BUGS_TITLE, BUGS_SHIP_DESC);
-    const items = [...plan.items, ...made];
-    const ref = Math.max(0, ...items.map((i) => i.ref ?? 0)) + 1;
-    const task: PlanItem = {
-      id: nextId({ ...plan, items }, "task", ship),
-      level: "task",
-      parent: ship,
-      title: `Fix bug ${base.id}: ${title}`.slice(0, 120),
-      status: "todo",
-      desc: taskDescription(base),
-      created: at,
-      ref,
-      after: [],
+  const { task, ship, station } = await recordAsk(
+    input.root,
+    {
+      ask: bugAsk(base),
+      title: `Fix bug ${base.id}: ${title}`,
+      place: { standing: BUGS_TITLE },
       priority: SEVERITY_PRIORITY[severity],
-    };
-    items.push(task);
-    return { plan: { ...plan, items }, result: { task: task.id, ship } };
-  });
-  const record: BugRecord = { ...base, ...link, order };
+    },
+    { project: input.project, now, err },
+  );
+  const record: BugRecord = { ...base, task, ship, station, order };
   await updateBugs(input.root, (list) => ({
     list: [...list, record],
     result: null,
@@ -237,15 +223,54 @@ export function stateOf(status: Status | "missing"): BugState {
   return "open";
 }
 
+/** The Tasks the Intake of a bug led to: every other Task of its Space Station. */
+function fixTasks(b: BugRecord, plan: Plan | undefined): PlanItem[] {
+  if (b.station === undefined || plan === undefined) return [];
+  const ships = new Set(
+    plan.items.filter((i) => i.parent === b.station).map((i) => i.id),
+  );
+  return plan.items.filter(
+    (i) =>
+      i.level === "task" &&
+      i.hold === undefined &&
+      i.id !== b.task &&
+      ships.has(i.parent ?? ""),
+  );
+}
+
+/** A bug with its live state. Once its fix Tasks exist, the Task it shows is the one being fixed, else the next. */
 export function viewOf(b: BugRecord, plan: Plan | undefined): BugView {
-  const t = plan?.items.find((i) => i.id === b.task);
+  const own = plan?.items.find((i) => i.id === b.task);
+  const fixes = fixTasks(b, plan);
+  const open = fixes.filter((i) => i.status !== "done");
+  const t =
+    open.find((i) => stateOf(i.status) === "fixing") ??
+    open[0] ??
+    fixes.at(-1) ??
+    own;
   const task_status = t?.status ?? "missing";
+  let state = stateOf(task_status);
+  // Some of its fix Tasks are done and the next waits: it is still being fixed.
+  if (state === "open" && open.length < fixes.length) state = "fixing";
+  // A finished Intake is no fix: it closes the bug only when it found nothing to build.
+  if (
+    state === "closed" &&
+    b.station !== undefined &&
+    fixes.length === 0 &&
+    detailText(own, ASK_KEYS.nothing) === undefined
+  )
+    state = "fixing";
+  const done = (fixes.length > 0 ? fixes : [own])
+    .map((i) => i?.completed ?? "")
+    .sort()
+    .at(-1);
   return {
     ...b,
+    ...(t === undefined ? {} : { task: t.id, ship: t.parent ?? b.ship }),
     task_status,
     task_title: t?.title ?? null,
-    state: stateOf(task_status),
-    closed: t?.status === "done" ? (t.completed ?? null) : null,
+    state,
+    closed: state === "closed" ? done || null : null,
   };
 }
 

@@ -1,6 +1,6 @@
 // P8.SS1.SH1.T71: `fleetctl bug add|list|show`. A reported bug is recorded beside the plan and, at once,
-// gets a fix Task in the project's standing Bugs Ship (made on first use); the bug's state follows its
-// Task and the bug closes when the Task is done. Everything runs in temporary repositories.
+// gets an Intake in a Space Station of its own under the project's standing Bugs Planet (made on first use, D32); the
+// bug's state follows the Tasks of that Space Station and the bug closes when its fix Tasks are done. Everything runs in temporary repositories.
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -19,10 +19,13 @@ import {
   newestFirst,
   readBugs,
   stateOf,
+  viewOf,
 } from "../src/bugs.ts";
 import { runBugCommand } from "../src/bugs-cli.ts";
 import { commission } from "../src/commission.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
 import {
+  type Plan,
   planPath,
   readPlan,
   serializePlan,
@@ -73,7 +76,7 @@ async function run(...args: string[]) {
   return { code, out, err, json: () => JSON.parse(out.join("\n")) };
 }
 
-test("bug add records the bug and makes its fix Task in a new Bugs Ship, linked", async () => {
+test("bug add records the bug and makes its Intake under a new Bugs Planet, linked", async () => {
   const r = await run(
     "add",
     "--project",
@@ -104,7 +107,11 @@ test("bug add records the bug and makes its fix Task in a new Bugs Ship, linked"
   });
   const plan = readPlan(alpha);
   const ship = plan?.items.find((i) => i.id === b.ship);
-  expect(ship).toMatchObject({ level: "sprint", title: "Bugs" });
+  expect(ship).toMatchObject({
+    level: "sprint",
+    title: "Intake",
+    parent: b.station,
+  });
   const planet = plan?.items.find((i) => i.level === "epic");
   expect(planet?.title).toBe("Bugs");
   const task = plan?.items.find((i) => i.id === b.task);
@@ -113,7 +120,7 @@ test("bug add records the bug and makes its fix Task in a new Bugs Ship, linked"
     parent: b.ship,
     status: "todo",
     priority: "high",
-    title: "Fix bug B1: Save does nothing",
+    title: "Grill, spec and tickets: Fix bug B1: Save does nothing",
   });
   // The bug's words are the Task's description.
   for (const words of [
@@ -126,7 +133,7 @@ test("bug add records the bug and makes its fix Task in a new Bugs Ship, linked"
   expect(readBugs(alpha)[0]?.task).toBe(b.task);
 });
 
-test("a second bug reuses the standing Bugs Ship", async () => {
+test("a second bug gets its own Space Station under the same Bugs Planet", async () => {
   const before = readPlan(alpha)?.items.filter((i) => i.title === "Bugs");
   const r = await run(
     "add",
@@ -145,14 +152,14 @@ test("a second bug reuses the standing Bugs Ship", async () => {
   const b = r.json();
   expect(b.id).toBe("B2");
   const after = readPlan(alpha)?.items.filter((i) => i.title === "Bugs");
-  expect(after?.length).toBe(3);
+  expect(after?.length).toBe(1);
   expect(after).toEqual(before);
   expect(readPlan(alpha)?.items.find((i) => i.id === b.task)?.priority).toBe(
     "urgent",
   );
 });
 
-test("the Bugs Ship sits beside a plan that already has work", async () => {
+test("a bug in a project with no plan yet makes one", async () => {
   await run(
     "add",
     "--project",
@@ -197,22 +204,62 @@ test("bug list is newest first, filters by project and state, and shows the Task
   expect(text.out[2]).toContain("B1  fixing  high  alpha");
 });
 
-test("a bug closes when its Task is done", async () => {
+test("a bug closes when its fix Tasks are done, not when its Intake is", async () => {
   const b1 = readBugs(alpha).find((b) => b.id === "B1");
-  // A task is done once accepted (task accept); the store's own write stands in here.
-  const raw = readPlan(alpha);
-  if (raw === undefined) throw new Error("no plan");
+  const state = async () =>
+    (await run("show", "B1", "--project", "alpha", "--json")).json();
+  const finish = (id: string, completed: string) => {
+    // A task is done once accepted (task accept); the store's own write stands in here.
+    const plan = readPlan(alpha);
+    if (plan === undefined) throw new Error("no plan");
+    writeFileSync(
+      planPath(alpha),
+      serializePlan({
+        ...plan,
+        items: plan.items.map((i) =>
+          i.id === id ? { ...i, status: "done" as const, completed } : i,
+        ),
+      }),
+    );
+  };
+  const intake = b1?.task as string;
+  finish(intake, "2026-11-28T11:00:00.000Z");
+  expect(await state()).toMatchObject({ state: "fixing", closed: null });
+  const file = join(base, "tickets.json");
+  const ticket = { desc: "d", files: "src/a.ts", try: ["look"] };
   writeFileSync(
-    planPath(alpha),
-    serializePlan({
-      ...raw,
-      items: raw.items.map((i) =>
-        i.id === b1?.task
-          ? { ...i, status: "done", completed: "2026-11-28T12:00:00.000Z" }
-          : i,
-      ),
+    file,
+    JSON.stringify({
+      stations: [
+        {
+          title: "Fix",
+          ships: [
+            {
+              title: "Fix",
+              tickets: [
+                { title: "Save", ...ticket },
+                { title: "Say so", ...ticket },
+              ],
+            },
+          ],
+        },
+      ],
     }),
   );
+  const added = await runPlanCommand(
+    "plan",
+    ["tickets", intake, "--file", file],
+    { out: () => {}, err: () => {}, cwd: alpha },
+  );
+  expect(added).toBe(0);
+  const [one, two] = (readPlan(alpha)?.items ?? []).filter((i) =>
+    ["Save", "Say so"].includes(i.title),
+  );
+  // They wait for the owner's go: the bug is open, and shows the Task that comes next.
+  expect(await state()).toMatchObject({ state: "open", task: one?.id });
+  finish(one?.id as string, "2026-11-28T11:30:00.000Z");
+  expect(await state()).toMatchObject({ state: "fixing", task: two?.id });
+  finish(two?.id as string, "2026-11-28T12:00:00.000Z");
   const shown = (
     await run("show", "B1", "--project", "alpha", "--json")
   ).json();
@@ -226,6 +273,32 @@ test("a bug closes when its Task is done", async () => {
   );
   const text = await run("show", "B1", "--project", "alpha");
   expect(text.out).toContain("state: closed (closed 2026-11-28T12:00:00.000Z)");
+});
+
+test("a bug with nothing to build closes with its Intake; one from before asks had an Intake follows its own Task", async () => {
+  const at = "2026-11-28T12:00:00.000Z";
+  const plan = readPlan(beta);
+  const bug = readBugs(beta)[0] as BugRecord;
+  const items = (nothing: boolean) =>
+    (plan?.items ?? []).map((i) =>
+      i.id === bug.task
+        ? {
+            ...i,
+            status: "done" as const,
+            completed: at,
+            detail: {
+              ...i.detail,
+              ...(nothing ? { ask_nothing_to_build: "it is right" } : {}),
+            },
+          }
+        : i,
+    );
+  const seen = (b: BugRecord, nothing: boolean) =>
+    viewOf(b, { ...(plan as Plan), items: items(nothing) });
+  expect(seen(bug, true)).toMatchObject({ state: "closed", closed: at });
+  expect(seen(bug, false)).toMatchObject({ state: "fixing", closed: null });
+  const { station: _, ...old } = bug;
+  expect(seen(old, false)).toMatchObject({ state: "closed", closed: at });
 });
 
 test("bug show asks for --project when two projects have the same id", async () => {

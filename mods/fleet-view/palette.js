@@ -50,6 +50,8 @@ export const ACTIONS = [
   { cmd: "new-project", title: "New project", icon: "plus", words: "create", go: () => openForm("project-new") },
   { cmd: "new-agent", title: "New agent", icon: "bot", words: "create add", go: async () => { const s = await firstProject(); if (s) openForm("agent-new", { project: s }); else openForm("loose-agent", {}); } },
   { cmd: "new-task", title: "New task", icon: "check-square", words: "create add todo issue", go: async () => { const s = await firstProject(); if (s) openForm("task-add", { project: s }); else openForm("project-new"); } },
+  // The Dashboard's ask box, with the cursor in it (task P29.SS1.SH1.T1).
+  { cmd: "ask", title: "Ask for work", icon: "plus", words: "ask request goal fix change intake want", go: goView(() => { openDashboard(); setShared("mp.askFocus", Date.now()); }) },
   { cmd: "new-assimilation", title: "New Assimilation", icon: "box", words: "create borg rea species scan understand outcome", go: () => openForm("assimilation", {}) },
   ...(engineHas("vm", "add") ? [{ cmd: "add-machine", title: "Add machine", icon: "server", words: "vm ssh host", go: () => openForm("vm-add", {}) }] : []),
   { cmd: "add-secret", title: "Add secret", icon: "key", words: "token password credential", go: () => openForm("secret-add", {}) },
