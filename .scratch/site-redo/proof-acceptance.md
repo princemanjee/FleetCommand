@@ -2,6 +2,28 @@
 
 Walked through on 25 Dec 2026. Built site: commit `ca96576d` (branch `fleet/cmd/P24.SS3.SH1.T3`), from `bun run pages:publish -- --dry-run` on the Mac. **Nothing was pushed to `gh-pages`.**
 
+## Every page read and its pictures looked at (supervisor's messages 0013 to 0023, 26 December 2026)
+
+This section replaces the "What was read" and "Faults left" lists of the next section.
+
+**Read and looked at (Mac, hidden Chrome; nothing on the PC):**
+
+- Text: all 81 pages to their end, as text taken from the built pages. A line repeated across pages was read once.
+- Pictures: every page's pictures and first screen at 1440 and 390, looked at on contact sheets (at sheet size, not each at full size).
+- Home and the manuals instructions page: whole, at both widths, in all three looks.
+- Not looked at: the rendered layout of other pages below their first screen, apart from their pictures.
+
+**Fixed:** real spend, token counts and memory size are out of the QPU phase 0 report; stale pages say what is true; `--fleet`, `--force` and the quick start version; wide tables scroll in their box and diagrams open large on a phone; Home shows percentages only; the two wrong pictures are off Home; About names every rank; the new art is in its places; manual diagrams are drawn dark (they were black on black with a light system setting); the technical and user manual rank lists name Director and Commodore.
+
+**Faults left:**
+
+1. `assets/img/home/` art: the one-tool picture (`one-tool-instead-of-eight.webp`) draws a dollar sign in its "Cost dashboard" box. It cannot be remade here. The `$` shell prompts on Home are prompts, not money.
+2. `docs/development.md` publishes the owner's quoted messages, and its value-section paragraph is out of date (this Task may not edit it, message 0009).
+3. Manual screenshots show sample dollar amounts.
+4. Possibly out of date, not checked against the code: the Operator Guide saying `sector add` refuses a Linux machine, and the user manual's Mac data folder.
+
+**Checks:** dry run 0 link problems and nothing pushed; private data check passes; covering test files, lint and typecheck pass. The full `bun run check` was not run. No publish decision is on the Decisions page: the earlier one was closed, to be asked again when the site is ready.
+
 ## After main moved on (supervisor's messages 0007 to 0011, 26 December 2026)
 
 This branch was made again from `main`, without the screenshots. Dropped as already done on `main`: the retrieval test set kept off the site (`main` replaced its rows with made-up ones) and the rewriting of private details in the built site (`main` took them out of the sources and checks both).
