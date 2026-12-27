@@ -21,6 +21,14 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
+  LEASE_KEY,
+  type Lease,
+  LeaseFence,
+  readChargeKey,
+  readStoreTerm,
+  staleStore,
+} from "./livestore-backup.ts";
+import {
   type Hashes,
   PLAN_HASHES_FILE,
   POSITIONS_FILE,
@@ -32,8 +40,9 @@ import {
 import {
   type Connect,
   feedUser,
-  readJoin,
+  readCharge,
   SECRET_FEED,
+  storeNow,
   tcpUrl,
 } from "./livestore-health.ts";
 import {
@@ -219,7 +228,7 @@ async function inParallel<T>(
 
 /** Rebuild this machine's keys from its records. Throws a plain sentence when it cannot. */
 export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
-  const joined = readJoin(o.fleetHome);
+  const joined = storeNow(o.fleetHome);
   if (joined === null)
     throw new Error(
       "this machine has not joined the live store (fleetctl livestore join)",
@@ -237,6 +246,20 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
     pass,
   });
   try {
+    // Task P27.SS1.SH2.T2: never into a store that is not in charge any more.
+    const charge = readCharge(o.fleetHome);
+    const t = charge === null ? null : await readStoreTerm(c);
+    const stale = charge === null ? null : staleStore(t, charge.term);
+    if (stale !== null) throw new Error(stale);
+    const fence =
+      t === null
+        ? undefined
+        : new LeaseFence(
+            () => readChargeKey<Lease>(c, LEASE_KEY),
+            t.setup.leaseMs,
+            t.term,
+          );
+    await fence?.ready();
     if (!dryRun) {
       for (const b of BUCKETS) if (b !== "log") await ensureBucket(c, b);
       await ensureLogStream(c);
@@ -350,6 +373,8 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
       // Log lines in record order, so the stream's oldest-first cap drops the oldest.
       for (const [s, line] of appends)
         await logAppend(c, s.slice("log.".length), JSON.stringify(line));
+      // The positions move only when everything put above counts.
+      if (fence !== undefined) await fence.ready();
       handOver(o.fleetHome, want);
     }
 

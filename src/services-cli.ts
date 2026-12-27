@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { LIVE_STORE } from "./livestore-backup.ts";
+import { voteHere } from "./livestore-keeper.ts";
 import {
   type Answer,
   checkAll,
@@ -28,6 +30,7 @@ import {
   localServices,
   recordCheck,
 } from "./services.ts";
+import type { AskKind } from "./services-backup.ts";
 import {
   CHOOSE_COMMANDS,
   CHOOSE_USAGE,
@@ -37,8 +40,8 @@ import {
 import type { DataDocker } from "./services-data.ts";
 import { openFleet, type ServicesFleet, syncList } from "./services-fleet.ts";
 import { migrate } from "./services-migrate.ts";
-import { startService, stopService } from "./services-program.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
+import { startService, stopService } from "./services-program.ts";
 import { readList } from "./services-store.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";
@@ -116,7 +119,9 @@ export async function runServicesCommand(
     sub !== "move" &&
     sub !== "stop" &&
     sub !== "start" &&
-    sub !== "probe"
+    sub !== "probe" &&
+    sub !== "vote" &&
+    sub !== "active"
   ) {
     o.err(`${SERVICES_USAGE}\n${CHOOSE_USAGE}`);
     return 1;
@@ -241,6 +246,58 @@ export async function runServicesCommand(
   }
   // Every command but list works on the services this machine hosts, and no others.
   const file = localServices(all, fleetHome);
+  if (sub === "vote") {
+    // The other machines' loops ask this over the fleet's connection. What this machine sees of the holder it sees
+    // itself: no option tells it.
+    const value = (n: string) =>
+      args.includes(n) ? args[args.indexOf(n) + 1] : undefined;
+    const kind = value("--ask") as AskKind | undefined;
+    const machine = value("--machine");
+    const term = Number(value("--term"));
+    if (
+      args[1] !== LIVE_STORE ||
+      !machine ||
+      !kind ||
+      !["take", "renew", "release"].includes(kind) ||
+      !Number.isInteger(term) ||
+      term <= 0
+    ) {
+      o.err(
+        `Usage: fleetctl services vote ${LIVE_STORE} --ask take|renew|release --machine <machine> --term <n> [--json]`,
+      );
+      return 2;
+    }
+    try {
+      const a = await voteHere(fleetHome, kind, machine, term);
+      o.out(
+        args.includes("--json")
+          ? JSON.stringify(a)
+          : `${a.ok ? "yes" : "no"}: ${a.why}`,
+      );
+      return a.ok ? 0 : 1;
+    } catch (e) {
+      o.err(e instanceof Error ? e.message : String(e));
+      return 1;
+    }
+  }
+  if (sub === "active") {
+    const only = args[1] && !args[1].startsWith("--") ? args[1] : undefined;
+    const items = listRows(all, fleetHome).flatMap((r) =>
+      r.active && (!only || r.name === only)
+        ? [{ name: r.name, ...r.active }]
+        : [],
+    );
+    if (args.includes("--json")) o.out(JSON.stringify({ services: items }));
+    else if (items.length === 0)
+      o.out("no service has a backup that can take over");
+    else
+      for (const it of items) {
+        o.out(
+          `${it.name}: ${it.holder ?? "nobody"}${it.role ? ` (${it.role})` : ""}, term ${it.term}: ${it.reason}${it.notice ? `. Now: ${it.notice}` : ""}`,
+        );
+      }
+    return 0;
+  }
   if (sub === "list") {
     if (args.includes("--check"))
       recordCheck(fleetHome, checkAll(file, run), {}, undefined, all.machines);

@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
-import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, OK, WARN, BAD } from "./lib.js";
+import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, dropReads, liveState, OK, WARN, BAD } from "./lib.js";
 import { ALL, targetFleets, fleetChoicesNow, loadFleetChoices } from "./fleetsel.js";
 import { cardHead } from "./ide.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
@@ -18,18 +18,46 @@ const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 
 // ------------------------------------------------------------ model (pure; tested without a window)
 
+/** One machine name everywhere: maps raw sector `macos` to this machine's fleet name when known. */
+export function canonicalHost(name, thisHost = null) {
+  if (typeof name !== "string" || !name) return null;
+  if (thisHost && name.toLowerCase() === "macos") return thisHost;
+  return name;
+}
+
 /** The services `fleetctl services list --json` printed, as the page's rows, in fleetctl's order. */
-export function serviceRows(json) {
+export function serviceRows(json, thisHost = null) {
+  const me = thisHost ?? (typeof json?.this_host === "string" && json.this_host.toLowerCase() !== "macos" ? json.this_host : null);
+  const norm = (x) => canonicalHost(x, me);
   return arr(json?.services).filter((s) => s && typeof s.name === "string").map((s) => ({
     name: s.name,
     what: String(s.what ?? ""),
-    host: typeof s.host === "string" ? s.host : null,
-    backup: typeof s.backup === "string" ? s.backup : null,
+    host: norm(s.host),
+    backup: norm(s.backup),
+    active: s.active && typeof s.active === "object" ? {
+      holder: norm(s.active.holder),
+      role: typeof s.active.role === "string" ? s.active.role : null,
+      term: Number(s.active.term ?? 0),
+      reason: String(s.active.reason ?? ""),
+      notice: typeof s.active.notice === "string" && s.active.notice ? s.active.notice : null,
+    } : null,
     locked: typeof s.locked === "string" && s.locked ? s.locked : null,
     state: ["up", "down", "planned", "unknown"].includes(s.state) ? s.state : "unknown",
     saw: String(s.saw ?? ""),
     keeper: typeof s.keeper === "string" ? s.keeper : null,
   }));
+}
+
+/** Plain line saying who is in charge and why, or "" when the service has no backup. */
+export function activeLine(row) {
+  const a = row?.active;
+  if (!a) return "";
+  if (!a.holder) return a.notice ?? a.reason; // nobody that this machine can see
+  const who = `${a.holder}${a.role ? ` (${a.role})` : ""} in charge`;
+  const parts = [who];
+  if (a.reason && !a.reason.startsWith(who)) parts.push(a.reason);
+  if (a.notice) parts.push(a.notice);
+  return parts.join(" · ");
 }
 
 // No list was ever made on that fleet home: that machine keeps none, which is no failed read (task P30.SS1.SH1.T13).
@@ -39,11 +67,11 @@ const NO_LIST = /services\.json: copy examples/;
  * on one machine (the Mac), so the PC's page said there were none. Each row names the fleet whose list holds it (`fleet`); a
  * service two lists name is the first one's. `err`: what could not be read, or that no machine keeps a list.
  */
-export function mergeServices(got) {
+export function mergeServices(got, thisHost = null) {
   const rows = [], seen = new Set(), failed = [], none = [];
   for (const g of arr(got)) {
     if (!g.ok || !g.json) { (NO_LIST.test(String(g.err ?? "")) ? none : failed).push(g); continue; }
-    for (const r of serviceRows(g.json)) if (!seen.has(r.name)) { seen.add(r.name); rows.push({ ...r, fleet: g.fleet }); }
+    for (const r of serviceRows(g.json, thisHost)) if (!seen.has(r.name)) { seen.add(r.name); rows.push({ ...r, fleet: g.fleet }); }
   }
   const err = failed.length ? failed.map((g) => `${fleetLabel(g.fleet)}: ${g.err || "fleetctl services list gave no answer."}`).join("; ")
     : !rows.length && none.length ? String(none[0].err) : "";
@@ -137,7 +165,12 @@ function choicesRefresh(cx, force = false) {
 
 export function servicesRefresh(cx, force = false) {
   if (SV.loading && Date.now() - SV.loading < 30000) return;
-  if (!force && SV.at && Date.now() - SV.at < FRESH) return;
+  // Task P27.SS1.SH2.T2: when another machine took the live store over, what was read before says the wrong one is in charge.
+  const term = liveState()?.term ?? 0;
+  const moved = SV.term !== undefined && SV.term !== term;
+  if (!force && !moved && SV.at && Date.now() - SV.at < FRESH) return;
+  if (moved) dropReads(0);
+  SV.term = term;
   SV.loading = Date.now();
   cx.spawn(async (cx) => {
     const read = async (fleet) => {
@@ -151,11 +184,13 @@ export function servicesRefresh(cx, force = false) {
       if (arr(kept?.rows).length && !SV.at) { SV.rows = kept.rows; SV.at = 1; cx.notify(); }
     }
     const own = await read("local");
-    if (own.ok) { const m = mergeServices([own]); SV.rows = m.rows; SV.err = ""; SV.at = Date.now(); cx.notify(); } // at once; the others follow
+    const knownHost = CH.here && CH.here.toLowerCase() !== "macos" ? CH.here : (own.json?.this_host && own.json.this_host.toLowerCase() !== "macos" ? own.json.this_host : SV.thisHost);
+    if (knownHost) SV.thisHost = knownHost;
+    if (own.ok) { const m = mergeServices([own], SV.thisHost); SV.rows = m.rows; SV.err = ""; SV.at = Date.now(); cx.notify(); } // at once; the others follow
     // A machine reached through another (the Linux containers) keeps no list of its own.
     const choices = await loadFleetChoices().catch(() => fleetChoicesNow());
     const far = targetFleets(ALL, choices).filter((f) => !isLocalFleet(f) && !arr(choices).some((c) => c?.value === f && (c.via || c.hosted)));
-    const m = mergeServices([own, ...(await Promise.all(far.map(read)))]);
+    const m = mergeServices([own, ...(await Promise.all(far.map(read)))], SV.thisHost);
     // A machine that did not answer this time keeps what it said last.
     if (m.rows.length || !m.err || !SV.rows.length) SV.rows = m.err ? [...m.rows, ...SV.rows.filter((r) => !m.rows.some((x) => x.name === r.name))] : m.rows;
     SV.err = m.err;
@@ -308,6 +343,7 @@ function tableRow(t, row, cx) {
   const said = whyNoOther(choice);
   const why = said.length || !row.locked ? said : [row.locked];
   const others = movesWith(choice);
+  const charge = activeLine(row);
   const open = ED.open?.name === row.name;
   return v_flex().id(`mp-sv-r-${row.name}`).w_full().py(T.sp.sm).px(T.sp.md).rounded(T.r.ctrl).when(!open, (e) => e.hover((s) => s.bg(t.hover)))
     .child(h_flex().w_full().gap(T.sp.lg).items_center().min_h(T.h.row)
@@ -315,6 +351,7 @@ function tableRow(t, row, cx) {
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(T.text.sm).font_medium().child(row.name))
         .child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(row.saw ? `${row.what} · ${row.saw}` : row.what))
+        .when(Boolean(charge), (e) => e.child(div().truncate().text_size(T.text.xs).text_color(row.active?.notice ? WARN : row.active?.role === "backup" ? WARN : t.muted).child(charge)))
         .when(Boolean(others), (e) => e.child(div().truncate().text_size(T.text.xs).text_color(t.dim).child(others)))
         .children(why.map((w, i) => lockLine(t, `mp-sv-r-${row.name}-${i}`, w, Boolean(row.locked)))))
       .child(hostCell(t, `mp-sv-h-${row.name}`, row.host === "every" ? "every machine" : row.host ?? "not set up", Boolean(row.host)))
