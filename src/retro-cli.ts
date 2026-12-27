@@ -1,17 +1,21 @@
-// `fleetctl retro run|show <item>` (task P29.SS3.SH1.T2); the retro itself is src/retro.ts.
+// `fleetctl retro run|show|settle <item>` (task P29.SS3.SH1.T2); the retro itself is src/retro.ts.
 import type { Platform } from "./paths.ts";
+import { pullFromHome } from "./plan-home.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
 import {
   type AskRetro,
   RetroError,
-  readRetro,
   retroFile,
   runRetro,
+  settleDefect,
+  showRetro,
 } from "./retro.ts";
 
-export const RETRO_USAGE =
-  "Usage: fleetctl retro run|show <item> [--root <path>]";
+export const RETRO_USAGE = [
+  "Usage: fleetctl retro run|show <item> [--root <path>]",
+  "       fleetctl retro settle <item> <number> (--fix <commit> | --follow-up <task>) [--root <path>]",
+].join("\n");
 
 export interface RetroIo {
   out: (line: string) => void;
@@ -26,33 +30,67 @@ export async function runRetroCommand(
   args: string[],
   io: RetroIo,
 ): Promise<number> {
-  const at = args.indexOf("--root");
-  const rootArg = at < 0 ? undefined : args[at + 1];
-  const rest = args.filter((_, i) => at < 0 || (i !== at && i !== at + 1));
-  const [verb, id] = rest;
+  const rest: string[] = [];
+  const flags = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (["--root", "--fix", "--follow-up"].includes(a))
+      flags.set(a, args[++i] ?? "");
+    else rest.push(a);
+  }
+  const [verb, id, number] = rest;
+  const fix = flags.get("--fix");
+  const followUp = flags.get("--follow-up");
+  const settling =
+    verb === "settle" &&
+    rest.length === 3 &&
+    /^[1-9]\d*$/.test(number ?? "") &&
+    (fix === undefined) !== (followUp === undefined);
+  const reading =
+    (verb === "run" || verb === "show") &&
+    rest.length === 2 &&
+    fix === undefined &&
+    followUp === undefined;
   if (
-    rest.length !== 2 ||
     id === undefined ||
-    (verb !== "run" && verb !== "show") ||
-    (at >= 0 && rootArg === undefined)
+    !(settling || reading) ||
+    [...flags.values()].includes("")
   ) {
     io.err(RETRO_USAGE);
     return 2;
   }
   const o = { platform: io.platform, home: io.home };
   try {
+    const rootArg = flags.get("--root");
     const root =
       rootArg !== undefined
         ? findRepoRoot(rootArg, o)
         : resolveSpacedock(io.cwd ?? ".", io.platform, io.home).root;
+    // Not the plan home: read the home's plan, not a copy that may lag it.
+    await pullFromHome(root);
     if (verb === "run") {
-      const r = await runRetro(root, id, { ...o, ask: io.ask });
+      const { record } = await runRetro(root, id, { ...o, ask: io.ask });
+      if (record.unread?.length)
+        io.out(`could not read: ${record.unread.join(", ")}`);
       io.out(
-        `retro of ${id} written to ${retroFile(id)} ${r.where === "branch" ? "on its branch" : "in the project"}`,
+        `retro of ${id} written to the plan; the readable copy is ${retroFile(id)}`,
       );
       return 0;
     }
-    const text = readRetro(root, id);
+    if (verb === "settle") {
+      const d = await settleDefect(
+        root,
+        id,
+        Number(number),
+        { fix, followUp },
+        o,
+      );
+      io.out(
+        `defect ${number} of ${id} settled by ${d.fix ? `commit ${d.fix}` : `Task ${d.followUp}`}: ${d.text}`,
+      );
+      return 0;
+    }
+    const text = showRetro(root, id, o);
     if (text === undefined) {
       io.err(
         `fleetctl retro: ${id} has no retro; run fleetctl retro run ${id}`,

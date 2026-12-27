@@ -1,17 +1,30 @@
 // Task P29.SS3.SH1.T2: `fleetctl task accept` waits for the retro and for every defect it names to be fixed or
-// followed up. The same command on macOS and Windows: bun test test/retro-accept.test.ts
+// followed up, on whichever machine accepts: two made-up homes, B where the agent ran and A where it is accepted, with
+// one plan carried between them. The same command on macOS and Windows: bun test test/retro-accept.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
+import { commission } from "../src/commission.ts";
+import { addItem, findItem, planPath, requirePlan } from "../src/plan-store.ts";
 import { runRetro } from "../src/retro.ts";
+import { runRetroCommand } from "../src/retro-cli.ts";
+import { retroOf } from "../src/retro-record.ts";
 import { settleReviews } from "../src/review-close.ts";
 import { runTaskAccept } from "../src/window-proof-cli.ts";
-import { base, done, git, reply, sample, standIn } from "./retro-repo.ts";
+import {
+  base,
+  done,
+  fleetHome,
+  git,
+  reply,
+  sample,
+  standIn,
+} from "./retro-repo.ts";
 
 setDefaultTimeout(120_000);
 afterAll(() => {
   process.env.FLEETCTL_NO_RETRO = "1"; // as the preload left it, for the next file
+  process.env.FLEET_HOME = fleetHome;
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -28,20 +41,116 @@ async function accept(cwd: string, ...flags: string[]) {
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
+async function retro(cwd: string, ...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runRetroCommand(args, {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    cwd,
+    ask: standIn(
+      reply({ defects: [{ text: "The page takes any password." }] }),
+    ),
+  });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
 const accepted = (repo: string) =>
   findItem(requirePlan(repo), "T1").accepted !== undefined;
 
-describe("task accept and the retro", () => {
-  test("refused while the retro is missing, naming retro run", async () => {
-    const { repo, berth } = await sample();
-    await done(berth);
-    const r = await accept(repo);
-    expect(r.code).toBe(1);
-    expect(r.err).toContain("fleetctl retro run T1");
-    expect(accepted(repo)).toBe(false);
+let n = 0;
+/** B with a done report, and A: a clone of it in a home of its own, holding B's plan and no ledger. */
+async function two() {
+  process.env.FLEET_HOME = fleetHome;
+  const b = await sample();
+  await done(b.berth);
+  const a = join(base, `a${n}`);
+  const home = join(base, `home-a${n++}`);
+  git(base, "clone", "-q", b.repo, a);
+  process.env.FLEET_HOME = home;
+  commission(a);
+  const carry = (from: string, to: string) =>
+    copyFileSync(planPath(from), planPath(to));
+  carry(b.repo, a);
+  return {
+    b,
+    a,
+    onA: () => {
+      process.env.FLEET_HOME = home;
+    },
+    onB: () => {
+      process.env.FLEET_HOME = fleetHome;
+    },
+    carry,
+  };
+}
+/** A has no done report of its own, which its proof rule refuses; the First Mate says why it goes on. */
+const REPORTED_ON_B = ["--proof-override", "reported done on B"];
+
+describe("two machines, one plan", () => {
+  test("done on B and no retro: A refuses and names the command; retro on B: A accepts", async () => {
+    const t = await two();
+    const no = await accept(t.a, ...REPORTED_ON_B);
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("fleetctl retro run T1");
+    expect(accepted(t.a)).toBe(false);
+    expect((await settleReviews(t.a, {})).accepted).toEqual([]);
+
+    t.onB();
+    await runRetro(t.b.repo, "T1", { ask: standIn(reply()) });
+    t.carry(t.b.repo, t.a);
+    t.onA();
+    const yes = await accept(t.a, ...REPORTED_ON_B);
+    expect(yes.code).toBe(0);
+    expect(accepted(t.a)).toBe(true);
+    for (const repo of [t.a, t.b.repo])
+      expect(
+        git(repo, "log", "--all", "--name-only", "--format="),
+      ).not.toContain(".fleet/retros");
   });
 
-  test("a failed call is said, and a reason passes it", async () => {
+  test("retro run on A reads origin's branch and the plan, and says what it could not read", async () => {
+    const t = await two();
+    const r = await retro(t.a, "run", "T1");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("could not read: the proof file, the reports");
+  });
+
+  test("a defect refuses on A until it is settled on A", async () => {
+    const t = await two();
+    await retro(t.a, "run", "T1");
+    const no = await accept(t.a, ...REPORTED_ON_B);
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("The page takes any password.");
+    expect(no.err).toContain("fleetctl retro settle T1");
+
+    expect(
+      (await retro(t.a, "settle", "T1", "1", "--follow-up", "T9")).code,
+    ).toBe(1);
+    expect(
+      (await retro(t.a, "settle", "T1", "1", "--fix", "0123abc")).code,
+    ).toBe(1);
+    expect(
+      (await retro(t.a, "settle", "T1", "2", "--follow-up", "T1")).code,
+    ).toBe(1);
+    expect((await accept(t.a, ...REPORTED_ON_B)).code).toBe(1);
+    const sha = git(t.a, "rev-parse", "origin/fleet/cmd/T1");
+    expect((await retro(t.a, "settle", "T1", "1", "--fix", sha)).code).toBe(0);
+    expect((await accept(t.a, ...REPORTED_ON_B)).code).toBe(0);
+  });
+
+  test("a follow-up Task settles a defect", async () => {
+    const t = await two();
+    await retro(t.a, "run", "T1");
+    await addItem(t.a, { level: "task", id: "T2", parent: "S1", title: "F" });
+    const r = await retro(t.a, "settle", "T1", "1", "--follow-up", "T2");
+    expect(r.code).toBe(0);
+    expect((await accept(t.a, ...REPORTED_ON_B)).code).toBe(0);
+  });
+});
+
+describe("one machine", () => {
+  test("a failed call is said, and a reason passes it, kept on the Task", async () => {
+    process.env.FLEET_HOME = fleetHome;
     const { repo, berth } = await sample();
     await done(berth);
     await runRetro(repo, "T1", {
@@ -54,55 +163,11 @@ describe("task accept and the retro", () => {
     expect(r.err).toContain("fleetctl retro run T1");
     const passed = await accept(repo, "--retro-override", "model is down");
     expect(passed.code).toBe(0);
-    expect(accepted(repo)).toBe(true);
-  });
-
-  test("a defect with no fix or follow-up blocks; a follow-up id under it lets it through", async () => {
-    const { repo, berth } = await sample();
-    await done(berth);
-    await runRetro(repo, "T1", { ask: standIn(reply()) });
-    const file = join(berth, ".fleet/retros/T1.md");
-    const clean = readFileSync(file, "utf8");
-    const listed = clean.replace(
-      "## Defects\n- none",
-      "## Defects\n- The page ignores a bad password.",
-    );
-    expect(listed).not.toBe(clean);
-    writeFileSync(file, listed);
-    const no = await accept(repo);
-    expect(no.code).toBe(1);
-    expect(no.err).toContain("The page ignores a bad password.");
-
-    writeFileSync(file, `${listed.trimEnd()}\n  follow-up: T9\n`);
-    expect((await accept(repo)).err).toContain("T9");
-
-    await addItem(repo, { level: "task", id: "T2", parent: "S1", title: "F" });
-    writeFileSync(file, `${listed.trimEnd()}\n  follow-up: T2\n`);
-    const yes = await accept(repo);
-    expect(yes.err).toBe("");
-    expect(yes.code).toBe(0);
-    // The edit is on the branch, so it lands with the work.
-    expect(git(repo, "show", "fleet/cmd/T1:.fleet/retros/T1.md")).toContain(
-      "follow-up: T2",
-    );
-  });
-
-  test("a fix commit that is on the branch settles a defect; a made-up one does not", async () => {
-    const { repo, berth } = await sample();
-    await done(berth);
-    await runRetro(repo, "T1", {
-      ask: standIn(reply({ defects: [{ text: "Broken." }] })),
-    });
-    const file = join(berth, ".fleet/retros/T1.md");
-    const was = readFileSync(file, "utf8").trimEnd();
-    writeFileSync(file, `${was}\n  fix: 0123abc\n`);
-    expect((await accept(repo)).code).toBe(1);
-    const sha = git(berth, "log", "--format=%H", "-1", "--", "work.txt");
-    writeFileSync(file, `${was}\n  fix: ${sha}\n`);
-    expect((await accept(repo)).code).toBe(0);
+    expect(retroOf(findItem(requirePlan(repo), "T1"))?.state).toBe("passed");
   });
 
   test("new work after the retro needs a new retro", async () => {
+    process.env.FLEET_HOME = fleetHome;
     const { repo, berth } = await sample();
     await done(berth);
     await runRetro(repo, "T1", { ask: standIn(reply()) });
@@ -113,13 +178,5 @@ describe("task accept and the retro", () => {
     const r = await accept(repo);
     expect(r.code).toBe(1);
     expect(r.err).toContain("fleetctl retro run T1");
-  });
-
-  test("an automatic accept waits for the retro too", async () => {
-    const { repo, berth } = await sample();
-    await done(berth);
-    const out = await settleReviews(repo, {});
-    expect(out.accepted).toEqual([]);
-    expect(accepted(repo)).toBe(false);
   });
 });

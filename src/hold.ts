@@ -487,6 +487,11 @@ export async function answerHold(
     try {
       const { settleScanAnswer } = await import("./lesson-scan.ts");
       await settleScanAnswer(root, done.id, o);
+      // Retro lessons that waited for this answer are offered now (task P29.SS3.SH1.T2).
+      if (done.hold.source.startsWith("lesson-scan:retro-")) {
+        const { offerRetroLessons } = await import("./retro.ts");
+        await offerRetroLessons(root, o);
+      }
     } catch {
       // the answer stands; the next `fleetctl lesson scan` saves what it chose
     }

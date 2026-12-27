@@ -6,7 +6,6 @@
 // work: the Director starts no new build Task there until the owner turns it back on with
 // `fleetctl director route on <route>`. Scout work is never refused, and the Director starts only build work, so
 // nothing else changes for the route. Standard library only.
-
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { newestBase } from "./berth.ts";
@@ -16,7 +15,6 @@ import type { LedgerRecord } from "./ledger.ts";
 import { freshenOrigin } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { findItem, PLAN_FILE, readPlan } from "./plan-store.ts";
-import { isRetroFile } from "./retro-commits.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 /** The ledger kind of a refused done report. */
@@ -173,7 +171,7 @@ export function branchChanges(
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);
   if (names === undefined) return undefined;
   const all = names.split("\0").filter(Boolean);
-  const files = all.filter((f) => !isPlanFile(f) && !isRetroFile(f));
+  const files = all.filter((f) => !isPlanFile(f));
   const status = git(top, ["status", "--porcelain", "-z"]) ?? "";
   return {
     base,

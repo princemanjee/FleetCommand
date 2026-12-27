@@ -1834,8 +1834,8 @@ export async function runPlanCommand(
         const words = p.positional.slice(1).join(" ");
         requireTask(findItem(requirePlan(root, so), id), "task");
         // The retro first (task P29.SS3.SH1.T2): every finished agent is looked back on before its work is taken.
-        const { retroRefusal, RETRO_PASSED_EVENT } = await import("./retro.ts");
-        const unready = retroRefusal(root, id, { ...so, look: true });
+        const { retroRefusal } = await import("./retro-record.ts");
+        const unready = retroRefusal(requirePlan(root, so), id);
         if (unready !== undefined) {
           const why = str(p, "retro-override")?.trim();
           if (why === undefined || why === "")
@@ -1845,16 +1845,8 @@ export async function runPlanCommand(
                 `or pass it with --retro-override "<why>"`,
               ].join("\n"),
             );
-          const { appendEvent } = await import("./ledger.ts");
-          await appendEvent(
-            root,
-            {
-              kind: RETRO_PASSED_EVENT,
-              actor: "fleetctl",
-              data: { task: id, why, passed: unready },
-            },
-            so,
-          );
+          const { passOverRetro } = await import("./retro.ts");
+          await passOverRetro(root, id, why, unready, so);
           o.out(`warning: ${unready[0]}; accepted all the same: "${why}"`);
         }
         // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).

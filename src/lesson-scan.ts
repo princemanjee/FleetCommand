@@ -673,6 +673,15 @@ async function holdChoice(
 const RETRO_SCAN = "retro-";
 const KEEP_NONE = "Keep none of these";
 
+/** Whether a choice of retro lessons is waiting for its answer. */
+export function openRetroChoice(plan: Plan): boolean {
+  return plan.items.some(
+    (i) =>
+      i.hold?.source?.startsWith(`${SCAN_SOURCE}${RETRO_SCAN}`) === true &&
+      i.hold.state !== "answered",
+  );
+}
+
 /**
  * Offer a retro's lessons as one choice on the Decisions page (task P29.SS3.SH1.T2). Those already saved or offered
  * are left out; with none left, nothing is held.
@@ -718,7 +727,7 @@ export async function holdLessons(
         reason: "None of them is worth a standing rule.",
       },
     ],
-    `Which of these lessons from the retro of ${item} should the First Mate keep?`,
+    `Which of these lessons from the retros of ${item} should the First Mate keep?`,
     "Each chosen one becomes a rule the First Mate recalls, a precedent and never permission. The rest are dropped.",
     o,
   );
