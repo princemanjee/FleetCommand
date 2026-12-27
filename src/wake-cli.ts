@@ -4,6 +4,7 @@ import { readHookInput } from "./chat-answer.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
+import { ensureFirstMateHooks } from "./hq.ts";
 import { lessonsWakeBlock, resetLessonsSent } from "./lesson-wake.ts";
 import { taskIsDone } from "./stale.ts";
 import {
@@ -12,6 +13,9 @@ import {
   giveBackClaims,
   listPending,
   pendingCount,
+  releaseClaimed,
+  STEP_EVENTS,
+  stepHookOutput,
   stopHookOutput,
   type WakeEntry,
   wakeQueuePaths,
@@ -39,6 +43,7 @@ export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
   hook     the Claude Code Stop hook: writes the First Mate's answer to each chat line to the chat's
            ledger (read from the transcript), then prints {"decision":"block","reason":...} with the
            queued wakes, or nothing. Set it as a Stop hook command in the First Mate's settings.
+           As a PostToolUse and PostToolUseFailure hook it adds the queued wakes to the step's result.
   deliver  one delivery pass to the First Mate's terminal (label fleet.role=first-mate)
   compact  forget which lessons the First Mate was given, so its next wake carries the full set.
            Set it as a SessionStart hook in the First Mate's settings (a new session or a compaction).
@@ -50,6 +55,77 @@ export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
            the First Mate on this machine still has to be told
   told     used between machines: which of those it sent (JSON on standard input)
   stands   used between machines: which of the things this machine told are still open here`;
+
+/**
+ * The hook after each step of the First Mate's (task P30.SS2.SH5.T2). It runs after every tool call, so with nothing
+ * queued it reads one folder and is done, and it never fails: what goes wrong leaves the wakes to the Stop hook. The
+ * lessons are left to the Stop hook too, since reading them may wait for a server.
+ */
+async function runStepHook(
+  event: string,
+  subagent: boolean,
+  home: string,
+  o: { out: (l: string) => void; err: (l: string) => void },
+): Promise<void> {
+  const paths = wakeQueuePaths(home);
+  // A subagent's step: the First Mate itself would never see the text.
+  if (subagent || pendingCount(paths) === 0) return;
+  let claimed: WakeEntry[] = [];
+  try {
+    const asked = await createWakeGate(undefined, {
+      log: o.err,
+      quick: true,
+    }).ask(listPending(paths));
+    try {
+      const drop = new Set(asked.drop.map((e) => e.id));
+      if (drop.size > 0) withdrawWakes(paths, (e) => drop.has(e.id));
+      const step = stepHookOutput(paths, event, asked.tell, (d, t) =>
+        taskIsDone(d, t),
+      );
+      claimed = step.claimed;
+      if (step.text !== "") o.out(step.text);
+      finishClaimed(paths, claimed);
+    } catch (e) {
+      releaseClaimed(paths, claimed);
+      claimed = [];
+      throw e;
+    } finally {
+      await asked.settle(claimed);
+    }
+  } catch (e) {
+    o.err(
+      `wakes left for the end of the turn: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/** The hook input as an object; empty when it is none. */
+function hookFields(input: string): Record<string, unknown> {
+  try {
+    const j: unknown = JSON.parse(input);
+    return j !== null && typeof j === "object"
+      ? (j as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A First Mate's folder made by an older fleetctl gets the hooks it lacks from its first prompt or stop after the upgrade. */
+function addMissingHooks(
+  input: Record<string, unknown>,
+  err: (l: string) => void,
+): void {
+  const dir = process.env.CLAUDE_PROJECT_DIR ?? input.cwd;
+  if (typeof dir !== "string" || dir === "") return;
+  try {
+    ensureFirstMateHooks(dir);
+  } catch (e) {
+    err(
+      `the First Mate's hooks: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
 
 export async function runWakeCommand(
   args: string[],
@@ -71,7 +147,9 @@ export async function runWakeCommand(
   }
   if (sub === "typed" && args.length === 1) {
     try {
-      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+      const input = await (o.stdin ?? readHookInput)();
+      addMissingHooks(hookFields(input), o.err);
+      await runAgentHook(input, {
         home,
         who: "first-mate",
         err: o.err,
@@ -98,7 +176,15 @@ export async function runWakeCommand(
     // read, and that answer is written to the chat's ledger before anything else (task P10.SS1.SH1.T164). A problem
     // there never stops the wakes; it is said on stderr, which Claude Code shows only in its debug log.
     try {
-      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+      const input = await (o.stdin ?? readHookInput)();
+      const fields = hookFields(input);
+      const event = String(fields.hook_event_name ?? "");
+      if (STEP_EVENTS.includes(event)) {
+        await runStepHook(event, fields.agent_id !== undefined, home, o);
+        return 0;
+      }
+      addMissingHooks(fields, o.err);
+      await runAgentHook(input, {
         home,
         who: "first-mate",
         err: o.err,

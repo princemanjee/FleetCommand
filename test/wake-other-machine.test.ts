@@ -4,7 +4,7 @@
 // processes with the input Claude Code gives them. No herdr-core and no network.
 // The same command on macOS, Windows and Linux: bun test test/wake-other-machine.test.ts
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   mkdirSync,
@@ -12,13 +12,14 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLASS_LABEL } from "../src/adapters.ts";
 import { commission } from "../src/commission.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { installFirstMateHook } from "../src/hq.ts";
+import { installFirstMateHook, WAKE_HOOK_COMMAND } from "../src/hq.ts";
 import { ledgerPath, makeRecord } from "../src/ledger.ts";
 import {
   deliverWakes,
@@ -29,7 +30,7 @@ import {
   wakeFromRecord,
   wakeQueuePaths,
 } from "../src/wake-queue.ts";
-import { answerWakeHand, createWakeGate } from "../src/wake-told.ts";
+import { answerWakeHand, createWakeGate, toldFile } from "../src/wake-told.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-w2-")));
@@ -55,15 +56,15 @@ function fleet() {
   mkdirSync(mate);
   installFirstMateHook(mate);
   /** A Task's report on the Mac, and the wake the watcher there makes of it. */
-  const report = (state: string, line: string, key?: string) => {
+  const report = (state: string, line: string, key?: string, at = mac) => {
     const r = makeRecord({
       kind: "ship.report",
       actor: "cmd-P1.SS1.SH1.T1",
       data: { state, line, ...(key === undefined ? {} : { key }) },
     });
-    appendFileSync(ledgerPath(mac.root), `${JSON.stringify(r)}\n`);
+    appendFileSync(ledgerPath(at.root), `${JSON.stringify(r)}\n`);
     const w = wakeFromRecord("dock", r);
-    if (w !== undefined) enqueueWake(wakeQueuePaths(mac.home), w);
+    if (w !== undefined) enqueueWake(wakeQueuePaths(at.home), w);
   };
   /** One pass of the Mac's watcher, which sees the First Mate at work on the PC. */
   const pass = () =>
@@ -115,7 +116,11 @@ function fleet() {
           process.execPath,
           [join(import.meta.dir, "..", "src", "cli.ts"), ...args],
           {
-            env: { ...process.env, FLEET_HOME: pc.home },
+            env: {
+              ...process.env,
+              FLEET_HOME: pc.home,
+              CLAUDE_PROJECT_DIR: mate,
+            },
             encoding: "utf8",
             input: JSON.stringify({ hook_event_name: event, ...more }),
           },
@@ -125,7 +130,7 @@ function fleet() {
       })
       .join("");
   };
-  return { pc, mac, report, pass, fire };
+  return { pc, mac, mate, report, pass, fire };
 }
 
 test("blocked on the Mac while the First Mate works on the PC: told after its current step, once", async () => {
@@ -145,4 +150,128 @@ test("blocked on the Mac while the First Mate works on the PC: told after its cu
   expect(f.fire("Stop")).toBe("");
   await f.pass();
   expect(f.fire("PostToolUse")).toBe("");
+});
+
+test("a step of a subagent never takes it; a failed step is a step too", async () => {
+  const f = fleet();
+  f.report("blocked", "needs a login", "login");
+  await f.pass();
+  expect(f.fire("PostToolUse", { agent_id: "a1" })).toBe("");
+  expect(f.fire("PostToolUseFailure")).toContain("needs a login");
+});
+
+test("resolved on the PC before the step: no word of it", async () => {
+  const f = fleet();
+  f.report("blocked", "needs a login", "login", f.pc);
+  f.report("resolved", "here it is", "login", f.pc);
+  expect(f.fire("PostToolUse")).toBe("");
+  expect(pendingCount(wakeQueuePaths(f.pc.home))).toBe(0);
+});
+
+test("steps that end together tell it once", async () => {
+  const f = fleet();
+  f.report("blocked", "needs a login", "login");
+  await f.pass();
+  const outs = await Promise.all(
+    [1, 2, 3, 4].map(
+      () =>
+        new Promise<string>((done) => {
+          const c = spawn(
+            process.execPath,
+            [join(import.meta.dir, "..", "src", "cli.ts"), "wake", "hook"],
+            { env: { ...process.env, FLEET_HOME: f.pc.home } },
+          );
+          let text = "";
+          c.stdout.on("data", (d) => {
+            text += d;
+          });
+          c.on("close", () => done(text));
+          c.stdin.end(JSON.stringify({ hook_event_name: "PostToolUse" }));
+        }),
+    ),
+  );
+  expect(outs.join("").split("needs a login")).toHaveLength(2);
+  expect(f.fire("Stop")).toBe("");
+});
+
+test("more than one step can hold is left whole for the end of the turn", async () => {
+  const f = fleet();
+  for (let i = 0; i < 4; i++)
+    f.report("blocked", `${i} ${"x".repeat(3000)}`, `k${i}`);
+  await f.pass();
+  expect(f.fire("PostToolUse")).toBe("");
+  expect(f.fire("Stop")).toContain("4 items need you");
+});
+
+test("a finding only another machine can settle waits for the end of the turn; a step asks no other machine", async () => {
+  const f = fleet();
+  const finding = {
+    id: "f1",
+    ts: new Date().toISOString(),
+    spacedock: "dock",
+    state: "needs-decision",
+    line: "a dependency is no longer done",
+    reason: "terminal-verb",
+    kind: "vice.finding",
+    key: "k",
+  };
+  const file = toldFile(f.pc.home);
+  mkdirSync(join(file, ".."), { recursive: true });
+  const thing = JSON.stringify(["dock", "vice.finding", "needs-decision k"]);
+  const told = [[thing, { by: "mac", counts: { mac: 0 } }]];
+  writeFileSync(file, JSON.stringify({ v: 2, told }));
+  const wakes = wakeQueuePaths(f.pc.home);
+  enqueueWake(wakes, finding);
+  expect(f.fire("PostToolUse")).toBe("");
+  expect(pendingCount(wakes)).toBe(1);
+  // Nothing stays reserved, so the Stop hook need not wait for it.
+  expect(JSON.parse(readFileSync(file, "utf8")).told).toEqual(told);
+});
+
+test("a First Mate's folder from before gets the hooks at its next stop and keeps the owner's settings", () => {
+  const f = fleet();
+  const file = join(f.mate, ".claude", "settings.json");
+  const own = { hooks: [{ type: "command", command: "own-tool" }] };
+  const stop = { hooks: [{ type: "command", command: WAKE_HOOK_COMMAND }] };
+  writeFileSync(
+    file,
+    JSON.stringify({
+      theme: "dark",
+      permissions: { allow: ["Bash(ls:*)"] },
+      hooks: { Stop: [stop], PreToolUse: [own] },
+    }),
+  );
+  f.fire("Stop");
+  const s = JSON.parse(readFileSync(file, "utf8"));
+  expect(s.theme).toBe("dark");
+  expect(s.permissions).toEqual({ allow: ["Bash(ls:*)"] });
+  expect(s.hooks.PreToolUse).toEqual([own]);
+  expect(s.hooks.Stop).toEqual([stop]);
+  expect(s.hooks.PostToolUse).toEqual([stop]);
+  expect(s.hooks.PostToolUseFailure).toEqual([stop]);
+  const once = readFileSync(file, "utf8");
+  f.fire("Stop");
+  expect(readFileSync(file, "utf8")).toBe(once);
+});
+
+test("settings that cannot be read, or without our Stop hook, are left as they are", () => {
+  const f = fleet();
+  const file = join(f.mate, ".claude", "settings.json");
+  for (const text of ['{ "theme": "dark", ', '{"theme":"dark"}']) {
+    writeFileSync(file, text);
+    const r = spawnSync(
+      process.execPath,
+      [join(import.meta.dir, "..", "src", "cli.ts"), "wake", "hook"],
+      {
+        env: {
+          ...process.env,
+          FLEET_HOME: f.pc.home,
+          CLAUDE_PROJECT_DIR: f.mate,
+        },
+        input: JSON.stringify({ hook_event_name: "Stop" }),
+      },
+    );
+    expect(r.status).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(text);
+  }
 });
