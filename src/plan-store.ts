@@ -6,7 +6,14 @@
 // library only.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { berthRootOf } from "./berth.ts";
 import { formatBlockReason, impliedReason } from "./blocked-review.ts";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
@@ -883,17 +890,14 @@ export function folderDenied(dir: string): string | null {
   }
 }
 
-/**
- * The spacedock root for `start`: the git top level when it holds the silo's ledger, else the
- * main checkout the folder was made from (a berth is a worktree with no silo of its own), else
- * the top level. Messages from a berth then land in the one ledger the owner reads. A `.fleet/`
- * folder alone is no sign of a silo: a repository that tracks files under it checks one out
- * into every berth.
- */
-export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+/** The main checkout that the linked worktree `top` was made from; undefined when `top` is not a linked worktree. */
+function mainOfWorktree(top: string, o: PlanOptions): string | undefined {
   const p = { platform: plat(o), home: o.home };
-  const top = findRepoRoot(start, o);
-  if (existsSync(joinPath(p, top, SILO_DIR, "ledger"))) return top;
+  try {
+    if (!statSync(joinPath(p, top, ".git")).isFile()) return undefined;
+  } catch {
+    return undefined;
+  }
   const common =
     gitDirsOf(top)?.commonDir ??
     (() => {
@@ -904,12 +908,61 @@ export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
       });
       return r.status === 0 ? r.stdout.trim() : "";
     })();
-  if (common === "") return top;
+  if (common === "") return undefined;
   const abs = isAbsolutePath(common, p)
     ? normalizePath(common, p)
     : joinPath(p, top, common);
-  const main = normalizePath(joinPath(p, abs, ".."), p);
-  return existsSync(joinPath(p, main, SILO_DIR)) ? main : top;
+  return normalizePath(joinPath(p, abs, ".."), p);
+}
+
+/** Whether the linked worktree `top` lies in the folder where the repository `main` keeps its berths. */
+function isBerthOf(main: string, top: string, o: PlanOptions): boolean {
+  const fold = (f: string) => {
+    const t = f.replaceAll("\\", "/");
+    return plat(o) === "win32" ? t.toLowerCase() : t;
+  };
+  return fold(top).startsWith(`${fold(berthRootOf(main, plat(o), o.home))}/`);
+}
+
+export interface PlanRoot {
+  /** The repository whose plan a command run in `start` uses. */
+  root: string;
+  /** The plain worktree the command runs in, when `root`'s plan is only lent to it. */
+  plain?: string;
+}
+
+/**
+ * The repository whose plan, inbox and messages `start` uses (task P30.SS1.SH1.T87):
+ * - in a berth, the main checkout it was made from, also when a command once left a ledger folder in the berth;
+ * - in any other worktree that was commissioned (it holds a ledger folder), that worktree itself;
+ * - in a worktree that is neither, the main checkout, named as `plain` so the command can say whose plan it reads;
+ * - elsewhere the git top level.
+ * A `.fleet/` folder alone is no sign of a silo: a repository that tracks files under it checks one out into
+ * every worktree.
+ */
+export function findPlanRoot(start: string, o: PlanOptions = {}): PlanRoot {
+  const p = { platform: plat(o), home: o.home };
+  const holds = (dir: string, ...rest: string[]) =>
+    existsSync(joinPath(p, dir, SILO_DIR, ...rest));
+  const top = findRepoRoot(start, o);
+  const main = mainOfWorktree(top, o);
+  if (main === undefined) return { root: top };
+  const berth = isBerthOf(main, top, o);
+  if (berth && holds(main, "ledger")) return { root: main };
+  if (holds(top, "ledger") || !holds(main)) return { root: top };
+  return berth ? { root: main } : { root: main, plain: top };
+}
+
+/** The repository of {@link findPlanRoot}. */
+export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+  return findPlanRoot(start, o).root;
+}
+
+/** The one line a command prints when it reads the main repository's plan from a plain worktree. */
+export function lentPlanLine(r: PlanRoot): string | undefined {
+  return r.plain === undefined
+    ? undefined
+    : `${r.plain} is a worktree with no plan of its own: reading the plan of ${r.root}`;
 }
 
 /** `<repo>/.fleet/ledger/plan.json` for a repository root. */
@@ -923,6 +976,16 @@ function requireSilo(root: string, o: PlanOptions): void {
   if (!existsSync(joinPath(p, normalizePath(root, p), SILO_DIR)))
     throw new PlanError(
       `${root} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
+    );
+  // A berth never gets a plan of its own (task P30.SS1.SH1.T87).
+  const main = mainOfWorktree(normalizePath(root, p), o);
+  if (
+    main !== undefined &&
+    existsSync(joinPath(p, main, SILO_DIR, "ledger")) &&
+    isBerthOf(main, normalizePath(realpathSync(root), p), o)
+  )
+    throw new PlanError(
+      `${root} is an isolated copy and keeps no plan of its own: the plan is in ${main}; pass --root ${main}`,
     );
 }
 
