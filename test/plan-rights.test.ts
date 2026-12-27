@@ -352,7 +352,7 @@ describe("a Commander in its isolated copy", () => {
   });
 });
 
-test("an Admiral accepts and rejects only under its Planet", async () => {
+test("an Admiral accepts, rejects, authorizes and finishes no Task, under its own Planet too", async () => {
   const { repo, name } = await sample();
   const io: RightsIo = {
     cwd: repo,
@@ -363,16 +363,18 @@ test("an Admiral accepts and rejects only under its Planet", async () => {
     }),
     callerRole: async () => "admiral",
   };
+  const before = planText(repo);
   for (const args of [
-    ["accept", "T5", "good"],
-    ["reject", "T5", "bad"],
-    ["authorize", "T5"],
+    ["accept", "T4", "good"],
+    ["reject", "T4", "bad"],
+    ["authorize", "T4"],
+    ["done", "T4"],
   ]) {
     const r = await run("task", args, io);
     expect([args, r.code]).toEqual([args, 1]);
-    expect(r.err).toContain("the Admiral of P1 runs this");
+    expect(r.err).toContain("only the owner or the supervisor");
   }
-  expect((await run("task", ["authorize", "T4"], io)).err).toBe("");
+  expect(planText(repo)).toBe(before);
 });
 
 test("an agent whose own item cannot be told changes nothing", async () => {

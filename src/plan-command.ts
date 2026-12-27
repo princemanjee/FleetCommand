@@ -174,7 +174,7 @@ function onlyReads(verb: string, p: Parsed): boolean {
   return ["list", "show", "next", "detail", "export"].includes(verb);
 }
 
-/** The verbs that change the item they name; accept, reject and authorize ask after their own guard. */
+/** The verbs that change the item they name; accept, reject and authorize are no agent's at all (src/agent-guard.ts). */
 const CHANGES_ITEM = [
   "set",
   "move",
@@ -1570,7 +1570,6 @@ export async function runPlanCommand(
           throw new PlanError("Usage: fleetctl task accept <id> <your words>");
         await assertNotAgent("accept", cwd, platform, o);
         const id = p.positional[0] as string;
-        await refuseOthersItem(readPlan(root, so), root, id, o);
         const words = p.positional.slice(1).join(" ");
         requireTask(findItem(requirePlan(root, so), id), "task");
         // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).
@@ -1605,7 +1604,6 @@ export async function runPlanCommand(
           throw new PlanError("Usage: fleetctl task reject <id> <your words>");
         await assertNotAgent("reject", cwd, platform, o);
         const id = p.positional[0] as string;
-        await refuseOthersItem(readPlan(root, so), root, id, o);
         const words = p.positional.slice(1).join(" ").trim();
         if (words === "")
           throw new PlanError("say in your own words what is wrong");
@@ -1634,7 +1632,6 @@ export async function runPlanCommand(
         expectPositional(p, verb, 1);
         await refuseAgent("authorizes work to start", { ...o, cwd, platform });
         const id = p.positional[0] as string;
-        await refuseOthersItem(readPlan(root, so), root, id, o);
         const off = p.flags.get("off") === true;
         const { tasks, of } = await authorizeItems(root, id, !off, so);
         const n = `${tasks.length} Task${tasks.length === 1 ? "" : "s"}`;
