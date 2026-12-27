@@ -79,12 +79,12 @@ export interface TreeHost {
    * Hold these processes still (SIGSTOP), where the system can: a process held still starts
    * nothing. `end` afterwards lets them go again (asked: SIGTERM, then SIGCONT) or ends them.
    */
-  freeze?(pids: number[]): Promise<void>;
+  freeze?(seen: readonly Seen[]): Promise<void>;
   /**
-   * What was held still has been told to end or let go: drop whatever `freeze` set up to let it
-   * go again should this program be ended half-way (see `holdGuard`).
+   * The holding is over: end whatever `freeze` set up to let the processes go again should this
+   * program be ended half-way. `told` false: they could not be told to end, so let them go now.
    */
-  release?(): void;
+  release?(told: boolean): void | Promise<void>;
   /** A new `Family` for one ending, where the machine has a way to hold a tree together. */
   family?(): Family | undefined;
 }
@@ -320,31 +320,33 @@ async function tell(
 ): Promise<void> {
   if (left.length === 0) return;
   let all = left;
-  if (e.host.freeze !== undefined) {
-    const held = new Set<number>();
-    for (let round = 0; round < 5; round++) {
-      const fresh = all.filter((p) => !held.has(p.pid));
-      if (fresh.length === 0) break;
-      await e.host.freeze(fresh.map((p) => p.pid));
-      for (const p of fresh) held.add(p.pid);
-      // A look that fails must not leave them held still: they are told all the same.
-      const again = await look(e).catch(() => undefined);
-      if (again === undefined) break;
-      all = again.filter((p) => !not.has(p.pid));
+  let told = false;
+  try {
+    if (e.host.freeze !== undefined) {
+      const held = new Set<number>();
+      for (let round = 0; round < 5; round++) {
+        const fresh = all.filter((p) => !held.has(p.pid));
+        if (fresh.length === 0) break;
+        await e.host.freeze(fresh);
+        for (const p of fresh) held.add(p.pid);
+        // A look that fails must not leave them held still: they are told all the same.
+        const again = await look(e).catch(() => undefined);
+        if (again === undefined) break;
+        all = again.filter((p) => !not.has(p.pid));
+      }
+      if (all.length === 0) return;
     }
-    if (all.length === 0) {
-      e.host.release?.();
-      return;
-    }
+    if (hard) stamp(e, all);
+    await e.host.end(
+      all.map((p) => p.pid),
+      hard,
+      all,
+    );
+    told = true;
+  } finally {
+    // Told: nothing has to let them go any more. Not told: they are let go now.
+    await e.host.release?.(told);
   }
-  if (hard) stamp(e, all);
-  await e.host.end(
-    all.map((p) => p.pid),
-    hard,
-    all,
-  );
-  // They are told. Had the telling failed, what watches over them stays and lets them go again.
-  e.host.release?.();
   for (const p of all) e.told.add(p.pid);
 }
 
@@ -635,36 +637,44 @@ function localNames(pids: number[], direct: boolean): Map<number, string> {
 }
 
 /**
- * What `sh` runs to watch over processes held still: it waits until the program `$0` is gone,
- * or `HOLD_MAX_S` seconds at most, and then lets `$@` go again (SIGCONT). A process that was
- * ended meanwhile, or let go already, takes no harm from it.
+ * What `sh` runs to watch over processes held still: it waits on its input, which the stopping
+ * program holds open. The word `done` ends it. An input that closes without it (the stopping
+ * program is gone, or could not tell them) makes it let `$@` go again (SIGCONT).
  */
-export const HOLD_MAX_S = 60;
-export const HOLD_GUARD = `n=0; while kill -0 "$0" 2>/dev/null && [ "$n" -lt ${HOLD_MAX_S * 5} ]; do sleep 0.2; n=$((n+1)); done; kill -CONT "$@" 2>/dev/null`;
+export const HOLD_GUARD = `read -r said; [ "$said" = done ] || kill -CONT "$@" 2>/dev/null`;
+
+/** A watcher over processes held still. */
+export interface HoldGuard {
+  pid: number | undefined;
+  /** End the watching. `told` false: it lets them go again first. */
+  over(told: boolean): void;
+}
 
 /**
- * Start the watcher for processes this program is about to hold still (macOS and Linux), and
- * give its number. A stop that is ended half-way (its process killed, the machine's session
- * closed) would otherwise leave an agent's programs held still for ever: nothing else lets
- * them go. The watcher is a program of its own, in its own session, so it outlives this one.
+ * Start the watcher for processes this program is about to hold still (macOS and Linux). A stop
+ * that is ended half-way (its process killed, the machine's session closed) would otherwise
+ * leave an agent's programs held still for ever: nothing else lets them go. The watcher is a
+ * program of its own, in its own session, so it outlives this one.
+ *
+ * It holds on for as long as this program runs, however long the stop takes, and it ends by
+ * itself: it is never ended by its number, which could be another program's by then.
  */
-export function holdGuard(
-  pids: number[],
-  self: number = process.pid,
-): number | undefined {
+export function holdGuard(pids: number[]): HoldGuard | undefined {
   try {
-    const p = spawn(
-      "sh",
-      ["-c", HOLD_GUARD, String(self), ...pids.map(String)],
-      {
-        stdio: "ignore",
-        detached: true,
-        windowsHide: true,
-      },
-    );
+    const p = spawn("sh", ["-c", HOLD_GUARD, "sh", ...pids.map(String)], {
+      stdio: ["pipe", "ignore", "ignore"],
+      detached: true,
+      windowsHide: true,
+    });
     p.on("error", () => {});
+    p.stdin.on("error", () => {});
     p.unref();
-    return p.pid;
+    return {
+      pid: p.pid,
+      over: (told) => {
+        p.stdin.end(told ? "done\n" : "");
+      },
+    };
   } catch {
     return undefined;
   }
@@ -674,7 +684,7 @@ export function holdGuard(
 export function localTreeHost(): TreeHost {
   const windows = process.platform === "win32";
   const linux = process.platform === "linux";
-  const guards: number[] = [];
+  const guards: HoldGuard[] = [];
   const host: TreeHost = {
     parentsGoStale: windows,
     parents: async () => sampleParents(),
@@ -693,8 +703,12 @@ export function localTreeHost(): TreeHost {
       // say so for each: nothing is sent, and the wait that follows lets a short program finish.
       if (!force && windows) return;
       const at = new Map((seen ?? []).map((p) => [p.pid, p.started]));
+      // Read once more right before: the look they come from may be long ago, on a slow machine.
+      const now = windows ? undefined : await host.started(pids);
       for (const pid of pids) {
         const started = at.get(pid);
+        if (now !== undefined && started !== undefined)
+          if (now.get(pid) !== started) continue; // gone, or another program's number now
         // Windows: ended through the system directly and only while it is the one noted; each
         // alone, never with `/T`, which would follow parent numbers that may be another program's.
         if (force && windows && started !== undefined) {
@@ -714,11 +728,13 @@ export function localTreeHost(): TreeHost {
     ...(windows
       ? {}
       : {
-          freeze: async (pids: number[]) => {
-            if (pids.length === 0) return;
+          freeze: async (seen: readonly Seen[]) => {
+            if (seen.length === 0) return;
+            const pids = seen.map((p) => p.pid);
             // First what lets them go again, then the holding: never held with nothing watching.
             const guard = holdGuard(pids);
-            if (guard !== undefined) guards.push(guard);
+            if (guard?.pid === undefined) return;
+            guards.push(guard);
             for (const pid of pids)
               try {
                 process.kill(pid, "SIGSTOP");
@@ -726,13 +742,8 @@ export function localTreeHost(): TreeHost {
                 // already gone
               }
           },
-          release: () => {
-            for (const pid of guards.splice(0))
-              try {
-                process.kill(pid, "SIGKILL");
-              } catch {
-                // it has done its work already
-              }
+          release: (told: boolean) => {
+            for (const guard of guards.splice(0)) guard.over(told);
           },
         }),
     names: async (pids) => localNames(pids, windows || linux),
@@ -814,16 +825,93 @@ type ExecClient = Pick<HcClient, "call">;
 const WINDOWS_LIST =
   'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.ToFileTimeUtc()) $($_.Name)" } }';
 
-/** Hold `$@` still, and start what lets them go again after `HOLD_MAX_S` seconds, apart from this shell. */
-export const REMOTE_HOLD = `kill -STOP "$@" 2>/dev/null; (sleep ${HOLD_MAX_S}; kill -CONT "$@" 2>/dev/null) </dev/null >/dev/null 2>&1 &`;
+/**
+ * How long another machine's watcher waits, in seconds, before it lets the held processes go. A
+ * stop that still works says so every `HOLD_RENEW_MS`, and the wait begins again.
+ */
+export const HOLD_MAX_S = 60;
+export const HOLD_RENEW_MS = 15_000;
+
+/**
+ * Shell: each process is named `<number> <start>`, as this file notes it, and `same` prints the
+ * numbers of those that still are the process with that start. Every signal sent on another
+ * machine goes through it, in the same command, so a number that has become another program's
+ * since the last look is left alone.
+ */
+const REMOTE_SAME = `L='
+'
+line() { ps -o pid=,lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//'; }
+same() {
+  list=; for p; do list="$list,\${p%% *}"; done
+  now=$(line "\${list#,}")
+  for p; do case "$L$now$L" in *"$L$p$L"*) echo "\${p%% *}";; esac; done
+}
+`;
+
+/** The watcher on another machine: `$0` seconds after it was last told to go on (USR1), let `$@` go. */
+export const REMOTE_WATCH = `n=0; trap n=0 USR1
+while [ "$n" -lt "$0" ]; do sleep 1; n=$((n+1)); done
+${REMOTE_SAME}kill -CONT $(same "$@")`;
+
+/**
+ * Hold `$@` still on another machine (`$1`, taken off first, is `REMOTE_WATCH`). First a watcher
+ * is started there that lets them go after `$0` seconds, and its own `<number> <start>` is
+ * printed. The core ends the process group of every command it has run, so the watcher needs a
+ * session of its own: `setsid` (Linux), perl (macOS has no `setsid`), or else a process group of
+ * its own through the shell's job control.
+ * Nothing is held before the watcher is seen to lead its own group, and nothing at all when
+ * there is no way to give it one: the tree is then ended without being held.
+ */
+export const REMOTE_HOLD = `${REMOTE_SAME}W=$1; shift
+apart() {
+  i=0
+  while [ "$i" -lt 40 ]; do
+    [ "$(ps -o pgid= -p "$1" 2>/dev/null | tr -d ' ')" = "$1" ] && return 0
+    kill -0 "$1" 2>/dev/null || return 1
+    sleep 0.05; i=$((i+1))
+  done
+  kill "$1" 2>/dev/null; return 1
+}
+for how in setsid perl jobs; do
+  case $how in
+    setsid) command -v setsid >/dev/null 2>&1 || continue
+      setsid sh -c "$W" "$0" "$@" </dev/null >/dev/null 2>&1 & ;;
+    perl) command -v perl >/dev/null 2>&1 || continue
+      perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sh -c "$W" "$0" "$@" </dev/null >/dev/null 2>&1 & ;;
+    jobs) set -m 2>/dev/null
+      sh -c "$W" "$0" "$@" </dev/null >/dev/null 2>&1 & ;;
+  esac
+  w=$!
+  if apart "$w"; then line "$w"; kill -STOP $(same "$@") 2>/dev/null; exit 0; fi
+done
+exit 1`;
+
+/** Tell the watchers `$@` that the stop still works. */
+export const REMOTE_RENEW = `${REMOTE_SAME}kill -USR1 $(same "$@") 2>/dev/null`;
+
+/** The holding is over: let go the first `$0` of `$@` that still run, and end the watchers, the rest. */
+export const REMOTE_RELEASE = `${REMOTE_SAME}kill -CONT $(same "$@") 2>/dev/null
+shift "$0"; kill $(same "$@") 2>/dev/null`;
+
+/** Ask `$@` to end, and let go again what was held still. */
+export const REMOTE_ASK = `${REMOTE_SAME}p=$(same "$@"); kill -15 $p 2>/dev/null; kill -CONT $p 2>/dev/null`;
+/** End `$@` outright. */
+export const REMOTE_FORCE = `${REMOTE_SAME}kill -9 $(same "$@") 2>/dev/null`;
 
 /** The processes of the machine `machine`, which runs Windows or not. */
 export function remoteTreeHost(
   client: ExecClient,
   machine: string,
   windows: boolean,
+  o: { holdS?: number; renewMs?: number } = {},
 ): TreeHost {
   let last = new Map<number, Listed>();
+  const word = (p: Seen) => `${p.pid} ${p.started}`;
+  // What is held still now, what watches over it there, and the timer that tells it to go on.
+  let held: string[] = [];
+  let guards: string[] = [];
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let renewing: Promise<unknown> | undefined;
   const exec = async (argv: string[]) => {
     const r = await client.call("machine.exec", {
       argv,
@@ -864,26 +952,74 @@ export function remoteTreeHost(
       }
       return out;
     },
-    end: async (pids, force) => {
+    end: async (pids, force, seen) => {
       if (pids.length === 0) return;
-      const each = pids.flatMap((p) => ["/PID", String(p)]);
-      await exec(
-        windows
-          ? ["taskkill", ...(force ? ["/F"] : []), ...each]
-          : ["kill", force ? "-9" : "-15", ...pids.map(String)],
-      );
-      // Asked: let go again what was held still (see `freeze`).
-      if (!windows && !force)
-        await exec(["kill", "-CONT", ...pids.map(String)]);
+      if (windows) {
+        const each = pids.flatMap((p) => ["/PID", String(p)]);
+        await exec(["taskkill", ...(force ? ["/F"] : []), ...each]);
+        return;
+      }
+      const at = new Map((seen ?? []).map((p) => [p.pid, p.started]));
+      const them = pids.flatMap((pid) => {
+        const started = at.get(pid) ?? last.get(pid)?.started;
+        return started === undefined ? [] : [word({ pid, started })];
+      });
+      await exec([
+        "sh",
+        "-c",
+        force ? REMOTE_FORCE : REMOTE_ASK,
+        "sh",
+        ...them,
+      ]);
     },
     ...(windows
       ? {}
       : {
-          freeze: async (pids: number[]) => {
-            // Held still, and let go again by that machine itself after `HOLD_MAX_S` seconds
-            // whatever becomes of this program: by then they are ended, or asked and let go.
-            if (pids.length > 0)
-              await exec(["sh", "-c", REMOTE_HOLD, "sh", ...pids.map(String)]);
+          freeze: async (seen: readonly Seen[]) => {
+            if (seen.length === 0) return;
+            const them = seen.map(word);
+            held.push(...them);
+            // That machine lets them go by itself should this program be gone or cut off.
+            const r = await exec([
+              "sh",
+              "-c",
+              REMOTE_HOLD,
+              String(o.holdS ?? HOLD_MAX_S),
+              REMOTE_WATCH,
+              ...them,
+            ]);
+            guards.push(
+              ...r.stdout.split("\n").filter((l) => /^\d+ \S/.test(l)),
+            );
+            timer ??= setInterval(() => {
+              if (renewing !== undefined || guards.length === 0) return;
+              renewing = exec(["sh", "-c", REMOTE_RENEW, "sh", ...guards])
+                .catch(() => undefined) // the next one may get through
+                .finally(() => {
+                  renewing = undefined;
+                });
+            }, o.renewMs ?? HOLD_RENEW_MS);
+            timer.unref?.();
+          },
+          // The same whether they were told or not: what was asked is let go already, and what
+          // was forced is gone.
+          release: async () => {
+            clearInterval(timer);
+            timer = undefined;
+            const [them, watchers] = [held, guards];
+            held = [];
+            guards = [];
+            if (them.length === 0) return;
+            await renewing;
+            // Should this not get through, the watchers let them go when their time is over.
+            await exec([
+              "sh",
+              "-c",
+              REMOTE_RELEASE,
+              String(them.length),
+              ...them,
+              ...watchers,
+            ]).catch(() => undefined);
           },
         }),
     names: async (pids) => {
