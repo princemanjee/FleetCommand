@@ -1,5 +1,15 @@
 // The Director (task P10.SS1.SH1.T165): starts ready Tasks within the charter's caps, Mac first.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   makeStandinFleet,
   ownerCharter,
@@ -20,6 +30,7 @@ import {
   planStarts,
   type ReadyTask,
   readLoginBook,
+  readyForDirector,
   spacedockRootOn,
   writeLoginBook,
 } from "../src/director.ts";
@@ -523,6 +534,107 @@ describe("planStarts", () => {
       { ...tasks(1)[0], id: "D", priority: "high" },
     ] as ReadyTask[];
     expect(byPriority(t).map((x) => x.id)).toEqual(["B", "D", "A", "C"]);
+  });
+});
+
+describe("a template's route ladder (task P29.SS4.SH1.T1)", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fc-director-route-")));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
+  spawnSync("git", ["init", "-q"], { cwd: root });
+  const template = (slug: string, extra: string) =>
+    writeFileSync(
+      join(root, ".fleet", "agents", `${slug}.toml`),
+      `slug = "${slug}"
+rank = "commander"
+role = "R."
+class = "claude-code"
+model = "opus"
+effort = "medium"
+skills = ["stand-in"]
+${extra}
+[tools]
+allow = ["Read", "Edit"]
+mcp = []
+
+[done]
+steps = "Report."
+`,
+    );
+  template("plain", "");
+  template("laddered", 'routes = ["claude-code:sonnet", "claude-code:haiku"]');
+
+  const ready = (agent: string, extra: Record<string, unknown> = {}) =>
+    readyForDirector(
+      {
+        items: [
+          {
+            id: "T1",
+            level: "task",
+            parent: null,
+            title: "t",
+            desc: "",
+            status: "todo",
+            after: [],
+            priority: "normal",
+            agent,
+            ...extra,
+          },
+        ],
+      } as unknown as Parameters<typeof readyForDirector>[0],
+      "s",
+      root,
+      () => false,
+    );
+
+  test("a template with no routes is read exactly as before", () => {
+    const [t] = ready("plain");
+    expect(t).toMatchObject({ model: "opus", modelClass: "claude-code" });
+    expect(t?.namesClass).toBeUndefined();
+    expect(t?.askedModel).toBeUndefined();
+    const d = def();
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: ready("plain"),
+      login: signed(),
+    });
+    expect(r.starts[0]).toMatchObject({ class: "claude-code" });
+    expect(r.starts[0]?.model).toBeUndefined();
+  });
+
+  test("a laddered template asks for its step's class and model", () => {
+    expect(ready("laddered")[0]).toMatchObject({
+      model: "sonnet",
+      modelClass: "claude-code",
+      namesClass: "claude-code",
+      askedModel: "sonnet",
+    });
+  });
+
+  test("a prepared model is used on the template's own class, not the step's", () => {
+    template("elsewhere", 'routes = ["opencode:omniroute/qwen3-coder"]');
+    const [t] = ready("elsewhere", { prepared: { model: "sonnet" } });
+    expect(t).toMatchObject({
+      model: "sonnet",
+      modelClass: "claude-code",
+      namesClass: "claude-code",
+      askedModel: "sonnet",
+    });
+  });
+
+  test("a step whose class is at its cap waits, and takes no other class", () => {
+    const d = def();
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: { "claude-code": d.caps["claude-code"] as number },
+      tasks: ready("laddered"),
+      login: signed(),
+    });
+    expect(r.starts).toEqual([]);
+    expect(r.skips[0]?.why).toContain("claude-code at its cap");
   });
 });
 

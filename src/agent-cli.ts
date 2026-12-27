@@ -48,6 +48,7 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent stop <terminal> [--json]   (the same, but the finished terminal stays)
        fleetctl agent show <terminal> [--json]   (give a headless agent its tab in the Herdr window)
        fleetctl agent template list|show|check [slug] [--root <repo>]
+       fleetctl agent template route <slug> <class:model> | --mode step-down|fixed [--root <repo>]
        fleetctl agent template from-stories <file> [--root <repo>] [--slug S] [--title T] [--save] [--force] [--json]
        fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [field flags of template set] [--trial <task>] [--scope project|fleet] [--dry-run] [--json]
        fleetctl agent template draft "<the job in words>" [--from <slug>] [--root <repo>] [--json]

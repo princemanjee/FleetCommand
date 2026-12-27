@@ -63,6 +63,7 @@ import {
 import { noteUnreadable } from "./plan-unreadable.ts";
 import { fromPortable } from "./portable-path.ts";
 import { writeAtomic } from "./rename-over.ts";
+import { verdictMark } from "./route-ladder.ts";
 import { isSectorName } from "./sector-names.ts";
 import { isValidSkillName } from "./skills.ts";
 
@@ -2610,6 +2611,14 @@ export async function acceptItem(
         at: (o.planNow?.() ?? new Date()).toISOString(),
         ...(commit === undefined ? {} : { commit }),
       },
+      // Its verdict counts for the route ladder of the template it ran (task P29.SS4.SH1.T1).
+      ...verdictMark(
+        root,
+        before,
+        "accept",
+        (o.planNow?.() ?? new Date()).toISOString(),
+        o,
+      ),
     };
     return {
       plan: {
@@ -2640,6 +2649,16 @@ export async function rejectItem(
       (o.planNow?.() ?? new Date()).toISOString(),
     );
     delete item.accepted;
+    Object.assign(
+      item,
+      verdictMark(
+        root,
+        before,
+        "reject",
+        (o.planNow?.() ?? new Date()).toISOString(),
+        o,
+      ),
+    );
     return {
       plan: {
         ...current,
