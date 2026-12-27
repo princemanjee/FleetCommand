@@ -659,6 +659,7 @@ export function holdGuard(
       {
         stdio: "ignore",
         detached: true,
+        windowsHide: true,
       },
     );
     p.on("error", () => {});

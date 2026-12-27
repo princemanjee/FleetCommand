@@ -1188,13 +1188,6 @@ function markStopping(p, name, on) {
   try { setShared("mp.stopping", { n: STOPPING.size, at: Date.now() }); } catch {}
   storeChanged();
 }
-// The one word for a running agent's state, for the Agents table and the agent's own page alike (they read
-// "Starting" and "Idle" for the same agent on 25 Dec).
-export function liveWord(live, p = null, name = null) {
-  if (p && agentStopping(p, name)) return "Stopping…";
-  if (!live) return wordText("ended");
-  return live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status;
-}
 // A confirmed stop is said on the Agents page itself for a few seconds, in the line under its title: the notice
 // at the window's corner lay over the chat box. { slug, names, at }.
 const STOP_NOTE = (globalThis.__fvStopNote ??= { slug: null, names: [], at: 0 });

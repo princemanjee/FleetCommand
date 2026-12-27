@@ -31,6 +31,7 @@ import {
   stopLine,
   stoppedClean,
   stopTerminal,
+  type Seen,
   type TreeHost,
 } from "../src/agent-tree.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
@@ -1267,6 +1268,23 @@ describe("on this machine, with real programs", () => {
     }
     return what();
   }
+  /**
+   * Those of `pids` that still run as the process that was noted. A number alone does not say
+   * it: Windows gives a freed number to another program soon. On 26 Dec, about one run in four,
+   * `processAlive` (which asks `tasklist` by number) found one number running that the ending,
+   * which compares start times, had seen gone. Not proven which program had taken the number.
+   */
+  const sameStill = async (
+    host: TreeHost,
+    seen: Seen[],
+    pids: number[],
+  ): Promise<number[]> => {
+    const now = await host.started(pids);
+    return pids.filter((pid) => {
+      const was = seen.find((s) => s.pid === pid)?.started;
+      return now.has(pid) && (was === undefined || now.get(pid) === was);
+    });
+  };
 
   test("a closed agent's whole tree ends, a program started apart included, and a neighbour's tree goes on", async () => {
     const mine = join(dir, "mine.txt");
@@ -1308,7 +1326,7 @@ describe("on this machine, with real programs", () => {
     expect(r.left).toEqual([]);
     expect(left.every((x) => r.ended.includes(x))).toBe(true);
     expect(r.ended.every((x) => noted.has(x))).toBe(true);
-    expect(pidsIn(mine).filter(processAlive)).toEqual([]);
+    expect(await sameStill(host, seen, pidsIn(mine))).toEqual([]);
     // The neighbour's four, and this test run itself, are untouched.
     expect(pidsIn(other).filter(processAlive).length).toBe(4);
     expect(neighbour.exitCode).toBeNull();
@@ -1357,7 +1375,7 @@ describe("on this machine, with real programs", () => {
       // And the rest of the tree is still found and ended from what was noted.
       const r = await endTree(host, seen, { graceMs: 0 });
       expect(r.left).toEqual([]);
-      expect(pidsIn(file).filter(processAlive)).toEqual([]);
+      expect(await sameStill(host, seen, pidsIn(file))).toEqual([]);
     },
   );
 
@@ -1752,17 +1770,14 @@ describe("FleetView's Stop", () => {
     );
     // A core that gives no creation time: as before.
     expect(lib.stillStarting({}, now)).toBe(true);
-    expect(lib.liveWord({ status: "idle", starting: true })).toBe("Starting");
-    expect(lib.liveWord({ status: "idle", starting: false })).toBe("Idle");
-    expect(lib.liveWord({ status: "working" })).toBe("Working");
-    // The table and the agent's own page both read this one function.
-    expect(src("agentsview.js")).toContain("liveWord(live, p, a.name)");
-    expect(src("workspace.js")).toContain("liveWord(live, p, name)");
-    expect(src("agentsview.js")).not.toContain('"Starting"');
-    // While the stop runs the state reads Stopping, and the Stop button is not offered again.
+    // Every page reads main's one word (stateText, task P30.SS1.SH1.T63); it says Stopping while a stop runs.
+    expect(src("agentsview.js")).toContain("stateText(p, a, live)");
+    expect(src("workspace.js")).toContain("stateText(p, a, live)");
+    expect(src("toolbar.js")).toContain("stateText(p, a, la)");
     const said = src("lib.js");
+    expect(said).toContain("starting: !x.status && stillStarting(x)");
     expect(said).toContain(
-      'if (p && agentStopping(p, name)) return "Stopping…";',
+      'if (p && a?.name && agentStopping(p, a.name)) return "Stopping…";',
     );
     expect(said).toMatch(
       /export function stopTreeSaid\(address, name, p = null\) \{\s*markStopping\(p, name, true\);/,
