@@ -86,8 +86,8 @@ export function newestLines(text: string, bytes: number): string {
   return keep.length ? `${keep.join("\n")}\n` : "";
 }
 
-const MAIN_VOICES = new Set(["ty", "first-mate", "director"]);
-/** A line of the main chat: the owner's, the First Mate's or the Director's, or an approval. */
+const MAIN_VOICES = new Set(["ty", "first-mate", "director", "orchestrator"]);
+/** A line of the main chat: the owner's, the First Mate's, the Director's or the Orchestrator's, or an approval. */
 function isMainLine(line: string): boolean {
   try {
     const r = JSON.parse(line) as { kind?: string; data?: { from?: string } };

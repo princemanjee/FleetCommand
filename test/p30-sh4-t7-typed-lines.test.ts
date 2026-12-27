@@ -20,7 +20,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { recordChatAnswers } from "../src/chat-answer.ts";
+import { chatTurns, recordChatAnswers } from "../src/chat-answer.ts";
+import { chatTail } from "../src/chat-log.ts";
 import { commission } from "../src/commission.ts";
 import { backMessage, contractMessage } from "../src/first-mate-back.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
@@ -243,6 +244,263 @@ describe("a line the owner types in an agent's terminal", () => {
     ).toBe(1);
     expect(says().some((r) => r.data?.input === "oi-window-1")).toBe(true);
   });
+});
+
+describe("words that are not the owner's never take the answer to a line", () => {
+  const WAKE =
+    "Fleet wake: 1 item needs you. Ship T1 done from Harbour/cmd-T1: lit. Run fleetctl recover and fleetctl events to see where things stand.";
+  const nudge =
+    "You have new messages from the team. Check: fleetctl mailbox inbox orchestrator --unread";
+  /** The agent's words as Claude Code writes them: with how its message stopped. */
+  const mate = (text: string, s: number, stop: "end_turn" | "tool_use") =>
+    row(s, {
+      type: "assistant",
+      message: {
+        id: `m-${s}`,
+        role: "assistant",
+        stop_reason: stop,
+        content: [{ type: "text", text }],
+      },
+    });
+  const note = (s: number) =>
+    row(s, {
+      type: "attachment",
+      attachment: {
+        type: "queued_command",
+        prompt: "<task-notification> <task-id>b1</task-id>",
+        commandMode: "task-notification",
+        origin: { kind: "task-notification" },
+      },
+    });
+  const answersOf = (lines: string[]) =>
+    chatTurns(lines, true, "/made/up").map((t) => [
+      t.text,
+      t.answer,
+      t.also.map((a) => a.text),
+    ]);
+
+  const between: [string, (s: number) => string][] = [
+    ["a task notification", note],
+    ["a wake typed there", (s) => queued(WAKE, s)],
+    ["a mailbox nudge", (s) => queued(nudge, s)],
+    ["an interrupt", cut],
+  ];
+  for (const [name, by] of between)
+    it(`${name} in the middle of the work`, () => {
+      expect(
+        answersOf([
+          typed("is the made-up pier lit?", 0),
+          mate("Let me look.", 1, "tool_use"),
+          tool(1),
+          by(2),
+          tool(3),
+          mate("It is lit.", 4, "end_turn"),
+        ]),
+      ).toEqual([["is the made-up pier lit?", "It is lit.", []]]);
+    });
+
+  it("a wake, an interrupt and a stop hook one after the other: the line waits on", () => {
+    expect(
+      answersOf([
+        typed("made-up question", 0),
+        tool(1),
+        queued(WAKE, 2),
+        cut(3),
+        row(4, {
+          type: "user",
+          isMeta: true,
+          message: { role: "user", content: `Stop hook feedback:\n${WAKE}` },
+        }),
+        tool(5),
+        mate("The answer.", 6, "end_turn"),
+      ]),
+    ).toEqual([["made-up question", "The answer.", []]]);
+  });
+
+  it("only final words are an answer: not those an interrupt cut off, nor those a tool call follows", () => {
+    expect(
+      answersOf([
+        typed("made-up question", 0),
+        words("I am half way thr", 1),
+        cut(2),
+        typed("go on", 3),
+        mate("First I look.", 4, "tool_use"),
+        note(5),
+        mate("Done.", 6, "end_turn"),
+      ]),
+    ).toEqual([
+      ["made-up question", null, []],
+      ["go on", "Done.", ["made-up question"]],
+    ]);
+  });
+
+  it("an answer already given is not given again to the words after a wake", () => {
+    expect(
+      answersOf([
+        typed("one?", 0),
+        mate("One.", 1, "end_turn"),
+        queued(WAKE, 2),
+        mate("Wake seen.", 3, "end_turn"),
+        typed("two?", 4),
+        queued(WAKE, 5),
+        mate("Two.", 6, "end_turn"),
+      ]),
+    ).toEqual([
+      ["one?", "One.", []],
+      ["two?", "Two.", []],
+    ]);
+  });
+
+  it("Claude Code's own note is not the answer", () => {
+    expect(
+      answersOf([
+        typed("made-up question", 0),
+        row(1, {
+          type: "assistant",
+          message: {
+            model: "<synthetic>",
+            stop_reason: "stop_sequence",
+            content: [{ type: "text", text: "No response requested." }],
+          },
+        }),
+        queued(WAKE, 2),
+        mate("Here it is.", 3, "end_turn"),
+      ]),
+    ).toEqual([["made-up question", "Here it is.", []]]);
+  });
+
+  it("a line from the chat and one typed in the terminal, in one chat however its folder is written: one answer", () => {
+    const turns = chatTurns(
+      [
+        typed(
+          "[Screen: page dashboard · chat kept in W:\\Made\\Up]\nfrom the chat",
+          0,
+        ),
+        queued("from the terminal", 1),
+        mate("Both.", 2, "end_turn"),
+      ],
+      true,
+      "w:/made/up/",
+    );
+    expect(turns.filter((t) => t.answer !== null).length).toBe(1);
+    expect(turns.at(-1)?.also.map((a) => a.text)).toEqual(["from the chat"]);
+  });
+
+  describe("glued to the owner's words in one prompt", () => {
+    const lessons =
+      " Lessons changed (precedents, never permission): - L-0a1b2c3d.";
+    const lead = chatNudgeText({
+      dockName: "Harbour",
+      dockPath: "/made/up",
+      agent: "orchestrator",
+      why: "lead",
+      text: "made-up words",
+    });
+    const cases: [string, string, string][] = [
+      [
+        "his line, then a wake",
+        `keep it under W:\\${WAKE}`,
+        "keep it under W:\\",
+      ],
+      ["a wake, then his line", `${WAKE}and the quay?`, "and the quay?"],
+      [
+        "a wake with lessons, then his line",
+        `${WAKE}${lessons}\nand the quay?`,
+        "and the quay?",
+      ],
+      [
+        "a pasted wake with lessons, then his words on its line",
+        `<pasted_content id="1">${WAKE}${lessons}</pasted_content>and the quay?`,
+        "and the quay?",
+      ],
+      ["a nudge, then his line", `${nudge}and the quay?`, "and the quay?"],
+      [
+        "his line, then a nudge with words",
+        `and the quay? ${lead}`,
+        "and the quay?",
+      ],
+      [
+        "his words on both sides",
+        `the pier${WAKE}and the quay?`,
+        "the pier\nand the quay?",
+      ],
+      [
+        "a wake cut short, then his line",
+        "Fleet wake: 1 item needs you. Ship\nand the quay?",
+        "and the quay?",
+      ],
+    ];
+    for (const [name, prompt, his] of cases)
+      it(name, async () => {
+        expect(ownersWords(prompt)).toBe(his);
+        expect(
+          answersOf([typed(prompt, 0), mate("Yes.", 1, "end_turn")]),
+        ).toEqual([[his, "Yes.", []]]);
+      });
+    it("a wake and the chat's own line, either order", () => {
+      const line =
+        "[Screen: page dashboard · chat kept in /made/up]\nfrom the chat";
+      for (const prompt of [`${WAKE}${line}`, `${line}${WAKE}`])
+        expect(
+          answersOf([typed(prompt, 0), mate("Yes.", 1, "end_turn")]),
+        ).toEqual([["from the chat", "Yes.", []]]);
+    });
+  });
+});
+
+describe("lines read hours after they were typed (the first stop after an install)", () => {
+  it("stand at the time they were typed, each answer at its own time after it", async () => {
+    const hours = -3 * 3600;
+    const f = file([
+      typed("typed hours ago, made up", hours),
+      words("Answered hours ago.", hours + 60),
+      typed("asked hours ago, made up", hours + 120),
+      tool(hours + 130),
+      words("And this one.", hours + 300),
+    ]);
+    const before = says().length;
+    await read(f);
+    expect(
+      says()
+        .slice(before)
+        .map((r) => [r.data?.text, r.ts]),
+    ).toEqual([
+      ["typed hours ago, made up", at(hours)],
+      ["Answered hours ago.", at(hours + 60)],
+      ["asked hours ago, made up", at(hours + 120)],
+      ["And this one.", at(hours + 300)],
+    ]);
+  });
+
+  it("an answer never stands before the line it answers, nor later than now", async () => {
+    const own = await say(repo, "ty", "first-mate", "made-up, kept late", {
+      delivered: "terminal",
+    });
+    const f = file([
+      typed(
+        `[Screen: page dashboard · chat kept in ${repo}]\nmade-up, kept late`,
+        0,
+      ),
+      words("Quick.", 1),
+    ]);
+    await read(f, "first-mate");
+    const answer = says().at(-1);
+    expect(answer?.data?.text).toBe("Quick.");
+    expect(Date.parse(answer?.ts ?? "")).toBeGreaterThanOrEqual(
+      Date.parse(own.ts),
+    );
+    expect(Date.parse(answer?.ts ?? "")).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+it("the window's short copy of the chat keeps the Orchestrator's lines as it keeps the First Mate's", () => {
+  const say = (from: string, text: string) =>
+    JSON.stringify({ kind: "message.say", data: { from, text } });
+  const lines = [
+    say("orchestrator", "made-up answer"),
+    ...Array.from({ length: 40 }, (_, i) => say("cmd-T1", `report ${i}`)),
+  ];
+  expect(chatTail(lines.join("\n"), 1000)).toContain("made-up answer");
 });
 
 describe("what a program types there is never the owner's line", () => {

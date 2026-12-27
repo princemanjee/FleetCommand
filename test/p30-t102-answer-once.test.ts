@@ -273,7 +273,7 @@ describe("T102: the First Mate's Stop hook, which reads its transcript", () => {
     expect(answers()[1]?.data?.answers).toBeUndefined();
   });
 
-  it("a line cut off by a hook's own turn is not named by a later answer", async () => {
+  it("a hook's words before the answer do not take it: the next final words are the line's, once (P30.SS2.SH4.T7)", async () => {
     const a = await line("one?");
     const b = await line("two?");
     await stop([
@@ -283,8 +283,8 @@ describe("T102: the First Mate's Stop hook, which reads its transcript", () => {
       { user: "two?" },
       { mate: "Yes." },
     ]);
-    expect(answers().length).toBe(1);
-    expect(heard(a)).toEqual([]);
+    expect(answers().length).toBe(2);
+    expect(heard(a)).toEqual(["Wake handled."]);
     expect(heard(b)).toEqual(["Yes."]);
   });
 });

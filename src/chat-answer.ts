@@ -6,9 +6,9 @@
 //
 // This does not read the screen. The First Mate's own Stop hook (`fleetctl wake hook`, already in every First Mate
 // folder) reads Claude Code's transcript: every chat line (a prompt whose first line is the chat's screen line,
-// "[Screen: ... · chat kept in <folder>]") gets as its answer the words the First Mate wrote after it, up to the end
-// of that turn: the next prompt, a queued line, or a Stop hook's "Stop hook feedback:" carrying on. Of those words,
-// the last run of text (after its last tool call) is the answer, as in the terminal. It is written to the ledger of
+// "[Screen: ... · chat kept in <folder>]") gets as its answer the next final words the First Mate wrote: the last run of
+// text (after its last tool call) of a turn that ended, as in the terminal. A wake, a nudge or an interrupt that came before
+// them takes nothing away: the line waits on (task P30.SS2.SH4.T7). It is written to the ledger of
 // <folder> as `say admiral --from first-mate --delivered terminal`, in the thread of the owner's line, cut into
 // ledger lines between words (chatChunks), once: an answer already in that thread (the window's copy) is never
 // written again, and a line answered here is remembered in the fleet home. Chat lines that came in one after the other
@@ -37,7 +37,11 @@ import {
   say,
   withAnswerLock,
 } from "./mailbox.ts";
-import { keepTypedLine, ownersWords } from "./typed-lines.ts";
+import {
+  keepTypedLine,
+  ownersWords,
+  withoutProgramWords,
+} from "./typed-lines.ts";
 
 export { CHAT_LINE_MAX, chatChunks } from "./chat-text.ts";
 
@@ -64,6 +68,8 @@ export interface ChatTurn {
   /** Typed in the agent's own terminal, not sent from the chat. */
   typed?: boolean;
   answer: string | null;
+  /** When the answer was written. */
+  answerTs?: string;
   /** The chat lines just before this one that got no words of their own: this answer is theirs too. */
   also: ChatTurn[];
 }
@@ -82,6 +88,12 @@ function textOf(content: unknown): string | null {
   return t.length ? t.join("\n") : null;
 }
 
+/** One folder, however its path is written: the chat names it, and the hook finds it, each in its own way. */
+const folderKey = (path: string): string => {
+  const p = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  return /^[a-z]:/i.test(p) ? p.toLowerCase() : p;
+};
+
 /** Whether Claude Code says a person typed it. What a program types into the terminal it calls a person's too. */
 const byHand = (e: Entry): boolean =>
   (e.origin as { kind?: string } | undefined)?.kind === "human";
@@ -97,60 +109,71 @@ export function chatTurns(
   root?: string,
 ): ChatTurn[] {
   const turns: ChatTurn[] = [];
-  // The turn being read: its chat line (if it began with one) and the runs of text written since its last tool call.
-  let cur: { turn: ChatTurn | null; run: string[] } | null = null;
+  // The owner's lines that have no answer yet, oldest first. Only final words take them off.
   let waiting: ChatTurn[] = [];
-  const end = () => {
-    if (cur?.turn) {
-      const { turn, run } = cur;
-      turn.answer = run.join("\n\n").trim() || null;
-      if (turn.answer === null) waiting.push(turn);
-      else {
-        turn.also = waiting.filter((w) => w.root === turn.root);
-        waiting = [];
+  // The text written since the last tool call. `more`: its own message goes on with a tool call, so it is not final.
+  let run: string[] = [];
+  let runTs = "";
+  let runId: unknown;
+  let ended = false;
+  let more = false;
+  /** Something else begins, or the transcript ends: the words before it answer every line that waits, once in each chat. */
+  const finish = (interrupted = false) => {
+    const answer = run.join("\n\n").trim();
+    if (answer !== "" && !more && (ended || !interrupted)) {
+      const last = new Map(waiting.map((w) => [folderKey(w.root), w]));
+      for (const [key, turn] of last) {
+        turn.answer = answer;
+        turn.answerTs = runTs;
+        turn.also = waiting.filter(
+          (w) => w !== turn && folderKey(w.root) === key,
+        );
       }
-    } else if (cur) waiting = []; // a wake or a hook came between
-    cur = null;
+      waiting = [];
+    }
+    run = [];
+    ended = false;
+    more = false;
   };
   // The typed line an interrupt cut off: the same words sent again are that line.
-  let cutOff: ChatTurn | null = null;
+  let cutOff: ChatTurn | undefined;
   const begin = (prompt: string | null, e: Entry, human = false) => {
-    const was: ChatTurn | null = cur?.turn ?? null;
-    end();
-    if (was?.typed && /^\[Request interrupted by user/.test(prompt ?? ""))
-      cutOff = was;
-    let turn: ChatTurn | null = null;
-    const m = prompt === null ? null : SCREEN.exec(prompt);
+    const interrupted = /^\[Request interrupted by user/.test(prompt ?? "");
+    finish(interrupted);
+    if (interrupted) {
+      const was = waiting.at(-1);
+      if (was?.typed) cutOff = was;
+      return;
+    }
+    if (prompt === null || typeof e.uuid !== "string") return;
+    const of = { key: e.uuid, ts: String(e.timestamp ?? "") };
+    const own = withoutProgramWords(prompt);
+    const m = SCREEN.exec(own);
     const kept = m ? KEPT.exec(m[1] ?? "") : null;
-    if (m && kept && typeof e.uuid === "string") {
+    let turn: ChatTurn | undefined;
+    if (m && kept) {
+      const text = own.slice(m[0].length).trim();
+      if (text === "") return;
       turn = {
-        key: e.uuid,
-        ts: String(e.timestamp ?? ""),
+        ...of,
         root: String(kept[1]).trim(),
-        text: String(prompt).slice(m[0].length).trim(),
+        text,
         answer: null,
         also: [],
       };
-      turns.push(turn);
-    } else if (root !== undefined && human && typeof e.uuid === "string") {
+    } else if (root !== undefined && human) {
       const text = ownersWords(prompt);
-      if (text !== null && cutOff?.text === text) {
-        turn = cutOff;
-        waiting = waiting.filter((w) => w !== turn);
-      } else if (text !== null) {
-        turn = {
-          key: e.uuid,
-          ts: String(e.timestamp ?? ""),
-          root,
-          text,
-          typed: true,
-          answer: null,
-          also: [],
-        };
-        turns.push(turn);
+      if (text === null) return;
+      if (cutOff?.text === text && waiting.includes(cutOff)) {
+        const again = cutOff;
+        waiting = [...waiting.filter((w) => w !== again), again];
+        return;
       }
+      turn = { ...of, root, text, typed: true, answer: null, also: [] };
     }
-    cur = { turn, run: [] };
+    if (turn === undefined) return;
+    turns.push(turn);
+    waiting.push(turn);
   };
   for (const raw of lines) {
     if (!raw.trim()) continue;
@@ -194,18 +217,24 @@ export function chatTurns(
       );
       continue;
     }
-    if (e.type === "assistant" && cur !== null) {
-      const c = cur as { turn: ChatTurn | null; run: string[] };
+    if (e.type === "assistant") {
+      const a = msg as { id?: unknown; model?: string; stop_reason?: string };
+      if (a.model === "<synthetic>") continue; // Claude Code's own note ("No response requested."), not the agent's words
+      if (ended && a.id !== runId) finish();
       const blocks = Array.isArray(msg.content) ? (msg.content as Block[]) : [];
       for (const b of blocks) {
-        if (b?.type === "tool_use") c.run = [];
-        else if (b?.type === "text" && String(b.text ?? "").trim())
-          c.run.push(String(b.text));
+        if (b?.type === "tool_use") run = [];
+        else if (b?.type === "text" && String(b.text ?? "").trim()) {
+          run.push(String(b.text));
+          runTs = String(e.timestamp ?? "");
+          runId = a.id;
+        }
       }
+      more = a.stop_reason === "tool_use";
+      if (a.stop_reason === "end_turn") ended = true;
     }
   }
-  if (closed) end();
-  else cur = null;
+  if (closed) finish();
   return turns;
 }
 
@@ -375,10 +404,17 @@ export async function recordChatAnswers(
           !onlyMisread(t.root, had, answer)
         )
           return `chat answer already kept in thread ${thread.slice(0, 8)}`;
+        // At the time it was written, and after the lines it answers.
+        const after = Math.max(
+          Date.parse(t.answerTs ?? "") || Date.now(),
+          ...lines.map((m) => Date.parse(m.ts) + 1),
+        );
+        const at = new Date(after).toISOString();
         for (const part of chatChunks(answer)) {
           const m = await say(t.root, who, "admiral", part, {
             thread,
             delivered: "terminal",
+            at,
             answers,
             answersFrom: "transcript",
           });

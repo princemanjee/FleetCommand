@@ -46,11 +46,38 @@ const PROGRAM_WORDS = [
   /^<[a-z][\w-]*[ >]/, // a task notification, a slash command and its output
 ];
 
-/** The owner's words in one prompt, without the terminal's paste marks; null when a program wrote it. */
-export function ownersWords(prompt: string | null | undefined): string | null {
-  const text = String(prompt ?? "")
-    .replace(/<\/?pasted_content\b[^>]*>/g, "")
+/**
+ * Those of them that can stand in one prompt with the owner's words: typed into a box where the owner had begun a line, or
+ * the owner's line typed behind them. Each from its first words to its last.
+ */
+const GLUED = [
+  // src/wake-queue.ts formatWakeMessage, and the lessons after it (src/lesson-wake.ts lessonsBlockText)
+  /Fleet wake: \d+ items? needs? you\b[^\n]*?to see where things stand\.(?: Lessons (?:changed )?\(precedents, never permission[^\n\uE000]*)?/g,
+  /You were @mentioned in the [^\n]+? team chat by the Fleet Admiral: "[^\n]*?Answer with: fleetctl say admiral "<your answer>" --from \S+ --root "[^"\n]*"/g,
+  /The Fleet Admiral wrote to the [^\n]+? team chat: "[^\n]*?Answer with: fleetctl say admiral "<your answer>" --from \S+ --root "[^"\n]*"/g,
+  /You have new messages from the team\. Check: fleetctl mailbox inbox \S+ --unread/g,
+  /You are the (?:First Mate|Orchestrator)\. Read AGENTS\.md in this folder now:[^\n]*?report to the Fleet Admiral in plain words\./g,
+  /FleetCommand started you again in this same conversation:[^\n]*?before you do it again\./g,
+];
+
+const PASTE_MARK = "\uE000";
+
+/** A prompt without the terminal's paste marks and without the whole messages FleetCommand typed into it. */
+export function withoutProgramWords(prompt: string): string {
+  // The mark's place is kept while the messages are cut out: a wake ends there, also when words follow on its line.
+  let text = prompt.replace(/<\/?pasted_content\b[^>]*>/g, PASTE_MARK);
+  for (const r of GLUED) text = text.replace(r, "\n");
+  text = text.replaceAll(PASTE_MARK, "");
+  // One cut short has no last words: its own line goes, the lines after it stay.
+  return text
+    .trim()
+    .replace(/^Fleet wake:[^\n]*/, "")
     .trim();
+}
+
+/** The owner's words in one prompt; null when a program wrote all of it. */
+export function ownersWords(prompt: string | null | undefined): string | null {
+  const text = withoutProgramWords(String(prompt ?? ""));
   if (text === "" || PROGRAM_WORDS.some((r) => r.test(text))) return null;
   return text;
 }
@@ -177,6 +204,7 @@ export function keepTypedLine(
       const m = await say(o.root, OWNER, o.who, part, {
         thread: first?.thread,
         delivered: "terminal",
+        at: l.ts, // when it was typed: a hook can read it hours later
         ...(first === undefined ? { input: id } : {}),
       });
       first ??= m;
