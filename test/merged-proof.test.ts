@@ -1068,6 +1068,16 @@ const viaSh = (path: string) => `sh "${fwd(path)}"`;
 describe("a sweep over many Tasks", () => {
   const COUNT = 25;
   const ids = Array.from({ length: COUNT }, (_, i) => `P28.SS1.SH1.T${i + 1}`);
+  /**
+   * What a sweep may take beyond its one wait for origin: a guard against one that hangs, not a measure of its speed: on a
+   * busy PC a sound sweep took 6.8 s (task P30.SS1.SH1.T97). What it costs is held by the counts of git starts and
+   * of times origin is asked, which are the same on every machine.
+   */
+  const HANG_MS = 30_000;
+  /** The wait for an origin that does not answer (CLOSE_READ_MS in src/review-close.ts). */
+  const ORIGIN_WAIT_MS = 10_000;
+  /** A whole test's limit: above the guards, so that a hang is named by them. */
+  const TEST_MS = 120_000;
 
   /** 25 Tasks in review, each built and pushed; the first five merged. `rog` counts each time origin is asked. */
   function fleet(): {
@@ -1137,71 +1147,79 @@ describe("a sweep over many Tasks", () => {
     };
   }
 
-  test("the sweep asks origin only about what it closes: 25 Tasks are swept in under 5 s on what the watcher read", async () => {
-    const { rog, calls } = fleet();
-    // Nothing read yet: the sweep asks nobody, closes nothing and says why.
-    let t0 = performance.now();
-    const g0 = gitStartCount();
-    const first = await sweep(rog);
-    // Git is started a few times for the whole sweep, not several times for each Task.
-    expect(gitStartCount() - g0).toBeLessThan(10);
-    expect(performance.now() - t0).toBeLessThan(5000);
-    expect(calls()).toBe(0);
-    expect(first.closed).toEqual([]);
-    expect(first.unproven.length).toBe(COUNT);
-    expect(first.unproven[0]?.why).toContain("has not been read");
-    expect(first.originRead).toBeUndefined();
-    // The watcher's pass: one ls-remote, main, and the 25 branches five at a time.
-    const read = await readOrigin(rog);
-    expect(read).toMatchObject({ ok: true, left: [] });
-    expect(read.read.length).toBe(COUNT);
-    const asked = calls();
-    expect(asked).toBe(1 + 1 + COUNT / 5);
-    t0 = performance.now();
-    const g1 = gitStartCount();
-    const r = await sweep(rog);
-    expect(gitStartCount() - g1).toBeLessThan(120);
-    expect(performance.now() - t0).toBeLessThan(5000);
-    // The five it closes are read on origin once more, in one ls-remote; nothing moved, so nothing is fetched.
-    expect(calls()).toBe(asked + 1);
-    expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
-    expect(r.unproven).toEqual([]);
-    expect(Date.now() - Date.parse(r.originRead ?? "")).toBeLessThan(60_000);
-  });
+  test(
+    "the sweep asks origin only about what it closes: 25 Tasks are swept with few git starts on what the watcher read",
+    async () => {
+      const { rog, calls } = fleet();
+      // Nothing read yet: the sweep asks nobody, closes nothing and says why.
+      let t0 = performance.now();
+      const g0 = gitStartCount();
+      const first = await sweep(rog);
+      // Git is started a few times for the whole sweep, not several times for each Task.
+      expect(gitStartCount() - g0).toBeLessThan(10);
+      expect(performance.now() - t0).toBeLessThan(HANG_MS);
+      expect(calls()).toBe(0);
+      expect(first.closed).toEqual([]);
+      expect(first.unproven.length).toBe(COUNT);
+      expect(first.unproven[0]?.why).toContain("has not been read");
+      expect(first.originRead).toBeUndefined();
+      // The watcher's pass: one ls-remote, main, and the 25 branches five at a time.
+      const read = await readOrigin(rog);
+      expect(read).toMatchObject({ ok: true, left: [] });
+      expect(read.read.length).toBe(COUNT);
+      const asked = calls();
+      expect(asked).toBe(1 + 1 + COUNT / 5);
+      t0 = performance.now();
+      const g1 = gitStartCount();
+      const r = await sweep(rog);
+      expect(gitStartCount() - g1).toBeLessThan(120);
+      expect(performance.now() - t0).toBeLessThan(HANG_MS);
+      // The five it closes are read on origin once more, in one ls-remote; nothing moved, so nothing is fetched.
+      expect(calls()).toBe(asked + 1);
+      expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
+      expect(r.unproven).toEqual([]);
+      expect(Date.now() - Date.parse(r.originRead ?? "")).toBeLessThan(60_000);
+    },
+    TEST_MS,
+  );
 
-  test("a slow origin: each finished group is kept, the next pass goes on from there, and the sweep waits for it once and closes nothing", async () => {
-    const { rog, calls, slowFrom } = fleet();
-    // The ls-remote, main and the first two groups arrive; after that origin does not answer in time.
-    slowFrom(4);
-    const cut = await readOrigin(rog, { timeoutMs: 5000, budgetMs: 6000 });
-    expect(cut.ok).toBe(true);
-    expect(cut.read).toEqual(ids.slice(0, 10));
-    expect(cut.left.length).toBe(15);
-    // The sweep goes by the ten that were read. It asks origin once about the five that look merged, for 10 s at
-    // most, and closes none of them without an answer; the rest have not been read.
-    const before = calls();
-    const t0 = performance.now();
-    const r = await sweep(rog);
-    expect(performance.now() - t0).toBeLessThan(15_000);
-    expect(calls()).toBe(before + 1);
-    expect(r.closed).toEqual([]);
-    const why = new Map(r.unproven.map((u) => [u.task, u.why]));
-    expect([...why.keys()].sort()).toEqual(
-      [...ids.slice(0, 5), ...ids.slice(10)].sort(),
-    );
-    expect(why.get(ids[0] as string)).toContain("origin did not answer");
-    expect(why.get(ids[10] as string)).toContain("has not been read");
-    // Origin answers again: the ten read are not fetched again, the 15 left are.
-    slowFrom(9999);
-    const asked = calls();
-    const rest = await readOrigin(rog);
-    expect(rest).toMatchObject({ ok: true, left: [] });
-    expect(rest.read.length).toBe(COUNT);
-    expect(calls() - asked).toBe(1 + 15 / 5);
-    const last = await sweep(rog);
-    expect(last.closed.sort()).toEqual(ids.slice(0, 5).sort());
-    expect(last.unproven).toEqual([]);
-  });
+  test(
+    "a slow origin: each finished group is kept, the next pass goes on from there, and the sweep waits for it once and closes nothing",
+    async () => {
+      const { rog, calls, slowFrom } = fleet();
+      // The ls-remote, main and the first two groups arrive; after that origin does not answer in time.
+      slowFrom(4);
+      const cut = await readOrigin(rog, { timeoutMs: 5000, budgetMs: 6000 });
+      expect(cut.ok).toBe(true);
+      expect(cut.read).toEqual(ids.slice(0, 10));
+      expect(cut.left.length).toBe(15);
+      // The sweep goes by the ten that were read. It asks origin once about the five that look merged, for 10 s at
+      // most, and closes none of them without an answer; the rest have not been read.
+      const before = calls();
+      const t0 = performance.now();
+      const r = await sweep(rog);
+      expect(performance.now() - t0).toBeLessThan(ORIGIN_WAIT_MS + HANG_MS);
+      expect(calls()).toBe(before + 1);
+      expect(r.closed).toEqual([]);
+      const why = new Map(r.unproven.map((u) => [u.task, u.why]));
+      expect([...why.keys()].sort()).toEqual(
+        [...ids.slice(0, 5), ...ids.slice(10)].sort(),
+      );
+      expect(why.get(ids[0] as string)).toContain("origin did not answer");
+      expect(why.get(ids[10] as string)).toContain("has not been read");
+      // Origin answers again: the ten read are not fetched again, the 15 left are.
+      slowFrom(9999);
+      const asked = calls();
+      const rest = await readOrigin(rog);
+      expect(rest).toMatchObject({ ok: true, left: [] });
+      expect(rest.read.length).toBe(COUNT);
+      expect(calls() - asked).toBe(1 + 15 / 5);
+      const last = await sweep(rog);
+      expect(last.closed.sort()).toEqual(ids.slice(0, 5).sort());
+      expect(last.unproven).toEqual([]);
+    },
+    TEST_MS,
+  );
 
   test("an origin that does not answer at all changes nothing, and an old reading is not gone by", async () => {
     const { rog, slowFrom } = fleet();

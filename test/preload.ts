@@ -187,7 +187,13 @@ export function isLiveFile(name: string): boolean {
   );
 }
 
-/** Every top-level file of `folder` (not the live ones or their temp siblings) with its contents; empty when it is absent. */
+/**
+ * Files the system itself writes into a folder somebody looks at (Finder, Explorer): no write by a test. On 26 Dec
+ * 2026 a run failed on the Mac because Finder made a .DS_Store in the real fleet home meanwhile.
+ */
+const SYSTEM_FILES = new Set([".ds_store", "desktop.ini", "thumbs.db"]);
+
+/** Every top-level file of `folder` (not the live ones or their temp siblings, nor the system's own) with its contents; empty when it is absent. */
 export function snapshotFiles(folder: string): Map<string, string> {
   const files = new Map<string, string>();
   let names: string[];
@@ -197,7 +203,7 @@ export function snapshotFiles(folder: string): Map<string, string> {
     return files;
   }
   for (const name of names) {
-    if (isLiveFile(name)) continue;
+    if (isLiveFile(name) || SYSTEM_FILES.has(name.toLowerCase())) continue;
     const path = join(folder, name);
     try {
       if (!statSync(path).isFile()) continue;
