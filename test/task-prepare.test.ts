@@ -23,6 +23,7 @@ import { hasTrySteps } from "../src/dispatch-template.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
+import { mergePlans } from "../src/plan-merge.ts";
 import {
   authorizeItems,
   childrenOf,
@@ -217,6 +218,53 @@ describe("fleetctl task prepare", () => {
     expect(
       hasTrySteps({ desc: "", prepared: { at: "x", try: ["bun test"] } }),
     ).toBe(true);
+  });
+});
+
+describe("a Task prepared on two machines", () => {
+  const early = "2026-12-27T10:00:00.000Z";
+  const late = "2026-12-27T11:00:00.000Z";
+  type Its = Pick<PlanItem, "agent" | "prepared">;
+
+  test("keeps the later preparation with its template, whichever side merges", async () => {
+    const f = await unprepared();
+    const plan = requirePlan(f.repo);
+    const copy = (its: Its) => ({
+      ...plan,
+      items: plan.items.map((i) => (i.id === "T1" ? { ...i, ...its } : i)),
+    });
+    const met = (base: Its | undefined, a: Its, b: Its) =>
+      [
+        [a, b],
+        [b, a],
+      ].map(([ours, theirs]) => {
+        const r = mergePlans(
+          base && copy(base),
+          copy(ours as Its),
+          copy(theirs as Its),
+          { machine: "a" },
+        );
+        const { agent, prepared } = findItem(r.plan, "T1");
+        return { agent, prepared, listed: r.added.length };
+      });
+    const first: Its = {
+      agent: "researcher",
+      prepared: { at: early, model: "Gemini Neon", try: ["read it"] },
+    };
+    const second: Its = {
+      agent: "builder",
+      prepared: { at: late, model: "opus", try: ["bun test"] },
+    };
+    const stands = {
+      agent: second.agent,
+      prepared: second.prepared,
+      listed: 0,
+    };
+    // The template of the second is also the one both started from, so by itself it looks unchanged.
+    for (const base of [{ agent: "builder" }, first, undefined])
+      expect(met(base, first, second)).toEqual([stands, stands]);
+    // A copy nobody prepared is an older one.
+    expect(met({}, second, {})).toEqual([stands, stands]);
   });
 });
 
