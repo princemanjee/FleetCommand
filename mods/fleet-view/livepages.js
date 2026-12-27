@@ -11,6 +11,7 @@
 import { splitKey, token } from "./livestore-read.js";
 import { keepsSummaries } from "./pagereads.js";
 import { idPlace } from "./planedit.js";
+import { joinPieces } from "./answershape.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
@@ -620,7 +621,8 @@ export function liveConversation(values, { here }, project) {
     }
   }
   events.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
-  return { events, send: project.slug, copies: [project.slug], many: false, key: null };
+  // The pieces of one older answer are one message here too, so NEED YOU says what the chat shows (task P30.SS2.SH4.T10).
+  return { events: joinPieces(events, { threads: false }), send: project.slug, copies: [project.slug], many: false, key: null };
 }
 
 // ------------------------------------------------------------------------------------------- Machines, Bugs, Ship's Log, Topology

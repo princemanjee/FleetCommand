@@ -2190,8 +2190,9 @@ export async function say(slug, to, text, task, timeout, from, thread, input) {
 // terminal from the chat, and the answer read back from there, were kept only in this window's memory (LOCAL_CHAT):
 // a restart of the window erased them and no other machine ever saw them. Each is now also written to the project's
 // ledger (`fleetctl say ... --delivered terminal`: the watcher does not type it into the terminal a second time), so
-// every machine's chat reads it. A ledger line is one line of at most 500 characters (src/report.ts MAX_LINE): a
-// longer answer is written as several lines of one thread, cut between words; its line breaks become spaces.
+// every machine's chat reads it. A line typed by hand is one line of at most 500 characters (src/report.ts MAX_LINE): a
+// longer one of the owner's is written as several of one thread, cut between words. An agent's answer is one message with
+// its own lines (`say --answer`, task P30.SS2.SH4.T10).
 export const CHAT_LINE_MAX = 480;
 export function chatChunks(text, max = CHAT_LINE_MAX) {
   const flat = String(text ?? "").replace(/\s+/g, " ").trim();
@@ -2211,8 +2212,13 @@ export function chatChunks(text, max = CHAT_LINE_MAX) {
 // `o.once` (task P10.SS1.SH1.T164): the First Mate's Stop hook writes its answer itself, so the window's copy read
 // from the terminal is written only when the thread holds no answer from `from` yet (`say --once`); `already` then
 // says so, and `ids` are the answer's lines already there, so the window's copy goes once the ledger read has them.
+/** A text as one argument of a command (src/chat-text.ts oneArgument): a line break is written `\n`, a backslash twice. */
+export const oneArgument = (text) => String(text ?? "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+// What says that an answer cannot go whole: a fleetctl of before `--answer` on another machine, or a command line with no room.
+const NOT_WHOLE = /unknown option|too long|longer than|ENAMETOOLONG|E2BIG/i;
 export async function recordChatLine(slug, from, to, text, o = {}) {
-  const parts = chatChunks(text);
+  const whole = from !== HUMAN_NAME && !o.cut;
+  const parts = !whole ? chatChunks(text) : String(text ?? "").trim() ? [oneArgument(text)] : [];
   if (!slug || !parts.length) return { ok: false, ids: [], thread: null, already: false, err: "nothing to record" };
   const sd = cachedSpacedock(slug);
   const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
@@ -2221,7 +2227,8 @@ export async function recordChatLine(slug, from, to, text, o = {}) {
   let thread = o.thread || undefined;
   for (const [i, part] of parts.entries()) {
     const once = Boolean(o.once && thread && i === 0) || undefined;
-    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", once, input: (i === 0 && o.input) || undefined, root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", answer: whole || undefined, once, input: (i === 0 && o.input) || undefined, root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    if (!r?.ok && whole && NOT_WHOLE.test(`${r?.err ?? ""} ${r?.out ?? ""}`)) return recordChatLine(slug, from, to, text, { ...o, cut: true });
     if (!r?.ok) return { ok: false, ids, thread: thread ?? null, already: false, err: r?.err || "fleetctl say failed" };
     const had = /already said ([0-9a-f,]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
     if (had) { forgetReads(); storeChanged(); return { ok: true, ids: had[1].split(",").filter(Boolean), thread: had[2], already: true, err: null }; }
@@ -2253,18 +2260,21 @@ export function withChatKept(context, tag) {
 // The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
 export function unrecordedLocal(local, events) {
   let have = null; // read once a line has ids at all
-  const held = (id) => (have ??= arr(events).map((e) => String(e?.id ?? ""))).some((x) => x.startsWith(id));
+  const held = (id) => (have ??= arr(events).flatMap((e) => e?.pieces ?? [String(e?.id ?? "")])).some((x) => x.startsWith(id));
   return arr(local).filter((l) => (Array.isArray(l.ids) && l.ids.length ? !l.ids.every(held) : !answerHeld(l, events)));
 }
 // Task P30.SS2.SH4.T7: an answer read from the screen stood twice for some seconds, beside the one the agent's hook had already
 // written, until this window's own write came back with the ids. The same words of the same agent at about the same time are
-// that answer (the screen shows them wrapped and without their markdown, so letters and digits alone are compared).
+// that answer (the screen shows them wrapped and without their markdown, so letters and digits alone are compared). So is what
+// stands in the thread of the line it answers (`thread`, chat.js keepFirstMateLine): the screen wraps a table's cells, and
+// their letters come in another order (task P30.SS2.SH4.T10).
 const SAME_ANSWER_MS = 2 * 60 * 1000;
 const lettersOf = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") || String(s ?? "").trim();
 function answerHeld(l, events) {
   if (!l?.fm || !l.from || l.from === HUMAN_NAME) return false;
   const at = Date.parse(l.ts ?? ""), words = lettersOf(l.text);
-  return arr(events).some((e) => e?.type === "message" && e.from === l.from && Math.abs(Date.parse(e.ts) - at) < SAME_ANSWER_MS && lettersOf(e.text) === words);
+  return arr(events).some((e) => e?.type === "message" && e.from === l.from && Math.abs(Date.parse(e.ts) - at) < SAME_ANSWER_MS
+    && ((l.thread && String(e.thread ?? "").startsWith(l.thread)) || lettersOf(e.text) === words));
 }
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
 // the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
@@ -5170,7 +5180,23 @@ export function firstMateReply(screen, context) {
     cur.push(l.slice(2));
   }
   close();
-  return { text: last ? last.join("\n").replace(/\n{3,}/g, "\n\n").trim() : null, done };
+  return { text: last ? unwrapped(last, rows).join("\n").replace(/\n{3,}/g, "\n\n").trim() : null, done };
+}
+/**
+ * `lines` of an answer without the breaks the terminal's width made (task P30.SS2.SH4.T10): one where the next word had no room.
+ * The line over the input box is as wide as the terminal; on a screen without one the lines stay as they are.
+ */
+function unwrapped(lines, rows) {
+  const width = Math.max(0, ...rows.filter((l) => RULE.test(l)).map((l) => l.length));
+  const out = [];
+  let end = 0; // where the last screen line of out's last one ends
+  for (const l of lines) {
+    const word = /^[^\s│┌├└|]\S*/.exec(l)?.[0] ?? "";
+    if (width && end && word && !/^(?:[-*+]|\d+[.)])$/.test(word) && end + 1 + word.length >= width - 3) out[out.length - 1] += ` ${l}`;
+    else out.push(l);
+    end = l.trim() && !/^[│┌├└|]/.test(l) ? l.length + 2 : 0;
+  }
+  return out;
 }
 // Waits for that answer (every 3 s, up to 30 min) and hands it to `onReply` once. Read when the First Mate's turn
 // is over: while it works `hc read` gives only its screen, so the answer is taken then only when a later prompt

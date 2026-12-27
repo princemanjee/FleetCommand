@@ -17,6 +17,7 @@
 //     its own machine's ledger.
 // Pure: no fleetctl, no screen. lib.js reads the copies' records (loadConversation).
 import { projectKey } from "./planmodel.js";
+import { joinPieces } from "./answershape.js";
 
 /** lib.FIRST_MATE: the fleet's supervisor, whose lines go to the plan home. */
 export const FIRST_MATE_NAME = "first-mate";
@@ -78,7 +79,8 @@ export function windowed(events, tail = CONVERSATION_TAIL) {
 /**
  * One conversation from the copies' records: [{ slug, events }] (screen events, as lib.mapLedgerEvent gives them).
  * Each record says which copy holds it (`src`); a record two copies both hold (the same id) is listed once, from
- * the first copy given. Sorted by time; records of one time keep their order.
+ * the first copy given. Sorted by time; records of one time keep their order. The pieces an older
+ * fleetctl cut one answer into are one message (answershape.js joinPieces, task P30.SS2.SH4.T10).
  */
 export function mergeConversation(parts) {
   const seen = new Set();
@@ -93,7 +95,7 @@ export function mergeConversation(parts) {
     }
   }
   out.sort((a, b) => String(a.e.ts ?? "").localeCompare(String(b.e.ts ?? "")) || a.n - b.n);
-  return out.map((x) => x.e);
+  return joinPieces(out.map((x) => x.e));
 }
 
 /**

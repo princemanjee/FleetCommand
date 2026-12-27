@@ -10,6 +10,7 @@ import * as fs from "./safefs.js";
 import { markdownOf, pathTarget, openArgs, allRefs } from "./textrefs.js";
 import { hostOs, openerFor, iconButton, toast } from "./lib.js";
 import { wordText } from "./words.js";
+import { answerMarkdown } from "./answershape.js";
 
 // What is selected in each text, and the one open right-click menu. Kept across redraws and reloads.
 const S = (globalThis.__fvSelect ??= { sel: new Map(), menu: null });
@@ -66,12 +67,27 @@ export function selectable(t, id, text, { size = T.text.sm, color = null, weight
   const raw = String(text ?? "");
   // Worked out once per text, not on every draw (task P4.SS1.SH1.T10).
   const { refs, md } = markdownOf(raw);
+  return shown(t, id, raw, md, { size, color, weight, line }, (url) => refs[Number(/^fc:(\d+)$/.exec(url)?.[1] ?? -1)], { root, fleet });
+}
+
+/**
+ * An agent's answer, read as in its terminal (task P30.SS2.SH4.T10): its lists, bold, code and tables, in a column of `cols`
+ * characters. Its words are data: a link or a path opens on a click alone, as in `selectable`, and nothing else in it acts.
+ */
+export function answerView(t, id, text, { cols, size = T.text.sm, color = null, line = null, root = "", fleet = "local" }) {
+  const raw = String(text ?? "");
+  const ref = (url) => (/^https?:\/\//i.test(url) ? { kind: "url", text: url } : /^[a-z][\w+.-]+:/i.test(url) ? null : { kind: "path", text: url });
+  return shown(t, id, raw, answerMarkdown(raw, cols), { size, color, line }, ref, { root, fleet });
+}
+
+// `md` in a TextView, with the right-click menu that copies `raw`. `refOf`: what a clicked link's address stands for.
+function shown(t, id, raw, md, { size, color = null, weight = null, line = null }, refOf, where) {
   wordText(raw); // a check's own window keeps the words it draws (words.js); nothing elsewhere
   const view = TextView.markdown(id, md).selectable(true).raw_html(false)
     .w_full().text_size(size).text_color(color ?? t.foreground)
     .when(Boolean(weight), (el) => el.font_weight(weight))
     .when(Boolean(line), (el) => el.line_height(`${line}px`))
-    .on_link_click((url, cx) => { openRef(refs[Number(/^fc:(\d+)$/.exec(url)?.[1] ?? -1)], { root, fleet }, cx); })
+    .on_link_click((url, cx) => { openRef(refOf(String(url)), where, cx); })
     .on_selection_change((sel) => { if (sel?.text) S.sel.set(id, sel.text); else S.sel.delete(id); });
   const wrap = div().id(`${id}-w`).relative().w_full().min_w(0)
     .on_mouse_down("right", (e, cx) => {

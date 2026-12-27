@@ -19,6 +19,7 @@ import { NOT_JOINED } from "./fleetroster.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { comparePicks, needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
+import { oneLine } from "./answershape.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
@@ -359,7 +360,7 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
     }
     asked.add(`${it.slug}\t${it.from}`);
     const canApprove = it.kind === "ask" || (it.kind === "approval" && Boolean(it.approvalId));
-    needs.push({ key: it.id, rank: RANK[it.kind] ?? 5, dot: WARN, name: it.from, p, live, ts: it.ts, text: it.text, item: it,
+    needs.push({ key: it.id, rank: RANK[it.kind] ?? 5, dot: WARN, name: it.from, p, live, ts: it.ts, text: oneLine(it.text), item: it,
       act: canApprove ? ["Approve", (cx) => approve(cx, it)] : ["Answer", (cx) => startReply(cx, it)],
       act2: canApprove ? ["Answer", (cx) => startReply(cx, it)] : null,
       approve: canApprove ? (cx) => approve(cx, it) : null,

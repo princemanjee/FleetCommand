@@ -37,6 +37,8 @@ import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } fr
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread, decisionsPageAnswer, placeOf, readyLines, sameLines } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
+import { isPlain } from "./answershape.js";
+import { answerView } from "./selectable.js";
 import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
@@ -325,6 +327,11 @@ function bindSendKey(cx) {
 
 /** How often a terminal in which no First Mate was found is looked at again, while a line waits for it. */
 const MATE_LOOK_MS = 9000;
+/** How long the agent's Stop hook has to write its answer before the window writes what it read from the screen. */
+const HOOK_FIRST_MS = 20000;
+/** The room of an answer's words in the chat, in characters: the column without the avatar and the edges (item()). */
+const LETTER_PX = 6.2;
+export const answerCols = (width, full) => Math.max(24, Math.floor((Math.min(width || 380, full ? READ_W : Infinity) - 60) / LETTER_PX / 4) * 4);
 /** The window's own copy of the ledger's line `e`, which knows how its sending went; `e` itself when there is none. */
 export const ownCopy = (e) => (e.input && localLine(`fm:${e.to}`, e.input)) || e;
 /** The chat's line of a kept input (mateline.js): the one this window drew at the press, else made from the backup. */
@@ -1238,7 +1245,8 @@ export class Chat {
     watchFirstMateReply(cx, f, context, (answer, cx) => {
       line.queued = false; // it answered, so the line has been read
       const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
-      this.keepFirstMateLine(cx, said, who, "admiral", answer, { slug, after: kept, once: true });
+      // The hook has the words as they were written, and the screen wrapped (task P30.SS2.SH4.T10): it goes first.
+      this.keepFirstMateLine(cx, said, who, "admiral", answer, { slug, after: kept, once: true, wait: / · chat kept in /.test(context) ? this.hookFirstMs ?? HOOK_FIRST_MS : 0 });
       if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
     });
@@ -1314,7 +1322,8 @@ export class Chat {
   // stays on screen from the window's copy until the ledger read holds its ids; a line that could not be written
   // says so under it and stays in the window's copy.
   // `o.slug`: the copy chosen at the send; `o.after`: what keeping the line it answers gave (its thread);
-  // `o.once`: written only when that thread holds no answer yet (the First Mate's Stop hook writes it, task T164).
+  // `o.once`: written only when that thread holds no answer yet (the First Mate's Stop hook writes it, task T164);
+  // `o.wait`: how long that hook is given first (ms). The line is on screen meanwhile.
   // Returns a promise of what recordChatLine gave (null when nothing was written).
   keepFirstMateLine(cx, line, from, to, text, o = {}) {
     let done;
@@ -1324,6 +1333,8 @@ export class Chat {
       if (!slug) { line.unkept = "Not kept in any project's history: no project is open and FleetCommand is not listed."; toast("First Mate line not kept", line.unkept, "error"); cx.notify(); done(null); return; }
       const first = o.after ? await o.after : null;
       const thread = first?.ok ? first.thread : null;
+      if (o.once && thread) line.thread = thread;
+      if (o.wait) await pause(o.wait);
       const r = await recordChatLine(slug, from, to, text, { thread, once: Boolean(o.once && thread), input: o.input });
       if (r.ok) line.ids = r.ids;
       else { line.unkept = `Not kept in the history: ${r.err}`; toast("First Mate line not kept", r.err, "error"); }
@@ -1592,6 +1603,7 @@ export class Chat {
     const grouped = prev && prev.type === "message" && prev.from === e.from && prev.to === e.to && new Date(e.ts) - new Date(prev.ts) < GROUP_MS;
     const att = splitAttachments(e.text);
     const mine = e.from === "ty";
+    const plain = mine || isPlain(att.text);
     const direct = e.to && e.to !== "all";
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
@@ -1644,7 +1656,10 @@ export class Chat {
             .child(`→ ${e.to === "ty" ? "you" : e.to}`)))
           .when(Boolean(e.task), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
           .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
-        .when(Boolean(att.text), (el) => el.child(wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(att.text)))
+        // An agent's words with lines, lists, bold, code or a table: drawn as in its terminal (task P30.SS2.SH4.T10).
+        .when(Boolean(att.text) && !plain, (el) => el.child(answerView(t, `mp-c-md-${e.id ?? e.ts}`, att.text, {
+          cols: answerCols(this.w, this.fullOn), size: T.text.xs, line: T.lh.sm, root: p?.path ?? p?.dir ?? "", fleet: p?.fleet ?? "local" })))
+        .when(Boolean(att.text) && plain, (el) => el.child(wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(att.text)))
         // Attached files: a thumbnail for a picture this machine has, else name and size (task P4.SS1.SH1.T21).
         .when(att.files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2)
           .children(att.files.map((f, k) => this.fileChip(t, `mp-c-f-${i}-${k}`, f)))))
@@ -1717,11 +1732,11 @@ export class Chat {
   answerAsk(cx, e, key, text) {
     if (e?.type === "approval" && e.approvalId != null && (key === "a" || key === "r")) {
       const verb = key === "a" ? "approve" : "reject";
-      const p = this.project;
-      if (!p) return;
+      const at = e.src ?? this.project?.slug;
+      if (!at) return;
       cx.spawn(async (cx) => {
         // Decided where it was asked: the copy whose ledger holds the request (task P10.SS1.SH1.T91).
-        const r = await hp([verb, String(e.approvalId)], { p: e.src ?? p.slug, as: "ty" });
+        const r = await hp([verb, String(e.approvalId)], { p: at, as: "ty" });
         if (!r.ok) toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error");
         // The buttons go at once; the next read of the ledger brings the decision itself.
         else this.events = [...this.events, { type: "system", from: "ty", to: "all", answers: e.approvalId, ts: new Date().toISOString(), text: `${verb === "approve" ? "Approved" : "Rejected"}: ${e.text}` }];
@@ -1733,7 +1748,19 @@ export class Chat {
     this.sendTo(cx, e.from, text, e.task, replyThread(e));
   }
   sendTo(cx, to, text, task, thread) {
-    if (!this.project) return;
+    // Task P30.SS2.SH4.T10: in the First Mate's conversation (no project open, or its own space) a press on Approve did nothing.
+    // The answer goes as a line written there does, to who asked; the draft and who gets the next line stay as they are.
+    const orch = sameName(to, ORCHESTRATOR);
+    if (this.firstMateHome() && (orch || sameName(to, FIRST_MATE) || sameName(to, this.fmTo?.name))) {
+      const was = this.fmTo;
+      if (orch !== (was?.role === ORCHESTRATOR) || !was) this.fmTo = orch ? orchestratorTalk() : firstMateTalk() ?? awayFirstMate();
+      const mine = this.fmTo;
+      this.sendFirstMate(cx, text, true);
+      if (mine !== was) this.fmTo = was;
+      cx.notify();
+      return;
+    }
+    if (!this.project) { toast("Not sent", `Open the project ${to} works in to answer it.`, "info"); return; }
     if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
     this.sayNow(cx, to, text, task, thread);
   }

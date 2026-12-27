@@ -9,8 +9,8 @@
 // "[Screen: ... · chat kept in <folder>]") gets as its answer the next final words the First Mate wrote: the last run of
 // text (after its last tool call) of a turn that ended, as in the terminal. A wake, a nudge or an interrupt that came before
 // them takes nothing away: the line waits on (task P30.SS2.SH4.T7). It is written to the ledger of
-// <folder> as `say admiral --from first-mate --delivered terminal`, in the thread of the owner's line, cut into
-// ledger lines between words (chatChunks), once: an answer already in that thread (the window's copy) is never
+// <folder> as `say admiral --from first-mate --delivered terminal`, in the thread of the owner's line, as one
+// message with the lines it was written with (answerText, task P30.SS2.SH4.T10), once: an answer already in that thread (the window's copy) is never
 // written again, and a line answered here is remembered in the fleet home. Chat lines that came in one after the other
 // with no words between them have one answer: it is written once and names them all (task P30.SS1.SH1.T102).
 //
@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { chatChunks } from "./chat-text.ts";
+import { answerText, chatChunks } from "./chat-text.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import {
   alreadyAnswered,
@@ -410,16 +410,15 @@ export async function recordChatAnswers(
           ...lines.map((m) => Date.parse(m.ts) + 1),
         );
         const at = new Date(after).toISOString();
-        for (const part of chatChunks(answer)) {
-          const m = await say(t.root, who, "admiral", part, {
-            thread,
-            delivered: "terminal",
-            at,
-            answers,
-            answersFrom: "transcript",
-          });
-          thread ??= m.thread;
-        }
+        const m = await say(t.root, who, "admiral", answerText(answer), {
+          thread,
+          delivered: "terminal",
+          whole: true,
+          at,
+          answers,
+          answersFrom: "transcript",
+        });
+        thread ??= m.thread;
         return `chat answer kept in thread ${String(thread).slice(0, 8)}`;
       });
       notes.push(note);
