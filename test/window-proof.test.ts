@@ -753,22 +753,18 @@ describe("proof from before a merge of the default branch", () => {
   });
 
   test("does not count when the merge changes a FleetView file of the Task, even without a conflict", async () => {
-    const repo = await proven();
-    // The file is on main too, so that both can change it apart.
-    const both = await repoWithBranch({ "notes.txt": "x\n" });
-    commitFiles(both, { [MINE]: TEXT });
-    git(both, "checkout", "-q", "fleet/cmd/T1");
-    git(both, "merge", "-q", "-m", "m", "main");
-    git(both, "checkout", "-q", "main");
-    moreWork(both, { [MINE]: TEXT.replace("one", "ONE") });
-    expect((await proof(both, pictures(["m.png"]), "mailbox")).code).toBe(0);
-    expect(windowGate(both, "T1").state).toBe("passed");
-    commitFiles(both, { [MINE]: TEXT.replace("seven", "SEVEN") });
-    mergeIn(both, "main");
-    const m = refusal(both);
+    // The page's file is on main too, so that the two sides can change it apart.
+    const repo = await repoWithBranch({ "notes.txt": "x\n" });
+    commitFiles(repo, { [MINE]: TEXT });
+    mergeIn(repo, "main");
+    moreWork(repo, { [MINE]: TEXT.replace("one", "ONE") });
+    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
+    expect(windowGate(repo, "T1").state).toBe("passed");
+    commitFiles(repo, { [MINE]: TEXT.replace("seven", "SEVEN") });
+    mergeIn(repo, "main");
+    const m = refusal(repo);
     expect(m).toContain(`changed ${MINE}`);
     expect(m).toContain("not on the branch head");
-    expect(windowGate(repo, "T1").state).toBe("passed");
   });
 
   test("does not count when a conflict was settled by hand, in any file, and names it", async () => {

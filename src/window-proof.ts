@@ -575,9 +575,11 @@ function changedBetween(root: string, a: string, b: string): string[] {
 /** The page files the branch changed as of `commit`, against where it had left the default branch then. */
 function ownPageFiles(root: string, commit: string): string[] {
   const fork = git(root, ["merge-base", newestBase(root), commit]);
-  return fork.ok
-    ? gatedFiles(changedBetween(root, fork.out, commit)).map((g) => g.file)
-    : [];
+  if (!fork.ok)
+    throw new WindowProofError(
+      `cannot tell where the branch had left the default branch at ${short(commit)}; nothing was checked`,
+    );
+  return gatedFiles(changedBetween(root, fork.out, commit)).map((g) => g.file);
 }
 
 /**
@@ -721,9 +723,10 @@ function gateAsKnown(root: string, task: string): GateResult {
     files.length > 4
       ? `${files.slice(0, 4).join(", ")} and ${files.length - 4} more`
       : files.join(", ");
+  // What the proofs that count show already is not asked for again.
   const want =
-    pages.length > 0
-      ? `the ${pages.join(", ")} page${pages.length === 1 ? "" : "s"}`
+    lacking.length > 0
+      ? `the ${lacking.join(", ")} page${lacking.length === 1 ? "" : "s"}`
       : "each page it changes";
   let missing: string;
   // The newest proof that would have helped, had nothing made it old.
@@ -738,7 +741,7 @@ function gateAsKnown(root: string, task: string): GateResult {
   else if (latest !== undefined)
     missing = `its window proof was taken on commit ${short(latest.commit)}, not on the branch head ${short(change.head)}, and does not count: ${why(latest)}`;
   else missing = "it has no window proof";
-  const message = `${task} changes FleetView (${changed}) and ${missing}. It needs pictures of ${want} seen working in the real window on commit ${short(change.head)}: take them, then run fleetctl task proof ${task} --pictures <folder> --pages ${pages.length > 0 ? pages.join(",") : "<pages>"} --machine <name>`;
+  const message = `${task} changes FleetView (${changed}) and ${missing}. It needs pictures of ${want} seen working in the real window on commit ${short(change.head)}: take them, then run fleetctl task proof ${task} --pictures <folder> --pages ${lacking.length > 0 ? lacking.join(",") : "<pages>"} --machine <name>`;
   return { state: "refused", head: change.head, gated, pages, message };
 }
 
