@@ -257,7 +257,7 @@ An agent asks in one of three ways. Each one shows up for you:
 | The agent runs | You see it in | You answer with |
 | --- | --- | --- |
 | `fleetctl report needs-decision ... --key <slug>` | `fleetctl status`, the **Decisions** page | Tell the First Mate, or `fleetctl inbox send` |
-| `fleetctl report unknown ... --key <slug>` (it could not find something out) | `fleetctl status` | Nothing: the First Mate answers it. One only you can answer is passed on to the **Decisions** page |
+| `fleetctl report unknown ... --key <slug>` (it could not find something out) | `fleetctl status` | Nothing: the level above the agent answers it. One only you can answer is passed up to the **Decisions** page |
 | `fleetctl ask <prompt>` | **Mailbox**, the chat, `fleetctl bearings` | **Approve** / **Reject**, or `fleetctl approve <id>` / `fleetctl reject <id>` |
 | A hold (`fleetctl hold <task> ...`) | **Decisions** page, `fleetctl hold list` | **Decide**, or `fleetctl hold answer <hold-id> --option <n>` |
 
