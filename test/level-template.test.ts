@@ -918,10 +918,10 @@ describe("each orchestrator's brief has the block naming its template", () => {
     expect(brief).toContain("the sprint agent of ship Totals");
     expect(brief).toContain("2. provider and model: claude-code, opus");
     expect(brief).toContain("3. effort: high");
-    // Review finding 3: the block and the brief name the same rank above. The Space Station has
-    // no Commodore, so it is the next rank up, the Planet's Admiral.
-    expect(brief).toContain("Accepted by the Admiral of P1.");
-    expect(brief).toContain("When you must ask the Admiral of P1");
+    // Review finding 3: the block and the brief name the same rank above, the Commodore of the
+    // Ship's Space Station.
+    expect(brief).toContain("Accepted by the Commodore of SS1.");
+    expect(brief).toContain("When you must ask the Commodore of SS1");
     expect(brief).not.toContain("Commodore when");
     // The start says which skills it began without.
     expect(r.warnings.join("\n")).toContain(
@@ -929,21 +929,18 @@ describe("each orchestrator's brief has the block naming its template", () => {
     );
   });
 
-  test("who a Captain answers to: its Commodore when there is one, else the next rank up", async () => {
+  test("who a Captain answers to: the Commodore of its Space Station, else the First Mate", async () => {
     const repo = await sampleRepo();
     const plan = readPlan(repo, OPTS) as Plan;
-    expect(captainSuperior(plan, "ship")).toBe("the Admiral of P1");
-    expect(captainSuperior(plan, "ship", { station: "SS1" })).toBe(
-      "the Commodore of SS1",
-    );
-    // A Ship under no Planet answers to the First Mate.
-    const noPlanet: Plan = {
+    expect(captainSuperior(plan, "ship")).toBe("the Commodore of SS1");
+    // A Ship under no Space Station answers to the First Mate.
+    const noStation: Plan = {
       ...plan,
       items: plan.items
-        .filter((i) => i.id !== "P1")
-        .map((i) => (i.id === "SS1" ? { ...i, parent: null } : i)),
+        .filter((i) => i.id !== "SS1")
+        .map((i) => (i.id === "ship" ? { ...i, parent: null } : i)),
     };
-    expect(captainSuperior(noPlanet, "ship")).toBe("the First Mate");
+    expect(captainSuperior(noStation, "ship")).toBe("the First Mate");
   });
 
   test("fleetctl captain start --model sonnet --headless changes that run only; captain brief shows the block", async () => {
@@ -1157,7 +1154,7 @@ describe("each orchestrator's brief has the block naming its template", () => {
       expect(brief).toContain("Write a message without an apostrophe");
     }
     expect(commandsIn(captain.out)).toContain(
-      "fleetctl captain send ship 'x' --to admiral",
+      "fleetctl captain send ship 'x' --to commodore",
     );
     expect(commandsIn(captain.out)).toContain("git log --oneline | head -5");
     // The First Mate and the Orchestrator are not held to the form, so they are not told it.

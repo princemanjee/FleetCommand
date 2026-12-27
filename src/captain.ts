@@ -1,7 +1,7 @@
 // The Captain of a Ship (plan task 59; every Ship since decision D18, plan task P1.SS2.SH1.T7).
 // The Captain is an orchestrator agent that owns the Ship's integration branch and bridge log, may
 // dispatch only the Ship's own Tasks, only up to a limit, and reports up the chain of command to
-// its Planet's Admiral (the First Mate for a Ship under no Planet). A Ship launched small before
+// its Space Station's Commodore (the First Mate for a Ship under none). A Ship launched small before
 // D18 is promoted when its Captain starts.
 // This module composes the bridge log, the Ship Class launch, the inbox and the ledger and adds no
 // second copy of any of them. Standard library only.
@@ -34,7 +34,7 @@ import {
   readBridgeLog,
   setCaptain,
 } from "./bridge-log.ts";
-import { admiralInbox, planetOf } from "./chain.ts";
+import { commodoreInbox, planetOf, stationOf } from "./chain.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -87,13 +87,13 @@ export const DEFAULT_DISPATCH_LIMIT = 3;
 
 export const CAPTAIN_TO_FIRST_MATE = "first-mate";
 export const FIRST_MATE_TO_CAPTAIN = "captain";
-/** The Captain's report up the chain of command to its Planet's Admiral (decision D18). */
-export const CAPTAIN_TO_ADMIRAL = "admiral";
+/** The Captain's report up the chain of command to its Space Station's Commodore (D31). */
+export const CAPTAIN_TO_COMMODORE = "commodore";
 /** Who a message is for. */
 export type Party =
   | typeof CAPTAIN_TO_FIRST_MATE
   | typeof FIRST_MATE_TO_CAPTAIN
-  | typeof CAPTAIN_TO_ADMIRAL;
+  | typeof CAPTAIN_TO_COMMODORE;
 
 export class CaptainError extends Error {
   /**
@@ -162,42 +162,34 @@ export function captainLabels(a: {
 }
 
 /**
- * The inbox a party reads, by the name `fleetctl inbox` takes. The Admiral's is its Planet's
- * (`adm-<planet>`), shared with what the First Mate sends it.
+ * The inbox a party reads, by the name `fleetctl inbox` takes. The Commodore's is its Space
+ * Station's (`com-<station>`), shared with what the Admiral sends it.
  */
 export function inboxNameOf(
   sprint: string,
   reader: Party,
-  planet?: string,
+  station?: string,
 ): string {
-  if (reader === CAPTAIN_TO_ADMIRAL) {
-    if (planet === undefined)
+  if (reader === CAPTAIN_TO_COMMODORE) {
+    if (station === undefined)
       throw new CaptainError(
         "usage",
-        `Ship ${sprint} sits under no Planet, so it has no Admiral to report to; send to the first-mate`,
+        `Ship ${sprint} sits under no Space Station, so it has no Commodore to report to; send to the first-mate`,
       );
-    return admiralInbox(planet);
+    return commodoreInbox(station);
   }
   return reader === FIRST_MATE_TO_CAPTAIN ? sprint : `mate-${sprint}`;
 }
 
 /**
- * Who a Captain reports to and is checked by, in the brief's words: its Space Station's
- * Commodore when there is one, else the next rank up, the Admiral of its Planet, else the First
- * Mate. A Commodore stands once `fleetctl commodore start` exists (task P28.SS3.SH1.T1), which
- * also moves the Captain's reports to it; until then no caller names one, and the brief and the
- * template's block both say the next rank up.
+ * Who a Captain reports to and is checked by, in the brief's words: the Commodore of its Space
+ * Station, else the First Mate. A message waits in the inbox for a Commodore not yet started.
  */
-export function captainSuperior(
-  plan: Plan,
-  sprint: string,
-  commodore?: { station: string },
-): string {
-  if (commodore !== undefined) return `the Commodore of ${commodore.station}`;
-  const planet = planetOf(plan, sprint);
-  return planet === undefined
+export function captainSuperior(plan: Plan, sprint: string): string {
+  const station = stationOf(plan, sprint);
+  return station === undefined
     ? "the First Mate"
-    : `the Admiral of ${planet.id}`;
+    : `the Commodore of ${station.id}`;
 }
 
 /**
@@ -217,8 +209,9 @@ export function renderCaptainBrief(a: {
 }): string {
   const { ship, tasks, charter, log, limit } = a;
   const planet = planetOf(a.plan, ship.id);
+  const station = stationOf(a.plan, ship.id);
   const up = captainSuperior(a.plan, ship.id);
-  const upFlag = planet === undefined ? "first-mate" : "admiral";
+  const upFlag = station === undefined ? "first-mate" : "commodore";
   const budget =
     log.budget === undefined ? "none" : `${log.budget.shield_usd} USD`;
   const lines: string[] = [
@@ -240,9 +233,9 @@ export function renderCaptainBrief(a: {
     `  You command this Ship: its integration branch ${log.branch}, its bridge log (fleetctl ship show ${ship.id}) and the order its Tasks are flown in.`,
     "  You are an orchestrator. You write no code and run no state-changing command in the project; Commanders change the project, in their own berths.",
     "  You never address the Fleet Admiral.",
-    planet === undefined
+    station === undefined
       ? "  Everything you report goes to the First Mate."
-      : `  Chain of command: Fleet Admiral (the owner) > Orchestrator > First Mate > the Admiral of ${planet.id} (${planet.title}) > you > a Commander for each Task. Everything you report goes to your Admiral, who reports to the First Mate; orders come to you from either.`,
+      : `  Chain of command: Fleet Admiral (the owner) > Orchestrator > First Mate > ${planet === undefined ? "" : `the Admiral of ${planet.id} (${planet.title}) > `}the Commodore of ${station.id} (${station.title}) > you > a Commander for each Task. Everything you report goes to your Commodore, and your orders come from your Commodore.`,
     "",
     "Tasks you may dispatch",
   );
@@ -268,7 +261,7 @@ export function renderCaptainBrief(a: {
     `  fleetctl captain send ${ship.id} '<line>' --to ${upFlag}`,
     "",
     "Messages",
-    `  ${planet === undefined ? "The First Mate writes" : "Your Admiral and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
+    `  ${station === undefined ? "The First Mate writes" : "Your Commodore and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
     `  Acknowledge each message once you have acted on it: fleetctl captain ack ${ship.id} <number>`,
     "  The acknowledgement is a record in the ledger the First Mate reads.",
     "",
@@ -714,20 +707,20 @@ export async function sendCaptainMessage(
   const inbox = inboxNameOf(
     f.ship.id,
     input.to,
-    planetOf(f.plan, f.ship.id)?.id,
+    stationOf(f.plan, f.ship.id)?.id,
   );
   try {
     checkInboxLine(input.line);
     const from = input.to === FIRST_MATE_TO_CAPTAIN ? "first-mate" : "captain";
-    // The Admiral's inbox holds messages from the First Mate and from each of its Captains, so a
+    // The Commodore's inbox holds messages from the Admiral and from each of its Captains, so a
     // Captain's line names its Ship.
     const text =
-      input.to === CAPTAIN_TO_ADMIRAL
+      input.to === CAPTAIN_TO_COMMODORE
         ? `Captain of ${f.ship.id}: ${input.line}`
         : input.line;
     const sent = await sendInbox(f.root, inbox, text, {
       ...p,
-      ...(input.to === CAPTAIN_TO_ADMIRAL
+      ...(input.to === CAPTAIN_TO_COMMODORE
         ? { from: `captain ${f.ship.id}` }
         : {}),
     });
@@ -768,7 +761,7 @@ export async function ackCaptainMessage(
   const inbox = inboxNameOf(
     f.ship.id,
     input.reader,
-    planetOf(f.plan, f.ship.id)?.id,
+    stationOf(f.plan, f.ship.id)?.id,
   );
   try {
     const a = await ackInbox(f.root, inbox, input.num, p);

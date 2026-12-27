@@ -243,19 +243,20 @@ export function topologyOfCrew(fleets, crew, here = []) {
     };
     const all = (l) => arr(l).map(take).filter(Boolean);
     return { ...f, ...(f.orchestrator ? { orchestrator: take(f.orchestrator) } : {}), ...(f.first_mate !== undefined ? { first_mate: take(f.first_mate) } : {}),
-      spacedocks: arr(f.spacedocks).map((d) => ({ ...d, admirals: all(d.admirals), loose: all(d.loose),
+      spacedocks: arr(f.spacedocks).map((d) => ({ ...d, admirals: all(d.admirals), ...(d.commodores ? { commodores: all(d.commodores) } : {}), loose: all(d.loose),
         ships: arr(d.ships).map((s) => ({ ...s, captain: take(s.captain), commanders: all(s.commanders), fighters: all(s.fighters) })) })) };
   });
   for (const r of rest.values()) {
     const f = out.find((x) => x?.reachable && machKey(x.local ? null : x.name, here) === machKey(r.machine, here));
     if (!f) continue;
     const role = low(r.terminal?.labels?.["fleet.role"] ?? r.a?.role);
-    const agent = { address: r.address, name: r.name, rank: isMate(r.a) ? "first-mate" : ["captain", "fighter"].includes(role) ? role : "commander", task: r.task, state: r.state, status: r.state, word: r.word, ...(r.say ? { say: r.say } : {}) };
+    const agent = { address: r.address, name: r.name, rank: isMate(r.a) ? "first-mate" : ["captain", "fighter", "admiral", "commodore"].includes(role) ? role : "commander", task: r.task, state: r.state, status: r.state, word: r.word, ...(r.say ? { say: r.say } : {}) };
     if (agent.rank === "first-mate" && !f.first_mate) { f.first_mate = agent; continue; }
     const d = f.spacedocks.find((x) => low(x.name) === low(r.p?.name));
     const ship = d?.ships.find((s) => r.task && low(r.task).startsWith(`${low(s.id)}.`));
     if (ship && agent.rank === "captain" && !ship.captain) ship.captain = agent;
     else if (ship) ship[agent.rank === "fighter" ? "fighters" : "commanders"].push(agent);
+    else if (d && (agent.rank === "admiral" || agent.rank === "commodore")) (d[`${agent.rank}s`] ??= []).push(agent);
     else if (d) d.loose.push(agent);
     else f.spacedocks.push({ name: (!r.p?.loose && r.p?.name) || "No spacedock", path: "", exists: true, admirals: [], ships: [], loose: [agent] });
   }
