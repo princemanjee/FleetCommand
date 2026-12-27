@@ -438,10 +438,12 @@ export function buildRows(root: string): VerbEntry[] {
 }
 
 function cell(s: string): string {
-  // A bare <name> would be read as an HTML tag on the site and vanish.
+  // A bare <name> would be read as an HTML tag on the site and vanish, and a bare --flag
+  // would be typeset there as a dash, so a copied command would be wrong.
   return s
     .replace(/\s*\n\s*/g, " ")
     .replace(/</g, "&lt;")
+    .replace(/--/g, "\\-\\-")
     .replace(/\|/g, "\\|");
 }
 

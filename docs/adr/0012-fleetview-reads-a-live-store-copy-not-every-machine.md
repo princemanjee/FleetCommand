@@ -9,7 +9,7 @@ His answers, quoted exactly:
 - D1: "NATS with JetStream on the Mac"
 - D2: "A copy: the ledgers and plan.json stay the record"
 - D3: "The window connects to the store itself over WebSocket"
-- D4: "Draw the last values only, marked 'as of <time>', until the store is back"
+- D4: "Draw the last values only, marked 'as of &lt;time>', until the store is back"
 - D5: "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage"
 - D6: "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use"
 - D7: "Decisions and Dashboard first, then the rest page by page"
@@ -40,7 +40,7 @@ The alternatives were:
 2. **The store is a copy** (D2). The ledgers and `plan.json` stay the record (ADR 0010). The store can be thrown away and rebuilt from them by `fleetctl livestore rebuild`.
 3. **Each machine feeds only its own keys.** Its watcher sends each new ledger record and plan change from a kept position, so a break loses nothing.
 4. **Each window connects to the store itself over WebSocket** (D3). It holds its pages' values in memory, and the store pushes each change to it. No per-machine helper process sits in between, and no page data is passed through files.
-5. **While the store is down, pages draw their last values only, marked "as of <time>", until it is back** (D4). No page falls back to reading every machine.
+5. **While the store is down, pages draw their last values only, marked "as of &lt;time>", until it is back** (D4). No page falls back to reading every machine.
 
 ## What it rules out
 
