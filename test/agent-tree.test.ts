@@ -4,7 +4,7 @@
 // bun test test/agent-tree.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1556,13 +1556,30 @@ describe("on this machine, with real programs", () => {
   );
 
   /**
-   * This machine reached the way another one is. Each command runs for real, and its whole
-   * process group is ended after it, as herdr-core 0.1.23 does (seen with a private core,
-   * dev/p30-w5-tree-probe.ts). `watchers`: what the holding commands printed.
+   * This machine reached the way another one is. Each command runs for real, and after it what
+   * is left of it is ended the way herdr-core does (seen with private cores): its process group,
+   * and on Linux every program that still carries the command's environment. The real core is
+   * tried by `bun dev/p30-w5-tree-probe.ts long`. `watchers`: what the holding commands printed.
    */
   function core() {
     const watchers: number[] = [];
     const ran: string[] = [];
+    const mark = `T8_COMMAND=${process.pid}-${Math.random()}`;
+    const marked = (): number[] =>
+      process.platform !== "linux"
+        ? []
+        : readdirSync("/proc")
+            .filter((n) => /^\d+$/.test(n))
+            .filter((n) => {
+              try {
+                return readFileSync(`/proc/${n}/environ`, "utf8").includes(
+                  mark,
+                );
+              } catch {
+                return false;
+              }
+            })
+            .map(Number);
     const client = {
       call: (async (
         _: string,
@@ -1571,7 +1588,11 @@ describe("on this machine, with real programs", () => {
         const p = spawn(q.argv[0] as string, q.argv.slice(1), {
           stdio: ["ignore", "pipe", "ignore"],
           detached: true,
-          env: { ...process.env, ...q.env },
+          env: {
+            ...process.env,
+            ...q.env,
+            T8_COMMAND: mark.slice("T8_COMMAND=".length),
+          },
         });
         const out: Buffer[] = [];
         p.stdout.on("data", (d) => out.push(d));
@@ -1581,6 +1602,7 @@ describe("on this machine, with real programs", () => {
         } catch {
           // none of it is left
         }
+        for (const pid of marked()) processEnd(pid, { alone: true });
         await wait(20);
         const text = Buffer.concat(out).toString("utf8");
         ran.push(q.argv[2] ?? "");

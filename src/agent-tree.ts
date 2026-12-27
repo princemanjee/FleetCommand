@@ -858,11 +858,15 @@ ${REMOTE_SAME}kill -CONT $(same "$@")`;
  * is started there that lets them go after `$0` seconds, and its own `<number> <start>` is
  * printed. The core ends the process group of every command it has run, so the watcher needs a
  * session of its own: `setsid` (Linux), perl (macOS has no `setsid`), or else a process group of
- * its own through the shell's job control.
+ * its own through the shell's job control. On Linux the core also ends, wherever they went, the
+ * programs that carry the environment it gave the command (herdr-core 0.1.22), so the watcher
+ * starts with a clean one: `env` runs first, so one that leads its own group has it already.
+ * `TZ` stays, because `ps` writes a start in that zone.
  * Nothing is held before the watcher is seen to lead its own group, and nothing at all when
  * there is no way to give it one: the tree is then ended without being held.
  */
 export const REMOTE_HOLD = `${REMOTE_SAME}W=$1; shift
+clean() { exec env -i PATH="$PATH" LC_ALL=C \${TZ+TZ="$TZ"} "$@" </dev/null >/dev/null 2>&1; }
 apart() {
   i=0
   while [ "$i" -lt 40 ]; do
@@ -875,11 +879,11 @@ apart() {
 for how in setsid perl jobs; do
   case $how in
     setsid) command -v setsid >/dev/null 2>&1 || continue
-      setsid sh -c "$W" "$0" "$@" </dev/null >/dev/null 2>&1 & ;;
+      clean setsid sh -c "$W" "$0" "$@" & ;;
     perl) command -v perl >/dev/null 2>&1 || continue
-      perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sh -c "$W" "$0" "$@" </dev/null >/dev/null 2>&1 & ;;
+      clean perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sh -c "$W" "$0" "$@" & ;;
     jobs) set -m 2>/dev/null
-      sh -c "$W" "$0" "$@" </dev/null >/dev/null 2>&1 & ;;
+      clean sh -c "$W" "$0" "$@" & ;;
   esac
   w=$!
   if apart "$w"; then line "$w"; kill -STOP $(same "$@") 2>/dev/null; exit 0; fi
