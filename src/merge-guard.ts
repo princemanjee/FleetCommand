@@ -10,14 +10,20 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, win32 } from "node:path";
 import {
   type CheckWatch,
   endDeadChecks,
   liveCheckDirs,
   watchCheck,
 } from "./check-procs.ts";
-import { type Platform, resolveProgram } from "./paths.ts";
+import {
+  type FileProbe,
+  fsIsFile,
+  type Platform,
+  resolveProgram,
+  whichAll,
+} from "./paths.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
 import { installFolders } from "./program-path.ts";
@@ -693,6 +699,8 @@ export interface RunCheckOptions {
   timeoutMs?: number;
   /** The owner's home folder for the install folders on the step's PATH; default os.homedir(). */
   home?: string;
+  /** How sh and Git are looked for on Windows (see `checkEnv`); default the disk. */
+  isFile?: FileProbe;
   /** Stop after this step; a check that does not have it runs nothing. */
   until?: string;
   /** Where the lines of a check that waits for its test place go; default standard error. */
@@ -894,20 +902,68 @@ export const CHECK_CANCELLED = "the landing was cancelled";
  * The environment a check step runs in (B35). A merge started over ssh, or by a service, gets a
  * PATH of only `/usr/bin:/bin:/usr/sbin:/sbin`, where bun and node are not, so the folders an
  * interactive shell adds (Homebrew, `~/.bun/bin`, `/usr/local/bin`, see `installFolders`) are
- * appended on POSIX. Windows keeps its PATH as it is.
+ * appended on POSIX.
+ *
+ * On Windows a process not started from Git Bash often has Git's `cmd` folder on PATH but not its
+ * `usr\bin`, where `sh` is, so a test that starts `sh` failed in every landing the watcher ran
+ * (task P30.SS1.SH1.T116). With no `sh` on PATH, the `usr\bin` of the Git that git.exe on PATH
+ * belongs to goes at its end, so no program of Windows' own is hidden by one of Git's.
  */
 export function checkEnv(
   base: NodeJS.ProcessEnv,
   platform: string = process.platform,
   home: string = homedir(),
+  isFile: FileProbe = fsIsFile(platform as Platform),
 ): NodeJS.ProcessEnv {
   const env = { ...base };
-  if (platform === "win32") return env;
+  if (platform === "win32") {
+    if (!shMissing(env, platform, isFile)) return env;
+    const key = pathKey(env);
+    const pathEnv = env[key] ?? "";
+    const dir = gitShFolder(pathEnv, isFile);
+    if (dir !== undefined) env[key] = `${pathEnv.replace(/;+$/, "")};${dir}`;
+    return env;
+  }
   const dirs = (env.PATH ?? "").split(":").filter((d) => d !== "");
   for (const d of installFolders(home)) if (!dirs.includes(d)) dirs.push(d);
   env.PATH = dirs.join(":");
   return env;
 }
+
+/** The name PATH has in `env`: Windows often spells it `Path`, and a copy of the environment keeps that. */
+function pathKey(env: NodeJS.ProcessEnv): string {
+  return Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+
+/** The `usr\bin` with sh.exe of the first Git for Windows that a git.exe on `pathEnv` belongs to. */
+function gitShFolder(pathEnv: string, isFile: FileProbe): string | undefined {
+  const opts = { platform: "win32" as const, pathEnv, pathExt: ".EXE", isFile };
+  // git.exe is in the install's `cmd` or `bin`, or one deeper in its `mingw64\bin`.
+  for (const exe of whichAll("git", opts))
+    for (const up of ["..", "..\\.."]) {
+      const dir = win32.join(win32.dirname(exe), up, "usr", "bin");
+      if (isFile(win32.join(dir, "sh.exe"))) return dir;
+    }
+  return undefined;
+}
+
+/** True on Windows when no `sh` is on the PATH of `env`. */
+export function shMissing(
+  env: NodeJS.ProcessEnv,
+  platform: string = process.platform,
+  isFile: FileProbe = fsIsFile(platform as Platform),
+): boolean {
+  if (platform !== "win32") return false;
+  const pathEnv = env[pathKey(env)] ?? "";
+  return (
+    resolveProgram("sh", { platform, pathEnv, pathExt: ".EXE", isFile }) ===
+    undefined
+  );
+}
+
+/** What a failed check says first on a Windows machine where no `sh` could be found. */
+export const NO_SH =
+  "sh is not on this machine's search path, and no git.exe on that path belongs to a Git for Windows that has it (usr\\bin\\sh.exe), so whatever starts sh fails here on any branch; install Git for Windows or put its usr\\bin on the path, then land again";
 
 /** The program a check step starts bun with: its full path on POSIX, found on the step's PATH. */
 function bunProgram(env: NodeJS.ProcessEnv): string {
@@ -1226,7 +1282,12 @@ export async function runRepoCheck(
   let outcome: CheckOutcome;
   let wasCancelled = false;
   try {
-    const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
+    const env = checkEnv(
+      process.env,
+      process.platform,
+      opts.home ?? homedir(),
+      opts.isFile,
+    );
     delete env.FLEET_UI_TESTS;
     delete env[SKIP_PASSED_ENV];
     delete env[RECORD_ENV];
@@ -1292,8 +1353,21 @@ export async function runRepoCheck(
       install === undefined
         ? { ran: true, ok: true, steps: [] }
         : await runSteps([install], dir, installEnv(env), timeoutMs, watch);
-    if (outcome.ran && outcome.ok)
+    if (outcome.ran && outcome.ok) {
       outcome = await runSteps(steps, dir, env, timeoutMs, watch);
+      // Without sh this machine cannot judge the tree: the failure may be sh's absence alone.
+      if (
+        outcome.ran &&
+        !outcome.ok &&
+        outcome.timedOut !== true &&
+        shMissing(env, process.platform, opts.isFile)
+      )
+        outcome = {
+          ...outcome,
+          machine: true,
+          output: `${NO_SH}\n${outcome.output}`,
+        };
+    }
   } finally {
     wasCancelled = watch.close();
     release?.();
