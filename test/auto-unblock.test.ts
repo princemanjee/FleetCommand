@@ -335,6 +335,11 @@ describe("blocked on something outside the fleet", () => {
           err: (l) => err.push(l),
           cwd: tmpdir(),
           callerRole: async () => callerRole,
+          // An agent changes only what it holds (src/plan-rights.ts): this Commander's Task is the one it blocks.
+          callerLabels: async (): Promise<Record<string, string>> =>
+            callerRole === undefined
+              ? {}
+              : { "fleet.role": callerRole, "fleet.task": T1 },
         });
         expect([code, err]).toEqual([0, []]);
         const x = deps({ told: "none" });
