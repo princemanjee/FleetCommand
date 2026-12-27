@@ -1,6 +1,6 @@
 // Task P30.SS1.SH1.T13, the supervisor's messages 28 to 30: a page opened from its cache is filled at once, another machine's
 // chat comes from the local copy, and an answer shows decided before fleetctl has written it down.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -16,6 +16,18 @@ const chat: Any = await import(mod("chat.js"));
 const decided: Any = await import(mod("decisions.js"));
 const spend: Any = await import(mod("spendview.js"));
 const decisions: Any = await import(mod("decisions.js"));
+
+// A live-store test file before this one in the process leaves its store joined, with its machines and values: here none is
+// joined, as when the file runs alone (task P30.SS1.SH1.T97). The mod holds this object, so it is emptied in place.
+beforeAll(() => {
+  const store = (globalThis as Any).__fvLive;
+  for (const k of Object.keys(store)) delete store[k];
+  Object.assign(store, {
+    values: new LiveValues(),
+    state: { phase: null, error: null },
+    pending: false,
+  });
+});
 
 const line = (id: string, ts: string, over: object = {}) => ({
   id,

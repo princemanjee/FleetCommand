@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readRoster, runRosterCommand } from "../src/roster.ts";
-import { notifyCalls } from "./herdr-mod-mock.ts";
+import { notifyCalls, setTerminalsList } from "./herdr-mod-mock.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript; loaded after the herdr stand-in
 const lib: any = await import(
@@ -150,6 +150,9 @@ describe("terminal-only agent: first switch click joins it to the roster", () =>
   // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
   let av: any;
   beforeEach(async () => {
+    // Where test files share their modules (Bun 1.4), an earlier file's terminals are still listed, and w1:p1, which is
+    // not among them, would count as gone (task P30.SS1.SH1.T97).
+    setTerminalsList([]);
     av = await import(
       pathToFileURL(
         join(import.meta.dir, "..", "mods", "fleet-view", "agentsview.js"),

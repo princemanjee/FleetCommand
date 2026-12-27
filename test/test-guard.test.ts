@@ -1,7 +1,7 @@
 // Task P30.SS1.SH1.T72: a test never writes a real plan, ledger or fleet home, also when it is run from a folder
 // where Bun finds no bunfig.toml and so loads no preload. A stand-in "real" FleetCommand checkout lies outside the
 // temporary folder (in node_modules/.cache, ignored by git), and small test files run against it in a Bun of their own.
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { commandLinesProc } from "../src/process-tree.ts";
 import {
   bunTestOf,
   freeForTests,
@@ -24,6 +25,7 @@ import {
   TEST_RUN_ENV,
   testAbove,
 } from "../src/test-guard.ts";
+import { classifyRealHomeChanges, snapshotFiles } from "./preload.ts";
 
 const checkout = resolve(import.meta.dir, "..");
 const cache = join(checkout, "node_modules", ".cache");
@@ -135,6 +137,20 @@ describe("a run with no preload", () => {
        console.log(r.stdout.toString() + r.stderr.toString());
        if (r.exitCode !== 0) throw new Error("refused");`,
     ],
+    // Task P30.SS1.SH1.T80: no NODE_ENV and no marker, so only the parents can tell.
+    [
+      "the ledger, from a program given an environment of the test's own making",
+      `const r = spawnSync(process.execPath, ["-e", ${JSON.stringify(append)}, REPO], { env: { SystemRoot: process.env.SystemRoot, FLEET_HOME: process.env.FLEET_HOME }, encoding: "utf8", windowsHide: true });
+       console.log(r.stdout + r.stderr);
+       if (r.status !== 0) throw new Error("refused");`,
+    ],
+    [
+      "a file, from a program given an empty environment",
+      `const code = ${JSON.stringify(`const { refuseRealWrite } = await import(${src("test-guard.ts")}); const f = process.argv.at(-1); refuseRealWrite(f, "a file"); require("node:fs").writeFileSync(f, "x");`)};
+       const r = spawnSync(process.execPath, ["-e", code, REPO + "/x.json"], { env: {}, encoding: "utf8", windowsHide: true });
+       console.log(r.stdout + r.stderr);
+       if (r.status !== 0) throw new Error("refused");`,
+    ],
   ];
   for (const [i, [what, body]] of cases.entries())
     test(`${what}: refused, nothing written, the test named`, () => {
@@ -168,6 +184,7 @@ describe("the rule", () => {
     const tree = new Map([
       [30, 20],
       [20, 10],
+      [10, 1],
       [99, 1],
     ]);
     expect(markedTest("10|a.test.ts", 30, () => tree)).toBe("a.test.ts");
@@ -176,38 +193,57 @@ describe("the rule", () => {
     expect(markedTest(undefined, 30, () => tree)).toBeNull();
   });
 
-  // The review of this Task: NODE_ENV=test in a shell or a project's .env stopped every fleetctl there.
-  // It starts from this test, so only the marker is tried on a real program; NODE_ENV alone is the next test's.
-  test("a program with a marker left over from another run writes", () => {
-    const { repo, home } = standIn("no-test");
-    const folder = join(temp, "with-env");
-    mkdirSync(folder);
-    const script = join(folder, "write.ts");
+  // Windows keeps the number of a parent that has ended, so the chain still leads to the run.
+  test("a run that has ended names no test, also where the system still tells its number as a parent", () => {
+    const left = new Map([
+      [30, 20],
+      [20, 10],
+    ]);
+    expect(markedTest("10|a.test.ts", 30, () => left)).toBeNull();
+  });
+
+  // The review of T72: NODE_ENV=test in a shell or a project's .env stopped every fleetctl there. This stand-in
+  // shell has that, and the marker of the run that left it behind.
+  test("fleetctl in a shell that an ended test run left behind writes", async () => {
+    const { repo, home } = standIn("left-shell");
+    const at = (name: string) => join(temp, name);
+    const text = (path: string) => JSON.stringify(path.replaceAll("\\", "/"));
+    // It waits until the run is over, then runs its command.
     writeFileSync(
-      script,
-      `const { appendEvent } = await import(${JSON.stringify(join(checkout, "src", "ledger.ts").replaceAll("\\", "/"))});
-await appendEvent(process.argv.at(-1), { kind: "note", data: {} });
+      at("shell.ts"),
+      `import { spawnSync } from "node:child_process";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
+const until = Date.now() + 60000;
+while (!existsSync(${text(at("go"))}) && Date.now() < until) await Bun.sleep(50);
+const r = spawnSync(process.execPath, [${text(join(checkout, "src", "cli.ts"))}, "task", "add", "--root", ${text(repo)}, "--adhoc", "--title", "x", "--desc", "x"], { encoding: "utf8", windowsHide: true });
+writeFileSync(${text(at("said.tmp"))}, JSON.stringify({ code: r.status, out: r.stdout + r.stderr, env: process.env.NODE_ENV, marker: process.env.${TEST_RUN_ENV} }));
+renameSync(${text(at("said.tmp"))}, ${text(at("said.json"))});
 `,
     );
-    const env: Record<string, string | undefined> = {
-      ...process.env,
-      FLEET_HOME: home,
-      // A run that is not this program's parent.
-      [TEST_RUN_ENV]: "999999999|gone.test.ts",
-    };
-    delete env.NODE_ENV;
-    const r = spawnSync(process.execPath, [script, repo], {
-      cwd: folder,
-      env,
-      encoding: "utf8",
-      windowsHide: true,
-    });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(existsSync(join(repo, ".fleet", "ledger", "events.jsonl"))).toBe(
-      true,
+    const file = at("leaves.test.ts");
+    writeFileSync(
+      file,
+      `import { test } from "bun:test";
+import { spawn } from "node:child_process";
+import ${text(join(checkout, "src", "test-guard.ts"))};
+test("leaves a shell", () => {
+  spawn(process.execPath, [${text(at("shell.ts"))}], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+});
+`,
     );
-  });
+    expect(bunTest(file, temp, home).code).toBe(0);
+    writeFileSync(at("go"), "");
+    const until = Date.now() + 60_000;
+    while (!existsSync(at("said.json")) && Date.now() < until)
+      await Bun.sleep(50);
+    const said = JSON.parse(readFileSync(at("said.json"), "utf8"));
+    expect(said.out).not.toContain("REFUSED");
+    expect(said).toMatchObject({ code: 0, env: "test" });
+    expect(said.marker).toContain("leaves.test.ts");
+    expect(filesIn(repo)).toContain(
+      join(repo, ".fleet", "ledger", "plan.json"),
+    );
+  }, 180_000);
 
   test("NODE_ENV=test with no bun test among the parents is no test; the nearest run is named", () => {
     const tree = () =>
@@ -246,6 +282,15 @@ await appendEvent(process.argv.at(-1), { kind: "note", data: {} });
     expect(bunTestOf("bash -c bun test a.test.ts")).toBeNull();
   });
 
+  test("Linux tells the command lines in /proc, with no ps", () => {
+    const proc = join(temp, "proc");
+    mkdirSync(join(proc, "7"), { recursive: true });
+    writeFileSync(join(proc, "7", "cmdline"), "/bin/bun\0test\0./a.test.ts\0");
+    expect([...commandLinesProc([7, 8], proc)]).toEqual([
+      [7, "/bin/bun test ./a.test.ts"],
+    ]);
+  });
+
   test("reading the real fleet home is not refused", () => {
     const { home } = standIn("reads");
     writeFileSync(join(home, "spacedocks.json"), "[]");
@@ -282,4 +327,52 @@ test("reads", () => expect(readSpacedockRegistry(getFleetHome())).toEqual([]));
     expect(existsSync(inner)).toBe(true);
     expect(readFileSync(inner, "utf8")).toContain('"./preload.ts"');
   });
+});
+
+describe("what a test gives the programs it starts", () => {
+  // Bun's own spawn gives the environment the process began with; src/test-guard.ts changes that in a test.
+  test("Bun.spawn and Bun.spawnSync with no env give the environment as it is now", async () => {
+    const name = "FC_T80_SET_LATER";
+    const say = [process.execPath, "-e", `console.log(process.env.${name})`];
+    process.env[name] = "now";
+    try {
+      expect(Bun.spawnSync(say).stdout.toString().trim()).toBe("now");
+      expect(Bun.spawnSync({ cmd: say }).stdout.toString().trim()).toBe("now");
+      const p = Bun.spawn(say, { stdout: "pipe" });
+      expect((await new Response(p.stdout).text()).trim()).toBe("now");
+      const own = Bun.spawnSync(say, { env: { [name]: "own" } });
+      expect(own.stdout.toString().trim()).toBe("own");
+    } finally {
+      delete process.env[name];
+    }
+  });
+
+  describe("the marker", () => {
+    beforeAll(() => {
+      delete process.env[TEST_RUN_ENV];
+    });
+    test("the preload names the running file again before each test", () => {
+      expect(process.env[TEST_RUN_ENV]).toMatch(
+        new RegExp(`^${process.pid}\\|.*test-guard\\.test\\.ts$`),
+      );
+    });
+  });
+});
+
+// Finder wrote a .DS_Store in the real fleet home during a run, and the run failed.
+test("a file the system itself puts in the real fleet home is no write by a test; any other new file is", () => {
+  const { home } = standIn("finder");
+  writeFileSync(join(home, "Thumbs.db"), "a");
+  const before = snapshotFiles(home);
+  writeFileSync(join(home, ".DS_Store"), "x");
+  writeFileSync(join(home, "desktop.ini"), "x");
+  writeFileSync(join(home, "Thumbs.db"), "b");
+  expect(classifyRealHomeChanges(home, before, [])).toEqual({
+    fail: [],
+    warn: [],
+  });
+  writeFileSync(join(home, "x.DS_Store"), "x");
+  expect(classifyRealHomeChanges(home, before, []).fail).toEqual([
+    join(home, "x.DS_Store"),
+  ]);
 });
