@@ -1817,11 +1817,29 @@ describe("on this machine, with real programs", () => {
     expect(kids.length).toBeGreaterThanOrEqual(2);
     expect(under).not.toContain(agent.pid as number);
 
-    await endStuck(look as StuckLook, { graceMs: 500 });
-    expect(kids.filter(processAlive)).toEqual([]);
+    // A number alone does not say who runs: a freed one is given to another program (see `sameStill`).
+    const host = localTreeHost();
+    const pids = [agent.pid as number, ...kids, ...pidsIn(other)];
+    const before = await host.started(pids);
+    expect(pids.filter((x) => !before.has(x))).toEqual([]);
+
+    const returned: unknown = await endStuck(look as StuckLook, {
+      graceMs: 500,
+    });
+    // One look for all: the agent and the neighbour, seen running in it, show that it could be read.
+    const after = await host.started(pids);
+    const same = (x: number) => after.has(x) && after.get(x) === before.get(x);
+    const left = kids.filter(same);
+    const names = left.length === 0 ? undefined : await host.names?.(left);
+    expect(
+      left.map(
+        (x) =>
+          `${names?.get(x) ?? "no name"} (${x}) still runs: started ${before.get(x)} before, ${after.get(x)} after; endStuck returned ${JSON.stringify(returned)}`,
+      ),
+    ).toEqual([]);
     // The agent's own program is not a command of it, and the neighbour is no part of it.
-    expect(processAlive(agent.pid as number)).toBe(true);
-    expect(pidsIn(other).filter(processAlive).length).toBe(4);
+    expect(same(agent.pid as number)).toBe(true);
+    expect(pidsIn(other).filter(same).length).toBe(4);
     expect(neighbour.exitCode).toBeNull();
   }, 180_000);
 });
