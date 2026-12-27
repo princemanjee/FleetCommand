@@ -252,9 +252,11 @@ describe("the Captain's brief", () => {
     expect(brief).not.toContain("small-t1");
     expect(brief).toContain("after big-t1");
     expect(brief).toContain("at most 2 Commanders active at once");
-    // The Captain reports up the chain of command to its Planet's Admiral (decision D18).
-    expect(brief).toContain("When you must ask the Admiral of P1");
-    expect(brief).toContain('fleetctl captain send big "<line>" --to admiral');
+    // The Captain reports up the chain of command to its Space Station's Commodore (D31).
+    expect(brief).toContain("When you must ask the Commodore of SS1");
+    expect(brief).toContain(
+      "fleetctl captain send big '<line>' --to commodore",
+    );
     expect(brief).not.toContain("--to first-mate");
     expect(brief).toContain("fleetctl inbox list big");
     expect(brief).not.toContain(repo);
@@ -391,15 +393,15 @@ describe("start, stop and messages against a scripted core", () => {
     expect(kindsOf(repo)).toContain(CAPTAIN_START_EVENT);
   });
 
-  test("a Captain's report goes to its Planet's Admiral, in the Admiral's inbox", async () => {
+  test("a Captain's report goes to its Space Station's Commodore, in the Commodore's inbox", async () => {
     const repo = await sampleRepo();
     const m = await sendCaptainMessage(
-      { sprint: "big", repo, to: "admiral", line: "big-t1 is done" },
+      { sprint: "big", repo, to: "commodore", line: "big-t1 is done" },
       deps,
     );
-    expect(m.inbox).toBe("adm-P1");
-    expect(inboxNameOf("big", "admiral", "P1")).toBe("adm-P1");
-    const waiting = listInbox(repo, "adm-P1", OPTS);
+    expect(m.inbox).toBe("com-SS1");
+    expect(inboxNameOf("big", "commodore", "SS1")).toBe("com-SS1");
+    const waiting = listInbox(repo, "com-SS1", OPTS);
     expect(waiting).toHaveLength(1);
     expect(waiting[0]?.line).toBe("Captain of big: big-t1 is done");
   });
@@ -597,7 +599,13 @@ describe.skipIf(findHc() === undefined)(
         ).terminals;
 
       // Every Ship has a Captain (decision D18): the two-Task Ship gets one too.
-      const small = await captain(["start", "small", "--repo", repo]);
+      const small = await captain([
+        "start",
+        "small",
+        "--repo",
+        repo,
+        "--headless",
+      ]);
       expect(small.code).toBe(0);
       expect(await captains()).toHaveLength(1);
       expect((await captain(["stop", "small", "--repo", repo])).code).toBe(0);
@@ -613,9 +621,18 @@ describe.skipIf(findHc() === undefined)(
         "2",
         "--json",
       ]);
-      expect(started.err).toEqual([]);
+      // The throwaway home has no plugins, so the start says which of the captain template's
+      // skills it began without (task P28.SS2.SH1.T1); nothing else is said.
+      expect(
+        started.err.filter((l) => !l.includes("template captain: started")),
+      ).toEqual([]);
       expect(started.code).toBe(0);
       const info = JSON.parse(started.out.join("\n"));
+      expect(info.template).toMatchObject({
+        template: "captain",
+        model: "opus",
+        effort: "high",
+      });
       const found = await captains();
       expect(found).toHaveLength(1);
       expect(found[0]?.address).toBe(info.address);

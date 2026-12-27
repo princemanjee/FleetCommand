@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const ROUTE_WATCH_FILE = "route-watch.json";
 
@@ -71,6 +72,7 @@ export function writeRouteWatch(
 ): void {
   const file = stateFile(fleetHome);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(state, null, 1)}\n`);
   renameSync(tmp, file);
 }

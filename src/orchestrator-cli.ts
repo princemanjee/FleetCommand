@@ -3,14 +3,22 @@
 // or up the chain through the team chat of the fleet it is for, running that fleet's own fleetctl
 // (`deliver`) when it is another machine.
 import { AdapterError, findShipClass } from "./adapters.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { runAgentHook } from "./agent-hook.ts";
+import { readHookInput } from "./chat-answer.ts";
+import { fleetCommandRepo, getFleetHome } from "./fleet-home.ts";
 import { runInFleet } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcError, HcRpcError } from "./herdr/client.ts";
 import { HcCoreNotRunningError } from "./herdr/transport.ts";
+import {
+  LevelTemplateError,
+  levelReportLines,
+  loadLevelTemplate,
+} from "./level-template.ts";
 import { MailboxError } from "./mailbox.ts";
 import {
   deliverLocal,
+  ensureOrchestratorHooks,
   ORCHESTRATOR_NAME,
   OrchestratorError,
   startOrchestrator,
@@ -22,6 +30,7 @@ import {
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
+import type { PluginInstaller } from "./template-skills.ts";
 import { gatherTopology, type Topology } from "./topology.ts";
 
 export const ORCHESTRATOR_USAGE = `Usage: fleetctl orchestrator start [--class C] [--model M] [--json]
@@ -30,8 +39,13 @@ export const ORCHESTRATOR_USAGE = `Usage: fleetctl orchestrator start [--class C
        fleetctl orchestrator order <fleet|local> <line> [--root SPACEDOCK]
        fleetctl orchestrator report <line> [--root SPACEDOCK]
        fleetctl orchestrator deliver <to> <line> --from NAME [--root SPACEDOCK]
+       fleetctl orchestrator hook
+  start: the Orchestrator is built from the orchestrator agent template (fleetctl agent template
+  show orchestrator; FleetCommand's own copy wins). --class and --model change this run only.
   status: where the Orchestrator runs and every fleet's First Mate.
-  order: the Orchestrator's order to a fleet's First Mate. report: a First Mate's line up to the Orchestrator.`;
+  order: the Orchestrator's order to a fleet's First Mate. report: a First Mate's line up to the Orchestrator.
+  hook: the Orchestrator's own Claude Code hook (a prompt, a stop): what the Fleet Admiral types in its
+  terminal is kept, and its answer is written to the chat.`;
 
 export interface OrchestratorCommandOptions extends SectorCommandOptions {
   home?: string;
@@ -42,12 +56,18 @@ export interface OrchestratorCommandOptions extends SectorCommandOptions {
   inFleet?: (fleet: string, args: string[]) => Promise<number>;
   /** The topology (tests pass a fake). Default: gatherTopology. */
   topology?: (client: HcClient) => Promise<Topology>;
+  /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
+  install?: PluginInstaller | false;
+  /** The hook input (tests); by default Claude Code's, read from stdin. */
+  stdin?: () => Promise<string>;
 }
 
 const VALUE = new Set(["class", "model", "root", "from"]);
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof OrchestratorError)
+    return { kind: e.kind, message: e.message };
+  if (e instanceof LevelTemplateError)
     return { kind: e.kind, message: e.message };
   if (e instanceof MailboxError) return { kind: "chat", message: e.message };
   if (e instanceof HcCoreNotRunningError)
@@ -120,6 +140,7 @@ export async function runOrchestratorCommand(
     order: [2, ["root"]],
     report: [1, ["root"]],
     deliver: [2, ["from", "root"]],
+    hook: [0, []],
   };
   const want = shape[verb];
   if (
@@ -152,6 +173,20 @@ export async function runOrchestratorCommand(
     else o.err(`fleetctl orchestrator ${verb}: ${b.kind}: ${b.message}`);
     return 1;
   };
+
+  if (verb === "hook") {
+    // Nothing on standard output: Claude Code would give it to the Orchestrator. A problem never stops its turn.
+    try {
+      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+        home: fleetHome,
+        who: ORCHESTRATOR_NAME,
+        err: o.err,
+      });
+    } catch (e) {
+      o.err(`fleetctl orchestrator hook: ${failure(e).message}`);
+    }
+    return 0;
+  }
 
   try {
     if (verb === "deliver") {
@@ -274,9 +309,20 @@ export async function runOrchestratorCommand(
         const elsewhere = t.fleets
           .filter((f) => !f.local && f.reachable && f.orchestrator)
           .map((f) => f.name);
+        // The Orchestrator's agent template (FleetCommand's own copy wins): its class and
+        // model unless named here for this run, and its effort, skills and tools on the launch.
+        const build = loadLevelTemplate("orchestrator", {
+          repoRoot: fleetCommandRepo(fleetHome, { fleetHome }) ?? undefined,
+          ...(str("class") === undefined ? {} : { class: str("class") }),
+          ...(str("model") === undefined ? {} : { model: str("model") }),
+          ...(o.home === undefined ? {} : { home: o.home }),
+          install: o.install,
+        });
+        ensureOrchestratorHooks(fleetHome); // also for one that runs already
         const r = await startOrchestrator(client, {
-          shipClass: findShipClass(str("class") ?? "claude-code"),
-          model: str("model"),
+          shipClass: findShipClass(build.className),
+          model: build.model,
+          build,
           folder: joinPath(
             { platform: process.platform as Platform },
             fleetHome,
@@ -292,6 +338,8 @@ export async function runOrchestratorCommand(
               ? `started the Orchestrator as ${r.address}, with its contract loaded`
               : `the Orchestrator already runs here, at ${r.address}`,
         );
+        if (!json) for (const line of levelReportLines(r.template)) o.out(line);
+        for (const w of r.warnings ?? []) o.err(`fleetctl orchestrator: ${w}`);
         return 0;
       } catch (e) {
         return fail(e);

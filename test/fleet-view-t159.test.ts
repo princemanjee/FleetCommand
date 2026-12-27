@@ -422,12 +422,28 @@ describe("every running agent in FleetView (plan task 159)", () => {
 });
 
 describe("screens count what fleetctl holds (plan task 156)", () => {
-  it("the Overview and the Tasks chips count Tasks only, never a blocked or finished Planet", () => {
+  it("the Overview and the Tasks chips count Tasks only, never a blocked or finished Planet", async () => {
     const ws = src("workspace.js");
-    expect(ws).toContain("const only = tasksOnly(p.tasks);");
-    expect(ws).toContain(
-      'const blocked = only.filter((x) => x.status === "blocked").length;',
+    expect(ws).toContain("blocked, review } = taskTally(p.tasks);");
+    const counts: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "counts.js")).href
     );
+    expect(
+      counts.taskTally([
+        { id: "P1", kind: "epic", status: "blocked" },
+        { id: "P2", level: "epic", status: "done" },
+        { id: "T1", status: "blocked" },
+        { id: "T2", status: "doing" },
+        { id: "T3", status: "review" },
+        { id: "T4", status: "done" },
+        {
+          id: "T5",
+          status: "done",
+          accepted: { words: "Closed as a word-for-word duplicate of T4" },
+        },
+        { id: "D1", status: "todo", hold: {} },
+      ]),
+    ).toMatchObject({ open: 3, doing: 1, blocked: 1, review: 1, done: 1 });
     expect(ws).toContain("const n = planTasks.filter(fn).length;");
   });
 

@@ -2,22 +2,23 @@
 // the machine view, Tokens & Access and global Settings. shared("mp.view") decides which.
 import { cardHead as cardHeader, emptyLine, skeleton, relTime, relShort, kbd, section } from "./ide.js";
 import { T } from "./tokens.js";
-import { watcherBanner } from "./watcherdown.js";
+import { firstMateBanner, watcherBanner } from "./watcherdown.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import { moneyStrip } from "./spendview.js";
-import {
+import { pause,
   view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   stateText, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
-  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
+  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, agentStopping, saidStopped, stoppingButton, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
-  liveUsable, livePageWait, livePageRead, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
+  keepLists, keptLists,
+  liveUsable, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -34,7 +35,7 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView, readLocalState } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou, isClosedDuplicate } from "./counts.js";
+import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
@@ -48,11 +49,12 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
-import { planTab, openInPlan, planHeld, planMissing } from "./planview.js";
+import { planTab, planLastView, openInPlan, planHeld, planMissing } from "./planview.js";
 import { readDrafts, planSaved, labelsFor } from "./planeditview.js";
 import { planCtx, inMyOrder } from "./planedit.js";
 import { levelNames, plural } from "./planmodel.js";
-import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
+import { readyActivity, activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
+import { noteLater } from "./drawpace.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
 import { boardTab } from "./boardview.js";
@@ -145,12 +147,20 @@ export class Workspace {
   // Task P30.SS1.SH1.T33: while the page waits for its values, one timer looks whether the answer changed and only then
   // draws. Each draw used to ask for the next one 100 ms later, for ever with the store down: 1 to 2 cores in a window
   // drawn in software. A timer that a mod reload dropped is not waited for: after a second of silence a draw starts another.
+  /** A page that has waited so long: why, and a press that starts the window's read again (task P30.SS1.SH1.T64). */
+  latePage(t) {
+    return emptyLine(t, "mp-page-late", `Still reading this page. ${pageWaitWhy()}`, ["Try again", () => { this.waitFrom = Date.now(); liveRetry(); }]);
+  }
+  /** Whether this page has waited so long that it says why. */
+  waitedLong() { return Date.now() - (this.waitFrom ?? Date.now()) >= WAIT_SAID_MS; }
   watchWait(cx, said) {
     this.waitSaid = said;
+    this.waitLongSaid = this.waitedLong();
     if (Date.now() - (this.waitLook ?? 0) < 1000) return;
-    const look = (cx) => {
-      if (livePageWait() !== this.waitSaid) { this.waitLook = 0; try { cx.notify(); } catch {} return; }
-      this.waitLook = Date.now();
+    const self = this;
+    const look = function look(cx) {
+      if (livePageWait() !== self.waitSaid || self.waitedLong() !== self.waitLongSaid) { self.waitLook = 0; try { cx.notify(); } catch {} return; }
+      self.waitLook = Date.now();
       cx.timer.after(100, look);
     };
     this.waitLook = Date.now();
@@ -200,15 +210,27 @@ export class Workspace {
         const named = canonicalProjectView(v, p);
         if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); key = this.key(named); }
         if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; this.events = []; this.eventsOf = null; }
+        // Made anew by a switch of the look: the lines the page before it had, until its own read ends (task P30.SS1.SH1.T64).
+        const had = keptLists().lines;
+        if (p && this.eventsOf == null && had?.slug === p.slug) { this.events = had.events; this.eventsOf = p.slug; }
         this.project = p;
         // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
         // placeholder until every read of it had ended.
         if (p) { this.loadedKey = key; cx.notify(); }
         const [events, marks] = await Promise.all([loadEvents(p?.slug ?? v.slug), readLocalState({ prime: false }).catch(() => null)]);
         if (gone()) return;
-        this.events = events;
+        // The same lines again keep their list, and with it all that was worked out from it (task P30.SS1.SH1.T98).
+        if (!sameLines(this.events, events)) {
+          const rest = () => pause(1);
+          await rest();
+          readyLines(events);
+          await readyActivity(p, events, rest);
+          if (gone()) return;
+          this.events = events;
+        }
         if (marks && Array.isArray(marks.done)) this.doneIds = new Set(marks.done);
         this.eventsOf = p?.slug ?? null;
+        if (p) keepLists({ lines: { slug: p.slug, events: this.events } });
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
@@ -316,9 +338,12 @@ export class Workspace {
     // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
     if (!wait && !globalThis.__fvFirstDraw) {
       globalThis.__fvFirstDraw = { page: tabKey, ms: Date.now() - OPENED_AT };
-      cx.timer.after(1, () => { try { setShared("mp.firstDraw", globalThis.__fvFirstDraw); } catch {} });
+      cx.timer.after(1, () => { noteLater("mp.firstDraw", globalThis.__fvFirstDraw); });
     }
+    // For the proof of a look switched (dev/p30-t64-slow-store-window.ts, step 5): what this page last waited for.
+    if (this.waitNoted !== wait) { this.waitNoted = wait; const w = { wait, at: Date.now() }; cx.timer.after(1, () => { noteLater("mp.pageWait", w); }); }
     if (wait) {
+      if (this.waited !== tabKey) this.waitFrom = Date.now();
       this.waited = tabKey;
       this.watchWait(cx, wait);
     } else if (this.waited) {
@@ -326,7 +351,11 @@ export class Workspace {
       this.waited = null;
       if (same) this.reload(cx); // what the page read before its data was here was empty
     }
-    if (wait) body = wait === "down"
+    // Task P30.SS1.SH1.T64: the Plan tab's last rows, as fast as the chat's last lines.
+    const last = wait && v.kind === "project" && v.tab === "plan" ? planLastView(t, v.slug) : null;
+    if (last) body = last;
+    else if (wait && this.waitedLong()) body = this.latePage(t);
+    else if (wait) body = wait === "down"
       ? emptyLine(t, "mp-page-down", "The live store cannot be reached, and this page has not been read on this machine yet.")
       : v_flex().gap(T.sp.md).child(div().id("mp-page-reading").text_size(T.text.sm).text_color(t.dim).child("Reading this page…")).child(skeleton(t, 6));
     else if (v.kind === "vm") body = vmView(this, t, v, cx);
@@ -372,6 +401,8 @@ export class Workspace {
       .when(Boolean(liveDownBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(liveDownBanner(t))))
       // This machine's watcher is not running, or was not until just now (task P30.SS1.SH1.T38).
       .when(Boolean(watcherBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(watcherBanner(t))))
+      // The First Mate's program was lost: it is being started again, is back, or could not be (task P30.SS1.SH1.T95).
+      .when(Boolean(firstMateBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(firstMateBanner(t))))
       // The Ship's Log fills the center too, with a gutter: its columns scroll on their own and its reply field
       // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
       .child(v.kind === "map" ? body
@@ -515,14 +546,9 @@ export class Workspace {
   }
   kpis(t, p) {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
-    const open = openTaskCount(p.tasks);
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
-    const only = tasksOnly(p.tasks);
-    const done = only.filter((x) => x.status === "done" && !isClosedDuplicate(x)).length;
-    const doing = only.filter((x) => x.status === "doing").length;
-    const blocked = only.filter((x) => x.status === "blocked").length;
-    const review = only.filter((x) => x.status === "review").length;
+    const { open, done, doing, blocked, review } = taskTally(p.tasks);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
@@ -597,7 +623,7 @@ export class Workspace {
   todayCard(t, p) {
     const stats = vmStats();
     const DAY = 24 * 60 * 60 * 1000;
-    const MAX = this.todayAll ? 50 : 6;
+    const MAX = this.shortDraw ? 4 : this.todayAll ? 50 : 6;
     const recent = (ts) => Boolean(ts) && Date.now() - new Date(ts) < DAY;
     const open = (x) => () => openTaskPanel(p.slug, x.id);
     const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
@@ -608,7 +634,14 @@ export class Workspace {
     const answerer = leadOf(p) ?? "first-mate";
     const doneShared = shared("mp.mailboxDone");
     const doneAll = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
-    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name]));
+    // Kept while the messages and what is marked done are the same, a minute at most (task P30.SS1.SH1.T64: every message was
+    // looked at again at each draw).
+    const end = (e) => `${e?.id ?? ""} ${e?.ts ?? ""} ${e?.type ?? ""}`;
+    const key = `${p.slug}|${answerer}|${ev.length}|${end(ev[0])}|${end(ev.at(-1))}|${doneAll ? [...doneAll].join(",") : ""}|${Math.floor(Date.now() / 60000)}`;
+    if (this.todayWaits?.key !== key) {
+      this.todayWaits = { key, list: ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name])) };
+    }
+    const waiting = this.todayWaits.list;
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
@@ -763,10 +796,10 @@ export class Workspace {
     if (!isEngineProject(p)) {
       const fm = projectKind(p).startsWith("fm-");
       const otherActs = h_flex().flex_none().gap(T.sp.sm).items_center()
-        .child(live
+        .child(live && agentStopping(p, name) ? stoppingButton(t) : live
           ? this.confirmButton(t, "mp-ag-stop", "Stop", (_e, cx) => cx.spawn(async (cx) => {
             const err = await stopAgentTerminal(p, name, live);
-            if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+            if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name, fm ? "firstmate sees it as finished." : ""); fmRefresh(); }
             this.reload(cx);
           }), { small: true, iconName: "square" }).tooltip(`Ends its terminal${live.remote ? ` ${hcAddress(p, name, live)}` : ""}`)
           : fm ? button(t, "mp-ag-start", a.startReq?.state === "pending" ? `Start requested ${reqTime(a.startReq)}` : "Ask firstmate to start",
@@ -780,8 +813,8 @@ export class Workspace {
       this._otherActs = otherActs;
     } else this._otherActs = null;
     const actions = this._otherActs ?? h_flex().flex_none().gap(T.sp.sm).items_center()
-      .child(live
-        ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); run("terminal.kill", { terminal: live.address }); }, { small: true, iconName: "square" })
+      .child(live && agentStopping(p, name) ? stoppingButton(t) : live
+        ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); stopTreeSaid(live.address, name, p); }, { small: true, iconName: "square" })
         : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
       .when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" })))
       .child(button(t, "mp-ag-chat", "Chat", () => setShared("mp.chatGo", { name, text: "", at: Date.now() }), { small: true, ghost: true, iconName: "messages" }))
@@ -1057,6 +1090,14 @@ export class Workspace {
   // Epics (project sub-view "Epics", Alt+4): one row per epic — green bar, EPIC, #id title, lead, plan state,
   // progress n/m, updated. Click / Enter opens the epic in the task panel; the chevron or → lists its tasks
   // (← folds them). Epics never sit in a board column (their status follows their tasks).
+  // The Epics page says once what the plan calls its epics (task P30.SS2.SH4.T5, message 7), on the tree and the table.
+  epicsWords(p) {
+    const epic = levelNames(p.labels).epic;
+    return epic === "Epic" ? "" : `${plural(epic, 2)} are this project's epics.`;
+  }
+  epicsNoteLine(t, p) {
+    return div().id("mp-epics-note").text_size(T.text.sm).text_color(t.muted).child(this.epicsWords(p));
+  }
   epicsTab(t, p) {
     const all = p.tasks.filter(isEpic);
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -1092,7 +1133,7 @@ export class Workspace {
     const head = h_flex().h(T.h.rowDense).pl(T.sp.xxl + T.sp.lg + 3).pr(T.sp.md).gap(T.sp.md).items_center().border_b_1().border_color(t.border)
       .text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().min_w(0).child("Epic"))
-      .child(div().flex_none().w(showLeadName ? 140 : 24).child("Lead"))
+      .child(div().flex_none().w(showLeadName ? 140 : 24).when(showLeadName, (el) => el.child("Lead")))
       .child(div().flex_none().w(planW).when(showPlanWords, (el) => el.child("Plan")))
       .child(div().flex_none().w(120).child("Progress"))
       .when(showWhen, (el) => el.child(div().flex_none().w(56).child("Updated")));
@@ -1146,6 +1187,7 @@ export class Workspace {
     };
     const list = [...open, ...(showDone ? done : [])];
     return v_flex().gap(12)
+      .when(Boolean(this.epicsWords(p)), (el) => el.child(this.epicsNoteLine(t, p)))
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).text_color(t.muted).child(`${open.length} open${done.length ? ` · ${done.length} done` : ""}`))
         .child(div().flex_1())

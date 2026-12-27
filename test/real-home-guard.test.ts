@@ -102,6 +102,29 @@ describe("the preload's real-fleet-home guard", () => {
     expect(changedFiles(real.home, before)).toEqual([]);
   });
 
+  test("ignores a window's live-last temp files and the shared screen-reads.json, while still catching other new files", () => {
+    const real = realFleet("fleet-d-window");
+    const before = snapshotFiles(real.home);
+    writeFileSync(join(real.home, "live-last.my4o1z92-rf1a33.tmp"), "{}");
+    writeFileSync(join(real.home, "live-last.my4o1z92-rf1a33.3.tmp"), "{}");
+    writeFileSync(join(real.home, "screen-reads.json"), "{}");
+    expect(changedFiles(real.home, before)).toEqual([]);
+    expect(isLiveFile("live-last.abc.tmp")).toBe(true);
+    expect(isLiveFile("live-last.abc.12.tmp")).toBe(true);
+    expect(isLiveFile("screen-reads.json")).toBe(true);
+    expect(isLiveFile("live-last.json")).toBe(false);
+    expect(isLiveFile("live-last.abc.x.tmp")).toBe(false);
+
+    // Any other new file still fails the run.
+    writeFileSync(join(real.home, "live-last.json"), "{}");
+    expect(changedFiles(real.home, before)).toEqual([
+      join(real.home, "live-last.json"),
+    ]);
+    expect(
+      classifyRealHomeChanges(real.home, before, [join(base, "run")]).fail,
+    ).toEqual([join(real.home, "live-last.json")]);
+  });
+
   test("ignores atomic .tmp siblings of live caches written mid-run, while still catching non-live .tmp files", () => {
     const real = realFleet("fleet-d-tmp");
     const before = snapshotFiles(real.home);

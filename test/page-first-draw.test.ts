@@ -1,6 +1,6 @@
 // Task P30.SS1.SH1.T13, the supervisor's messages 28 to 30: a page opened from its cache is filled at once, another machine's
 // chat comes from the local copy, and an answer shows decided before fleetctl has written it down.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -16,6 +16,18 @@ const chat: Any = await import(mod("chat.js"));
 const decided: Any = await import(mod("decisions.js"));
 const spend: Any = await import(mod("spendview.js"));
 const decisions: Any = await import(mod("decisions.js"));
+
+// A live-store test file before this one in the process leaves its store joined, with its machines and values: here none is
+// joined, as when the file runs alone (task P30.SS1.SH1.T97). The mod holds this object, so it is emptied in place.
+beforeAll(() => {
+  const store = (globalThis as Any).__fvLive;
+  for (const k of Object.keys(store)) delete store[k];
+  Object.assign(store, {
+    values: new LiveValues(),
+    state: { phase: null, error: null },
+    pending: false,
+  });
+});
 
 const line = (id: string, ts: string, over: object = {}) => ({
   id,
@@ -170,7 +182,7 @@ describe("the chat", () => {
     const newest = chat.chatPage(list);
     expect(newest.lines.length).toBe(chat.PAGE);
     expect(newest.lines.at(-1)).toBe(199);
-    expect([newest.earlier, newest.newer]).toEqual([120, 0]);
+    expect([newest.earlier, newest.newer]).toEqual([200 - chat.PAGE, 0]);
     const seen = new Set<number>();
     for (let back = 0; back < 400; back += chat.PAGE)
       for (const x of chat.chatPage(list, back).lines) seen.add(x);
@@ -227,8 +239,10 @@ describe("the Plan page", () => {
     plan.planTab(host, t, p, cx);
     expect(calls).toEqual([]);
     expect(host.planStates["local:Alpha"].model).toBeNull();
-    for (let i = 0; i < 20; i++) await Promise.resolve();
     const s = host.planStates["local:Alpha"];
+    // The build pauses on a real timer every 10 ms of work, so a slow computer takes several turns.
+    const end = Date.now() + 4000;
+    while (s.model === null && Date.now() < end) await Bun.sleep(5);
     expect(s.model.levelCount.task).toBe(1400);
     plan.planTab(host, t, p, cx);
     expect(s.cols.find((c: Any) => c.status === "done").tasks).toHaveLength(
@@ -373,7 +387,9 @@ describe("the bars of every page before anything was read", () => {
       bar.items({ dim: "", accent: "" }).find((i: Any) => i.id === id)?.text;
     wait(true);
     try {
-      expect(text("wait")).toBe("orders: reading…");
+      // One state (task P30.SS2.SH4.T5, message 1): "agents: reading…" alone says it, with no second cell beside it.
+      expect(text("wait")).toBe(undefined);
+      expect(text("fleet")).toBe("agents: reading…");
       expect(text("vms")).toBe("machines: reading…");
     } finally {
       wait(false);

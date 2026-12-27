@@ -7,6 +7,7 @@
 // it back; one that says the new value, or a third one, is newer and wins, and the change is dropped.
 
 const E = (globalThis.__fvPlanEdits ??= { fields: new Map(), orders: new Map(), queues: new Map(), notes: new Map(), full: new Map(), last: new Map(), ver: 0 });
+E.marks ??= new Map(); // the owner's authorizations given or taken back here (task P30.SS1.SH1.T109), as `fields`
 
 export const SORTS = [["mine", "My order"], ["priority", "Priority"]];
 export const PRIORITY_IDS = ["urgent", "high", "normal", "low"];
@@ -20,7 +21,7 @@ const str = (x) => (x == null ? "" : String(x));
 const local = (fleet) => !fleet || fleet === "local";
 const bump = () => { E.ver++; };
 export const editVersion = () => E.ver;
-export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last"]) E[k].clear(); bump(); }
+export function resetEditsForTest() { for (const k of ["fields", "orders", "queues", "notes", "full", "last", "marks"]) E[k].clear(); bump(); }
 
 /**
  * Where a page's plan is written: { key, name, fleet, root }, or null when the page's tree is no plan of a project. `key`
@@ -62,7 +63,16 @@ export const forgetPlan = (key) => { E.last.delete(key); };
 export const GONE = "The plan reads as empty now: its file may be away. This is how it last was; an edit you are typing is kept.";
 
 /** An id as a text that sorts by its numbers ("P2" before "P10"); this engine's localeCompare does not. */
-export const idPlace = (id) => str(id).replace(/\d+/g, (d) => d.padStart(7, "0"));
+export function idPlace(id) {
+  const k = str(id);
+  let p = PLACES.get(k);
+  if (p === undefined) {
+    if (PLACES.size > 20000) PLACES.clear();
+    PLACES.set(k, p = k.replace(/\d+/g, (d) => d.padStart(7, "0")));
+  }
+  return p;
+}
+const PLACES = new Map(); // kept: a build asks for every row's several times, within the runtime's limit for one slice
 /** Siblings in the owner's order, as src/plan-order.ts has them: by `order` (two alike by id), those without one after them, as the plan has them. */
 export function inMyOrder(list) {
   const n = (x) => (typeof x?.order === "number" && Number.isFinite(x.order) ? x.order : Infinity);
@@ -92,6 +102,7 @@ function fieldNow(o, name, row, now) {
 }
 /** `item` with the changes made here that its copy does not have yet. */
 export function edited(key, item, now = Date.now()) {
+  if (E.marks.size) item = withMark(key, item, now);
   const o = E.fields.get(at(key, item.id));
   if (!o) return item;
   let out = item;
@@ -101,6 +112,12 @@ export function edited(key, item, now = Date.now()) {
   }
   if (!FIELDS.some((n) => o[n])) E.fields.delete(at(key, item.id));
   return out;
+}
+function withMark(key, item, now) {
+  const k = at(key, item.id), m = E.marks.get(k);
+  if (!m) return item;
+  if (m.saved && (str(item.authorized?.at) !== m.was || now - m.saved > HOLD_MS)) { E.marks.delete(k); return item; }
+  return { ...item, authorized: m.value };
 }
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 function ordered(key, parent, list, now) {
@@ -116,8 +133,8 @@ function ordered(key, parent, list, now) {
 }
 /**
  * The plan as a page draws it: { items, byId, kids } with the changes made here and every parent's children (`kids`, by the
- * parent's id, "" for the epics) in the owner's order, or by priority: as work is picked (pickPlaces), an item standing where
- * the first Task under it does, so an urgent Task under a normal epic lifts that epic. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
+ * parent's id, "" for the epics) in the owner's order, or by priority: the one each row shows, the most urgent first, and
+ * between equal ones as work is picked (pickPlaces), an item standing where the first Task under it does. `mine` is them in the owner's order whatever the sort, `placed` the items he put in order (what no one moved goes by its number, workPlaces).
  */
 export function planView(key, items, sort = "mine", now = Date.now()) {
   const list = key == null ? items : items.map((x) => edited(key, x, now));
@@ -142,7 +159,7 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
   if (sort === "priority") {
     const place = pickPlaces({ byId, mine, placed }), first = new Map();
     // [rank, place]: a Task's own; else those of the first unfinished Task under the item; else its priority, after the Tasks alike.
-    const of = (x) => {
+    const of = function of(x) {
       if (first.has(x.id)) return first.get(x.id);
       let best = [RANK[priorityOf(byId, x).value], place.get(x.id) ?? Infinity];
       if (!isTask(x)) {
@@ -152,8 +169,9 @@ export function planView(key, items, sort = "mine", now = Date.now()) {
       first.set(x.id, best);
       return best;
     };
+    const shown = (x) => RANK[priorityOf(byId, x).value];
     for (const [k, l] of mine) {
-      kids.set(k, l.map((x, i) => [x, of(x), i]).sort(([, a, i], [, b, j]) => a[0] - b[0] || (a[1] === b[1] ? i - j : a[1] - b[1])).map(([x]) => x));
+      kids.set(k, l.map((x, i) => [x, of(x), i, shown(x)]).sort(([, a, i, p], [, b, j, q]) => p - q || a[0] - b[0] || (a[1] === b[1] ? i - j : a[1] - b[1])).map(([x]) => x));
     }
   }
   return { items: list, byId, kids, mine, placed };
@@ -166,20 +184,42 @@ const isTask = (x) => x.level === "task" || !x.level;
 export function workPlaces(v) {
   const num = (x) => (typeof x.ref === "number" ? x.ref : Number.MAX_SAFE_INTEGER);
   const byRef = (lists) => {
-    const heads = lists.filter((l) => l.length).map((list) => ({ list, n: 0 })), out = [];
-    while (heads.length) {
-      let best = 0;
-      for (let h = 1; h < heads.length; h++) {
-        const a = heads[h].list[heads[h].n], b = heads[best].list[heads[best].n];
-        if (num(a) < num(b) || (num(a) === num(b) && idPlace(a.id) < idPlace(b.id))) best = h;
+    // One Task each, a Ship's own: a plain sort gives the same, where taking the first of hundreds each time does not fit a slice.
+    if (lists.every((l) => l.length < 2)) {
+      return lists.flat().sort((a, b) => {
+        if (num(a) !== num(b)) return num(a) - num(b);
+        const p = idPlace(a.id), q = idPlace(b.id);
+        return p < q ? -1 : p > q ? 1 : 0;
+      });
+    }
+    // The list whose next Task comes first, each time; of two alike the earlier list. A heap finds it: a plan half read has hundreds
+    // of lists, and going through them all for each Task took longer than one draw may (task P30.SS1.SH1.T98).
+    const heap = [], out = [];
+    const less = (p, q) => (p.num !== q.num ? p.num < q.num : p.id !== q.id ? p.id < q.id : p.i < q.i);
+    const head = (h) => { h.num = num(h.list[h.n]); h.id = idPlace(h.list[h.n].id); return h; };
+    const sink = (at) => {
+      for (;;) {
+        const l = 2 * at + 1, r = l + 1;
+        let m = at;
+        if (l < heap.length && less(heap[l], heap[m])) m = l;
+        if (r < heap.length && less(heap[r], heap[m])) m = r;
+        if (m === at) return;
+        [heap[at], heap[m]] = [heap[m], heap[at]];
+        at = m;
       }
-      const head = heads[best];
-      out.push(head.list[head.n++]);
-      if (head.n === head.list.length) heads.splice(best, 1);
+    };
+    lists.forEach((list, i) => { if (list.length) heap.push(head({ list, i, n: 0 })); });
+    for (let at = (heap.length >> 1) - 1; at >= 0; at--) sink(at);
+    while (heap.length) {
+      const h = heap[0];
+      out.push(h.list[h.n++]);
+      if (h.n < h.list.length) head(h);
+      else { const last = heap.pop(); if (heap.length) heap[0] = last; }
+      sink(0);
     }
     return out;
   };
-  const under = (k) => {
+  const under = function under(k) {
     const all = v.mine.get(k) ?? [], tasks = (x) => (isTask(x) ? [x] : under(x.id));
     return [...all.filter((x) => v.placed.has(x.id)).flatMap(tasks), ...byRef(all.filter((x) => !v.placed.has(x.id)).map(tasks))];
   };
@@ -200,6 +240,40 @@ export function withEdits(model, key, sort) {
   const children = new Map([...v.kids].map(([k, l]) => [k === "" ? null : k, l]));
   return { ...model, items: v.items, byId: v.byId, children, mine: v.mine, placed: v.placed, place: undefined };
 }
+
+// ------------------------------------------------------------ the owner's authorization (task P30.SS1.SH1.T109)
+/** A Task still to start: no decision, no REA task (the Director starts none), not done and not at work. */
+const toStart = (x) => x.level === "task" && !isDecision(x) && x.kind !== "rea" && !["doing", "review", "done"].includes(x.status);
+const isAuthorized = (x) => Boolean(x.authorized?.at) && !x.authorized.off;
+function tasksIn(view, item) {
+  if (item.level === "task") return [item];
+  if (item.level === "item") { const up = view.byId.get(item.parent); return up ? tasksIn(view, up) : []; } // it stands for its Task
+  return (view.kids.get(item.id) ?? []).flatMap((x) => tasksIn(view, x));
+}
+/**
+ * The Tasks a press on Start work covers: the item, the Task of a work item that is not done, or every one inside it, that is
+ * to start and not authorized yet.
+ */
+export const startable = (view, item) => (item.level === "item" && item.status === "done" ? [] : tasksIn(view, item).filter((x) => toStart(x) && !isAuthorized(x)));
+/** With no word from the Director for this long, a Task is not said to be starting. */
+export const DIRECTOR_MS = 5 * 60 * 1000;
+/**
+ * How an authorized Task stands: { at, state, words, started }, or null for one that is not authorized, waits for the owner's
+ * look or is done. A Task before it is named at once; the other reasons are the Director's, which looks once a minute.
+ */
+export function authOf(view, x, now = Date.now()) {
+  if (x.level !== "task" || !isAuthorized(x) || x.status === "review" || x.status === "done") return null;
+  const a = x.authorized, of = (state, words, started = false) => ({ at: a.at, state, words, started });
+  if (x.status === "doing") return of("working", "Working", true);
+  if (x.status === "blocked" && str(x.started) > a.at) return of("waiting", "Blocked", true);
+  const first = (Array.isArray(x.after) ? x.after : []).map((id) => view.byId.get(id)).filter((y) => y && y.status !== "done");
+  if (first.length && x.status !== "blocked") return of("waiting", `Waits for ${first.map((y) => `${y.id} "${y.title}"`).join(" and ")}`);
+  if (a.waits) return of("waiting", `Waits for ${a.waits}`);
+  const heard = Math.max(Date.parse(a.at) || 0, Date.parse(a.checked ?? "") || 0);
+  return now - heard > DIRECTOR_MS ? of("waiting", "Waits for the Director, which has not started it yet") : of("starting", "Starting");
+}
+/** The authorized Tasks of an item: [{ task, ...authOf }]. */
+export const authorizedIn = (view, item) => tasksIn(view, item).map((task) => ({ task, ...authOf(view, task) })).filter((x) => x.state);
 
 // ------------------------------------------------------------ moving a row
 /** Where `id` goes for "up", "down" or "top" among its siblings' ids: { ids, how: ["--above", id] | ... }, or null when it is there. */
@@ -269,7 +343,8 @@ export function whyNot(err, where = "") {
 
 /** One change to a project's plan at a time, in the order they were made. */
 function inTurn(key, work) {
-  const run = (E.queues.get(key) ?? Promise.resolve()).then(work);
+  holdRuntime(+1); // an update waits for it (modreg.js viewsOf)
+  const run = (E.queues.get(key) ?? Promise.resolve()).then(work).finally(() => holdRuntime(-1));
   E.queues.set(key, run.catch(() => {}));
   return run;
 }
@@ -305,6 +380,32 @@ export async function saveFields(ctx, item, changes, send, { where = "", redraw 
   }
   const why = r.ok ? null : whyNot(r.err, where);
   note(ctx.key, item.id, r.ok ? { state: "saved", what: names } : { state: "failed", what: names, why });
+  redraw();
+  return why;
+}
+
+/**
+ * Authorizes `tasks`, the ones inside `item` that are to start (`on`), or takes that back. Shown at once, as saveFields; what
+ * is saved needs no word of its own, since the panel then says the authorization itself.
+ */
+export async function saveAuthorized(ctx, item, tasks, on, send, { where = "", redraw = () => {} } = {}) {
+  const value = { at: new Date().toISOString(), ...(on ? {} : { off: true }) };
+  const mine = tasks.map((x) => {
+    const k = at(ctx.key, x.id), before = E.marks.get(k) ?? null;
+    const m = { value, was: before ? before.was : str(x.authorized?.at), before, saved: 0 };
+    E.marks.set(k, m);
+    return [k, m];
+  });
+  note(ctx.key, item.id, { state: "saving", what: ["authorized"] });
+  redraw();
+  const r = await inTurn(ctx.key, () => send(["task", "authorize", str(item.id), ...(on ? [] : ["--off"]), "--root", ctx.root])).catch((e) => ({ ok: false, err: str(e?.message ?? e) }));
+  for (const [k, m] of mine) {
+    if (r.ok) m.saved = Date.now();
+    else if (E.marks.get(k) === m) { if (m.before?.saved) E.marks.set(k, m.before); else E.marks.delete(k); }
+  }
+  const why = r.ok ? null : whyNot(r.err, where);
+  if (why) note(ctx.key, item.id, { state: "failed", what: ["authorized"], why });
+  else { E.notes.delete(at(ctx.key, item.id)); bump(); }
   redraw();
   return why;
 }
@@ -355,6 +456,7 @@ export async function readFull(key, read, { force = false, now = Date.now } = {}
 export const draftKey = (key, id) => `plan-edit|${key}|${id}`;
 export function packDraft(d) { return JSON.stringify({ title: str(d.title), desc: str(d.desc), priority: d.priority ?? null, base: d.base }); }
 export function unpackDraft(text) {
+  if (!text) return null; // most rows: a parse that throws, twice a row, took a third of the Plan page's draw (task P30.SS1.SH1.T98)
   try {
     const d = JSON.parse(text);
     return d && typeof d.title === "string" && typeof d.desc === "string" && d.base ? d : null;
@@ -386,5 +488,6 @@ export function clashesOf(d, item) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planedit.js";
-import { registerMod } from "./modreg.js";
+import { holdRuntime, registerMod } from "./modreg.js";
+import { isDecision } from "./counts.js";
 registerMod("planedit", SELF_MOD);

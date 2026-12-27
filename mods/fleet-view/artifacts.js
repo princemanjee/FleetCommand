@@ -9,13 +9,13 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
-import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { moving, view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, TASK_EN, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListReady, everyPageRead } from "./lib.js";
+import { DEFAULT_LABELS, levelNames, plural, LEVELS, rollUpStatuses, rolledUp, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 import { planCtx, planView, isShort, fullPlan, editVersion, heldPlan, GONE } from "./planedit.js";
-import { planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
+import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, followAuthorized, planRow, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, labelsFor, planSaved, resumeEdit } from "./planeditview.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
@@ -119,7 +119,9 @@ export function demoArtifacts() {
     level: x.kind === "epic" ? "epic" : "task", parent: x.epic ?? null }));
   return [spacedockPlanEntry({ name: DEMO_PROJECT.name, slug: DEMO_PROJECT.slug, path: DEMO_PROJECT.dir, fleet: "local" }, items)];
 }
-export async function loadArtifacts(force = false) {
+// Task P30.SS1.SH1.T64: `A.unread` while the copy the plans are listed from is not in: nothing is listed then, the plans of
+// before stay, and the next draw tries again. An empty list read too early said "No plans yet" on a slow PC.
+export async function loadArtifacts(force = false, waitMs = 5000) {
   if (demo()) {
     A.list = demoArtifacts();
     if (!A.list.some((x) => x.key === A.sel)) A.sel = A.list[0]?.key ?? null;
@@ -130,7 +132,8 @@ export async function loadArtifacts(force = false) {
   if (!force && Date.now() - A.at < EVERY) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();
-  if (liveListed()) await liveListReady(); // an early read found no plan and kept that (task P30.SS1.SH1.T19)
+  A.unread = !(await liveListReady(waitMs)); // an early read found no plan and kept that (task P30.SS1.SH1.T19)
+  if (A.unread) { A.busy = 0; return; }
   try {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
@@ -242,12 +245,39 @@ export function cardText(r) {
 // open/closed rows apart. Epics start open. A click on a row opens the item in its panel and its branch below it; a second
 // click closes the branch. `edit` ({ host, ctx, why, cx }) says where the plan is written (`ctx`), so its items can be
 // changed and moved (task P30.SS1.SH1.T62); without it the tree is read only.
+// The Tasks an "n of m done" holds, as the Plan page counts them (buildPlanModel): no decision kept in the plan and no
+// Task closed as a duplicate (task P30.SS1.SH1.T103). Both are still listed and drawn.
+const isCounted = (x) => isTaskItem(x) && !isClosedDuplicate(x);
+// Each item's Tasks (all, done) and how many items each level has, counted once per view of the plan (task P30.SS1.SH1.T98).
+const TALLIED = new WeakMap();
+function tallied(view) {
+  const had = TALLIED.get(view);
+  if (had) return had;
+  const { items, kids } = view, roll = new Map();
+  const count = function count(x) {
+    const c = kids.get(x.id) ?? [];
+    let r;
+    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
+    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
+    if (x.level === "task") r = isCounted(x) ? { n: 1, d: x.status === "done" ? 1 : 0 } : { n: 0, d: 0 };
+    else if (!c.length) r = { n: 0, d: 0 };
+    else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
+    roll.set(x.id, r);
+    return r;
+  };
+  (kids.get("") ?? []).forEach(count);
+  if (kids.size) for (const x of items) if (x.level === "item") count(x);
+  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]));
+  const x = { roll, totals };
+  TALLIED.set(view, x);
+  return x;
+}
 function planObj(items, ns, labels, { host = null, ctx = null, why = "", refresh = null } = {}) {
   const sort = planSort();
   // Worked out once per plan, change and sort, not on every draw: a plan holds thousands of items.
   const sig = `${editVersion()}|${sort}|${Math.floor(Date.now() / 60000)}`;
   A.views ??= {};
-  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rollUpStatuses(items), sort) };
+  if (A.views[ns]?.of !== items || A.views[ns].sig !== sig) A.views[ns] = { of: items, sig, view: planView(ctx?.key ?? null, rolledUp(items), sort) };
   const words = levelNames(labels);
   return { host, ns, ctx, why, sort, view: A.views[ns].view, sel: A.pick[ns] ?? null, names: (l) => words[l] ?? l,
     pick: (id) => { A.pick[ns] = id; }, close: (cx) => { delete A.pick[ns]; cx.notify(); }, refresh: refresh ?? (() => {}) };
@@ -271,30 +301,17 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
   const kids = o.view.kids;
   const open = (A.open[ns] ??= {});
   const isOpen = (x) => open[x.id] ?? (x.level === "epic");
-  const roll = new Map();
-  const count = (x) => {
-    const c = kids.get(x.id) ?? [];
-    let r;
-    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
-    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
-    if (x.level === "task") r = { n: 1, d: x.status === "done" ? 1 : 0 };
-    else if (!c.length) r = { n: 0, d: 0 };
-    else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
-    roll.set(x.id, r);
-    return r;
-  };
+  const { roll, totals } = tallied(o.view);
   const roots = kids.get("") ?? [];
-  roots.forEach(count);
-  if (kids.size) for (const x of items) if (x.level === "item") count(x);
-  const rows = [];
-  const walk = (x, guides, last, depth) => {
-    rows.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
+  const every = [];
+  const walk = function walk(x, guides, last, depth) {
+    every.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
     if (!isOpen(x)) return;
     const c = kids.get(x.id) ?? [];
     c.forEach((y, i) => walk(y, depth ? `${guides}${last ? "   " : "│  "}` : "", i === c.length - 1, depth + 1));
   };
   roots.forEach((x) => walk(x, "", true, 0));
-  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const most = A.most?.[ns] ?? ROWS, rows = every.slice(0, most);
   const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
   const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
   const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
@@ -343,7 +360,8 @@ export function planTree(t, items, ns, labels = null, edit = {}) {
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
       .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs)
-        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense)))
+        .child(planRows(o, t, rows.map(({ x, depth }) => ({ id: x.id, parent: x.parent, depth })), rows.map(row), T.h.rowDense))
+        .when(every.length > most, (el) => el.child(moreRows(t, ns, every.length - most, () => { (A.most ??= {})[ns] = most + ROWS; }))))
       .when(Boolean(panel), (el) => el.child(card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).child(panel))));
 }
 
@@ -376,9 +394,10 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const o = planObj(items, ns, labels, edit);
   items = o.view.items;
   const name = o.names, { kids, byId } = o.view;
-  const tasksOf = (x) => (x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap(tasksOf));
+  // What is drawn and listed under an item; its numbers are those of them that count (isCounted).
+  const tasksOf = function tasksOf(x) { return x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap((y) => tasksOf(y)); };
   const hot = (s) => s === "doing" || s === "review";
-  const sum = (x) => mapSum(x, tasksOf(x));
+  const sum = (x) => mapSum(x, tasksOf(x).filter(isCounted));
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const sel = o.sel;
   const show = (id) => (_e, cx) => { if (sel === id) { o.close(cx); return; } o.pick(id); resumeEdit(o, id); cx.notify(); };
@@ -387,12 +406,12 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null, edit
   const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
   const path = (x) => { const out = []; for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) out.unshift(`${name(p.level)} ${short(p)}`); return out.join(" \u203a "); };
   const roots = kids.get("") ?? [];
-  const allTasks = items.filter((x) => x.level === "task");
+  const allTasks = items.filter(isCounted);
   const attacked = allTasks.filter((x) => hot(x.status));
   const done = allTasks.filter((x) => x.status === "done").length;
   const selX = sel ? byId.get(sel) : null;
   const selShip = !selX ? null : selX.level === "task" ? byId.get(selX.parent) : tasksOf(selX).length ? selX : null;
-  const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX) : [];
+  const selTasks = selX && selX.level !== "task" && selX.level !== "item" ? tasksOf(selX).filter(isCounted) : [];
   const panel = openPanel(o, t, selTasks.length ? doneText(selTasks.filter((x) => x.status === "done").length, selTasks.length) : "");
 
   // ---- geometry: one cell for each Planet
@@ -593,13 +612,16 @@ export function artifactSourceLabel(a, project, own) {
   return "this report's breakdown file";
 }
 
+// Whether there is no plan to show: only once the plans were read.
+export const plansNone = () => !A.list.length && Boolean(A.at) && !A.unread && everyPageRead();
+
 // ------------------------------------------------------------ view
 export function artifactsView(ws, t, cx) {
   if (!A.at && !A.busy) cx.spawn(async (cx) => { await loadArtifacts(); cx.notify(); });
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;
-  if (!list.length) return empty(t, A.at && everyPageRead() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
+  if (!list.length) return empty(t, plansNone() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     const next = pickArtifactSelection(list, want, A.sel);
@@ -626,7 +648,7 @@ export function artifactsView(ws, t, cx) {
   // A project the page has only the short rows of (no details, no work items) is read whole from its plan file (P30.SS1.SH1.T62).
   const short = Boolean(a.ctx) && isShort(arr(body.tree));
   if (short) wantFull(a.ctx, cx);
-  const tree = own ? own.tree : short ? fullPlan(a.ctx.key)?.items ?? body.tree : arr(body.tree);
+  const tree = own ? own.tree : followAuthorized(a.gone ? null : a.ctx, short ? fullPlan(a.ctx.key)?.items ?? body.tree : arr(body.tree), body.at, cx);
   const edit = { host: ws, ctx: a.ctx ?? null, why: a.ctx ? "" : "This breakdown belongs to a report, so it cannot be changed here. Open the project's own plan in the list to edit it.",
     refresh: (cx) => { planSaved(a.ctx, cx); A.at = 0; ws.reload?.(cx); } };
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };

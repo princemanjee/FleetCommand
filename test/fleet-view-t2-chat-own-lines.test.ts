@@ -257,6 +257,11 @@ describe("a line the Fleet Admiral sends shows at once (P4.SS1.SH1.T2: shown lat
     const [e] = c.visible();
     expect(e.text).toBe("lost line");
     expect(lib.sentLineState(e).kind).toBe("failed");
+    // It is kept for every chat of the window: ended here, or the next test file in this process lists it too.
+    const keep = await import(
+      pathToFileURL(joinPath(p, modDir, "ownerkeep.js")).href
+    );
+    await keep.sentSuperseded(e.input, "test over");
   });
 
   it("a line sent twice is kept until the ledger has the second copy", () => {

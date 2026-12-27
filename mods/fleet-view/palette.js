@@ -14,7 +14,7 @@ import { theme, props, closeOverlay, shared, setShared, keys, run, window as win
 import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
-  isEngineProject, toast, stopAgentTerminal, fmRefresh,
+  isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
   agentsText,
 } from "./lib.js";
@@ -33,6 +33,13 @@ export const PALETTE_H = 8 + 36 + 6 + LIST_H + 4 + 26;
 
 // ------------------------------------------------------------ actions (also mod commands)
 const goView = (fn) => () => { fn(); showCenter("mp-view"); };
+// What "Stop agent" does, for the palette's action and for a check's "agent-stop:" command: the agent's program
+// and everything it started end (ticket W5, stopTree in lib.js), and the outcome is said.
+function pressStop(p, name, live) {
+  const said = (err) => { if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name); fmRefresh(); } };
+  if (isEngineProject(p)) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, name); return stopTreeFor(p, name, live.address); }).then(said);
+  return stopAgentTerminal(p, name, live).then(said);
+}
 const firstProject = async () => {
   const cur = currentSlug();
   if (cur && isEngineProject(cur) && !(await loadProject(cur).catch(() => null))?.loose) return cur;
@@ -46,7 +53,7 @@ export const ACTIONS = [
   { cmd: "new-assimilation", title: "New Assimilation", icon: "box", words: "create borg rea species scan understand outcome", go: () => openForm("assimilation", {}) },
   ...(engineHas("vm", "add") ? [{ cmd: "add-machine", title: "Add machine", icon: "server", words: "vm ssh host", go: () => openForm("vm-add", {}) }] : []),
   { cmd: "add-secret", title: "Add secret", icon: "key", words: "token password credential", go: () => openForm("secret-add", {}) },
-  { cmd: "chat-full", title: "Toggle chat full width", icon: "maximize", words: "conversation expand", go: () => setShared("mp.chatFull", !shared("mp.chatFull")) },
+  { cmd: "chat-full", title: "Toggle chat full width", icon: "maximize", words: "conversation expand", go: () => modOf("toolbar", () => import("./toolbar.js")).then((m) => m.toggleFullChat()) },
   { cmd: "focus-sidebar", title: "Explorer: Projects", icon: "layers", words: "focus sidebar tree navigate", go: () => runNav("focus-sidebar") },
   { cmd: "explorer-machines", title: "Explorer: Machines", icon: "server", words: "focus sidebar tree vm hosts", go: () => runNav("explorer-machines") },
   { cmd: "explorer-agents", title: "Explorer: Agents", icon: "bot", words: "focus sidebar tree loose", go: () => runNav("explorer-agents") },
@@ -56,6 +63,8 @@ export const ACTIONS = [
   { cmd: "zone-next", title: "Focus next zone", icon: "compass", words: "f6 focus part region", go: () => runNav("zone-next") },
   // The header's First Mate button, by name (the column opens at once: a command has no view to animate in).
   { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => modOf("toolbar", () => import("./toolbar.js")).then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
+  // The header's First Mate terminal button, without the pointer (task P30.SS2.SH4.T5: a check shows a terminal over a page).
+  { cmd: "first-mate-terminal", title: "Show the First Mate's terminal", icon: "terminal", words: "first mate fm terminal show supervisor", go: () => modOf("lib", () => import("./lib.js")).then((m) => m.showFirstMate()) },
   { cmd: "focus-chat", title: "Focus chat composer", icon: "messages", words: "chat message type", go: () => runNav("focus-chat") },
   { cmd: "shortcuts", title: "Keyboard shortcuts", icon: "list", words: "keys hotkeys help ? cheat sheet", inline: "keys", go: () => openPaletteWith({ mode: "keys" }) },
   { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => modOf("tour", () => import("./tour.js")).then((m) => m.startTour()) },
@@ -75,7 +84,7 @@ export const VIEWS = [
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
   { cmd: "tokens", title: "Tokens & Access", icon: "key", words: "secrets credentials passwords keys", go: goView(openSecrets) },
-  { cmd: "topology", title: "Fleet topology", icon: "layers", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
+  { cmd: "topology", title: "Fleet topology", icon: "network", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
   { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
@@ -103,8 +112,20 @@ export function runCommand(c) {
   const fm = /^failure:(.+)$/.exec(String(c));
   if (fm) { modOf("waste", () => import("./waste.js")).then((m) => m.openWasteDetail(fm[1].trim())); return; }
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
+  // What each part last drew, for a proof of the real window to read (lib.js seen; task P30.SS2.SH4.T5).
+  if (c === "probe") { modOf("lib", () => import("./lib.js")).then((m) => setShared("mp.devSeen", { ...m.seenParts(), at: Date.now() })); return; }
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
+  // "words:<tag>": a check's own window says the words each part drew (words.js; task P30.SS2.SH1.T1). Nothing elsewhere.
+  const wm = /^words:(.+)$/.exec(String(c));
+  // With them the app's own list of pages (the views below, a spacedock's tabs, a machine's tabs): the check holds its
+  // rows against this list, so a page added here and not checked there is said.
+  if (wm) {
+    Promise.all([modOf("words", () => import("./words.js")), modOf("toolbar", () => import("./toolbar.js"))])
+      .then(([m, tb]) => m.sayWords(wm[1], { pages: { views: VIEWS.map((v) => ({ cmd: v.cmd, title: v.title })), project: tb.PROJECT_TABS, vm: tb.VM_TABS } }))
+      .catch(() => {});
+    return;
+  }
   // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
   const ga = /^go-agent:(.+)\|(.+)$/.exec(String(c));
   if (ga) {
@@ -159,6 +180,19 @@ export function runCommand(c) {
   // button, so a check can drive the real window (task P10.SS1.SH1.T232). Agents opens the list, never the dialog.
   if (c === "click-agents") { modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")); return; }
   if (c === "click-new-loose-agent") { openForm("loose-agent", {}); return; }
+  // "agent-stop:<spacedock>/<agent>" stops that agent as "Stop agent" does, without the pointer, so a check can
+  // drive the real window (task P30.SS2.SH5.T5).
+  const st = /^agent-stop[:=]([^/]+)\/(.+)$/.exec(String(c));
+  if (st) {
+    const slug = cachedSpacedock(st[1].trim())?.slug ?? st[1].trim();
+    const name = st[2].trim();
+    loadProject(slug).then((full) => {
+      const live = full ? liveAgent(full, name) : null;
+      if (!live) { toast(`${name} is not running`, "Nothing was stopped.", "info"); return null; }
+      return pressStop(full, name, live);
+    }).catch((e) => toast(`Could not stop ${name}`, String(e?.message ?? e), "error"));
+    return;
+  }
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
   // "access-flip:<spacedock>/<agent>/<machine>[/sudo]" opens that agent's page and flips its Access (or Sudo) switch for
@@ -199,6 +233,24 @@ export function runCommand(c) {
     selectProject(slug, "tasks");
     modOf("taskpanel", () => import("./taskpanel.js")).then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return modOf("review", () => import("./review.js")); })
       .then((m) => m.devChanges(slug, ch[2].trim(), ch[3], ch[4] ?? "")).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
+  // "task-start:<spacedock>|<task id>" opens the Task's Terminal tab and presses its Start agent button, so a check can
+  // show the real window without the pointer (task P30.SS2.SH5.T4).
+  // A third part, "|build", presses Start as build; "|use" presses the refusal's Use button.
+  const ts = /^task-start[:=]([^|]+)\|([^|]+)(?:\|(build|use))?$/.exec(String(c));
+  if (ts) {
+    const slug = cachedSpacedock(ts[1].trim())?.slug ?? ts[1].trim();
+    const id = ts[2].trim();
+    selectProject(slug, "tasks");
+    modOf("taskpanel", () => import("./taskpanel.js")).then(async (m) => {
+      m.openTaskPanel(slug, id, "terminal");
+      const full = await loadProject(slug);
+      const x = full?.tasks?.find((y) => String(y.id) === id);
+      if (x && ts[3] === "use") (await modOf("lib", () => import("./lib.js"))).useFitTemplate(full, x.id);
+      else if (x) m.startTaskAgent(full, x, ts[3]);
+    }).catch(() => {});
     showCenter("mp-view");
     return;
   }
@@ -456,10 +508,7 @@ export class Palette {
           go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
         const own = isEngineProject(p);
         if (!p.loose && full && (own || live || full.fm)) out.push(live
-          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => {
-            if (own) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
-            return stopAgentTerminal(full, a.name, live).then((err) => { if (err) toast(`Could not stop ${a.name}`, err, "error"); else { toast(`Stopped ${a.name}`, "", "success"); fmRefresh(); } });
-          } }
+          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => pressStop(full, a.name, live) }
           : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
           : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${a.name}`, sub: on(p.name), icon: "play", words: "run launch", go: () => startAgent(full, a) });
       }

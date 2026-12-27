@@ -17,6 +17,9 @@
 //     has it signed in: it is never routed round a refusal.
 //   - A class's cap counts its agents on every machine together; a cloud class with no cap is
 //     never started. The fallback route is bounded by each machine's local slots.
+//   - A Task the owner authorized (`fleetctl task authorize`, task P30.SS1.SH1.T109) goes before every other, starts from
+//     backlog too, and starts in a project whose charter has start = false, where nothing else does. Every rule above
+//     holds for it. While it waits, its mark in the plan says for what.
 // Standard library only.
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,6 +39,16 @@ import {
   loadCharter,
   SHIP_CLASSES,
 } from "./charter.ts";
+import {
+  type ActiveTask,
+  activeTasks,
+  clashWith,
+  comparableFiles,
+  fewFiles,
+  noFilesLine,
+  sameFiles,
+  taskFiles,
+} from "./clashes.ts";
 import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
 import {
   type Asked,
@@ -43,9 +56,15 @@ import {
   DIRECTOR_SENDER,
   type DirectorQuestion,
   type FirstMateTarget,
+  machineOfQuestion,
+  NotSentError,
   questionLine,
+  questionMachine,
+  questionRequest,
+  readQuestions,
   recordHandOff,
   type Told,
+  type Tried,
   type WaitingFor,
 } from "./director-handoff.ts";
 import {
@@ -65,6 +84,7 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
+import { hasTryItSteps, startsAsScout } from "./dispatch-template.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -77,7 +97,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
-import { ackInbox, sendInbox } from "./inbox.ts";
+import { ackInbox, listInbox, sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -91,7 +111,15 @@ import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { startRefusal } from "./plan-gate.ts";
 import { countedPriority, priorityRank } from "./plan-order.ts";
-import { findItem, type PlanItem, readPlan, setItem } from "./plan-store.ts";
+import {
+  findItem,
+  isAuthorized,
+  type Plan,
+  type PlanItem,
+  readPlan,
+  sayWaits,
+  setItem,
+} from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { readyTasksFor } from "./supervisor.ts";
@@ -101,6 +129,7 @@ import {
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
 import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -146,6 +175,10 @@ export interface ReadyTask {
   modelClass?: string;
   /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
   avoidLocal?: boolean;
+  /** The files it says it will change (task P30.SS1.SH1.T92); absent for one that changes none. */
+  files?: string[];
+  /** The owner authorized its start (task P30.SS1.SH1.T109). */
+  authorized?: true;
 }
 
 /**
@@ -240,13 +273,15 @@ interface Route {
   model?: string;
 }
 
-/** Sort ready Tasks of every spacedock together: priority first, then the order each plan gave. */
+/** Sort ready Tasks of every spacedock together: what the owner authorized, then priority, then the order each plan gave. */
 export function byPriority(tasks: readonly ReadyTask[]): ReadyTask[] {
   return tasks
     .map((t, i) => ({ t, i }))
     .sort(
       (a, b) =>
-        priorityRank(a.t.priority) - priorityRank(b.t.priority) || a.i - b.i,
+        Number(b.t.authorized === true) - Number(a.t.authorized === true) ||
+        priorityRank(a.t.priority) - priorityRank(b.t.priority) ||
+        a.i - b.i,
     )
     .map((x) => x.t);
 }
@@ -376,6 +411,22 @@ export function planStarts(input: PlanInput): {
   const skips: Skip[] = [];
 
   for (const task of input.tasks) {
+    // Two ready Tasks that change the same files do not start in one pass (task P30.SS1.SH1.T92).
+    const beside = clashWith(
+      task.id,
+      task.files ?? [],
+      starts
+        .filter((s) => s.task.root === task.root)
+        .map((s) => ({
+          task: s.task.id,
+          status: "starts now",
+          files: s.task.files ?? [],
+        })),
+    );
+    if (beside !== undefined) {
+      skips.push({ task, why: beside });
+      continue;
+    }
     const routes = routesFor(def, task);
     const notes: string[] = [];
     const note = (s: string) => {
@@ -670,8 +721,8 @@ function templateModelOf(
 }
 
 /**
- * The Director's ready Tasks of one plan: `todo`, dependencies done, nobody assigned, not held, not
- * a REA task, and no live agent on it already.
+ * The Director's ready Tasks of one plan: `todo` (or in backlog and authorized by the owner), dependencies
+ * done, nobody assigned, not held, not a REA task, and no live agent on it already.
  */
 export function readyForDirector(
   plan: Parameters<typeof readyTasksFor>[0],
@@ -684,7 +735,13 @@ export function readyForDirector(
   ) => templateModelOf(root, slug),
 ): ReadyTask[] {
   const byId = new Map(plan.items.map((i) => [i.id, i]));
-  return readyTasksFor(plan)
+  const asked: Plan = {
+    ...plan,
+    items: plan.items.map((i) =>
+      i.status === "backlog" && isAuthorized(i) ? { ...i, status: "todo" } : i,
+    ),
+  };
+  return readyTasksFor(asked)
     .filter(
       (i) =>
         (i.assignee === undefined || i.assignee === "") &&
@@ -706,8 +763,93 @@ export function readyForDirector(
         priority: countedPriority(plan, i, byId).priority,
         ...(cls === undefined ? {} : { namesClass: cls }),
         ...(i.machine === undefined ? {} : { machine: i.machine }),
+        ...(isAuthorized(i) ? { authorized: true as const } : {}),
       };
     });
+}
+
+// ---------------------------------------------------------------------------
+// What an authorized Task waits for (task P30.SS1.SH1.T109), in words that follow "Waits for". They change only when the
+// reason does, so no count or amount of memory is in them: each change is a write of the plan.
+
+const named = (plan: Plan, id: string): string => {
+  const title = plan.items.find((i) => i.id === id)?.title;
+  return title === undefined ? id : `${id} "${title}"`;
+};
+const several = (words: string[], last = "and"): string =>
+  words.length < 2
+    ? words.join("")
+    : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
+
+/** The Tasks among `others` that change a file of `files`, or undefined when none does. */
+function sharesWith(
+  plan: Plan,
+  task: string,
+  files: readonly string[],
+  others: readonly ActiveTask[],
+): string | undefined {
+  const parts = others.flatMap((a) => {
+    const same = a.files.filter((f) => files.some((m) => sameFiles(m, f)));
+    return a.task === task || same.length === 0
+      ? []
+      : [`${named(plan, a.task)}, which changes ${fewFiles(same, 3)} too`];
+  });
+  return parts.length === 0 ? undefined : several(parts);
+}
+
+/** Why a Task that could be started otherwise is not ready: it is blocked, comes after another, or somebody has it. */
+function notReady(plan: Plan, i: PlanItem): string | undefined {
+  if (i.status === "blocked")
+    return `unblocking: it is blocked${i.blocked_reason === undefined ? "" : ` (${i.blocked_reason})`}`;
+  const after = (i.after ?? []).filter((id) => {
+    const t = plan.items.find((x) => x.id === id);
+    return t !== undefined && t.status !== "done";
+  });
+  if (after.length > 0) return several(after.map((id) => named(plan, id)));
+  if (i.assignee !== undefined && i.assignee !== "")
+    return `${i.assignee}, who has it`;
+  return undefined;
+}
+
+/** What the First Mate has to add before a Task can start, or undefined when nothing is missing. */
+function missingWords(item: PlanItem): string | undefined {
+  const lacks = [
+    ...(taskFiles(item.desc) === undefined ? ["file list"] : []),
+    ...(hasTryItSteps(item.desc) ? [] : ["try-it steps"]),
+  ];
+  return lacks.length === 0 ? undefined : several(lacks);
+}
+
+/** A skip of the planner in plain words. */
+function placeWords(k: Skip): string {
+  if (k.cause === undefined) {
+    if (k.why.includes("is at its model cap"))
+      return `room for another ${k.task.model} agent`;
+    return k.why.includes("first login check")
+      ? "the first sign-in check of a machine"
+      : "room for an agent";
+  }
+  return several(
+    k.cause.split("+").map((c) => {
+      const at = c.indexOf(":");
+      const what = c.slice(at + 1);
+      switch (at < 0 ? c : c.slice(0, at)) {
+        case "login":
+          return `${what} to be signed in`;
+        case "machine":
+          return `${what} to take work again`;
+        case "route-off":
+          return `the route ${what} to be turned on`;
+        case "no-cap":
+          return `a limit for ${what} in the charter`;
+        case "no-machine":
+          return `the machine ${what}, which the charter does not name`;
+        default:
+          return "a machine that may run it";
+      }
+    }),
+    "or",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -741,6 +883,7 @@ export function readLoginBook(fleetHome: string): LoginBook {
 export function writeLoginBook(fleetHome: string, book: LoginBook): void {
   const file = loginBookPath(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
+  refuseRealWrite(file, "the real fleet home");
   writeFileSync(file, `${JSON.stringify(book, null, 2)}\n`);
 }
 
@@ -803,6 +946,50 @@ const lastLine = (s: string): string =>
     .map((l) => l.trim())
     .filter((l) => l !== "")
     .at(-1) ?? "";
+
+/** Runs a fleetctl command on another machine, by that machine's own fleetctl. */
+export const fleetctlOnMachine = (
+  core: string,
+  args: string[],
+): Promise<{ code: number | null; out: string }> =>
+  runProgram([...selfCommand(), "--fleet", core, ...args], 120_000);
+
+/** The number of the message that carries a request id, when it is still to be handled. */
+const lineOf = (
+  messages: readonly { num: number; request: string; handled?: boolean }[],
+  request: string,
+): number | undefined =>
+  messages.find((m) => m.request === request && m.handled !== true)?.num;
+
+/**
+ * The core name of the other machine whose Director holds a question, from its id; undefined when it is this
+ * machine's own, or an id from before ids named a machine.
+ */
+export function questionHolder(
+  id: string,
+  fleetHome: string,
+  self: string = thisSector({ fleetHome }),
+): string | undefined {
+  const named = machineOfQuestion(id);
+  if (named === undefined || named === questionMachine(self)) return undefined;
+  const low = id.toLowerCase();
+  if (readQuestions(fleetHome).some((q) => q.id.toLowerCase() === low))
+    return undefined;
+  for (const s of listSpacedocks({ fleetHome })) {
+    if (!s.exists || s.status === "paused") continue;
+    let def: DirectorDef | undefined;
+    try {
+      def = loadCharter(s.path).charter.director;
+    } catch {
+      continue; // not a readable charter: the next spacedock
+    }
+    if (def === undefined) continue;
+    const m = def.machines.find((x) => questionMachine(x.name) === named);
+    if (m === undefined) break;
+    return isSelfMachine(m, self) ? undefined : coreName(m);
+  }
+  return named;
+}
 
 /** Finds a program: its full path (null when nowhere) and the PATH to run it with. */
 export type FindLoginProgram = (program: string) => {
@@ -1083,16 +1270,21 @@ export interface DirectorDeps {
   closeWorker?: (address: string) => Promise<void>;
   /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
   releaseTask?: (root: string, id: string) => Promise<void>;
+  /** Runs a fleetctl command on another machine; default `fleetctlOnMachine`. */
+  fleetctlOn?: (
+    core: string,
+    args: string[],
+  ) => Promise<{ code: number | null; out: string }>;
   /**
    * Puts a question's line in the inbox of the First Mate on a machine (task P28.SS1.SH1.T2) and rejects when it
    * could not; default: this machine's inbox, or another machine's through its own fleetctl.
    */
   tellFirstMate?: (
-    target: FirstMateTarget,
+    target: Tried,
     q: DirectorQuestion,
   ) => Promise<{ root: string; inbox: string; num: number }>;
-  /** Clears a line told earlier, once its question is answered or closed; default: an inbox acknowledge there. */
-  clearTold?: (told: Told) => Promise<void>;
+  /** Clears a question's line, once it is answered or closed; default: an inbox acknowledge there. */
+  clearTold?: (line: Told | Tried, q: DirectorQuestion) => Promise<void>;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
@@ -1181,6 +1373,17 @@ export function directorSettings(
     review,
     ended,
   };
+}
+
+/** Whether a project has a Task the owner authorized that is not done. */
+function hasAuthorized(root: string): boolean {
+  try {
+    return (readPlan(root)?.items ?? []).some(
+      (i) => i.status !== "done" && isAuthorized(i),
+    );
+  } catch {
+    return false; // unreadable now: the next pass asks again
+  }
 }
 
 const taskKey = (t: ReadyTask) => `${t.spacedock}#${t.id}`;
@@ -1366,7 +1569,7 @@ export async function runDirectorPass(
   const now = deps.now ?? Date.now();
   const self = deps.self ?? thisSector({ fleetHome });
   const settings = directorSettings(fleetHome, now);
-  const { from, docks, review } = settings;
+  const { from, review } = settings;
   // An override that ended is already out of the charter; the log says the normal value applies again.
   for (const { root, override: e } of settings.ended)
     await note(
@@ -1391,6 +1594,18 @@ export async function runDirectorPass(
       raised: [],
       asked: [],
     };
+
+  // Where automatic starts are off, only what the owner authorized starts (task P30.SS1.SH1.T109).
+  const docks: { name: string; root: string; byWord?: true }[] = [
+    ...settings.docks,
+    ...review
+      .filter(
+        (r) =>
+          !settings.docks.some((d) => d.root === r.root) &&
+          hasAuthorized(r.root),
+      )
+      .map((r) => ({ ...r, byWord: true as const })),
+  ];
 
   // The timed overrides still in force change the numbers used below, never the charter's own values.
   const def = applyOverrides(settings.def, now, SHIP_CLASSES);
@@ -1527,6 +1742,32 @@ export async function runDirectorPass(
   const ready: ReadyTask[] = [];
   const unplanned: Skip[] = [];
   const unread: { name: string; root: string }[] = [];
+  const plans = new Map<string, Plan>();
+  // What each authorized Task waits for, by project folder; undefined: nothing, it starts.
+  const said = new Map<string, Map<string, string | undefined>>();
+  const say = (root: string, id: string, waits: string | undefined) => {
+    const of = said.get(root) ?? new Map<string, string | undefined>();
+    said.set(root, of.set(id, waits));
+  };
+  /** Writes what changed; a plan that cannot be written now is written on a later pass. */
+  const writeSaid = async () => {
+    for (const [root, of] of said) {
+      const items = plans.get(root)?.items ?? [];
+      const news = new Map(
+        [...of].filter(
+          ([id, w]) => items.find((i) => i.id === id)?.authorized?.waits !== w,
+        ),
+      );
+      if (o.dryRun === true || news.size === 0) continue;
+      try {
+        await sayWaits(root, news, { planNow: () => new Date(now) });
+      } catch (e) {
+        deps.log?.(
+          `director: could not write what ${[...news.keys()].join(", ")} wait for: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+  };
   for (const d of docks) {
     let plan: ReturnType<typeof readPlan>;
     try {
@@ -1537,9 +1778,18 @@ export async function runDirectorPass(
       continue;
     }
     if (plan === undefined) continue;
+    plans.set(d.root, plan);
+    for (const i of plan.items) {
+      if (!isAuthorized(i) || liveTasks.has(`${d.name}#${i.id}`)) continue;
+      if (!["backlog", "todo", "blocked"].includes(i.status)) continue;
+      const why = notReady(plan, i);
+      if (why !== undefined) say(d.root, i.id, why);
+    }
+    let active: ActiveTask[] | undefined;
     for (const t of readyForDirector(plan, d.name, d.root, (id) =>
       liveTasks.has(`${d.name}#${id}`),
     )) {
+      if (d.byWord === true && t.authorized !== true) continue;
       const failed = rt.failedAt.get(taskKey(t));
       if (failed !== undefined && now - failed < START_RETRY_MS) continue;
       // Dispatch would refuse it (task P30.SS1.SH1.T40): said once as a skip, never tried pass after pass.
@@ -1548,9 +1798,63 @@ export async function runDirectorPass(
       });
       if (refusal !== undefined) {
         unplanned.push({ task: t, why: refusal });
+        if (t.authorized === true)
+          say(
+            d.root,
+            t.id,
+            "the project's plan: a spec the owner approved, and a named epic, feature and sprint with work items",
+          );
         continue;
       }
-      ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
+      const local = cloudOnly.has(taskKey(t)) ? { avoidLocal: true } : {};
+      const item = findItem(plan, t.id);
+      if (startsAsScout(d.root, item)) {
+        ready.push({ ...t, ...local });
+        continue;
+      }
+      // One the owner authorized needs both lists dispatch and a reviewer need: the First Mate is asked for them, once.
+      const missing = t.authorized === true ? missingWords(item) : undefined;
+      if (missing !== undefined) {
+        const waits = `its ${missing}; the First Mate was asked to add ${missing === "file list" ? "it" : "them"}`;
+        const why = `${t.id} "${t.title}" is authorized by the owner and cannot start: it has no ${missing}. Add what is missing with fleetctl plan set ${t.id} --files "<file or folder>, ..." and, in its description, Try it: 1. <step>`;
+        unplanned.push({ task: t, why });
+        say(d.root, t.id, waits);
+        if (o.dryRun !== true && item.authorized?.waits !== waits)
+          enqueueWake(wakeQueuePaths(fleetHome), {
+            id: `authorized-${d.name}-${t.id}-${item.authorized?.at}`,
+            ts: new Date(now).toISOString(),
+            spacedock: d.name,
+            state: "blocked",
+            line: why,
+            reason: "terminal-verb",
+          });
+        continue;
+      }
+      // Nor one that changes the files of an unmerged Task, or does not say what it changes (task P30.SS1.SH1.T92).
+      const listed = taskFiles(item.desc);
+      let files: string[] = [];
+      let clash: string | undefined;
+      if (listed === undefined) clash = noFilesLine(t.id);
+      else
+        try {
+          files = await comparableFiles(d.root, listed);
+          if (files.length > 0) {
+            active ??= await activeTasks(d.root, plan);
+            clash = clashWith(t.id, files, active);
+            if (t.authorized === true && clash !== undefined)
+              say(d.root, t.id, sharesWith(plan, t.id, files, active));
+          }
+        } catch (e) {
+          clash = `its clashes could not be checked: ${(e as Error).message}`;
+          if (t.authorized === true)
+            say(
+              d.root,
+              t.id,
+              `a file list that can be compared (${(e as Error).message})`,
+            );
+        }
+      if (clash === undefined) ready.push({ ...t, ...local, files });
+      else unplanned.push({ task: t, why: clash });
     }
   }
 
@@ -1564,6 +1868,21 @@ export async function runDirectorPass(
     refusedRoutes: readRefusedRoutes(fleetHome),
   });
   const skips = [...unplanned, ...waiting];
+  for (const { task: t } of starts)
+    if (t.authorized === true) say(t.root, t.id, undefined);
+  for (const k of waiting) {
+    const { root, id, files, authorized } = k.task;
+    if (authorized !== true) continue;
+    const beside = starts
+      .filter((s) => s.task.root === root)
+      .map((s) => ({
+        task: s.task.id,
+        status: "starts now",
+        files: s.task.files ?? [],
+      }));
+    const shared = sharesWith(plans.get(root) as Plan, id, files ?? [], beside);
+    say(root, id, shared ?? placeWords(k));
+  }
   const result: PassResult = {
     ...(from === undefined ? {} : { from }),
     started: [],
@@ -1582,8 +1901,10 @@ export async function runDirectorPass(
   // the Orchestrator is asked, once per cause. A full queue is no question, and a Task dispatch
   // itself refuses (the plan gate) is not a placement.
   const askWaiting = async (dryRun: boolean) => {
+    const fleetctlOn = deps.fleetctlOn ?? fleetctlOnMachine;
     const w = await askAboutWaiting({
       fleetHome,
+      machine: def.machines.find((m) => isSelfMachine(m, self))?.name ?? self,
       now,
       waitMinutes: def.director_wait_minutes,
       skips: waiting,
@@ -1596,34 +1917,30 @@ export async function runDirectorPass(
         deps.tellFirstMate ??
         (async (target, q) => {
           const inbox = machineInbox(target.machine);
-          const first = q.tasks[0];
-          if (first === undefined) throw new Error(`${q.id} names no Task`);
           const line = questionLine(q);
+          const request = questionRequest(q);
           if (target.core === undefined) {
-            const sent = await sendInbox(first.root, inbox, line, {
+            const sent = await sendInbox(target.root, inbox, line, {
               from: DIRECTOR_SENDER,
+              request,
             });
-            return { root: first.root, inbox, num: sent.num };
+            return { root: target.root, inbox, num: sent.num };
           }
           // Another machine's inbox is written there, by its own fleetctl, in the folder it registered.
-          const where = await rootOn(target.core, first.spacedock);
-          if ("error" in where) throw new Error(where.error);
-          const r = await runProgram(
-            [
-              ...selfCommand(),
-              "--fleet",
-              target.core,
-              "inbox",
-              "send",
-              inbox,
-              line,
-              "--from",
-              DIRECTOR_SENDER,
-              "--root",
-              where.root,
-            ],
-            120_000,
-          );
+          const where = await rootOn(target.core, target.spacedock);
+          if ("error" in where) throw new NotSentError(where.error);
+          const r = await fleetctlOn(target.core, [
+            "inbox",
+            "send",
+            inbox,
+            line,
+            "--from",
+            DIRECTOR_SENDER,
+            "--request",
+            request,
+            "--root",
+            where.root,
+          ]);
           const sent = /sent (\d+)/.exec(r.out);
           if (r.code !== 0 || sent === null)
             throw new Error(
@@ -1634,30 +1951,42 @@ export async function runDirectorPass(
         }),
       clear:
         deps.clearTold ??
-        (async (told) => {
-          if (told.core === undefined) {
-            await ackInbox(told.root, told.inbox, told.num);
+        (async (line, q) => {
+          const there = line.core;
+          if (there === undefined) {
+            const inbox =
+              "num" in line ? line.inbox : machineInbox(line.machine);
+            const num =
+              "num" in line
+                ? line.num
+                : lineOf(listInbox(line.root, inbox), questionRequest(q));
+            if (num !== undefined) await ackInbox(line.root, inbox, num);
             return;
           }
-          const r = await runProgram(
-            [
-              ...selfCommand(),
-              "--fleet",
-              told.core,
-              "inbox",
-              "ack",
-              told.inbox,
-              String(told.num),
-              "--root",
-              told.root,
-            ],
-            120_000,
-          );
-          if (r.code !== 0)
-            throw new Error(
-              lastLine(r.out) ||
-                `inbox ack on ${told.core} ended with ${r.code ?? "a time-out"}`,
-            );
+          const inboxThere = async (verb: string, ...args: string[]) => {
+            const r = await fleetctlOn(there, ["inbox", verb, ...args]);
+            if (r.code !== 0)
+              throw new Error(
+                lastLine(r.out) ||
+                  `inbox ${verb} on ${there} ended with ${r.code ?? "a time-out"}`,
+              );
+            return r.out;
+          };
+          if ("num" in line) {
+            const { inbox, num, root } = line;
+            await inboxThere("ack", inbox, String(num), "--root", root);
+            return;
+          }
+          // Sent there without a reply: its number is found by the request id, if it arrived at all.
+          const where = await rootOn(there, line.spacedock);
+          if ("error" in where) throw new Error(where.error);
+          const inbox = machineInbox(line.machine);
+          const at = ["--root", where.root];
+          const text = await inboxThere("list", inbox, "--json", ...at);
+          const listed = JSON.parse(text.slice(Math.max(0, text.indexOf("["))));
+          const num = lineOf(listed, questionRequest(q));
+          if (num !== undefined)
+            await inboxThere("ack", inbox, String(num), ...at);
         }),
       ...(deps.log === undefined ? {} : { log: deps.log }),
     });
@@ -1687,6 +2016,10 @@ export async function runDirectorPass(
     await askWaiting(true);
     return result;
   }
+
+  // Before the starts, which take a minute each: the owner reads it now.
+  await writeSaid();
+  said.clear();
 
   const startTask =
     deps.startTask ??
@@ -1719,6 +2052,11 @@ export async function runDirectorPass(
     return p;
   };
   for (const s of starts) {
+    // Taken back while the ones before it started.
+    if (s.task.authorized === true && !stillAuthorized(s.task)) {
+      deps.log?.(`director: ${s.task.id} was taken back; not started`);
+      continue;
+    }
     const m = def.machines.find(
       (x) => x.name === s.machine,
     ) as DirectorMachineDef;
@@ -1762,6 +2100,14 @@ export async function runDirectorPass(
     } else {
       result.failed.push({ start: s, error: r.error });
       rt.failedAt.set(taskKey(s.task), now);
+      if (s.task.authorized === true) {
+        const why = r.error.replace(/\s+/g, " ").trim().slice(0, 200);
+        await sayWaits(
+          s.task.root,
+          new Map([[s.task.id, `another try: its start failed (${why})`]]),
+          { planNow: () => new Date(now) },
+        ).catch(() => {}); // the ledger has it below
+      }
       await note(
         s.task.root,
         SUPERVISOR_SKIPPED_KIND,
@@ -1795,6 +2141,16 @@ export async function runDirectorPass(
   }
   await askWaiting(false);
   return result;
+}
+
+/** Whether the owner's word on a Task still stands in the plan as it is now. */
+function stillAuthorized(t: ReadyTask): boolean {
+  try {
+    const plan = readPlan(t.root);
+    return plan !== undefined && isAuthorized(findItem(plan, t.id));
+  } catch {
+    return false;
+  }
 }
 
 /** Lines that say what a pass did or would do. */

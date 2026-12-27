@@ -10,19 +10,35 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, win32 } from "node:path";
 import {
   type CheckWatch,
   endDeadChecks,
   liveCheckDirs,
   watchCheck,
 } from "./check-procs.ts";
-import { type Platform, resolveProgram } from "./paths.ts";
+import {
+  type FileProbe,
+  fsIsFile,
+  type Platform,
+  resolveProgram,
+  whichAll,
+} from "./paths.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
 import { installFolders } from "./program-path.ts";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
+import {
+  checkSettings,
+  findPassedRun,
+  RECORD_ENV,
+  runTools,
+  SKIP_PASSED_ENV,
+  SKIPPED_WORD,
+  treeOfCommit,
+} from "./test-passed.ts";
 import { parseToml } from "./toml.ts";
+import { lowerPriority } from "./work-priority.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
 export const GUARDED_CONFIGS = ["biome.json", "biome.jsonc", "tsconfig.json"];
@@ -653,7 +669,13 @@ export function configTampering(
 
 export type CheckOutcome =
   | { ran: false }
-  | { ran: true; ok: true; steps: string[] }
+  | {
+      ran: true;
+      ok: true;
+      steps: string[];
+      /** What a passing step said it left out, such as a test run this exact tree already passed (task P30.SS1.SH1.T71). */
+      notes?: string[];
+    }
   | {
       ran: true;
       ok: false;
@@ -677,9 +699,16 @@ export interface RunCheckOptions {
   timeoutMs?: number;
   /** The owner's home folder for the install folders on the step's PATH; default os.homedir(). */
   home?: string;
+  /** How sh and Git are looked for on Windows (see `checkEnv`); default the disk. */
+  isFile?: FileProbe;
   /** Stop after this step; a check that does not have it runs nothing. */
   until?: string;
+  /** Where the lines of a check that waits for its test place go; default standard error. */
+  log?: (line: string) => void;
 }
+
+/** How often a landing check that waits for its test place says so. */
+export const CHECK_WAIT_SAY_MS = 5 * 60_000;
 
 /**
  * The command that installs exactly what a tree's own lockfile names (task P30.SS1.SH1.T49), or
@@ -873,20 +902,68 @@ export const CHECK_CANCELLED = "the landing was cancelled";
  * The environment a check step runs in (B35). A merge started over ssh, or by a service, gets a
  * PATH of only `/usr/bin:/bin:/usr/sbin:/sbin`, where bun and node are not, so the folders an
  * interactive shell adds (Homebrew, `~/.bun/bin`, `/usr/local/bin`, see `installFolders`) are
- * appended on POSIX. Windows keeps its PATH as it is.
+ * appended on POSIX.
+ *
+ * On Windows a process not started from Git Bash often has Git's `cmd` folder on PATH but not its
+ * `usr\bin`, where `sh` is, so a test that starts `sh` failed in every landing the watcher ran
+ * (task P30.SS1.SH1.T116). With no `sh` on PATH, the `usr\bin` of the Git that git.exe on PATH
+ * belongs to goes at its end, so no program of Windows' own is hidden by one of Git's.
  */
 export function checkEnv(
   base: NodeJS.ProcessEnv,
   platform: string = process.platform,
   home: string = homedir(),
+  isFile: FileProbe = fsIsFile(platform as Platform),
 ): NodeJS.ProcessEnv {
   const env = { ...base };
-  if (platform === "win32") return env;
+  if (platform === "win32") {
+    if (!shMissing(env, platform, isFile)) return env;
+    const key = pathKey(env);
+    const pathEnv = env[key] ?? "";
+    const dir = gitShFolder(pathEnv, isFile);
+    if (dir !== undefined) env[key] = `${pathEnv.replace(/;+$/, "")};${dir}`;
+    return env;
+  }
   const dirs = (env.PATH ?? "").split(":").filter((d) => d !== "");
   for (const d of installFolders(home)) if (!dirs.includes(d)) dirs.push(d);
   env.PATH = dirs.join(":");
   return env;
 }
+
+/** The name PATH has in `env`: Windows often spells it `Path`, and a copy of the environment keeps that. */
+function pathKey(env: NodeJS.ProcessEnv): string {
+  return Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+}
+
+/** The `usr\bin` with sh.exe of the first Git for Windows that a git.exe on `pathEnv` belongs to. */
+function gitShFolder(pathEnv: string, isFile: FileProbe): string | undefined {
+  const opts = { platform: "win32" as const, pathEnv, pathExt: ".EXE", isFile };
+  // git.exe is in the install's `cmd` or `bin`, or one deeper in its `mingw64\bin`.
+  for (const exe of whichAll("git", opts))
+    for (const up of ["..", "..\\.."]) {
+      const dir = win32.join(win32.dirname(exe), up, "usr", "bin");
+      if (isFile(win32.join(dir, "sh.exe"))) return dir;
+    }
+  return undefined;
+}
+
+/** True on Windows when no `sh` is on the PATH of `env`. */
+export function shMissing(
+  env: NodeJS.ProcessEnv,
+  platform: string = process.platform,
+  isFile: FileProbe = fsIsFile(platform as Platform),
+): boolean {
+  if (platform !== "win32") return false;
+  const pathEnv = env[pathKey(env)] ?? "";
+  return (
+    resolveProgram("sh", { platform, pathEnv, pathExt: ".EXE", isFile }) ===
+    undefined
+  );
+}
+
+/** What a failed check says first on a Windows machine where no `sh` could be found. */
+export const NO_SH =
+  "sh is not on this machine's search path, and no git.exe on that path belongs to a Git for Windows that has it (usr\\bin\\sh.exe), so whatever starts sh fails here on any branch; install Git for Windows or put its usr\\bin on the path, then land again";
 
 /** The program a check step starts bun with: its full path on POSIX, found on the step's PATH. */
 function bunProgram(env: NodeJS.ProcessEnv): string {
@@ -986,6 +1063,8 @@ function runStep(
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    // Behind the owner's own programs: the step and all it starts (src/work-priority.ts).
+    lowerPriority(child.pid);
     if (child.pid !== undefined) watch.step(child.pid);
 
     const outChunks: Buffer[] = [];
@@ -1203,28 +1282,92 @@ export async function runRepoCheck(
   let outcome: CheckOutcome;
   let wasCancelled = false;
   try {
-    try {
-      release = await takeTestLock();
-    } catch (e) {
-      return {
-        ran: true,
-        ok: false,
-        step: "wait for the machine's test lock",
-        code: 1,
-        output: (e as Error).message,
-        machine: true,
-      };
-    }
-    const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
+    const env = checkEnv(
+      process.env,
+      process.platform,
+      opts.home ?? homedir(),
+      opts.isFile,
+    );
     delete env.FLEET_UI_TESTS;
+    delete env[SKIP_PASSED_ENV];
+    delete env[RECORD_ENV];
+    // The suite the check runs waits, if it must, as this Task's landing.
+    env.FLEET_TEST_TASK = task;
+    env.FLEET_TEST_KIND = "landing";
+    // No run twice for the same code (task P30.SS1.SH1.T71): when this exact tree passed whole in
+    // a landing's check on this machine, with the same tools, steps and settings and within the
+    // last day, the landing takes no place in the test queue and tells its suite to stand on that
+    // record. The suite looks the record up itself, with what git ignores in its folder (the
+    // packages just installed) as well; if it finds none it runs, waiting in the queue as this
+    // landing. Only a suite that is handed this mark records a pass: an agent's own run never.
+    const settings = checkSettings([install ?? "", ...steps], env);
+    env[RECORD_ENV] = settings;
     const held = testLockPath();
-    if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
+    const tree = held === null ? undefined : treeOfCommit(root, commit);
+    const passed =
+      held === null || tree === undefined
+        ? undefined
+        : findPassedRun(held, tree, runTools(bunProgram(env), env), {
+            settings,
+          });
+    if (passed !== undefined) env[SKIP_PASSED_ENV] = "1";
+    else {
+      try {
+        // A landing that waits says so (seen on 25 Dec: one waited 28 minutes behind agents' runs
+        // in silence and looked hung): a line when it starts to wait and every 5 minutes, and one
+        // when it has its place. From the landing run they go to its run log.
+        const say =
+          opts.log ??
+          ((line: string) => {
+            console.error(line);
+          });
+        const stamp = () => new Date().toISOString();
+        release = await takeTestLock({
+          task,
+          kind: "landing",
+          root,
+          sayMs: CHECK_WAIT_SAY_MS,
+          sayOnChange: false,
+          log: (line) => say(`${stamp()} landing of ${task}: ${line}`),
+          onPlace: (place, waitedMs) => {
+            // A landing that did not wait has nothing to say.
+            if (waitedMs >= 1_000)
+              say(
+                `${stamp()} landing of ${task}: testing since ${stamp()} (test place ${place}), after waiting ${Math.round(waitedMs / 60_000)} min`,
+              );
+          },
+        });
+      } catch (e) {
+        return {
+          ran: true,
+          ok: false,
+          step: "wait for the machine's test lock",
+          code: 1,
+          output: (e as Error).message,
+          machine: true,
+        };
+      }
+      if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
+    }
     outcome =
       install === undefined
         ? { ran: true, ok: true, steps: [] }
         : await runSteps([install], dir, installEnv(env), timeoutMs, watch);
-    if (outcome.ran && outcome.ok)
+    if (outcome.ran && outcome.ok) {
       outcome = await runSteps(steps, dir, env, timeoutMs, watch);
+      // Without sh this machine cannot judge the tree: the failure may be sh's absence alone.
+      if (
+        outcome.ran &&
+        !outcome.ok &&
+        outcome.timedOut !== true &&
+        shMissing(env, process.platform, opts.isFile)
+      )
+        outcome = {
+          ...outcome,
+          machine: true,
+          output: `${NO_SH}\n${outcome.output}`,
+        };
+    }
   } finally {
     wasCancelled = watch.close();
     release?.();
@@ -1241,9 +1384,14 @@ async function runSteps(
   timeoutMs: number,
   watch: CheckWatch,
 ): Promise<CheckOutcome> {
+  const notes: string[] = [];
   for (const step of steps) {
     if (watch.cancelled()) break;
     const r = await runStep(step, dir, env, timeoutMs, watch);
+    if (r.code === 0 && !r.timedOut && r.error === undefined)
+      for (const line of r.stdout.split(/\r?\n/))
+        if (line.startsWith(`${SKIPPED_WORD} `))
+          notes.push(line.slice(SKIPPED_WORD.length + 1).trim());
     if (r.error !== undefined)
       return {
         ran: true,
@@ -1278,5 +1426,5 @@ async function runSteps(
         output: failureOutput(`${r.stdout}\n${r.stderr}`),
       };
   }
-  return { ran: true, ok: true, steps };
+  return { ran: true, ok: true, steps, ...(notes.length > 0 ? { notes } : {}) };
 }

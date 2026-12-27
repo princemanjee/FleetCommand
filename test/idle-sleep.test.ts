@@ -42,7 +42,9 @@ import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
 import { type ResumeDeps, resumeTask } from "../src/resume.ts";
+import { screenShowsBackgroundWork } from "../src/prompt-idle.ts";
 import { runTeardownCommand } from "../src/teardown-cli.ts";
+import { takeTestLock, taskTestRun } from "../src/test-lock.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-sleep-")));
@@ -248,12 +250,22 @@ const dockOf = (repo: string): SleepSpacedock => ({
   name: SPACEDOCK,
   records: ledgerOf(repo),
 });
-const pass = (c: ReturnType<typeof core>, repo: string, afterMs = 30 * MIN) =>
+/** What the agent left running: none, unless a test says otherwise (`null`: its programs cannot be read). */
+type Jobs = Array<{ pid: number; started: string; name?: string }> | null;
+const pass = (
+  c: ReturnType<typeof core>,
+  repo: string,
+  afterMs = 30 * MIN,
+  jobs: Jobs = [],
+  log: string[] = [],
+) =>
   sleepPass(c.client, [dockOf(repo)], {
     afterMs,
     now: () => NOW,
     home: base,
     ledger: LEDGER,
+    jobs: async () => jobs ?? undefined,
+    log: (line) => log.push(line),
   });
 
 describe("idle sleep", () => {
@@ -295,6 +307,142 @@ describe("idle sleep", () => {
     // a short setting applies as given (the Mac proof uses one)
     const quick = core(berth, "idle", NOW - 2 * MIN);
     expect(await pass(quick, repo, MIN)).toHaveLength(1);
+  });
+
+  test("an idle Commander that left a dev server or a job running is not put to sleep (ticket W5)", async () => {
+    // Closing it would end the job with it: everything an agent started ends with its terminal.
+    const { repo, berth } = await dispatchedRepo();
+    await withSession(repo, berth);
+    const busy = core(berth, "idle", NOW - 90 * MIN);
+    const log: string[] = [];
+    const server = [{ pid: 4242, started: "x", name: "bun" }];
+    expect(await pass(busy, repo, 30 * MIN, server, log)).toEqual([]);
+    expect(busy.killed).toEqual([]);
+    expect(log.join("\n")).toContain(
+      "not put to sleep, t1 still runs bun (4242)",
+    );
+    // Neither is one whose programs cannot be read: what it left is then not known.
+    const unread = core(berth, "idle", NOW - 90 * MIN);
+    expect(await pass(unread, repo, 30 * MIN, null, log)).toEqual([]);
+    expect(unread.killed).toEqual([]);
+    expect(log.at(-1)).toContain("could not be read");
+    expect(ledgerOf(repo).some((r) => r.kind === SLEEP_EVENT)).toBe(false);
+    // With nothing left running it sleeps as before.
+    expect(await pass(busy, repo)).toHaveLength(1);
+  });
+
+  // Task P30.SS1.SH1.T71. Seen on the Mac on 25 Dec: seven agents waited for the machine's test lock
+  // with nothing on their screens, were closed as idle after 30 minutes, and lost their place.
+  test("a Commander whose test run waits in the machine's queue, or is going, is not idle", async () => {
+    const { repo, berth } = await dispatchedRepo();
+    await withSession(repo, berth);
+    const lock = join(base, `suite${Date.now()}.lock`);
+    const sleepWith = (c: ReturnType<typeof core>) =>
+      sleepPass(c.client, [dockOf(repo)], {
+        afterMs: 30 * MIN,
+        now: () => NOW,
+        home: base,
+        ledger: LEDGER,
+        // It left no program running (ticket W5); the default would read the real machine.
+        jobs: async () => [],
+        testRun: (root, task) =>
+          taskTestRun(lock, root, task, { alive: () => true }),
+      });
+    // Another suite holds the one run place; this Task's run waits behind it, from its berth.
+    const other = await takeTestLock({
+      path: lock,
+      pid: 501,
+      cwd: "/another/suite",
+      most: 1,
+      alive: () => true,
+      env: {},
+    });
+    const mine = takeTestLock({
+      path: lock,
+      pid: 502,
+      cwd: berth,
+      most: 1,
+      alive: () => true,
+      pollMs: 5,
+      env: {},
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(taskTestRun(lock, repo, TASK, { alive: () => true })).toBe(
+      "its test run waits in the machine's queue, place 1 of 1",
+    );
+    const waiting = core(berth, "idle", NOW - 90 * MIN);
+    expect(await sleepWith(waiting)).toEqual([]);
+    expect(waiting.killed).toEqual([]);
+    // Its turn comes: the run goes, and the agent is still left alone.
+    other();
+    const release = await mine;
+    expect(taskTestRun(lock, repo, TASK, { alive: () => true })).toBe(
+      "its test run is going",
+    );
+    const running = core(berth, "idle", NOW - 90 * MIN);
+    expect(await sleepWith(running)).toEqual([]);
+    expect(running.killed).toEqual([]);
+    // Another Task's run, or the same Task's in another repository, does not keep this one awake.
+    expect(
+      taskTestRun(lock, repo, "T2", { alive: () => true }),
+    ).toBeUndefined();
+    expect(
+      taskTestRun(lock, join(base, "elsewhere"), TASK, { alive: () => true }),
+    ).toBeUndefined();
+    // The run ended: now it is idle, and sleeps.
+    release();
+    expect(
+      taskTestRun(lock, repo, TASK, { alive: () => true }),
+    ).toBeUndefined();
+    const done = core(berth, "idle", NOW - 90 * MIN);
+    expect(await sleepWith(done)).toHaveLength(1);
+  });
+
+  test("a Commander with a run left in the background is not idle; one whose screen cannot be read is left awake", async () => {
+    const { repo, berth } = await dispatchedRepo();
+    await withSession(repo, berth);
+    const lines: string[] = [];
+    const sleepWith = (
+      c: ReturnType<typeof core>,
+      readScreen: (address: string) => Promise<string>,
+    ) =>
+      sleepPass(c.client, [dockOf(repo)], {
+        afterMs: 30 * MIN,
+        now: () => NOW,
+        home: base,
+        ledger: LEDGER,
+        // It left no program running (ticket W5); the default would read the real machine.
+        jobs: async () => [],
+        testRun: () => undefined,
+        readScreen,
+        log: (l) => lines.push(l),
+      });
+    const shell = core(berth, "idle", NOW - 90 * MIN);
+    expect(
+      await sleepWith(
+        shell,
+        async () =>
+          "● Started the check in the background.\n\n❯ \n  ⏵⏵ auto mode on · 1 shell\n",
+      ),
+    ).toEqual([]);
+    expect(shell.killed).toEqual([]);
+    expect(lines.at(-1)).toContain("it has work running in the background");
+    const unread = core(berth, "idle", NOW - 90 * MIN);
+    expect(
+      await sleepWith(unread, async () => {
+        throw new Error("no such terminal");
+      }),
+    ).toEqual([]);
+    expect(unread.killed).toEqual([]);
+    expect(lines.at(-1)).toContain("its screen could not be read");
+    expect(screenShowsBackgroundWork("2 shells still running\n❯ \n")).toBe(
+      true,
+    );
+    expect(screenShowsBackgroundWork("● Done.\n\n❯ \n")).toBe(false);
+    const plain = core(berth, "idle", NOW - 90 * MIN);
+    expect(
+      await sleepWith(plain, async () => "● Done.\n\n❯ \n  ⏵⏵ auto mode on\n"),
+    ).toHaveLength(1);
   });
 
   test("a Commander whose session is not ready is never put to sleep", async () => {

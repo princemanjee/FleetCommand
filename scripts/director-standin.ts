@@ -169,6 +169,7 @@ export async function makeStandinFleet(
       id: `T${i}`,
       parent: "SH1",
       title: `Stand-in task ${i}`,
+      desc: `Files: src/t${i}.ts`,
       status: "todo",
       // Mixed priorities: the urgent ones start first whatever their number.
       priority: PRIORITIES[(n - i) % 4 === 0 ? 0 : i % 3 === 0 ? 1 : 2],
@@ -244,6 +245,8 @@ export async function makeStandinFleet(
     freeGbOn: async () => fleet.freeGb,
     checkHere: async () => checks("mac"),
     checkOn: async (core) => checks(core),
+    // No command ever leaves for a real machine of the same name.
+    fleetctlOn: async () => ({ code: 127, out: "stand-in: no fleetctl there" }),
     // The real reader over a stand-in `fleetctl --fleet <machine> spacedock ls --json` answer.
     rootOn: (core, spacedock) =>
       spacedockRootOn(core, spacedock, async () => {

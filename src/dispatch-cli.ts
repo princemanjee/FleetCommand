@@ -52,7 +52,7 @@ import {
   type PluginInstaller,
 } from "./template-skills.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--owner-override "<the owner's words>"] [--json]
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--owner-override "<the owner's words>"] [--despite-clash "<why>"] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
@@ -109,6 +109,7 @@ const VALUE_FLAGS = new Set([
   "root",
   "ready-timeout",
   "owner-override",
+  "despite-clash",
   "local-server",
   "local-model",
   "local-key",
@@ -344,6 +345,7 @@ export async function runDispatchCommand(
         task: positional[0] as string,
         repo: repoArg,
         kind,
+        kindNamed: str("kind") !== undefined,
         shipClass,
         // On a local route the model is the route's, picked by --local-model.
         model:
@@ -376,6 +378,9 @@ export async function runDispatchCommand(
           ? {}
           : { readyTimeoutMs: Number(readySeconds) * 1000 }),
         ...(ownerOverride === undefined ? {} : { ownerOverride }),
+        ...(str("despite-clash") === undefined
+          ? {}
+          : { clashReason: str("despite-clash") }),
         show,
       },
       {
@@ -396,6 +401,9 @@ export async function runDispatchCommand(
     else {
       o.out(
         `dispatched ${r.task} as ${r.address} (${r.class}${localRoute === null ? "" : ` on the local model ${localRoute.model}`}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
+      );
+      o.out(
+        `starts from commit ${r.berth.commit.slice(0, 12)}${r.berth.base === undefined ? "" : ` (${r.berth.base})`}`,
       );
       if (r.template !== undefined)
         o.out(

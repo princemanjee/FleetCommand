@@ -103,9 +103,19 @@ export const RANKS: Readonly<Record<ChainRank, RankInfo>> = {
   },
 };
 
-/** The inbox an Admiral reads (from the First Mate above it and the Captains below it). */
+/** The inbox an Admiral reads (from the First Mate above it and the Commodores below it). */
 export function admiralInbox(planet: string): string {
   return `adm-${planet}`;
+}
+
+/** The inbox a Commodore reads (from its Admiral above it and its Captains below it). */
+export function commodoreInbox(station: string): string {
+  return `com-${station}`;
+}
+
+/** The Space Station an item sits under (itself for one), or undefined for an item with none. */
+export function stationOf(plan: Plan, id: string): PlanItem | undefined {
+  return ancestry(plan, id).find((i) => i.level === "feature");
 }
 
 /**

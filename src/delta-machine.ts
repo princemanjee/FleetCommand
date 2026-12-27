@@ -36,6 +36,7 @@ import {
 } from "./delta-master.ts";
 import type { FeedStore } from "./livestore-feed.ts";
 import { type LogLine, OWNER_NAMES } from "./livestore-keys.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SECRET_DELTA = "delta-sync";
 /** The owner's answer to Q6 (23 Dec 2026): a full check every 5 minutes, plus on demand. */
@@ -76,6 +77,7 @@ export function readDeltaJoin(fleetHome: string): DeltaJoin | null {
 
 function writeWhole(file: string, text: string): void {
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, text);
   renameOver(tmp, file);
 }
@@ -211,6 +213,8 @@ export class DeltaMachine {
   private stateText = "";
   private stateAt = 0;
   private waiters: (() => void)[] = [];
+  /** The waiters the running check answers: those who asked before it began. */
+  private asked: (() => void)[] = [];
   private readonly lock: string;
   private readonly now: () => number;
 
@@ -494,6 +498,8 @@ export class DeltaMachine {
     this.ready = false;
     this.inFlight = undefined;
     this.checking = null;
+    // The check they asked for is lost with the connection: the next one answers them.
+    this.waiters.unshift(...this.asked.splice(0));
     this.failures += 1;
     this.retryAt =
       this.now() +
@@ -619,6 +625,7 @@ export class DeltaMachine {
   private beginCheck(): void {
     this.wantCheck = false;
     this.checkAt = this.now();
+    this.asked = this.waiters.splice(0);
     this.checking = { differed: [], got: 0, sent: 0 };
     this.send({ t: "check", types: this.copy.digests() });
   }
@@ -633,7 +640,7 @@ export class DeltaMachine {
       this.o.log?.(
         `delta: the check mended ${c.differed.join(", ")} (${c.got} changes taken, ${c.sent} sent)`,
       );
-    for (const f of this.waiters.splice(0)) f();
+    for (const f of this.asked.splice(0)) f();
   }
 
   /** Check the whole copy against the master's now. Resolves when it is done. */

@@ -1,19 +1,20 @@
 // `fleetctl services` (tasks P10.SS1.SH1.T116 and P27.SS1.SH1.T1): the fleet's services, which machine hosts each,
 // whether each answers, and the launch agents that bring the Mac's back. The probes are in src/mac-services.ts,
 // the hosts and the list in src/services.ts.
+import { readFileSync } from "node:fs";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { LIVE_STORE } from "./livestore-backup.ts";
+import { voteHere } from "./livestore-keeper.ts";
 import {
   type Answer,
-  agentLabel,
   checkAll,
   ensureService,
   formatCheck,
   installAgents,
   probe,
   type Runner,
-  readServices,
   realRun,
   SERVICES_USAGE,
   type ServicesFile,
@@ -24,12 +25,24 @@ import { homePeers, type SectorEntry } from "./plan-home-cli.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 import {
   formatList,
+  hereIn,
   listRows,
   localServices,
   recordCheck,
 } from "./services.ts";
+import type { AskKind } from "./services-backup.ts";
+import {
+  CHOOSE_COMMANDS,
+  CHOOSE_USAGE,
+  probeSent,
+  runChooseCommand,
+} from "./services-choose-cli.ts";
+import type { DataDocker } from "./services-data.ts";
+import { openFleet, type ServicesFleet, syncList } from "./services-fleet.ts";
 import { migrate } from "./services-migrate.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
+import { startService, stopService } from "./services-program.ts";
+import { readList } from "./services-store.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";
 
@@ -40,6 +53,13 @@ export interface ServicesCliOptions {
   run?: Runner;
   /** Runs a program on a machine, for `services move`; tests pass a fake. */
   exec?: ExecOn;
+  /** The fleet's machines; tests pass a made-up one. A command given a fleet home and no fleet reaches no machine. */
+  fleet?: ServicesFleet;
+  readStdin?: () => string;
+  /** The Docker that `services data` works with; tests give a made-up one. */
+  docker?: DataDocker;
+  sleep?: (ms: number) => Promise<void>;
+  probeWithinMs?: number;
 }
 
 /** Post one line to the owner in the team chat of the file's spacedock (default FleetCommand). */
@@ -66,6 +86,30 @@ export async function runServicesCommand(
   const fleetHome = o.fleetHome ?? getFleetHome();
   const run = o.run ?? realRun;
   const sub = args[0];
+  const fleet = async (): Promise<ServicesFleet> =>
+    o.fleet ?? (await openFleet(fleetHome));
+  const reaches = o.fleet !== undefined || o.fleetHome === undefined;
+  if (sub !== undefined && CHOOSE_COMMANDS.includes(sub))
+    return runChooseCommand(args, { ...o, fleetHome, fleet, run });
+  // Containers go the way of `services set`, which leaves the old one running until the new one answers.
+  const moved =
+    sub === "move"
+      ? readList(fleetHome)?.services.find((s) => s.name === args[1])
+      : undefined;
+  if (moved?.container || moved?.read_from || moved?.with) {
+    const to = args[args.indexOf("--to") + 1];
+    if (args.includes("--to") && to)
+      return runChooseCommand(
+        [
+          "set",
+          args[1] as string,
+          "--primary",
+          to,
+          ...args.filter((a) => a === "--dry-run" || a === "--json"),
+        ],
+        { ...o, fleetHome, fleet, run },
+      );
+  }
   if (
     sub !== "list" &&
     sub !== "migrate" &&
@@ -75,9 +119,11 @@ export async function runServicesCommand(
     sub !== "move" &&
     sub !== "stop" &&
     sub !== "start" &&
-    sub !== "probe"
+    sub !== "probe" &&
+    sub !== "vote" &&
+    sub !== "active"
   ) {
-    o.err(SERVICES_USAGE);
+    o.err(`${SERVICES_USAGE}\n${CHOOSE_USAGE}`);
     return 1;
   }
   if (sub === "migrate") {
@@ -156,9 +202,38 @@ export async function runServicesCommand(
       session?.close();
     }
   }
+  if (sub === "probe" && args[1] === "-") {
+    try {
+      const a = probeSent(
+        (o.readStdin ?? (() => readFileSync(0, "utf8")))(),
+        run,
+        fleetHome,
+      );
+      o.out(a.saw);
+      return a.ok ? 0 : 1;
+    } catch (e) {
+      o.err(e instanceof Error ? e.message : String(e));
+      return 1;
+    }
+  }
+  /** Give this machine's list and checks to the others and take theirs; a machine that is away is no error. */
+  const exchange = async (): Promise<void> => {
+    if (!reaches) return;
+    const f = await fleet();
+    try {
+      await syncList(fleetHome, f);
+    } finally {
+      f.close();
+    }
+  };
   let all: ServicesFile | undefined;
   try {
-    all = readServices(fleetHome);
+    all = readList(fleetHome);
+    if (all === undefined && sub === "list") {
+      // The list is the fleet's: a machine that has none yet takes it from one that has.
+      await exchange();
+      all = readList(fleetHome);
+    }
   } catch (e) {
     o.err(e instanceof Error ? e.message : String(e));
     return 1;
@@ -171,13 +246,66 @@ export async function runServicesCommand(
   }
   // Every command but list works on the services this machine hosts, and no others.
   const file = localServices(all, fleetHome);
+  if (sub === "vote") {
+    // The other machines' loops ask this over the fleet's connection. What this machine sees of the holder it sees
+    // itself: no option tells it.
+    const value = (n: string) =>
+      args.includes(n) ? args[args.indexOf(n) + 1] : undefined;
+    const kind = value("--ask") as AskKind | undefined;
+    const machine = value("--machine");
+    const term = Number(value("--term"));
+    if (
+      args[1] !== LIVE_STORE ||
+      !machine ||
+      !kind ||
+      !["take", "renew", "release"].includes(kind) ||
+      !Number.isInteger(term) ||
+      term <= 0
+    ) {
+      o.err(
+        `Usage: fleetctl services vote ${LIVE_STORE} --ask take|renew|release --machine <machine> --term <n> [--json]`,
+      );
+      return 2;
+    }
+    try {
+      const a = await voteHere(fleetHome, kind, machine, term);
+      o.out(
+        args.includes("--json")
+          ? JSON.stringify(a)
+          : `${a.ok ? "yes" : "no"}: ${a.why}`,
+      );
+      return a.ok ? 0 : 1;
+    } catch (e) {
+      o.err(e instanceof Error ? e.message : String(e));
+      return 1;
+    }
+  }
+  if (sub === "active") {
+    const only = args[1] && !args[1].startsWith("--") ? args[1] : undefined;
+    const items = listRows(all, fleetHome).flatMap((r) =>
+      r.active && (!only || r.name === only)
+        ? [{ name: r.name, ...r.active }]
+        : [],
+    );
+    if (args.includes("--json")) o.out(JSON.stringify({ services: items }));
+    else if (items.length === 0)
+      o.out("no service has a backup that can take over");
+    else
+      for (const it of items) {
+        o.out(
+          `${it.name}: ${it.holder ?? "nobody"}${it.role ? ` (${it.role})` : ""}, term ${it.term}: ${it.reason}${it.notice ? `. Now: ${it.notice}` : ""}`,
+        );
+      }
+    return 0;
+  }
   if (sub === "list") {
-    if (args.includes("--check")) recordCheck(fleetHome, checkAll(file, run));
+    if (args.includes("--check"))
+      recordCheck(fleetHome, checkAll(file, run), {}, undefined, all.machines);
     const rows = listRows(all, fleetHome);
     if (args.includes("--json"))
       o.out(
         JSON.stringify({
-          this_host: thisSector({ fleetHome }),
+          this_host: hereIn(all.machines, { fleetHome }),
           services: rows,
         }),
       );
@@ -186,7 +314,18 @@ export async function runServicesCommand(
   }
   if (sub === "check") {
     const answers: Answer[] = checkAll(file, run);
-    recordCheck(fleetHome, answers);
+    recordCheck(fleetHome, answers, {}, undefined, all.machines);
+    // Where no launch agent keeps a program, the watcher does.
+    if (args.includes("--start"))
+      for (const a of answers) {
+        const def = file.services.find((s) => s.name === a.name);
+        if (!a.ok && def?.start && !def.container)
+          o.err(startService(def, fleetHome, { run }));
+      }
+    // The watcher runs this every five minutes, which is what evens out the machines' lists.
+    await exchange().catch((e) =>
+      o.err(e instanceof Error ? e.message : String(e)),
+    );
     if (args.includes("--json")) o.out(JSON.stringify({ services: answers }));
     else for (const l of formatCheck(file, answers)) o.out(l);
     const down = answers.filter((a) => !a.ok);
@@ -219,28 +358,16 @@ export async function runServicesCommand(
       return a.ok ? 0 : 1;
     }
     if (sub === "start") {
-      o.out(ensureService(def, fleetHome, { run }));
+      o.out(startService(def, fleetHome, { run }));
       return 0;
     }
-    if (def.start === undefined) {
-      o.err(`${def.name} has no start command, so no launch agent to stop`);
+    try {
+      o.out(`${def.name}: ${stopService(def, { run })}`);
+      return 0;
+    } catch (e) {
+      o.err(e instanceof Error ? e.message : String(e));
       return 1;
     }
-    const r = run(
-      [
-        "launchctl",
-        "bootout",
-        `gui/${process.getuid?.() ?? 501}/${agentLabel(def.name)}`,
-      ],
-      30_000,
-    );
-    // 3 and 113: the agent was not loaded, which is already stopped.
-    if (r.code !== 0 && r.code !== 3 && r.code !== 113) {
-      o.err(`launchctl bootout failed (exit ${r.code}): ${r.stdout.trim()}`);
-      return 1;
-    }
-    o.out(`${def.name}: stopped`);
-    return 0;
   }
   if (sub === "ensure") {
     const def = file.services.find((s) => s.name === args[1]);

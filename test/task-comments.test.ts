@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { commission } from "../src/commission.ts";
 import {
   INBOX_COMPLETED,
@@ -32,6 +32,12 @@ import {
   newInboxTracker,
   sendInbox,
 } from "../src/inbox.ts";
+import {
+  askBack,
+  type CarryCall,
+  carryTask,
+  takeCarried,
+} from "../src/inbox-carry.ts";
 import { appendEvent, ledgerPath } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
@@ -88,9 +94,12 @@ beforeEach(() => {
 /** As the card sends the owner's own comment. */
 const OWNER = ["--by", "admiral"];
 let role: string | undefined;
+/** All of the terminal's labels, for a role that holds an item of its own; else `role` alone is told. */
+let labels: Record<string, string> | undefined;
 let env: Record<string, string> = {};
 beforeEach(() => {
   role = undefined;
+  labels = undefined;
   env = {};
 });
 
@@ -111,6 +120,7 @@ async function planGroup(
     cwd,
     env,
     callerRole: async () => role,
+    ...(labels === undefined ? {} : { callerLabels: async () => labels }),
     land: false,
     core: async () => {
       if (terminals instanceof Error) throw terminals;
@@ -293,36 +303,53 @@ test("when herdr-core gives no answer the comment is saved and the reason is sai
   expect(inboxView(repo, "T1")).toEqual([]);
 });
 
-test("only a comment typed to another machine's agent leaves out the request to acknowledge it", async () => {
+test("a comment for another machine's agent goes through that machine's inbox, under the number it has there", async () => {
+  const repo = await repoWithTask();
+  const name = basename(repo);
+  const far = join(base, `far-${name}`, name);
+  mkdirSync(far, { recursive: true });
+  git(far, "init", "-q", "-b", "main");
+  const fleetHome = join(base, `far-${name}`, "home");
+  commission(far, { fleetHome });
+  await sendInbox(far, "T1", "an earlier order there");
+
+  terminals = [agentAt("far-pc/t7")];
+  await task(repo, "note", "T1", "hello", ...OWNER);
   const typed: string[] = [];
-  for (const [address, comment] of [
-    ["far-pc/t7", true],
-    ["far-pc/t7", false],
-    ["t7", true],
-    ["t7", false],
-  ] as const) {
-    const repo = await repoWithTask();
-    terminals = [agentAt(address)];
-    if (comment) await task(repo, "note", "T1", "hello", ...OWNER);
-    else await sendInbox(repo, "T1", "hello");
-    const idle = { ...agentAt(address), status: { state: "idle" } };
-    await inboxPass(
-      repo,
+  const pass = (root: string, address: string) =>
+    inboxPass(
+      root,
       "T1",
-      idle as never,
+      { ...agentAt(address), status: { state: "idle" } } as never,
       async (_a, text) => {
         typed.push(text);
       },
       newInboxTracker(),
       { settleMs: 0 },
     );
-  }
-  expect(typed.map((t) => t.includes("fleetctl inbox ack"))).toEqual([
-    false,
-    true,
-    true,
-    true,
-  ]);
+  // This machine types nothing there itself: that machine does.
+  await pass(repo, "far-pc/t7");
+  expect(typed).toEqual([]);
+  const call: CarryCall = async (_machine, ask) => ({
+    answer: await takeCarried(ask, {
+      fleetHome,
+      core: async () => {
+        throw new Error("no core");
+      },
+    }),
+  });
+  const o = { spacedock: name, call };
+  await carryTask(repo, "T1", "far-pc", o);
+  await pass(far, "t7");
+  await pass(far, "t7");
+  await pass(far, "t7");
+  expect(typed.length).toBe(2);
+  expect(typed[1]).toContain("Comment on card T1: hello");
+  expect(typed[1]).toContain("fleetctl inbox ack T1 2");
+  // Its receipts come back to the card.
+  await askBack(repo, "T1", o);
+  const mine = (await comments(repo)).find((c) => c.text === "hello");
+  expect(mine?.receipt).toMatchObject({ num: 1, state: "completed" });
 });
 
 test("Escape and control characters never reach the agent's terminal", async () => {
@@ -519,6 +546,12 @@ test("an agent signs only as itself: not from its copy, not from its terminal un
   const own = await task(berth, "note", "T1", "mine", "--by", "cmd-t1");
   expect(own.err).toEqual([]);
   role = "captain";
+  // A Captain writes on the Tasks of its own Ship only (src/plan-rights.ts).
+  labels = { "fleet.role": "captain", "fleet.ship": "S2" };
+  const other = await task(repo, "note", "T1", "x", "--by", "captain-S2");
+  expect(other.code).toBe(1);
+  expect(other.err.join()).toContain("changes only S2");
+  labels = { "fleet.role": "captain", "fleet.ship": "S1" };
   expect(
     (await task(repo, "note", "T1", "ours", "--by", "captain-S1")).code,
   ).toBe(0);

@@ -16,11 +16,13 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
-  everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  everyPageRead, everyPageReady, listsKnown, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
+import { projectKey } from "./planmodel.js";
+import { limitWindows, limitFigure } from "./limitstext.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
 import { openLimits } from "./limitsview.js";
@@ -29,30 +31,27 @@ import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
 const LIMITS_EVERY = 3 * 60 * 1000;
-const winLabel = (m) => (m === 300 ? "5h" : m === 10080 ? "Week" : m >= 40000 ? "Month" : m ? `${Math.round(m / 60)}h` : "");
-function left(w) {
-  if (!w) return null;
-  const reset = w.resets_at ? new Date(w.resets_at).getTime() : 0;
-  if (reset && reset < Date.now()) return { pct: 100, reset: null };
-  return { pct: Math.max(0, Math.min(100, 100 - (Number(w.used) || 0))), reset };
-}
 function until(ms) {
   if (!ms) return "";
   const m = Math.max(0, Math.round((ms - Date.now()) / 60000));
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
 }
 // Claude Code and Codex usage (shared "mp.limits", filled by the sidebar): one entry per provider.
-export function limitRows() {
+// Task P30.SS2.SH4.T5: each window is named and is how much is left (limitstext.js); one that ended since it was read is
+// in `ended`, never a window with 100% left. `at`: when the reading was taken.
+export function limitRows(now = Date.now()) {
   const L = shared("mp.limits");
-  const rows = [];
-  const c = L?.claude;
-  rows.push({ key: "claude", name: "Claude", color: "#c98a6c", glyph: "zap", err: c && !c.ok ? c.err : !L ? "Checking…" : null,
-    wins: c?.ok ? [["5h", left(c.five_hour)], ["Week", left(c.seven_day)]].filter(([, v]) => v) : [] });
-  const x = L?.codex;
-  rows.push({ key: "codex", name: "Codex", color: "#6aa58f", glyph: "terminal", err: x && !x.ok ? x.err : !L ? "Checking…" : null,
-    wins: x?.ok ? [[winLabel(x.primary?.window_minutes) || "Limit", left(x.primary)], [winLabel(x.secondary?.window_minutes) || "Weekly", left(x.secondary)]].filter(([, v]) => v) : [] });
-  return rows;
+  const row = (key, name, color, glyph) => {
+    const e = L?.[key], w = limitWindows(key, e, L?.checked, now);
+    return { key, name, color, glyph, err: e && !e.ok ? e.err : !L ? "Checking…" : null, at: w.at, ended: w.ended, wins: w.wins.map((x) => [x.label, { pct: x.pct, reset: x.reset }]) };
+  };
+  return [row("claude", "Claude", "#c98a6c", "zap"), row("codex", "Codex", "#6aa58f", "terminal")];
 }
+// The limits are always shown (task P30.SS2.SH4.T5, message 17: the owner asked what the figures mean, not to remove
+// them). This version has no command that reads them again (lib.js NO_ENGINE_COMMAND "limits"), so a saved figure
+// says its age, and one whose window ended says "limit: not read" (limitstext.js limitFigure).
+/** The status bar's words for one row: what the figure is of, and when it was read (limitstext.js limitFigure). */
+export const limitText = (r, now = Date.now()) => limitFigure({ ...r, wins: r.wins.map(([label, v]) => ({ label, ...v })) }, { now, canRead: engineHas("limits") });
 export const limitTip = (r) => r.err ?? r.wins.map(([l, v]) => `${l}: ${Math.round(v.pct)}% left${v.reset ? ` · resets in ${until(v.reset)}` : ""}`).join("\n");
 export const limitColor = (p, t) => (p < 15 ? BAD : p < 35 ? WARN : t.foreground);
 export const refreshLimits = () => setShared("mp.limitsAsk", Date.now());
@@ -88,7 +87,7 @@ export const ACTIVITY = [
   { id: "assimilations", icon: "box", img: "assimilations.png", label: "Assimilations", cmd: "assimilations" },
   { id: "bugs", icon: "alert", img: "bugs.png", label: "Bugs", cmd: "bugs" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
-  { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
+  { id: "topology", icon: "network", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
 ];
 // Owner 2026-11-27: some rail icons keep their own colour, lit or not; one shade for a dark bar, one for a light bar.
@@ -113,8 +112,18 @@ const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", s
 // tooltip and the page's banner. It showed "!" in place of the number then, so the badge said nothing of the
 // two decisions the page listed. "!" is left for an unsent answer with nothing waiting.
 export const decBadgeText = (dec) => (Number(dec?.n) > 0 ? String(Math.min(99, Number(dec.n))) : dec?.unsynced ? "!" : "");
+// The app's key list is copied into the script each time it is asked for: read for each icon of the activity bar it took 19 of
+// the 21 ms of a draw (task P30.SS1.SH1.T62). One reading serves the whole turn, as lib.js turnIndex does for the agents.
+let KEYS = null;
+function turnKeys() {
+  if (KEYS) return KEYS;
+  KEYS = new Map();
+  Promise.resolve().then(() => { KEYS = null; });
+  for (const b of keys()) if (["layout:fleet-view", "layout:fleet-view-lcars", "global"].includes(b.section) && !KEYS.has(b.action)) KEYS.set(b.action, b.keys);
+  return KEYS;
+}
 export function keyOf(cmd) {
-  try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
+  try { return turnKeys().get(`fleet-view.${cmd}`) ?? null; } catch { return null; }
 }
 const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
@@ -126,13 +135,28 @@ export const allAgents = (projects) => listedAgents(projects)
 // The Agents explorer's groups: one per project with agents, then "Loose agents". One project checked out on two
 // machines (FleetCommand on the Mac and on the PC) is one group, its agents in allAgents' order (the First Mate
 // first), each with its machine's badge (P1.SS2.SH1.T12: it showed as two FleetCommand groups in one colour).
+// Task P30.SS2.SH4.T5: a copy is its project's by its remote too, whatever its folder is called. A test container holds
+// DeskCam in a folder named "repo", so its one agent stood in a group "repo" beside DeskCam's; it is in DeskCam's group
+// now, named as this computer's copy names the project. A group is listed only while it has an agent (an ended one
+// is not in `all`).
 export function agentGroups(projects, all) {
   const groups = [];
-  for (const p of projects.filter((x) => !x.loose)) {
+  const real = projects.filter((x) => !x.loose);
+  const remoteOf = (p) => { const k = projectKey(p); return k.startsWith("remote:") ? k : null; };
+  const low = (p) => String(p.name).toLowerCase();
+  // The copy that names a remote's project: this computer's, else one named as the repository is, else the first.
+  const namer = (r) => {
+    const same = real.filter((p) => remoteOf(p) === r);
+    return same.find((p) => (!p.fleet || p.fleet === "local") && p.local !== false) ?? same.find((p) => low(p) === r.slice(r.lastIndexOf("/") + 1)) ?? same[0];
+  };
+  for (const p of real) {
     const ag = all.filter((x) => x.p === p);
     if (!ag.length) continue;
-    const g = groups.find((x) => String(x.name).toLowerCase() === String(p.name).toLowerCase());
-    if (g) g.ag.push(...ag); else groups.push({ id: p.slug, name: p.name, p, ag });
+    const r = remoteOf(p);
+    const g = groups.find((x) => x.names.has(low(p)) || (r && x.remotes.has(r)));
+    if (g) { g.ag.push(...ag); g.names.add(low(p)); if (r) g.remotes.add(r); continue; }
+    const head = r ? namer(r) ?? p : p;
+    groups.push({ id: head.slug, name: head.name, p: head, ag, names: new Set([low(p), low(head)]), remotes: new Set(r ? [r] : []) });
   }
   for (const g of groups) g.ag.sort((x, y) => all.indexOf(x) - all.indexOf(y));
   const loose = all.filter((x) => x.p.loose);
@@ -140,14 +164,14 @@ export function agentGroups(projects, all) {
   return groups;
 }
 
-export const herdrAgents = (projects) => {
+export const herdrAgents = (projects, crewList = projects) => {
   let live = [];
   try { live = agents() ?? []; } catch { return []; }
   let watcherAddrs = new Set();
   try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const claimed = new Set();
   for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
-  for (const r of crewNow(projects).running) claimed.add(r.address);
+  for (const r of crewNow(crewList).running) claimed.add(r.address);
   return live.filter((a) => !claimed.has(a.address) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
 };
 const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
@@ -224,6 +248,8 @@ export function buildSpacedockGroups(projects, q = "") {
   return out;
 }
 
+/** The rows of a short draw. */
+export const ROWS_LIGHT = 45;
 // The spacedocks: the panel's own read, or while that holds none the lists the open page has ("SPACEDOCKS 0" stood beside an open one).
 export function spacedocksNow(own) {
   const mine = (own ?? []).filter((p) => !p.loose);
@@ -232,8 +258,10 @@ export function spacedocksNow(own) {
 
 export class Sidebar {
   init(cx) {
-    this.projects = [];
-    this.machines = [];
+    const kept = keptLists(); // what the window last listed, until this copy's own read is in
+    this.projects = kept.projects ?? [];
+    this.machines = kept.machines ?? [];
+    this.listsRead = Boolean(kept.projects);
     this.detail = {}; // slug -> open task count (expanded projects only)
     this.expanded = new Set(shared("mp.expanded") ?? []);
     this.q = "";
@@ -274,13 +302,18 @@ export class Sidebar {
       // Read before the copy was in, the lists were empty and stayed so: "SPACEDOCKS 0", "AGENTS 0" (task P30.SS1.SH1.T19).
       const read = await everyPageReady(cx);
       this.projects = await listAllProjects();
+      // Whether this list can be a count (task P30.SS2.SH4.T5, message 6): one built before fleetctl first answered
+      // is empty, not 0, and the header says "reading…" until the list is read again.
+      this.listsCounted = listsKnown();
       this.listsRead = read || this.listsRead;
+      keepLists({ projects: this.projects }, read);
       cx.notify(); // the lists now; the machines, locks and counts below take longer
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
       // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
       // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
       Promise.resolve().then(() => loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
+      keepLists({ machines: this.machines }, read);
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
       const dupes = projectCopies(this.projects);
       const flight = {};
@@ -340,6 +373,9 @@ export class Sidebar {
     for (const w of shared("mp.waiting") ?? []) waits[w.slug] = (waits[w.slug] ?? 0) + 1;
     const tab = v.tab ?? "overview";
     const rows = [];
+    // One list for the whole draw, the one the other places read: the crew is worked out once for each list it is asked of, and
+    // twice in one draw took most of the 50 ms a draw has (task P30.SS1.SH1.T62).
+    const crewList = liveUsable() && liveProjectsReady() ? crewProjects() : this.projects;
     let count = 0, note = "";
     const dotOf = (la) => (la ? (la.status === "working" ? OK : la.status === "blocked" ? WARN : la.status === "done" ? INFO : "#9aa3ad") : null);
     if (sec === "projects") {
@@ -396,9 +432,9 @@ export class Sidebar {
           const open = this.expanded.has(p.slug) || agentHit.length > 0;
           const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
           const pAgents = agentsOf(p).filter((a) => !isWatcher(a));
-          const working = crewOfProject(p).working.filter((r) => r.p?.slug === p.slug).length;
           // The crew says who runs here and who sleeps, as every other place has it (task P30.SS1.SH1.T63).
-          const mine = (r) => r.p?.slug === p.slug, crewHere = crewOfProject(p);
+          const mine = (r) => r.p?.slug === p.slug, crewHere = crewOfProject(p, crewList);
+          const working = crewHere.working.filter(mine).length;
           const on = crewHere.running.filter(mine), off = crewHere.asleep.filter(mine);
           const needN = waits[p.slug] ?? 0;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
@@ -423,10 +459,10 @@ export class Sidebar {
           child("overview", "Overview", "compass");
           child("agents", "Agents", "users", on.length, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
           const offKey = `${agKey}/asleep`;
-          const agentRow = (a, level, parent, la = liveAgent(p, a.name), said = stateText(p, a, la)) => {
+          const agentRow = (a, level, parent, la = liveAgent(p, a.name), said = stateText(p, a, la, crewList)) => {
             rows.push({
               key: `a:${p.slug}:${a.name}`, parent, level, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
-              icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name,
+              icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name, addr: la?.address ?? null,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
               right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${said} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
@@ -489,7 +525,7 @@ export class Sidebar {
       // group last. No per-row project badge (they truncated); the project is the group.
       // Task P30.SS1.SH1.T63: the crew (crew.js), each agent once, on every machine; the ones asleep in a closed group.
       // From the lists the other places read, once they are built: this explorer reads its own only every ten seconds.
-      const crew = crewNow(liveUsable() && liveProjectsReady() ? crewProjects() : this.projects), all = crew.running;
+      const crew = crewNow(crewList), all = crew.running;
       count = all.length;
       note = `${crew.working.length} working`;
       // Agents > Templates (task P27.SS3.SH1.T3): the recipes agents are built from, above the agents themselves.
@@ -520,7 +556,7 @@ export class Sidebar {
         for (const r of ag) {
           const { p, a } = r, la = crewLive(r);
           const sel = v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name));
-          rows.push({ key: `ag:${p.slug}:${r.name}`, parent: key, level: 2, label: r.name, display: shortAgentName(r.name), sec, exp: null, sel,
+          rows.push({ key: `ag:${p.slug}:${r.name}`, parent: key, level: 2, label: r.name, display: shortAgentName(r.name), sec, exp: null, sel, addr: la?.address ?? null,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { if (!r.listed) return showAgentTerminal(p, a.name, la); openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
             right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${wordText(r.word)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
@@ -538,7 +574,7 @@ export class Sidebar {
         rows.push({ key: `ag:${p.slug}:${a.name}`, parent: "agp:*hand", level: 2, label: a.name, sec, exp: null, sel: v.kind === "project" && v.slug === p.slug && (p.loose || v.agent === a.name),
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la, crewList)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
       }
       const found = (l) => l.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
       const slept = found(crew.asleep), over = found(crew.ended), olds = crew.away.filter((m) => m.old).flatMap((m) => found(m.rows).map((r) => ({ ...r, machine: m.machine, old: true })));
@@ -555,7 +591,7 @@ export class Sidebar {
         icon: () => iconEl("alert", WARN, 13), right: { dot: BAD, mach: m.machine, machOn: true, sub: shortSince(m.since), tip: `${machineShort(m.machine)}: ${awayLine(m)}, so none of these agents is counted as working${m.rows.length ? `\n${m.rows.map((r) => `${r.name} · ${seenText(r)}`).join("\n")}` : ""}` } });
     }
     if (sec !== "vms") {
-      const extra = herdrAgents(this.projects)
+      const extra = herdrAgents(this.projects, crewList)
         .filter((a) => !q || hit(`${herdrLabel(a)} ${a.space_name ?? ""} ${a.program?.name ?? ""}`));
       const spaces = [...new Set(extra.map((a) => a.space_name || "Herdr"))];
       for (const s of spaces) {
@@ -573,13 +609,18 @@ export class Sidebar {
           const name = herdrLabel(a);
           const mach = agentMachine(null, null, a);
           const tags = agentTags(null, { ...a, app: a.app ?? a.program?.name });
-          rows.push({ key: `agh:${a.address}`, parent: key, level: 2, label: name, sec, exp: null, sel: Boolean(a.focused), ref: null,
+          rows.push({ key: `agh:${a.address}`, parent: key, level: 2, label: name, sec, exp: null, sel: Boolean(a.focused), addr: a.address ?? null, ref: null,
             icon: () => this.agentIcon(t, name, a),
             open: () => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); },
             right: { dot: dotOf(a), mach, machOn: true, tags, tip: `${name} · ${s}${a.program?.name ? ` · ${a.program.name}` : ""} · ${a.status ?? "idle"} · on ${mach ?? "this computer"}` } });
         }
       }
     }
+    // Task P30.SS2.SH4.T5: while a terminal is on show the marked row is its agent's, never the page under it
+    // (Templates stayed marked over the First Mate's terminal).
+    const term = terminalOnShow();
+    if (term) for (const r of rows) r.sel = rowShowsTerminal(r, term);
+    seen("explorer", { sec, rows: rows.map((r) => ({ key: r.key, level: r.level ?? 0, label: r.display ?? (typeof r.label === "string" ? r.label : null), sel: Boolean(r.sel) })) });
     return { sec, title: SECTIONS.find(([k]) => k === sec)?.[1] ?? "", count, note, rows };
   }
 
@@ -823,7 +864,7 @@ export class Sidebar {
       modeMoved = true;
       G.__fvModeLayout = lk;
       G.__fvModeNow = mode;
-      G.__fvChatAuto = tpNew && wantedLayout(mode).right === "hidden";
+      G.__fvChatAuto = tpNew && wantedLayout(mode).right !== "open";
       G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { applyMode(mode, cx, tpNew ? "open" : undefined); cx.notify(); });
     } else if (G.__fvFit !== JSON.stringify(wantedLayout(mode))) {
@@ -840,8 +881,9 @@ export class Sidebar {
     if (tpAt !== this.tpAt) {
       this.tpAt = tpAt;
       if (modeMoved) { /* applyMode above opens the chat for it */ }
-      else if (fresh(tp) && chatState() === "hidden") { G.__fvChatAuto = true; cx.timer.after(1, (cx) => setChat("open", cx)); }
-      else if (!tp && G.__fvChatAuto) { G.__fvChatAuto = false; if (wantedLayout(mode).right === "hidden") cx.timer.after(1, (cx) => setChat("hidden", cx)); }
+      // A closed chat opens itself for a task (chat.js); a hidden one is shown here. Either goes back when the task closes.
+      else if (fresh(tp) && chatState() !== "open") { G.__fvChatAuto = true; if (chatState() === "hidden") cx.timer.after(1, (cx) => setChat("open", cx)); }
+      else if (!tp && G.__fvChatAuto) { G.__fvChatAuto = false; const to = wantedLayout(mode).right; if (to !== "open") cx.timer.after(1, (cx) => setChat(to, cx)); }
     }
     const cg = shared("mp.chatGo"), fz = shared("mp.focus");
     const ask = (fresh(cg) && cg.at !== this.cgAt) || (fz?.to === "chat" && fresh(fz) && fz.at !== this.fzAt);
@@ -871,7 +913,7 @@ export class Sidebar {
       .on_size_change(measure("side.limits"))
       .when(Boolean(down), (e) => e.child(h_flex().id("mp-side-live-asof").min_h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(down.text)
-        .child(iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
+        .child(down.kind === "reading" ? iconEl("clock", t.dim, 12) : iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
         .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(down.text))))
       .children(warn.map(({ r, signedOut, text }) => h_flex().id(`mp-lim-${r.key}`).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(`${r.name}\n${limitTip(r)}`)
@@ -927,7 +969,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(group.count || (this.listsRead && everyPageRead()) ? group.note || String(group.count) : "…"))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", group.count || (this.listsRead && everyPageRead() && this.listsCounted) ? group.note || String(group.count) : "reading…")))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -945,7 +987,9 @@ export class Sidebar {
         .child(this.filter ? Input.new(this.filter).flex_1().h(22).text_size(T.text.sm).text_color(t.foreground) : div().flex_1())
         .when(Boolean(this.q), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${flat.length}`))));
 
-    const body = v_flex().pb(T.sp.md).children(flat.map((n) => this.row(t, n)))
+    // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a tall window, and the chosen one.
+    const rows = this.shortDraw ? flat.slice(0, Math.max(ROWS_LIGHT, at + 5)) : flat;
+    const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))
       .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`Nothing matches "${this.q}"`)))
       .when(flat.length === 0 && !this.q && Boolean(add), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
         .text_size(T.text.sm).text_color(t.accent).hover((s) => s.opacity(0.8)).on_click(() => add[1]()).child(iconEl("plus", t.accent, 12)).child(add[0])));

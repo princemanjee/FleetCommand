@@ -1,9 +1,6 @@
 // `fleetctl wake` (plan task 50): the command line over src/wake-queue.ts.
-import {
-  readHookInput,
-  recordChatAnswers,
-  transcriptOf,
-} from "./chat-answer.ts";
+import { runAgentHook } from "./agent-hook.ts";
+import { readHookInput } from "./chat-answer.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
@@ -11,23 +8,48 @@ import { lessonsWakeBlock, resetLessonsSent } from "./lesson-wake.ts";
 import { taskIsDone } from "./stale.ts";
 import {
   deliverWakes,
+  finishClaimed,
+  giveBackClaims,
   listPending,
   pendingCount,
   stopHookOutput,
+  type WakeEntry,
   wakeQueuePaths,
+  withdrawWakes,
 } from "./wake-queue.ts";
+import {
+  type AskMessage,
+  answerWakeAsk,
+  answerWakeHand,
+  answerWakeStands,
+  answerWakeTold,
+  createWakeGate,
+  type HandMessage,
+  type Offer,
+  type ToldMessage,
+} from "./wake-told.ts";
 
 export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
        fleetctl wake hook
        fleetctl wake deliver
        fleetctl wake compact
-  ls       the wakes queued and not yet delivered
+       fleetctl wake typed
+       fleetctl wake hand | ask | told | stands
+  ls     the wakes queued and not yet delivered
   hook     the Claude Code Stop hook: writes the First Mate's answer to each chat line to the chat's
            ledger (read from the transcript), then prints {"decision":"block","reason":...} with the
            queued wakes, or nothing. Set it as a Stop hook command in the First Mate's settings.
   deliver  one delivery pass to the First Mate's terminal (label fleet.role=first-mate)
   compact  forget which lessons the First Mate was given, so its next wake carries the full set.
-           Set it as a SessionStart hook in the First Mate's settings (a new session or a compaction).`;
+           Set it as a SessionStart hook in the First Mate's settings (a new session or a compaction).
+  typed    the UserPromptSubmit hook in the First Mate's settings: what the Fleet Admiral types in its terminal
+           is kept and put in the chat at once
+  hand     used between machines: another machine's watcher puts its wakes (JSON on standard input) in the queue
+           here, each id once, and gets a receipt
+  ask      used between machines: another machine's watcher asks which of its wakes (JSON on standard input)
+           the First Mate on this machine still has to be told
+  told     used between machines: which of those it sent (JSON on standard input)
+  stands   used between machines: which of the things this machine told are still open here`;
 
 export async function runWakeCommand(
   args: string[],
@@ -47,6 +69,18 @@ export async function runWakeCommand(
     resetLessonsSent(home);
     return 0;
   }
+  if (sub === "typed" && args.length === 1) {
+    try {
+      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+        home,
+        who: "first-mate",
+        err: o.err,
+      });
+    } catch (e) {
+      o.err(`line not kept: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return 0;
+  }
   if (
     sub === "ls" &&
     (args.length === 1 || (args.length === 2 && args[1] === "--json"))
@@ -64,27 +98,63 @@ export async function runWakeCommand(
     // read, and that answer is written to the chat's ledger before anything else (task P10.SS1.SH1.T164). A problem
     // there never stops the wakes; it is said on stderr, which Claude Code shows only in its debug log.
     try {
-      const input = await (o.stdin ?? readHookInput)();
-      const transcript = transcriptOf(input);
-      if (transcript !== "")
-        for (const n of await recordChatAnswers(transcript, { home }))
-          if (n.includes("not kept")) o.err(n);
+      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+        home,
+        who: "first-mate",
+        err: o.err,
+      });
     } catch (e) {
       o.err(
         `chat answer not kept: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
+    giveBackClaims(paths);
     // The lessons are read only when a wake is queued: an empty stop costs no Hindsight call.
     const block =
       pendingCount(paths) === 0
         ? { text: "", commit: () => {} }
         : await lessonsWakeBlock();
-    const text = stopHookOutput(paths, (d, t) => taskIsDone(d, t), block.text);
-    if (text !== "") {
-      o.out(text);
-      block.commit();
-    }
+    const asked = await createWakeGate(undefined, { log: o.err }).ask(
+      listPending(paths),
+    );
+    const drop = new Set(asked.drop.map((e) => e.id));
+    if (drop.size > 0) withdrawWakes(paths, (e) => drop.has(e.id));
+    const tell = new Set(asked.tell.map((e) => e.id));
+    const text = stopHookOutput(
+      paths,
+      (d, t) => taskIsDone(d, t),
+      block.text,
+      (e) => tell.has(e.id),
+    );
+    if (text !== "") o.out(text);
+    // Until it is printed the claim stands, so a hook that is ended before that gives its wakes back.
+    finishClaimed(paths, asked.tell);
+    if (text !== "") block.commit();
+    // One the watcher took in between is still queued or on its way: it is not this hook's to mark as told.
+    const sent: WakeEntry[] = text === "" ? [] : asked.tell;
+    await asked.settle(sent);
     return 0;
+  }
+  if (
+    (sub === "hand" || sub === "ask" || sub === "told" || sub === "stands") &&
+    args.length === 1
+  ) {
+    try {
+      const input = JSON.parse(await (o.stdin ?? readHookInput)());
+      if (sub === "hand")
+        o.out(JSON.stringify(answerWakeHand(input as HandMessage)));
+      else if (sub === "ask")
+        o.out(JSON.stringify(await answerWakeAsk(input as AskMessage)));
+      else if (sub === "stands")
+        o.out(JSON.stringify(answerWakeStands(input as Offer[])));
+      else await answerWakeTold(input as ToldMessage);
+      return 0;
+    } catch (e) {
+      o.err(
+        `fleetctl wake ${sub}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return 1;
+    }
   }
   if (sub === "deliver" && args.length === 1) {
     let session: Awaited<ReturnType<typeof connectHc>> | undefined;
@@ -95,8 +165,15 @@ export async function runWakeCommand(
       const r = await deliverWakes(client, paths, {
         closed: (d, t) => taskIsDone(d, t),
         lessons: () => lessonsWakeBlock(),
+        gate: createWakeGate(client, { log: o.err }),
       });
-      o.out("delivered" in r ? `delivered ${r.delivered}` : `held: ${r.held}`);
+      o.out(
+        "delivered" in r
+          ? `delivered ${r.delivered}`
+          : "handed" in r
+            ? `handed to the First Mate's machine: ${r.handed}`
+            : `held: ${r.held}`,
+      );
       return 0;
     } catch (e) {
       o.err(

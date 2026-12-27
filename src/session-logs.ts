@@ -4,13 +4,10 @@
 // added up to, so the next run reads only what was appended. Standard library only, and no
 // shell or PowerShell: paths come from the path module.
 import {
-  closeSync,
   existsSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
-  readSync,
   renameSync,
   rmSync,
   statSync,
@@ -26,6 +23,8 @@ import {
   type Reading,
   type Tokens,
 } from "./token-count.ts";
+import { type LogCursor, linesInParts } from "./token-readings.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export type AgentKind = "claude" | "codex";
 
@@ -284,6 +283,7 @@ function writeCache(file: string, cache: Cache): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
+    refuseRealWrite(tmp, "the real fleet home");
     writeFileSync(tmp, JSON.stringify(cache));
     renameSync(tmp, file);
   } catch {
@@ -296,30 +296,34 @@ function writeCache(file: string, cache: Cache): void {
   }
 }
 
-/** Read the bytes of `file` from `offset`, up to the last complete line. */
-function readNewLines(
+/** The words one of which stands in every line that `applyClaudeLine` or `applyCodexLine` counts. */
+const COUNTED: Record<AgentKind, readonly string[]> = {
+  claude: ['"usage"'],
+  codex: ['"token_count"', '"turn_context"'],
+};
+
+/**
+ * The records of a log that can change `st`, one at a time (task P30.SS1.SH1.T105: each log was read whole, as bytes,
+ * as text and as a list of lines, so a log of 600 MB took the usage report to 4.5 GB). The other lines, a tool's long
+ * answers mostly, are never decoded; until the session's folder is known, a line that names one counts too.
+ */
+function* countedRecords(
+  st: FileState,
   file: string,
-  offset: number,
-  size: number,
-): { lines: string[]; next: number } {
-  const len = size - offset;
-  const buf = Buffer.alloc(len);
-  const fd = openSync(file, "r");
-  try {
-    let got = 0;
-    while (got < len) {
-      const n = readSync(fd, buf, got, len - got, offset + got);
-      if (n === 0) break;
-      got += n;
+  cursor?: LogCursor,
+): Generator<Record<string, unknown>> {
+  const words = COUNTED[st.agent];
+  const wanted = (line: Buffer) =>
+    words.some((w) => line.includes(w)) ||
+    (st.cwd === undefined && line.includes('"cwd"'));
+  for (const line of linesInParts(file, wanted, cursor)) {
+    let rec: unknown;
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      continue; // a damaged line is skipped
     }
-    const end = buf.subarray(0, got).lastIndexOf(0x0a);
-    if (end < 0) return { lines: [], next: offset };
-    return {
-      lines: buf.subarray(0, end).toString("utf8").split("\n"),
-      next: offset + end + 1,
-    };
-  } finally {
-    closeSync(fd);
+    if (isObj(rec)) yield rec;
   }
 }
 
@@ -377,20 +381,11 @@ export function readSessionUsage(o: LogOptions): ReadResult {
       cache.files[file] = st;
     }
     if (size === st.offset) continue;
-    const { lines, next } = readNewLines(file, st.offset, size);
-    for (const line of lines) {
-      if (line.trim() === "") continue;
-      let rec: unknown;
-      try {
-        rec = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (!isObj(rec)) continue;
+    const cursor: LogCursor = { offset: st.offset, end: size };
+    for (const rec of countedRecords(st, file, cursor))
       if (agent === "claude") applyClaudeLine(st, rec, owners, file);
       else applyCodexLine(st, rec);
-    }
-    st.offset = next;
+    st.offset = cursor.offset;
     filesRead++;
     changed = true;
   }
@@ -437,20 +432,11 @@ export function claudeSessionIds(o: LogOptions): Set<string> {
 export function readClaudeLogFile(file: string): UsageRow[] {
   const st: FileState = { offset: 0, agent: "claude", rows: {} };
   const owners: Owners = new Map();
-  let text: string;
   try {
-    text = readFileSync(file, "utf8");
+    for (const rec of countedRecords(st, file))
+      applyClaudeLine(st, rec, owners, file);
   } catch {
     return [];
-  }
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") continue;
-    try {
-      const rec: unknown = JSON.parse(line);
-      if (isObj(rec)) applyClaudeLine(st, rec, owners, file);
-    } catch {
-      // A damaged line is skipped, as in the cached read.
-    }
   }
   return Object.values(st.rows);
 }
@@ -458,20 +444,10 @@ export function readClaudeLogFile(file: string): UsageRow[] {
 /** Usage rows of one Codex rollout read whole, outside the cache (the backfill's before-and-after check, P20.SS2.SH1.T1). */
 export function readCodexLogFile(file: string): UsageRow[] {
   const st: FileState = { offset: 0, agent: "codex", rows: {} };
-  let text: string;
   try {
-    text = readFileSync(file, "utf8");
+    for (const rec of countedRecords(st, file)) applyCodexLine(st, rec);
   } catch {
     return [];
-  }
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") continue;
-    try {
-      const rec: unknown = JSON.parse(line);
-      if (isObj(rec)) applyCodexLine(st, rec);
-    } catch {
-      // A damaged line is skipped, as in the cached read.
-    }
   }
   return Object.values(st.rows);
 }

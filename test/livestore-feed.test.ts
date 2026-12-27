@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { applyDirectorEdit } from "../src/director-set.ts";
 import { appendEvent } from "../src/ledger.ts";
+import { noteCharge } from "../src/livestore-backup.ts";
 import {
   coalesce,
   createFeed,
@@ -214,6 +215,81 @@ test("a machine that has not joined does nothing: no feed, no files", async () =
   expect(feed).toBeNull();
   expect(existsSync(storeDir(r.home))).toBe(false);
 });
+
+// Task P27.SS1.SH2.T2: the backup's copy may lack the last of what the old store took.
+test("another machine takes the store over: the feed goes there at once and on from the position that store holds", async () => {
+  const r = await rig();
+  r.join(1);
+  const [old, next] = [fakeStore(), fakeStore()];
+  let now = Date.now();
+  appendRecords(r, 2);
+  const ledger = join(r.dock, ".fleet", "ledger", "events.jsonl");
+  const copied = readFileSync(ledger).length;
+  appendRecords(r, 1);
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    connect: (url) => (url.endsWith(":2") ? next : old).connect(),
+    backoffMs: 60_000,
+    backoffMaxMs: 60_000,
+    now: () => now,
+  });
+  await feed?.pass();
+  expect(old.logs.size).toBe(3);
+  old.setUp(false);
+  now += 10_000; // its state is put again
+  await feed?.pass();
+  expect(feed?.status().connected).toBe(false);
+
+  // The new one: a copy that holds the first two records, and says so; its holder counts its lease on.
+  for (const [k, v] of [...old.logs].slice(0, 2)) next.logs.set(k, v);
+  const setup = {
+    ...{ primary: "mac", backup: "rog", voters: ["mac", "pc", "rog"] },
+    leaseMs: 30_000,
+    stores: {
+      mac: { host: "127.0.0.1", tcpPort: 1, wsPort: 1 },
+      rog: { host: "127.0.0.1", tcpPort: 2, wsPort: 1 },
+    },
+  };
+  const charge = { holder: "rog", term: 2, since_ms: 1, reason: "mac went" };
+  const put = (k: string, v: unknown) =>
+    next.kv.set(`$KV.charge.${k}`, JSON.stringify(v));
+  put("_.term", { ...charge, setup });
+  const key = Object.keys(
+    JSON.parse(readFileSync(join(storeDir(r.home), POSITIONS_FILE), "utf8")),
+  )[0] as string;
+  put("pc.cursor", { ledgers: { [key]: copied }, plans: {} });
+  let n = 1;
+  const beat = setInterval(
+    () => put("_.lease", { n: ++n, ok: n - 1, term: 2 }),
+    20,
+  );
+  noteCharge(r.home, {
+    ...charge,
+    ...{ host: "127.0.0.1", tcpPort: 2, wsPort: 1, notice: null, setup },
+  });
+  const before = next.puts();
+  await feed?.pass(); // the back-off of a minute is not waited for
+  expect(next.logs.size).toBe(3);
+  expect([...next.logs.keys()].sort()).toEqual([...old.logs.keys()].sort());
+  expect(next.puts()).toBeGreaterThan(before);
+  // And it keeps its position in that store for the next one.
+  expect(
+    JSON.parse(next.kv.get("$KV.charge.pc.cursor") ?? "").ledgers[key],
+  ).toBe(readFileSync(ledger).length);
+
+  // The holder stands still: what is sent does not count, so the position stays and it is sent again.
+  clearInterval(beat);
+  feed?.close();
+  appendRecords(r, 1);
+  const at = readFileSync(join(storeDir(r.home), POSITIONS_FILE), "utf8");
+  setup.leaseMs = 300;
+  put("_.term", { ...charge, setup });
+  await feed?.pass();
+  expect(feed?.status().lastError).toContain("not confirmed");
+  expect(readFileSync(join(storeDir(r.home), POSITIONS_FILE), "utf8")).toBe(at);
+}, 20_000);
 
 // Task P30.SS1.SH1.T13: a restarted watcher kept the live status of agents whose terminals ended before the restart, so
 // the windows counted 8 agents running where `fleetctl agent ls` had 4 (Mac T230, T231, T234 "working" since 21 Dec).

@@ -21,8 +21,9 @@ describe("Agents screens fixes (P1.SS2.SH1.T18 batch 2)", () => {
   });
 
   it("compacts hierarchical Commander names so narrow rows stay distinguishable while plain names stay whole", () => {
-    expect(lib.shortAgentName("cmd-p1.ss2.sh1.t18")).toBe("cmd-p1…t18");
-    expect(lib.shortAgentName("cmd-p8.ss1.sh1.t50")).toBe("cmd-p8…t50");
+    // Task P30.SS2.SH4.T5: the short id in full ("cmd-p1…t18" lost the Space Station and the Ship).
+    expect(lib.shortAgentName("cmd-p1.ss2.sh1.t18")).toBe("P1.2.1 T18");
+    expect(lib.shortAgentName("cmd-p8.ss1.sh1.t50")).toBe("P8.1.1 T50");
     expect(lib.shortAgentName("first-mate")).toBe("first-mate");
     expect(lib.shortAgentName("fleet-watcher")).toBe("fleet-watcher");
   });
@@ -67,11 +68,11 @@ describe("Agents screens fixes (P1.SS2.SH1.T18 batch 2)", () => {
     });
   });
 
-  it("includes finished (done) agents in Project Overview summary and widens Name/Status columns", () => {
+  it("includes finished agents in Project Overview summary and widens Name/Status columns", () => {
     const av = src("agentsview.js");
-    expect(av).toContain('["done", "finished", INFO]');
+    expect(av).toContain('["finished", INFO]');
     expect(av).toContain('["name", "Name", 230,');
-    expect(av).toContain('["status", "Status", 124,');
+    expect(av).toContain('["status", "Status", 210,');
     expect(src("sidebar.js")).toContain("display: shortAgentName(a.name)");
     expect(src("dashboard.js")).toContain("shortAgentName(r.name)");
   });
