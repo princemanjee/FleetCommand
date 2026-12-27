@@ -59,7 +59,7 @@ A thin layer runs before every model call and answers what it can without one; a
 
 Build order follows Phase 0: start with whichever of A2, A3 or A5 covers the most tokens in P0.2 to P0.4. A1 comes first regardless, since the others depend on it.
 
-&#91;embedded content: cost layer request path · 3 checks before the model\]
+A request passes three checks before any model: A2, then A3, then A4.
 
 A hit at A2, A3 or A4 ends the request; only a miss on all three reaches the router and a model.
 

@@ -58,22 +58,19 @@ test("the Chain of Command docs and the home page show the diagram and the infog
   // The picture's size on the home page is the diagram's own, so the page does not jump as it loads.
   const size = renderDiagram().match(/width="(\d+)" height="(\d+)"/);
   expect(home).toContain(`width="${size?.[1]}" height="${size?.[2]}"`);
-  // The infographic is one file, shown by the home page's slot and by the docs, with the same words for screen readers.
+  // The first infographic put ranks at the wrong plan levels and was taken off (owner, 26 Dec 2026). Once a new one is
+  // set, the docs show a byte-for-byte copy from their own img/ folder (the manuals site reaches only that).
   const art = Bun.YAML.parse(
     readFileSync(join(root, "_data", "home_art.yml"), "utf8"),
   ) as { slots: { id: string; file?: string; alt: string }[] };
   const slot = art.slots.find((s) => s.id === "ranks-infographic-4x5");
-  expect(slot?.file).toBe("ranks-chain-of-command.webp");
-  expect(
-    Bun.file(join(root, "assets", "img", "home", slot?.file as string)).size,
-  ).toBeGreaterThan(0);
-  // The manuals site reaches only a manual's own img/ folder, so the docs keep a copy, byte for byte the same.
-  expect(docs).toContain(`![${slot?.alt}](img/${slot?.file})`);
-  const inDocs = readFileSync(
-    join(root, "docs", "manuals", "instructions", "img", slot?.file as string),
-  );
-  const onSite = readFileSync(
-    join(root, "assets", "img", "home", slot?.file as string),
-  );
-  expect(inDocs.equals(onSite)).toBe(true);
+  expect(docs).not.toContain("ranks-chain-of-command");
+  if (slot?.file) {
+    expect(docs).toContain(`![${slot.alt}](img/${slot.file})`);
+    const inDocs = readFileSync(
+      join(root, "docs", "manuals", "instructions", "img", slot.file),
+    );
+    const onSite = readFileSync(join(root, "assets", "img", "home", slot.file));
+    expect(inDocs.equals(onSite)).toBe(true);
+  }
 });

@@ -32,6 +32,7 @@ import {
   servicesPath,
 } from "./mac-services.ts";
 import { canon, checkPath, type LastCheck, readCheck } from "./services.ts";
+import { mergeActive } from "./services-backup.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 /** The container definitions this release ships, for the services of an older list that has none. */
@@ -191,7 +192,10 @@ export function mergeLists(
   const services = mine.services.map((s) => {
     const t = other.get(s.name);
     other.delete(s.name);
-    return t !== undefined && newer(t, s) ? t : s;
+    if (t === undefined) return s;
+    const base = newer(t, s) ? t : s;
+    const active = mergeActive(s.active, t.active);
+    return active ? { ...base, active } : base;
   });
   const chat = mine.chat ?? theirs.chat;
   const machines = { ...theirs.machines, ...mine.machines };
@@ -242,6 +246,9 @@ export function withFleetNames(f: ServicesFile): ServicesFile {
       ...s,
       ...(s.host ? { host: n(s.host) } : {}),
       ...(s.backup ? { backup: n(s.backup) } : {}),
+      ...(s.active
+        ? { active: { ...s.active, holder: n(s.active.holder) } }
+        : {}),
       ...(s.may_run_on ? { may_run_on: s.may_run_on.map(n) } : {}),
     })),
   };

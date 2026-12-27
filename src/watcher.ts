@@ -1450,7 +1450,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   // Beside the loop too, so a long pass does not leave the live store down past its minute (task P30.SS1.SH1.T54).
   let guarding = false;
   const guard =
-    o.liveStoreMs === null || process.platform !== "darwin"
+    o.liveStoreMs === null // on a machine that never started one it does nothing
       ? undefined
       : setInterval(async () => {
           if (guarding || stop.signal.aborted) return;
