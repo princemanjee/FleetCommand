@@ -35,11 +35,11 @@ import {
   runHqCommand,
   WAKE_HOOK_COMMAND,
 } from "../src/hq.ts";
-import { processAlive } from "../src/proc.ts";
 import { SUPERVISOR_CONTRACT } from "../src/supervisor-contract.generated.ts";
 import { startWatcherBackground } from "../src/watch-cli.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+import { type Noted, noteProcess, stillRuns } from "./same-process.ts";
 import { forgetBackground, trackBackground } from "./track-processes.ts";
 
 const base = mkdtempSync(join(tmpdir(), "fc-hq-"));
@@ -342,7 +342,7 @@ describe.skipIf(hc === undefined)(
       process.env.FLEET_HOME = fleetHome;
       const focused: string[] = [];
       const named: WindowRequest[] = [];
-      let watcherPid: number | undefined;
+      let watcher: Noted | undefined;
       const run = async (): Promise<{ code: number; out: string[] }> => {
         const out: string[] = [];
         // No --cwd: the First Mate starts in its own folder, the fleet home.
@@ -366,8 +366,8 @@ describe.skipIf(hc === undefined)(
             });
             if (r.ok) {
               // B26: the detached watcher must be dead when the test ends.
-              watcherPid = r.pid;
               trackBackground(r.pid, "the hq watcher");
+              watcher = noteProcess(r.pid);
               return undefined;
             }
             return r.problem;
@@ -471,10 +471,10 @@ describe.skipIf(hc === undefined)(
         expect(runningWatcher(watcherPaths(fleetHome))).toBeDefined();
       } finally {
         await stopWatcher(fleetHome);
-        if (watcherPid !== undefined) {
+        if (watcher !== undefined) {
           // The stop must have ended the process, not just released the lock.
-          expect(processAlive(watcherPid)).toBe(false);
-          forgetBackground(watcherPid);
+          expect(stillRuns(watcher)).toBe(false);
+          forgetBackground(watcher.pid);
         }
         session.close();
         if (savedHome === undefined) delete process.env.FLEET_HOME;

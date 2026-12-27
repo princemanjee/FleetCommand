@@ -27,20 +27,21 @@ import {
   REMOTE_RELEASE,
   REMOTE_WATCH,
   remoteTreeHost,
+  type Seen,
   seeTree,
   spareOf,
   staleFamily,
   stopLine,
   stoppedClean,
   stopTerminal,
-  type Seen,
   type TreeHost,
 } from "../src/agent-tree.ts";
+import { processJobs, processStarted } from "../src/check-procs.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { processJobs, processStarted } from "../src/check-procs.ts";
 import { processAlive, processEnd } from "../src/proc.ts";
 import { endStuck, lookAtStuck, type StuckLook } from "../src/stuck.ts";
+import { notedIn, noteProcess, stillRuns } from "./same-process.ts";
 
 const modDir = join(import.meta.dir, "..", "mods", "fleet-view");
 
@@ -1270,6 +1271,13 @@ describe("on this machine, with real programs", () => {
       return [];
     }
   };
+  /** Those of a tree that still run, each as itself (test/same-process.ts). Every one of them must have noted itself. */
+  const runningIn = (file: string): number[] => {
+    const noted = notedIn(readFileSync(`${file}.noted`, "utf8"));
+    const known = new Set(noted.map((p) => p.pid));
+    expect(pidsIn(file).filter((x) => !known.has(x))).toEqual([]);
+    return noted.filter(stillRuns).map((p) => p.pid);
+  };
   async function until(what: () => boolean, ms = 20_000): Promise<boolean> {
     const end = Date.now() + ms;
     while (Date.now() < end) {
@@ -1324,10 +1332,11 @@ describe("on this machine, with real programs", () => {
     expect(names?.size).toBe(4);
 
     // What the core does: the program itself is ended. The rest of its tree is still running.
+    const itself = noteProcess(agent.pid as number);
     processEnd(agent.pid as number, { alone: true });
-    expect(await until(() => !processAlive(agent.pid as number))).toBe(true);
+    expect(await until(() => !stillRuns(itself))).toBe(true);
     // (On Windows the runtime takes its ordinary children with it; the one started apart stays.)
-    const left = pidsIn(mine).filter(processAlive);
+    const left = runningIn(mine);
     expect(left.length).toBeGreaterThanOrEqual(1);
 
     const r = await endTree(host, seen, { graceMs: 1000 });
@@ -1373,14 +1382,13 @@ describe("on this machine, with real programs", () => {
 
       // The one noted: ended at once, and alone. With `/T` every program naming it as its
       // parent would go with it; the one it started apart goes on.
+      const itself = noteProcess(pid);
       const from = Date.now();
       await host.end([pid], true, [noted]);
       expect(Date.now() - from).toBeLessThan(500);
-      expect(await until(() => !processAlive(pid))).toBe(true);
+      expect(await until(() => !stillRuns(itself))).toBe(true);
       await new Promise((r) => setTimeout(r, 500));
-      expect(pidsIn(file).filter(processAlive).length).toBeGreaterThanOrEqual(
-        1,
-      );
+      expect(runningIn(file).length).toBeGreaterThanOrEqual(1);
 
       // And the rest of the tree is still found and ended from what was noted.
       const r = await endTree(host, seen, { graceMs: 0 });
@@ -1413,7 +1421,7 @@ describe("on this machine, with real programs", () => {
     const took = Date.now() - from;
     // Whatever was started in the last instant has had its time to show and to write its number.
     await new Promise((r2) => setTimeout(r2, 1500));
-    const alive = pidsIn(file).filter(processAlive);
+    const alive = runningIn(file);
     // Only what still runs is ended at the end: a number of one that is gone may be another program's by then.
     started.push(...alive);
     expect(r.looked).toBe(true);
@@ -1473,7 +1481,7 @@ describe("on this machine, with real programs", () => {
           5000,
         ),
       ).toBe(true);
-      expect(pids.filter(processAlive).length).toBe(4);
+      expect(runningIn(file).length).toBe(4);
       // And the next stop ends them as usual.
       const host = localTreeHost();
       const r = await endTree(
@@ -1484,7 +1492,7 @@ describe("on this machine, with real programs", () => {
         },
       );
       expect(r.left).toEqual([]);
-      expect(pids.filter(processAlive)).toEqual([]);
+      expect(runningIn(file)).toEqual([]);
     },
   );
 
@@ -1774,8 +1782,9 @@ describe("on this machine, with real programs", () => {
       const apart = () =>
         pidsIn(`${file}.apart`).filter((x) => jobs.members().includes(x));
       expect(await until(() => apart().length >= 1)).toBe(true);
+      const itself = noteProcess(pid);
       processEnd(pid, { alone: true });
-      expect(await until(() => !processAlive(pid))).toBe(true);
+      expect(await until(() => !stillRuns(itself))).toBe(true);
       await new Promise((r) => setTimeout(r, 500));
       const orphans = jobs.members();
       started.push(...orphans);

@@ -14,6 +14,12 @@ const kid = process.argv[2] === "kid";
 const depth = every || kid ? 0 : Number(process.argv[2] ?? 2);
 const file = process.argv[3];
 const self = fileURLToPath(import.meta.url);
+// Before the number, with the start time, to <pidfile>.noted: a freed number is given to another program (test/same-process.ts).
+if (process.versions.bun) {
+  const { processStarted } = await import("../../src/check-procs.ts");
+  const noted = { pid: process.pid, started: processStarted(process.pid) };
+  appendFileSync(`${file}.noted`, `${JSON.stringify(noted)}\n`);
+}
 appendFileSync(file, `${process.pid}\n`);
 if (every) {
   let n = 0;
