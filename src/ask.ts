@@ -163,7 +163,7 @@ function intakeDesc(ask: string, folder: string, alone: boolean): string {
     "",
     "There are no Scans: grill the ask against this project's code and docs.",
     `Everything goes under ${folder}/. Where the stages below name docs/assimilations/<assimilation>/spec.md, write ${folder}/spec.md`,
-    `1. ${folder}/grill.md: every question with its answer. Answer yourself what the ask, the code and the docs answer. Report each question that is left as needs-decision; it goes up one level at a time. With nothing open, write "no open questions" with your reasons and go straight on.`,
+    `1. ${folder}/grill.md: every question with its answer. Answer yourself what the ask, the code and the docs answer. Report each question that is left with fleetctl report needs-decision, never as a held round (fleetctl hold): it goes up one level at a time. With nothing open, write "no open questions" with your reasons and go straight on.`,
     `2. ${folder}/spec.md: the spec.`,
     `3. ${folder}/tickets.json: the tickets. Add them with fleetctl plan tickets <this Task's id> --file ${folder}/tickets.json (${stations}). With nothing to build: fleetctl plan tickets <this Task's id> --nothing "<why>".`,
     "Build nothing here. The tickets wait for the owner's go.",

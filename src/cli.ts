@@ -186,7 +186,6 @@ export const HELP_LINES: readonly string[] = [
   "Commands:",
   "  commission [path]           Register a repository",
   "  spacedock ls                List registered repositories",
-  '  ask "<the ask>"             Ask for work: it gets its questions, spec and tickets before any build',
   "  task add --title <text>     Add a task to the plan",
   "  task list                   List tasks and their status",
   "  task show <id>              Show task details and acceptance",
