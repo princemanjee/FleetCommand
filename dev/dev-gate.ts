@@ -692,8 +692,10 @@ export async function runGate(o: GateOptions): Promise<number> {
       "report",
       "the Commander reports done from its berth and the ledger takes it",
       () => {
+        commitGateWork(berthPath, TASK);
         // The stand-in harness writes nothing, so the gate makes the Commander's commits,
-        // before the proof: a proof is of the commit that is accepted (task P29.SS2.SH1.T1).
+        // before the proof: a proof is of the commit that is accepted (task P29.SS2.SH1.T1). The last one is on no
+        // other branch (commitGateWork keeps its own on one), so recover has a commit to advise about.
         writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
         must(git(berthPath, "add", "gate-work.txt"), "git add");
         must(
@@ -710,7 +712,6 @@ export async function runGate(o: GateOptions): Promise<number> {
           ),
           "git commit",
         );
-        commitGateWork(berthPath, TASK);
         for (const args of gateDone(TASK, "gate run finished"))
           must(fleetctl(args, berthPath), `fleetctl ${args[0]}`);
       },

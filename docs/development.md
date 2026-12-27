@@ -3973,6 +3973,21 @@ A template with `trial = "<task>"` is refused by dispatch for every other Task a
 
 A level agent's `template new` is held by `levelSaveProblems` (`src/agent-templates.ts`): project scope, a new slug, rank `commander` or below, builder's class, no setting, tool or MCP server that `builder` lacks, and always `--trial`.
 
+### Cheaper routes by proof (task P29.SS4.SH1.T1)
+
+A template may list `routes`, `class:model` entries, most capable first. `src/route-ladder.ts` works out the step in force.
+
+- **Modes.** `step-down` (the default) moves along `routes`: three proven passes in a row go one step down, a failure goes one step up and starts the row again. `fixed` takes the rank's row of rule pack section 13. `owner` takes the route set with `fleetctl agent template route <slug> <class:model>`. `--mode step-down|fixed` switches back. `fixed` and `owner` never step.
+- **The record is the plan's**, in an item's `detail`, so it travels with the plan and every machine works out the same step. No file is kept beside the plan and dispatch asks no other machine.
+  - `route_run`: set by dispatch on a Task of a template with `routes` (template, route, time, and whether it counts).
+  - `route_verdict`: set by the accept or the reject (`src/plan-store.ts`), so the automatic accepts count too. A Task with no counted run gets no mark, and the mark never stops an accept or a reject.
+  - `route_modes`: the mode changes, on the plan's first item.
+- **What counts.** A pass is an accept after a `task.proof_checked` that held. A failure is a reject or a `failed` report. An accept without a proof that held starts the row of three again. Each Task counts once, by its first verdict.
+- **A `failed` report** is in that machine's ledger only. It reaches the other machines with the next dispatch of a laddered Task on that machine.
+- **What keeps a start off the ladder.** `--class` or `--model` naming another route, or a prepared model (`task prepare --model`): the template's own class is used and the result counts neither way.
+- **No other route is tried.** A step whose class is at its cap or signed out waits and says why.
+- **Limits.** `detail` merges as one value, so two machines that change the same item's `detail` before they sync can lose one of the changes. A Fighter launch uses the step but records no verdict, so only starts of rank `commander` move a ladder.
+
 ## A rule card per level (task P29.SS5.SH1.T1)
 
 Spec `.scratch/orchestration-layers/spec.md` section 9 (decision D9). A Task agent or a work item agent gets the rules written for its own level, not the owner's whole rule pack. Code: `src/rule-cards.ts`, `scripts/rule-cards.ts`. The principle: any doubt means a launch with the owner's full global instructions.
