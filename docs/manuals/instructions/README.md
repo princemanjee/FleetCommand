@@ -2,7 +2,7 @@
 
 Standing operating instructions for the **owner (Fleet Admiral)** and the **First Mate** (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.
 
-Every rule here matches `docs/supervisor-contract.md`, `AGENTS.md`, `docs/decisions.md` (decisions D1 to D23), and live `fleetctl` commands. Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.md`).
+Every rule here matches `docs/supervisor-contract.md`, `AGENTS.md`, `docs/decisions.md` (decisions D1 to D35), and live `fleetctl` commands. Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.md`).
 
 ## Table of Contents
 
@@ -135,15 +135,17 @@ Everyday PowerShell commands (environment variables set this way last only for t
 
 ## 2. Chain of Command
 
-FleetCommand follows a strict single-line chain of command (decision D18). Every rank reports **one link up** and holds **only its own scope**. Keeping each rank's scope narrow keeps context windows small, reduces token spend, and prevents drift.
+FleetCommand follows a strict single-line chain of command (decisions D18 and D31). Every rank reports **one link up** and holds **only its own scope**. Keeping each rank's scope narrow keeps context windows small, reduces token spend, and prevents drift.
 
 ```mermaid
 flowchart TD
-    FA["Fleet Admiral (Owner - Human)"] --> Orch["Orchestrator (1 at top)"]
-    Orch --> FM1["First Mate (Fleet A - Mac)"]
-    Orch --> FM2["First Mate (Fleet B - Windows PC)"]
+    FA["Fleet Admiral (Owner - Human)"] --> Orch[Orchestrator, one at the top]
+    Orch --> Dir["Director (code, not a model)"]
+    Dir --> FM1["First Mate (Fleet A - Mac)"]
+    Dir --> FM2["First Mate (Fleet B - Windows PC)"]
     FM1 --> Adm["Admiral (1 per Planet / Epic)"]
-    Adm --> Cpt["Captain (1 per Ship / Sprint)"]
+    Adm --> Cdr["Commodore (1 per Space Station / Feature)"]
+    Cdr --> Cpt["Captain (1 per Ship / Sprint)"]
     Cpt --> Cmd["Commander (1 per Task, in own Berth)"]
     Cmd --> Fgt["Fighter / Lieutenant (1 per Target, on request)"]
 ```
@@ -152,9 +154,9 @@ The diagram below sets each rank beside its plan level (Epic > Feature > Sprint 
 
 ![The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down](img/chain-of-command.svg)
 
-The ranks infographic tells the same story as a picture.
+The same chain as a picture.
 
-![The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess.](img/ranks-chain-of-command.webp)
+![The FleetCommand chain of command, from top to bottom: Fleet Admiral (you), Orchestrator, Director, First Mate (one machine), Admiral (epic), Commodore (feature), Captain (sprint), Commander (task), Fighter (work item). Each layer gets exactly what it needs.](img/chain-of-command.webp)
 
 ### Ranks and Scoped Context
 
@@ -164,15 +166,17 @@ Run `fleetctl chain` to print the full rank table, or `fleetctl chain <item-id>`
 | --- | --- | --- | --- | --- |
 | **Fleet Admiral** | Owner | 1 (human) | Entire fleet, all repositories, final approval | — |
 | **Orchestrator** | Top orchestrator | 1 across all fleets | What the Fleet Admiral says + one-line status from each First Mate | Fleet Admiral |
-| **First Mate** | Supervisor | 1 per fleet (machine) | Its own machine's Spacedocks, Planets, and Admirals | Orchestrator (or Fleet Admiral when no Orchestrator runs) |
+| **Director** | Placement (code, not a model) | 1 for all fleets | Which machine has room, and the caps and spawn order of the charter's `[director]` table | Orchestrator |
+| **First Mate** | Supervisor | 1 per fleet (machine) | Its own machine's Spacedocks, Planets, and Admirals | Director |
 | **Admiral** | Epic orchestrator | 1 per Planet | Planet brief: Space Stations and Ships by title and status (no Task detail) | First Mate |
-| **Captain** | Sprint orchestrator | 1 per Ship (small or big) | Its Ship branch, bridge log, and that Ship's Tasks | Admiral |
+| **Commodore** | Feature orchestrator | 1 per Space Station | Its Space Station and its Ships by title and status (no Task detail) | Admiral |
+| **Captain** | Sprint orchestrator | 1 per Ship (small or big) | Its Ship branch, bridge log, and that Ship's Tasks | Commodore |
 | **Commander** | Worker agent | 1 per Task | Its single Task, Targets, and isolated Berth | Captain |
 | **Fighter** (`Lieutenant`) | Sub-agent | On Commander request | One Target (single work item) inside the Commander's Berth | Commander |
 
-Key rules from decision D18:
+Key rules from decisions D18 and D31:
 
-- **Space Stations add no rank.** A Planet's Admiral holds its Space Stations.
+- **Each Space Station has its Commodore** (decision D31). No agent is started for this rank yet, so orders and reports for its Ships still pass between the Admiral and the Captain.
 - **Every Ship has a Captain.** Small and big Ships alike get a Captain when `fleetctl captain start <sprint-id>` runs.
 - **Vice Admiral is no longer a rank.** Its watcher health checks (`fleetctl plan health`) remain automated checks read by First Mates and Admirals.
 - **Each machine is its own fleet (decision D17).** When both Mac and Windows run a First Mate, `fleetctl topology` and FleetView's **Fleet topology** screen display both, one under each fleet.
@@ -215,21 +219,21 @@ Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `d
 - **SSH from the PC to the Mac:** Windows reaches the Mac using its built-in OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`) with a host block in `%USERPROFILE%\.ssh\config`:
 
   ```sshconfig
-  Host macstudios-mac-studio
+  Host my-mac
     HostName <mac-lan-ip>
     User <mac-user>
-    HostKeyAlias MacStudios-Mac-Studio.local
+    HostKeyAlias my-mac.local
     BatchMode yes
   ```
 
   - `Host` matches the Sector name `hc machine ls` reports.
   - `HostName` uses the Mac's LAN address because `.local` often fails to resolve on Windows; `HostKeyAlias` shares one `known_hosts` entry between the IP and `.local` name.
   - `BatchMode yes` requires key-based login (default keys such as `%USERPROFILE%\.ssh\id_ed25519` authorized in the Mac's `~/.ssh/authorized_keys`) with no password prompts.
-  - Verify from PowerShell with `ssh macstudios-mac-studio "echo ok"` and `hc machine ls`.
+  - Verify from PowerShell with `ssh my-mac "echo ok"` and `hc machine ls`.
   - When running a Mac command from PowerShell over `ssh`, wrap the remote command in single quotes (`'...'`) so `$HOME` and `$PATH` reach the Mac shell unexpanded:
 
     ```powershell
-    ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
+    ssh my-mac 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
     ```
 
 ![Ship's Log showing chain of command and live orders in FleetView on Windows (PC)](../user/img/pc-ships-log.png)
@@ -291,7 +295,7 @@ flowchart TD
 Two kinds of decision need no hold made by hand:
 
 - **Recorded decisions.** An open decision written in a spec or ticket under `.scratch/`, or in an ADR under `docs/adr/`, is held by `fleetctl bearings` on its first run, which is also what the Decisions screen reads. A decision already held by hand is not held twice. When the owner answers, the hold's Task writes the answer back into the record.
-- **The docs update.** A merge that changes the manuals opens one decision, **"The manuals changed: publish the docs update?"**, listing the changes since the last publish. With `[docs] auto_publish = true` in `.fleet/ops.toml`, the merge publishes them by itself and says so once in the First Mate chat, and the decision appears only when a publish fails. The Decisions screen shows whether the publish is running, published or failed.
+- **The docs update.** A merge that changes the manuals opens one decision, **"The manuals changed: publish the docs update?"**, listing the changes since the last publish. With `[docs] auto_publish = true` in `.fleet/ops.toml`, the merge publishes them by itself and says so once in the First Mate chat, and the decision appears only when a publish fails. The Decisions screen shows whether the publish is running, published or failed. A new question offers three choices: **Publish this and later changes** (recommended, a yes that lasts), **Publish this once**, and **Not now**. Only an answer to such a question lasts; an answer given before this counts once. Your answer holds until you change it: after **Publish this and later changes**, later manuals changes publish with no new question; after **Not now**, nothing is published and you are not asked again. To change it, tell the First Mate (`fleetctl hold docs-answer publish|not-now|ask`). A First Mate's own answer does not hold. An answer you type in your own words stops publishing until the First Mate, who is told your words, sets which you meant. A deferred question stops publishing until it is answered. A stop given while the Mac builds holds back the push; a machine with GitHub access pushes by itself as soon as it has built, so a stop given during that build is too late.
 
 ### Escalation Format
 
@@ -409,7 +413,7 @@ Only the owner's explicit word skips it: `--skip-check "<the owner's words>"`. T
 ### On Windows (PC)
 
 - **Secret store:** Windows Credential Manager (service `fleetctl`). Never store raw tokens in PowerShell profiles or repo files. Pipe secrets in via `Get-Clipboard | fleetctl secret set <name> -` or `Get-Content .\value.txt -Raw | fleetctl secret set <name> -` (then delete `value.txt`).
-- **Repos folder:** `W:\Code\Github\` (fleet home at `W:\Code\Github\FleetCommand\.fleet\home`). Do not write new files to `C:\fc-work` or `%LOCALAPPDATA%\FleetCommand`.
+- **Repos folder:** `C:\Code\` (fleet home at `C:\Code\FleetCommand\.fleet\home`). Do not write new files to `C:\fc-work` or `%LOCALAPPDATA%\FleetCommand`.
 - **Insignia control:** Set `$env:FLEETCTL_NO_ICON = '1'` to disable icon updates in a PowerShell session, or run `fleetctl icon restore` to restore the original Herdr icon.
 - **Line endings:** Keep LF (`\n`) everywhere (`.gitattributes`). Run `bun run check:secrets` and `bun run check` in PowerShell or Git Bash.
 
@@ -427,8 +431,10 @@ Only the owner's explicit word skips it: `--skip-check "<the owner's words>"`. T
 | Bug | A fault the owner reports; its fix Task is made at once | [1. Daily Loop](#owner-fleet-admiral-daily-loop) |
 | Captain | Sprint orchestrator (holds one Ship; every Ship has one) | [2. Chain of Command](#ranks-and-scoped-context), [How Orders and Reports Flow](#how-orders-and-reports-flow) |
 | Chain of command | Rank hierarchy from Fleet Admiral to Fighter (decision D18) | [2. Chain of Command](#2-chain-of-command) |
+| Commodore | Feature orchestrator (holds one Space Station) | [2. Chain of Command](#ranks-and-scoped-context) |
 | Commander | Worker agent completing one Task in its Berth | [2. Chain of Command](#ranks-and-scoped-context), [4. Safety Rules](#workspace-and-git-isolation) |
 | Decision / Hold | Question held for the Fleet Admiral (`fleetctl hold`) | [1. Daily Loop](#owner-fleet-admiral-daily-loop), [3. What Needs the Owner](#how-decisions-and-holds-work) |
+| Director | Code that places work on machines (decision D31) | [2. Chain of Command](#ranks-and-scoped-context) |
 | Escalation | Evidence-first report to the owner with options and advice | [3. What Needs the Owner](#escalation-format) |
 | Fighter (`Lieutenant`) | Sub-agent started by a Commander for one Target | [2. Chain of Command](#ranks-and-scoped-context) |
 | First Mate | Supervisor agent of one fleet (machine) | [1. Daily Loop](#first-mate-daily-loop), [2. Chain of Command](#ranks-and-scoped-context), [3. What Needs the Owner](#3-what-needs-the-owner) |
@@ -450,7 +456,7 @@ Only the owner's explicit word skips it: `--skip-check "<the owner's words>"`. T
 | Sector | Host machine running its own fleet (decision D17) | [2. Chain of Command](#ranks-and-scoped-context) |
 | Ship | Sprint (Level 3 of build plan) | [2. Chain of Command](#ranks-and-scoped-context), [3. What Needs the Owner](#decision-authority-matrix) |
 | Ship's Log | FleetView screen showing chain-of-command reports and orders | [2. Chain of Command](#2-chain-of-command) |
-| Space Station | Feature (Level 2 of build plan; held by Planet's Admiral) | [2. Chain of Command](#ranks-and-scoped-context) |
+| Space Station | Feature (Level 2 of build plan; held by its Commodore) | [2. Chain of Command](#ranks-and-scoped-context) |
 | Spacedock | Commissioned git repository | [1. Daily Loop](#first-mate-daily-loop) |
 | Target | Single work item inside a Task (Level 5 of build plan) | [2. Chain of Command](#ranks-and-scoped-context) |
 | Task | Discrete unit of work (Level 4 of build plan) | [1. Daily Loop](#first-mate-daily-loop), [2. Chain of Command](#ranks-and-scoped-context) |

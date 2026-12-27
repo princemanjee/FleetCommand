@@ -222,7 +222,8 @@ describe("fleetctl doctor REA section", () => {
   it("prints no REA lines by default", () => {
     const { env } = fakePath({ node: "24.11.0", rea: REA_VERSION });
     const r = run([base], env);
-    expect(r.out).not.toContain("REA");
+    // Without the temp folder's path: its random name can hold the letters.
+    expect(r.out.replaceAll(base, "")).not.toContain("REA");
   });
 
   it("shows pinned and installed versions and that the MCP server answers with --rea", () => {

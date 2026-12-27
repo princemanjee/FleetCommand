@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const MACHINE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -19,7 +20,11 @@ export interface Grant {
   machine: string;
   feedHash: string;
   windowHash: string;
+  /** Only on the two machines of a store with a backup (task P27.SS1.SH2.T2): the user that copies and leads it. */
+  keeperHash?: string;
 }
+
+export const STANDBY_FILE = "standby.conf";
 
 /** What a user may send to JetStream to read keys: look a key up, and follow a bucket with an ephemeral watch. */
 // (NATS wildcards stand for a whole word, so `KV_*` is not allowed: the stream name is one `*`.)
@@ -48,6 +53,13 @@ export function windowPublish(): string[] {
   return [...READ_API];
 }
 
+/** A keeper writes everything in the store of its own machine, and only reads the other one's. */
+export function keeperPublish(own: boolean): string[] {
+  return own
+    ? ["$JS.API.>", "$KV.>", "log.>"]
+    : [...READ_API, "$JS.API.STREAM.LIST"];
+}
+
 /** Every subject either user may listen on: its own answers and the key buckets' change feeds. */
 export const SUBSCRIBE = ["_INBOX.>", "$KV.>", "log.>"];
 
@@ -72,8 +84,15 @@ function user(name: string, hash: string, publish: string[]): string {
   ].join("\n");
 }
 
-/** The users file the server config includes: one feed and one window user for each granted machine. */
-export function renderUsersConf(grants: Grant[]): string {
+/**
+ * The users file the server config includes: one feed and one window user for each granted machine, and the keepers of a
+ * store with a backup. `own` is the machine this store runs on. `standby`: the keepers only.
+ */
+export function renderUsersConf(
+  grants: Grant[],
+  own?: string,
+  standby = false,
+): string {
   const sorted = [...grants].sort((a, b) => a.machine.localeCompare(b.machine));
   const users: string[] = [];
   for (const g of sorted) {
@@ -81,8 +100,20 @@ export function renderUsersConf(grants: Grant[]): string {
       throw new Error(`bad machine name ${g.machine}`);
     if (!isBcrypt(g.feedHash) || !isBcrypt(g.windowHash))
       throw new Error(`${g.machine}: a password hash is not a bcrypt hash`);
-    users.push(user(`${g.machine}-feed`, g.feedHash, feedPublish(g.machine)));
-    users.push(user(`${g.machine}-window`, g.windowHash, windowPublish()));
+    if (!standby) {
+      users.push(user(`${g.machine}-feed`, g.feedHash, feedPublish(g.machine)));
+      users.push(user(`${g.machine}-window`, g.windowHash, windowPublish()));
+    }
+    if (g.keeperHash === undefined) continue;
+    if (!isBcrypt(g.keeperHash))
+      throw new Error(`${g.machine}: a password hash is not a bcrypt hash`);
+    users.push(
+      user(
+        `${g.machine}-keeper`,
+        g.keeperHash,
+        keeperPublish(g.machine === own),
+      ),
+    );
   }
   return [
     "# Written by fleetctl livestore join. Bcrypt hashes only; no password is kept here.",
@@ -119,24 +150,54 @@ export function readGrants(fleetHome: string): Grant[] {
 
 function writeWhole(path: string, text: string): void {
   const tmp = `${path}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, text);
   renameSync(tmp, path);
 }
 
+/** The machine this store runs on, as a store with a backup keeps it beside the grants. */
+export function storeOwner(fleetHome: string): string | undefined {
+  try {
+    const v = JSON.parse(
+      readFileSync(join(storeDir(fleetHome), GRANTS_FILE), "utf8"),
+    ) as { own?: unknown };
+    return typeof v.own === "string" ? v.own : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Write the users file (the folder the container mounts) from the grants kept beside it. */
-export function writeUsers(fleetHome: string, grants: Grant[]): void {
+export function writeUsers(
+  fleetHome: string,
+  grants: Grant[],
+  own: string | undefined = storeOwner(fleetHome),
+): void {
   mkdirSync(usersDir(fleetHome), { recursive: true });
   writeWhole(
     join(storeDir(fleetHome), GRANTS_FILE),
-    `${JSON.stringify({ grants }, null, 2)}\n`,
+    `${JSON.stringify({ ...(own ? { own } : {}), grants }, null, 2)}\n`,
   );
-  writeWhole(join(usersDir(fleetHome), USERS_FILE), renderUsersConf(grants));
+  // The standby file first: whoever may only copy must never be missing from it.
+  if (grants.some((g) => g.keeperHash !== undefined))
+    writeWhole(
+      join(usersDir(fleetHome), STANDBY_FILE),
+      renderUsersConf(grants, own, true),
+    );
+  writeWhole(
+    join(usersDir(fleetHome), USERS_FILE),
+    renderUsersConf(grants, own),
+  );
 }
 
 /** Add or replace one machine's grant and rewrite the users file. */
 export function grantMachine(fleetHome: string, g: Grant): Grant[] {
-  const grants = readGrants(fleetHome).filter((x) => x.machine !== g.machine);
-  grants.push(g);
+  const had = readGrants(fleetHome);
+  const grants = had.filter((x) => x.machine !== g.machine);
+  // A machine that joins again keeps its keeper.
+  const keeperHash =
+    g.keeperHash ?? had.find((x) => x.machine === g.machine)?.keeperHash;
+  grants.push({ ...g, ...(keeperHash ? { keeperHash } : {}) });
   writeUsers(fleetHome, grants);
   return grants;
 }

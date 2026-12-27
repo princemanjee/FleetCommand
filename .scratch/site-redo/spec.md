@@ -4,7 +4,7 @@ Status: ready-for-agent. Every choice, D1 to D15, answered by the owner on 19 De
 
 Plan Task: P10.SS1.SH1.T159 (grill, spec and tickets only; nothing is built or published in it).
 Decision record: ADR 0011 (the site redo keeps the local Pages build and takes the design systems in as copied files). Terms: `GLOSSARY.md`.
-Pictures for every choice: `.scratch/site-redo/mockups/img/`, drawn by `bash .scratch/site-redo/mockups/shoot.sh` from the mockup pages beside it. The mockups are decision aids with placeholder words, not the site.
+The three `combine-*.png` pictures showed the real fleet and were removed on 25 Dec 2026 (task P24.SS3.SH1.T5); their pages are still here and draw a made-up fleet. Pictures for every choice: `.scratch/site-redo/mockups/img/`, drawn by `bash .scratch/site-redo/mockups/shoot.sh` from the mockup pages beside it. The mockups are decision aids with placeholder words, not the site.
 
 ## Problem Statement
 

@@ -5,10 +5,9 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { seen, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, listsKnown, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { seen, keepLists, keptLists, crewNow, crewOfProject, awayLine, machineShort, sharedReady, everyPageReady, everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
-import { waitWords } from "./counts.js";
-import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
+import { demo, machineCount, oldText, silentText, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, shipCounts, fleetctlRate } from "./lib.js";
 import { shownLimitRows, limitText, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 import { loadNote, noteRoom, noteState, giveRoomBack, NOTE_ROOM_TIP } from "./updatenote.js";
@@ -18,6 +17,9 @@ const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; 
 import { liveBars } from "./charts.js";
 
 const LOCAL_EVERY = 10000;
+// This computer's figures not answered after this long are asked for again: `fleetctl stats` itself ends at 15 s, and the answer to
+// what was asked before a switch of the look may never come (task P30.SS1.SH1.T64).
+const LOCAL_ASK_MS = 20000;
 const VM_EVERY = 15000;
 
 // Two CPU/network samples 1 s apart, memory, disk "/", OS, cores, uptime.
@@ -122,15 +124,35 @@ export function fleetctlTip() {
   return `\nfleetctl: ${r.perMinute} started in the last minute (${r.total} in all) · ${r.alive} running · ${r.waiting} waiting${by ? `\n${by}` : ""}`;
 }
 
+/**
+ * The status bar's live-store entry from the shared "mp.live": { level: "ok" | "warn" | "bad", text, tip }. `at(ms)` words a
+ * time. Task P10.SS1.SH1.T227 (review): a poll that failed is said at once, while the link and the values are still kept.
+ */
+export function liveEntry(lv, at) {
+  const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
+  const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
+  const down = lv.phase === "down";
+  const missed = !down && Boolean(lv.error || lv.quiet);
+  const ok = lv.phase === "live" && !missed;
+  const text = ok ? `Live · ${lv.keys} values${asOf}`
+    : missed || down ? `Live store not answering${lv.asOf ? `, last values as of ${at(lv.asOf)}` : ""}` : `Live store: reading…${asOf}`;
+  const tip = `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? (missed ? "The live store has sent nothing for a while; the window goes on asking." : "Reading the live store.")}${next}\nEnter: poll now.`;
+  return { level: ok ? "ok" : down ? "bad" : "warn", text, tip };
+}
+
 export class Status {
   init(cx) {
     cx.spawn(async (cx) => { await loadNote().catch(() => null); cx.notify(); });
     this.s = null;
-    this.busy = false;
-    this.machines = [];
+    this.busy = 0; // when this computer's figures were asked for; 0: no answer awaited
+    const kept = keptLists(); // what the window last listed, until this copy's own read is in
+    this.machines = kept.machines ?? [];
+    this.machinesRead = Boolean(kept.machines);
+    if (kept.projects) { this.projects = kept.projects; this.projectsFromCopy = liveUsable(); }
     this.stats = { ...vmStats() };
     this.history = {}; // machine -> recent CPU samples
     this.local = { cpu: [], ram: [], disk: [] };
+    if (kept.local) ({ s: this.s, local: this.local } = kept.local); // the figures the bar before a switch of the look had
     try { KS(this).fh = cx.focus_handle(); } catch {}
     const alive = claimJob("status");
     this.probeLocal(cx);
@@ -154,7 +176,7 @@ export class Status {
   }
 
   probeLocal(cx) {
-    if (this.busy) return;
+    if (this.busy && Date.now() - this.busy < LOCAL_ASK_MS) return;
     // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
@@ -162,7 +184,7 @@ export class Status {
     // hidden; reading what it has starts no program, so a hidden window still shows the last figures.
     if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
     this.localAt = Date.now();
-    this.busy = true;
+    const asked = (this.busy = Date.now());
     cx.spawn(async (cx) => {
       try {
         const r = await loadLocalStats();
@@ -185,9 +207,10 @@ export class Status {
           push("cpu", cpu);
           push("ram", ramTotal > 0 ? (100 * ramUsed) / ramTotal : 0);
           push("disk", diskTotal > 0 ? (100 * diskUsed) / diskTotal : 0);
+          keepLists({ local: { s: this.s, local: this.local } });
         }
       } catch {}
-      this.busy = false;
+      if (this.busy === asked) this.busy = 0;
       // This machine's page and row take the first figures at once, not at the next round over the machines.
       if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
       cx.notify();
@@ -225,7 +248,9 @@ export class Status {
         const h = (this.history[m.name] ??= []);
         if (st.ok) { h.push(Math.round(st.cpu)); if (h.length > 40) h.shift(); }
         this.stats[m.name] = { ...st, at: Date.now(), cpuHistory: [...h] };
-        if (--left === 0) { this.vmBusy = 0; setSharedIf("mp.vmstats", { ...this.stats }, ["at"]); }
+        // Each answer is shared as it comes: the Dashboard's machines said 2/2 while this bar already said "1 degraded" (task P30.SS1.SH1.T63).
+        setSharedIf("mp.vmstats", { ...this.stats }, ["at"]);
+        if (--left === 0) this.vmBusy = 0;
         cx.notify();
       });
     }
@@ -250,11 +275,13 @@ export class Status {
       const ps = panes().filter((x) => sp?.tabs?.some((tb) => tb.id === x.tab));
       branch = (ps.find((x) => x.focused) ?? ps.find((x) => x.branch))?.branch ?? null;
     } catch {}
-    const working = p ? p.agents.filter((a) => !isWatcher(a)).map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
-    // The map counts with every Task loaded; while it has done so lately its number is the one shown here.
-    const mapped = shared("mp.mapCounts");
-    const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(liveUsable() && liveProjectsReady() ? liveProjectsNow() : (this.projects ?? []), { tasksKnown: false }).waiting;
-    const stats = demo() ? vmStats() : this.stats;
+    const copyNow = liveUsable() && liveProjectsReady();
+    const listNow = copyNow ? liveProjectsNow() : (this.projects ?? []);
+    // The open project's agents on every machine that holds a copy of it (task P30.SS1.SH1.T63).
+    const working = p ? crewOfProject(p, listNow).working.length : 0;
+    // How many wait is asked at this draw: the map's own number, kept for a minute, was seen a step behind (task P30.SS1.SH1.T63).
+    const waiting = shipCounts(listNow).waiting;
+    const stats = vmStats(); // the shared answers, as the Dashboard and every machine page read them (task P30.SS1.SH1.T63)
     // Not heard from is known at each draw, not at the next read of the list (task P30.SS1.SH1.T32).
     const count = machineCount(this.machines, stats); // the Dashboard's too (task P30.SS1.SH1.T37)
     const silent = new Map(count.list.map((m) => [m.name, m.here ? "" : silentText(m.name) || (m.unheard ? m.state : "")]));
@@ -266,40 +293,38 @@ export class Status {
     // "0 working" while six agents worked was the open project's count alone.
     // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
     // with the store stopped the bar showed "agents: reading…" until its timed read came round.
-    const copyNow = liveUsable() && liveProjectsReady();
-    const { running: live, working: busy } = runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []));
+    // Task P30.SS1.SH1.T63: the crew, from the window's own terminals: `fleetctl agent ls`'s number, as every page has it.
+    const crew = crewNow(listNow), { running: live, working: busy } = runningAgents(listNow);
+    const lost = crew.away.length ? `\nNot counted: ${crew.away.map((m) => `${machineShort(m.machine)} (${awayLine(m)})`).join(", ")}` : "";
     // Until the spacedocks are built from the local copy the count is not known: never a 0.
-    const known = liveBaseReady() && (copyNow || countKnown({ read: this.projects != null && listsKnown(), fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
+    const known = live > 0 || liveBaseReady() && (copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() }));
     const old = known ? oldText() : ""; // counts of the last values say how old they are (task P30.SS1.SH1.T32)
-    // One state (review, message 1): while the counts are read the bar says "agents: reading…" alone, with no "0 working"
-    // of the project and no second "reading" beside it.
-    if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
-    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${old ? ` ${old}` : ""}` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
+    const oldLive = crew.running.some((r) => r.terminal) ? "" : old; // the terminals are read live, store or no store
+    // One state (review, message 1 of task P30.SS2.SH4.T5): while the counts are read the bar says "agents: reading…"
+    // alone, with no "0 working" of the project and no second "reading" beside it.
+    if (p && !p.loose && known) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working in ${p.name}`, tip: `Agents working in ${p.name}, on every machine · Enter: Agents tab`, go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
+    out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working${oldLive ? ` ${oldLive}` : ""}` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working${crew.asleep.length ? `, ${crew.asleep.length} asleep` : ""} · Enter: Agents${lost}`,
       go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
     // plain sentence (livestore.js plainError), never the password.
     const lv = shared("mp.live");
     if (lv && lv.phase && lv.phase !== "off" && lv.phase !== "stopped") {
-      const ok = lv.phase === "live";
       // Task P10.SS1.SH1.T231: a poll every couple of minutes, and one at once on Enter or a click here.
-      const at = (ms) => fmtTime(new Date(ms).toISOString());
-      const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
-      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
-      const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
-      out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
-        tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
+      const { level, text, tip } = liveEntry(lv, (ms) => fmtTime(new Date(ms).toISOString()));
+      out.push({ id: "live", side: "l", dot: { ok: OK, warn: WARN, bad: BAD }[level], color: level === "bad" ? BAD : undefined, text, tip, go: () => livePollNow() });
     }
-    // Task P30.SS2.SH4.T5: "0 waiting for orders" stood beside about 20 idle agents; the line says how many are idle
-    // and how many of all need him (counts.js waitWords).
-    const ww = waitWords({ running: live, working: busy, needYou: waiting, known, old });
-    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: ww.text, tip: `${ww.tip}\nEnter: jump to one stopped at a prompt (Ctrl+J)`,
+    const late = demo() ? null : shared("mp.wakes"); // task P30.SS1.SH1.T66: written by watcherdown.js
+    if (late?.text) out.push({ id: "wakes", side: "l", dot: BAD, color: BAD, text: late.text, tip: late.tip, go: () => {} });
+    // One state (task P30.SS2.SH4.T5, review message 1): while the counts are read "agents: reading…" says so alone; no
+    // second "reading" stands beside it. The number is the crew's (task P30.SS1.SH1.T63).
+    if (known || waiting) out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: `${waiting} waiting for orders${old ? ` ${old}` : ""}`, tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
     out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
     out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : NaN, OK, storeTip));
-    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online` : "machines: reading…",
-      tip: (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
+    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : count.degraded.length ? WARN : count.list.length ? OK : t.dim, text: this.machinesRead || demo() ? `${count.online.length}/${count.list.length} online${count.degraded.length ? ` · ${count.degraded.length} degraded` : ""}` : "machines: reading…",
+      tip: (count.degraded.length ? `Degraded: ${count.degraded.map((m) => m.label ?? m.name).join(", ")}\n` : "") + (offline.length ? `Not connected: ${offline.map((n) => (silent.get(n) ? `${n} (${silent.get(n)})` : n)).join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of shownLimitRows()) {
       // Task P30.SS2.SH4.T5: "Claude 100%" did not say of what; the figure names its window, says "left", and says
@@ -356,8 +381,8 @@ export class Status {
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
       // The status bar spans the window: its width is the window's, which folds the side panels when narrow.
       .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
-      .children(items.filter((x) => x.side === "l").map(cell))
-      .child(div().flex_1().min_w(0))
+      // Too long for the window, the left end is cut, never the right one pushed out of it (task P30.SS1.SH1.T64).
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map(cell)))
       .children(items.filter((x) => x.side === "r").map(cell))
       // Herdr's "Updated to" note sits over this corner for a launch after an update: the bar leaves it room
       // (updatenote.js; task P30.SS2.SH4.T5, review point 1).

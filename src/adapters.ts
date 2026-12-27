@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { type StopOptions, type Stopped, stopTerminal } from "./agent-tree.ts";
 import { headlessPlaced } from "./agent-window.ts";
 import {
   AGY_PROBE_TIMEOUT_MS,
@@ -66,6 +67,7 @@ import {
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
+import { lowerTreePriority } from "./work-priority.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
 export interface TranscriptLocation {
@@ -436,7 +438,7 @@ export const CLASS_LABEL = "fleet.class";
 export const TUNNEL_LABEL = "fleet.tunnel";
 
 /** On an agent started for a task: the task's id (the label dispatch sets as LABEL_TASK). */
-const TASK_LABEL = "fleet.task";
+export const TASK_LABEL = "fleet.task";
 
 /** On an agent: the spacedock it works in (the label dispatch sets as LABEL_SPACEDOCK). */
 const SPACEDOCK_LABEL = "fleet.spacedock";
@@ -1390,7 +1392,7 @@ const SHELLS = new Set([
 ]);
 
 /** A shell at its own prompt: not one that runs a script or a command and then ends. */
-function isPromptShell(argv: readonly string[] | undefined): boolean {
+export function isPromptShell(argv: readonly string[] | undefined): boolean {
   const [program, ...args] = argv ?? [];
   if (program === undefined) return false;
   const name = (program.split(/[\\/]/).at(-1) ?? "")
@@ -1510,6 +1512,11 @@ export interface LaunchDeps {
   findProgram?: (program: string) => FoundProgram;
   /** The command that runs this fleetctl, for an ACP class's host. Default: selfCommand(). */
   self?: string[];
+  /**
+   * Puts the started program and what it has started below normal priority (task P30.SS1.SH1.T71).
+   * Default: `lowerTreePriority` (src/work-priority.ts).
+   */
+  lowerPriority?: (pid: number) => void;
 }
 
 const probed = new Map<string, string | null>();
@@ -1885,6 +1892,17 @@ export async function launchAgent(
     run = await ops.run(full, runParams({ ...runEnv, PATH: found.pathEnv }));
   }
   const address = run.address;
+  // The fleet's work runs below normal priority, behind the owner's own programs; the First Mate
+  // stays normal so the fleet answers at once on a busy machine (task P30.SS1.SH1.T71,
+  // src/work-priority.ts). The terminal core started the program, at its own normal priority, so
+  // it is lowered here, with what it has started; what it starts from now on inherits it.
+  const staysNormal = opts.labels?.["fleet.role"] === "first-mate";
+  const goBehind = (pid: number | null | undefined): boolean => {
+    if (staysNormal || typeof pid !== "number") return false;
+    (deps.lowerPriority ?? lowerTreePriority)(pid);
+    return true;
+  };
+  let behind = false;
   const deadline = now() + (opts.readyTimeoutMs ?? 60_000);
   const pollMs = opts.pollMs ?? 500;
   const answered: string[] = [];
@@ -1897,6 +1915,7 @@ export async function launchAgent(
   try {
     for (;;) {
       terminal = await client.call("terminal.get", { terminal: address });
+      if (!behind) behind = goBehind(terminal.pid);
       state = agentState(terminal);
       if (state === "idle") break;
       // A program that works the brief and ends reports no status: still running after the
@@ -1985,6 +2004,8 @@ export async function launchAgent(
     await closeAgent(client, address).catch(() => undefined);
     throw e;
   }
+  // Once more now that it is ready: what it started before the first time is reached too.
+  goBehind(terminal?.pid);
   const launched: Launched = {
     address,
     class: cls.name,
@@ -2088,23 +2109,44 @@ const SUBMIT_CHECKS = 5;
 /**
  * End the agent's program and remove its terminal, and the tunnel it was given
  * (see TUNNEL_LABEL), if any. Safe on one already gone.
+ *
+ * Everything the program started ends with it (ticket W5, src/agent-tree.ts): a test run or a
+ * server the agent left going does not outlive its terminal. Teardown, sleep, rewind and every
+ * other caller close an agent through here, so they all end the whole tree.
  */
 export async function closeAgent(
   client: Pick<HcClient, "call">,
   address: string,
-): Promise<void> {
+  o: StopOptions = {},
+): Promise<Stopped> {
   const ops = createTerminalOps(client);
-  const tunnel = (
-    await client
-      .call("terminal.get", { terminal: address })
-      .catch(() => undefined)
-  )?.labels?.[TUNNEL_LABEL];
-  const t = await ops.kill(address);
-  if (t.state === "finished") await ops.remove(address);
+  const before = await client
+    .call("terminal.get", { terminal: address })
+    .catch(() => undefined);
+  const tunnel = before?.labels?.[TUNNEL_LABEL];
+  const s = await stopTerminal(client, address, {
+    ...o,
+    before: before ?? null,
+  });
+  if (s.terminal.state === "finished") await ops.remove(address);
   if (tunnel !== undefined) {
-    const k = await ops.kill(tunnel).catch(() => undefined);
-    if (k?.state === "finished") await ops.remove(tunnel);
+    const k = await stopTerminal(client, tunnel, o).catch(() => undefined);
+    if (k?.terminal.state === "finished") await ops.remove(tunnel);
   }
+  // What the look after the ending found: a caller that says "closed" reads it first (`stopLine`).
+  return s;
+}
+
+/**
+ * End the agent's program and everything it started, and leave its finished terminal where it
+ * is (the Stop button: the agent can be started again and its last screen read).
+ */
+export function stopAgent(
+  client: Pick<HcClient, "call">,
+  address: string,
+  o: StopOptions = {},
+): Promise<Stopped> {
+  return stopTerminal(client, address, o);
 }
 
 export interface AgentRow {

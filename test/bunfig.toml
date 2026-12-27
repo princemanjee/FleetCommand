@@ -1,0 +1,4 @@
+# Bun reads bunfig.toml from the folder it is started in only, so `cd test && bun test` needs its own
+# (task P30.SS1.SH1.T72: without the preload, tests ran against the real fleet home).
+[test]
+preload = ["./preload.ts"]

@@ -27,6 +27,8 @@ export interface NatsConn {
     headers?: string[],
   ): Promise<NatsMessage>;
   close(): void;
+  /** True once the connection ended, from either side. */
+  readonly closed?: boolean;
 }
 
 export class NatsError extends Error {
@@ -205,6 +207,9 @@ export function connectNats(
         });
       },
       close: done,
+      get closed() {
+        return closed;
+      },
     };
     try {
       if (url.startsWith("ws://") || url.startsWith("wss://")) {
@@ -221,7 +226,9 @@ export function connectNats(
         };
         ws.onerror = () => fail(new NatsError(`cannot reach ${url}`));
         ws.onclose = () => {
-          if (!closed) fail(new NatsError(`${url} closed the connection`));
+          if (closed) return;
+          fail(new NatsError(`${url} closed the connection`));
+          closed = true;
         };
       } else {
         const m = /^nats:\/\/([^:/]+):(\d+)$/.exec(url);
@@ -238,7 +245,9 @@ export function connectNats(
           fail(new NatsError(`cannot reach ${url}: ${e.message}`)),
         );
         sock.on("close", () => {
-          if (!closed) fail(new NatsError(`${url} closed the connection`));
+          if (closed) return;
+          fail(new NatsError(`${url} closed the connection`));
+          closed = true;
         });
       }
     } catch (e) {
@@ -383,6 +392,105 @@ export async function streamSubjects(
     if (page.length === 0 || offset >= total) return out;
   }
   throw new NatsError(`could not list ${stream}: too many pages`);
+}
+
+export interface StreamState {
+  name: string;
+  /** When the stream was made: another one of the same name has another. */
+  created: string;
+  firstSeq: number;
+  lastSeq: number;
+}
+
+/** Every stream of the store with its first and last sequence, in one question (pages of 256). */
+export async function streamStates(c: NatsConn): Promise<StreamState[]> {
+  const out: StreamState[] = [];
+  for (;;) {
+    const j = api(
+      await c.request(
+        "$JS.API.STREAM.LIST",
+        JSON.stringify({ offset: out.length }),
+        10_000,
+      ),
+    );
+    const e = apiError(j);
+    if (e !== null)
+      throw new NatsError(`could not list the streams: ${e.err || e.code}`);
+    const page = (j.streams ?? []) as {
+      config?: { name?: string };
+      created?: string;
+      state?: { first_seq?: number; last_seq?: number };
+    }[];
+    for (const s of page)
+      out.push({
+        name: String(s.config?.name ?? ""),
+        created: String(s.created ?? ""),
+        firstSeq: Number(s.state?.first_seq ?? 0),
+        lastSeq: Number(s.state?.last_seq ?? 0),
+      });
+    if (page.length === 0 || out.length >= Number(j.total ?? 0)) return out;
+  }
+}
+
+/** Remove one subject's messages from a stream, with no marker left (a log line). */
+export async function purgeSubject(
+  c: NatsConn,
+  stream: string,
+  subject: string,
+): Promise<void> {
+  const e = apiError(
+    api(
+      await c.request(
+        `$JS.API.STREAM.PURGE.${stream}`,
+        JSON.stringify({ filter: subject }),
+      ),
+    ),
+  );
+  if (e !== null)
+    throw new NatsError(`could not remove ${subject}: ${e.err || e.code}`);
+}
+
+/** The message with exactly this sequence; null when a later one of its subject replaced it. */
+export async function exactSeq(
+  c: NatsConn,
+  stream: string,
+  seq: number,
+): Promise<{
+  seq: number;
+  subject: string;
+  value: string;
+  deleted: boolean;
+} | null> {
+  const j = api(
+    await c.request(
+      `$JS.API.STREAM.MSG.GET.${stream}`,
+      JSON.stringify({ seq }),
+      10_000,
+    ),
+  );
+  const e = apiError(j);
+  if (e !== null) {
+    if (e.code === 404 || e.err === 10037) return null;
+    throw new NatsError(`get seq ${seq} failed: error ${e.err || e.code}`);
+  }
+  const msg = j.message as {
+    subject?: string;
+    data?: string;
+    hdrs?: string;
+  };
+  const deleted =
+    typeof msg.hdrs === "string" &&
+    /KV-Operation:\s*(DEL|PURGE)/i.test(
+      Buffer.from(msg.hdrs, "base64").toString("utf8"),
+    );
+  return {
+    seq,
+    subject: msg.subject ?? "",
+    value: deleted
+      ? ""
+      : Buffer.from(msg.data ?? "", "base64").toString("utf8"),
+    deleted,
+  };
 }
 
 /** Delete one key: the same delete marker a key-value client leaves, so a watcher sees the key go. */

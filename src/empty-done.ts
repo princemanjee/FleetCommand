@@ -8,11 +8,12 @@
 // nothing else changes for the route. Standard library only.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { defaultBase } from "./berth.ts";
+import { newestBase } from "./berth.ts";
 import { isGrillTask } from "./brief.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { findItem, PLAN_FILE, readPlan } from "./plan-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The ledger kind of a refused done report. */
 export const EMPTY_DONE_KIND = "ship.report_refused";
@@ -61,6 +62,7 @@ function writeRefusedRoutes(fleetHome: string, routes: RefusedRoute[]): void {
   const file = refusedRoutesPath(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ schema_version: 1, routes }, null, 2)}\n`,
@@ -160,7 +162,7 @@ export function branchChanges(
   top: string,
   root: string,
 ): BranchChanges | undefined {
-  const base = defaultBase(root);
+  const base = newestBase(root);
   const fork = git(top, ["merge-base", base, "HEAD"])?.trim();
   if (fork === undefined || fork === "") return undefined;
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);

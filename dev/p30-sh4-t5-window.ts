@@ -539,8 +539,9 @@ try {
       "2 (review): the status bar shows no Claude or Codex limit, since no command reads them",
     );
     check(
-      cells.some((c) => /\d+ idle · \d+ need you/.test(c)),
-      `9: the status bar says who is idle and who needs the owner (${cells.find((c) => /idle/.test(c)) ?? "not found"})`,
+      cells.some((c) => /^\d+ waiting for orders/.test(c)) &&
+        !cells.some((c) => /reading/.test(c)),
+      `9: the status bar counts the agents waiting for orders, and nothing still says reading (${cells.find((c) => /waiting/.test(c)) ?? "not found"})`,
     );
   }
   run(["do", `fleet-view.chat-type:${SENT}`]);

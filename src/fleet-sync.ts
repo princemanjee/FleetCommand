@@ -17,6 +17,7 @@
 // use for that Sector (sectorSshHost). Standard library only.
 
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
@@ -24,11 +25,19 @@ import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
-import type { HcClient } from "./herdr/client.ts";
-import type { Platform } from "./paths.ts";
+import { type HcClient, HcRpcError } from "./herdr/client.ts";
+import { type Platform, stripBom } from "./paths.ts";
 import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
-import { ensureMergeDriver } from "./plan-share.ts";
-import { type OtherSide, shareWithOther } from "./private-share.ts";
+import { ensureMergeDriver, planTextHash } from "./plan-share.ts";
+import {
+  clearUnreadable,
+  tellFirstMateOfUnreadable,
+} from "./plan-unreadable.ts";
+import {
+  type OtherSide,
+  SwapUnavailable,
+  shareWithOther,
+} from "./private-share.ts";
 import {
   hasGitHubOrigin,
   keepOutOfGit,
@@ -39,12 +48,16 @@ import {
 import {
   execOnSector,
   listSectors,
-  readSectorFile,
   type SectorCommandOptions,
   sectorSshHost,
   withClient,
-  writeSectorFile,
 } from "./sector.ts";
+import {
+  ONE_WRITE_BYTES,
+  readWholeSectorFile,
+  removeSentFile,
+  writeWholeSectorFile,
+} from "./sector-large-file.ts";
 import { safeSshDestination } from "./ssh-target.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import {
@@ -217,24 +230,91 @@ function remoteFile(dir: string, rel: string): string {
   return `${d.startsWith("~/") ? d.slice(2) : d}/${rel}`;
 }
 
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(stripBom(text));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The other Sector's checkout through herdr-core: read, write and list its files (T91). */
 export function sectorSide(client: HcClient, remote: Remote): OtherSide {
+  // Why a read failed, when it was not "no such file" (task P30.SS1.SH1.T73): a plan that is there but did not
+  // come back must not be taken for a machine with no plan.
+  const failures = new Map<string, string>();
   return {
     read: async (rel) => {
+      failures.delete(rel);
       try {
-        return (
-          await readSectorFile(client, remoteFile(remote.path, rel), {
-            on: remote.name,
-          })
-        ).text;
-      } catch {
+        // The plan is larger than one file call gives (task P30.SS1.SH1.T108): read whole, or it is a failed read.
+        return await readWholeSectorFile(client, remoteFile(remote.path, rel), {
+          on: remote.name,
+          ...(rel.endsWith(".json") ? { parses: isJson } : {}),
+        });
+      } catch (e) {
+        if (!(e instanceof HcRpcError && e.kind === "not_found"))
+          failures.set(rel, e instanceof Error ? e.message : String(e));
         return undefined;
       }
     },
+    failed: (rel) => failures.get(rel),
     write: async (rel, text) => {
-      await writeSectorFile(client, remoteFile(remote.path, rel), text, {
+      await writeWholeSectorFile(client, remoteFile(remote.path, rel), text, {
         on: remote.name,
+        os: remote.os,
       });
+    },
+    // The check and the write are one step under the plan's lock there, by that machine's own fleetctl (task
+    // P30.SS1.SH1.T76): herdr-core's file.write has no "only if it is still this", and a check from here is late.
+    swap: async (_rel, seen, text) => {
+      const program = await fleetctlOn(
+        client,
+        remote.name,
+        remoteProgram(process.env),
+      );
+      const argv = (...from: string[]) => [
+        program,
+        "plan",
+        "swap",
+        "--expect",
+        planTextHash(seen),
+        ...from,
+        "--root",
+        remote.path,
+      ];
+      const bytes = Buffer.from(text, "utf8");
+      const o = { on: remote.name, timeout: REMOTE_TIMEOUT };
+      let r: Awaited<ReturnType<typeof execOnSector>>;
+      if (bytes.length <= ONE_WRITE_BYTES)
+        r = await execOnSector(client, argv(), { ...o, input: bytes });
+      else {
+        // More than one command's input takes: sent as a file of its own first, which the swap there reads.
+        const name = `plan.sent-${randomUUID()}.json`;
+        const file = remoteFile(remote.path, `.fleet/ledger/${name}`);
+        const at = { on: remote.name, os: remote.os };
+        await writeWholeSectorFile(client, file, bytes, at);
+        try {
+          r = await execOnSector(client, argv("--from", name), o);
+        } finally {
+          await removeSentFile(client, file, at);
+        }
+      }
+      const said = Buffer.from(r.stdout).toString("utf8");
+      const m = /^plan-swap: (written|changed)\s*$/m.exec(said);
+      if (r.code === 0 && m) return m[1] as "written" | "changed";
+      const all = `${said}${Buffer.from(r.stderr).toString("utf8")}`.trim();
+      // An older fleetctl does not know the verb and prints its usage; nothing was written.
+      if (!r.timedOut && /^Usage: fleetctl plan /m.test(all))
+        throw new SwapUnavailable(
+          `${remote.name}'s FleetCommand is older than this one and cannot check its plan before it is written: upgrade FleetCommand there (fleetctl upgrade)`,
+        );
+      throw new Error(
+        r.timedOut
+          ? `${remote.name} did not finish writing the plan in time; the next sync looks again`
+          : `${remote.name} did not write the plan (exit ${r.code}): ${all.split(/\r?\n/).pop() ?? ""}`,
+      );
     },
     list: async (rel) => {
       const r = await remoteRun(
@@ -457,6 +537,12 @@ export async function runSyncCommand(
   if (pending.code === 0 && pending.out !== "") {
     const c = commitDecisions(root);
     if (c.committed) o.out(c.line);
+    // A plan or decision file in conflict or unreadable is never added (task P30.SS1.SH1.T73): said, and to the
+    // First Mate once.
+    else if (c.blocked === true) {
+      o.out(c.line);
+      await tellFirstMateOfUnreadable(root);
+    }
   }
   const dirty = runGitHidden(root, [
     "status",
@@ -499,12 +585,17 @@ export async function runSyncCommand(
               homeName: home,
             });
             o.out(`plan: ${r.line}`);
+            // The home's copy reads: a record an earlier share made of this same machine goes too.
+            if (r.plan !== "unreadable")
+              clearUnreadable(root, `sector:${remote.name}`);
           }
           const shared = await shareWithOther(root, side, {
             otherName: remote.name,
             ...(toHome ? { plan: false } : {}),
           });
           o.out(shared.line);
+          // A copy that could not be read and was left alone: the First Mate is told, once (task P30.SS1.SH1.T73).
+          await tellFirstMateOfUnreadable(root);
         }
         const url = (o.fetchUrl ?? sshFetchUrl)(remote.target, remote.path);
 

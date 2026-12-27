@@ -448,17 +448,8 @@ describe("5. the chat strip lists no agent whose Task ended (P30.SS2.SH4.T5)", (
     tasks,
   });
 
-  it("an agent off the roster whose Task is done gets no icon; one still open keeps it", () => {
-    const names = chatMod.sideAgents(
-      project([
-        { id: "P30.SS1.SH1.T36", status: "done" },
-        { id: "P30.SS1.SH1.T63", status: "doing" },
-      ]),
-      [...EVENTS],
-    );
-    expect(names).toEqual(["cmd-p30.ss1.sh1.t40", "cmd-p30.ss1.sh1.t63"]);
-  });
-
+  // Which ended agent leaves the strip is main's stripAgents (task P30.SS1.SH1.T63) and is tested there; this Task's
+  // own rule for it was dropped at the merge.
   it("an agent on the roster keeps its icon whatever its Task", () => {
     const names = chatMod.sideAgents(
       project([{ id: "P30.SS1.SH1.T40", status: "done" }]),
@@ -546,49 +537,8 @@ describe("7. the First Mate's chat shows its history on a page that keeps none (
   }
   const texts = (c: Any) => c.visible().map((e: Any) => e.text);
 
-  it("which pages keep the conversation elsewhere", () => {
-    expect(chatMod.fmKeptElsewhere(null)).toBe(true);
-    expect(
-      chatMod.fmKeptElsewhere({
-        slug: "herdr-fleet-hq",
-        name: "fleet-hq",
-        herdr: true,
-      }),
-    ).toBe(true);
-    expect(chatMod.fmKeptElsewhere({ slug: "loose-t7", loose: true })).toBe(
-      true,
-    );
-    expect(
-      chatMod.fmKeptElsewhere({
-        slug: "local:FleetCommand",
-        name: "FleetCommand",
-      }),
-    ).toBe(false);
-  });
-
-  it("the First Mate's own page (a plain Herdr space) lists what FleetCommand's project keeps", () => {
-    const own = {
-      slug: "herdr-fleet-hq",
-      name: "fleet-hq",
-      herdr: true,
-      agents: [{ name: "First Mate" }],
-    };
-    expect(texts(chat({ project: own }))).toEqual([]);
-    expect(texts(chat({ project: own, fmEvents: HISTORY }))).toEqual([
-      "one",
-      "two",
-      "to the team: the First Mate answers it",
-    ]);
-  });
-
-  it("with no project open it is the same", () => {
-    expect(texts(chat({ project: null, fmEvents: HISTORY }))).toEqual([
-      "one",
-      "two",
-      "to the team: the First Mate answers it",
-    ]);
-  });
-
+  // The history on a page that keeps none is main's one First Mate conversation (task P30.SS1.SH1.T91) and is tested
+  // there; this Task's own read of it was dropped at the merge.
   it("an engine project's own conversation is still its own", () => {
     const fc = {
       slug: "local:FleetCommand",
@@ -600,20 +550,9 @@ describe("7. the First Mate's chat shows its history on a page that keeps none (
         chat({
           project: fc,
           events: HISTORY.slice(0, 2),
-          fmEvents: [line(9, "ty", "first-mate", "elsewhere")],
         }),
       ),
     ).toEqual(["one", "two"]);
-  });
-
-  it("a read that came back empty leaves the lines on screen", async () => {
-    const c = chat({ project: null, fmEvents: HISTORY });
-    c.firstMateSlug = async () => {
-      c.fmHome = "local:nowhere";
-      return null;
-    };
-    await c.readFirstMateEvents();
-    expect(c.fmEvents).toBe(HISTORY);
   });
 });
 
@@ -686,69 +625,22 @@ describe("8. an agent is under its real project (P30.SS2.SH4.T5)", () => {
 });
 
 describe("9. the status bar's words for who waits are true (P30.SS2.SH4.T5)", () => {
-  it("20 idle agents and nobody who needs the owner read as that", () => {
-    const w = counts.waitWords({ running: 34, working: 14, needYou: 0 });
-    expect(w.text).toBe("20 idle · 0 need you");
-    expect(w.tip).toContain(
-      "a Commander whose turn ended reports to the First Mate",
-    );
-    expect(w.tip).toContain("stopped at a question, a prompt or an approval");
-  });
-
-  it("one that needs him, the age of old values, and a count not read yet", () => {
-    expect(counts.waitWords({ running: 3, working: 2, needYou: 1 }).text).toBe(
-      "1 idle · 1 needs you",
-    );
-    expect(
-      counts.waitWords({
-        running: 3,
-        working: 3,
-        needYou: 0,
-        old: "(5 min old)",
-      }).text,
-    ).toBe("0 idle · 0 need you (5 min old)");
-    expect(counts.waitWords({ known: false }).text).toBe("idle: reading…");
-    expect(
-      counts.waitWords({ known: false, needYou: 2, running: 2 }).text,
-    ).toBe("2 idle · 2 need you");
-  });
-
-  it("the status bar says it, and no longer says waiting for orders", () => {
+  // Since the merge the number is main's (task P30.SS1.SH1.T63): "waiting for orders" is the one word for an agent that
+  // runs and does not work, and the count is of those, so the words are true; this Task's own words were dropped.
+  it("the count is the crew's idle agents, under the word every page uses for them", () => {
+    expect(lib.AGENT_WORDS.waiting).toBe("waiting for orders");
     expect(src("status.js")).toContain(
-      "waitWords({ running: live, working: busy, needYou: waiting, known, old })",
-    );
-    expect(src("status.js").includes("} waiting for orders")).toBe(false);
-  });
-
-  // Review, message 5: "agents: reading…" and "idle: reading…" stood for 3 minutes in the proof window. Its home is not
-  // joined to a live store, so no fill and no own read ever marked what every page shares as read.
-  it("a machine not joined to a store waits for no page cache: its counts are known once its own lists are read", () => {
-    lib.setLivePages({ baseReady: () => false, ready: () => false });
-    try {
-      lib.setLiveState({ phase: "connecting", error: null });
-      expect(lib.liveBaseReady()).toBe(false);
-      lib.setLiveState({ phase: "off", error: null });
-      expect(lib.liveBaseReady()).toBe(true);
-    } finally {
-      lib.setLivePages(null);
-      lib.setLiveState({ phase: "off", error: null });
-    }
-  });
-});
-
-describe("9b. a list read before fleetctl answered is not a count of 0 (message 5)", () => {
-  it("the status bar waits for fleetctl's first answer where no copy feeds it", () => {
-    expect(typeof lib.fleetAnswered()).toBe("boolean");
-    expect(src("status.js")).toContain(
-      "read: this.projects != null && listsKnown()",
+      "const waiting = shipCounts(listNow).waiting;",
     );
   });
+  // "agents: reading…" that never ended on a machine joined to no store (review, message 5) is main's liveBaseReady now
+  // (task P30.SS1.SH1.T64) and is tested there.
 });
 
 describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
   it("6.3: the explorer's count says reading until the lists can be a count", () => {
     expect(src("sidebar.js")).toContain(
-      '(this.listsRead && everyPageRead() && this.listsCounted) ? String(group.count) : "reading…"',
+      '(this.listsRead && everyPageRead() && this.listsCounted) ? group.note || String(group.count) : "reading…"',
     );
     // Its own list, as it was read: the status bar's list being in does not make an older empty one a 0.
     expect(src("sidebar.js")).toContain("this.listsCounted = listsKnown();");
@@ -808,14 +700,13 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
   it("2.4: Artifacts names levels and statuses as the Plan tab does, by one shared function (message 7)", async () => {
     const art = await import(url("artifacts.js"));
     const pm = await import(url("planmodel.js"));
-    // The glossary's words where the plan sets none; the plan's own where it does.
-    expect(art.levelWord(null, "epic")).toBe(pm.levelNames(null).epic);
-    expect(art.levelWord(null, "epic")).toBe("Planet");
-    expect(art.levelWord(null, "feature", 2)).toBe("Space Stations");
-    expect(art.levelWord(null, "sprint")).toBe("Ship");
-    expect(art.levelWord({ epic: "Goal" }, "epic", 2)).toBe("Goals");
+    // The glossary's words where the plan sets none; the plan's own where it does (main's levelNames, since the merge).
+    expect(pm.levelNames(null).epic).toBe("Planet");
+    expect(pm.levelNames({ epic: "Goal" }).epic).toBe("Goal");
     // The statuses are the board's column names.
-    expect(art.statusWord("backlog")[0]).toBe(lib.TASK_EN.backlog);
+    expect(art.rowStatus({ level: "task", status: "backlog" })[0]).toBe(
+      lib.TASK_EN.backlog,
+    );
     expect(art.rowStatus({ level: "epic", status: "doing" })[0]).toBe(
       lib.TASK_EN.doing,
     );
@@ -824,21 +715,17 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
     for (const w of ['"Epic"', '"Feature"', '"Sprint"', '"Not started"'])
       expect(s.includes(w)).toBe(false);
     // The Epics page keeps its name and says once what the plan calls them.
-    expect(art.epicsNote(null)).toBe("Planets are this project's epics.");
-    expect(art.epicsNote({ epic: "Epic" })).toBe("");
-    // Read in the pictures: "2 Tasks 0 of 2 tasks done" (two spellings, no separator), and a "Lead" heading that
-    // wrapped to "Lea / d" over a 24-pixel column that holds a face alone.
-    expect(s).toContain('levelWord(labels, "task", all.n)} done');
-    expect(s.includes('"task" : "tasks"} done')).toBe(false);
-    expect(src("workspace.js")).toContain(
-      '.when(showLeadName, (el) => el.child("Lead"))',
-    );
-    // On both forms of the page: the tree, and the table a plan with no tree gets.
     const ws = src("workspace.js");
-    expect(ws).toContain("mp-epics-note");
-    expect(ws.split("epicsNoteLine(t, p)").length - 1).toBeGreaterThanOrEqual(
-      3,
+    const page: Any = (await import(url("workspace.js"))).Workspace.prototype;
+    expect(page.epicsWords({ labels: null })).toBe(
+      "Planets are this project's epics.",
     );
+    expect(page.epicsWords({ labels: { epic: "Epic" } })).toBe("");
+    // Read in the pictures: a "Lead" heading that wrapped to "Lea / d" over a 24-pixel column that holds a face alone.
+    expect(ws).toContain('.when(showLeadName, (el) => el.child("Lead"))');
+    // On both forms of the page: the tree (main's note), and the table a plan with no tree gets.
+    expect(ws).toContain("are this project's epics.`, why:");
+    expect(ws).toContain("mp-epics-note");
     expect(pm.DEFAULT_LABELS.epic).toBe("Planet");
   });
 
@@ -867,53 +754,15 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
 });
 
 describe("7b. the First Mate's chat says it is reading, never the empty words first (message 5)", () => {
-  it("the words under an empty list: reading until the conversation was read", () => {
-    const reading = chatMod.fmEmptyText({
-      label: "First Mate",
-      elsewhere: true,
-      read: false,
-    });
-    expect(reading).toBe("Reading your conversation with First Mate…");
-    const empty = chatMod.fmEmptyText({
-      label: "First Mate",
-      elsewhere: true,
-      read: true,
-    });
-    expect(empty.startsWith("Write to First Mate:")).toBe(true);
-    // A page that keeps the conversation itself has its own read and reading words.
-    expect(
-      chatMod
-        .fmEmptyText({ label: "First Mate", elsewhere: false, read: false })
-        .startsWith("Write to First Mate:"),
-    ).toBe(true);
-  });
-
-  it("a read before the projects are listed leaves the conversation unread, and a later one fills it", async () => {
+  // Since the merge these are main's words (emptyText, task P30.SS1.SH1.T91); this Task's own were dropped.
+  it("the First Mate conversation says it is reading until it was read", () => {
     const chat: Any = Object.create(chatMod.Chat.prototype);
-    let found = false;
-    chat.firstMateSlug = async () => {
-      if (found) chat.fmHome = "fc";
-      return found ? "fc" : null;
-    };
-    expect(await chat.readFirstMateEvents()).toBe(false);
-    expect(chat.fmEvents ?? null).toBe(null);
-    found = true;
-    chat.loadFm = async () => ({ events: [{ id: "a" }] });
-    expect(await chat.readFirstMateEvents()).toBe(true);
-    expect(chat.fmEvents.length).toBe(1);
-  });
-
-  it("the draw asks again while it is unread; only a listed fleet with no FleetCommand project has no history", () => {
-    expect(chatMod.fmAskAgain({ asked: null, now: 0 })).toBe("ask");
-    expect(chatMod.fmAskAgain({ asked: 0, now: 500 })).toBe("wait");
-    expect(chatMod.fmAskAgain({ asked: 0, now: 2500 })).toBe("ask");
-    // Never by a count of seconds: the first list took over half a minute on a loaded PC (message 6, picture 2).
-    expect(chatMod.fmAskAgain({ asked: 600000, now: 602500 })).toBe("ask");
-    expect(chatMod.fmUnread({ listed: false })).toBe("again");
-    expect(chatMod.fmUnread({ listed: true })).toBe("none");
-    const s = src("chat.js");
-    expect(s).toContain("fmEmptyText({");
-    expect(s).not.toContain("this.fmEvents ??= [];");
+    Object.assign(chat, { project: null, fmTo: null, eventsSlug: null });
+    chat.firstMateHome = () => true;
+    chat.mateAway = () => false;
+    expect(chat.emptyText()).toBe(
+      "This is your conversation with the First Mate. Reading its messages…",
+    );
   });
 });
 

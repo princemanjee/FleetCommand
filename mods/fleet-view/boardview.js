@@ -8,6 +8,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { emptyLine } from "./ide.js";
 import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO } from "./lib.js";
 import { demoBoard } from "./demo.js";
+import { levelNames } from "./planmodel.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
 import { fleetBar } from "./fleetsel.js";
 
@@ -68,9 +69,9 @@ function shipBlock(t, s, level) {
 export function boardTab(ws, t, p) {
   const s = boardState(p, ws.rcx);
   const b = s.board;
+  const names = levelNames(b?.labels);
   const level = {
-    planet: b?.labels?.epic ?? "Planet", station: b?.labels?.feature ?? "Space Station",
-    ship: b?.labels?.sprint ?? "Ship", task: b?.labels?.task ?? "Task", item: b?.labels?.item ?? "Target",
+    planet: names.epic, station: names.feature, ship: names.sprint, task: names.task, item: names.item,
   };
   const bar = fleetBar(t, ws.rcx, "mp-board-fleet");
   if (!b) return v_flex().gap(T.sp.md).child(div().text_size(T.text.lg).font_semibold().child("Board")).child(bar)

@@ -131,7 +131,7 @@ function machines(agreed: Plan) {
       ".fleet/\n.fleet-plan/\n",
     );
     mkdirSync(join(d, ".fleet", "ledger"), { recursive: true });
-    mkdirSync(join(d, ".fleet-plan"), { recursive: true });
+    mkdirSync(join(d, ".fleet-plan", "v2"), { recursive: true });
     writeFileSync(planPath(d), `${JSON.stringify(agreed, null, 1)}\n`);
     writeFileSync(sharedPlanPath(d), text);
     writeFileSync(basePath(d), text);
@@ -339,7 +339,7 @@ describe("T105: shareWithOther never takes this machine's own last write as the 
 
   test("the pair's base file is named after the Sector, safely", () => {
     expect(pairBasePath("/r", "Prince Desktop")).toBe(
-      join("/r", ".fleet", "ledger", "plan.pair-base-prince_desktop.json"),
+      join("/r", ".fleet", "ledger", "plan.v2-pair-base-prince_desktop.json"),
     );
   });
 });

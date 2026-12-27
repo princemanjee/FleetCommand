@@ -34,15 +34,22 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { DECISIONS_DIR } from "./decision-files.ts";
+import { DOCS_PROMPT } from "./docs-publish.ts";
 import { answeredHolds } from "./hold.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
+import { oldPlanPath } from "./plan-old.ts";
 import { sharedPlanPath } from "./plan-share.ts";
 import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
-import { enqueueWake, type WakeEntry, wakeQueuePaths } from "./wake-queue.ts";
+import {
+  ANSWER_REASON,
+  enqueueWake,
+  type WakeEntry,
+  wakeQueuePaths,
+} from "./wake-queue.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
-/** The wake reason of an owner's answer. */
-export const ANSWER_REASON = "owner-answer";
+export { ANSWER_REASON };
 /** The wake state of an owner's answer. */
 export const ANSWER_STATE = "answered";
 /** How often the watcher looks for new answers. Default 5 s: a wake well inside a minute. */
@@ -111,6 +118,7 @@ function writeState(fleetHome: string, state: AnswerState): void {
   mkdirSync(join(fleetHome, "watcher"), { recursive: true });
   const file = answerWakesState(fleetHome);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ since: state.since, told: state.told.slice(-MAX_TOLD) })}\n`,
@@ -138,12 +146,17 @@ export function answerWake(
       ? ""
       : ` chose "${oneLine(a.option)}";`;
   const about = a.origin === undefined ? "" : ` on ${a.origin}`;
+  // The docs question answered in words only publishes nothing until they are settled (task P30.SS2.SH5.T6).
+  const settle =
+    a.prompt === DOCS_PROMPT && a.option === "custom"
+      ? " Nothing is published until you say what these words mean: fleetctl hold docs-answer publish|not-now|ask."
+      : "";
   return {
     id: `answer-${spacedock}-${a.id}`,
     ts: a.at,
     spacedock,
     state: ANSWER_STATE,
-    line: `the Fleet Admiral answered ${a.id}${about} in ${spacedock} ("${oneLine(a.prompt)}"):${chose} the Fleet Admiral's words: "${oneLine(a.words)}". Act on it now.`,
+    line: `the Fleet Admiral answered ${a.id}${about} in ${spacedock} ("${oneLine(a.prompt)}"):${chose} the Fleet Admiral's words: "${oneLine(a.words)}". Act on it now.${settle}`,
     reason: ANSWER_REASON,
   };
 }
@@ -169,7 +182,12 @@ function stamp(root: string): string {
   } catch {
     // no decision files
   }
-  return [t(planPath(root)), t(sharedPlanPath(root)), ...files].join("|");
+  return [
+    t(planPath(root)),
+    t(sharedPlanPath(root)),
+    t(oldPlanPath(root)), // an answer given on a machine with an older FleetCommand
+    ...files,
+  ].join("|");
 }
 
 export interface AnswerPassOptions {

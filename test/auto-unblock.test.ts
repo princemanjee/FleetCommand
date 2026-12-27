@@ -26,6 +26,7 @@ import { autoApproveSkip } from "../src/decision-files.ts";
 import { fallbackOptions } from "../src/decision-options.ts";
 import { addHold, holdBlockedTasks, holdTask } from "../src/hold.ts";
 import { appendEvent } from "../src/ledger.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
 import {
   moveItem,
   type Plan,
@@ -319,6 +320,35 @@ describe("blocked on something outside the fleet", () => {
     expect(item(root, `${T1}.D1`)).toBeUndefined();
     expect([x.steered, x.dispatched]).toEqual([[], []]);
   });
+
+  // Task P30.SS1.SH1.T72: on 25 Dec the First Mate's block of P31.SS1.SH1.T1, with no reason, was undone in a minute.
+  for (const args of [
+    ["block", T1],
+    ["set", T1, "--status", "blocked"],
+  ])
+    test(`blocked by hand with no reason (plan ${args[0]}): stays blocked; an agent's own block is reopened`, async () => {
+      const block = async (callerRole?: string) => {
+        const root = blockedTask();
+        const err: string[] = [];
+        const code = await runPlanCommand("plan", [...args, "--root", root], {
+          out: () => {},
+          err: (l) => err.push(l),
+          cwd: tmpdir(),
+          callerRole: async () => callerRole,
+        });
+        expect([code, err]).toEqual([0, []]);
+        const x = deps({ told: "none" });
+        for (let k = 0; k < 3; k++) await autoUnblockPass(root, x.d);
+        return { root, x };
+      };
+      const hand = await block();
+      expect(item(hand.root, T1)?.status).toBe("blocked");
+      expect(item(hand.root, `${T1}.D1`)).toBeUndefined();
+      expect(hand.x.dispatched).toEqual([]);
+      const agent = await block("commander");
+      expect(item(agent.root, T1)?.status).toBe("doing");
+      expect(agent.x.dispatched).toEqual([T1]);
+    });
 
   test("bearings' own call holds nothing on it either", async () => {
     const root = blockedTask();

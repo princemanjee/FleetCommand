@@ -32,6 +32,7 @@ import {
 } from "../src/decision-files.ts";
 import { pushDecisions } from "../src/decision-push.ts";
 import { readLandQueue } from "../src/land.ts";
+import { readOrigin } from "../src/origin-read.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
@@ -87,6 +88,8 @@ function plan(): Plan {
     ref,
     after: [],
     priority: "normal" as const,
+    // Started before any of its commits (task P30.SS1.SH1.T67: only work since the start counts as merged).
+    started: "2026-01-01T00:00:00Z",
   });
   return {
     title: "t",
@@ -148,7 +151,16 @@ function fleet(): { pc: string; mac: string } {
     git(seed, "commit", "-q", "-m", t);
   }
   git(seed, "checkout", "-q", "main");
-  git(seed, "merge", "-q", "--ff-only", `fleet/cmd/${T1}`);
+  // A merge commit: a fast-forward is proven only where a record of the work is (task P30.SS1.SH1.T67).
+  git(
+    seed,
+    "merge",
+    "-q",
+    "--no-ff",
+    "-m",
+    `Merge fleet/cmd/${T1} into main`,
+    `fleet/cmd/${T1}`,
+  );
   git(seed, "push", "-q", origin, "main", `fleet/cmd/${T1}`, `fleet/cmd/${T2}`);
   const pc = join(base, `pc${n}`);
   const mac = join(base, `mac${n}`);
@@ -186,13 +198,17 @@ afterEach(() => {
 describe("a Task whose branch is already on main", () => {
   test("branchMerged reads origin's branch against origin's main", () => {
     const { pc } = fleet();
-    expect(branchMerged(pc, T1)).toBe(true);
-    expect(branchMerged(pc, T2)).toBe(false);
+    const since = Date.parse("2026-01-01T00:00:00Z");
+    expect(branchMerged(pc, T1, { since })).toBe(true);
+    // With no start time known, its work cannot be told from an earlier round's (task P30.SS1.SH1.T67).
+    expect(branchMerged(pc, T1)).toBe(false);
+    expect(branchMerged(pc, T2, { since })).toBe(false);
     expect(branchMerged(pc, T4)).toBe(false); // no branch at all
   });
 
   test("bearings closes it as done, accepted in words that say why, in the shared plan too", async () => {
     const { pc } = fleet();
+    await readOrigin(pc); // the watcher reads origin; bearings never does
     const r = await run("bearings", "--root", pc, "--json");
     expect(r.code).toBe(0);
     const t = item(pc, T1);
@@ -213,6 +229,7 @@ describe("a Task whose branch is already on main", () => {
   test("it closes even with the standing order off (merged work is not a decision)", async () => {
     process.env.FLEETCTL_NO_AUTO_APPROVE = "1";
     const { pc } = fleet();
+    await readOrigin(pc);
     const r = await settleReviews(pc);
     expect(r.closed).toEqual([T1]);
     expect(r.accepted).toEqual([]);
@@ -223,6 +240,7 @@ describe("a Task whose branch is already on main", () => {
     const { pc, mac } = fleet();
     // The Mac lands nothing new: it only sees T1 is merged. The PC has not read its bearings yet.
     process.env.FLEETCTL_NO_AUTO_APPROVE = "1";
+    await readOrigin(mac);
     await settleReviews(mac);
     expect(commitDecisions(mac).committed).toBe(true);
     expect(pushDecisions(mac).line).toMatch(/pushed/);
@@ -331,6 +349,7 @@ function addReview(root: string, id: string, title: string, desc = ""): void {
     ref: doc.items.length + 1,
     after: [],
     priority: "normal",
+    started: "2026-01-01T00:00:00Z",
   });
   writeFileSync(planPath(root), `${JSON.stringify(doc, null, 1)}\n`);
 }
@@ -454,12 +473,83 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
 
   test("merged already but waiting for the owner's sign-off: not closed as done", async () => {
     const { pc } = fleet();
+    await readOrigin(pc); // so T1 is proven merged
     patch(pc, T1, { desc: "The owner approves the clip before it counts." });
     const r = await settleReviews(pc);
     expect(r.closed).not.toContain(T1);
     expect(item(pc, T1)?.status).toBe("review");
     expect(item(pc, T1)?.accepted).toBeUndefined();
     expect(r.waiting.find((w) => w.task === T1)?.why).toMatch(/owner approves/);
+  });
+
+  test("only a ticket file is its ticket: owner words in CHANGELOG.md, a spec or a doc it names say nothing (P30.SS1.SH1.T99)", async () => {
+    const { pc } = fleet();
+    const words =
+      "Another Task: the owner signs off. The owner approved the look.\n";
+    const named = [
+      "CHANGELOG.md",
+      "docs/development.md",
+      ".scratch/f/spec.md",
+      ".scratch/f/issues/README.md",
+    ];
+    mkdirSync(join(pc, "docs"), { recursive: true });
+    mkdirSync(join(pc, ".scratch", "f", "issues"), { recursive: true });
+    for (const f of named) writeFileSync(join(pc, f), words);
+    const desc = `Files: src/, test/, ${named.join(", ")}.`;
+    await readOrigin(pc);
+    patch(pc, T1, { desc });
+    patch(pc, T2, { desc });
+    const r = await settleReviews(pc);
+    expect(r.waiting.map((w) => w.task)).not.toContain(T1);
+    expect(r.waiting.map((w) => w.task)).not.toContain(T2);
+    expect(r.closed).toContain(T1); // merged: done
+    expect(r.accepted).toContain(T2); // finished: the standing order takes it
+  });
+
+  test("a ticket in an issues-<name> folder is read too", async () => {
+    const { pc } = fleet();
+    const dir = join(pc, ".scratch", "f", "issues-remaining");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "09-views.md"), "The owner signs off.\n");
+    patch(pc, T2, { desc: "See .scratch/f/issues-remaining/09-views.md." });
+    await leftForOwner(pc, /ticket 09-views\.md/);
+  });
+
+  test("merged and accepted: its sign-off is given, so it is closed as done and not reported (P30.SS1.SH1.T99)", async () => {
+    const { pc } = fleet();
+    await readOrigin(pc);
+    patch(pc, T1, { desc: "The owner approves the clip before it counts." });
+    await acceptItem(pc, T1, "seen, good");
+    const r = await settleReviews(pc);
+    expect(r.waiting.map((w) => w.task)).not.toContain(T1);
+    expect(r.closed).toContain(T1);
+    expect(item(pc, T1)?.status).toBe("done");
+    expect(item(pc, T1)?.accepted?.words).toBe("seen, good");
+  });
+
+  test("done while the sweep runs: not reported as ready for review (P30.SS1.SH1.T99)", async () => {
+    const { pc } = fleet();
+    await readOrigin(pc);
+    patch(pc, T2, { desc: "The owner signs off." });
+    // The sweep has read the plan, with T2 in review, and closes T1: its clock is asked in that write, and T2
+    // becomes accepted and done right after it, before the sweep goes on to T2.
+    let sent = false;
+    const planNow = () => {
+      const at = new Date();
+      if (!sent)
+        queueMicrotask(() =>
+          patch(pc, T2, {
+            status: "done",
+            accepted: { words: "seen, good", at: at.toISOString() },
+          }),
+        );
+      sent = true;
+      return at;
+    };
+    const r = await settleReviews(pc, { planNow });
+    expect(r.closed).toContain(T1);
+    expect(item(pc, T2)?.status).toBe("done");
+    expect(r.waiting.map((w) => w.task)).not.toContain(T2);
   });
 
   test("a decision open on it", async () => {
@@ -565,6 +655,7 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
 
   test("the ordinary finished Task beside them is still accepted", async () => {
     const { pc } = fleet();
+    await readOrigin(pc);
     patch(pc, T3, { desc: "the owner signs off" });
     const r = await settleReviews(pc);
     expect(r.accepted).toEqual([T2]);

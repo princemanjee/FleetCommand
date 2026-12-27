@@ -35,6 +35,7 @@ import { herdrHomeDir } from "./install.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const OWNER_INPUT_KIND = "owner.input";
 /** The backup's folder under the Herdr app home (mods write only under their own `.gen`). */
@@ -177,6 +178,7 @@ export function readFirst(dir: string): ReturnType<typeof parseBackup> {
 export function writeFirst(dir: string, v: unknown): string {
   if (!isReceipt(v) && !isInput(v))
     throw new Error("first takes one input or receipt as JSON");
+  refuseRealWrite(dir, "the owner's real inputs");
   mkdirSync(dir, { recursive: true });
   const file = joinPath(
     { platform: process.platform as Platform },
@@ -263,6 +265,7 @@ export async function receiveOwnerInputs(
   dir: string,
   inputs: Record<string, unknown>[],
 ): Promise<OwnerInput[]> {
+  refuseRealWrite(dir, "the owner's real inputs");
   mkdirSync(dir, { recursive: true });
   const file = joinPath(
     { platform: process.platform as Platform },

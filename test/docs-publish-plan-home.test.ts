@@ -22,7 +22,7 @@ import {
 } from "../src/container-self.ts";
 import {
   afterDocsAnswer,
-  PUBLISH_OPTION,
+  ONCE_OPTION,
   raisesDocsDecision,
   syncDocsDecision,
   writePublished,
@@ -197,7 +197,7 @@ describe("a container closes the docs questions it raised before", () => {
     const dir = repo();
     const opened = await syncDocsDecision(dir, { raises: true });
     const id = opened.id as string;
-    await answerHold(dir, { id, option: PUBLISH_OPTION, words: "publish" });
+    await answerHold(dir, { id, option: ONCE_OPTION, words: "publish" });
     let started = 0;
     const publish = () => {
       started++;

@@ -38,6 +38,7 @@ import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
 import { localSectorName } from "./sector-names.ts";
 import { sshDestinationArgs } from "./ssh-target.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** Hindsight did not answer (down, timed out, tunnel unreachable): queued entries stay on disk. */
 export class HindsightUnreachable extends Error {}
@@ -834,6 +835,7 @@ function parseQueueFile(file: string): HindsightQueueEntry[] {
 function writeQueueFile(file: string, entries: HindsightQueueEntry[]): void {
   mkdirSync(joinPath(native(), file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
   renameSync(tmp, file);
 }
@@ -947,6 +949,7 @@ export async function flushHindsightQueue(
         ) {
           const rf = hindsightRejectedPath(o);
           mkdirSync(joinPath(native(), rf, ".."), { recursive: true });
+          refuseRealWrite(rf, "the real fleet home");
           writeFileSync(
             rf,
             `${JSON.stringify({ ...e, reason: err.message })}\n`,

@@ -17,8 +17,8 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { getFleetHome, listSpacedocks } from "../src/fleet-home.ts";
+import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";

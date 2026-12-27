@@ -11,11 +11,11 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
-  writeSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -30,6 +30,7 @@ const {
   LiveValues,
   liveTmpName,
   NatsParser,
+  joinNow,
   parseJoin,
   pendingOf,
   plainError,
@@ -365,13 +366,14 @@ describe("live/last.json", () => {
     calls = 0;
     expect(() => renameOver("a", "b", busy("ENOENT", 5))).toThrow("ENOENT");
     expect(calls).toBe(1);
-    // and a file held for good gives up after the limit
+    // and a file held for good gives up after the limit: each try waits longer than the one before (1, 2, 4 ... 50 ms), so
+    // 100 ms hold at most 8 tries, and fewer on a slow machine; the default limit would hold over 40
     calls = 0;
-    const t0 = Date.now();
     expect(() => renameOver("a", "b", busy("EACCES", 1e9), 100)).toThrow(
       "EACCES",
     );
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(calls).toBeGreaterThan(1);
+    expect(calls).toBeLessThanOrEqual(10);
   });
 
   test("fleetctl screen live-save takes only the window's own new file in the fleet home", () => {
@@ -719,4 +721,94 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
       spawnSync("docker", ["rm", "-f", name]);
     }
   }, 120_000);
+});
+
+// Task P27.SS1.SH2.T2: a store with a backup.
+describe("the store in charge is another machine's", () => {
+  const JOIN = JSON.stringify({ machine: "pc", host: "mac", wsPort: 1 });
+  const charge = (host: string, term: number) =>
+    JSON.stringify({ holder: host, term, host, wsPort: 2 });
+
+  test("the address and the term come from charge.json; without one, or a damaged one, the join's own", () => {
+    expect(joinNow(JOIN, charge("rog", 2))).toEqual({
+      ...{ machine: "pc", host: "rog", wsPort: 2, term: 2 },
+    });
+    for (const none of [null, "", '{"host":"ro', charge("rog", 0)])
+      expect(joinNow(JOIN, none)).toEqual(parseJoin(JOIN));
+    expect(joinNow(null, charge("rog", 2))).toBeNull();
+  });
+
+  /** A server that lets nobody in (standby), or answers with the term its store has. */
+  const server = (term: number | null) => () => {
+    const enc = new TextEncoder();
+    const out = [enc.encode('INFO {"headers":true}\r\n')];
+    let wake: (() => void) | undefined;
+    let over = false;
+    const say = (t: string) => {
+      out.push(enc.encode(t));
+      wake?.();
+    };
+    return {
+      read: async () => {
+        while (out.length === 0 && !over)
+          await new Promise<void>((r) => {
+            wake = r;
+          });
+        return out.shift() ?? null;
+      },
+      write: async (t: string) => {
+        if (t.startsWith("CONNECT") && term === null)
+          return say("-ERR 'Authorization Violation'\r\n");
+        if (t === "PING\r\n") return say("PONG\r\n");
+        const m = /^PUB (\S+STREAM\.MSG\.GET\.KV_charge) (\S+) /.exec(t);
+        if (m === null) return;
+        const d = JSON.stringify({
+          message: { data: btoa(JSON.stringify({ term })) },
+        });
+        say(`MSG ${m[2]} 1 ${d.length}\r\n${d}\r\n`);
+      },
+      close: () => {
+        over = true;
+        wake?.();
+      },
+    };
+  };
+  const client = (terms: Record<string, number | null>, now: () => string) => {
+    const asked: string[] = [];
+    const states: { phase: string; error: string | null }[] = [];
+    const c = createLiveClient({
+      join: joinNow(JOIN, now()),
+      values: new LiveValues(),
+      connect: async (url: string) => {
+        asked.push(url);
+        return server(terms[url] ?? null)();
+      },
+      password: async () => ({ ok: true, value: "pw" }),
+      sleep: (ms: number) => Bun.sleep(Math.min(ms, 20)),
+      rejoin: async () => joinNow(JOIN, now()),
+      onState: (s: { phase: string; error: string | null }) => states.push(s),
+    });
+    return { c, asked, states };
+  };
+
+  test("a store that went to standby is no wrong password: the window goes to the other one, and stays up", async () => {
+    let now = charge("mac", 1);
+    const { c, asked, states } = client({ "ws://rog:2": 2 }, () => now);
+    now = charge("rog", 2);
+    expect((await c.pollOne([])).ok).toBe(false);
+    expect(states.some((s) => s.phase === "down")).toBe(false);
+    expect(states.map((s) => s.error).join()).not.toContain("join again");
+    expect((await c.pollOne([])).ok).toBe(true);
+    expect(asked).toEqual(["ws://mac:2", "ws://rog:2"]);
+    expect(await c.follow()).toBe(false); // it is there already
+    c.stop();
+  });
+
+  test("a store of an older term is not read", async () => {
+    const { c } = client({ "ws://mac:2": 1 }, () => charge("mac", 3));
+    const r = await c.pollOne([]);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("not in charge any more");
+    c.stop();
+  });
 });

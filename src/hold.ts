@@ -62,16 +62,32 @@ import {
   type DocsPublisher,
   openDocsQuestion,
   publishTip,
+  raisesDocsDecision,
 } from "./docs-publish.ts";
-import { runAutoPublish, syncDocs } from "./docs-publish-auto.ts";
-import { runPublishJob } from "./docs-publish-run.ts";
+import {
+  guardedPush,
+  publishStopped,
+  runAutoPublish,
+  STANDING_ANSWERS,
+  type StandingAnswer,
+  setStandingAnswer,
+  standingAnswer,
+  syncDocs,
+} from "./docs-publish-auto.ts";
+import {
+  type PublishJobDeps,
+  pushStagedHere,
+  runPublishJob,
+} from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { landStatus, waitingLine } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
+import { ago } from "./origin-read.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { expirePermissions } from "./permission.ts";
+import { planHome } from "./plan-home.ts";
 import { finishUnmergedPlan } from "./plan-share.ts";
 import {
   ANSWER_BY,
@@ -93,7 +109,7 @@ import {
 import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
-import { settleReviews } from "./review-close.ts";
+import { isAutomatic, settleReviews } from "./review-close.ts";
 import { listShips } from "./ship.ts";
 
 export interface HoldInput {
@@ -277,6 +293,8 @@ export interface AnswerInput {
   words: string;
   /** The words as their own (not an option's text), kept as the answer's own words. */
   own?: string;
+  /** The words are the Fleet Admiral's, recorded by someone else (`hold answer`). */
+  quoted?: boolean;
   /** Who answered (task P10.SS1.SH1.T134); left out for an automatic approval, which no one answered. */
   by?: AnswerBy;
   /** The decision this one is closed as a copy of (task P10.SS1.SH1.T160); set by `closeAsCopy` only. */
@@ -525,6 +543,7 @@ function answerInPlan(
           ...(input.own === undefined || input.own.trim() === ""
             ? {}
             : { own: input.own }),
+          ...(input.quoted === true ? { quoted: true } : {}),
         },
       },
     };
@@ -802,6 +821,8 @@ export interface HoldCommandOptions {
   callerRole?: () => Promise<string | undefined>;
   /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
   suggest?: SuggestDeps;
+  /** Where `hold publish-docs` builds and how it pushes (tests); the fleet's machines by default. */
+  publishDeps?: Pick<PublishJobDeps, "places" | "pushHere">;
   /** Starts the docs publish when the owner chooses it (tests); `bun run pages:publish` by default. */
   publishDocs?: DocsPublisher;
 }
@@ -929,7 +950,7 @@ export function suggestInBackground(root: string, id: string): boolean {
 export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
-  "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
+  "       fleetctl hold answer <id> --option <text|number> --words <words> [--owner-words: they are the Fleet Admiral's exact words, so the answer counts as theirs]",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
@@ -938,6 +959,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
   "       fleetctl hold auto-publish-docs [--commit <sha>]  (the automatic docs publish a manuals merge starts; [docs] auto_publish in ops.toml)",
+  "       fleetctl hold docs-answer [publish|not-now|ask]  (show or change the owner's standing answer to the docs question)",
   "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
   "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -1070,6 +1092,7 @@ interface Flags {
   multi: boolean;
   noSuggest: boolean;
   noAuto: boolean;
+  ownerWords: boolean;
   noPush: boolean;
 }
 
@@ -1082,6 +1105,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   let noSuggest = false;
   let noAuto = false;
   let noPush = false;
+  let ownerWords = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -1098,6 +1122,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       if (name === "no-suggest") noSuggest = true;
       if (name === "no-auto") noAuto = true;
       if (name === "no-push") noPush = true;
+      if (name === "owner-words") ownerWords = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -1119,6 +1144,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
     noSuggest,
     noAuto,
     noPush,
+    ownerWords,
   };
 }
 
@@ -1183,11 +1209,21 @@ async function publishDocsCommand(
     const item = plan === undefined ? undefined : findItem(plan, id);
     if (item?.hold?.source?.startsWith(DOCS_SOURCE) !== true)
       throw new PlanError(`${id} is not a docs update decision`);
+    const why = publishStopped(root, po);
+    if (why !== undefined) throw new PlanError(why);
     const commit = one(f, "commit") ?? publishTip(root);
     if (commit === undefined)
       throw new PlanError("the default branch could not be read");
     const r = await runPublishJob(root, id, commit, {
       ...po,
+      ...(o.publishDeps?.places === undefined
+        ? {}
+        : { places: o.publishDeps.places }),
+      pushHere: guardedPush(
+        root,
+        o.publishDeps?.pushHere ?? pushStagedHere(root),
+        po,
+      ),
       note: (l) => o.out(`[publish] ${l}`),
     });
     (r.ok ? o.out : o.err)(r.status.line);
@@ -1221,6 +1257,44 @@ async function autoPublishDocsCommand(
     });
     (r.ok ? o.out : o.err)(r.status.line);
     return r.ok ? 0 : 1;
+  } catch (e) {
+    return fail(o, name, e);
+  }
+}
+
+/**
+ * `fleetctl hold docs-answer <publish|not-now|ask>` (task P30.SS2.SH5.T6): change the owner's standing answer
+ * to "publish the docs update?"; with no argument, say what it is. Refused to agents, as answering is.
+ */
+async function docsAnswerCommand(
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  const name = "fleetctl hold docs-answer";
+  try {
+    const f = parseFlags(args, ["root"], []);
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    const [value, ...more] = f.positional;
+    if (value === undefined) {
+      o.out(standingAnswer(root, po));
+      return 0;
+    }
+    if (
+      more.length > 0 ||
+      !(STANDING_ANSWERS as readonly string[]).includes(value)
+    )
+      throw new PlanError(`give one of: ${STANDING_ANSWERS.join(", ")}`);
+    await refuseAgentAnswer(root, o);
+    // Only the plan home publishes, and its file is the one read: a change made elsewhere would do nothing.
+    if (!raisesDocsDecision(po))
+      throw new PlanError(
+        `not changed: only the plan home publishes; run this on ${planHome(po) ?? "the plan home"}: fleetctl hold docs-answer ${value}`,
+      );
+    await setStandingAnswer(root, value as StandingAnswer, po);
+    await syncDocs(root, po);
+    o.out(`docs update standing answer: ${value}`);
+    return 0;
   } catch (e) {
     return fail(o, name, e);
   }
@@ -1288,6 +1362,13 @@ async function decisionFilesCommand(
       c.line,
     );
     if (c.line.startsWith("not committed")) {
+      // A plan or decision file in conflict or unreadable: the First Mate is told, once (task P30.SS1.SH1.T73).
+      if (c.blocked === true) {
+        const { tellFirstMateOfUnreadable } = await import(
+          "./plan-unreadable.ts"
+        );
+        await tellFirstMateOfUnreadable(root);
+      }
       // Kept for the warnings: nothing else reads a background commit's output (task P4.SS1.SH1.T9).
       recordPush(root, false, c.line);
       return 1;
@@ -1318,6 +1399,7 @@ export async function runHoldCommand(
   if (sub === "publish-docs") return publishDocsCommand(args.slice(1), o);
   if (sub === "auto-publish-docs")
     return autoPublishDocsCommand(args.slice(1), o);
+  if (sub === "docs-answer") return docsAnswerCommand(args.slice(1), o);
   if (sub === "sync" || sub === "commit")
     return decisionFilesCommand(sub, args.slice(1), o);
   const verb =
@@ -1349,7 +1431,9 @@ export async function runHoldCommand(
         ? ["json"]
         : verb === "hold"
           ? ["multi", "no-suggest", "no-auto"]
-          : [],
+          : verb === "answer"
+            ? ["owner-words"]
+            : [],
     );
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
@@ -1471,7 +1555,13 @@ export async function runHoldCommand(
       await refuseAgentAnswer(root, o);
       const item = await answerHold(
         root,
-        { id: target, option, words, by: answeredBy(f, o.env) },
+        {
+          id: target,
+          option,
+          words,
+          by: answeredBy(f, o.env),
+          quoted: f.ownerWords && !isAutomatic(words),
+        },
         po,
       );
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
@@ -1615,6 +1705,16 @@ export async function runBearingsCommand(
               o.err(`${d.name}: ${t} is merged already: marked done`);
             for (const t of r.accepted)
               o.err(`${d.name}: ${t} accepted automatically (standing order)`);
+            for (const u of r.unproven)
+              o.err(`${d.name}: ${u.task} is not marked done: ${u.why}`);
+            // Bearings never asks origin itself: it says how old the watcher's reading is.
+            if (
+              r.originRead !== undefined &&
+              r.closed.length + r.unproven.length > 0
+            )
+              o.err(
+                `${d.name}: origin as the watcher read it ${ago(Date.now() - Date.parse(r.originRead))} ago`,
+              );
           })
           .catch((e: unknown) => {
             o.err(

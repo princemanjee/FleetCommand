@@ -1295,7 +1295,7 @@ describe("watcher supervisor rules (unit)", () => {
     expect(wakes[0]?.line).toContain("--from first-mate");
     expect(hasPendingChatMessages(rt, home)).toBe(false);
 
-    // Not running at all: kept for a later scan, and dropped after ASK_FRESH_MS.
+    // Not running at all: kept until it is back, however long that takes (task P30.SS1.SH1.T96; it was dropped before).
     await say(repo, "ty", "all", "anyone?", mirror);
     await scanChatNudges(none.client, rt, { fleetHome: home, now: 130_000 });
     expect(hasPendingChatMessages(rt, home)).toBe(true);
@@ -1303,7 +1303,7 @@ describe("watcher supervisor rules (unit)", () => {
       fleetHome: home,
       now: 130_000 + ASK_FRESH_MS + 1,
     });
-    expect(hasPendingChatMessages(rt, home)).toBe(false);
+    expect(hasPendingChatMessages(rt, home)).toBe(true);
   });
 
   test("fleetctl watch supervisor|manual-stop|reset-restarts CLI works", async () => {

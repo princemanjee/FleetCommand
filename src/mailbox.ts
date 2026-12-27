@@ -17,17 +17,19 @@ import {
   ledgerPath,
   readLedger,
   requireCommissioned,
+  withLedgerLock,
 } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const SAY_KIND = "message.say";
 export const ACK_KIND = "message.ack";
 export const INDEX_FILE = "mailbox.sqlite";
 /** Bump when the index layout changes; an index of another version is rebuilt. */
-export const INDEX_VERSION = 1;
+export const INDEX_VERSION = 2;
 /** The Fleet Admiral's own mailbox name. */
 export const ADMIRAL = "admiral";
 
@@ -41,6 +43,13 @@ export interface MailboxOptions extends LedgerOptions {
   home?: string;
 }
 
+/**
+ * How an answer knows the lines it answers (task P30.SS1.SH1.T102): `transcript`, read in the First Mate's own
+ * transcript; `waiting`, every line that had no answer yet when it was written. A `waiting` line can still get an
+ * answer of its own (it was queued behind the others), so other words for it are written.
+ */
+export type AnswersFrom = "transcript" | "waiting";
+
 export interface Message {
   id: string;
   ts: string;
@@ -48,6 +57,9 @@ export interface Message {
   from: string;
   to: string;
   text: string;
+  /** The lines (message ids) this one answer answers, when they are more than one, and how they are known. */
+  answers?: string[];
+  answersFrom?: AnswersFrom;
   /** When the recipient acknowledged it, if they did. */
   acked?: string;
 }
@@ -103,6 +115,10 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS acks (
   message_id TEXT NOT NULL, agent TEXT NOT NULL, ts TEXT NOT NULL,
   PRIMARY KEY (message_id, agent));
+CREATE TABLE IF NOT EXISTS answers (
+  message_id TEXT NOT NULL, line_id TEXT NOT NULL, how TEXT NOT NULL,
+  PRIMARY KEY (message_id, line_id));
+CREATE INDEX IF NOT EXISTS answers_line ON answers (line_id);
 CREATE INDEX IF NOT EXISTS messages_to ON messages (recipient);
 CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread);
 `;
@@ -127,6 +143,12 @@ function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
+function lineIds(v: unknown): string[] {
+  return Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === "string")
+    : [];
+}
+
 function applyRecord(db: Database, r: LedgerRecord): void {
   const d = r.data ?? {};
   if (r.kind === SAY_KIND) {
@@ -139,6 +161,12 @@ function applyRecord(db: Database, r: LedgerRecord): void {
       "INSERT OR IGNORE INTO messages (id, ts, thread, sender, recipient, text) VALUES (?,?,?,?,?,?)",
       (st) => st.run(r.id, r.ts, str(d.thread) ?? r.id, from, to, text),
     );
+    for (const line of lineIds(d.answers))
+      withStmt(
+        db,
+        "INSERT OR IGNORE INTO answers (message_id, line_id, how) VALUES (?,?,?)",
+        (st) => st.run(r.id, line, str(d.answersFrom) ?? "waiting"),
+      );
   } else if (r.kind === ACK_KIND) {
     const m = str(d.message);
     const agent = str(d.agent) ?? r.actor;
@@ -160,6 +188,7 @@ function applyRecord(db: Database, r: LedgerRecord): void {
 export function openIndex(root: string, o: MailboxOptions = {}): Database {
   requireCommissioned(root, o);
   const file = indexPath(root, o);
+  refuseRealWrite(file, "a real project's mailbox index");
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
   });
@@ -178,7 +207,9 @@ export function openIndex(root: string, o: MailboxOptions = {}): Database {
         )?.value;
       let seen = Number(get("seen") ?? 0);
       if (get("version") !== String(INDEX_VERSION) || seen > records.length) {
-        db.exec("DELETE FROM messages; DELETE FROM acks; DELETE FROM meta");
+        db.exec(
+          "DELETE FROM messages; DELETE FROM acks; DELETE FROM answers; DELETE FROM meta",
+        );
         seen = 0;
       }
       for (const r of records.slice(seen)) applyRecord(db, r);
@@ -210,9 +241,14 @@ interface Row {
   recipient: string;
   text: string;
   acked: string | null;
+  lines: string;
+  how: string | null;
 }
 
-const SELECT = `SELECT m.id, m.ts, m.thread, m.sender, m.recipient, m.text, a.ts AS acked
+const SELECT = `SELECT m.id, m.ts, m.thread, m.sender, m.recipient, m.text, a.ts AS acked,
+  (SELECT json_group_array(line_id) FROM
+    (SELECT line_id FROM answers WHERE message_id = m.id ORDER BY rowid)) AS lines,
+  (SELECT how FROM answers WHERE message_id = m.id LIMIT 1) AS how
   FROM messages m LEFT JOIN acks a ON a.message_id = m.id AND a.agent = m.recipient`;
 
 function toMessage(r: Row): Message {
@@ -224,6 +260,10 @@ function toMessage(r: Row): Message {
     to: r.recipient,
     text: r.text,
   };
+  if (r.how !== null) {
+    m.answers = lineIds(JSON.parse(r.lines));
+    m.answersFrom = r.how === "transcript" ? "transcript" : "waiting";
+  }
   if (r.acked !== null) m.acked = r.acked;
   return m;
 }
@@ -296,6 +336,9 @@ export async function say(
     delivered?: string;
     /** The owner input this line carries (task P10.SS1.SH1.T234): sent again after a restart, it is written once. */
     input?: string;
+    /** The lines this answers (message ids) and how they are known; written when they are more than one. */
+    answers?: string[];
+    answersFrom?: AnswersFrom;
   } = {},
 ): Promise<Message> {
   checkAgent(from, "sender");
@@ -324,6 +367,11 @@ export async function say(
       );
     data.delivered = o.delivered;
   }
+  const named: Pick<Message, "answers" | "answersFrom"> =
+    o.answers !== undefined && o.answers.length > 1
+      ? { answers: o.answers, answersFrom: o.answersFrom ?? "waiting" }
+      : {};
+  Object.assign(data, named);
   const { record } = await appendEvent(
     root,
     { kind: SAY_KIND, actor: from, data },
@@ -343,27 +391,32 @@ export async function say(
     from,
     to,
     text,
+    ...named,
   };
 }
 
-/** Every message of one thread, oldest first. */
+/** A thread's messages: those written in it, and an answer written in another that names one of its lines. */
+const IN_THREAD = `WHERE m.thread = ?1 OR m.id IN
+  (SELECT x.message_id FROM answers x JOIN messages l ON l.id = x.line_id WHERE l.thread = ?1)`;
+
+/** Every message of one thread, oldest first, with the answers that name one of its lines. */
 export function thread(
   root: string,
   id: string,
   o: MailboxOptions = {},
 ): Message[] {
-  let msgs = query(root, "WHERE m.thread = ?", [id], o);
+  let msgs = query(root, IN_THREAD, [id], o);
   if (msgs.length === 0) {
     const m = resolveMessage(root, id, o);
-    msgs = query(root, "WHERE m.thread = ?", [m.thread], o);
+    msgs = query(root, IN_THREAD, [m.thread], o);
   }
   return msgs;
 }
 
 /**
  * What `from` already said to `to` in a thread, oldest first (task P10.SS1.SH1.T164): the First Mate's answer to a
- * chat line is written by its Stop hook and, as a fallback, by FleetView reading its terminal; `say --once` writes
- * nothing when the thread already holds one, so the chat shows the answer once.
+ * chat line is written by its Stop hook and, as a fallback, by FleetView reading its terminal; both write
+ * nothing when the thread already holds it (`alreadyAnswered`), so the chat shows the answer once.
  */
 export function saidIn(
   root: string,
@@ -375,6 +428,86 @@ export function saidIn(
   return thread(root, threadId, o).filter(
     (m) => m.from === from && m.to === to,
   );
+}
+
+/**
+ * Run `fn` (look whether an answer is written, then write it) while no other process does the same: the window reads
+ * one answer back for each waiting line, in as many processes at once (task P30.SS1.SH1.T102).
+ */
+export function withAnswerLock<T>(
+  root: string,
+  o: MailboxOptions,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return withLedgerLock(`${indexPath(root, o)}.answer`, o, fn);
+}
+
+/** Letters and digits alone: the terminal shows an answer wrapped and without the markdown it was written with. */
+const wordsOf = (text: string) =>
+  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") || text.trim();
+/** From this many letters on, a text that begins with the other is the same answer, cut at another place. */
+const SAME_FROM = 200;
+
+function sameWords(a: string, b: string): boolean {
+  const x = wordsOf(a);
+  const y = wordsOf(b);
+  if (x === y) return true;
+  const [less, more] = x.length < y.length ? [x, y] : [y, x];
+  return less.length >= SAME_FROM && more.startsWith(less);
+}
+
+/**
+ * The answer `from` already gave in the thread `threadId`, when writing `text` there would say it again: any answer
+ * written in that thread, or one written in another that names a line of this one. A line named only because it was
+ * waiting (`AnswersFrom`) is answered by the same words only: other words are its own answer.
+ */
+export function alreadyAnswered(
+  root: string,
+  threadId: string,
+  from: string,
+  to: string,
+  text: string,
+  o: MailboxOptions = {},
+): Message[] {
+  const own = thread(root, threadId, o)[0]?.thread;
+  const had = saidIn(root, threadId, from, to, o);
+  const direct = had.filter((m) => m.thread === own);
+  if (direct.length > 0) return direct;
+  const answers = new Map<string, Message[]>();
+  for (const m of had)
+    answers.set(m.thread, [...(answers.get(m.thread) ?? []), m]);
+  for (const parts of answers.values())
+    if (
+      parts.some((m) => m.answersFrom === "transcript") ||
+      sameWords(parts.map((m) => m.text).join(" "), text)
+    )
+      return parts;
+  return [];
+}
+
+/**
+ * The lines an answer of `from` in the thread `threadId` answers: the line it is for, and every other line of the
+ * same sender to `from` written since the last answer `from` gave.
+ */
+function waitingWith(
+  root: string,
+  threadId: string,
+  from: string,
+  to: string,
+  o: MailboxOptions,
+): string[] {
+  const line = thread(root, threadId, o)
+    .filter((m) => m.to === from)
+    .at(-1);
+  if (line === undefined) return [];
+  const all = query(root, "", [], o);
+  const last = all.map((m) => m.from === from && m.to === to).lastIndexOf(true);
+  return all
+    .filter(
+      (m, i) =>
+        m.id === line.id || (i > last && m.from === line.from && m.to === from),
+    )
+    .map((m) => m.id);
 }
 
 /** What an agent has been sent, oldest first, each with its read state. */
@@ -525,25 +658,45 @@ export async function runMailboxCommand(
         );
       const from = ownerSpeaker(given, repo, env);
       const t = flags.get("--thread");
+      const to = pos[0] as string;
+      const text = pos[1] as string;
+      const write = async (
+        lines: Pick<Message, "answers" | "answersFrom"> = {},
+      ) => {
+        const m = await say(repo, from, to, text, {
+          ...opts,
+          thread: t,
+          task: flags.get("--task"),
+          delivered: flags.get("--delivered"),
+          input: flags.get("--input"),
+          answers: lines.answers,
+          answersFrom: lines.answersFrom,
+        });
+        o.out(`said ${short(m.id)} in thread ${short(m.thread)}`);
+        return 0;
+      };
       if (bools.has("--once")) {
         if (t === undefined) throw new MailboxError("--once needs --thread");
-        const had = saidIn(repo, t, from, pos[0] as string, opts);
-        if (had.length > 0) {
+        return await withAnswerLock(repo, opts, async () => {
+          const had = alreadyAnswered(repo, t, from, to, text, opts);
+          if (had.length === 0)
+            return await write({
+              answers: waitingWith(repo, t, from, to, opts),
+            });
           o.out(
             `already said ${had.map((m) => short(m.id)).join(",")} in thread ${short(had[0]?.thread ?? t)}`,
           );
           return 0;
-        }
+        });
       }
-      const m = await say(repo, from, pos[0] as string, pos[1] as string, {
-        ...opts,
-        thread: flags.get("--thread"),
-        task: flags.get("--task"),
-        delivered: flags.get("--delivered"),
-        input: flags.get("--input"),
-      });
-      o.out(`said ${short(m.id)} in thread ${short(m.thread)}`);
-      return 0;
+      // The next ledger line of a long answer read from the terminal names the same lines as the one before it.
+      const before =
+        t !== undefined && flags.has("--delivered")
+          ? thread(repo, t, opts).at(-1)
+          : undefined;
+      return await write(
+        before?.from === from && before.to === to ? before : {},
+      );
     }
     if (cmd === "thread") {
       if (pos.length !== 1) throw new MailboxError(MAILBOX_USAGE[1] as string);

@@ -14,8 +14,9 @@ import { theme, props, closeOverlay, shared, setShared, keys, run, window as win
 import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
-  isEngineProject, toast, stopAgentTerminal, fmRefresh,
+  isEngineProject, toast, stopAgentTerminal, stopTreeFor, saidStopped, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
+  agentsText,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -32,6 +33,13 @@ export const PALETTE_H = 8 + 36 + 6 + LIST_H + 4 + 26;
 
 // ------------------------------------------------------------ actions (also mod commands)
 const goView = (fn) => () => { fn(); showCenter("mp-view"); };
+// What "Stop agent" does, for the palette's action and for a check's "agent-stop:" command: the agent's program
+// and everything it started end (ticket W5, stopTree in lib.js), and the outcome is said.
+function pressStop(p, name, live) {
+  const said = (err) => { if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name); fmRefresh(); } };
+  if (isEngineProject(p)) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, name); return stopTreeFor(p, name, live.address); }).then(said);
+  return stopAgentTerminal(p, name, live).then(said);
+}
 const firstProject = async () => {
   const cur = currentSlug();
   if (cur && isEngineProject(cur) && !(await loadProject(cur).catch(() => null))?.loose) return cur;
@@ -108,6 +116,16 @@ export function runCommand(c) {
   if (c === "probe") { modOf("lib", () => import("./lib.js")).then((m) => setShared("mp.devSeen", { ...m.seenParts(), at: Date.now() })); return; }
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
+  // "words:<tag>": a check's own window says the words each part drew (words.js; task P30.SS2.SH1.T1). Nothing elsewhere.
+  const wm = /^words:(.+)$/.exec(String(c));
+  // With them the app's own list of pages (the views below, a spacedock's tabs, a machine's tabs): the check holds its
+  // rows against this list, so a page added here and not checked there is said.
+  if (wm) {
+    Promise.all([modOf("words", () => import("./words.js")), modOf("toolbar", () => import("./toolbar.js"))])
+      .then(([m, tb]) => m.sayWords(wm[1], { pages: { views: VIEWS.map((v) => ({ cmd: v.cmd, title: v.title })), project: tb.PROJECT_TABS, vm: tb.VM_TABS } }))
+      .catch(() => {});
+    return;
+  }
   // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
   const ga = /^go-agent:(.+)\|(.+)$/.exec(String(c));
   if (ga) {
@@ -160,6 +178,19 @@ export function runCommand(c) {
   // button, so a check can drive the real window (task P10.SS1.SH1.T232). Agents opens the list, never the dialog.
   if (c === "click-agents") { modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")); return; }
   if (c === "click-new-loose-agent") { openForm("loose-agent", {}); return; }
+  // "agent-stop:<spacedock>/<agent>" stops that agent as "Stop agent" does, without the pointer, so a check can
+  // drive the real window (task P30.SS2.SH5.T5).
+  const st = /^agent-stop[:=]([^/]+)\/(.+)$/.exec(String(c));
+  if (st) {
+    const slug = cachedSpacedock(st[1].trim())?.slug ?? st[1].trim();
+    const name = st[2].trim();
+    loadProject(slug).then((full) => {
+      const live = full ? liveAgent(full, name) : null;
+      if (!live) { toast(`${name} is not running`, "Nothing was stopped.", "info"); return null; }
+      return pressStop(full, name, live);
+    }).catch((e) => toast(`Could not stop ${name}`, String(e?.message ?? e), "error"));
+    return;
+  }
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
   // "access-flip:<spacedock>/<agent>/<machine>[/sudo]" opens that agent's page and flips its Access (or Sudo) switch for
@@ -200,6 +231,24 @@ export function runCommand(c) {
     selectProject(slug, "tasks");
     modOf("taskpanel", () => import("./taskpanel.js")).then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return modOf("review", () => import("./review.js")); })
       .then((m) => m.devChanges(slug, ch[2].trim(), ch[3], ch[4] ?? "")).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
+  // "task-start:<spacedock>|<task id>" opens the Task's Terminal tab and presses its Start agent button, so a check can
+  // show the real window without the pointer (task P30.SS2.SH5.T4).
+  // A third part, "|build", presses Start as build; "|use" presses the refusal's Use button.
+  const ts = /^task-start[:=]([^|]+)\|([^|]+)(?:\|(build|use))?$/.exec(String(c));
+  if (ts) {
+    const slug = cachedSpacedock(ts[1].trim())?.slug ?? ts[1].trim();
+    const id = ts[2].trim();
+    selectProject(slug, "tasks");
+    modOf("taskpanel", () => import("./taskpanel.js")).then(async (m) => {
+      m.openTaskPanel(slug, id, "terminal");
+      const full = await loadProject(slug);
+      const x = full?.tasks?.find((y) => String(y.id) === id);
+      if (x && ts[3] === "use") (await modOf("lib", () => import("./lib.js"))).useFitTemplate(full, x.id);
+      else if (x) m.startTaskAgent(full, x, ts[3]);
+    }).catch(() => {});
     showCenter("mp-view");
     return;
   }
@@ -447,7 +496,7 @@ export class Palette {
       const p = { ...raw, agents: (raw.agents ?? []).filter((a) => !isWatcher(a)) };
       // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
       const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(agentsText(p)), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
       for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {
@@ -457,10 +506,7 @@ export class Palette {
           go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
         const own = isEngineProject(p);
         if (!p.loose && full && (own || live || full.fm)) out.push(live
-          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => {
-            if (own) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
-            return stopAgentTerminal(full, a.name, live).then((err) => { if (err) toast(`Could not stop ${a.name}`, err, "error"); else { toast(`Stopped ${a.name}`, "", "success"); fmRefresh(); } });
-          } }
+          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => pressStop(full, a.name, live) }
           : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
           : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${a.name}`, sub: on(p.name), icon: "play", words: "run launch", go: () => startAgent(full, a) });
       }

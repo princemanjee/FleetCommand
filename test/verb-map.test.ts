@@ -114,3 +114,12 @@ test("ternaries, verb tables and callers' literals are expanded", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a placeholder such as <name> is written so that the page shows it, not as an HTML tag", () => {
+  const table = renderTable(buildRows(repoRoot()));
+  expect(table).toContain("&lt;name>");
+  expect(table).not.toMatch(/<[a-z]/i);
+  // The page typesets a bare -- as one dash.
+  expect(table).toContain("\\-\\-role");
+  expect(table).not.toContain("--role");
+});

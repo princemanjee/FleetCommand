@@ -27,7 +27,7 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { commitDecisions, DECISIONS_DIR } from "../src/decision-files.ts";
 import { holdTask } from "../src/hold.ts";
-import { mergePlans, type SharedPlan } from "../src/plan-merge.ts";
+import { mergePlans, recordGone, type SharedPlan } from "../src/plan-merge.ts";
 import {
   beforeSharedPath,
   finishUnmergedPlan,
@@ -203,8 +203,9 @@ describe("the merge of two plans", () => {
     });
   });
 
-  test("removed on one side and untouched on the other goes; removed and changed is kept and listed", () => {
-    const ours = planOf(start.items.filter((i) => i.id !== T2));
+  test("removed on one side (and recorded there) and untouched on the other goes; removed and changed is kept and listed", () => {
+    const left = planOf(start.items.filter((i) => i.id !== T2));
+    const ours = { ...left, conflicts: recordGone(start, left, [], OPTS) };
     const theirs = edit(start, T1, { desc: "more" });
     const gone = mergePlans(start, ours, theirs, OPTS);
     expect(byId(gone.plan, T2)).toBeUndefined();
@@ -305,12 +306,13 @@ function gitTry(cwd: string, ...args: string[]) {
 function useDriver(dir: string): void {
   const bun = process.execPath.replace(/\\/g, "/");
   const cli = join(import.meta.dir, "..", "src", "cli.ts").replace(/\\/g, "/");
-  git(
-    dir,
-    "config",
-    `merge.${MERGE_DRIVER}.driver`,
-    `"${bun}" "${cli}" plan merge-driver %O %A %B`,
-  );
+  for (const name of [MERGE_DRIVER, `${MERGE_DRIVER}-2`])
+    git(
+      dir,
+      "config",
+      `merge.${name}.driver`,
+      `"${bun}" "${cli}" plan merge-driver %O %A %B`,
+    );
 }
 
 function machine(dir: string, p: Plan | undefined): string {
@@ -363,6 +365,12 @@ async function run(...args: string[]) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
+/** Neither plan file has a merge driver (the shared one's is named `-2`): git merges both as text. */
+const noDriver = (dir: string) => {
+  for (const name of [MERGE_DRIVER, `${MERGE_DRIVER}-2`])
+    gitTry(dir, "config", "--remove-section", `merge.${name}`);
+};
+
 describe("one plan on every machine", () => {
   let saved: string | undefined;
   beforeEach(() => {
@@ -395,7 +403,12 @@ describe("one plan on every machine", () => {
     expect(c.line).toContain("Plan: shared");
     expect(
       git(pc, "show", "--name-only", "--format=", "HEAD").split("\n").sort(),
-    ).toEqual([".fleet-plan/.gitattributes", ".fleet-plan/plan.json"]);
+    ).toEqual([
+      ".fleet-plan/.gitattributes",
+      ".fleet-plan/plan.json",
+      ".fleet-plan/v2/.gitattributes",
+      ".fleet-plan/v2/plan.json",
+    ]);
     expect(git(pc, "diff", "--cached", "--name-only")).toBe("other.txt");
     // The next change names the item it changed.
     await moveItem(pc, T2, "start");
@@ -533,8 +546,7 @@ describe("one plan on every machine", () => {
     commitAndPush(pc);
     git(mac, "pull", "-q", "--no-rebase", "origin", "main");
     readPlan(mac);
-    for (const d of [pc, mac])
-      gitTry(d, "config", "--remove-section", `merge.${MERGE_DRIVER}`);
+    for (const d of [pc, mac]) noDriver(d);
     // A checkout fleetctl never configured: git's own text merge.
     // Both add a task at the end of the list: git's text merge stops there.
     await setItem(pc, T1, { title: "PC title" });
@@ -549,8 +561,7 @@ describe("one plan on every machine", () => {
       parent: "P1.SS1.SH1",
       title: "Mac's task",
     });
-    for (const d of [pc, mac])
-      gitTry(d, "config", "--remove-section", `merge.${MERGE_DRIVER}`);
+    for (const d of [pc, mac]) noDriver(d);
     commitAndPush(pc);
     expect(commitDecisions(mac).committed).toBe(true);
     const pull = gitTry(
@@ -580,14 +591,12 @@ describe("one plan on every machine", () => {
     commitAndPush(pc);
     git(mac, "pull", "-q", "--no-rebase", "origin", "main");
     readPlan(mac);
-    for (const d of [pc, mac])
-      gitTry(d, "config", "--remove-section", `merge.${MERGE_DRIVER}`);
+    for (const d of [pc, mac]) noDriver(d);
     await setItem(pc, T1, { title: "PC title" });
     await addItem(pc, { level: "task", parent: "P1.SS1.SH1", title: "PC's" });
     await setItem(mac, T2, { title: "Mac title" });
     await addItem(mac, { level: "task", parent: "P1.SS1.SH1", title: "Mac's" });
-    for (const d of [pc, mac])
-      gitTry(d, "config", "--remove-section", `merge.${MERGE_DRIVER}`);
+    for (const d of [pc, mac]) noDriver(d);
     commitAndPush(pc);
     expect(commitDecisions(mac).committed).toBe(true);
     const pull = gitTry(

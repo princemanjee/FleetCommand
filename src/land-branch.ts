@@ -7,8 +7,11 @@
 //   here       the branch `fleet/cmd/<task>` is here with all its commits: this machine lands it, unless
 //              origin's default branch already has its changes (`git diff origin/main...branch` is
 //              empty, task P10.SS1.SH1.T179): then it is `in-origin`
-//   in-origin  this machine does not hold the branch, and it is already in origin's default branch
-//              (its tip, local or origin's, is in it, or a merge of it is): another machine landed it
+//   in-origin  this machine does not hold the branch, and it is proven to be in origin's default branch
+//              (task P30.SS1.SH1.T67, src/merged-proof.ts: origin's branch as origin has it now is on
+//              it and had work of its own since the Task was last started, or the branch has left
+//              origin and a merge of it since then, with its changes, is there): another machine landed
+//              it. A name left here from dispatch time, or a merge from an earlier round, proves nothing
 //   origin     the branch is not here but origin has it, not yet in origin's default branch, and the
 //              plan names no other machine: this machine takes origin's branch and lands it (task
 //              P10.SS1.SH1.T163: a Task built on the ROG and pushed only to GitHub was marked done on the
@@ -22,6 +25,7 @@
 // Origin's default branch and the Task's branch are always fetched first when there is an origin.
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
+import { mergedProof } from "./merged-proof.ts";
 
 export type BranchHome =
   | { kind: "here" }
@@ -37,6 +41,8 @@ export interface BranchHomeInput {
   here: string;
   /** The machine the plan names for the Task (`PlanItem.machine`), if any. */
   machine?: string;
+  /** When the Task was last started, ms (the plan's `started`), for the proof that it is merged. */
+  since?: number;
 }
 
 const FETCH_MS = 60_000;
@@ -81,25 +87,6 @@ function fetchInto(root: string, branch: string): void {
   );
 }
 
-/** Whether origin's default branch has a merge of `branch` (git's, or `fleetctl ship merge`'s words). */
-function mergeNamed(root: string, originBase: string, branch: string): boolean {
-  const r = git(
-    root,
-    [
-      "log",
-      "--format=%H",
-      "-n",
-      "1",
-      "--fixed-strings",
-      `--grep=Merge branch '${branch}'`,
-      `--grep=Merge ${branch} into `,
-      originBase,
-    ],
-    60_000,
-  );
-  return r.ok && r.out !== "";
-}
-
 /**
  * Whether `branch` adds nothing to `originBase`: its tip is in it, or `git diff originBase...branch`
  * (the branch's own changes since it last met the base, so a merge of main into it counts for
@@ -127,6 +114,13 @@ export function branchHome(
   const localWhole = local !== undefined && whole(root, local, input.base);
   const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
   const originBase = `refs/remotes/origin/${input.base}`;
+  // A landing may wait longer for origin than a sweep that `fleetctl bearings` waits on.
+  const proofInput = {
+    base: input.base,
+    originOnly: true,
+    since: input.since,
+    timeoutMs: 60_000,
+  };
   if (localWhole) {
     // Task P10.SS1.SH1.T179: a branch whose changes origin's default branch already has (merged by
     // hand, then main merged back into the branch) is landed: nothing is left to check or merge.
@@ -134,25 +128,51 @@ export function branchHome(
     if (
       commitOf(root, originBase) !== undefined &&
       nothingLeft(root, originBase, localRef)
-    )
+    ) {
+      // Task P30.SS1.SH1.T67: "nothing left" is a landing only when the work is proven to be there. A branch
+      // that never had a commit of its own has nothing left either, and it is not done.
+      const p = mergedProof(root, task, proofInput);
+      // Origin did not answer: a commit pushed after the merge would not be seen (task P30.SS1.SH1.T89).
+      if (p.merged && p.origin !== "unreachable")
+        return {
+          kind: "in-origin",
+          reason: `${branch} has no changes left that origin's ${input.base} lacks: already landed (${p.why})`,
+        };
+      if (p.merged || p.origin === "unreachable" || !p.unknown)
+        return {
+          kind: "elsewhere",
+          reason: `${branch} has no changes left that origin's ${input.base} lacks, but it is not known to be landed: ${p.merged ? `origin did not answer when its branch was read (${p.why})` : p.why}`,
+        };
       return {
-        kind: "in-origin",
-        reason: `${branch} has no changes left that origin's ${input.base} lacks: already landed`,
+        kind: "none",
+        reason: `${branch} has no changes that origin's ${input.base} lacks and is not known to be merged (${p.why}); nothing was merged, so the Task is not done`,
       };
+    }
     return { kind: "here" };
   }
   if (hasOrigin) {
     fetchInto(root, input.base);
     fetchInto(root, branch);
   }
-  const remote = commitOf(root, `refs/remotes/origin/${branch}`);
-  if (commitOf(root, originBase) !== undefined) {
-    const tips = [remote].filter((x): x is string => x !== undefined);
-    const merged =
-      tips.some(
-        (t) => git(root, ["merge-base", "--is-ancestor", t, originBase]).ok,
-      ) || mergeNamed(root, originBase, branch);
-    if (merged)
+  // Origin's branch as origin has it now (task P30.SS1.SH1.T67): a name left here from dispatch time, when
+  // the branch was the default branch itself, is not a landing. A fetch that failed leaves such a name.
+  const proof =
+    hasOrigin && commitOf(root, originBase) !== undefined
+      ? mergedProof(root, task, { ...proofInput, askOrigin: true })
+      : undefined;
+  const remote =
+    proof?.origin === "gone"
+      ? undefined
+      : commitOf(root, `refs/remotes/origin/${branch}`);
+  if (proof !== undefined) {
+    // The proof covers a branch that has left origin too (a landed branch is deleted there): a merge of it
+    // since the Task was last started, with its changes. A merge from an earlier round is not a landing.
+    if (proof.merged && proof.origin === "unreachable")
+      return {
+        kind: "elsewhere",
+        reason: `${branch} looks landed in origin's ${input.base}, but origin did not answer when its branch was read (${proof.why})`,
+      };
+    if (proof.merged)
       return {
         kind: "in-origin",
         reason: `${branch} is not on this machine (${input.here}) and is already in origin's ${input.base}: another machine landed it`,

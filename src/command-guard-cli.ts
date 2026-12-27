@@ -3,6 +3,8 @@
 //   fleetctl guard [on|off] [--json]
 //   fleetctl guard check [--shell posix|powershell|cmd|any] <command...>
 //   fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]
+//   fleetctl guard level --level <admiral|commodore|captain> [--repo <path>] [--ship|--station|--planet <id>]
+//     the hook of an orchestrator below the First Mate (task P28.SS2.SH1.T1, src/level-bash.ts)
 import { checkCommand, type GuardShell } from "./command-guard.ts";
 import {
   GUARD_USAGE,
@@ -13,6 +15,7 @@ import {
 } from "./command-guard-hook.ts";
 import type { FleetHomeOptions } from "./fleet-home.ts";
 import { checkHeredocWrite } from "./heredoc-guard.ts";
+import { levelRefusalMessage, runLevelHook } from "./level-bash.ts";
 import { fileGuardRefusal } from "./memory-filing.ts";
 
 export interface GuardCommandOptions extends FleetHomeOptions {
@@ -68,6 +71,45 @@ export async function runGuardCommand(
     }
     if (r.message !== undefined) o.err(r.message);
     return r.code;
+  }
+  if (args[0] === "level") {
+    // This is the hook of a launch: whatever goes wrong, the command it was asked about does
+    // not run. Claude Code lets a command through on any exit but 2, so every end here is 0
+    // (run it) or 2 (refused, with words that say why and how to go on).
+    const level = flag(args, "--level");
+    if (level === undefined || level.startsWith("--")) {
+      o.err(
+        levelRefusalMessage(
+          "level not named",
+          "the guard was started without --level, so it cannot tell which commands are yours; fleetctl guard level --level <admiral|commodore|captain> [--repo <path>]",
+        ),
+      );
+      return 2;
+    }
+    try {
+      const repoRoot = flag(args, "--repo");
+      // The plan item the level holds: a Captain's Ship, a Commodore's Space Station, an Admiral's Planet.
+      const holds =
+        flag(args, "--ship") ??
+        flag(args, "--station") ??
+        flag(args, "--planet");
+      const r = runLevelHook(await (o.stdin ?? readStdin)(), {
+        level,
+        ...(repoRoot === undefined ? {} : { repoRoot }),
+        ...(holds === undefined ? {} : { holds }),
+        ...(o.home === undefined ? {} : { home: o.home }),
+      });
+      if (r.message !== undefined) o.err(r.message);
+      return r.code;
+    } catch (e) {
+      o.err(
+        levelRefusalMessage(
+          level,
+          `the guard failed (${e instanceof Error ? e.message : String(e)})`,
+        ),
+      );
+      return 2;
+    }
   }
   if (args[0] === "check") {
     const shell = (flag(args, "--shell") ?? "any") as GuardShell;

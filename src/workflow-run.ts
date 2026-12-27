@@ -715,6 +715,23 @@ async function defaultSpent(): Promise<
   };
 }
 
+/** What a workflow runs to start a call's Task. It names no kind (task P30.SS2.SH5.T4). */
+export function workflowDispatchArgs(
+  task: string,
+  root: string,
+  call: Pick<AgentCall, "class" | "model">,
+): string[] {
+  return [
+    "dispatch",
+    task,
+    "--root",
+    root,
+    "--no-window",
+    ...(call.class === undefined ? [] : ["--class", call.class]),
+    ...(call.model === undefined ? [] : ["--model", call.model]),
+  ];
+}
+
 /** `fleetctl dispatch <task>` with the call's class and model; waits for it to start the agent. */
 export async function realDispatch(
   root: string,
@@ -723,9 +740,7 @@ export async function realDispatch(
 ): Promise<void> {
   const { selfCommand } = await import("./self-command.ts");
   const [cmd, ...pre] = selfCommand() as [string, ...string[]];
-  const argv = [...pre, "dispatch", task, "--root", root, "--no-window"];
-  if (call.class !== undefined) argv.push("--class", call.class);
-  if (call.model !== undefined) argv.push("--model", call.model);
+  const argv = [...pre, ...workflowDispatchArgs(task, root, call)];
   await new Promise<void>((resolve, reject) => {
     const child = spawn(cmd, argv, {
       cwd: root,
