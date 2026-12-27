@@ -104,7 +104,8 @@ import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
-import { runPlanCommand } from "./plan-command.ts";
+import { runPlanCommand, signedNoteArgs } from "./plan-command.ts";
+import { PlanError } from "./plan-store.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
@@ -339,6 +340,28 @@ async function runReport(
   }
 }
 
+/** `--fleet <machine>`: run `words` there. A note is signed here, by the terminal it is written in: that machine cannot see it. */
+async function runElsewhere(
+  fleet: string,
+  words: string[],
+  cwd: string | undefined,
+  o: { out: (line: string) => void; err: (line: string) => void },
+): Promise<number> {
+  let signed: string[];
+  try {
+    signed = await signedNoteArgs(words, o);
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+    o.err(`fleetctl ${words[0]}: ${e.message}`);
+    return 1;
+  }
+  return runInFleet(fleet, signed, {
+    ...o,
+    cwd,
+    keptVersions: fileKeptVersions(getFleetHome()),
+  });
+}
+
 /** Run the command line and return the process exit code. */
 export function main(
   args: string[],
@@ -383,11 +406,9 @@ export function main(
       withCore: (fn) => withClient({ out, err }, false, fn, "doctor"),
     });
   if (fleetFlag.fleet !== undefined)
-    return runInFleet(fleetFlag.fleet, fleetFlag.rest, {
+    return runElsewhere(fleetFlag.fleet, fleetFlag.rest, fleetFlag.cwd, {
       out,
       err,
-      cwd: fleetFlag.cwd,
-      keptVersions: fileKeptVersions(getFleetHome()),
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;

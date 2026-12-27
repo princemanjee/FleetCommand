@@ -359,7 +359,7 @@ function sendComment(p, s, id, cx) {
       }
       // The same words sent again after a failure carry their first time: the first try may have saved them.
       const t = s.commentTry?.id === id && s.commentTry.text === text ? s.commentTry : (s.commentTry = { id, text, at: new Date().toISOString() });
-      const r = await fc(p, commentCall(id, text, rootOf(p), t.at));
+      const r = await fc(p, commentCall(id, text, rootOf(p), t.at, kept));
       if (r.ok) {
         s.commentTry = null;
         if (s.commentFail) delete s.commentFail[id];

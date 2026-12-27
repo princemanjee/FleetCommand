@@ -10,7 +10,7 @@
 // a command, `startLandRun` (src/land.ts), starts it with `withoutAgent`, so an agent's report still lands its Task.
 import { COMMANDER_ENV } from "./command-guard-hook.ts";
 import { LABEL_ROLE } from "./dispatch.ts";
-import { createHcClient } from "./herdr/client.ts";
+import { createHcClient, HcRpcError } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import type { Platform } from "./paths.ts";
 import { PlanError } from "./plan-store.ts";
@@ -44,16 +44,49 @@ export const callerDefaults: { cwd: string } = { cwd: "." };
 
 /** The role label of the terminal named by HC_TERMINAL_ID, asked of herdr-core. Throws outside a terminal it knows. */
 export async function terminalRole(env: Env): Promise<string | undefined> {
+  return (await terminalOf(env)).labels?.[LABEL_ROLE];
+}
+
+async function terminalOf(
+  env: Env,
+): Promise<{ state: string; labels?: Readonly<Record<string, string>> }> {
   const id = (env[TERMINAL_ENV] ?? "").trim();
   if (id === "") throw new Error("not in a terminal herdr-core knows");
   const session = await connectHc();
   try {
     const client = createHcClient(session);
     await client.hello();
-    const t = await client.call("terminal.get", { terminal: id });
-    return t.labels?.[LABEL_ROLE];
+    return await client.call("terminal.get", { terminal: id });
   } finally {
     session.close();
+  }
+}
+
+/** The roles of the supervisor's terminals, which are also the names they sign with. */
+const LEAD_ROLES = ["first-mate", "orchestrator"] as const;
+export type LeadRole = (typeof LEAD_ROLES)[number];
+
+/**
+ * The supervisor whose terminal this command runs in, undefined in the owner's own, or "unknown" when it runs in a
+ * terminal and herdr-core cannot be asked whose (task P21.SS2.SH1.T2). A terminal that has ended, or that the core does
+ * not know, left its id behind in a window or shell: it says nothing.
+ */
+export async function leadCaller(
+  o: CallerIo = {},
+): Promise<LeadRole | "unknown" | undefined> {
+  const env = o.env ?? process.env;
+  try {
+    let role: string | undefined;
+    if (o.callerRole !== undefined) role = await o.callerRole();
+    else {
+      const t = await terminalOf(env);
+      role = t.state === "live" ? t.labels?.[LABEL_ROLE] : undefined;
+    }
+    return LEAD_ROLES.find((r) => r === role);
+  } catch (e) {
+    return (env[TERMINAL_ENV] ?? "").trim() === "" || e instanceof HcRpcError
+      ? undefined
+      : "unknown";
   }
 }
 

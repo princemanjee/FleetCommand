@@ -39,6 +39,7 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { LESSON_PROPOSED_KIND } from "./lessons.ts";
+import { inputsHere } from "./owner-inputs.ts";
 import type { Platform } from "./paths.ts";
 import type { PlanItem, TaskNote } from "./plan-store.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
@@ -48,6 +49,9 @@ export const TASK_ACCEPTED = "task.accepted";
 export const TASK_REJECTED = "task.rejected";
 /** An owner's comment no agent was there to take: the Task, the note's time and why. */
 export const COMMENT_NOT_SENT = "comment.not_sent";
+
+/** A note signed as the owner after its terminal, or the owner input it holds, said so: the Task and the note's time. */
+export const COMMENT_SIGNED = "comment.signed";
 
 export type CommentKind = "owner" | "agent" | "system";
 
@@ -73,7 +77,12 @@ export interface TaskComment {
   };
   /** Why an owner's comment was not sent to the agent. */
   notSent?: string;
+  /** An old note by `admiral` that nothing shows to be the owner's: the First Mate's notes were kept under that name too. */
+  unsure?: true;
 }
+
+/** Who a comment that is `unsure` is by, as far as is known. */
+export const UNSURE_NAME = "Fleet Admiral or First Mate";
 
 const OWNER_NAMES = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
 const SYSTEM_NAMES = new Set(["system", "fleetctl", "watcher"]);
@@ -92,6 +101,7 @@ const LEAD_NAMES = new Set([
   "viceadmiral",
   "fleetcommand",
   "firstmate",
+  "orchestrator",
   "supervisor",
 ]);
 
@@ -123,7 +133,66 @@ export function taskComments(
   item: PlanItem,
   o: InboxOptions = {},
 ): TaskComment[] {
-  return commentsFrom(root, item, records(root, o), o, true);
+  const all = records(root, o);
+  const list = commentsFrom(root, item, all, o, true);
+  markUnsure(root, item.id, list, all, o);
+  return list;
+}
+
+/** An owner input and the note it became are written this close together. */
+const SAME_INPUT_MS = 2 * 60_000;
+
+/** Mark each note by `admiral` that no record and no owner input shows to be the owner's own. */
+function markUnsure(
+  root: string,
+  id: string,
+  list: TaskComment[],
+  all: readonly LedgerRecord[],
+  o: InboxOptions,
+): void {
+  const signed = new Set(
+    all
+      .filter(
+        (r) =>
+          r.kind === COMMENT_SIGNED &&
+          String(r.data?.task).toLowerCase() === id.toLowerCase(),
+      )
+      .map((r) => String(r.data?.note)),
+  );
+  const open = list.filter(
+    (c) =>
+      c.source === "note" &&
+      c.by.trim().toLowerCase() === "admiral" &&
+      !signed.has(c.ts),
+  );
+  if (open.length === 0) return;
+  const inputs = inputsHere({ root, platform: o.platform, home: o.home });
+  for (const c of open)
+    if (
+      !inputs.some(
+        (x) =>
+          String(x.task ?? "").toLowerCase() === id.toLowerCase() &&
+          x.text.trim() === c.text.trim() &&
+          near(x.at, c.ts, SAME_INPUT_MS),
+      )
+    )
+      c.unsure = true;
+}
+
+/** Keep that `note` was signed as the owner by the rule of `task note`; nothing for anyone else's. */
+export async function recordSigned(
+  root: string,
+  task: string,
+  note: TaskNote,
+  o: InboxOptions = {},
+): Promise<void> {
+  if (commentKind(note.by) !== "owner") return;
+  try {
+    const data = { task, note: note.ts };
+    await appendEvent(root, { kind: COMMENT_SIGNED, data }, o);
+  } catch {
+    // The note stands; its card then says less of who wrote it, never more.
+  }
 }
 
 /** The Task a ledger record is about, in lower case, by the ways the kinds shown on a card name it. */
@@ -332,7 +401,7 @@ export function commentLine(c: TaskComment): string {
       : c.receipt?.stuck !== undefined
         ? `not delivered yet: ${c.receipt.stuck}`
         : (c.receipt?.state ?? c.state);
-  return `${c.ts}  ${c.kind}  ${c.by}: ${c.text.replace(/\s+/g, " ").trim()}${state ? ` (${state})` : ""}`;
+  return `${c.ts}  ${c.kind}  ${c.unsure ? UNSURE_NAME : c.by}: ${c.text.replace(/\s+/g, " ").trim()}${state ? ` (${state})` : ""}`;
 }
 
 /** The one inbox line that carries a comment, with how to answer it on the card. */

@@ -43,6 +43,19 @@ describe("the model", () => {
         root: "/r",
       },
     ]);
+    expect(m.commentCall("T1", "x", "/r", "t", "oi-1")[1].input).toBe("oi-1");
+  });
+  test("a note by admiral is not said to be the owner's before fleetctl knows it", () => {
+    const who = "Fleet Admiral or First Mate";
+    const notes = [
+      { by: "admiral", text: "a", ts: "2026-12-20T10:00:00.000Z" },
+      { by: "first-mate", text: "b", ts: "2026-12-20T10:00:01.000Z" },
+    ];
+    const rows = m.commentRows(m.noteComments({ notes }));
+    expect(rows.map((r: Any) => r.who)).toEqual([who, "first-mate"]);
+    const told = { kind: "owner", by: "admiral", text: "a", source: "note" };
+    expect(m.commentRows([told])[0].who).toBe("Fleet Admiral");
+    expect(m.commentRows([{ ...told, unsure: true }])[0].who).toBe(who);
   });
   test("the kind of a comment is the one fleetctl gives", () => {
     for (const by of [
@@ -327,6 +340,9 @@ describe("the tab", () => {
     expect(notes.length).toBe(1);
     expect(notes[0]).toContain("Comment on a.txt:1: why?");
     expect(notes[0]).toContain("--no-send");
+    // Kept as the owner's words first, and the note names them.
+    expect(calls).toContainEqual(["KEPT", "Comment on a.txt:1: why?"]);
+    expect(notes[0]?.join(" ")).toMatch(/--input oi-\S+/);
   });
 
   test("shows what fleetctl answers: the owner's words, the agent's report and the system's line", async () => {
@@ -368,6 +384,7 @@ describe("the tab", () => {
     const note = calls.find((a) => a.includes("note")) ?? [];
     expect(note.join(" ")).toContain("task note T1 --text=use blue");
     expect(note.join(" ")).toContain("--by admiral");
+    expect(note.join(" ")).toMatch(/--input oi-\S+/);
     const kept = calls.findIndex((a) => a[0] === "KEPT" && a[1] === "use blue");
     expect(kept).toBeGreaterThanOrEqual(0);
     expect(kept).toBeLessThan(calls.indexOf(note));

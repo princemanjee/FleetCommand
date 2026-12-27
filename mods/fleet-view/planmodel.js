@@ -257,8 +257,9 @@ export function agentChip(task, terminal) {
 /** `fleetctl task comments <id> --json`: notes, the agent's reports, dispatches, acceptances and rejections, oldest first. */
 export const commentsCall = (task, root) => [["task", "comments", String(task)], { json: true, ...rootOpt(root) }];
 /** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. Its words and
- * their option are one argument, so words such as "--fleet=pc" are never read as an option. */
-export const commentCall = (task, text, root, at) => [["task", "note", String(task), `--text=${text}`], { at, by: "admiral", ...rootOpt(root) }];
+ * their option are one argument, so words such as "--fleet=pc" are never read as an option. `input` is the kept owner input
+ * that holds them: it shows that the words are the owner's, whichever terminal started this window. */
+export const commentCall = (task, text, root, at, input) => [["task", "note", String(task), `--text=${text}`], { at, by: "admiral", ...(input ? { input } : {}), ...rootOpt(root) }];
 const OWNER_BY = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
 const SYSTEM_BY = new Set(["system", "fleetctl", "watcher"]);
 /** The kind of a comment from who wrote it; the same rule as src/task-comments.ts. */
@@ -266,8 +267,10 @@ export function commentKind(by) {
   const name = String(by ?? "").trim().toLowerCase();
   return OWNER_BY.has(name) ? "owner" : SYSTEM_BY.has(name) ? "system" : "agent";
 }
-/** The comments the plan itself holds (its notes), shown until fleetctl has answered and in a demo. */
-export const noteComments = (task) => arr(task?.notes).filter((n) => n && typeof n === "object").map((n) => ({ ...n, kind: commentKind(n.by), source: "note" }));
+/** The comments the plan itself holds (its notes), shown until fleetctl has answered and in a demo. The plan alone does not
+ * say whether a note by "admiral" is the owner's or an old one of the First Mate's, so the row does not either (`unsure`). */
+export const noteComments = (task) => arr(task?.notes).filter((n) => n && typeof n === "object")
+  .map((n) => ({ ...n, kind: commentKind(n.by), source: "note", ...(String(n.by).trim().toLowerCase() === "admiral" ? { unsure: true } : {}) }));
 const RECEIPT_WORDS = { accepted: "sent, waiting for the agent", delivered: "delivered to the agent", completed: "the agent has finished with it", cancelled: "cancelled before the agent got it" };
 // A reason whose brackets hold a program's own message (src/task-comments.ts): the plain part, and that message.
 function plainWhy(reason) {
@@ -312,7 +315,7 @@ export function commentToast(id, out) {
 export function commentRows(list) {
   return arr(list).filter((c) => c && typeof c === "object").map((c) => ({
     kind: c.kind,
-    who: c.kind === "owner" ? "Fleet Admiral" : c.kind === "system" ? "FleetCommand" : String(c.by ?? "agent"),
+    who: c.unsure ? "Fleet Admiral or First Mate" : c.kind === "owner" ? "Fleet Admiral" :c.kind === "system" ? "FleetCommand" : String(c.by ?? "agent"),
     text: String(c.text ?? ""),
     ts: c.ts,
     ...(c.kind === "owner" ? commentFate(c) : { foot: c.source === "report" && c.state ? `report: ${c.state}` : "", warn: false }),

@@ -711,10 +711,19 @@ function wtSend(host, cx, s, p, x) {
   cx.spawn(async (cx) => {
     if (demo()) toast("Comment sent", "Demo mode: nothing was sent.", "success");
     else {
+      let kept = null;
+      try { kept = await keepInput({ kind: "line-comment", where: p.slug, to: x.agent || "all", task: String(x.id), text: msg }); } catch (e) {
+        s.busy = false;
+        toast("Not kept, so not sent", `Your comment could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+        cx.notify();
+        return;
+      }
       const r = await say(p.slug, x.agent || "all", msg, x.id);
-      if (!r.ok) { s.busy = false; toast("Comment not sent", r.err, "error"); cx.notify(); return; }
+      if (!r.ok) { sentSuperseded(kept, "the line comment was not sent; the words are still in the box"); s.busy = false; toast("Comment not sent", r.err, "error"); cx.notify(); return; }
+      sentOk(kept);
       if (engineHas("task", "note")) {
-        const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty", "no-send": true });
+        // `input`: these are the owner's words, whichever terminal started this window (task P21.SS2.SH1.T2).
+        const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty", "no-send": true, input: kept });
         if (!r2.ok) toast("Not saved as a task note", r2.err, "warning");
       }
       toast("Comment sent", `${x.agent || "the team"} · ${file}:${line}`, "success");

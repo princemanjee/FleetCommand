@@ -39,7 +39,8 @@ import {
   takeCarried,
 } from "../src/inbox-carry.ts";
 import { appendEvent, ledgerPath } from "../src/ledger.ts";
-import { runPlanCommand } from "../src/plan-command.ts";
+import { writeFirst } from "../src/owner-inputs.ts";
+import { runPlanCommand, signedNoteArgs } from "../src/plan-command.ts";
 import {
   acceptItem,
   addItem,
@@ -54,6 +55,7 @@ import { commentKind, type TaskComment } from "../src/task-comments.ts";
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-comments-")));
 process.env.FLEET_HOME = join(base, "home");
+process.env.HERDR_APP_HOME = join(base, "herdr");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 function git(cwd: string, ...args: string[]): void {
@@ -560,6 +562,174 @@ test("an agent signs only as itself: not from its copy, not from its terminal un
     "captain-S1",
   ]);
   expect(inboxView(repo, "T1")).toEqual([]);
+});
+
+/** An owner input as FleetView's first write keeps it, in this test's own fleet home. */
+function ownerInput(id: string, text: string, at: string): string {
+  writeFirst(join(base, "home", "owner-inputs"), {
+    ...{ v: 1, id, at, kind: "card-comment", task: "T1", text },
+  });
+  return id;
+}
+/** The environment of a command that FleetView starts. */
+const WINDOW = {
+  FLEET_HOME: join(base, "home"),
+  HERDR_APP_HOME: join(base, "herdr"),
+};
+
+test("the First Mate and the Orchestrator sign as themselves, never as the owner", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  for (const lead of ["first-mate", "orchestrator"]) {
+    role = lead;
+    expect((await task(repo, "note", "T1", `by ${lead}`)).err).toEqual([]);
+    expect(
+      (await task(repo, "note", "T1", `named ${lead}`, "--by", lead)).out,
+    ).toEqual(["ok"]);
+    for (const by of ["admiral", "ty", "Fleet Admiral", "system"]) {
+      const r = await task(repo, "note", "T1", "as him", "--by", by);
+      expect(r.code).toBe(1);
+      expect(r.err.join()).toContain(`give --by ${lead}`);
+    }
+    // An owner input that holds other words shows nothing.
+    env = WINDOW;
+    const at = new Date().toISOString();
+    const input = ownerInput(`oi-${lead}`, "his own words", at);
+    const r = await task(
+      ...([repo, "note", "T1", "as him", ...OWNER] as const),
+      ...["--input", input],
+    );
+    expect(r.code).toBe(1);
+    env = {};
+    // The note of a hand-over is signed by the same rule, and that of a delegation is the system's.
+    const hand = ["handoff", "T1", "--to", "bob", "--note", "yours"];
+    expect((await task(repo, ...hand)).err).toEqual([]);
+  }
+  const notes = (await comments(repo)).filter((c) => c.source === "note");
+  expect(notes.map((c) => [c.by, c.kind])).toEqual(
+    ["first-mate", "orchestrator"].flatMap((l) =>
+      Array(3).fill([l, "agent"] as [string, string]),
+    ),
+  );
+  expect(inboxView(repo, "T1")).toEqual([]);
+});
+
+test("a delegation's note is the system's, whoever delegates", async () => {
+  const repo = await repoWithTask();
+  const out: string[] = [];
+  const code = await runPlanCommand(
+    "task",
+    ["delegate", "T1", "--class", "claude-code"],
+    {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      cwd: repo,
+      env: {},
+      callerRole: async () => "first-mate",
+      dispatch: async () => ({ code: 0, err: [] }),
+    },
+  );
+  expect([code, ...out]).toEqual([0, "delegated T1 to claude-code"]);
+  const [note] = await comments(repo);
+  expect(note).toMatchObject({ by: "system", kind: "system" });
+});
+
+test("FleetView's comment is the owner's also when the First Mate's terminal started its window", async () => {
+  const repo = await repoWithTask();
+  await dispatched(repo);
+  role = "first-mate";
+  env = WINDOW;
+  const at = new Date().toISOString();
+  const input = ownerInput("oi-window", "Use blue", at);
+  const say = (...a: string[]) =>
+    task(repo, "note", "T1", ...a, "--input", input);
+  expect((await say("Use blue", ...OWNER, "--at", at)).out).toEqual([
+    "ok",
+    "sent to T1's agent as message 0001",
+  ]);
+  // A line comment holds the words among others.
+  const line = ["Comment on a.txt:2: Use blue", "--by", "ty", "--no-send"];
+  expect((await say(...line)).out).toEqual(["ok"]);
+  const mine = (await comments(repo)).filter((c) => c.source === "note");
+  expect(mine.map((c) => [c.by, c.kind, c.unsure])).toEqual([
+    ["admiral", "owner", undefined],
+    ["ty", "owner", undefined],
+  ]);
+});
+
+test("when herdr-core cannot say whose terminal it is, no note is signed as the owner", async () => {
+  const repo = await repoWithTask();
+  const run = async (tty: string, ...args: string[]) => {
+    const err: string[] = [];
+    const code = await runPlanCommand("task", ["note", "T1", "x", ...args], {
+      out: () => {},
+      err: (l) => err.push(l),
+      cwd: repo,
+      env: { HC_TERMINAL_ID: tty },
+      callerRole: async () => {
+        throw new Error("no answer");
+      },
+    });
+    return `${code} ${err.join()}`;
+  };
+  expect(await run("t1")).toContain("does not answer");
+  expect(await run("t1", ...OWNER, "--no-send")).toContain("does not answer");
+  expect(await run("t1", "--by", "first-mate")).toBe("0 ");
+  // In no terminal of Herdr's it is the owner's own.
+  expect(await run("")).toBe("0 ");
+  const notes = (await comments(repo)).filter((c) => c.source === "note");
+  expect(notes.map((c) => c.by)).toEqual(["first-mate", "admiral"]);
+});
+
+test("an old note by admiral that no owner input matches says so, and stands as it was", async () => {
+  const repo = await repoWithTask();
+  const old = (text: string, ts: string) =>
+    noteItem(repo, "T1", text, "admiral", { planNow: () => new Date(ts) });
+  await old("whose is this?", "2026-12-20T10:00:00.000Z");
+  await old("Make it blue", "2026-12-20T11:00:05.000Z");
+  await old("Make it red", "2026-12-20T12:00:00.000Z");
+  ownerInput("oi-old", "Make it blue", "2026-12-20T11:00:00.000Z");
+  // The same words, but an hour before.
+  ownerInput("oi-far", "Make it red", "2026-12-20T11:00:00.000Z");
+  const before = readFileSync(planPath(repo), "utf8");
+  expect((await comments(repo)).map((c) => [c.text, c.unsure])).toEqual([
+    ["whose is this?", true],
+    ["Make it blue", undefined],
+    ["Make it red", true],
+  ]);
+  expect((await task(repo, "comments", "T1")).out[0]).toContain(
+    "Fleet Admiral or First Mate: whose is this?",
+  );
+  expect(readFileSync(planPath(repo), "utf8")).toBe(before);
+  // One written now, in the owner's own terminal, is known to be the owner's.
+  await task(repo, "note", "T1", "mine");
+  expect((await comments(repo)).at(-1)?.unsure).toBeUndefined();
+});
+
+test("a note for another machine is signed before it goes there", async () => {
+  const repo = await repoWithTask();
+  const at = new Date().toISOString();
+  const input = ownerInput("oi-there", "Use blue", at);
+  const signed = (as: string | undefined, ...args: string[]) =>
+    signedNoteArgs(args, {
+      ...{ out: () => {}, err: () => {}, cwd: repo, env: WINDOW },
+      callerRole: async () => as,
+    });
+  const note = ["task", "note", "T1", "Use blue"];
+  expect(await signed("first-mate", ...note)).toEqual([
+    ...["task", "note", "--by", "first-mate", "T1", "Use blue"],
+  ]);
+  expect(signed("first-mate", ...note, ...OWNER)).rejects.toThrow(
+    "First Mate's terminal",
+  );
+  const mine = [...note, "--input", input, "--by=admiral", "--at", at];
+  expect(await signed("first-mate", ...mine)).toEqual([
+    ...["task", "note", "--by", "admiral", "T1", "Use blue", "--at", at],
+  ]);
+  // The owner's unsigned note stays unsigned, and what stands after -- is text.
+  const text = ["task", "note", "T1", "--", "--by"];
+  expect(await signed(undefined, ...text)).toEqual(text);
+  expect(await signed("first-mate", "task", "list")).toEqual(["task", "list"]);
 });
 
 test("a comment may start with dashes", async () => {

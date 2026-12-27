@@ -373,14 +373,14 @@ const VALUE_FLAGS: Record<string, string[]> = {
   start: [],
   done: [],
   block: ["reason"],
-  note: ["by", "text", "at"],
+  note: ["by", "text", "at", "input"],
   comments: [],
   authorize: [],
   accept: ["despite-clash"],
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
-  handoff: ["to", "note", "by"],
+  handoff: ["to", "note", "by", "input"],
   rm: [],
   import: [],
   export: [],
@@ -439,14 +439,14 @@ export const PLAN_USAGE = [
   "       fleetctl plan next [--json]   (the ready Tasks in the order the Director starts them: the most urgent of the Task's own priority and its Ship's, Space Station's and Planet's, then your order; then the ready Tasks still in backlog, which it does not start)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
-  "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent never writes as the owner; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
+  "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent, the First Mate and the Orchestrator sign as themselves, also without --by, and never as the owner; --input: the owner input that holds these words, which FleetView gives; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
   "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
   "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
-  "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
+  "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>] [--input <owner input id>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
   "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
@@ -771,27 +771,61 @@ function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
 /**
  * Who writes a note. An agent (told by its isolated copy, its terminal's role or its dispatch, src/agent-guard.ts)
  * signs only as itself: as `cmd-<task>`, given or not, and any other name is refused. One with no copy and no Task (a
- * Captain) gives its name, which may not be a reserved one or another Task's agent.
+ * Captain) gives its name, which may not be a reserved one or another Task's agent. The First Mate and the Orchestrator
+ * sign as such. The owner signs in his own terminal, and in FleetView: its window may still carry the id of the terminal
+ * that started it, so it names the owner input (`--input`) that holds the words.
  */
 async function noteAuthor(
   p: Parsed,
   o: PlanCommandOptions,
   cwd: string,
+  words: string,
   berth?: string,
 ): Promise<string> {
-  const { agentCaller } = await import("./agent-guard.ts");
-  const agent = await agentCaller({
+  const { agentCaller, leadCaller } = await import("./agent-guard.ts");
+  const { commentKind, reservedName } = await import("./task-comments.ts");
+  const given = str(p, "by");
+  const input = str(p, "input");
+  if (
+    berth === undefined &&
+    input !== undefined &&
+    given !== undefined &&
+    commentKind(given) === "owner"
+  ) {
+    const { inputsHere } = await import("./owner-inputs.ts");
+    // Another machine's project has no folder here; the inputs are this machine's all the same.
+    const root = str(p, "root") ?? cwd;
+    const kept = inputsHere({ ...o, root }).find((x) => x.id === input);
+    const text = kept?.text.trim() ?? "";
+    if (text !== "" && words.includes(text)) return given;
+  }
+  const io = {
     cwd,
     platform: o.platform,
     home: o.home,
     env: o.env,
     callerRole: o.callerRole,
-  });
-  if (agent === undefined) return author(p, o, berth);
+  };
+  const agent = await agentCaller(io);
+  if (agent === undefined) {
+    const lead = await leadCaller(io);
+    if (lead === undefined) return author(p, o, berth);
+    if (lead === "unknown") {
+      if (given !== undefined && commentKind(given) === "agent") return given;
+      throw new PlanError(
+        "refused: herdr-core does not answer, so it cannot be told whose terminal this is, and only the owner signs as the owner; give your own name with --by <name>, or try again",
+      );
+    }
+    if (given === undefined || given.trim().toLowerCase() === lead) return lead;
+    if (reservedName(given))
+      throw new PlanError(
+        `refused: this runs in the ${lead === "first-mate" ? "First Mate" : "Orchestrator"}'s terminal, which signs with its own name; leave --by out or give --by ${lead}`,
+      );
+    return given;
+  }
   const env = o.env ?? process.env;
   const task = (env.FLEET_COMMANDER_TASK ?? "").trim();
   const own = berth ?? (task !== "" ? BERTH_PREFIX + task : undefined);
-  const given = str(p, "by");
   if (own !== undefined) {
     if (given === undefined || given.trim().toLowerCase() === own.toLowerCase())
       return own;
@@ -800,12 +834,70 @@ async function noteAuthor(
     );
   }
   const by = (given ?? env.FLEET_AGENT ?? "").trim();
-  const { reservedName } = await import("./task-comments.ts");
   if (reservedName(by) || by.toLowerCase().startsWith(BERTH_PREFIX))
     throw new PlanError(
       `refused: ${agent.why}, and an agent signs only as itself; give your own name with --by <agent>, or run this in your own copy`,
     );
   return by;
+}
+
+/** The words a note or a hand-over is written with, from its command line. */
+const noteWords = (verb: string, p: Parsed): string =>
+  (verb === "handoff" ? str(p, "note") : str(p, "text")) ??
+  p.positional[1] ??
+  "";
+
+/** `rest` without the options in `names`, each with its value; words after `--` stay as they are. */
+function withoutOptions(verb: string, rest: string[], names: string[]) {
+  const values = [...(VALUE_FLAGS[verb] ?? []), "root"];
+  const out: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] as string;
+    if (a === "--") return [...out, ...rest.slice(i)];
+    const eq = a.indexOf("=");
+    const name = a.startsWith("--")
+      ? a.slice(2, eq === -1 ? undefined : eq)
+      : "";
+    const words =
+      values.includes(name) && eq === -1 ? rest.slice(i, i + 2) : [a];
+    i += words.length - 1;
+    if (!names.includes(name)) out.push(...words);
+  }
+  return out;
+}
+
+/**
+ * The words of a command for another machine (`--fleet`): a note or a hand-over is signed here, where the terminal it
+ * is written in is known (task P21.SS2.SH1.T2). `--input` is told here and left out. Any other command is unchanged.
+ */
+export async function signedNoteArgs(
+  args: string[],
+  o: PlanCommandOptions,
+): Promise<string[]> {
+  const [group, verb, ...rest] = args;
+  if (
+    (group !== "task" && group !== "plan") ||
+    (verb !== "note" && verb !== "handoff")
+  )
+    return args;
+  let p: Parsed;
+  try {
+    p = parseArgs(verb, rest);
+  } catch {
+    return args; // the machine it goes to says what is wrong
+  }
+  const cwd = o.cwd ?? process.cwd();
+  const platform = o.platform ?? (process.platform as Platform);
+  const { berth } = berthOf(cwd, platform, o.home);
+  const by = await noteAuthor(p, o, cwd, noteWords(verb, p), berth);
+  // A note the owner did not sign by name stays so: it is on the card and goes to no agent.
+  const named = str(p, "by") !== undefined || by !== ADMIRAL;
+  return [
+    group,
+    verb,
+    ...(named ? ["--by", by] : []),
+    ...withoutOptions(verb, rest, ["by", "input"]),
+  ];
 }
 
 /** The spacedock `dir` belongs to and, inside an agent's isolated copy, that copy's name (`cmd-<task>`). */
@@ -1761,14 +1853,17 @@ export async function runPlanCommand(
             `--at: expected a time like 2026-12-25T10:00:00.000Z, got "${at}"`,
           );
         const { berth } = berthOf(cwd, platform, o.home);
+        const line = noteWords(verb, p);
         const { item, note } = await noteItem(
           root,
           id,
-          words ?? (p.positional[1] as string),
+          line,
           // A proof window's words are never recorded as the owner's.
-          ownerSpeaker(await noteAuthor(p, o, cwd, berth), root, o.env),
+          ownerSpeaker(await noteAuthor(p, o, cwd, line, berth), root, o.env),
           at === undefined ? so : { ...so, once: at },
         );
+        const { recordSigned } = await import("./task-comments.ts");
+        await recordSigned(root, id, note, so);
         // The owner's own comment, which names him, reaches the Task's agent. A note with no --by (a script's, the
         // First Mate's) only stands on the card.
         let sent: string | undefined;
@@ -1870,6 +1965,7 @@ export async function runPlanCommand(
           p,
           o,
           cwd,
+          noteWords(verb, p),
           berthOf(cwd, platform, o.home).berth,
         );
         const r = await assignItem(root, id, to, so);
@@ -1891,13 +1987,15 @@ export async function runPlanCommand(
             );
           throw e;
         }
-        await noteItem(
+        const { note } = await noteItem(
           root,
           id,
           `Handed over to ${to}${words !== undefined && words.trim() !== "" ? `: ${words}` : ""}`,
           by,
           so,
         );
+        const { recordSigned } = await import("./task-comments.ts");
+        await recordSigned(root, id, note, so);
         o.out(`handed over ${id} to ${to}`);
         return 0;
       }

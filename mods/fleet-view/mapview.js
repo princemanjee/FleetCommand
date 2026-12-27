@@ -27,6 +27,7 @@ import {
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
   AGENT_WORDS, countOfShip, crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
 import { openForm } from "./form.js";
+import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -312,10 +313,11 @@ async function sayDo(slug, to, text, ok) {
   else say(ok, "", "success");
 }
 async function hpDo(args, opts, ok) {
-  if (demo()) { say(ok, "Demo mode: nothing was changed.", "success"); return; }
+  if (demo()) { say(ok, "Demo mode: nothing was changed.", "success"); return true; }
   const r = await hp(args, opts);
   if (!r.ok) say(r.refused ? "Not available for this project" : `Failed: ${ok.toLowerCase()}`, r.err || "The engine gave no reason.", r.refused ? "info" : "error");
   else say(ok, "", "success");
+  return r.ok;
 }
 function resume(f) {
   if (ownKind(f)) {
@@ -346,7 +348,14 @@ function drop(G, f, d, cx) {
     else if (!f.cur) say(`${f.a.name} has no current task`, "Nothing to hand over.", "info");
     else if (!engineHas("task", "handoff")) say("No hand-over here", "fleetctl has no hand-over command yet.", "info");
     else ask(`Hand #${f.cur.id} ${f.cur.title} to ${other.a.name}?`, `${f.a.name} → ${other.a.name} · with a handoff note, ack requested`, "Hand over", (cx) =>
-      cx.spawn(async (cx) => { await hpDo(["task", "handoff", String(f.cur.id)], { p: f.p.slug, to: other.a.name, as: "ty", note: `Handed over from ${f.a.name} by the human (Agent map).` }, `#${f.cur.id} handed to ${other.a.name}`); refresh(cx); }));
+      cx.spawn(async (cx) => {
+        const note = `Handed over from ${f.a.name} by the human (Agent map).`;
+        // Kept as his order, so fleetctl knows it is, whichever terminal started this window (task P21.SS2.SH1.T2).
+        const input = demo() ? null : await keepInput({ kind: "handoff", where: f.p.slug, to: other.a.name, task: String(f.cur.id), text: note }).catch(() => null);
+        const ok = await hpDo(["task", "handoff", String(f.cur.id)], { p: f.p.slug, to: other.a.name, as: "ty", note, ...(input ? { input } : {}) }, `#${f.cur.id} handed to ${other.a.name}`);
+        if (input) { if (ok) sentOk(input); else sentSuperseded(input, "the task was not handed over"); }
+        refresh(cx);
+      }));
   } else if (zone === "idle") {
     if (!f.live) say(`${f.a.name} is ${says(f).toLowerCase()}`, "It has no running terminal.", "info");
     else ask(`Stop ${f.a.name}?`, ownKind(f) ? (f.cur ? `It is on #${f.cur.id} ${f.cur.title}; the task stays assigned.` : "Stopping closes its terminal.")

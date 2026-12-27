@@ -391,7 +391,7 @@
       "hp": "task handoff",
       "args": "<id>",
       "hpOutput": "text: handed #<id> to <agent> (m<id>, ack requested)",
-      "fleetctl": "fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
+      "fleetctl": "fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>] [--input <owner input id>]",
       "output": "text: handed over <id> to <agent>",
       "status": "implemented",
       "note": "assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note"
@@ -409,7 +409,7 @@
       "hp": "task note",
       "args": "<id> <text>",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>]",
+      "fleetctl": "fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]",
       "output": "text: ok; then, for the owner's own comment (--by admiral), `sent to <id>'s agent as message <n>` or `not sent: <why>`",
       "status": "implemented",
       "note": "appends a comment (time, author, text) to the task in the plan store; with --by admiral it also goes to the Task's running agent, here or on a linked machine, through its inbox, except with --no-send (the Changes tab's line comments, already said to the agent)"
