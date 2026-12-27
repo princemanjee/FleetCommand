@@ -3,7 +3,7 @@
 // failed. Only the owner or the supervisor does these; an agent finishes with `fleetctl report done`. An agent is
 // told by:
 //   - its folder: it runs in an isolated copy (a linked worktree);
-//   - its terminal's `fleet.role` label: commander, fighter or captain;
+//   - its terminal's `fleet.role` label: commander, fighter, captain, commodore or admiral;
 //   - FLEET_COMMANDER_TASK, set at dispatch, only when the terminal's label cannot be read. A program an agent once
 //     started (the core, the FleetView window) may still carry the variable, so a terminal the core knows decides.
 // The landing queue and the watcher call the code behind these commands, not the commands. The one that does start
@@ -19,7 +19,13 @@ import { resolveSpacedock } from "./report.ts";
 type Env = Record<string, string | undefined>;
 
 /** The roles of agents' terminals; the owner's and the supervisor's terminals carry none of them. */
-const AGENT_ROLES: readonly string[] = ["commander", "fighter", "captain"];
+const AGENT_ROLES: readonly string[] = [
+  "commander",
+  "fighter",
+  "captain",
+  "commodore",
+  "admiral",
+];
 
 const TERMINAL_ENV = "HC_TERMINAL_ID";
 

@@ -1348,11 +1348,24 @@ A failure in `frozen` or `copied` records `failed` and tells the stopped agent t
 On 25 Dec 2026 a catch-up worker ran `fleetctl ship merge` itself and put its branch on main after one of its check runs had failed. The rule that only the owner or the supervisor merges and accepts was written down but nothing held an agent to it. `src/agent-guard.ts` does now.
 
 - **What refuses:** `ship merge`, `ship land`, `berth merge`, `task accept`, `task done` (and `plan done` or `set --status done` on a Task; an agent still closes its work items), `land run`, `land retry`, `land cancel`, `hold answer` and `answer`. The refusal names `fleetctl report done` as the way, exits 1 and changes nothing.
-- **What an agent is told by:** the folder it runs in (an isolated copy, whoever is in it: run the command from the repository itself), else its terminal's `fleet.role` label (`commander`, `fighter`, `captain`). `FLEET_COMMANDER_TASK` counts only when the label cannot be read, because a program an agent once started may still carry it.
+- **What an agent is told by:** the folder it runs in (an isolated copy, whoever is in it: run the command from the repository itself), else its terminal's `fleet.role` label (`commander`, `fighter`, `captain`, `commodore`, `admiral`). `FLEET_COMMANDER_TASK` counts only when the label cannot be read, because a program an agent once started may still carry it.
 - **What keeps working:** the supervisor's and the owner's terminals and the FleetView window. The landing queue and the watcher call the code behind the commands. `startLandRun` starts `land run` without the agent's variables, so a worker's `report done` still lands its Task.
 - **Proofs and tests:** an answer given in a proof window on a project in the temporary folder is let through, so an agent can prove the Decisions page. `test/preload.ts` makes the suite act as the owner, because agents run it in their isolated copies; a test of the rule names its own caller (`cwd`, `env`, `callerRole`).
 
 The check is `bun test test/agent-guard.test.ts`.
+
+## Who may change what in the plan (task P28.SS2.SH1.T3)
+
+`src/plan-rights.ts` decides it; `src/plan-command.ts` asks it before a command changes anything.
+
+- **One item** (`set`, `move`, `start`, `done`, `block`, `note`, `assign`, `delegate`, `handoff`, `rm`, `mine --task`): the caller must hold the item, or one above it. An agent's role is its terminal's label: a `fighter` holds its work item, a `commander` its task, a `captain` its sprint, a `commodore` its feature, an `admiral` its epic. `accept`, `reject`, `authorize` and setting a task done stay with the supervisor and the owner (`src/agent-guard.ts`, above).
+- **The whole plan** (`import`, `fold`, `needs-plan`, `settle`, `close-items`, `backfill-agents`, `mine`, `conflicts --clear` and `--acknowledge`, setting `home`): the supervisor and the owner only. A `--dry-run` stays open.
+- **Open to all:** reading, `add`, `init`, and what machines run on their own (`sync`, `swap`, `merge-driver`).
+- **Who calls** is told by the labels of its live terminal; else by `FLEET_COMMANDER_TASK`, when herdr-core cannot be asked or says that Task's agent is live; else, when `HC_TERMINAL_ID` or `FLEET_COMMANDER_TASK` is set and the core does not know it, by the `cmd-<task>` folder. With neither variable the caller is the owner, in any folder. A live terminal with no agent's role is the owner's or the supervisor's, also inside an isolated copy. `src/agent-guard.ts` keeps its own, stricter folder rule.
+- **Another project of the same fleet** is refused, also when it has the same Task id. A made-up fleet with its own `FLEET_HOME`, as proof scripts use, is not.
+- **A `commodore` terminal** must carry `fleet.station` with its feature's id (`LABEL_STATION`), or it can change nothing.
+
+The check is `bun test test/plan-rights.test.ts`.
 
 ## Landing accepted work automatically (task P2.SS1.SH1.T57, decision D29)
 
@@ -2234,7 +2247,7 @@ Plan task 70. Three read-only commands, each with `--json`, none of which needs 
 
 - `fleetctl report daily [--date YYYY-MM-DD] [--repo <path>] [--json]` summarises one local day (default today): the plan's tasks by status, the Agents' last report of the day for each task, the ledger's events by kind, the decisions open and answered that day, and the day's usage. Outside a repository it holds the usage only.
 - `fleetctl usage [--since YYYY-MM-DD] [--json]` totals tokens and estimated cost per day and per agent (`claude`, `codex`), with the charter's default Sprint budget as the limit when there is one. Cost comes from a built-in table of list prices (`src/usage.ts`); a model it does not know is counted in tokens and named under `unpriced`. The logs hold no subscription limit, so `limits.planLimit` is `null`.
-- `fleetctl stats [--json] [--path <folder>]` reports this machine's processor (core count, busy share over a 100 ms sample, load average), memory, and the disk holding the folder, through `node:os` and `fs.statfsSync`.
+- `fleetctl stats [--json] [--path <folder>]` reports this machine's processor (core count, busy share over a 100 ms sample, load average), memory, and the disk holding the folder, through `node:os` and `fs.statfsSync`. On macOS the free memory is the free, inactive and speculative pages of `vm_stat` (`availableMemory` in `src/stats.ts`), as `freeGbHere` counts them, because `freemem()` there counts only the pages nothing uses (task P30.SS1.SH1.T117).
 
 `src/session-logs.ts` reads Claude Code logs (`~/.claude/projects/**/*.jsonl`) and Codex logs (`~/.codex/sessions/**/*.jsonl`) incrementally. A cache in the fleet home (`usage-cache.json`) holds, for each log, the bytes already read and their totals, so a later run reads only what was appended; a log that shrank is read again from the start, and a half-written last line waits for the next run.
 
