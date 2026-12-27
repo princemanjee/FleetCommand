@@ -6,9 +6,47 @@ Walked through on 25 Dec 2026. Built site: commit `ca96576d` (branch `fleet/cmd/
 
 This branch was made again from `main`, without the screenshots. Dropped as already done on `main`: the retrieval test set kept off the site (`main` replaced its rows with made-up ones) and the rewriting of private details in the built site (`main` took them out of the sources and checks both).
 
-**Dry run: refused, so no site was built from this branch.** `bun run pages:publish -- --dry-run` stops at the private data check: `docs/operator-guide.md:509` and line 420, 294 and 497 of the development, instructions and user manual READMEs name the button "Publish this and later changes". This Mac's owner-input files hold the same words, so the check reads them as the owner's own. The four lines are on `main`. Only the owner or the First Mate adds an allowed quote. A scratch fleet home without the input files was tried once, stopped at a later step, and a second try was refused; that was a way round the check and was not pursued.
+**Dry run (Mac): passes.** The private data check first refused four lines on `main` that name the button "Publish this and later changes"; the guard was repaired (message 0012, merged from P30.SS1.SH1.T112), and no allowed quote was added. While it was refusing, a scratch fleet home without this Mac's input files was tried once, stopped at a later step, and a second try was refused; that was a way round the check and was not pursued. After the repair: built-site link check 0 problems, 366 files staged, nothing pushed.
 
-**Read: 0 pages of this branch's site.** It needs the build above. Everything below about pages viewed is of the earlier build, before `main` moved on.
+The QPU test-set page is on the site, as `main` has it, with made-up questions that the guard knows by content.
+
+### What was read (Mac, hidden Chrome; nothing on the PC)
+
+81 built pages. **Not every page was read to its end.**
+
+**Text read to the end: 59 pages.** Home, About, Creator, docs index, design page, glossary, verb map, decisions, supervisor contract, every ADR and its index, agent docs, spikes, QPU pages, asset source and demo pages, LCARS and HyperView base, chain of command, delta sync, ship classes, Fleet View carry-over, what not to commit, section parts, both manual indexes, manuals site agents and quick start.
+
+**Text not read to the end: 22 pages.** Operator Guide (first half only), FleetView data model, Development (about 1 MB), manuals site faq, instructions, development, support, technical, user, terms, how-to and installation, and the plain manuals agents, quick start, faq, instructions, development, support, technical, user, how-to and installation pages. The private data check passes on all of them.
+
+**Pictures at full size:**
+
+- Both widths, whole: About, Creator. About also in Light at 1440.
+- Home: whole at 390 in Hybrid; parts at 1440 in Hybrid and Light and at 390 in Light. Its Dark look was captured and not looked at.
+- Whole at 390: docs index, delta sync.
+- First part only: decisions, chain of command, ADR 0002 and 0012, design page, QPU spec, verb map, manuals user and installation pages; delta sync's end at 1440.
+- Six manual screenshots opened as files (topology, settings, editor, PC install, PC machine, PC tokens): made-up data only. The others were not opened.
+- Every other page was captured and not looked at. A script found no sideways overflow on the 51 pages of the second capture run; Development was not captured whole.
+
+### Fixed in this pass
+
+- The verb map showed `--flag` as a dash, so a copied command was wrong.
+- ADR 0012 lost the word `<time>`, which also broke a bold line.
+- The design page showed a command between backticks.
+
+### Faults left (not this Task's to change, or the owner's approved words)
+
+1. The QPU phase 0 report publishes real spend, token counts and the size of the memory palace (`docs/what-not-to-commit.md` section 4).
+2. Home shows dollar figures although D13 and D15 say none.
+3. Home, approved words: the "typical week" picture says "based on measured fleet results" and its caption says the figures are examples.
+4. Home: the second chain-of-command picture puts Fleet Admiral at Epic and First Mate at Feature, against the diagram above it.
+5. About, approved words: the rank table leaves out Orchestrator, Director and Commodore.
+6. Stale pages: the secret store and berth policy spikes still have an empty macOS column; the chain-of-command design page says nothing is built; ADR 0013 says ADR 0012 is not on `main`; the QPU handoff shows an "[embedded content ...]" placeholder; the design page (`docs/readme.html`) still states Vice Admirals, `.fleet/worktrees` and unmeasured percentages.
+7. The manuals FAQ and support index entries show `--fleet` and `--force` with a dash; the quick start example shows version 0.10.2 against 0.10.3.
+8. On a phone, wide tables on the manuals site's installation page are cut at the right edge, and diagrams are too small to read.
+
+## Earlier passes
+
+Everything below is of builds made before `main` moved on.
 
 ## Pictures of the first walk-through
 
