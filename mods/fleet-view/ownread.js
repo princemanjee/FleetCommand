@@ -34,8 +34,8 @@ const joined = (bucket, key) => bucket === "fleet" || (bucket === "spacedocks" &
  * - sleep(ms), now(), id: this window's name for the program
  * Returns { read(), on(), turn(v), given(bucket, key), took(bucket, key), merge(bucket, key, value), state() }.
  */
-export function createOwnRead({ values, run, view, sleep, now = Date.now, resync, id = `w${Math.floor(now()).toString(36)}${Math.random().toString(36).slice(2, 8)}` }) {
-  let rev = null, on = true, running = null;
+export function createOwnRead({ values, run, view, sleep, now = Date.now, resync, onDrop, id = `w${Math.floor(now()).toString(36)}${Math.random().toString(36).slice(2, 8)}` }) {
+  let rev = null, on = true, running = null, whole = false;
   let seen = new Set(); // what the answers since the last full one gave
   const mine = new Map(); // "<bucket> <key>" -> the last value given (kept only for the joined ones)
   const views = new Set(); // the projects given whole since the last start
@@ -81,6 +81,9 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, resync
       }
       if (head.full && !head.more) {
         changed += await dropOld(head, breathe);
+        // Whether the project in view has a plan on record here, given whole: with none, what was dropped is not replaced.
+        const plan = head.view ? `tasks ${head.machine}.${head.view}.` : null;
+        whole = Boolean(plan) && [...seen].some((k) => k.startsWith(plan) && k !== `${plan}plan`);
         seen = new Set();
       }
       rev = head.rev;
@@ -105,7 +108,9 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, resync
         const whole = bucket === "spacedocks" ? /\.(listing|summary|dock|activity)$/.test(k)
           : bucket === "decisions" ? !/^[^.]+\.[^.]+\.suggest\./.test(k) && (openDecision(values.get(bucket, k)) || Boolean(inView && k.startsWith(inView)))
             : Boolean(inView && k.startsWith(inView));
-        if (whole) n += put(bucket, k, undefined);
+        if (!whole) continue;
+        n += put(bucket, k, undefined);
+        if (bucket === "tasks") onDrop?.(`${head.machine}.${head.view}`);
       }
     return n;
   }
@@ -140,6 +145,8 @@ export function createOwnRead({ values, run, view, sleep, now = Date.now, resync
     took: (bucket, key) => !on && mine.delete(`${bucket} ${key}`),
     /** The store's value with what this machine's records say of it over it. */
     merge: (bucket, key, value) => (on && joined(bucket, key) && mine.get(`${bucket} ${key}`) ? { ...obj(value), ...mine.get(`${bucket} ${key}`) } : value),
+    /** Whether the last whole answer held the plan of the project it was asked for. */
+    whole: () => whole,
     state: () => ({ ...st, on }),
   };
 }

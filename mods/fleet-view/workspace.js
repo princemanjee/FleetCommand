@@ -18,7 +18,7 @@ import { pause,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
-  liveUsable, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
+  liveUsable, liveNewest, planDone, planHolds, planNumber, planOld, planPartText, planStopped, livePageWait, livePageRead, pageWaitWhy, liveRetry, WAIT_SAID_MS, liveKnown, liveMachineRows, machinesNow, listAllProjectsLive, livePaged, crewOfProject, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -492,7 +492,7 @@ export class Workspace {
   }
 
   projectView(t, v, cx) {
-    const p = this.project;
+    const p = this.project = liveNewest(this.project);
     if (!p || p.slug !== v.slug) {
       if (v.slug) return v_flex().gap(16).child(div().h(56).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)).child(skeleton(t, 6));
       return emptyLine(t, "mp-new-proj", "No spacedock yet.", ["Commission spacedock", () => openForm("project-new")]);
@@ -500,6 +500,12 @@ export class Workspace {
     // Loose agents are projects of their own: their page (and its full Activity).
     if (p.loose) return v.tab === "activity" ? activityView(this, t, p) : this.agentPage(t, p, p.agents[0]?.name ?? p.name, cx);
     if (v.tab === "agent" && v.agent) return this.agentPage(t, p, v.agent, cx);
+    // Task P30.SS1.SH1.T60: these two count every Task there is, the finished ones too, so they wait for the whole plan. With the
+    // store away Tasks shows the open ones its summary names, and "…" for how many are finished.
+    if (v.tab === "tasks" || v.tab === "epics") {
+      const has = planHolds(p);
+      if (has === null || (has === "open" && (v.tab === "epics" || !planStopped()))) return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
+    }
     switch (v.tab ?? "overview") {
       case "agents": return agentsTab(this, t, p);
       // Runs of every agent (Overview's "Open full activity", the explorer, the palette, a daily report).
@@ -523,6 +529,8 @@ export class Workspace {
     if (demo() || !isEngineProject(p) || !planCtx(p)) return this.epicsTab(t, p);
     const s = planHeld(this, p, cx);
     if (!s.model) return planMissing(this, t, p, s);
+    // The model is built after the draw: until it holds the whole read its counts are a part's (task P30.SS1.SH1.T60).
+    if (planHolds(p, s.rows) !== "all") return emptyLine(t, "mp-plan-part", planPartText(p.planItems?.length ?? 0), null);
     return s.model.levelCount.epic ? this.epicsTree(t, p, cx, s.model.items, s.labels) : this.epicsTab(t, p);
   }
   epicsTree(t, p, cx, items = p.tree, labels = p.labels) {
@@ -549,14 +557,16 @@ export class Workspace {
     const crew = crewOfProject(p); // its agents as its Agents tab lists them (task P30.SS1.SH1.T63)
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
-    const { open, done, doing, blocked, review } = taskTally(p.tasks);
+    // While its rows hold a part of the plan a number is "…" (lib.js planHolds, task P30.SS1.SH1.T60).
+    const n = taskTally(p.tasks), known = (x) => planNumber(p, x);
+    const open = known(n.open), doing = known(n.doing), blocked = known(n.blocked), review = known(n.review), done = planDone(p, n.done);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, crew.running.length, "Agents", crew.running.length ? `${crew.working.length} working` : null),
-      this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", review ? `${review} in review` : null),
+      this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", open === "…" ? (planStopped() ? "not all here" : "reading") : planOld(p) ? planOld(p) : review ? `${review} in review` : null),
       this.kpi(t, "mp-k-doing", "loader", WARN, doing, "In progress"),
-      this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked ? "needs a look" : null),
+      this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked && blocked !== "…" ? "needs a look" : null),
       this.kpi(t, "mp-k-done", "check-circle", OK, done, "Completed"),
       // "Needs you": open Mailbox items for this project; click → Mailbox.
       this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", waits ? `${waits} decision${waits === 1 ? "" : "s"}` : needs ? "open mailbox" : null)
@@ -654,10 +664,10 @@ export class Workspace {
     const counts = Object.keys(KIND).map((k) => [k, items.filter((x) => x.kind === k).length]).filter(([, n]) => n);
     const legend = h_flex().gap(12).items_center().children(counts.map(([k, n]) => h_flex().gap(6).items_center()
       .child(div().size(T.dot).rounded_full().bg(KIND[k][1]))
-      .child(div().text_size(T.text.xs).text_color(t.muted).child(`${n} ${KIND[k][0].toLowerCase()}`))));
+      .child(div().text_size(T.text.xs).text_color(t.muted).child(`${planNumber(p, n)} ${KIND[k][0].toLowerCase()}`))));
     return card(t, "mp-today")
       .child(cardHeader(t, "Today", counts.length ? legend : null))
-      .when(items.length === 0, (el) => el.child(div().pb(T.sp.sm).child(emptyLine(t, "mp-today-empty", "Nothing yet today.", ["New task", () => openForm("task-add", { project: p.slug })]))))
+      .when(items.length === 0, (el) => el.child(div().pb(T.sp.sm).child(emptyLine(t, "mp-today-empty", planHolds(p) === null ? planPartText(p.planItems?.length ?? 0) : "Nothing yet today.", ["New task", () => openForm("task-add", { project: p.slug })]))))
       .child(v_flex().px(8).pb(8)
         .children(items.slice(0, MAX).map((it, i) => h_flex().id(`mp-today-${i}`).h(32).px(8).gap(8).items_center().rounded(T.r.panel)
           .when(Boolean(it.go), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => { it.go(); cx.notify(); }))
@@ -1324,7 +1334,7 @@ export class Workspace {
                 .child(div().text_size(T.text.xs).text_color(live ? statusColor(t, live.status) : t.dim).child(stateText(p, p.agents.find((x) => x.name === n) ?? { name: n }, live))))
               .when(blocked > 0, (el) => el.child(pill(t, `${blocked} blocked`, BAD)))
               .when(busy > 0, (el) => el.child(pill(t, `${busy} in progress`, WARN)))
-              .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${doneN} done`)))
+              .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${openN} open · ${planNumber(p, doneN, "all")} done`)))
             .when(isOpen, (el) => el.child(v_flex().px(8).pb(8)
               .when(lines.length === 0, (el) => el.child(empty(t, filtered ? "No matching tasks." : "No tasks yet.")))
               .children(lines.map((x) => this.taskLine(t, x)))
@@ -1340,7 +1350,7 @@ export class Workspace {
     const colHead = (s, total) => h_flex().h(T.h.rowDense).px(T.sp.xs).gap(T.sp.sm).items_center().border_b_1().border_color(t.border)
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[s]))
       .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(TASK_EN[s]))
-      .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(total)));
+      .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(s === "done" ? planNumber(p, total, "all") : total)));
     // Widths come from the view's own measured width (minus its 24 px gutters), never from the board's size.
     const GAP = T.sp.md, MIN = 200;
     const avail = Math.max(320, Math.floor(this.layoutW()) - 2 * T.sp.xxl - 2);

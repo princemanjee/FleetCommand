@@ -19,7 +19,7 @@ import {
   everyPageRead, everyPageReady, listsKnown, terminalOnShow, rowShowsTerminal, seen, listAllProjects, listProjects, loadProject, loadMachines, machinesNow, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   crewNow, crewOfProject, crewLive, crewProjects, stateText, wordText, seenText, groupText, awayLine, liveUsable, liveProjectsReady, liveProjectsNow, sinceText, shortSince, offText, offShort, showAgentTerminal, machineShort, liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
-  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown } from "./lib.js";
+  keepLists, keptLists, agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, liveDownNote, centerShown, liveHasProjects, planNumber } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { projectKey } from "./planmodel.js";
 import { limitWindows, limitFigure } from "./limitstext.js";
@@ -327,7 +327,7 @@ export class Sidebar {
       for (const p of this.projects) {
         if (p.loose || !(this.expanded ??= new Set()).has(p.slug)) continue;
         const full = await loadProject(p.slug).catch(() => null);
-        if (full) (this.detail ??= {})[p.slug] = { tasks: openTaskCount(full.tasks), epics: openPlanetCount(full.tasks) };
+        if (full) (this.detail ??= {})[p.slug] = { tasks: planNumber(full, openTaskCount(full.tasks)), epics: planNumber(full, openPlanetCount(full.tasks)) };
       }
       const v = view();
       // No project open (startup, after a tour or a delete): show the Dashboard.
@@ -358,6 +358,8 @@ export class Sidebar {
     setShared("mp.expanded", [...this.expanded]);
     if (cx && this.expanded.has(slug)) this.reload(cx);
   }
+  /** Its list was read before the store's projects were in: empty is then not "none" (task P30.SS1.SH1.T60). */
+  listLate(sec) { return sec === "projects" && !this.projects.length && liveUsable() && liveHasProjects(); }
   addOf(sec) {
     return { projects: ["Commission spacedock", () => openForm("project-new")], vms: engineHas("vm", "add") ? ["Add machine", () => openForm("vm-add", {})] : null, agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
   }
@@ -969,7 +971,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", group.count || (this.listsRead && everyPageRead() && this.listsCounted) ? group.note || String(group.count) : "reading…")))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", group.count || (this.listsRead && everyPageRead() && this.listsCounted && !this.listLate(sec)) ? group.note || String(group.count) : "reading…")))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -991,7 +993,7 @@ export class Sidebar {
     const rows = this.shortDraw ? flat.slice(0, Math.max(ROWS_LIGHT, at + 5)) : flat;
     const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))
       .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`Nothing matches "${this.q}"`)))
-      .when(flat.length === 0 && !this.q && Boolean(add), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
+      .when(flat.length === 0 && !this.q && Boolean(add) && !this.listLate(sec), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()
         .text_size(T.text.sm).text_color(t.accent).hover((s) => s.opacity(0.8)).on_click(() => add[1]()).child(iconEl("plus", t.accent, 12)).child(add[0])));
     const explorer = v_flex().id("mp-explorer").flex_1().min_w(0).h_full().bg(t.chrome)
       .when(Boolean(K(this).fh), (el) => el.track_focus(K(this).fh)).key_context("HvSide").on_key_down((e, cx) => this.kbKey(e, cx))

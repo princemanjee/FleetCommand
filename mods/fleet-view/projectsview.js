@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
+import { planHolds, planOld, seenText, crewNow, crewProjects, crewSign, awayText, heardText, demo, liveHere, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
@@ -138,10 +138,14 @@ async function dockOf(c) {
   // No plan file anywhere: the copy's snapshot, when it has a plan, still counts.
   const items = (plan?.missing ? snapPlan : null) ?? plan?.items ?? snapPlan;
   const unread = !items;
+  // Its rows are the copy's own: from its summary they leave out most finished Tasks, and the summary's numbers count (T60).
+  const own = !plan || plan.missing ? planHolds(full) : null;
   return {
     ...base,
     plan: items ?? [],
-    counts: plan?.counts ?? null,
+    counts: plan?.counts ?? (own === "open" ? full?.counts ?? null : null),
+    planOld: planOld(full), // the last whole plan, while a store started again is filled: the card says how old it is
+    part: !plan || plan.missing ? own === null : Boolean(plan.part), // a part of its plan only (lib.js planHolds): not counted
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
     ...(full ? crewOn(full) : { live: [], unheard: [] }),
     planAt: plan?.at ?? full?.planAt ?? null,
@@ -166,11 +170,11 @@ function copiesNow() {
 // The try-it's trace (dev/t183-projects-window.ts): the page's first cards in this window, and the first moment every
 // card shows a count read in this window (none still reading, none drawn only from what was saved).
 const TR = (P.trace ??= { t0: 0, first: false, counted: 0 });
-const cardsLine = (rows) => rows.map((r) => `${r.name} ${r.pending ? "?" : `${r.progress.done}/${r.progress.total}`}${r.asOf ? " (saved)" : ""}`).join(", ");
+const cardsLine = (rows) => rows.map((r) => `${r.name} ${r.pending || r.part ? "?" : `${r.progress.done}/${r.progress.total}`}${r.asOf ? " (saved)" : ""}`).join(", ");
 function traceCounted(rows) {
   if (!TR.t0 || !rows.length) return;
   // A card that says why it has no count (no plan file) is settled too.
-  const fresh = rows.every((r) => !r.pending && !r.asOf);
+  const fresh = rows.every((r) => !r.pending && !r.part && !r.asOf);
   if (fresh && rows.length > TR.counted) {
     TR.counted = rows.length;
     traceProjects(`every card counted n=${rows.length} +${Date.now() - TR.t0} ms after the page's first draw: ${cardsLine(rows)}`);
@@ -208,9 +212,9 @@ const publishPass = onePass(async (beat) => {
   // its machines as they are now and why its plan could not be read.
   const saved = new Map((savedNow()?.rows ?? []).map((r) => [projectKey(r.name), r]));
   rows = rows.map((r) => {
-    const s = r.pending || r.error ? saved.get(projectKey(r.name)) : null;
+    const s = r.pending || r.error || r.part ? saved.get(projectKey(r.name)) : null;
     if (!s) return r;
-    return { ...s, key: r.key, slug: r.slug, machine: r.machine, machines: r.machines, copies: r.copies, pending: false, error: r.error };
+    return { ...s, key: r.key, slug: r.slug, machine: r.machine, machines: r.machines, copies: r.copies, pending: false, part: false, error: r.error };
   });
   const slugs = new Map(docks.map((d) => [`${d.machine ?? "local"}:${d.path || d.name}`, d.slug]));
   for (const r of rows) r.slug ??= slugs.get(r.key) ?? null;
@@ -222,7 +226,7 @@ const publishPass = onePass(async (beat) => {
   traceCounted(rows);
   if (save && !demo() && rows.length) {
     await rest();
-    const keep = rows.filter((r) => !r.pending && (!r.error || r.asOf)).map((r) => (r.asOf ? { ...r, error: null } : r));
+    const keep = rows.filter((r) => !r.pending && !r.part && (!r.error || r.asOf)).map((r) => (r.asOf ? { ...r, error: null } : r));
     try { setShared(SAVED_KEY, savedPage(keep, copies, home, new Date(), hereFleetName() ?? savedNow()?.here ?? null)); } catch {}
     if (TR.t0 && keep.length !== TR.savedN) {
       TR.savedN = keep.length;
@@ -274,7 +278,7 @@ async function liveFill() {
     let got = null;
     for (const c of sources) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
-      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: p.counts ?? null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: planHolds(p) === "open" ? p.counts ?? null : null, part: planHolds(p) === null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
     }
     D.plans.set(k, got ?? { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
   }
@@ -450,6 +454,7 @@ export function projectsHeader() {
   if (c.working) parts.push(`${c.working} with a Commander working`);
   if (c.waiting) parts.push(`${c.waiting} waiting`);
   if (c.idle) parts.push(`${c.idle} idle`);
+  if (c.unread) parts.push(`${c.unread} still being read`);
   return c.total ? `${c.total} projects: ${parts.join(" · ")}` : "No projects";
 }
 
@@ -519,33 +524,36 @@ export function planGateLine(t, id, gate) {
 function projectCard(t, r) {
   const id = `mp-pj-${safe(r.key)}`;
   const color = STATE_COLOR[r.state] ?? INFO;
+  // Nothing found in what is read of its plan so far is not "Idle": it is not known yet (task P30.SS1.SH1.T60).
+  const unread = r.pending || r.part;
+  const unknown = unread && r.state === "idle";
   const asks = r.admiral.length > 0;
   const head = h_flex().gap(T.sp.md).items_center()
     .child(div().flex_none().size(T.dot + 2).rounded_full().bg(color))
     .child(div().min_w(0).text_size(T.text.lg).font_semibold().whitespace_normal().child(r.name))
     .when(Boolean(r.machine), (e) => e.child(badge(`on ${r.machine}`, "#8a8f98")))
     .child(div().flex_1())
-    .child(badge(STATE_WORDS[r.state], color))
+    .child(badge(unknown ? "Reading…" : STATE_WORDS[r.state], color))
     // A card drawn from what the page saved last says when that was, until its plan is read again.
-    .when(Boolean(r.asOf), (e) => e.child(div().id(`${id}-asof`).flex_none().text_size(T.text.xs).text_color(WARN).child(asOfText(r.asOf))))
-    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`changed ${ago(r.changedAt)}`));
+    .when(Boolean(r.asOf || r.planOld), (e) => e.child(div().id(`${id}-asof`).flex_none().text_size(T.text.xs).text_color(WARN).child(r.asOf ? asOfText(r.asOf) : r.planOld)))
+    .when(!unread, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`changed ${ago(r.changedAt)}`)));
 
   const prog = h_flex().gap(T.sp.xl).items_center()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child("All Tasks"))
         .child(div().flex_1())
-        .child(div().id(`${id}-progress`).text_size(T.text.sm).font_medium().child(r.pending ? "counting…" : `${r.progress.done} of ${r.progress.total} done · ${r.progress.pct}%`)))
-      .child(bar(t, r.progress.pct, OK)))
+        .child(div().id(`${id}-progress`).text_size(T.text.sm).font_medium().child(r.pending || r.part ? "counting…" : `${r.progress.done} of ${r.progress.total} done · ${r.progress.pct}%`)))
+      .child(bar(t, r.part ? 0 : r.progress.pct, OK)))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_start()
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(DEFAULT_LABELS.sprint))
-        .child(wrapText(t, r.ship ? r.ship.title : `No ${DEFAULT_LABELS.sprint} with tasks left`, { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
-        .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(`${r.ship.done} of ${r.ship.total}`))))
-      .child(bar(t, r.ship?.pct ?? 0, INFO)));
+        .child(wrapText(t, r.ship ? r.ship.title : unread ? "counting…" : `No ${DEFAULT_LABELS.sprint} with tasks left`, { color: r.ship ? t.foreground : t.dim, size: T.text.xs }).flex_1())
+        .when(Boolean(r.ship), (e) => e.child(div().flex_none().text_size(T.text.sm).font_medium().child(r.part ? "counting…" : `${r.ship.done} of ${r.ship.total}`))))
+      .child(bar(t, r.part ? 0 : r.ship?.pct ?? 0, INFO)));
 
   // Until its plan is read nothing about it is known: the card says so instead of "Idle".
-  const parts = [head, wrapText(t, r.pending ? "Reading its plan file…" : r.headline, { color: r.pending ? t.dim : t.muted }), prog];
+  const parts = [head, wrapText(t, r.pending || unknown ? "Reading its plan file…" : r.headline, { color: r.pending || unknown ? t.dim : t.muted }), prog];
   if (r.error) parts.push(wrapText(t, r.error, { color: BAD }));
   else if (r.noPlan) parts.push(wrapText(t, "No plan yet: nothing to count.", { color: t.dim }));
   if (r.planGate) parts.push(planGateLine(t, `${id}-plan`, r.planGate));
@@ -586,7 +594,7 @@ function projectCard(t, r) {
   const nextLine = r.next
     ? h_flex().gap(T.sp.md).items_start().child(wrapText(t, r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
     : wrapText(t, r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", { color: t.dim });
-  if (!r.noPlan && !r.error && !r.pending) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
+  if (!r.noPlan && !r.error && !unread) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
   // Each machine holding a copy, with its state; the copies on other machines and containers fold under this card
   // (tasks P10.SS1.SH1.T175 and T183).
   const ml = machineLines(t, id, r);
@@ -602,7 +610,7 @@ function projectCard(t, r) {
 function countsStrip(t, c) {
   const cell = (key, n, label, color) => h_flex().id(`mp-pj-n-${key}`).flex_1().min_w(0).gap(T.sp.md).items_center().px(T.pad.card).py(T.sp.md).rounded(T.r.panel)
     .bg(t.surface).border_1().border_color(key === "admiral" && n ? WARN : t.border)
-    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(String(n)))
+    .child(div().text_size(T.text.xl).font_semibold().text_color(n ? color : t.dim).child(c.unread ? (n ? `${n}+` : "…") : String(n)))
     .child(wrapText(t, label, { color: t.muted }));
   return h_flex().id("mp-pj-counts").gap(T.sp.lg).items_stretch()
     .child(cell("admiral", c.admiral, `waiting on you${c.asks ? ` (${c.asks} item${c.asks === 1 ? "" : "s"})` : ""}`, WARN))
