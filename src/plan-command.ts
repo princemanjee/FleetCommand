@@ -1835,7 +1835,7 @@ export async function runPlanCommand(
         requireTask(findItem(requirePlan(root, so), id), "task");
         // The retro first (task P29.SS3.SH1.T2): every finished agent is looked back on before its work is taken.
         const { retroRefusal, RETRO_PASSED_EVENT } = await import("./retro.ts");
-        const unready = retroRefusal(root, id, so);
+        const unready = retroRefusal(root, id, { ...so, look: true });
         if (unready !== undefined) {
           const why = str(p, "retro-override")?.trim();
           if (why === undefined || why === "")

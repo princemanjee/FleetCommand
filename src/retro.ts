@@ -74,6 +74,8 @@ export interface RetroOptions {
   platform?: Platform;
   home?: string;
   fleetHome?: string;
+  /** The accept rule: read the branch even when this machine has no record of a retro. */
+  look?: boolean;
   /** The model call; default the `claude` program on the owner's login. */
   ask?: AskRetro;
 }
@@ -437,8 +439,10 @@ export function retroRefusal(
 ): string[] | undefined {
   const records = recordsOf(root, o);
   const due = dueReport(records, task);
-  // A Task that never owed or got one costs no git start: a sweep asks this of many Tasks.
+  // A sweep asks this of many Tasks, so one that never owed or got a retro costs it no git start. An accept by hand
+  // (`look`) reads the branch all the same: the retro may have been made on the machine its agent ran on.
   if (
+    !o.look &&
     due === undefined &&
     !records.some(
       (r) => r.kind === RETRO_WRITTEN_EVENT && r.data?.task === task,
