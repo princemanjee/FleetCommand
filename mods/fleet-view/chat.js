@@ -955,6 +955,23 @@ export class Chat {
     if (this.wasShort && !this.shortDraw && !this.back) this.scroll.scroll_to_item(Math.max(0, list.length - 1));
     this.wasShort = Boolean(this.shortDraw);
   }
+  // Task P30.SS2.SH4.T7: a line that grows after the list went to its end ("Delivered" under one, a mark that comes later) pushed
+  // the newest answer half under the box. A list that stood at its end goes back there; one the owner scrolled up stays.
+  stayAtEnd(cx) {
+    if (this.endLook || typeof this.scroll?.offset !== "function") return;
+    this.endLook = true;
+    cx.timer?.after?.(80, (cx) => {
+      this.endLook = false;
+      let now;
+      try { now = { y: this.scroll.offset().y, all: this.scroll.content_size().height, seen: this.scroll.viewport_size().height }; } catch { return; }
+      const was = this.endWas;
+      const moved = was?.end && now.y >= was.y - 1 && (now.all !== was.all || now.seen !== was.seen) && !this.back;
+      this.endWas = { ...now, end: moved || now.y + now.seen >= now.all - 16 };
+      if (!moved) return;
+      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      cx.notify();
+    });
+  }
   lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
@@ -2014,6 +2031,7 @@ export class Chat {
   }
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
+    this.stayAtEnd(cx);
     const note = this.noted = this.note(list);
     const heads = chatHeads({ project: p, firstMate: this.fmTo, filter: fLabel });
     const home = this.firstMateHome(), hint = p || this.fmTo ? this.teamHint(t) : null;

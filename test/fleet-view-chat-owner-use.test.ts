@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { type Drawn, walk } from "../src/screen-check-host.ts";
 import {
+  openOverlayCalls,
   runCalls,
   setRecordElements,
   setTerminalsList,
@@ -375,4 +376,158 @@ describe("one line, once", () => {
   it("11: a name cut short says so", () => {
     expect(chat.shortLabel(null, [], "orchestrator")[0]).toEndWith("…");
   });
+});
+
+describe("a notice never covers the chat's box (review of 9fe7e6ef, D)", () => {
+  const W = { w: 2730, h: 1408, zoom: 1, lcars: true, chatW: 0 };
+  let toast: Any;
+  beforeAll(async () => {
+    toast = await load("toast.js");
+  });
+  beforeEach(() => {
+    openOverlayCalls.length = 0;
+  });
+  const NOTICE = {
+    overlay: "ov-made-up",
+    title: "Message from first-mate",
+    body: "made-up",
+    timeout: 10000,
+  };
+  const last = () => openOverlayCalls.at(-1) as Any;
+
+  it("the chat closed: it stays where Herdr puts it", () => {
+    sharedStore.set("mp.rightCollapsed", true);
+    expect(toast.moveNotice(NOTICE, undefined, W)).toBeNull();
+    expect(openOverlayCalls.length).toBe(0);
+  });
+
+  it("the chat open: it opens again left of the whole chat, with its words, its click and its time", () => {
+    const from = Date.now();
+    toast.moveNotice(
+      { ...NOTICE, action: { name: "fleet-view.mailbox" } },
+      undefined,
+      W,
+    );
+    const o = last();
+    expect(o.kind).toBe("window"); // takes no keyboard: the owner may be typing
+    expect(o.at.x + o.width).toBeLessThan(W.w - 380);
+    expect(o.at.y + o.height).toBeLessThan(W.h);
+    expect(o.props).toMatchObject({
+      role: "toast",
+      title: NOTICE.title,
+      body: "made-up",
+      action: { name: "fleet-view.mailbox" },
+    });
+    expect(o.props.until).toBeGreaterThanOrEqual(from + 10000);
+    expect(o.props.overlay).toBeUndefined();
+  });
+
+  it("the chat full: it stands at the top, over the box by far; going full moves one that is there", () => {
+    sharedStore.set("mp.chatFull", true);
+    toast.moveNotice(
+      { ...NOTICE, place: "side", until: Date.now() + 5000 },
+      undefined,
+      W,
+    );
+    const o = last();
+    expect(o.props.place).toBe("full");
+    expect(o.at.y + o.height).toBeLessThan(W.h / 2);
+    expect(
+      toast.moveNotice({ ...NOTICE, place: "full" }, undefined, W),
+    ).toBeNull();
+  });
+
+  it("two at once do not cover each other, at any zoom", () => {
+    for (const zoom of [1, 1.5]) {
+      const [a, b] = [0, 1].map((slot) =>
+        toast.noticeSpot({ ...W, zoom, place: "side", slot }),
+      );
+      expect(a.y - b.y).toBeGreaterThanOrEqual(70 * zoom);
+      expect(a.x + 340 * zoom).toBeLessThan(W.w - 380 * zoom);
+    }
+  });
+
+  it("drawn with the chat open it moves by itself, once", async () => {
+    const mock: Any = await import("./herdr-mod-mock.ts");
+    const vp = (globalThis as Any).window;
+    (globalThis as Any).window = {
+      viewport_size: () => ({ width: W.w, height: W.h }),
+    };
+    mock.setProps(NOTICE);
+    try {
+      const v = new toast.HvToast();
+      v.init(cx);
+      v.render(cx);
+      v.render(cx);
+      expect(openOverlayCalls.length).toBe(1);
+    } finally {
+      mock.setProps({});
+      (globalThis as Any).window = vp;
+    }
+  });
+});
+
+describe("the newest answer stays whole over the box", () => {
+  const list = (o: { y: number; all: number; seen: number }) => {
+    const went: number[] = [];
+    const v = view({
+      back: 0,
+      scroll: {
+        offset: () => ({ x: 0, y: o.y }),
+        content_size: () => ({ width: 300, height: o.all }),
+        viewport_size: () => ({ width: 300, height: o.seen }),
+        scroll_to_item: (i: number) => went.push(i),
+      },
+    });
+    return { v, went };
+  };
+  it("a line above that grows, or a box that grows: a list at its end goes back to it", () => {
+    const o = { y: 1000, all: 1500, seen: 500 };
+    const { v, went } = list(o);
+    v.stayAtEnd(cx);
+    expect(went).toEqual([]);
+    o.all = 1517;
+    v.stayAtEnd(cx);
+    expect(went).toEqual([v.visible().length - 1]);
+    o.y = 1017;
+    o.seen = 480;
+    v.stayAtEnd(cx);
+    expect(went.length).toBe(2);
+  });
+  it("one the owner scrolled up is left where it is", () => {
+    const o = { y: 1000, all: 1500, seen: 500 };
+    const { v, went } = list(o);
+    v.stayAtEnd(cx);
+    o.y = 400;
+    o.all = 1600;
+    v.stayAtEnd(cx);
+    o.all = 1700;
+    v.stayAtEnd(cx);
+    expect(went).toEqual([]);
+  });
+});
+
+it("an answer read from the screen does not stand beside the same one in the history, not even for a moment", () => {
+  const line = (o: Record<string, unknown>) => ({
+    type: "message",
+    from: "first-mate",
+    to: "ty",
+    text: "The made-up pier is lit.",
+    ts: "2026-12-27T15:30:04.000Z",
+    ...o,
+  });
+  const kept = [
+    line({
+      id: "made-up-1",
+      ts: "2026-12-27T15:30:00.000Z",
+      text: "The made-up **pier** is lit.",
+    }),
+  ];
+  const left = (o: Record<string, unknown>) =>
+    lib.unrecordedLocal([line({ fm: true, ...o })], kept).length;
+  expect(left({})).toBe(0);
+  expect(left({ text: "The quay is lit." })).toBe(1);
+  expect(left({ from: "orchestrator" })).toBe(1);
+  expect(left({ ts: "2026-12-27T15:40:00.000Z" })).toBe(1);
+  expect(left({ from: "ty" })).toBe(1);
 });

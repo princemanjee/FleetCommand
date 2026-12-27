@@ -15,6 +15,22 @@ All 13 are fixed on the Task's branch, each with a test (`test/fleet-view-chat-o
 - 16: after a restart on a project page, the lines went to the team and no longer to the First Mate picked before.
 - 17: the ring round a picked agent's icon ran through its name.
 
+The review of 9fe7e6ef found four more, all fixed with a test:
+
+- 18: a wake, a task notification, a nudge or an interrupt in the middle of the work took the answer to the owner's line away
+  (30 of 64 lines in a real First Mate's transcript, 2 of 5 in the Orchestrator's; now none in either).
+- 19: words of the owner's glued to a wake or a nudge in one prompt were lost, or kept with the program's words.
+- 20: lines read hours late (the first stop after an install) stood in the chat as new.
+- 21: notices covered who gets the line and the box. Herdr gives them one place, so with the chat open they open again beside it.
+
+Seen in the pictures of those, and fixed:
+
+- 22: an answer stood twice for a moment, until the window's own write of it came back.
+- 23: a line that grew above it pushed the end of the newest answer under the box.
+
+Not ours: Herdr's own "Updated to ..." note stands at the window's bottom right and touches the last line under the box in the
+plain look. A mod cannot move it; it goes with its ×.
+
 ## 1. The full chat opens only through the First Mate button
 
 - Does: on the Dashboard, or in a terminal tab, runs "Toggle chat full width".

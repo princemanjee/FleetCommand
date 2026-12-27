@@ -2254,7 +2254,17 @@ export function withChatKept(context, tag) {
 export function unrecordedLocal(local, events) {
   let have = null; // read once a line has ids at all
   const held = (id) => (have ??= arr(events).map((e) => String(e?.id ?? ""))).some((x) => x.startsWith(id));
-  return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
+  return arr(local).filter((l) => (Array.isArray(l.ids) && l.ids.length ? !l.ids.every(held) : !answerHeld(l, events)));
+}
+// Task P30.SS2.SH4.T7: an answer read from the screen stood twice for some seconds, beside the one the agent's hook had already
+// written, until this window's own write came back with the ids. The same words of the same agent at about the same time are
+// that answer (the screen shows them wrapped and without their markdown, so letters and digits alone are compared).
+const SAME_ANSWER_MS = 2 * 60 * 1000;
+const lettersOf = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") || String(s ?? "").trim();
+function answerHeld(l, events) {
+  if (!l?.fm || !l.from || l.from === HUMAN_NAME) return false;
+  const at = Date.parse(l.ts ?? ""), words = lettersOf(l.text);
+  return arr(events).some((e) => e?.type === "message" && e.from === l.from && Math.abs(Date.parse(e.ts) - at) < SAME_ANSWER_MS && lettersOf(e.text) === words);
 }
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
 // the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
@@ -5135,7 +5145,8 @@ ${text}`;
 // P1.SS2.SH1.T6: the First Mate's replies showed only in its terminal, so the conversation in the chat had one side.
 const BULLET = /^[●⏺] /;
 // A tool's heading stands alone while the tool starts: on 27 Dec 2026 "Read" was kept as the answer to the owner's line (P30.SS2.SH4.T7).
-const TOOL_CALL = /^[●⏺] [\w.-]+\(|\(ctrl\+o to expand\)|^[●⏺] (?:Read|Bash|Edit|MultiEdit|Write|Update|Grep|Glob|Search|Task|Agent|Skill|WebFetch|WebSearch|Web Search|Fetch|TodoWrite|NotebookEdit|ToolSearch|Monitor|PowerShell|Explore)$/;
+// `\w+Shell` is Windows' shell tool: this file names that program only where it runs it (test/fleet-view.test.ts).
+const TOOL_CALL = /^[●⏺] [\w.-]+\(|\(ctrl\+o to expand\)|^[●⏺] (?:Read|Bash|Edit|MultiEdit|Write|Update|Grep|Glob|Search|Task|Agent|Skill|WebFetch|WebSearch|Web Search|Fetch|TodoWrite|NotebookEdit|ToolSearch|Monitor|\w+Shell|Explore)$/;
 const COLLAPSED = /^ {2}(?:Ran|Read|Searched|Listed|Wrote|Updated|Edited|Fetched|Called|Waited|Found|Created)\b/;
 const RULE = /^─{10,}/;
 export function firstMateReply(screen, context) {
