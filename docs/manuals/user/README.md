@@ -72,7 +72,7 @@ flowchart LR
 - The **explorer** is the tree beside it. It shows only on pages that need it (Spacedocks, Machines, Agents).
 - The **header** runs across the top. It shows where you are and holds the page's buttons.
 - The **page** fills the middle.
-- The **chat column** sits on the right on pages that have one.
+- The **chat column** sits on the right. On most pages it is folded to a narrow strip; a click on the strip opens it.
 - The **status bar** runs along the bottom.
 
 Each page decides which side columns it shows.
@@ -80,9 +80,9 @@ The table lists them as the code sets them (`toolbar.js`, `MODES`).
 
 | Page | Explorer | Chat column |
 | --- | --- | --- |
-| Dashboard, Tasks, Mailbox, Clipboard, Artifacts, Decisions, Ship's Log, Tokens & Access, Agent map, Topology, Settings | folded to the rail | hidden |
+| Dashboard, Tasks, Mailbox, Clipboard, Artifacts, Decisions, Ship's Log, Tokens & Access, Agent map, Topology, Settings | folded to the rail | folded to its strip |
 | Spacedocks | open | open |
-| Machines | open | hidden |
+| Machines | open | folded to its strip |
 | Agents | open | open |
 
 If you show or hide a column by hand, FleetView remembers that for the page.
@@ -188,7 +188,7 @@ The First Mate button is on every page, at the top right.
 It reads "First Mate · *machine name*".
 There is one button for each machine that has a First Mate.
 
-- **Click it** to talk to that First Mate. The chat column opens, even on a page that hides it, and the First Mate is put in the composer.
+- **Click it** to talk to that First Mate. The chat column opens, also where it is folded, and the First Mate is put in the composer.
 - **Right-click it** (on another machine's button) to show that First Mate's terminal.
 - When no First Mate runs on a machine, the button says so in its tooltip.
 
@@ -844,13 +844,28 @@ The PC pictures do not include FleetView's own Settings page.
 
 ## 24. Chat
 
-The chat column is on the right of the Spacedocks and Agents pages.
-It is the conversation with the selected spacedock's agents.
+The chat column is on the right of every page, and beside a terminal.
+It is open on the Spacedocks and Agents pages, and folded to a strip on the others.
+It is your conversation with the First Mate, the Director and the Orchestrator, with their answers to you.
+Every other agent has a box of its own: click its icon in the strip.
+
+To open it:
+
+- Click the strip, or its **<** button (Open the chat).
+- Click the arrows in the strip (Open the chat full width), or run **Toggle chat full width** from the command palette, to get it over the whole page.
+- Click the First Mate button in the header.
+
+FleetView remembers for each page whether the chat was open, and keeps the full width over a restart.
 
 ![The chat column on the Mac](img/mac-chat.png)
 
 - The tab at the top names who you talk to, for example "→ First Mate · *machine*". Its **×** stops talking to the First Mate. The terminal button beside it shows the First Mate's terminal.
-- **>** (Collapse panel) folds the column to a rail of agent avatars. The arrows (Expand to full width) widen it; press again to restore.
+- The buttons over the composer (**To**) say who gets your line: the First Mate, the Orchestrator, or the team of the open spacedock. One click changes it.
+- What you type in the First Mate's or the Orchestrator's own terminal is in the chat too, with the answer.
+- What the First Mate and the Orchestrator say to each other is in the Orchestrator's box, not in the main chat.
+- Your line shows at once, with its state under it. One that could not be delivered says so and is sent again until it lands.
+- While the chat is open, notices stand beside it and not over the box.
+- **>** (Collapse panel) folds the column to its strip. The arrows (Expand to full width) widen it; press again to restore.
 - Messages show who wrote, to whom, and when.
 - The composer at the bottom sends your message. Enter or Ctrl+Enter sends.
 - Type **@** to ask one agent.
