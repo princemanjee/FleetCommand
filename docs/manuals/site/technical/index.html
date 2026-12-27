@@ -348,8 +348,9 @@ Some kinds: <code>ship.report</code>, <code>ship.dispatch</code>, <code>ship.dis
   L-&gt;&gt;K: remove lock
 </pre>
 <p><code>fleetctl report &lt;state&gt; &lt;line&gt;</code> is how an agent writes to it from its berth.
-The states are <code>working</code>, <code>needs-decision</code>, <code>blocked</code>, <code>paused</code>, <code>done</code> and <code>failed</code>.
-A keyed <code>needs-decision</code>, <code>blocked</code> or <code>paused</code> stays open until <code>fleetctl report resolved ... --key &lt;slug&gt;</code>.</p>
+The states are <code>working</code>, <code>needs-decision</code>, <code>unknown</code>, <code>blocked</code>, <code>paused</code>, <code>done</code> and <code>failed</code>.
+A keyed <code>needs-decision</code>, <code>unknown</code>, <code>blocked</code> or <code>paused</code> stays open until <code>fleetctl report resolved ... --key &lt;slug&gt;</code>.
+<code>done</code> on a build Task needs <code>--proof</code> with the file <code>fleetctl proof run</code> wrote; <code>fleetctl task accept</code> runs its commands again in a fresh copy and asks the First Mate when one ends otherwise.</p>
 <p><code>fleetctl status</code> reads the ledger, the plan and the inbox, and answers &quot;where are things?&quot; in one call.
 It starts no core and calls no agent.</p>
 <h2 id="8-the-plan-store"><a href="#8-the-plan-store">8. The plan store</a></h2>

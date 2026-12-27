@@ -253,6 +253,7 @@ bun run upgrade
 </thead>
 <tbody>
 <tr><td><code>fleetctl report needs-decision ... --key &lt;slug&gt;</code></td><td><code>fleetctl status</code>, the <strong>Decisions</strong> page</td><td>Tell the First Mate, or <code>fleetctl inbox send</code></td></tr>
+<tr><td><code>fleetctl report unknown ... --key &lt;slug&gt;</code> (it could not find something out)</td><td><code>fleetctl status</code></td><td>Nothing: the level above the agent answers it. One only you can answer is passed up to the <strong>Decisions</strong> page</td></tr>
 <tr><td><code>fleetctl ask &lt;prompt&gt;</code></td><td><strong>Mailbox</strong>, the chat, <code>fleetctl bearings</code></td><td><strong>Approve</strong> / <strong>Reject</strong>, or <code>fleetctl approve &lt;id&gt;</code> / <code>fleetctl reject &lt;id&gt;</code></td></tr>
 <tr><td>A hold (<code>fleetctl hold &lt;task&gt; ...</code>)</td><td><strong>Decisions</strong> page, <code>fleetctl hold list</code></td><td><strong>Decide</strong>, or <code>fleetctl hold answer &lt;hold-id&gt; --option &lt;n&gt;</code></td></tr>
 </tbody>

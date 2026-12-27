@@ -570,7 +570,9 @@ fleetctl inbox ack &lt;task-id&gt; 1
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl report working <span class="s2">"Running unit tests"</span>
 fleetctl report blocked <span class="s2">"Need API schema choice"</span> <span class="nt">--key</span> schema-choice
 fleetctl report resolved <span class="s2">"Using v2 schema"</span> <span class="nt">--key</span> schema-choice
-fleetctl report <span class="k">done</span> <span class="s2">"Implemented and verified"</span>
+fleetctl report unknown <span class="s2">"Why the import is slow"</span> <span class="nt">--key</span> slow-import
+fleetctl proof run
+fleetctl report <span class="k">done</span> <span class="s2">"Implemented and verified"</span> <span class="nt">--proof</span> .fleet/proof/&lt;task-id&gt;.json
 </code></pre></div>    </div>
     <p>Dispatch shows the task <code class="language-plaintext highlighter-rouge">doing</code> in the plan. <code class="language-plaintext highlighter-rouge">report done</code> from the berth shows it <code class="language-plaintext highlighter-rouge">ready for you</code> in <code class="language-plaintext highlighter-rouge">fleetctl task list</code> (the plan status <code class="language-plaintext highlighter-rouge">review</code>), and its agent <code class="language-plaintext highlighter-rouge">finished</code> in <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> once it stops working; it never sets the task done, which needs <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>.</p>
   </li>
@@ -1138,7 +1140,7 @@ fleetctl memory flush
     <tr>
       <td>12</td>
       <td>Report &amp; clean up (optional)</td>
-      <td><code class="language-plaintext highlighter-rouge">fleetctl report done "..."</code> (in berth) + <code class="language-plaintext highlighter-rouge">fleetctl teardown P1.SS1.SH1.T1</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl proof run --command "git cat-file -e HEAD"</code>, then <code class="language-plaintext highlighter-rouge">fleetctl report done "..." --proof .fleet/proof/P1.SS1.SH1.T1.json</code> (in berth) + <code class="language-plaintext highlighter-rouge">fleetctl teardown P1.SS1.SH1.T1</code></td>
       <td>Terminal and berth removed cleanly; branch <code class="language-plaintext highlighter-rouge">fleet/cmd/P1.SS1.SH1.T1</code> retained</td>
     </tr>
   </tbody>
