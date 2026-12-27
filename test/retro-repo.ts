@@ -29,6 +29,8 @@ export function git(cwd: string, ...args: string[]): string {
 
 let n = 0;
 export async function sample() {
+  // Set again for each project: another test file in the same run may have set its own since this one was loaded.
+  process.env.FLEET_HOME = fleetHome;
   delete process.env.FLEETCTL_NO_RETRO;
   const repo = join(base, `repo${n++}`);
   mkdirSync(repo, { recursive: true });
