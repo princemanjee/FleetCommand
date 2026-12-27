@@ -46,6 +46,11 @@ const args = process.argv.slice(2);
 const out = resolve(args[0] ?? "w5-shots");
 mkdirSync(out, { recursive: true });
 const old = args.includes("--old");
+// `--look lcars`: the same steps in the LCARS frame (the plain look without it).
+const layoutName =
+  args[args.indexOf("--look") + 1] === "lcars" && args.includes("--look")
+    ? "fleet-view-lcars"
+    : "fleet-view";
 
 const winOs = process.platform === "win32";
 const which = (p: string) =>
@@ -380,7 +385,7 @@ try {
     }
     await sleep(500);
   }
-  run(["do", "layout.switch", "--name", "fleet-view"]);
+  run(["do", "layout.switch", "--name", layoutName]);
   await sleep(Math.max(15_000, 66_000 - (Date.now() - launched)));
   go("click-agents");
   await sleep(8000);
