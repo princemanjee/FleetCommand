@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
+  type RecordedElement,
   resetSharedStore,
   setPanesList,
   setRecordElements,
@@ -419,7 +420,7 @@ describe("4. the Claude and Codex figures say what they are (P30.SS2.SH4.T5)", (
   it("the status bar and the Dashboard use it", () => {
     expect(src("status.js")).toContain("const f = limitText(r);");
     expect(src("status.js")).not.toContain("${Math.round(main.pct)}%`");
-    expect(src("dashboard.js")).toContain('limitWindows("claude", L?.claude');
+    expect(src("dashboard.js")).toContain("limitPanel(L,");
     expect(src("dashboard.js")).not.toContain("reset < Date.now() ? 100");
   });
 });
@@ -873,16 +874,139 @@ describe("independent review, message 8 to 11 (P30.SS2.SH4.T5)", () => {
 
   // Read in the picture with the limits back: the bar was too long, the left end was cut bare at "4 agents ·" and ran
   // into the next cell, so it read "4 agents · 0 waiting for orders". The last cell on the left ends in "…" instead.
-  it("2: the cell that gives way when the bar is too long ends in an ellipsis, and only that one", () => {
-    const s = src("status.js");
-    expect(s).toContain(
-      ".when(gives, (el) => el.flex_shrink_1().min_w(0).overflow_hidden())",
+  // Message 25: with one cell alone giving way, the plain look's plan page on a first launch (the room for Herdr's
+  // note is kept) still cut "0 working i" bare and dropped the agents cell.
+  it("2: when the bar is too long every left cell gives way with an ellipsis: the project's working cell first, the agents cell last, no right cell", async () => {
+    const status = await import(url("status.js"));
+    expect(status.leftGive("work")).toBeGreaterThan(status.leftGive("proj"));
+    expect(status.leftGive("proj")).toBeGreaterThan(status.leftGive("fleet"));
+    expect(status.leftGive("fleet")).toBeGreaterThan(0);
+    expect(status.GIVE_MIN).toBeGreaterThan(0);
+    const bar = Object.assign(new status.Status(), {
+      machines: [],
+      machinesRead: true,
+      projects: [],
+      stats: {},
+      history: {},
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    setRecordElements(true);
+    let tree: unknown;
+    try {
+      tree = bar.render({
+        timer: { after: () => {} },
+        notify: () => {},
+        focus_handle: () => null,
+      });
+    } finally {
+      setRecordElements(false);
+    }
+    // Every cell the bar drew: its id, how it gives way, and whether its words may end in "…".
+    const cells: Record<string, Any> = {};
+    const walk = (node: unknown) => {
+      if (Array.isArray(node)) {
+        for (const x of node) walk(x);
+        return;
+      }
+      const ops = (node as RecordedElement | null)?.__ops;
+      if (!Array.isArray(ops)) return;
+      const id = ops.find(([n]) => n === "id")?.[1]?.[0];
+      if (typeof id === "string" && id.startsWith("mp-sb-")) {
+        const inner = ops
+          .filter(([n]) => n === "child")
+          .map(([, a]) => (a[0] as RecordedElement | null)?.__ops ?? []);
+        cells[id.slice(6)] = {
+          fixed: ops.some(([n]) => n === "flex_none"),
+          gives: ops.find(([n]) => n === "flex_shrink")?.[1]?.[0],
+          min: ops.find(([n]) => n === "min_w")?.[1]?.[0],
+          ellipsis: inner.some((o) => o.some(([n]) => n === "truncate")),
+        };
+      }
+      for (const [n, a] of ops)
+        if (n === "child" || n === "children") walk(a[0]);
+    };
+    walk(tree);
+    const left = bar
+      .items({ dim: "", accent: "", foreground: "" })
+      .filter((i: Any) => i.side === "l")
+      .map((i: Any) => String(i.id));
+    const right = bar
+      .items({ dim: "", accent: "", foreground: "" })
+      .filter((i: Any) => i.side === "r")
+      .map((i: Any) => String(i.id));
+    expect(left).toContain("fleet");
+    expect(right.length).toBeGreaterThan(0);
+    for (const id of left) {
+      expect(cells[id]).toEqual({
+        fixed: false,
+        gives: status.leftGive(id),
+        min: status.GIVE_MIN,
+        ellipsis: true,
+      });
+    }
+    for (const id of right) {
+      expect(cells[id]?.fixed).toBe(true);
+      expect(cells[id]?.gives).toBeUndefined();
+      expect(cells[id]?.ellipsis).toBe(false);
+    }
+  });
+
+  // Message 25: the Dashboard's panel showed Codex's bar and said nothing of Claude, whose window had ended.
+  it("2: the Dashboard's limits panel always has Claude and Codex: a bar, or the status bar's words where no window runs", () => {
+    const now = Date.now();
+    const DAY = 86400000;
+    const at = (ms: number) => new Date(ms).toISOString();
+    const codex = {
+      ok: true,
+      primary: {
+        used: 1,
+        window_minutes: 43200,
+        resets_at: at(now + 24 * DAY),
+      },
+      secondary: null,
+      at: at(now - 6 * DAY),
+    };
+    const ended = {
+      ok: true,
+      five_hour: null,
+      seven_day: { used: 65, resets_at: at(now - 2 * DAY) },
+      at: at(now - 3 * DAY),
+    };
+    const one = limits.limitPanel(
+      { claude: ended, codex, checked: now - 3 * DAY },
+      { now, canRead: false },
     );
-    expect(s).toContain(
-      "div().when(gives, (el) => el.flex_shrink_1().min_w(0).truncate())",
+    expect(one.read).toBe("read 6 d ago");
+    expect(one.rows.map((r: Any) => r.key)).toEqual(["claude", "codex"]);
+    expect(one.rows[0].text).toBe("Claude limit: not read");
+    expect(one.rows[0].tip).toContain("week window that has ended");
+    expect(one.rows[1]).toEqual({
+      key: "codex",
+      label: "Codex month",
+      pct: 99,
+    });
+    // A sign-in error the same way, in the status bar's words.
+    const out = limits.limitPanel(
+      { claude: { ok: false, err: "not logged in" }, codex, checked: now },
+      { now },
     );
-    expect(s).toContain(".map((x, i, all) => cell(x, i === all.length - 1))");
-    expect(s).toContain('.filter((x) => x.side === "r").map((x) => cell(x))');
+    expect(out.rows[0].text).toBe("Claude log in");
+    expect(out.rows[1].label).toBe("Codex month");
+    // Nothing saved yet, and neither running: both are still there.
+    expect(
+      limits.limitPanel(null, { now }).rows.map((r: Any) => r.text),
+    ).toEqual(["Claude limit: not read", "Codex limit: not read"]);
+    const none = limits.limitPanel(
+      { claude: ended, codex: { ok: true, primary: null, secondary: null } },
+      { now },
+    );
+    expect(none.read).toBeNull();
+    expect(none.rows.map((r: Any) => r.text)).toEqual([
+      "Claude limit: not read",
+      "Codex limit: not read",
+    ]);
+    expect(src("dashboard.js")).toContain("limitPanel(L,");
+    expect(src("dashboard.js")).not.toContain("Not read since");
   });
 
   it("5: what the header draws and what the explorer marks, with a terminal over Templates", async () => {

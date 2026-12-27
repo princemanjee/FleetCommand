@@ -140,6 +140,15 @@ export function liveEntry(lv, at) {
   return { level: ok ? "ok" : down ? "bad" : "warn", text, tip };
 }
 
+/** No left cell of the status bar gives way below this width: its dot or icon and a few letters before the "…". */
+export const GIVE_MIN = 56;
+/**
+ * How readily a left cell gives way when the bar is too long: the larger, the sooner. The project's "N working in …"
+ * first (its project is named in the cell before it), the agents cell last, the others between. A cell that has
+ * reached GIVE_MIN gives no more, and the next one does.
+ */
+export const leftGive = (id) => (id === "work" ? 1000 : id === "fleet" ? 1 : 30);
+
 export class Status {
   init(cx) {
     cx.spawn(async (cx) => { await loadNote().catch(() => null); cx.notify(); });
@@ -368,9 +377,11 @@ export class Status {
     seen("status", { cells: items.map((x) => ({ id: x.id, text: x.text })), noteRoom: shared("layout") !== "fleet-view-lcars" ? noteRoom(noteState()) : 0 });
     KS(this).items = items;
     if (!items.some((x) => x.id === this.sel)) this.sel = items[0]?.id;
-    // `gives`: the cell that gives way when the bar is too long for the window: its text ends in "…". Cut bare at the
-    // edge, "4 agents · 0 working" ran into the next cell and read "4 agents · 0 waiting for orders" (task P30.SS2.SH4.T5).
-    const cell = (x, gives = false) => h_flex().id(`mp-sb-${x.id}`).when(!gives, (el) => el.flex_none()).when(gives, (el) => el.flex_shrink_1().min_w(0).overflow_hidden())
+    // `gives`: how readily a left cell gives way when the bar is too long for the window (0: never, a right cell). Its
+    // text then ends in "…". Cut bare at the edge, "4 agents · 0 working" ran into the next cell and read "4 agents ·
+    // 0 waiting for orders"; with one cell alone giving way, "0 working i" was still cut bare and the agents cell was
+    // gone (task P30.SS2.SH4.T5, message 25). Every left cell gives way, none below GIVE_MIN: `leftGive` has the order.
+    const cell = (x, gives = 0) => h_flex().id(`mp-sb-${x.id}`).when(!gives, (el) => el.flex_none()).when(gives > 0, (el) => el.flex_shrink(gives).min_w(GIVE_MIN).overflow_hidden())
       .h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).cursor_pointer()
       .border_1().border_color(kbOn && this.sel === x.id ? t.accent : clear)
       .hover((s) => s.bg(t.hover)).tooltip(x.tip)
@@ -378,14 +389,14 @@ export class Status {
       .on_click(() => x.go())
       .when(Boolean(x.icon), (el) => el.child(iconEl(x.icon, t.dim, 12)))
       .when(Boolean(x.dot), (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(x.dot)))
-      .child(div().when(gives, (el) => el.flex_shrink_1().min_w(0).truncate()).text_size(T.text.xs).text_color(x.color ?? t.muted).child(x.text))
+      .child(div().when(gives > 0, (el) => el.flex_shrink_1().min_w(0).truncate()).text_size(T.text.xs).text_color(x.color ?? t.muted).child(x.text))
       .when(Boolean(x.bars), (el) => el.child(liveBars(`mp-sb-bars-${x.id}`, x.bars[0]?.length > 1 ? x.bars[0] : [0, 0], x.bars[1], 20, 10, { max: 100 })));
     return h_flex().id("mp-status").size_full().pl(T.sp.sm).pr(T.sp.sm).gap(T.sp.xxs).items_center().bg(t.chrome).border_t_1().border_color(t.border)
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
       // The status bar spans the window: its width is the window's, which folds the side panels when narrow.
       .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
       // Too long for the window, the left end is cut, never the right one pushed out of it (task P30.SS1.SH1.T64).
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map((x, i, all) => cell(x, i === all.length - 1))))
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(T.sp.xxs).items_center().children(items.filter((x) => x.side === "l").map((x) => cell(x, leftGive(x.id)))))
       .children(items.filter((x) => x.side === "r").map((x) => cell(x)))
       // Herdr's "Updated to" note sits over this corner for a launch after an update: the bar leaves it room
       // (updatenote.js; task P30.SS2.SH4.T5, review point 1).

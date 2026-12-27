@@ -38,6 +38,11 @@ const out = resolve(process.argv[2] ?? "p30-sh4-t5-shots");
 const look =
   process.argv[3] === "fleet-view-lcars" ? "fleet-view-lcars" : "fleet-view";
 const lcars = look === "fleet-view-lcars";
+// Only the pictures of three pages (chat, dashboard, plan), and no checks file: `P30T5_PAGES=1`. This run makes no
+// second copy of the project: the Dashboard lists a stray copy's folder in full, and the temporary folder holds this
+// PC's home path.
+const PAGES = process.env.P30T5_PAGES === "1";
+const PAGES_DONE = new Error("pages done");
 mkdirSync(out, { recursive: true });
 
 const { startCore } = await import("./dev-gate.ts");
@@ -115,7 +120,7 @@ const fc = (args: string[], cwd = repo) => {
   return { ok: r.status === 0, out: `${r.stdout}${r.stderr}`.trim() };
 };
 
-for (const dir of [repo, copy]) {
+for (const dir of PAGES ? [repo] : [repo, copy]) {
   mkdirSync(dir);
   spawnSync("git", ["init", "-q"], { cwd: dir });
   spawnSync("git", ["remote", "add", "origin", REMOTE], { cwd: dir });
@@ -405,6 +410,7 @@ function startAgents() {
     // The agent of the copy in the folder "repo": it belongs under FleetCommand, the project of its remote (point 8).
     ["P28.SS3.SH1.T2", "repo", false],
   ] as const) {
+    if (PAGES && dock === "repo") continue;
     const name = `cmd-${task.toLowerCase()}`;
     const address = agent(
       name,
@@ -454,6 +460,8 @@ async function openWindow(tag: string, first: boolean) {
         "frame.welcomed": "finished",
         "mp.chatHidden": false,
         layout: look,
+        // The Dashboard's lower part, where the limits stand beside the machines, without the page's tiles above it.
+        ...(PAGES ? { "mp.devDashSkip": 2 } : {}),
         // A saved limits reading (message 19), as the owner's window held one: Claude's week ended since it was read,
         // Codex's month was read six days ago. Nothing on this machine reads the limits again, so they stay as saved.
         "mp.limits": {
@@ -548,6 +556,21 @@ try {
   // The first seconds: every list says it is being read, never 0 and never the empty words.
   shot("0-first-seconds-reading");
   await settle();
+  if (PAGES) {
+    // Message 23: three pages only, named as the merge asks for them: chat, dashboard, plan.
+    shot("chat");
+    for (const [name, cmd] of [
+      ["dashboard", "fleet-view.dashboard"],
+      ["plan", "fleet-view.go:project:FleetCommand@plan"],
+    ] as const) {
+      for (let i = 0; i < 3; i++) {
+        run(["do", cmd]);
+        await sleep(8000);
+      }
+      shot(name);
+    }
+    throw PAGES_DONE;
+  }
   shot("1-first-mate-chat-history");
   // Herdr's own "Updated to" note shows on this first launch of a new Herdr home, over the window's bottom right
   // corner. The status bar (standard look) or the frame's bottom strip (LCARS look) leaves that corner free.
@@ -781,14 +804,16 @@ try {
   shot("13-an-agents-terminal");
   note(`\nwindow status: ${run(["status"]).stdout.slice(0, 1200)}`);
 } catch (e) {
-  check(
-    false,
-    `the proof ran to its end (${String((e as Error)?.message ?? e)})`,
-  );
+  if (e !== PAGES_DONE)
+    check(
+      false,
+      `the proof ran to its end (${String((e as Error)?.message ?? e)})`,
+    );
 } finally {
   await closeWindow().catch(() => {});
   note(failed ? `${failed} check(s) FAILED` : "all checks passed");
-  writeFileSync(join(out, `checks-${look}.txt`), `${log.join("\n")}\n`);
+  if (!PAGES)
+    writeFileSync(join(out, `checks-${look}.txt`), `${log.join("\n")}\n`);
   rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
 }
 process.exit(failed ? 1 : 0);

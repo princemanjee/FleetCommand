@@ -66,6 +66,29 @@ export function limitFigure(r, { now = Date.now(), canRead = true } = {}) {
   };
 }
 
+/**
+ * The Dashboard's limits panel: { read (when the oldest reading shown was taken, once that is a while ago, else null),
+ * rows }. Claude and Codex are always both there: a row is a bar ({ key, label, pct }) for each window still running,
+ * or, for a provider with none (its window ended, it was never read, or it is signed out), one line in the status
+ * bar's own words ({ key, text, tip }: "Claude limit: not read", "Codex log in"). `L` is the saved `mp.limits`.
+ */
+export function limitPanel(L, { now = Date.now(), canRead = true } = {}) {
+  const rows = [];
+  const ages = [];
+  for (const [key, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
+    const e = L?.[key], w = limitWindows(key, e, L?.checked, now);
+    if (w.wins.length) {
+      if (w.at != null) ages.push(w.at);
+      for (const x of w.wins) rows.push({ key, label: `${name} ${x.label}`, pct: x.pct });
+      continue;
+    }
+    const f = limitFigure({ name, err: e && !e.ok ? e.err : !L ? "Checking…" : null, at: w.at, wins: [], ended: w.ended }, { now, canRead });
+    rows.push({ key, text: f.text, tip: f.tip });
+  }
+  const oldest = ages.length ? Math.min(...ages) : null;
+  return { read: oldest != null && now - oldest > STALE_MS ? `read ${agoText(oldest, now)}` : null, rows };
+}
+
 function agoUntil(reset, now) {
   const m = Math.max(0, Math.round((reset - now) / 60000));
   return m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.round(m / 60)} h` : `in ${Math.round(m / 1440)} d`;
