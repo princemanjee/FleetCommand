@@ -17,6 +17,7 @@
 // use for that Sector (sectorSshHost). Standard library only.
 
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
@@ -52,7 +53,9 @@ import {
   withClient,
 } from "./sector.ts";
 import {
+  ONE_WRITE_BYTES,
   readWholeSectorFile,
+  removeSentFile,
   writeWholeSectorFile,
 } from "./sector-large-file.ts";
 import { safeSshDestination } from "./ssh-target.ts";
@@ -271,23 +274,33 @@ export function sectorSide(client: HcClient, remote: Remote): OtherSide {
         remote.name,
         remoteProgram(process.env),
       );
-      const r = await execOnSector(
-        client,
-        [
-          program,
-          "plan",
-          "swap",
-          "--expect",
-          planTextHash(seen),
-          "--root",
-          remote.path,
-        ],
-        {
-          on: remote.name,
-          timeout: REMOTE_TIMEOUT,
-          input: Buffer.from(text, "utf8"),
-        },
-      );
+      const argv = (...from: string[]) => [
+        program,
+        "plan",
+        "swap",
+        "--expect",
+        planTextHash(seen),
+        ...from,
+        "--root",
+        remote.path,
+      ];
+      const bytes = Buffer.from(text, "utf8");
+      const o = { on: remote.name, timeout: REMOTE_TIMEOUT };
+      let r: Awaited<ReturnType<typeof execOnSector>>;
+      if (bytes.length <= ONE_WRITE_BYTES)
+        r = await execOnSector(client, argv(), { ...o, input: bytes });
+      else {
+        // More than one command's input takes: sent as a file of its own first, which the swap there reads.
+        const name = `plan.sent-${randomUUID()}.json`;
+        const file = remoteFile(remote.path, `.fleet/ledger/${name}`);
+        const at = { on: remote.name, os: remote.os };
+        await writeWholeSectorFile(client, file, bytes, at);
+        try {
+          r = await execOnSector(client, argv("--from", name), o);
+        } finally {
+          await removeSentFile(client, file, at);
+        }
+      }
       const said = Buffer.from(r.stdout).toString("utf8");
       const m = /^plan-swap: (written|changed)\s*$/m.exec(said);
       if (r.code === 0 && m) return m[1] as "written" | "changed";

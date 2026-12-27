@@ -17,8 +17,8 @@ import { psQuote, windowsShellArgv } from "./windows-path.ts";
 /** How often a read starts again when the file changed under it. */
 export const WHOLE_READ_TRIES = 4;
 const RETRY_AFTER_MS = 100;
-/** The largest file sent in one write; the core refuses more than 8 MB. */
-const ONE_WRITE_BYTES = 8_000_000;
+/** The most sent in one write, or as one command's input; the core refuses more than 8 MB of either. */
+export const ONE_WRITE_BYTES = 8_000_000;
 const PART_BYTES = 4_000_000;
 /** Seconds the other machine has to join the parts. */
 const JOIN_TIMEOUT = 120;
@@ -128,6 +128,19 @@ function removeArgv(os: string, files: string[]): string[] {
   return windowsShellArgv(
     `foreach ($p in @(${files.map(psQuote).join(", ")})) { [IO.File]::Delete([IO.Path]::GetFullPath($p)) }; exit 0`,
   );
+}
+
+/** Remove a file this machine sent to a Sector, as well as it can: a failure is not told. */
+export async function removeSentFile(
+  client: HcClient,
+  path: string,
+  o: SectorTarget & { os: string },
+): Promise<void> {
+  const { os, ...target } = o;
+  await execOnSector(client, removeArgv(os, [path]), {
+    ...target,
+    timeout: JOIN_TIMEOUT,
+  }).catch(() => {});
 }
 
 /**
