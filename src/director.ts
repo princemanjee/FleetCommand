@@ -20,6 +20,8 @@
 //   - A Task the owner authorized (`fleetctl task authorize`, task P30.SS1.SH1.T109) goes before every other, starts from
 //     backlog too, and starts in a project whose charter has start = false, where nothing else does. Every rule above
 //     holds for it. While it waits, its mark in the plan says for what.
+//   - Of the others only one its Captain prepared (`fleetctl task prepare`, task P28.SS4.SH1.T1) starts. One left
+//     unprepared too long wakes its Captain once (src/director-prepare.ts). The owner's word needs no preparing.
 // Standard library only.
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -74,6 +76,11 @@ import {
   valueWords,
 } from "./director-overrides.ts";
 import {
+  type PrepareWake,
+  unpreparedLine,
+  wakeForUnprepared,
+} from "./director-prepare.ts";
+import {
   type Raised,
   reviewBlockedTasks,
   type Unblocked,
@@ -84,7 +91,7 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
-import { hasTryItSteps, startsAsScout } from "./dispatch-template.ts";
+import { hasTrySteps, startsAsScout } from "./dispatch-template.ts";
 import {
   type RefusedRoute,
   readRefusedRoutes,
@@ -114,6 +121,7 @@ import { countedPriority, priorityRank } from "./plan-order.ts";
 import {
   findItem,
   isAuthorized,
+  isPrepared,
   type Plan,
   type PlanItem,
   readPlan,
@@ -173,6 +181,10 @@ export interface ReadyTask {
   /** The model its agent template runs, and that template's class: the model caps count it. */
   model?: string;
   modelClass?: string;
+  /** The model it was prepared with (`task prepare --model`): it runs on that and on no other. */
+  askedModel?: string;
+  /** The owner's word starts it though nobody prepared it (task P28.SS4.SH1.T1): the log says so. */
+  unprepared?: true;
   /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
   avoidLocal?: boolean;
   /** The files it says it will change (task P30.SS1.SH1.T92); absent for one that changes none. */
@@ -294,7 +306,11 @@ function routesFor(def: DirectorDef, task: ReadyTask): Route[] {
       task.avoidLocal !== true
     )
       return [
-        { class: def.fallback.class, slot: "local", model: def.fallback.model },
+        {
+          class: def.fallback.class,
+          slot: "local",
+          model: task.askedModel ?? def.fallback.model,
+        },
       ];
     return [{ class: task.namesClass, slot: "cloud" }];
   }
@@ -750,12 +766,17 @@ export function readyForDirector(
         !live(i.id),
     )
     .map((i) => {
-      const cls = namedClassOf(i);
       const tpl = i.agent === undefined ? undefined : templateOf(i.agent);
+      const asked = tpl === undefined ? undefined : i.prepared?.model;
+      // A model belongs to its template's class, so a Task prepared with one goes to no other.
+      const cls =
+        namedClassOf(i) ?? (asked === undefined ? undefined : tpl?.class);
+      const its = asked !== undefined && cls === tpl?.class ? asked : undefined;
       return {
         ...(tpl === undefined
           ? {}
-          : { model: tpl.model, modelClass: tpl.class }),
+          : { model: its ?? tpl.model, modelClass: tpl.class }),
+        ...(its === undefined ? {} : { askedModel: its }),
         spacedock,
         root,
         id: i.id,
@@ -815,7 +836,7 @@ function notReady(plan: Plan, i: PlanItem): string | undefined {
 function missingWords(item: PlanItem): string | undefined {
   const lacks = [
     ...(taskFiles(item.desc) === undefined ? ["file list"] : []),
-    ...(hasTryItSteps(item.desc) ? [] : ["try-it steps"]),
+    ...(hasTrySteps(item) ? [] : ["try-it steps"]),
   ];
   return lacks.length === 0 ? undefined : several(lacks);
 }
@@ -1287,6 +1308,8 @@ export interface DirectorDeps {
   clearTold?: (line: Told | Tried, q: DirectorQuestion) => Promise<void>;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
+  /** Types a line into an orchestrator's terminal while it is idle, and says whether it did (task P28.SS4.SH1.T1). */
+  wakeAgent?: (terminal: Terminal, line: string) => Promise<boolean>;
   log?: (line: string) => void;
   /** Puts one line in the owner's chat (task P10.SS1.SH1.T185); default: the FleetCommand spacedock's chat. */
   postOwner?: (line: string) => Promise<void>;
@@ -1322,6 +1345,8 @@ export interface PassResult {
   closedQuestions?: string[];
   /** The charter's `director_wait_minutes`. */
   waitMinutes?: number;
+  /** Who was woken this pass to prepare Tasks that stood ready too long (task P28.SS4.SH1.T1). */
+  prepareWakes?: PrepareWake[];
 }
 
 /** The `[director]` of the first registered spacedock whose charter has one, with the spacedocks that opt in. */
@@ -1740,6 +1765,7 @@ export async function runDirectorPass(
       ),
   );
   const ready: ReadyTask[] = [];
+  const unprepared: ReadyTask[] = [];
   const unplanned: Skip[] = [];
   const unread: { name: string; root: string }[] = [];
   const plans = new Map<string, Plan>();
@@ -1808,6 +1834,15 @@ export async function runDirectorPass(
       }
       const local = cloudOnly.has(taskKey(t)) ? { avoidLocal: true } : {};
       const item = findItem(plan, t.id);
+      if (!isPrepared(item)) {
+        // The owner's word starts it all the same: nothing stands still after that press.
+        if (t.authorized !== true) {
+          unprepared.push(t);
+          unplanned.push({ task: t, why: unpreparedLine(t.id) });
+          continue;
+        }
+        t.unprepared = true;
+      }
       if (startsAsScout(d.root, item)) {
         ready.push({ ...t, ...local });
         continue;
@@ -2020,6 +2055,17 @@ export async function runDirectorPass(
   // Before the starts, which take a minute each: the owner reads it now.
   await writeSaid();
   said.clear();
+  result.prepareWakes = await wakeForUnprepared({
+    fleetHome,
+    now,
+    waitMinutes: def.prepare_wait_minutes,
+    docks: settings.docks.map((d) => ({ ...d, plan: plans.get(d.root) })),
+    unprepared: unprepared.map((t) => ({ spacedock: t.spacedock, id: t.id })),
+    terminals: listed.terminals,
+    ...(deps.wakeAgent === undefined ? {} : { wakeAgent: deps.wakeAgent }),
+    note: (root, kind, data) => note(root, kind, data, fleetHome),
+    ...(deps.log === undefined ? {} : { log: deps.log }),
+  });
 
   const startTask =
     deps.startTask ??
@@ -2079,7 +2125,7 @@ export async function runDirectorPass(
         SUPERVISOR_STARTED_KIND,
         {
           task: s.task.id,
-          why: `started on ${s.machine} as ${s.class}${s.model === undefined ? "" : ` (${s.model})`}: ${s.why}`.slice(
+          why: `started ${s.task.unprepared === true ? "unprepared, on the owner's word, " : ""}on ${s.machine} as ${s.class}${s.model === undefined ? "" : ` (${s.model})`}: ${s.why}`.slice(
             0,
             1000,
           ),
@@ -2178,7 +2224,7 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
     );
   for (const s of r.started)
     out.push(
-      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}: ${s.why}`,
+      `${dryRun ? "would start" : "started"} ${s.task.id}${s.task.unprepared === true ? " (not prepared; the owner's word starts it)" : ""} on ${s.machine} as ${s.class}: ${s.why}`,
     );
   for (const f of r.failed)
     out.push(

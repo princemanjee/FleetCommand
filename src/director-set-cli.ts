@@ -220,6 +220,7 @@ export function directorView(path: string, fleetHome: string) {
     fallback: d.fallback ?? null,
     login_check_minutes: d.login_check_minutes,
     director_wait_minutes: d.director_wait_minutes,
+    prepare_wait_minutes: d.prepare_wait_minutes,
     machines: d.machines,
     overrides: Array.isArray(raw) ? raw : [],
     // Routes with empty done reports (task P10.SS1.SH1.T189); an off one gets no new build Task.

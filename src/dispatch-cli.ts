@@ -136,6 +136,8 @@ function pickTemplate(
       warnings: string[];
       missingSkills: string[];
       installedPlugins: string[];
+      /** The model the Task was prepared with, when the template is the Task's own (task P28.SS4.SH1.T1). */
+      model?: string;
     }
   | undefined {
   const repoRoot = findRepoRoot(repoArg, { home: o.home });
@@ -170,6 +172,9 @@ function pickTemplate(
     ],
     missingSkills: skills.missing.map((m) => m.name),
     installedPlugins: skills.installed,
+    ...(choice.source === "task" && item.prepared?.model !== undefined
+      ? { model: item.prepared.model }
+      : {}),
   };
 }
 
@@ -291,6 +296,12 @@ export async function runDispatchCommand(
       o,
     );
     const template = picked?.template;
+    // A model is one class's: on another class the prepared one says nothing.
+    const model =
+      str("model") ??
+      (str("class") === undefined || str("class") === template?.class
+        ? picked?.model
+        : undefined);
     const run =
       picked === undefined
         ? undefined
@@ -298,7 +309,7 @@ export async function runDispatchCommand(
             picked.template,
             {
               ...(str("class") === undefined ? {} : { class: str("class") }),
-              ...(str("model") === undefined ? {} : { model: str("model") }),
+              ...(model === undefined ? {} : { model }),
             },
             findShipClass,
             picked.source === "fallback",

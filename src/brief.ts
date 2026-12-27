@@ -284,6 +284,16 @@ export function renderBrief(input: BriefInput): string {
   const skills = input.skills ?? item.skills ?? [];
   if (skills.length > 0) lines.push(`  skills: ${skills.join(", ")}`);
   if (item.desc !== "") lines.push(`  ${item.desc}`);
+  // What the layer above gave it with `fleetctl task prepare` (task P28.SS4.SH1.T1).
+  const read = item.prepared?.read ?? [];
+  if (item.prepared !== undefined)
+    lines.push(
+      "",
+      "Read first",
+      ...(read.length === 0
+        ? ["  nothing beyond this brief and the project's own instructions"]
+        : read.map((r) => `  ${r}`)),
+    );
   const scan = rea ? item.findings : undefined;
   const grill = isGrillTask(plan, item);
   if (scan !== undefined) lines.push("", ...scanStages(scan, item.program));
@@ -319,6 +329,11 @@ export function renderBrief(input: BriefInput): string {
         ? reaDone(item.id)
         : BRIEF_TEMPLATES.done[kind])
     lines.push(`  ${l}`);
+  if (item.prepared !== undefined)
+    lines.push(
+      "  Try it: run each step yourself; the work is judged by them.",
+      ...item.prepared.try.map((s, i) => `    ${i + 1}. ${s}`),
+    );
   const text = `${lines.join("\n")}\n`;
   return input.sitrep === undefined ? text : insertSitrep(text, input.sitrep);
 }
