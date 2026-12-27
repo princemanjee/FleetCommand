@@ -67,6 +67,20 @@ import {
 } from "../src/window-check.ts";
 import { selfTest } from "../src/window-check-breaks.ts";
 import {
+  type ButtonRule,
+  type ButtonsRow,
+  buttonFindings,
+  type Control,
+  findAll,
+  judgePress,
+  type Pressed,
+  RULES,
+  ruleFor,
+  SETTLE,
+  type Step,
+  unwritten,
+} from "../src/window-check-buttons.ts";
+import {
   putFault,
   sawFault,
   WINDOW_FAULTS,
@@ -115,7 +129,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, and writes report.html; exits 1 when a page is red or not proven)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|all|none] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -204,11 +218,11 @@ export async function runWindowCheck(
     return 0;
   }
   // A word the command does not know is refused before anything is started.
-  const known = ["--out", "--page", "--look", "--keep"];
+  const known = ["--out", "--page", "--look", "--press", "--keep"];
   const unknown = argv.find(
     (a, i) =>
       !known.includes(a) &&
-      !["--out", "--page", "--look"].includes(argv[i - 1] as string),
+      !["--out", "--page", "--look", "--press"].includes(argv[i - 1] as string),
   );
   if (unknown !== undefined) {
     io.err(`window check: ${unknown} is not an option`);
@@ -243,6 +257,14 @@ export async function runWindowCheck(
       );
       return 2;
     }
+  }
+  // What is pressed: "page" the pages' own buttons, "all" also those of the frame around them, "none" nothing.
+  if (
+    argv.includes("--press") &&
+    !["page", "all", "none"].includes(option(argv, "--press") ?? "")
+  ) {
+    io.err("window check: --press takes page, all or none");
+    return 2;
   }
   if (process.env[STORE] || process.env[INNER]) {
     const named = nameNotHidden();
@@ -291,6 +313,15 @@ export async function runWindowCheck(
       `#!/bin/sh\nexec ${self.map((a) => `'${a}'`).join(" ")} "$@"\n`,
     );
     chmodSync(join(bin, "fleetctl"), 0o755);
+    // A button that opens a link or a folder runs one of these. Pressed by the check it must open nothing on the
+    // person's screen, so each is a stand-in that writes down what it was given.
+    for (const opener of ["open", "xdg-open", "osascript", "pbcopy"]) {
+      writeFileSync(
+        join(bin, opener),
+        `#!/bin/sh\necho "$*" >> '${join(tree, "opened.log")}'\n`,
+      );
+      chmodSync(join(bin, opener), 0o755);
+    }
   }
   const env: Env = { ...process.env };
   for (const name of [
@@ -669,6 +700,7 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
   const appHome = process.env.HERDR_APP_HOME as string;
   const only = option(argv, "--page")?.split(",");
   const looks = (option(argv, "--look") ?? "plain,dark").split(",");
+  const pressing = option(argv, "--press") ?? (only ? "page" : "all");
   const t0 = Date.now();
   const notes: string[] = [];
   const note = (s: string) => {
@@ -1384,7 +1416,14 @@ local_allowed = false
       join(appHome, "window.json"),
       JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1100] }),
     );
+    // The run's own `open` is a stand-in that opens nothing (see above); the window itself needs the real one.
+    const realOpen = ((program: string, ...rest: [string[], object]) =>
+      spawnSync(
+        program === "open" ? "/usr/bin/open" : program,
+        ...rest,
+      )) as unknown as typeof spawnSync;
     pw = openProofWindow({
+      spawnSync: realOpen,
       app,
       env: env1,
       appHome,
@@ -1463,6 +1502,66 @@ local_allowed = false
     }).filter((p) => !only || only.includes(p.id));
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
     type PageOf = (typeof pages)[number];
+    /** What Herdr has open over the window (dialogs, menus, notices), by the name of the mod that draws it. */
+    const overlaysNow = (): string[] => {
+      try {
+        return (
+          (JSON.parse(sh(app, ["status"]).stdout) as { overlays?: string[] })
+            .overlays ?? []
+        );
+      } catch {
+        return [];
+      }
+    };
+    /** Record the window as it is now: a picture, and the words and controls of every part after it. */
+    const take = async (
+      second: number,
+      picture: string,
+      from = Date.now(),
+    ): Promise<Capture> => {
+      const r = sh(app, ["shot", join(out, picture)]);
+      const tookAt = Math.round((Date.now() - from) / 100) / 10;
+      const taken = r.status === 0 && existsSync(join(out, picture));
+      if (!taken) {
+        note(`${picture}: no picture: ${r.stderr.trim()}`);
+        runFaults.push(`${picture} was not taken`);
+      }
+      const all = await words();
+      const clock = wordsAt;
+      // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
+      const noChat = Boolean(shared()["mp.chatHidden"]);
+      const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
+      // This repo is public: a page that shows this computer's name, the person's name or home folder gets no
+      // picture, and those words are blanked. The page's row says so, in red.
+      let withheld: string | undefined;
+      const blank = (w: string, p: Part) => {
+        const low = w.toLowerCase();
+        if (!never.some((s) => low.includes(s))) return w;
+        withheld ??= `the ${partName(p.part)} showed this computer's name, or the name or home folder of the person using it`;
+        return "<withheld>";
+      };
+      for (const p of parts) {
+        p.words = p.words.map((w) => blank(w, p));
+        for (const c of p.controls ?? []) {
+          c.name = blank(c.name, p);
+          if (c.label !== undefined) c.label = blank(c.label, p);
+          if (c.tip !== undefined) c.tip = blank(c.tip, p);
+          if (c.value !== undefined) c.value = blank(c.value, p);
+        }
+      }
+      if (withheld !== undefined) rmSync(join(out, picture), { force: true });
+      return {
+        second,
+        at: tookAt,
+        picture: withheld === undefined && taken ? picture : "",
+        ...(withheld === undefined ? {} : { withheld }),
+        ...(clock === undefined ? {} : { clock }),
+        parts,
+        cut: [],
+        overlays: overlaysNow(),
+        ...(noChat ? { hidden: ["chat"] } : {}),
+      };
+    };
     /** Open one page and record it at each second. `name` begins the pictures' file names. */
     const visit = async (spec: PageOf, name = spec.id): Promise<Capture[]> => {
       for (const c of spec.first ?? []) {
@@ -1481,37 +1580,10 @@ local_allowed = false
       for (const second of SECONDS) {
         const wait = from + second * 1000 - Date.now();
         if (wait > 0) await sleep(wait);
-        const picture = `${name}-${second}s.png`;
-        const r = sh(app, ["shot", join(out, picture)]);
-        const tookAt = Math.round((Date.now() - from) / 100) / 10;
-        const taken = r.status === 0 && existsSync(join(out, picture));
-        if (!taken) {
-          note(`${picture}: no picture: ${r.stderr.trim()}`);
-          runFaults.push(`${picture} was not taken`);
-        }
-        const all = await words();
-        const clock = wordsAt;
-        // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
-        const noChat = Boolean(shared()["mp.chatHidden"]);
-        const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
-        // This repo is public: a page that shows this computer's name, the person's name or home folder gets no
-        // picture, and those words are blanked. The page's row says so, in red.
-        let withheld: string | undefined;
-        for (const p of parts)
-          p.words = p.words.map((w) => {
-            const low = w.toLowerCase();
-            if (!never.some((s) => low.includes(s))) return w;
-            withheld ??= `the ${partName(p.part)} showed this computer's name, or the name or home folder of the person using it`;
-            return "<withheld>";
-          });
-        if (withheld !== undefined) rmSync(join(out, picture), { force: true });
+        const shot = await take(second, `${name}-${second}s.png`, from);
         const now = cuts();
         captures.push({
-          second,
-          at: tookAt,
-          picture: withheld === undefined && taken ? picture : "",
-          ...(withheld === undefined ? {} : { withheld }),
-          ...(clock === undefined ? {} : { clock }),
+          ...shot,
           // The status bar counts the values this window holds. It reads some kinds only for the page that is open
           // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
           // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).
@@ -1522,9 +1594,7 @@ local_allowed = false
                 },
               }
             : {}),
-          parts,
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
-          ...(noChat ? { hidden: ["chat"] } : {}),
         });
       }
       for (const undo of spec.after ?? []) sh(app, ["do", undo]);
@@ -1546,6 +1616,7 @@ local_allowed = false
     const modDir = join(appHome, "mods", "fleet-view");
     const openWindow = async () => {
       pw = openProofWindow({
+        spawnSync: realOpen,
         app,
         env: env1,
         appHome,
@@ -2092,6 +2163,235 @@ local_allowed = false
         .join(", ")}`,
     );
 
+    // ---- every button. Last in the window: a press changes the made-up fleet (a decision is answered, a bug is
+    // closed), and everything above was read before that.
+    const buttons = new Map<string, ButtonsRow>();
+    if (pressing !== "none") {
+      if (looks.some((l) => LOOKS.some((x) => x.id === l))) {
+        sh(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
+        await sleep(5000);
+      }
+      const pressFile = join(dirname(wordsFile), "window-press.json");
+      const openedFile = join(tree, "opened.log");
+      const opened = () =>
+        existsSync(openedFile)
+          ? readFileSync(openedFile, "utf8").split("\n").filter(Boolean)
+          : [];
+      type Answer = {
+        tag?: string;
+        ok?: boolean;
+        error?: string;
+        out?: { url?: string; clipboard?: string }[];
+      };
+      /** Press one control of the window. The window answers once the page's own code has run. */
+      const press = async (step: Step): Promise<Answer> => {
+        const tag = `p${++tagN}`;
+        sh(app, [
+          "do",
+          `fleet-view.words:press:${JSON.stringify({ ...step, tag })}`,
+        ]);
+        for (let i = 0; i < 160; i++) {
+          try {
+            const a = JSON.parse(readFileSync(pressFile, "utf8")) as Answer;
+            if (a.tag === tag) return a;
+          } catch {
+            // not written yet, or half written
+          }
+          // A hidden window now and then lets its work wait until a picture is asked for.
+          if (i % 40 === 39) sh(app, ["shot", join(tree, "first-draw.png")]);
+          await sleep(50);
+        }
+        return { error: "the window did not answer the press within 8 s" };
+      };
+      /** The parts as they are drawn now; the picture is thrown away. */
+      const look = async () => {
+        sh(app, ["shot", join(tree, "first-draw.png")]);
+        return words();
+      };
+      /** The controls a step names, waited for: a page may still be reading. */
+      const waitFor = async (step: Step): Promise<Control[]> => {
+        for (const until = Date.now() + 8000; ; await sleep(250)) {
+          const found = findAll(await look(), step);
+          if (found.length > 0 || Date.now() > until) return found;
+        }
+      };
+      const OVER = [
+        "form",
+        "palette",
+        "pmenu",
+        "termpeek",
+        "termshell",
+        "waste",
+        "tour",
+      ];
+      /** The page as it is when it is opened, with no dialog over it. */
+      const reset = async (spec: PageOf) => {
+        for (let i = 0; i < 4; i++) {
+          const over =
+            (await look()).some((p) => OVER.includes(p.part)) ||
+            overlaysNow().some((o) => o !== "fleet-view");
+          if (!over) break;
+          sh(app, ["do", "overlay.close"]);
+          await sleep(200);
+        }
+        sh(app, ["do", spec.go]);
+        await sleep(300);
+      };
+      const at = {
+        shop: [shop, env1],
+        docs: [docs, env1],
+        site: [site, env2],
+      } as const;
+      const errorsNow = () => {
+        try {
+          return (
+            (JSON.parse(sh(app, ["status"]).stdout) as { errors?: unknown[] })
+              .errors ?? []
+          ).map((e) => (typeof e === "string" ? e : JSON.stringify(e)));
+        } catch {
+          return [];
+        }
+      };
+      let shotN = 0;
+      const pressAll = async (
+        id: string,
+        spec: PageOf,
+        captures: Capture[],
+      ) => {
+        const row: ButtonsRow = {
+          pressed: [],
+          skipped: [],
+          alike: new Map(),
+          unwritten: [],
+          notSeen: [],
+        };
+        buttons.set(id, row);
+        const shots: Capture[] = [...captures];
+        const once = async (rule: ButtonRule, name: string): Promise<void> => {
+          await reset(spec);
+          const steps: Step[] = [
+            ...(rule.first ?? []),
+            {
+              part: rule.part,
+              name,
+              ...(rule.text === undefined ? {} : { text: rule.text }),
+              ...(rule.key === undefined ? {} : { key: rule.key }),
+            },
+          ];
+          for (const [i, step] of steps.entries()) {
+            const found = await waitFor(step);
+            const control = found[0];
+            const last = i === steps.length - 1;
+            if (control === undefined) {
+              if (last) row.notSeen.push(rule);
+              else
+                row.pressed.push({
+                  rule,
+                  control: { kind: "control", name: rule.name },
+                  out: [],
+                  wrong: [
+                    `"${step.name}", which is pressed before it, is not on the ${step.part}`,
+                  ],
+                });
+              return;
+            }
+            if (!last) {
+              const a = await press({ ...step, name: control.name });
+              if (a.error !== undefined)
+                note(`${id}: "${control.name}" before ${name}: ${a.error}`);
+              await sleep(300);
+              continue;
+            }
+            if (rule.each && name === rule.name && found.length > 1) {
+              // Each of the kind by its own name; the page is opened again for each.
+              for (const c of found) await once(rule, c.name);
+              return;
+            }
+            if (!rule.each && found.length > 1)
+              row.alike.set(rule, found.length - 1);
+            const stem = `press-${id}-${String(++shotN).padStart(3, "0")}`;
+            const had = errorsNow();
+            const was = opened().length;
+            const before = await take(0, `${stem}-before.png`);
+            const said = await press({ ...step, name: control.name });
+            const from = Date.now();
+            await sleep((rule.wait === undefined ? SETTLE : 0.5) * 1000);
+            let after: Capture;
+            let wrong: string[];
+            // What must hold may take a moment (a dialog that reads, an answer fleetctl writes down): the window is
+            // looked at until it does, or until the rule's time is over.
+            for (;;) {
+              after = await take(
+                Math.round((Date.now() - from) / 1000),
+                `${stem}-after.png`,
+                from,
+              );
+              const f = rule.after?.fleetctl;
+              const where = at[f?.at ?? "shop"];
+              const answer = f
+                ? fc(f.args, where[0], where[1]).text
+                : undefined;
+              const out = [
+                ...(said.out ?? []),
+                ...opened()
+                  .slice(was)
+                  .map((url) => ({ url })),
+              ];
+              wrong = [
+                ...(said.error === undefined ? [] : [said.error]),
+                ...judgePress(rule, before, after, out, answer),
+                ...errorsNow()
+                  .filter((e) => !had.includes(e))
+                  .map((e) => `the window says an error: ${e.slice(0, 200)}`),
+              ];
+              row.pressed = row.pressed.filter((p) => p.before !== before);
+              row.pressed.push({ rule, control, before, after, out, wrong });
+              if (wrong.length === 0) break;
+              if (Date.now() - from > (rule.wait ?? 3) * 1000) break;
+              await sleep(400);
+            }
+            shots.push(before, after);
+          }
+        };
+        for (const rule of RULES.filter((r) => r.page === id)) {
+          if (rule.skip !== undefined) continue;
+          await once(rule, rule.name);
+        }
+        // What is drawn and not pressed, with the reason that is written for it.
+        const seen = new Set<string>();
+        for (const c of shots)
+          for (const p of c.parts)
+            for (const control of p.controls ?? []) {
+              const rule = ruleFor(id, p.part, control);
+              const key = `${p.part.split(" ")[0]}|${control.name}`;
+              if (rule?.skip === undefined || rule.page !== id || seen.has(key))
+                continue;
+              seen.add(key);
+              if (row.skipped.some((s) => s.rule === rule)) {
+                row.alike.set(rule, (row.alike.get(rule) ?? 0) + 1);
+                continue;
+              }
+              row.skipped.push({ rule, control });
+            }
+        for (const rule of RULES)
+          if (
+            rule.page === id &&
+            rule.skip !== undefined &&
+            !row.skipped.some((s) => s.rule === rule)
+          )
+            row.notSeen.push(rule);
+        row.unwritten = unwritten(id, shots);
+        const wrong = row.pressed.filter((p: Pressed) => p.wrong.length > 0);
+        note(
+          `${id}: ${row.pressed.length} controls pressed, ${wrong.length} did not do what is written; ${row.skipped.length} kinds not pressed; ${row.unwritten.length} with no written expectation`,
+        );
+      };
+      for (const r of [...results])
+        await pressAll(r.spec.id, r.spec as PageOf, r.captures);
+      if (pressing === "all" && results[0] !== undefined)
+        await pressAll("frame", results[0].spec as PageOf, []);
+    }
+
     await end();
     note("closed: the window, the store and both cores");
     // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text
@@ -2131,6 +2431,12 @@ local_allowed = false
       const again = judgeRun(rows, truth, known).rows;
       sameTwice(firstRows, again);
       report.rows.push(...again);
+    }
+    for (const [id, b] of buttons) {
+      const row = report.rows.find((r) => r.spec.id === id);
+      if (row === undefined) continue;
+      row.buttons = b;
+      row.findings.push(...buttonFindings(b));
     }
     for (const p of noRow) {
       const row = report.rows.find(

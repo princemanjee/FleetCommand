@@ -6,6 +6,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import type { Capture, Part } from "../src/window-check.ts";
+import {
+  type ButtonRule,
+  type ButtonsRow,
+  badRules,
+  buttonFindings,
+  judgePress,
+  named,
+  RULES,
+  ruleFor,
+  unwritten,
+} from "../src/window-check-buttons.ts";
 import {
   notifyCalls,
   resetSharedStore,
@@ -260,6 +272,50 @@ describe("the press command", () => {
     expect(got).toEqual(["now Yes", "sent Yes", "key cmd-escape escape"]);
   });
 
+  it("typed text reaches the page once, also from a field that says nothing when its text is set", async () => {
+    const m = await checkWindow();
+    const got: string[] = [];
+    const quiet = m.TextareaState.new({ placeholder: "Own words" } as Any);
+    // As the runtime's long field: a text set from code is kept, and no change is told.
+    quiet.set_value = (x: string) => {
+      quiet.value = () => x;
+    };
+    quiet.on("change", () => got.push(`long ${quiet.value()}`));
+    const st = m.InputState.new({ placeholder: "Reply" } as Any);
+    st.on("change", () => got.push(`short ${st.value()}`));
+    const at = part("form", () =>
+      div()
+        .child((m.Textarea.new as Any)(quiet))
+        .child((m.Input.new as Any)(st)),
+    );
+    at.draw();
+    await press(at, { part: "form", name: "field:Own words", text: "Both" });
+    await press(at, { part: "form", name: "field:Reply", text: "Yes" });
+    expect(got).toEqual(["long Both", "short Yes"]);
+  });
+
+  it("answers though the pressed part closed itself and its clock with it", async () => {
+    await checkWindow();
+    const page = part("view bugs", () => div().id("page"));
+    page.draw();
+    const at = part("form", () =>
+      div()
+        .id("cancel")
+        .on_click(() => new Promise(() => {})),
+    );
+    at.draw();
+    const answer = words.sayWords(
+      `press:${JSON.stringify({ tag: "c", part: "form", name: "cancel" })}`,
+    );
+    // The press closes the dialog: what it still had on its clock never comes, and only the page's clock runs on.
+    at.cx.timer.after = () => undefined;
+    at.tick();
+    const clock = setInterval(() => page.tick(), 100);
+    await answer;
+    clearInterval(clock);
+    expect(read("window-press.json")).toMatchObject({ tag: "c", ok: true });
+  });
+
   it("opens a menu by its trigger, and a press elsewhere closes an open one", async () => {
     const m = await checkWindow();
     const did: string[] = [];
@@ -372,5 +428,131 @@ describe("the press command", () => {
     expect(notifyCalls).toMatchObject([
       { title: "Press command refused", body: words.PRESS_REFUSED },
     ]);
+  });
+});
+
+// ---- the check's side: what is written down for each control, and what is held against it
+const drawn = (name: string, words: string[], controls: string[] = []): Part =>
+  ({
+    part: name,
+    words,
+    controls: controls.map((c) => ({ kind: "button", name: c })),
+  }) as unknown as Part;
+const shot = (...parts: Part[]): Capture =>
+  ({ second: 1, picture: "", parts }) as unknown as Capture;
+const rule = (more: Partial<ButtonRule>): ButtonRule => ({
+  page: "bugs",
+  part: "view",
+  name: "mp-bug-new",
+  what: "Report a bug",
+  see: "A form opens.",
+  after: { opens: "form" },
+  ...more,
+});
+const nothing = (more: Partial<ButtonsRow>): ButtonsRow => ({
+  pressed: [],
+  skipped: [],
+  alike: new Map(),
+  unwritten: [],
+  notSeen: [],
+  ...more,
+});
+
+describe("a control with no written expectation is a fault", () => {
+  it("says a new button by name, once, and is quiet about one that is written", () => {
+    const page = shot(drawn("view bugs", ["Bugs"], ["mp-bug-new", "mp-bug-x"]));
+    const found = unwritten("bugs", [page, page], [rule({})]);
+    expect(found.map((f) => f.control.name)).toEqual(["mp-bug-x"]);
+    const said = buttonFindings(nothing({ unwritten: found }));
+    expect(said.map((f) => f.text)).toEqual([
+      'the button "mp-bug-x" has no written expectation',
+    ]);
+    expect(said[0]?.level).toBeUndefined(); // a fault, not a thing left open
+  });
+
+  it("a line for another page or another part does not cover it", () => {
+    const page = shot(drawn("view bugs", [], ["mp-bug-new"]));
+    expect(unwritten("bugs", [page], [rule({ page: "tasks" })])).toHaveLength(
+      1,
+    );
+    expect(unwritten("bugs", [page], [rule({ part: "form" })])).toHaveLength(1);
+    expect(unwritten("bugs", [page], [rule({ page: "frame" })])).toEqual([]);
+  });
+
+  it("the page's own line goes before the frame's, and * stands for any text", () => {
+    const wide = rule({ page: "frame", name: "mp-bug-*" });
+    const own = rule({});
+    const c = { kind: "button", name: "mp-bug-new" };
+    expect(ruleFor("bugs", "view bugs", c, [wide, own])).toBe(own);
+    expect(named("mp-bug-*", "mp-bug-p-all")).toBe(true);
+    expect(named("mp-bug-?", "mp-bug-x")).toBe(false); // only * is special
+    expect(named("mp-bug", "mp-bug-x")).toBe(false);
+  });
+
+  it("a line whose control is nowhere is left open, never passed over", () => {
+    const [f] = buttonFindings(nothing({ notSeen: [rule({})] }));
+    expect(f?.level).toBe("unproven");
+  });
+});
+
+describe("what a press must bring", () => {
+  const before = shot(drawn("view bugs", ["Bugs", "Open 2"]));
+  it("says a dialog or a page that did not open, and a text that is missing", () => {
+    expect(judgePress(rule({}), before, before)).toEqual([
+      "the form did not open",
+    ]);
+    const form = shot(drawn("view bugs", []), drawn("form bug", ["Title"]));
+    expect(judgePress(rule({}), before, form)).toEqual([]);
+    expect(
+      judgePress(rule({ after: { page: "map" } }), before, before),
+    ).toHaveLength(1);
+    const r = rule({ after: { shows: ["Open 1"], lacks: ["Open 2"] } });
+    expect(judgePress(r, before, before)).toHaveLength(2);
+    expect(judgePress(r, before, shot(drawn("view bugs", ["Open 1"])))).toEqual(
+      [],
+    );
+  });
+
+  it("a button that does nothing is wrong", () => {
+    const r = rule({ after: { changes: "view" } });
+    expect(judgePress(r, before, before)).toEqual([
+      "nothing changed on the view",
+    ]);
+  });
+
+  it("fleetctl must agree, and an answer that was not asked for is wrong too", () => {
+    const r = rule({
+      after: { fleetctl: { args: ["hold", "list"], lacks: "Which way?" } },
+    });
+    expect(judgePress(r, before, before, [], "Which way?")).toHaveLength(1);
+    expect(judgePress(r, before, before, [], "[]")).toEqual([]);
+    expect(judgePress(r, before, before)).toHaveLength(1);
+  });
+
+  it("typed text must stand in the field", () => {
+    const r = rule({ name: "field:Title", text: "It breaks", after: {} });
+    const field = (value?: string) =>
+      shot({
+        part: "view bugs",
+        words: [],
+        controls: [{ kind: "field", name: "field:Title", value }],
+      } as unknown as Part);
+    expect(judgePress(r, before, field())).toHaveLength(1);
+    expect(judgePress(r, before, field("It breaks"))).toEqual([]);
+  });
+});
+
+describe("the written lines themselves", () => {
+  it("each says what it is, what to see and what is held against it", () => {
+    expect(RULES.length).toBeGreaterThan(0);
+    expect(badRules()).toEqual([]);
+  });
+
+  it("a line that would excuse any button, stands twice, or holds nothing is refused", () => {
+    expect(badRules([rule({ name: "*" })])).toHaveLength(1);
+    expect(badRules([rule({}), rule({})])).toHaveLength(1);
+    expect(badRules([rule({ after: {} })])).toHaveLength(1);
+    const skipped = rule({ after: undefined, skip: "a system window" });
+    expect(badRules([skipped])).toEqual([]);
   });
 });

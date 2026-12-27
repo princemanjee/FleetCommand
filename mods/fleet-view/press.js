@@ -17,6 +17,16 @@ const NONE = { shift: false, control: false, alt: false, platform: false, functi
 const AT = { x: 400, y: 300 };
 /** How often a part looks whether something is to be pressed on it. */
 export const LOOK_MS = 100;
+/** How long typed text has to reach the page by itself. */
+const TYPED_MS = 200;
+/** How long a press waits for what it started. */
+const WAIT_MS = 1500;
+/** Waits that are over at a time. Any part's clock ends them: the pressed part may have closed itself, clock and all. */
+const LATER = [];
+const later = (ms) => new Promise((ok) => { LATER.push({ at: Date.now() + ms, ok }); });
+function endWaits() {
+  for (let i = LATER.length - 1; i >= 0; i--) if (LATER[i].at <= Date.now()) LATER.splice(i, 1)[0].ok();
+}
 
 /** What is known of an element: kept on the element itself, so it goes when the draw's elements go. */
 const rec = (el) => (el.__press ??= { kids: [] });
@@ -89,9 +99,14 @@ export function hookMakers({ Popover, Input, Textarea, InputState, TextareaState
   for (const S of [InputState, TextareaState]) wrap(S, (st, o) => {
     try {
       const on = st.on;
-      const kept = { hint: String(o?.placeholder ?? ""), many: S === TextareaState, submit: [] };
+      const kept = { hint: String(o?.placeholder ?? ""), many: S === TextareaState, submit: [], change: [], heard: 0 };
       Object.defineProperty(st, "__press", { value: kept, enumerable: false });
-      st.on = function (event, f) { if (event === "submit") kept.submit.push(f); return on.call(this, event, f); };
+      st.on = function (event, f) {
+        if (event === "submit") kept.submit.push(f);
+        if (event !== "change") return on.call(this, event, f);
+        kept.change.push(f);
+        return on.call(this, event, function (...a) { kept.heard++; return f.apply(this, a); });
+      };
     } catch {}
     return st;
   });
@@ -115,6 +130,9 @@ function drawn(el, root) {
 }
 const inMenu = (el) => { for (let x = el; x; x = x.__press?.up) if (x.__press?.slot === "content") return true; return false; };
 
+/** What stands in a field, so that the check sees what it typed. The fleet of a check is made up: nothing in it is private. */
+const valueOf = (st) => { try { const v = st.value(); return v ? { value: String(v).slice(0, 200) } : {}; } catch { return {}; } };
+
 /** Every control a part's last finished draw put on the screen: [{ name, kind, label, tip }] with its element. */
 export function controlsOf(e) {
   const out = [];
@@ -133,7 +151,7 @@ export function controlsOf(e) {
     const press = r.down?.left && !onlyStops(r.down.left) ? r.down.left : null;
     if (r.field) {
       const st = r.field.__press;
-      add(el, "field", r.id ?? `field:${st?.hint || (st?.many ? "long text" : "text")}`, { ...(st?.hint ? { label: st.hint } : {}) });
+      add(el, "field", r.id ?? `field:${st?.hint || (st?.many ? "long text" : "text")}`, { ...(st?.hint ? { label: st.hint } : {}), ...valueOf(r.field) });
     }
     if (r.click) add(el, inMenu(el) ? "menu item" : "button", base || "no name", said);
     else if (press) add(el, "press", base || "no name", said);
@@ -203,7 +221,16 @@ function act(e, job, cx, waits) {
   if (c.kind === "field") {
     const st = r.field;
     st.focus?.();
-    if (job.text !== undefined) st.set_value(String(job.text));
+    if (job.text !== undefined) {
+      const kept = st.__press, was = kept?.heard;
+      st.set_value(String(job.text));
+      // A key a person types always tells the page the text changed. A text set from code does so later, and in a long
+      // field not at all: the page then hears it from here.
+      if (kept?.change.length) waits.push(new Promise((ok) => cx.timer.after(TYPED_MS, (c) => {
+        if (kept.heard === was) for (const f of kept.change) f({}, insideOnly(c));
+        ok();
+      })));
+    }
     if (job.key === "enter") for (const f of st.__press?.submit ?? []) { const p = f({ secondary: false, shift: false }, insideOnly(cx)); if (typeof p?.then === "function") waits.push(p); }
     return;
   }
@@ -251,7 +278,7 @@ export function watchPart(v, e, words) {
     // when the window's code was loaded again is started again.
     if (!held.lookAt || now - held.lookAt > 5000) {
       held.lookAt = now;
-      try { cx.timer.every(LOOK_MS, (c) => { held.lookAt = Date.now(); runJobs(held, c); }); } catch {}
+      try { cx.timer.every(LOOK_MS, (c) => { held.lookAt = Date.now(); endWaits(); runJobs(held, c); }); } catch {}
     }
     const el = was.call(this, cx);
     if (held.next) held.next.root = el;
@@ -268,7 +295,7 @@ function runJobs(e, cx) {
     try { act(e, job, cx, waits); } catch (x) { error = String(x?.message ?? x); }
     try { cx.notify(); } catch {}
     // What a press started and hands back is waited for a while: the answer says whether it failed.
-    const wait = waits.length ? Promise.race([Promise.all(waits).then(() => undefined, (x) => String(x?.message ?? x)), new Promise((ok) => { try { cx.timer.after(1500, () => ok()); } catch { ok(); } })]) : Promise.resolve();
+    const wait = waits.length ? Promise.race([Promise.all(waits).then(() => undefined, (x) => String(x?.message ?? x)), later(WAIT_MS)]) : Promise.resolve();
     wait.then((late) => job.done({ ok: !(error ?? late), ...(error ?? late ? { error: error ?? late } : {}), out: OUT.slice() }));
   }
 }
