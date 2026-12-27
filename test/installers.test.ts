@@ -516,7 +516,7 @@ function install(args: string[], m: Machine = {}) {
 /** The output without the throwaway folder's own path: its random name can hold any three letters. */
 const withoutBox = (out: string) => out.replaceAll(/\S*fc-install-\w+/g, "");
 
-/** The positions of the given texts in the output,which must each appear, in this order. */
+/** The positions of the given texts in the output, which must each appear, in this order. */
 function inOrder(out: string, texts: string[]): void {
   let from = 0;
   for (const text of texts) {
