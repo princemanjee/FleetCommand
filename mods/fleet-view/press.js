@@ -21,6 +21,8 @@ export const LOOK_MS = 100;
 const TYPED_MS = 200;
 /** How long a press waits for what it started. */
 const WAIT_MS = 1500;
+/** How long after a press its answer is written. */
+const ANSWER_MS = 150;
 /** Waits that are over at a time. Any part's clock ends them: the pressed part may have closed itself, clock and all. */
 const LATER = [];
 const later = (ms) => new Promise((ok) => { LATER.push({ at: Date.now() + ms, ok }); });
@@ -296,7 +298,12 @@ function runJobs(e, cx) {
     try { cx.notify(); } catch {}
     // What a press started and hands back is waited for a while: the answer says whether it failed.
     const wait = waits.length ? Promise.race([Promise.all(waits).then(() => undefined, (x) => String(x?.message ?? x)), later(WAIT_MS)]) : Promise.resolve();
-    wait.then((late) => job.done({ ok: !(error ?? late), ...(error ?? late ? { error: error ?? late } : {}), out: OUT.slice() }));
+    // A button that closes its own dialog takes the dialog's unfinished work with it, the write of this answer too. So the
+    // answer is written a moment later, by the clock of a part that is still there.
+    wait.then((late) => {
+      const how = { ok: !(error ?? late), ...(error ?? late ? { error: error ?? late } : {}), out: OUT.slice() };
+      LATER.push({ at: Date.now() + ANSWER_MS, ok: () => job.done(how) });
+    });
   }
 }
 
@@ -304,12 +311,17 @@ function runJobs(e, cx) {
  * Press `name` on the part whose name begins with `part`. Answers { ok, error?, out } once it was carried out. `job` may
  * hold `text` to type in a field, and `key` for a field ("enter"), a part's keys ("down", "cmd-k") or a list's row.
  */
-export function press(job, words) {
+export function press(job, words, answer) {
+  const end = async (how) => { await answer(how); return how; };
   const parts = [...words.parts.values()].filter((e) => e.part === job.part || String(e.part).startsWith(`${job.part} `));
   // The newest of the name: a part built again leaves its old one behind.
   const e = parts.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0];
-  if (!e) return Promise.resolve({ ok: false, error: `no part "${job.part}" in this window`, out: [] });
-  return new Promise((done) => { (e.jobs ??= []).push({ ...job, done }); });
+  if (!e) return end({ ok: false, error: `no part "${job.part}" in this window`, out: [] });
+  return new Promise((ok) => {
+    let said = false;
+    const done = (how) => { if (said) return; said = true; end(how).then(ok); };
+    (e.jobs ??= []).push({ ...job, done });
+  });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

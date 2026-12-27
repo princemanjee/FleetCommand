@@ -73,6 +73,7 @@ import {
   type Control,
   findAll,
   judgePress,
+  named,
   type Pressed,
   RULES,
   ruleFor,
@@ -129,7 +130,7 @@ export interface CheckIo {
 }
 
 const USAGE =
-  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|all|none] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven)";
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--press page|frame|all|none] [--button <name>[,<name>...]] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, presses every button, and writes report.html; exits 1 when a page is red or not proven)";
 
 function option(argv: string[], name: string): string | undefined {
   const i = argv.indexOf(name);
@@ -218,11 +219,11 @@ export async function runWindowCheck(
     return 0;
   }
   // A word the command does not know is refused before anything is started.
-  const known = ["--out", "--page", "--look", "--press", "--keep"];
+  const known = ["--out", "--page", "--look", "--press", "--button", "--keep"];
   const unknown = argv.find(
     (a, i) =>
       !known.includes(a) &&
-      !["--out", "--page", "--look", "--press"].includes(argv[i - 1] as string),
+      (argv[i - 1] === "--keep" || !known.includes(argv[i - 1] as string)),
   );
   if (unknown !== undefined) {
     io.err(`window check: ${unknown} is not an option`);
@@ -261,10 +262,25 @@ export async function runWindowCheck(
   // What is pressed: "page" the pages' own buttons, "all" also those of the frame around them, "none" nothing.
   if (
     argv.includes("--press") &&
-    !["page", "all", "none"].includes(option(argv, "--press") ?? "")
+    !["page", "frame", "all", "none"].includes(option(argv, "--press") ?? "")
   ) {
-    io.err("window check: --press takes page, all or none");
+    io.err("window check: --press takes page, frame, all or none");
     return 2;
+  }
+  // Only some of the buttons, by the names the report gives them (`*` for any text): to look again at one that was wrong.
+  if (argv.includes("--button")) {
+    const names = (option(argv, "--button") ?? "").split(",").filter(Boolean);
+    const strange = names.filter(
+      (n) => !RULES.some((r) => r.name === n || named(n, r.name)),
+    );
+    if (names.length === 0 || strange.length > 0) {
+      io.err(
+        names.length === 0
+          ? "window check: --button names no button"
+          : `window check: no written expectation is named ${strange.join(", ")}`,
+      );
+      return 2;
+    }
   }
   if (process.env[STORE] || process.env[INNER]) {
     const named = nameNotHidden();
@@ -700,6 +716,7 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
   const appHome = process.env.HERDR_APP_HOME as string;
   const only = option(argv, "--page")?.split(",");
   const looks = (option(argv, "--look") ?? "plain,dark").split(",");
+  const onlyButtons = option(argv, "--button")?.split(",").filter(Boolean);
   const pressing = option(argv, "--press") ?? (only ? "page" : "all");
   const t0 = Date.now();
   const notes: string[] = [];
@@ -1494,12 +1511,13 @@ local_allowed = false
     await sleep(10_000); // the window's first read of the store, as after a start
 
     // ---- every page
-    const pages = pagesFor({
+    const allPages = pagesFor({
       shop: SHOP,
       here: HERE,
       alone: !twoCores,
       ...(win ? { kind: "PC" } : {}),
-    }).filter((p) => !only || only.includes(p.id));
+    });
+    const pages = allPages.filter((p) => !only || only.includes(p.id));
     const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
     type PageOf = (typeof pages)[number];
     /** What Herdr has open over the window (dialogs, menus, notices), by the name of the mod that draws it. */
@@ -2224,6 +2242,21 @@ local_allowed = false
         "waste",
         "tour",
       ];
+      /** Pressed before a press, where they are on the screen: each puts one part back as a project's page has it. */
+      const AS_OPENED: {
+        part: string;
+        name: string;
+        tip?: string;
+        unless?: string;
+      }[] = [
+        { part: "lights", name: "mp-logo-rail" },
+        { part: "chat", name: "mp-chat-expand" },
+        { part: "chat", name: "mp-chat-full", tip: "Restore width" },
+        { part: "chat", name: "mp-chat-filter" },
+        { part: "chat", name: "mp-chat-fm" },
+        // Pressed on its own list it would fold it.
+        { part: "sidebar", name: "mp-act-projects", unless: "Again:" },
+      ];
       /** The page as it is when it is opened, with no dialog over it. */
       const reset = async (spec: PageOf) => {
         for (let i = 0; i < 4; i++) {
@@ -2236,6 +2269,20 @@ local_allowed = false
         }
         sh(app, ["do", spec.go]);
         await sleep(300);
+        // An earlier press may have folded the side list or the chat, or left another conversation or a filter in it.
+        if (!spec.id.startsWith("project-")) return;
+        for (const back of AS_OPENED) {
+          const found = findAll(await words(), back)[0];
+          if (
+            found === undefined ||
+            (back.tip && found.tip !== back.tip) ||
+            (back.unless && found.tip?.includes(back.unless))
+          )
+            continue;
+          await press({ part: back.part, name: found.name });
+          await sleep(300);
+          await look();
+        }
       };
       const at = {
         shop: [shop, env1],
@@ -2353,7 +2400,13 @@ local_allowed = false
             shots.push(before, after);
           }
         };
-        for (const rule of RULES.filter((r) => r.page === id)) {
+        const mine = RULES.filter(
+          (r) =>
+            r.page === id &&
+            (onlyButtons === undefined ||
+              onlyButtons.some((n) => n === r.name || named(n, r.name))),
+        );
+        for (const rule of mine) {
           if (rule.skip !== undefined) continue;
           await once(rule, rule.name);
         }
@@ -2386,10 +2439,12 @@ local_allowed = false
           `${id}: ${row.pressed.length} controls pressed, ${wrong.length} did not do what is written; ${row.skipped.length} kinds not pressed; ${row.unwritten.length} with no written expectation`,
         );
       };
-      for (const r of [...results])
+      for (const r of pressing === "frame" ? [] : [...results])
         await pressAll(r.spec.id, r.spec as PageOf, r.captures);
-      if (pressing === "all" && results[0] !== undefined)
-        await pressAll("frame", results[0].spec as PageOf, []);
+      // What stands around every page is pressed on a project's page: there the side list and the chat are open.
+      const project = allPages.find((p) => p.id === "project-overview");
+      if (pressing !== "page" && project !== undefined)
+        await pressAll("frame", project, []);
     }
 
     await end();

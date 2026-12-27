@@ -156,8 +156,10 @@ const checkWindow = async () => {
 };
 const press = async (at: ReturnType<typeof part>, job: Any) => {
   const going = words.sayWords(`press:${JSON.stringify({ tag: "p", ...job })}`);
+  const clock = setInterval(() => at.tick(), 20);
   at.tick();
   await going;
+  clearInterval(clock);
   return read("window-press.json");
 };
 const controls = async (name: string) => {

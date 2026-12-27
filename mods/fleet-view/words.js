@@ -149,9 +149,8 @@ async function sayPress(json) {
   }
   let job;
   try { job = JSON.parse(json); } catch { return { ok: false, error: "the press command takes JSON" }; }
-  const how = await W.press.press(job, W);
-  await say(pressFile(), { tag: String(job.tag ?? ""), at: Date.now(), ...how });
-  return how;
+  // The answer is written by whoever carries the press out: this function may end with the dialog the press closes.
+  return W.press.press(job, W, (how) => say(pressFile(), { tag: String(job.tag ?? ""), at: Date.now(), ...how }));
 }
 
 async function say(file, what) {
