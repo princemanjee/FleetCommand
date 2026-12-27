@@ -1,7 +1,6 @@
-// Ticket 12 (review fixes d33728a, D20): an agent started from FleetView without a Task gets one in the
-// Spacedock's standing Ad hoc Ship (Planet "Ad hoc" > Space Station "Ad hoc" > Ship "Ad hoc"), made on
-// first use and reused after. `fleetctl task add --adhoc` adds it: the title is the message's first line
-// and the description the whole message. Everything runs in temporary repositories.
+// Ticket 12 (review fixes d33728a, D20): an older FleetView runs `fleetctl task add --adhoc` for an agent started
+// without a Task. Since task P29.SS1.SH1.T1 (D32) it is an ask like any other: a Space Station under the standing Ad hoc
+// Planet with an Intake Task, never a bare build Task. Everything runs in temporary repositories.
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -9,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { readPlan, requirePlan } from "../src/plan-store.ts";
+import { requirePlan } from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-adhoc-")));
@@ -52,59 +51,42 @@ async function task(args: string[], cwd: string) {
 const message =
   "Make the header blue\n\nUse the brand colour, and keep the logo white.";
 
-test("task add --adhoc makes the Ad hoc Ship and puts the Task in it", async () => {
+test("task add --adhoc makes an Intake Task under the Ad hoc Planet, and prints its id last", async () => {
   const repo = registeredRepo();
-  const r = await task(["add", "--adhoc", "--desc", message], repo);
+  const r = await task(
+    ["add", "--adhoc", "--desc", message, "--assignee", "ann"],
+    repo,
+  );
   expect(r.err).toEqual([]);
   expect(r.code).toBe(0);
-  const plan = requirePlan(repo);
-  const adhoc = plan.items.filter((i) => i.title === "Ad hoc");
-  expect(adhoc.map((i) => i.level)).toEqual(["epic", "feature", "sprint"]);
-  const [planet, station, ship] = adhoc;
-  expect(planet?.parent).toBeNull();
-  expect(station?.parent).toBe(planet?.id as string);
-  expect(ship?.parent).toBe(station?.id as string);
-  const t = plan.items.find((i) => i.level === "task");
-  expect(t).toMatchObject({
-    parent: ship?.id,
-    title: "Make the header blue",
-    desc: message,
-    status: "todo",
-  });
+  const items = requirePlan(repo).items;
+  expect(items.map((i) => [i.level, i.title])).toEqual([
+    ["epic", "Ad hoc"],
+    ["feature", "Make the header blue"],
+    ["sprint", "Intake"],
+    ["task", "Grill, spec and tickets: Make the header blue"],
+  ]);
+  const t = items.at(-1);
+  expect(t).toMatchObject({ status: "todo", assignee: "ann" });
+  expect(t?.detail?.ask).toBe(message);
   expect(r.out).toEqual([`added ${t?.id}`]);
-  // Made in the same plan write as the Task.
-  for (const i of adhoc) expect(i.created).toBe(t?.created as string);
 });
 
-test("a second --adhoc Task reuses the Ad hoc Ship", async () => {
-  const repo = registeredRepo();
-  await task(["add", "--adhoc", "--desc", "First"], repo);
-  const before = requirePlan(repo).items.filter((i) => i.title === "Ad hoc");
-  await task(["add", "--adhoc", "--desc", "Second\nmore"], repo);
-  const plan = requirePlan(repo);
-  expect(plan.items.filter((i) => i.title === "Ad hoc")).toEqual(before);
-  const tasks = plan.items.filter((i) => i.level === "task");
-  expect(tasks.map((t) => t.title)).toEqual(["First", "Second"]);
-  expect(new Set(tasks.map((t) => t.parent)).size).toBe(1);
-});
-
-test("the Ad hoc Ship sits beside a plan that already has work", async () => {
+test("a second --adhoc shares the Ad hoc Planet, beside a plan that already has work", async () => {
   const repo = registeredRepo();
   await task(["add", "--title", "Existing work"], repo);
-  const existing = requirePlan(repo).items.length;
-  const r = await task(
+  await task(["add", "--adhoc", "--desc", "First"], repo);
+  await task(
     ["add", "--adhoc", "--title", "Own title", "--desc", "  \nFix it\nnow"],
     repo,
   );
-  expect(r.code).toBe(0);
-  const plan = readPlan(repo);
-  expect(plan?.items.length).toBe(existing + 4);
-  const t = plan?.items.at(-1);
-  expect(t?.title).toBe("Own title");
-  expect(t?.desc).toBe("  \nFix it\nnow");
-  // With no --title, the first line with words in it is the title.
-  await task(["add", "--adhoc", "--desc", "  \nFix it\nnow"], repo);
-  expect(readPlan(repo)?.items.at(-1)?.title).toBe("Fix it");
+  const items = requirePlan(repo).items;
+  const planet = items.filter((i) => i.title === "Ad hoc");
+  expect(planet.map((i) => i.level)).toEqual(["epic"]);
+  expect(
+    items.filter((i) => i.parent === planet[0]?.id).map((i) => i.title),
+  ).toEqual(["First", "Own title"]);
+  expect(items.at(-1)?.detail?.ask).toBe("  \nFix it\nnow");
 });
 
 test("--adhoc refuses --parent and an empty message", async () => {

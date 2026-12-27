@@ -1,8 +1,8 @@
-// Bugs (plan task P8.SS1.SH1.T71): report a bug, and the list of every bug with the fix Task made for it.
+// Bugs (plan task P8.SS1.SH1.T71): report a bug, and the list of every bug with the Task that works on it now.
 // Reporting runs `fleetctl [--fleet <machine>] bug add --project <name> ... --json` on the machine that holds
-// the project; that one command records the bug and makes its fix Task in the project's standing Bugs Ship.
+// the project; that one command records the bug and makes its Intake under the project's standing Bugs Planet (D32).
 // The list reads `fleetctl [--fleet <machine>] bug list --json` on every machine, newest first, each bug with
-// its Task id and that Task's live status; clicking a bug opens its Task. A bug closes when its Task is done.
+// its Task id and that Task's live status; clicking a bug opens its Task. A bug closes when its fix Tasks are done.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -19,7 +19,7 @@ export const SEVERITIES = [["critical", "Critical"], ["high", "High"], ["normal"
 export const STATES = [["open", "Open"], ["fixing", "Fixing"], ["closed", "Closed"]];
 const SEV_COLOR = { critical: BAD, high: WARN, normal: INFO, low: "#8a8f98" };
 const STATE_COLOR = { open: WARN, fixing: INFO, closed: OK };
-const TASK_WORDS = { backlog: "Backlog", todo: "To Do", doing: "In progress", review: "Ready for you", blocked: "Blocked", done: "Done", missing: "Task gone" };
+const TASK_WORDS = { backlog: "Backlog", todo: "To Do", doing: "In progress", review: "In review", blocked: "Blocked", done: "Done", missing: "Task gone" };
 
 // One machine's `bug list --json` answer as rows that name the machine (fleet) they came from.
 export function rowsOf(doc, fleet, label) {
@@ -140,7 +140,7 @@ export function openBugs() { setShared("mp.view", { kind: "bugs" }); showCenter(
 
 export function bugsHeader() {
   const open = B.rows.filter((b) => b.state !== "closed").length;
-  return { sub: B.at ? `${open} open · ${B.rows.length} reported` : "Report a bug; a fix Task is made at once" };
+  return { sub: B.at ? `${open} open · ${B.rows.length} reported` : "Report a bug; its Intake is made at once" };
 }
 
 // Opens the fix Task of a bug: its project's Tasks tab with the Task's panel.
@@ -170,7 +170,7 @@ export function bugsView(ws, t, cx, openForm) {
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
         .child(div().text_size(T.text.base).font_semibold().child("Report a bug"))
         .child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal()
-          .child("Pick the project (on either machine), say what happens and what should happen. A fix Task is made in that project's Bugs Ship at once, and the First Mate dispatches it.")))
+          .child("Pick the project (on either machine), say what happens and what should happen. It gets a Space Station under that project's Bugs Planet at once, and starts with an Intake: questions, spec and tickets. The fix waits for your go.")))
       .child(button(t, "mp-bug-new", "Report a bug", () => openForm("bug-report", {}), { primary: true, iconName: "plus" })));
 
   const notes = [];

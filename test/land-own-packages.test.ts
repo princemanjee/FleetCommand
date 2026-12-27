@@ -119,7 +119,6 @@ async function repo(): Promise<string> {
   await addItem(dir, { level: "sprint", id: "S1", parent: "F1", title: "S" });
   await addItem(dir, { level: "task", id: "T1", parent: "S1", title: "T1" });
   commitOn(dir, "fleet/cmd/T1", { "one.js": "1;\n" });
-  await acceptItem(dir, "T1", "good work");
   return dir;
 }
 
@@ -149,6 +148,8 @@ async function land(dir: string) {
       return "a stand-in worker";
     },
   };
+  // Accepted on its last commit: a landing takes nothing newer (task P29.SS2.SH1.T1).
+  await acceptItem(dir, "T1", "good work");
   await enqueueLanding(dir, "T1", o);
   return { r: await runLandQueue(dir, o), workers };
 }

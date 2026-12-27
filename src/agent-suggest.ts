@@ -10,10 +10,11 @@ import {
   type AgentTemplate,
   loadTemplates,
   toAgentTemplate,
+  trialTask,
   validateTemplateTable,
 } from "./agent-templates.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import type { Plan, PlanItem } from "./plan-store.ts";
+import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 
 /** The template suggested when no word matches, and the one a dispatch used before the backfill. */
 export const DEFAULT_TEMPLATE = "builder";
@@ -187,6 +188,12 @@ export function suggestableTemplates(o: {
   platform?: Platform;
 }): AgentTemplate[] {
   const out: AgentTemplate[] = [];
+  let plan: Plan | undefined;
+  try {
+    plan = readPlan(o.repoRoot);
+  } catch {
+    // no plan to read: a trial template stays out
+  }
   for (const t of loadTemplates({
     repoRoot: o.repoRoot,
     ...(o.home === undefined ? {} : { home: o.home }),
@@ -198,7 +205,9 @@ export function suggestableTemplates(o: {
     )
       continue;
     const a = toAgentTemplate(t);
-    if (a.rank === "commander") out.push(a);
+    // A template on trial is never suggested: it is used for its one Task only (task P29.SS3.SH1.T1).
+    if (a.rank === "commander" && !trialTask(a.slug, a.trial, plan))
+      out.push(a);
   }
   return out;
 }

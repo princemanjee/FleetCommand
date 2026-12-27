@@ -37,7 +37,7 @@ import {
   type AnswerSeen,
   answerWakePass,
 } from "./answer-wakes.ts";
-import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
+import { autoUnblockPass, realDeps, unprovenLine } from "./auto-unblock.ts";
 import {
   autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
@@ -186,6 +186,9 @@ import {
 import { listRepoSync, syncName } from "./repo-sync.ts";
 import { runRepoSync } from "./repo-sync-cli.ts";
 import { REPORT_KIND } from "./report.ts";
+import { reportedElsewhere } from "./reported-elsewhere.ts";
+import { type AskRetro, retroPass } from "./retro.ts";
+import { EPIC_EVERY_MS, epicWakePass } from "./retro-epic.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
@@ -226,6 +229,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { REPEAT_EVERY_MS, repeatTick } from "./template-repeats.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
@@ -690,6 +694,23 @@ export interface WatchOptions {
    * `null` never, and then every needs-decision report wakes the First Mate. Default 5 s.
    */
   questionMs?: number | null;
+  /**
+   * How often accepted Tasks are counted by kind and a template is proposed for work that repeats (task P29.SS3.SH1.T1,
+   * src/template-repeats.ts); `null` never. Default 60 s. It starts no agent.
+   */
+  repeatMs?: number | null;
+  /**
+   * How often a finished agent's owed retro is looked for and made, one at a time (task P29.SS3.SH1.T2,
+   * src/retro.ts); `null` never. Default 10 s. Off while FLEETCTL_NO_RETRO=1.
+   */
+  retroMs?: number | null;
+  /**
+   * How often a Planet just finished is looked for, so its Admiral is woken once for the epic retro (task
+   * P29.SS3.SH1.T3, src/retro-epic.ts); `null` never. Default 30 s. Off while FLEETCTL_NO_RETRO=1.
+   */
+  epicMs?: number | null;
+  /** The retro's model call; tests pass a stand-in. */
+  retroAsk?: AskRetro;
   /** What that pass compares with; tests pass a stand-in. Default: the core's terminal.list. */
   standingCore?: () => Promise<CoreView>;
   signal?: AbortSignal;
@@ -1527,6 +1548,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastQuestions = 0;
   let lastStandingDelivery = 0;
   const standingSeen: StandingSeen = new Map();
+  let lastRepeats = Date.now();
+  let lastRetro = 0;
+  let lastEpic = 0;
+  let retroRun: Promise<void> | undefined;
   let lastFirstMate = 0;
   let firstMateRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
@@ -1767,6 +1792,57 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           ),
         );
       }
+      // A retro on each finished agent (task P29.SS3.SH1.T2), in the background: the call takes a while.
+      if (
+        o.retroMs !== null &&
+        process.env.FLEETCTL_NO_RETRO !== "1" &&
+        retroRun === undefined &&
+        Date.now() - lastRetro >= (o.retroMs ?? 10_000)
+      ) {
+        lastRetro = Date.now();
+        retroRun = retroPass({
+          fleetHome: sweepHome,
+          ask: o.retroAsk,
+          log: o.log,
+        })
+          .catch((e) =>
+            o.log?.(`retro: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            retroRun = undefined;
+          });
+      }
+      // A Planet just finished wakes its Admiral once for the epic retro (task P29.SS3.SH1.T3).
+      if (
+        o.epicMs !== null &&
+        process.env.FLEETCTL_NO_RETRO !== "1" &&
+        Date.now() - lastEpic >= (o.epicMs ?? EPIC_EVERY_MS)
+      ) {
+        lastEpic = Date.now();
+        await epicWakePass({
+          fleetHome: sweepHome,
+          connect: o.connect,
+          view: o.standingCore,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`epic retro: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
+      // Work that repeats gets a specialized template proposed (task P29.SS3.SH1.T1).
+      if (
+        o.repeatMs !== null &&
+        Date.now() - lastRepeats >= (o.repeatMs ?? REPEAT_EVERY_MS)
+      ) {
+        lastRepeats = Date.now();
+        await repeatTick({
+          fleetHome: sweepHome,
+          connect: o.connect,
+          view: o.standingCore,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`templates: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
       if (
         o.questionMs !== null &&
         Date.now() - lastQuestions >= (o.questionMs ?? QUESTION_EVERY_MS)
@@ -1782,7 +1858,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         );
       }
       if (
-        (o.standingMs !== null || o.questionMs !== null) &&
+        (o.standingMs !== null ||
+          o.questionMs !== null ||
+          o.epicMs !== null ||
+          o.repeatMs !== null) &&
         Date.now() - lastStandingDelivery >= STANDING_DELIVER_MS
       ) {
         lastStandingDelivery = Date.now();
@@ -2298,23 +2377,39 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
             if (stop.signal.aborted || !s.exists) continue;
             const log = (l: string) => o.log?.(`${s.name}: ${l}`);
-            await autoUnblockPass(
-              s.path,
-              realDeps((task, title, why) => {
-                const line = `${task} is ready for review${title ? `: ${title}` : ""} (${why})`;
-                if (
-                  enqueueWake(wakes, {
-                    id: `review-queue-${s.name}-${task}`,
-                    ts: new Date().toISOString(),
-                    spacedock: s.name,
-                    state: "done",
-                    line,
-                    reason: "review",
-                  })
-                )
-                  log(`to the First Mate: ${line}`);
-              }, log),
-            ).catch((e) =>
+            const tell = (id: string, line: string) => {
+              const sent = enqueueWake(wakes, {
+                id: `review-queue-${s.name}-${id}`,
+                ts: new Date().toISOString(),
+                spacedock: s.name,
+                state: "done",
+                line,
+                reason: "review",
+              });
+              if (sent) log(`to the First Mate: ${line}`);
+            };
+            await autoUnblockPass(s.path, {
+              ...realDeps(
+                (task, title, why) =>
+                  tell(
+                    task,
+                    `${task} is ready for review${title ? `: ${title}` : ""} (${why})`,
+                  ),
+                log,
+              ),
+              reportedOn: (task) =>
+                reportedElsewhere(s.name, task, {
+                  fleetHome: o.fleetHome,
+                  secrets: o.liveFeed?.secrets,
+                  connect: o.liveFeed?.connect,
+                  password: o.liveFeed?.password,
+                }),
+              unproven: (tasks) =>
+                tell(
+                  `no-proof-${Bun.hash(tasks.join()).toString(36)}`,
+                  unprovenLine(tasks),
+                ),
+            }).catch((e) =>
               log(
                 `auto-unblock: ${e instanceof Error ? e.message : String(e)}`,
               ),

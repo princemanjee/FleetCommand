@@ -10,6 +10,9 @@
 // What passes without a plan: a scout, a Task on a read-only agent template, a REA or grilling Task (knowledge, not a
 // change), a Task the owner already accepted (its landing), a project with accepted build work that is not marked as
 // needing its plan, and a Task the owner's own word started.
+//
+// A Task written from an ask's tickets (src/ask.ts, task P29.SS1.SH1.T1) waits for the owner's go (`fleetctl task
+// authorize`) in every project, also one with accepted work.
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import { type BriefKind, isGrillTask } from "./brief.ts";
 import {
@@ -23,6 +26,7 @@ import {
   ADHOC_TITLE,
   DEFAULT_TITLES,
   type Hold,
+  isAuthorized,
   LOOPS_TITLE,
   noteItem,
   type Plan,
@@ -46,6 +50,8 @@ export const GATE_KEYS = {
   noItems: "no_work_items",
   /** On a Task: "scout" when its dispatch was for knowledge only. */
   dispatchKind: "dispatch_kind",
+  /** On a Task written from an ask's tickets (src/ask.ts): its Intake Task. It waits for the owner's go. */
+  fromAsk: "ask_from",
 } as const;
 
 export interface ApprovedSpec {
@@ -151,8 +157,14 @@ function breakdownOf(plan: Plan, task: PlanItem): Breakdown {
   const oneRun = above.some(
     (i) => i.title === LOOPS_TITLE || i.title === WORKFLOWS_TITLE,
   );
+  // A small ask is a Space Station of its own under the standing Ad hoc Planet, whose name is no gap in its breakdown.
+  const smallAsk = detailText(task, GATE_KEYS.fromAsk) !== undefined;
   return {
-    unnamed: above.filter((i) => isGivenName(i.title)),
+    unnamed: above.filter(
+      (i) =>
+        isGivenName(i.title) &&
+        !(smallAsk && i.level === "epic" && i.title === ADHOC_TITLE),
+    ),
     noItems:
       !oneRun &&
       detailText(task, GATE_KEYS.noItems) === undefined &&
@@ -300,10 +312,13 @@ export function startRefusal(
     item.kind === "rea" ||
     isGrillTask(plan, item) ||
     detailText(item, GATE_KEYS.override) !== undefined ||
-    !isHeld(plan) ||
     isScoutStart(root, item, how)
   )
     return undefined;
+  const intake = detailText(item, GATE_KEYS.fromAsk);
+  if (intake !== undefined && !isAuthorized(item))
+    return `${item.id} is not started: it is a ticket of the ask in ${intake}, and waits for the owner's go (fleetctl task authorize ${item.id}, or its Ship, Space Station or Planet)`;
+  if (!isHeld(plan)) return undefined;
   const parts: string[] = [];
   if (approvedSpec(root, plan) === undefined)
     parts.push(

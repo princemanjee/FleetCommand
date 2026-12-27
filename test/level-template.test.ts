@@ -346,6 +346,14 @@ describe("the built-in library has a template for every orchestrator level", () 
     for (const own of ["captain send", "captain ack", "ship show"])
       expect(p).toContain(`fleetctl ${own}`);
     expect(p).not.toContain("fleetctl");
+    // Task P29.SS3.SH1.T1: of the templates it drafts, reads and saves a new one, and changes none.
+    expect(
+      p.filter((x) => x.startsWith("fleetctl agent template")).sort(),
+    ).toEqual(
+      ["draft", "list", "new", "show"].map(
+        (v) => `fleetctl agent template ${v}`,
+      ),
+    );
     for (const never of ["secret", "teardown", "ship merge", "ship", "accept"])
       expect(p).not.toContain(`fleetctl ${never}`);
   });

@@ -199,6 +199,7 @@ describe("the state rules", () => {
           accepted: { at: "2026-12-11T00:00:00Z" },
         }),
       ),
+      proofs: { "P1.SS1.SH1.T1": { state: "held" } },
     });
     expect(s.state).toBe("admiral");
     expect(s.admiral.map((a: Any) => [a.kind, a.task, a.text])).toEqual([
@@ -207,8 +208,27 @@ describe("the state rules", () => {
     expect(s.headline).toBe("Waiting on you: 1 Task to sign off");
   });
 
+  // Task P29.SS2.SH1.T1: 26 Tasks from before proofs were asked for stood before the owner for a sign-off.
+  test("finished work with no proof, or one refused, waits for the First Mate: in one line, in no count of the owner's", () => {
+    const s = summary({
+      plan: plan(
+        task("P1.SS1.SH1.T1", "review"),
+        task("P1.SS1.SH1.T2", "review"),
+      ),
+      proofs: { "P1.SS1.SH1.T2": { state: "refused" } },
+    });
+    expect(s.admiral).toEqual([]);
+    expect(s.state).toBe("waiting");
+    expect(s.headline).toBe("Waiting: 2 finished Tasks");
+    expect(s.other.map((o: Any) => o.text)).toEqual([
+      "With the First Mate: no proof on record shows that they work",
+    ]);
+    expect(pageCounts([s])).toMatchObject({ admiral: 0, asks: 0, waiting: 1 });
+  });
+
   test("what waits on the Fleet Admiral leads even while a Commander works", () => {
     const s = summary({
+      proofs: { "P1.SS1.SH1.T2": { state: "made" } },
       plan: plan(
         task("P1.SS1.SH1.T1", "doing"),
         task("P1.SS1.SH1.T2", "review"),
@@ -390,6 +410,7 @@ describe("the page", () => {
           name: "Asks",
           path: "/a",
           plan: plan(task("P1.SS1.SH1.T1", "review")),
+          proofs: { "P1.SS1.SH1.T1": { state: "held" } },
         }),
       ],
       NOW,
@@ -417,6 +438,7 @@ describe("the page", () => {
             task("P1.SS1.SH1.T2", "review"),
           ),
           live: [{ task: "P1.SS1.SH1.T1", name: "c" }],
+          proofs: { "P1.SS1.SH1.T2": { state: "held" } },
         }),
       ],
       NOW,

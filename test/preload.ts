@@ -87,6 +87,8 @@ process.env.FLEETCTL_NO_AUTO_APPROVE ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// P29.SS3.SH1.T2: a done report owes no retro and no watcher calls a model for one, except in a test about it.
+process.env.FLEETCTL_NO_RETRO ??= "1";
 // P15.SS3.SH1.T3: lessons never read the owner's real PRM library in a test; a test about it names its own folder.
 process.env.FLEETCTL_NO_LIBRARY ??= "1";
 // P15.SS3.SH1.T3: `fleetctl search` never reads the owner's real Claude Code transcripts in a test.
@@ -128,6 +130,7 @@ process.env.HC_SESSION = `fc-test-none-${process.pid}`;
 delete process.env.FLEET_COMMANDER_TASK;
 delete process.env.HC_TERMINAL_ID;
 callerDefaults.cwd = tmpdir();
+ownerSign.read = async () => undefined;
 
 import { spawnSync } from "node:child_process";
 import {
@@ -144,6 +147,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callerDefaults } from "../src/agent-guard.ts";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
+import { ownerSign } from "../src/owner-hand.ts";
 import { processEnd } from "../src/proc.ts";
 import { noteTestRun } from "../src/test-guard.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";

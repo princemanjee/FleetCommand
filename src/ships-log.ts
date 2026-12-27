@@ -370,7 +370,7 @@ export function readShipsLog(root: string, o: MailboxOptions = {}): ShipsLog {
         from: actor,
         to: parentOf(actor) ?? ADMIRAL,
         text: line,
-        state: str(d.state),
+        state: d.unknown === true ? "unknown" : str(d.state),
       });
     } else if (r.kind === QUESTION_UP_KIND) {
       const from = str(d.from);

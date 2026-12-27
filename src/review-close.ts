@@ -24,6 +24,7 @@
 //     accepted. A Task accepted or done is never named as waiting (task P30.SS1.SH1.T99).
 
 import { autoApproveHere } from "./auto-approve-home.ts";
+import { NO_BRANCH } from "./branch-head.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
@@ -53,6 +54,13 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
+import {
+  type AcceptProof,
+  acceptProof,
+  doneKind,
+  withoutProof,
+} from "./proof-cli.ts";
+import { retroRefusal } from "./retro-record.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 import { landingGate, WindowProofError } from "./window-proof.ts";
 
@@ -69,6 +77,23 @@ export const REVIEW_PROMPT = "Ready for review";
 export const ACCEPT_WAIT =
   "it lands only on fleetctl task accept, which has not been given";
 
+/** A Task in review that something is not proven of. */
+export interface Unproven {
+  task: string;
+  why: string;
+  /**
+   * `merge`: its branch looks merged here but is not proven to be (task P30.SS1.SH1.T67); it goes on through the
+   * other rules like any Task in review. `proof`: no proof on record shows that it works; it is the First Mate's to
+   * look at, never the owner's (task P29.SS2.SH1.T1).
+   */
+  lacks: Array<"merge" | "proof">;
+}
+
+/** The Tasks in `list` with no proof on record: the First Mate's one line. */
+export function lackingProof(list: readonly Unproven[]): string[] {
+  return list.filter((u) => u.lacks.includes("proof")).map((u) => u.task);
+}
+
 /** How long origin may take to answer about the Tasks a sweep is about to close; `fleetctl bearings` waits on it. */
 const CLOSE_READ_MS = 10_000;
 
@@ -79,12 +104,14 @@ export interface SettleResult {
   accepted: string[];
   /** Tasks left for the owner (outward work, their sign-off, holds, stacked or integration branches), with why. */
   waiting: Array<{ task: string; why: string }>;
+  /** What an accept here said of a proof it could not run again. */
+  said: string[];
   /**
-   * Tasks whose branch looks merged here but is not proven to be (task P30.SS1.SH1.T67), or was merged and has a
-   * commit made after that which is not on the default branch (task P30.SS1.SH1.T89): not closed, with why.
-   * They go on through the other rules like any Task in review.
+   * Tasks something is not proven of, one entry each: left as they are, with why. `merge`: the branch looks merged
+   * here but is not proven to be (task P30.SS1.SH1.T67), or was merged and has a commit made after that which is not
+   * on the default branch (task P30.SS1.SH1.T89).
    */
-  unproven: Array<{ task: string; why: string }>;
+  unproven: Unproven[];
   /** When the watcher last read origin's default branch here, ISO; left out when it never did. */
   originRead?: string;
 }
@@ -162,15 +189,47 @@ export function reviewDecision(t: PlanItem) {
   };
 }
 
+/** The rule of every accept (`acceptProof`): the Task waits unless its proof held in a second run; what is said is kept. */
+async function proofAllows(
+  root: string,
+  task: string,
+  o: DecisionFileOptions,
+  out: SettleResult,
+  known: { reportedOn?: string; merged?: boolean } = {},
+): Promise<AcceptProof> {
+  // No accept without its retro, an automatic one either (task P29.SS3.SH1.T2).
+  const unready = retroRefusal(readPlan(root, o), task);
+  if (unready !== undefined) {
+    out.waiting.push({ task, why: unready[0] as string });
+    return { ok: false, lines: unready };
+  }
+  const p = await acceptProof(root, task, {
+    platform: o.platform,
+    home: o.home,
+    ...known,
+    out: () => {},
+    err: () => {},
+    run: false,
+  });
+  if (p.ok) out.said.push(...p.lines);
+  else if (!lackingProof(out.unproven).includes(task))
+    out.waiting.push({ task, why: p.lines[0] ?? "its proof does not hold" });
+  return p;
+}
+
 /** Settle every Task in review of the plan at `root` (see the head of this file). */
 export async function settleReviews(
   root: string,
-  o: DecisionFileOptions = {},
+  o: DecisionFileOptions & {
+    /** The other machine that holds a Task's done report, when one does (src/reported-elsewhere.ts); the watcher asks. */
+    reportedOn?: (task: string) => Promise<string | undefined>;
+  } = {},
 ): Promise<SettleResult> {
   const out: SettleResult = {
     closed: [],
     accepted: [],
     waiting: [],
+    said: [],
     unproven: [],
   };
   let plan = readPlan(root, o);
@@ -182,6 +241,19 @@ export async function settleReviews(
     // no ledger here: the branches alone say what is known
   }
   let tasks = reviewTasks(plan);
+  const bare = withoutProof(
+    root,
+    tasks.filter((t) => t.accepted === undefined).map((t) => t.id),
+    o,
+  );
+  // From the plan home alone: every machine sees the same Tasks, and the First Mate gets one line for them.
+  if (autoApproveHere(o))
+    for (const task of bare)
+      out.unproven.push({
+        task,
+        why: "no proof on record shows that it works",
+        lacks: ["proof"],
+      });
   // The sweep does not ask origin about every Task (task P30.SS1.SH1.T67): the watcher reads it, and what it read
   // says what may be gone by here. With no reading, or an old one, a Task not proven merged is "cannot know".
   const seen = readOriginRead(root);
@@ -250,8 +322,15 @@ export async function settleReviews(
     if (
       !proof.merged &&
       (proof.unknown || proof.partly !== undefined || kept.has(t.id))
-    )
-      out.unproven.push({ task: t.id, why: proof.why });
+    ) {
+      const known = out.unproven.find((u) => u.task === t.id);
+      if (known === undefined)
+        out.unproven.push({ task: t.id, why: proof.why, lacks: ["merge"] });
+      else {
+        known.why = `${proof.why}; ${known.why}`;
+        known.lacks.push("merge");
+      }
+    }
     if (proof.merged) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
       const gate = gateOf(t);
@@ -261,10 +340,24 @@ export async function settleReviews(
       }
       // Not among those read again (its question was answered while origin was asked): the next sweep closes it.
       if (!closing.some((c) => c.id === t.id)) continue;
-      if (t.accepted === undefined)
-        await acceptItem(root, t.id, MERGED_WORDS, o);
+      if (t.accepted === undefined) {
+        // Its done report may be on the machine its agent ran on (task P29.SS2.SH1.T1).
+        const reportedOn = bare.has(t.id)
+          ? await o.reportedOn?.(t.id)
+          : undefined;
+        const proved = await proofAllows(root, t.id, o, out, {
+          reportedOn,
+          merged: true,
+        });
+        if (!proved.ok) continue;
+        await acceptItem(root, t.id, MERGED_WORDS, {
+          ...o,
+          acceptedCommit: proved.commit ?? NO_BRANCH,
+        });
+      }
       await moveItem(root, t.id, "done", o);
       out.closed.push(t.id);
+      out.unproven = out.unproven.filter((u) => u.task !== t.id);
       continue;
     }
     // Only the plan home holds and answers a Task's review decision (task P10.SS1.SH1.T108).
@@ -288,7 +381,7 @@ export async function settleReviews(
     }
     // (2) A FleetView change with no window proof on its head (task P10.SS1.SH1.T235): a done
     // report is not an accept, so nothing is accepted or queued until the proof is recorded.
-    const unseen = windowWait(root, t.id);
+    const unseen = bare.has(t.id) ? undefined : windowWait(root, t.id);
     if (unseen !== undefined) {
       out.waiting.push({ task: t.id, why: unseen });
       continue;
@@ -301,9 +394,15 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: "it is about outward work" });
       continue;
     }
+    // (2) With no proof it is in the First Mate's one line (`unproven`), whatever the charter lands.
+    if (bare.has(t.id)) continue;
     // (2) Accepting it here would land it: only `fleetctl task accept` does that (P30.SS1.SH1.T16).
     if (autoLandOn(root, o)) {
-      out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
+      const kind = doneKind(root, t.id, o);
+      out.waiting.push({
+        task: t.id,
+        why: kind === undefined ? ACCEPT_WAIT : `${ACCEPT_WAIT}; ${kind}`,
+      });
       continue;
     }
     // (2) One that clashes with main or an accepted Task ahead of it waits for that (P30.SS1.SH1.T92).
@@ -312,12 +411,17 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why: clash });
       continue;
     }
+    const proved = await proofAllows(root, t.id, o, out);
+    if (!proved.ok) continue;
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
     if (last === undefined) {
       const held = await holdTask(root, { origin: t.id, ...d }, o);
       if (held.hold?.state !== "answered") continue;
     }
-    await acceptItem(root, t.id, REVIEW_WORDS, o);
+    await acceptItem(root, t.id, REVIEW_WORDS, {
+      ...o,
+      acceptedCommit: proved.commit ?? NO_BRANCH,
+    });
     out.accepted.push(t.id);
   }
   // A sweep over many Tasks takes a while. One accepted or done since the plan was read is not ready for review

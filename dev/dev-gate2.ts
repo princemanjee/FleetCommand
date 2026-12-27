@@ -42,7 +42,7 @@ import {
   standInClass,
   startCore,
 } from "./dev-gate.ts";
-import { commitGateWork } from "./gate-work.ts";
+import { commitGateWork, gateDone } from "./gate-work.ts";
 
 export const GATE2_USAGE = "Usage: fleetctl dev gate 2 [--window <seconds>]";
 
@@ -512,10 +512,8 @@ export async function runGate2(o: Gate2Options): Promise<number> {
         );
         for (const [task, c] of commanders) {
           commitGateWork(c.berth, task);
-          must(
-            fleetctl(["report", "done", "gate run finished"], c.berth),
-            `report done from ${task}`,
-          );
+          for (const args of gateDone(task, "gate run finished"))
+            must(fleetctl(args, c.berth), `${args[0]} from ${task}`);
           must(fleetctl(["teardown", task]), `fleetctl teardown ${task}`);
         }
         commanders.clear();

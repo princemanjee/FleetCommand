@@ -30,7 +30,7 @@ import { defaultCore, sendInbox, tellAgent } from "./inbox.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { readPlan } from "./plan-store.ts";
-import { settleReviews } from "./review-close.ts";
+import { lackingProof, settleReviews } from "./review-close.ts";
 import { selfCommand } from "./self-command.ts";
 
 /** How the worker was reached: told, none running, or not known (the core did not answer). */
@@ -42,6 +42,10 @@ export interface AutoUnblockDeps {
   dispatch: (root: string, task: string) => Promise<void>;
   /** A Task ready for review that is left for the First Mate, with why. */
   firstMate: (task: string, title: string, why: string) => void;
+  /** All Tasks in review with no proof, when one joined them. */
+  unproven?: (tasks: string[]) => void;
+  /** The other machine that holds a Task's done report, when one does. */
+  reportedOn?: (task: string) => Promise<string | undefined>;
   log?: (line: string) => void;
 }
 
@@ -55,6 +59,14 @@ interface State {
   done: string[];
   /** Dispatches made, by task. */
   dispatched: Record<string, number>;
+  /** The Tasks with no proof the First Mate was told of last. */
+  unproven: string[];
+}
+
+/** The one line the First Mate gets for the Tasks in review that have no proof. */
+export function unprovenLine(tasks: readonly string[]): string {
+  const one = tasks.length === 1;
+  return `${tasks.length} Task${one ? "" : "s"} in review ${one ? "has" : "have"} no proof on record, on this machine or in the plan, so nothing shows that ${one ? "it works" : "they work"}: ${tasks.join(", ")}. Yours to look at, not the owner's: send each back with fleetctl task reject <task> "<what is missing>", or accept it with fleetctl task accept <task> "<words>" --proof-override "<why>"`;
 }
 
 function stateFile(root: string): string {
@@ -64,9 +76,13 @@ function stateFile(root: string): string {
 function readState(root: string): State {
   try {
     const v = JSON.parse(readFileSync(stateFile(root), "utf8")) as State;
-    return { done: v.done ?? [], dispatched: v.dispatched ?? {} };
+    return {
+      done: v.done ?? [],
+      dispatched: v.dispatched ?? {},
+      unproven: v.unproven ?? [],
+    };
   } catch {
-    return { done: [], dispatched: {} };
+    return { done: [], dispatched: {}, unproven: [] };
   }
 }
 
@@ -84,11 +100,17 @@ export async function autoUnblockPass(
   if (readPlan(root) === undefined) return;
   await syncDecisions(root);
 
-  const settled = await settleReviews(root);
+  const settled = await settleReviews(root, { reportedOn: d.reportedOn });
   for (const w of settled.waiting) {
     const t = readPlan(root)?.items.find((i) => i.id === w.task);
     d.firstMate(w.task, t?.title ?? "", w.why);
   }
+  // One line for all Tasks with no proof, and a new one only when a Task joins the list (task P29.SS2.SH1.T1).
+  const told = readState(root);
+  const bare = lackingProof(settled.unproven);
+  if (bare.some((id) => !told.unproven.includes(id))) d.unproven?.(bare);
+  if (bare.join() !== told.unproven.join())
+    writeState(root, { ...told, unproven: bare });
 
   await holdBlockedTasks(root);
   // Only the plan home writes the answer (task P10.SS1.SH1.T108); every machine follows it up below.

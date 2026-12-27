@@ -39,7 +39,7 @@ import {
   runChoice,
 } from "../src/dispatch-template.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
-import { readLedger } from "../src/ledger.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { loopDispatchArgs } from "../src/loops.ts";
 import {
   findItem,
@@ -1167,5 +1167,141 @@ describe("the pieces", () => {
     expect(lines[0]).toBe("How you are built");
     expect(lines.filter((l) => /^ {2}[1-6]\. /.test(l)).length).toBe(6);
     expect(lines.join("\n")).toContain("the harness's own model");
+  });
+});
+
+describe("a trial template (task P29.SS3.SH1.T1)", () => {
+  const trial = (on: string) => ({
+    delta: COMMANDER_TOML("delta", `trial = "${on}"\n`),
+  });
+
+  test("is refused for every Task but the one it is proven on", async () => {
+    const r = await cli(["--agent", "delta"], {}, trial("P1.SS1.SH1.T90"));
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("trial_template");
+    expect(r.errText).toContain("used only for P1.SS1.SH1.T90");
+    expectNothingCreated(r);
+  });
+
+  test("starts the Task it is proven on, and warns when the Task does not name it", async () => {
+    const named = await cli([], { agent: "delta" }, trial(TASK));
+    expect(named.code).toBe(0);
+    expect(named.errText).not.toContain("is on trial");
+    const flag = await cli(["--agent", "delta"], {}, trial(TASK));
+    expect(flag.code).toBe(0);
+    expect([...flag.out, ...flag.err].join("\n")).toContain(
+      "accepting it will not end the trial",
+    );
+  });
+});
+
+describe("cheaper routes by proof (task P29.SS4.SH1.T1)", () => {
+  const LADDERED = COMMANDER_TOML(
+    "ladder",
+    'routes = ["claude-code:haiku", "claude-code:sonnet"]',
+  );
+  const run = async (args: string[] = []) =>
+    cli(["--agent", "ladder", ...args], {}, { ladder: LADDERED });
+  const dispatched = (dir: string) =>
+    readLedger(ledgerPath(dir)).records.find((r) => r.kind === "ship.dispatch")
+      ?.data;
+
+  test("dispatch starts on the current step and the brief names it and why", async () => {
+    const r = await run();
+    expect(r.code).toBe(0);
+    expect(r.argv?.join(" ")).toContain("--model haiku");
+    expect(r.brief).toContain(
+      "claude-code, haiku; step-down mode: step 1 of 2 of the ladder, 0 of 3 proven passes",
+    );
+    expect(dispatched(r.dir)?.route_ladder).toBe(true);
+    // The run is on the plan, which travels to the machine that accepts it.
+    expect(
+      findItem(requirePlan(r.dir, { home: base }), TASK) as object,
+    ).toMatchObject({
+      detail: {
+        route_run: [
+          "ladder",
+          "claude-code:haiku",
+          expect.any(String),
+          "counts",
+        ],
+      },
+      detail_sources: { route_run: "recorded" },
+    });
+  });
+
+  test("a model named on the dispatch wins and does not count", async () => {
+    const r = await run(["--model", "opus"]);
+    expect(r.code).toBe(0);
+    expect(r.argv?.join(" ")).toContain("--model opus");
+    expect(r.brief).toContain("so it does not count for the ladder");
+    expect(dispatched(r.dir)?.template).toBe("ladder");
+    expect(dispatched(r.dir)?.route_ladder).toBeUndefined();
+  });
+
+  test("a prepared model takes the ladder out: the template's own class, even beside a step of another", async () => {
+    // The step is on another class than the template's own.
+    const other = COMMANDER_TOML(
+      "ladder",
+      'routes = ["opencode:omniroute/qwen3-coder"]',
+    );
+    const r = await cli(
+      [],
+      {
+        agent: "ladder",
+        prepared: {
+          by: "captain",
+          at: "2026-01-01T00:00:00.000Z",
+          model: "opus",
+          targets: [],
+          read: [],
+          try: ["look at it"],
+        },
+      },
+      { ladder: other },
+    );
+    expect(r.errText).not.toContain("model_not_allowed");
+    expect(r.code).toBe(0);
+    expect(r.argv?.join(" ")).toContain("--model opus");
+    expect(r.brief).toContain(
+      "claude-code, opus; the Task was prepared with model opus",
+    );
+    expect(dispatched(r.dir)?.template).toBe("ladder");
+    expect(dispatched(r.dir)?.route_ladder).toBeUndefined();
+  });
+
+  test("a step whose class is signed out waits with the reason", async () => {
+    mkdirSync(join(fleetHome, "director"), { recursive: true });
+    const book = join(fleetHome, "director", "logins.json");
+    const signedOut = {
+      "claude-code": { signedIn: false, detail: "no login", at: "" },
+    };
+    writeFileSync(
+      book,
+      JSON.stringify({
+        machines: { mac: signedOut, pc: signedOut, rog: signedOut },
+      }),
+    );
+    try {
+      const r = await run();
+      expect(r.code).toBe(1);
+      expect(r.errText).toContain("route_waits");
+      expect(r.errText).toContain("claude-code is signed out");
+      expectNothingCreated(r);
+    } finally {
+      rmSync(book);
+    }
+  });
+
+  test("a template with no routes starts as before and records no ladder", async () => {
+    const r = await cli(["--agent", "alpha"]);
+    expect(r.code).toBe(0);
+    expect(r.argv?.join(" ")).toContain("--model sonnet");
+    expect(r.brief).toContain("2. provider and model: claude-code, sonnet\\n");
+    expect(dispatched(r.dir)?.template).toBe("alpha");
+    expect(dispatched(r.dir)?.route_ladder).toBeUndefined();
+    expect(
+      findItem(requirePlan(r.dir, { home: base }), TASK).detail?.route_run,
+    ).toBeUndefined();
   });
 });

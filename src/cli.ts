@@ -110,12 +110,14 @@ import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
+import { runProofCommand } from "./proof-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
 import { makeReaHooks } from "./rea.ts";
 import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
+import { runRetroCommand } from "./retro-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
@@ -203,13 +205,15 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
   "  commodore, consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
-  "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, retro, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
   "Usage: fleetctl report <state> <line> [--key <slug>]",
   "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi] [--category routine|taste|money|application|destructive|outside]",
+  "       fleetctl report unknown <what> --key <slug> [--step <what would settle it>]",
+  "       fleetctl report done <line> --proof <file>  (a build Task; the file is from fleetctl proof run)",
 ].join("\n");
 
 async function runReport(
@@ -223,11 +227,15 @@ async function runReport(
   const reasons: string[] = [];
   const recommend: string[] = [];
   let multi = false;
+  const steps: string[] = [];
+  const proofs: string[] = [];
   let category: string | undefined;
   const lists: Record<string, string[]> = {
     "--option": texts,
     "--reason": reasons,
     "--recommend": recommend,
+    "--step": steps,
+    "--proof": proofs,
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
@@ -296,6 +304,8 @@ async function runReport(
       key,
       options,
       multi,
+      ...(steps.length === 0 ? {} : { step: steps.at(-1) }),
+      ...(proofs.length === 0 ? {} : { proof: proofs.at(-1) }),
       ...(category === undefined ? {} : { category }),
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
@@ -738,12 +748,18 @@ export function main(
     err("Usage: fleetctl spacedock ls [--strays] [--json]");
     return 1;
   }
+  // A Task's proof: its try-it commands run, and run again (task P29.SS2.SH1.T1).
+  if (args[0] === "proof")
+    return runProofCommand(args.slice(1), { out, err, home: homedir() });
   // The window-proof gate (task P10.SS1.SH1.T233) runs before `task accept`; `task proof` records it.
   if (args[0] === "task" && (args[1] === "accept" || args[1] === "proof"))
     return (args[1] === "accept" ? runTaskAccept : runTaskProof)(
       args.slice(2),
       { out, err, home: homedir() },
     );
+  // A retro on a finished agent (task P29.SS3.SH1.T2).
+  if (args[0] === "retro")
+    return runRetroCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "plan" || args[0] === "task")
     return runPlanCommand(args[0], args.slice(1), {
       out,
@@ -984,8 +1000,15 @@ export function main(
       err,
       home: homedir(),
     });
+  // An ask for work gets its Intake (task P29.SS1.SH1.T1); an agent's approval request keeps the same word.
+  if (args[0] === "ask")
+    return import("./ask.ts").then((m) => {
+      const io = { out, err, home: homedir() };
+      return m.isApprovalAsk(args.slice(1))
+        ? runApprovalCommand("ask", args.slice(1), io)
+        : m.runAskCommand(args.slice(1), io);
+    });
   if (
-    args[0] === "ask" ||
     args[0] === "approve" ||
     args[0] === "reject" ||
     args[0] === "wait-approval"

@@ -1,0 +1,59 @@
+{
+  "title": "mainrepo plan",
+  "project": "mainrepo",
+  "labels": {
+    "epic": "Planet",
+    "feature": "Space Station",
+    "sprint": "Ship",
+    "task": "Task",
+    "item": "Target"
+  },
+  "items": [
+    {
+      "id": "P1",
+      "level": "epic",
+      "parent": null,
+      "title": "E",
+      "status": "doing",
+      "desc": "",
+      "created": "2026-12-25T21:34:58.370Z",
+      "started": "2026-12-25T21:34:58.403Z"
+    },
+    {
+      "id": "F1",
+      "level": "feature",
+      "parent": "P1",
+      "title": "F",
+      "status": "doing",
+      "desc": "",
+      "created": "2026-12-25T21:34:58.379Z",
+      "started": "2026-12-25T21:34:58.403Z"
+    },
+    {
+      "id": "S1",
+      "level": "sprint",
+      "parent": "F1",
+      "title": "S",
+      "status": "doing",
+      "desc": "",
+      "created": "2026-12-25T21:34:58.387Z",
+      "started": "2026-12-25T21:34:58.403Z"
+    },
+    {
+      "id": "T1",
+      "level": "task",
+      "parent": "S1",
+      "title": "T",
+      "status": "review",
+      "desc": "Build it. Try it: (1) Run `grep -qw ok check.txt`.",
+      "created": "2026-12-25T21:34:58.394Z",
+      "ref": 1,
+      "after": [],
+      "priority": "normal",
+      "accepted": {
+        "words": "good",
+        "at": "2026-12-25T21:34:58.425Z"
+      }
+    }
+  ]
+}

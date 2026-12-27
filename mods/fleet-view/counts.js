@@ -7,6 +7,19 @@ export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
 // A decision kept in the plan (its item carries `hold`, or `held` in the live values) is no Task: 630 of them made the
 // Plan page say 1389 Tasks where there were 762 (task P30.SS1.SH1.T27).
 export const isDecision = (x) => x?.hold != null || Boolean(x?.held);
+// A question that a level below the owner holds, what an agent could not establish (`fleetctl report unknown`) among them,
+// is in no count of what waits on the owner (task P29.SS2.SH1.T1), by the Decisions page's own rule. Read from a hold, from a
+// plan item that carries one, or from the item's `tasks` value.
+export const heldBelow = (x, now = Date.now()) => {
+  const h = x?.hold ?? x;
+  const path = Array.isArray(h?.path) ? h.path : [];
+  return Boolean(h?.with) && !waitsOnMe({ ...h, since: h.since ?? path[path.length - 1]?.at ?? h.asked }, now);
+};
+/**
+ * Whether a finished Task may be put before the owner: its proof (`task.proof_*`, see livestore-keys) was made or held.
+ * One with no proof, or one refused, waits for the First Mate, and so does one whose proof is not read yet.
+ */
+export const provedForOwner = (proof) => proof?.state === "made" || proof?.state === "held";
 // A Task closed because it was a second ticket for the same work is not work done, so no "done" count holds it.
 export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a word-for-word duplicate\b/i.test(String(x?.accepted?.words ?? ""));
 // The Tasks of a plan: its Planets are counted on their own.
@@ -496,5 +509,6 @@ export function briefOf(text) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./counts.js";
+import { waitsOnMe } from "./decisionspec.js";
 import { registerMod } from "./modreg.js";
 registerMod("counts", SELF_MOD);

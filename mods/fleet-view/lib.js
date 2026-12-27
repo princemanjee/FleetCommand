@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, needsYouTotal, dropTally } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -2109,7 +2109,7 @@ const okSnap = (j) => (j && typeof j === "object" && !Array.isArray(j) && "plan"
 function liveSnapshotOf(sd) {
   const p = liveProjectsNow().find((x) => x.slug === sd.slug);
   if (!p) return null;
-  return { plan: p.planItems, planAt: p.planAt, planGate: p.planGate, health: p.health, berths: p.berths, ships: [], reservations: [], holds: [], agents: [] };
+  return { plan: p.planItems, planAt: p.planAt, planGate: p.planGate, proofs: p.proofs, health: p.health, berths: p.berths, ships: [], reservations: [], holds: [], agents: [] };
 }
 // One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
 // the newest answer there is, or null.
@@ -3905,6 +3905,8 @@ export async function loadProject(slug) {
     planAt: typeof S?.planAt === "string" ? S.planAt : null,
     // What it lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40): { held, line }, or null.
     planGate: S?.planGate ?? null,
+    // How each task's proof went last, by task id (task P29.SS2.SH1.T1).
+    proofs: S?.proofs ?? {},
     memory: null,
   };
   if (S) ST.built.set(S, { machine: fleet, view });
@@ -5320,7 +5322,7 @@ export function taskSets(projects) {
     // `held`: the open decisions kept in the plan, apart from the Tasks.
     const out = { blocked: [], review: [], doing: [], todo: [], held: [], open: 0, board: 0 };
     for (const { x, p, holders } of planCopies(ps).values()) {
-      if (isDecision(x)) { if (x.status === "blocked") out.held.push({ x, p, holders }); continue; }
+      if (isDecision(x)) { if (x.status === "blocked" && !heldBelow(x)) out.held.push({ x, p, holders }); continue; }
       if (x.status !== "done") out.open++;
       if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
     }
@@ -5521,19 +5523,19 @@ function assignedOpenTask(project, name) {
     .filter((x) => x && String(x.assignee ?? "") === name && x.status !== "done" && (!x.level || x.level === "task"))
     .sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5))[0] ?? null;
 }
-// The words an agent started with no Task gets its Ad hoc Task from: the caller's message (the first chat
+// The words an agent started with no Task asks for: the caller's message (the first chat
 // message, the New Agent form's goal), else the agent's own instructions; "" when there are none.
 export function adhocMessage(agent, goal) {
   for (const m of [goal, agent?.prompt]) if (typeof m === "string" && m.trim() !== "") return m;
   return "";
 }
-// An Ad hoc Task's title: the message's first line with words in it.
+// What an ask is called: the message's first line with words in it.
 export const adhocTitle = (message) => String(message ?? "").split(/\r?\n/).find((l) => l.trim() !== "")?.trim() ?? "";
 // Every start goes through `fleetctl dispatch`, which gives the agent a Berth on its task branch, a brief and a
 // record; no terminal is ever opened on the main checkout. `opts.task` names the Task to start the agent on.
-// An agent with no Task first gets one in the Spacedock's standing Ad hoc Ship (D20): `fleetctl task add --adhoc`,
-// titled with the message's first line and described by the whole message, and assigned to the agent so a later
-// Start or Restart finds and reuses it; then that Task is dispatched. A message (`goal`) for an agent that already
+// An agent with no Task (D20) is an ask like any other (D32, task P29.SS1.SH1.T1): `fleetctl ask` keeps the message as
+// given and makes its Intake Task, assigned to the agent so a later Start or Restart finds and reuses it; then, as the
+// owner pressed Start, that grill Task is dispatched. What it leads to waits for the owner's go. A message (`goal`) for an agent that already
 // has a Task goes to that Task's inbox after the dispatch (`fleetctl inbox send`), or the user is told it was not sent.
 // Why the last start of a Task was refused, whole, for its panel; "" when it was not. A new start forgets it.
 const refusalKey = (project, id) => `${project?.slug}|${id}`;
@@ -5619,10 +5621,10 @@ export function startAgent(project, agent, goal, opts = {}) {
     toast(`Not started: ${who}`, `${who} has no Task. Give it one, or send it a message to work on.`, "info");
     return false;
   }
-  fleetctlFor(project?.fleet, ["task", "add"], { adhoc: true, title: adhocTitle(message), desc: message, root, ...(agent?.name ? { assignee: agent.name } : {}) })
+  fleetctlFor(project?.fleet, ["ask"], { text: message, title: adhocTitle(message), root, ...(agent?.name ? { assignee: agent.name } : {}) })
     .then((r) => {
       const added = r?.ok ? String(r.out ?? "").match(/added\s+(\S+)/)?.[1] : undefined;
-      if (!added) return toast(`Not started: ${who}`, r?.err || "fleetctl task add --adhoc failed", "error");
+      if (!added) return toast(`Not started: ${who}`, r?.err || "fleetctl ask failed", "error");
       return dispatch(added);
     })
     .catch(failed);

@@ -196,10 +196,16 @@ function squash(builder: string): void {
   git(builder, "push", "-q", "origin", "main");
 }
 
+/**
+ * The builder's machine holds the done report, as the live store tells the watcher: with none anywhere, merged work
+ * is the First Mate's to look at (task P29.SS2.SH1.T1).
+ */
+const elsewhere = { reportedOn: async () => "builder" };
+
 /** The watcher's reading of origin, then the sweep that `fleetctl bearings` runs. */
 async function settleReviews(root: string) {
   await readOrigin(root);
-  return sweep(root);
+  return sweep(root, elsewhere);
 }
 
 const status = (root: string) =>
@@ -1154,7 +1160,7 @@ describe("a sweep over many Tasks", () => {
       // Nothing read yet: the sweep asks nobody, closes nothing and says why.
       let t0 = performance.now();
       const g0 = gitStartCount();
-      const first = await sweep(rog);
+      const first = await sweep(rog, elsewhere);
       // Git is started a few times for the whole sweep, not several times for each Task.
       expect(gitStartCount() - g0).toBeLessThan(10);
       expect(performance.now() - t0).toBeLessThan(HANG_MS);
@@ -1171,7 +1177,7 @@ describe("a sweep over many Tasks", () => {
       expect(asked).toBe(1 + 1 + COUNT / 5);
       t0 = performance.now();
       const g1 = gitStartCount();
-      const r = await sweep(rog);
+      const r = await sweep(rog, elsewhere);
       expect(gitStartCount() - g1).toBeLessThan(120);
       expect(performance.now() - t0).toBeLessThan(HANG_MS);
       // The five it closes are read on origin once more, in one ls-remote; nothing moved, so nothing is fetched.
@@ -1197,7 +1203,7 @@ describe("a sweep over many Tasks", () => {
       // most, and closes none of them without an answer; the rest have not been read.
       const before = calls();
       const t0 = performance.now();
-      const r = await sweep(rog);
+      const r = await sweep(rog, elsewhere);
       expect(performance.now() - t0).toBeLessThan(ORIGIN_WAIT_MS + HANG_MS);
       expect(calls()).toBe(before + 1);
       expect(r.closed).toEqual([]);
@@ -1214,7 +1220,7 @@ describe("a sweep over many Tasks", () => {
       expect(rest).toMatchObject({ ok: true, left: [] });
       expect(rest.read.length).toBe(COUNT);
       expect(calls() - asked).toBe(1 + 15 / 5);
-      const last = await sweep(rog);
+      const last = await sweep(rog, elsewhere);
       expect(last.closed.sort()).toEqual(ids.slice(0, 5).sort());
       expect(last.unproven).toEqual([]);
     },

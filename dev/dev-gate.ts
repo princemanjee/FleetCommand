@@ -39,7 +39,7 @@ import { runGate2Command } from "./dev-gate2.ts";
 import { runGate3Command, runGate3ScreenCommand } from "./dev-gate3.ts";
 import { runGate4Command, runRoutedStandInHarness } from "./dev-gate4.ts";
 import { runGate5Command } from "./dev-gate5.ts";
-import { commitGateWork } from "./gate-work.ts";
+import { commitGateWork, gateDone } from "./gate-work.ts";
 import { runZeroTokenCommand } from "./zero-token.ts";
 
 export const GATE_USAGE =
@@ -168,6 +168,8 @@ export function startCore(hc: string, fleetHome: string): GateCore {
   ])
     delete env[name];
   env.HC_SESSION = session;
+  // A practice run reports done too: no retro of it, which would call a real model (task P29.SS3.SH1.T2).
+  env.FLEETCTL_NO_RETRO = "1";
   env.FLEET_HOME = fleetHome;
   if (PLATFORM === "win32") env.LOCALAPPDATA = stateRoot;
   else env.XDG_STATE_HOME = stateRoot;
@@ -693,10 +695,27 @@ export async function runGate(o: GateOptions): Promise<number> {
       "the Commander reports done from its berth and the ledger takes it",
       () => {
         commitGateWork(berthPath, TASK);
+        // The stand-in harness writes nothing, so the gate makes the Commander's commits,
+        // before the proof: a proof is of the commit that is accepted (task P29.SS2.SH1.T1). The last one is on no
+        // other branch (commitGateWork keeps its own on one), so recover has a commit to advise about.
+        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
+        must(git(berthPath, "add", "gate-work.txt"), "git add");
         must(
-          fleetctl(["report", "done", "gate run finished"], berthPath),
-          "fleetctl report",
+          git(
+            berthPath,
+            "-c",
+            "user.name=fleetctl gate",
+            "-c",
+            "user.email=gate@localhost",
+            "commit",
+            "-q",
+            "-m",
+            "gate work",
+          ),
+          "git commit",
         );
+        for (const args of gateDone(TASK, "gate run finished"))
+          must(fleetctl(args, berthPath), `fleetctl ${args[0]}`);
       },
     );
 
@@ -744,23 +763,6 @@ export async function runGate(o: GateOptions): Promise<number> {
       "restart",
       "after a restart of the private herdr-core, fleetctl recover names the task as stopped responding and advises reviewing, accepting and merging its commit before cleanup",
       () => {
-        // The stand-in harness writes nothing, so the gate makes the Commander's commit.
-        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
-        must(git(berthPath, "add", "gate-work.txt"), "git add");
-        must(
-          git(
-            berthPath,
-            "-c",
-            "user.name=fleetctl gate",
-            "-c",
-            "user.email=gate@localhost",
-            "commit",
-            "-q",
-            "-m",
-            "gate work",
-          ),
-          "git commit",
-        );
         type Row = {
           task: string;
           state: string;

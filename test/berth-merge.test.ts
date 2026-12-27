@@ -61,6 +61,10 @@ async function cli(args: string[]) {
   return { code, out, err };
 }
 
+/** What a merge says, without the note on an accept that names no commit (task P29.SS2.SH1.T1). */
+const merged = (out: string[]) =>
+  out.filter((l) => !l.startsWith("note: the accept of t1 on "));
+
 function lf(file: string): string {
   return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 }
@@ -128,6 +132,7 @@ async function repoWithTask(
     title: "Add the one file",
   });
   if (launched) await launchShip(repo, "s1");
+  // No branch is here yet, so this accept names no commit, like one from an older fleetctl: a merge says so in a note.
   if (accepted) await acceptItem(repo, "t1", "accepted for the test");
   return repo;
 }
@@ -140,7 +145,7 @@ describe("fleetctl berth merge", () => {
     expect(r.err).toEqual([]);
     expect(r.code).toBe(0);
     const tip = git(repo, "rev-parse", "fleet/cmd/t1");
-    expect(r.out).toEqual([`merged fleet/cmd/t1 into main (${tip})`]);
+    expect(merged(r.out)).toEqual([`merged fleet/cmd/t1 into main (${tip})`]);
     expect(git(repo, "rev-parse", "main")).toBe(tip);
     expect(lf(join(repo, "one.txt"))).toBe("1\n");
     expect(git(repo, "status", "--porcelain")).toBe("");
@@ -280,7 +285,7 @@ describe("fleetctl berth merge", () => {
     work(launchedRepo, "t1", { "one.txt": "1\n" }, "s1");
     const rl = await cli(["berth", "merge", "t1", "--repo", launchedRepo]);
     expect(rl.code).toBe(0);
-    expect(rl.out[0]).toContain("into main");
+    expect(merged(rl.out)[0]).toContain("into main");
     expect(lf(join(launchedRepo, "one.txt"))).toBe("1\n");
   });
 
@@ -289,7 +294,7 @@ describe("fleetctl berth merge", () => {
     work(repo, "t1", { "one.txt": "1\n" });
     const r = await cli(["hp", "worktree", "merge", "t1", "--repo", repo]);
     expect(r.code).toBe(0);
-    expect(r.out[0]).toContain("merged fleet/cmd/t1 into main");
+    expect(merged(r.out)[0]).toContain("merged fleet/cmd/t1 into main");
     expect(lf(join(repo, "one.txt"))).toBe("1\n");
   });
 });

@@ -450,8 +450,15 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
     if (!p || !v || p.id === "plan" || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock)) continue;
     bySd(items, p.machine, p.spacedock).push([p.id, v]);
   }
+  // Each task's proof as the newest word of any machine has it (task P29.SS2.SH1.T1): the agent may run on one machine and
+  // the accept on another, and the agent may be closed by then.
+  const proofs = new Map(); // spacedock token -> { task: proof }
   for (const [k, v] of values.entries("agents")) {
     const p = splitKey(k);
+    if (p && v?.proof && v.task && shown(p.machine)) {
+      const of = proofs.get(p.spacedock) ?? proofs.set(p.spacedock, {}).get(p.spacedock);
+      if (str(v.proof.at) >= str(of[v.task]?.at)) of[v.task] = v.proof;
+    }
     if (!p || !v || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock) || agentEcho(values, p, v)) continue;
     bySd(agents, p.machine, p.spacedock).push([p, v]);
   }
@@ -490,6 +497,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
       // What it lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40): { held, line }, or null.
       planGate: listing.planGate ?? null,
+      proofs: proofs.get(sd) ?? {},
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
       // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.
@@ -504,7 +512,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
   return out;
 }
 
-const OPEN_REPORTS = new Set(["paused", "needs-decision", "blocked"]);
+const OPEN_REPORTS = new Set(["paused", "needs-decision", "unknown", "blocked"]);
 /**
  * `fleetctl status --json` of each machine, from the `agents` values (task P26.SS4.SH1.T2): [{ fleet, list }], `list` the
  * spacedocks of that machine as { spacedock, path, inFlight: [{ id, open: [{ state, line, at }], last: { line, at } }] }.
@@ -519,7 +527,7 @@ export function liveStatuses(values, { here } = {}) {
     const bySd = per.get(p.machine) ?? per.set(p.machine, new Map()).get(p.machine);
     const tasks = bySd.get(p.spacedock) ?? bySd.set(p.spacedock, new Map()).get(p.spacedock);
     const at = str(v.reportAt) || str(v.at);
-    const report = { state: str(v.state), line: str(v.line), at };
+    const report = { state: v.unknown === true ? "unknown" : str(v.state), line: str(v.line), at };
     const entry = { id: str(v.task), open: OPEN_REPORTS.has(report.state) ? [report] : [], last: { line: report.line, at } };
     const had = tasks.get(entry.id);
     if (!had || at >= str(had.last.at)) tasks.set(entry.id, entry);

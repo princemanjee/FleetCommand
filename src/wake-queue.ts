@@ -38,7 +38,7 @@ import { INBOX_ACCEPTED } from "./inbox.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { STILL_RUNNING } from "./prompt-idle.ts";
-import { REPORT_KIND } from "./report.ts";
+import { REPORT_KIND, shownState } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
@@ -211,8 +211,11 @@ export function wakeFromRecord(
     typeof record.data?.item === "string"
       ? { ship: record.data.item }
       : {}),
-    state,
-    line: text,
+    state: shownState(record.data),
+    line:
+      record.data?.unknown === true
+        ? `${text} (yours to answer: fleetctl hold list names it, then fleetctl answer <id> --option <number>)`
+        : text,
     reason: d.reason,
     kind: record.kind,
     ...(typeof record.data?.key === "string" ? { key: record.data.key } : {}),

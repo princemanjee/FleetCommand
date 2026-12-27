@@ -1,16 +1,27 @@
 // Command line for the window-proof gate (task P10.SS1.SH1.T233):
 //   fleetctl task proof <task> --pictures <folder> --pages <list> [--machine <name>] [--root <path>]
-//   fleetctl task accept <task> <words> [--owner-override "<the owner's words>"]
+//   fleetctl task accept <task> <words> [--owner-override "<the owner's words>"] [--proof-override "<why>"]
 //   fleetctl ship merge <task> [--owner-override "<the owner's words>"]
 // The gate itself is src/window-proof.ts; this file reads the flags, tells whether the caller
 // is the owner, and runs the gate before `task accept` (src/plan-command.ts) and `ship merge`.
 import { hostname } from "node:os";
 import { terminalRole } from "./agent-guard.ts";
+import { NO_BRANCH } from "./branch-head.ts";
+import { originUnreached } from "./origin-base.ts";
+import { ownerSign } from "./owner-hand.ts";
 import type { Platform } from "./paths.ts";
-import { type PlanCommandOptions, runPlanCommand } from "./plan-command.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
-import { ReportError, resolveSpacedock } from "./report.ts";
 import {
+  assertNotAgent,
+  type PlanCommandOptions,
+  runPlanCommand,
+} from "./plan-command.ts";
+import { pullFromHome } from "./plan-home.ts";
+import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
+import { acceptProof } from "./proof-cli.ts";
+import { ReportError, resolveSpacedock } from "./report.ts";
+import { retroRefusal } from "./retro-record.ts";
+import {
+  AGENT_TERMINAL_ROLES,
   type CallerContext,
   notOwner,
   parsePages,
@@ -33,7 +44,7 @@ export interface GateIo {
   callerRole?: () => Promise<string | undefined>;
 }
 
-/** Who is calling: the environment, the terminal's role and the berth it runs in. */
+/** Who is calling: the environment, the terminal's role, the berth it runs in and the sign of the owner's hand. */
 export async function callerContext(o: GateIo): Promise<CallerContext> {
   const env = o.env ?? process.env;
   let role: string | undefined;
@@ -52,7 +63,8 @@ export async function callerContext(o: GateIo): Promise<CallerContext> {
   } catch {
     berth = undefined;
   }
-  return { env, role, berth };
+  const unsigned = await ownerSign.read(env, AGENT_TERMINAL_ROLES);
+  return { env, role, berth, unsigned };
 }
 
 /** Take `--name <value>` out of `args`; the value and the rest. */
@@ -138,15 +150,29 @@ export async function passGate(
   };
 }
 
-/** `fleetctl task accept <task> <words> [--owner-override "<words>"]`: the gate, then the accept. */
+/**
+ * `fleetctl task accept <task> <words> [--owner-override "<words>"] [--proof-override "<why>"]`: the gate, then the
+ * Task's proof run again (task P29.SS2.SH1.T1), then the accept. The First Mate passes a proof that does not hold with
+ * `--proof-override` and a reason; the owner's own override passes both.
+ */
 export async function runTaskAccept(
   args: string[],
   o: PlanCommandOptions,
 ): Promise<number> {
   try {
-    const { value: override, rest } = takeFlag(args, "owner-override");
-    const { value: rootArg } = takeFlag(rest, "root");
-    const task = rest.find((a) => !a.startsWith("--"));
+    const { value: override, rest: some } = takeFlag(args, "owner-override");
+    const { value: why, rest } = takeFlag(some, "proof-override");
+    if (why !== undefined && why.trim() === "")
+      throw new WindowProofError("--proof-override needs a reason");
+    const { value: rootArg, rest: noRoot } = takeFlag(rest, "root");
+    // The id and the words alone: a flag's value is neither.
+    const said = takeFlag(
+      takeFlag(noRoot, "despite-clash").rest,
+      "retro-override",
+    ).rest.filter((a) => !a.startsWith("--"));
+    const task = said[0];
+    let commit: string | undefined;
+    let kind: string | undefined;
     if (task !== undefined) {
       const root = findRepoRoot(rootArg ?? o.cwd ?? ".", {
         platform: o.platform,
@@ -158,8 +184,62 @@ export async function runTaskAccept(
         return 1;
       }
       for (const l of g.lines) o.out(l);
+      // Only for an accept that would go on: a refused caller runs nothing.
+      if (said.length >= 2) {
+        await assertNotAgent(
+          "accept",
+          o.cwd ?? ".",
+          o.platform ?? (process.platform as Platform),
+          o,
+        );
+        // The plan home's plan: another machine's retro and proof are on the Task there.
+        await (
+          o.homePull ?? ((r) => pullFromHome(r, { env: o.env ?? process.env }))
+        )(root);
+        // The retro's rule first (task P29.SS3.SH1.T2): nothing is run for a refused accept.
+        if (!args.some((a) => /^--(retro|owner)-override\b/.test(a))) {
+          const unready = retroRefusal(
+            readPlan(root, { platform: o.platform, home: o.home }),
+            task,
+          );
+          if (unready !== undefined) {
+            o.err(`fleetctl task: not accepted: ${unready.join("\n")}`);
+            o.err('fleetctl task: or pass it with --retro-override "<why>"');
+            return 1;
+          }
+        }
+        const p = await acceptProof(root, task, {
+          ...o,
+          run: true,
+          override: why ?? override,
+          owner: notOwner(await callerContext(o)) === null,
+        });
+        const unreached = originUnreached(root);
+        if (unreached !== undefined)
+          o.err(`fleetctl task: warning: ${unreached}`);
+        for (const l of p.lines) o.err(`fleetctl task: ${l}`);
+        if (!p.ok) {
+          o.err(`fleetctl task: not accepted: ${task} is as it was`);
+          return 1;
+        }
+        // The gate above looked at what was here before the branch came from origin (task P29.SS2.SH1.T2).
+        if (p.elsewhere === true) {
+          const now = await passGate(root, task, "accept", override, o, "pass");
+          if (!now.ok) {
+            for (const l of now.lines) o.err(`fleetctl task: ${l}`);
+            return 1;
+          }
+        }
+        commit = p.commit;
+        kind = p.kind;
+      }
     }
-    return await runPlanCommand("task", ["accept", ...rest], o);
+    return await runPlanCommand("task", ["accept", ...rest], {
+      ...o,
+      // Always written: an accept that names none is from an older fleetctl, and lands by the older rule.
+      acceptedCommit: commit ?? NO_BRANCH,
+      acceptedKind: kind,
+    });
   } catch (e) {
     if (e instanceof WindowProofError || e instanceof PlanError) {
       for (const l of e.message.split("\n")) o.err(`fleetctl task: ${l}`);
