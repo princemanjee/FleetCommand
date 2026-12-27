@@ -21,6 +21,7 @@ import {
   templateSkills,
 } from "./agent-templates.ts";
 import { flagString, parseArgs } from "./args.ts";
+import { readClaudeResult } from "./claude-result.ts";
 import { appendEvent } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
@@ -105,44 +106,6 @@ export function draftArgv(system: string): string[] {
   ];
 }
 
-function tokensOf(u: unknown): Tokens | undefined {
-  if (typeof u !== "object" || u === null) return undefined;
-  const r = u as Record<string, unknown>;
-  const n = (k: string): number =>
-    typeof r[k] === "number" && Number.isFinite(r[k]) ? (r[k] as number) : 0;
-  return {
-    input: n("input_tokens"),
-    cached: n("cache_read_input_tokens"),
-    cacheWrite: n("cache_creation_input_tokens"),
-    output: n("output_tokens"),
-  };
-}
-
-/** Read `claude -p --output-format json`'s one result object. */
-export function parseClaudeResult(out: string): DraftAnswer {
-  let j: Record<string, unknown>;
-  try {
-    j = JSON.parse(out) as Record<string, unknown>;
-  } catch {
-    throw new Error(`claude gave no result: ${out.slice(0, 300)}`);
-  }
-  if (j.is_error === true || typeof j.result !== "string")
-    throw new Error(`claude failed: ${out.slice(0, 300)}`);
-  const usage = tokensOf(j.usage);
-  const modelUsage =
-    typeof j.modelUsage === "object" && j.modelUsage !== null
-      ? Object.keys(j.modelUsage)[0]
-      : undefined;
-  return {
-    text: j.result,
-    ...(modelUsage === undefined ? {} : { model: modelUsage }),
-    ...(usage === undefined ? {} : { usage }),
-    ...(typeof j.total_cost_usd === "number"
-      ? { costUsd: j.total_cost_usd }
-      : {}),
-  };
-}
-
 /** The real call: the `claude` program on the owner's own login, never a paid key from the environment. */
 export const askClaudeDraft: AskDraft = (system, user) =>
   new Promise((resolve, reject) => {
@@ -181,16 +144,8 @@ export const askClaudeDraft: AskDraft = (system, user) =>
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code !== 0) {
-        reject(
-          new Error(
-            `claude exited ${code}: ${(err || out).trim().slice(0, 300) || "no output"}`,
-          ),
-        );
-        return;
-      }
       try {
-        resolve(parseClaudeResult(out));
+        resolve(readClaudeResult(out, err, code));
       } catch (e) {
         reject(e);
       }
