@@ -11,7 +11,7 @@ describe("one true figure each on the home page", () => {
 
   test("the headline drop is the one the pictures carry: 18 Dec, cut to a whole number (92%)", () => {
     expect(value).toContain('rows | where: "id", "dec-18" | first');
-    expect(value).toContain("| times: -1 | floor");
+    expect(value).toContain("first.percent | minus: last.percent | floor");
     // 13-15 Dec $472 for 9 tasks against 18 Dec $331 for 85
     expect(Math.floor(100 - (331 / 85 / (472 / 9)) * 100)).toBe(92);
   });
@@ -33,6 +33,39 @@ describe("one true figure each on the home page", () => {
     expect(read("_data/home_art.yml")).not.toContain(
       "file: hero-cost-per-task.webp",
     );
+  });
+});
+
+describe("percentages only (owner, 26 December 2026)", () => {
+  const money = /\$\s?\d|\d dollars|\busd\b/i;
+
+  test("no money in Home's data, its includes or the link preview", () => {
+    for (const f of [
+      "_data/home_value.yml",
+      "_data/home_art.yml",
+      "_includes/home-value.html",
+      "_includes/home-head.html",
+      "index.md",
+    ])
+      expect(read(f), f).not.toMatch(money);
+  });
+
+  test("the screens that show money, and the pictures that were wrong, are off Home", () => {
+    const art = read("_data/home_art.yml");
+    for (const f of [
+      "shot-dashboard",
+      "shot-spend",
+      "typical-week-vs-fleet",
+      "ranks-chain-of-command",
+      "savings-stack",
+    ])
+      expect(art, f).not.toContain(`file: ${f}.webp`);
+  });
+
+  test("About's table has every rank of src/chain.ts", async () => {
+    const { CHAIN_RANKS, RANKS } = await import("../src/chain.ts");
+    for (const r of CHAIN_RANKS)
+      expect(read("about.md"), r).toContain(`| ${RANKS[r].title} |`);
   });
 });
 

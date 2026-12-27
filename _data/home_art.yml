@@ -22,17 +22,16 @@ slots:
   - id: hero-16x9
     ratio: 16x9
     brief: A calm person at a desk, one screen showing a fleet of agents at work across a Mac, a PC and a Linux box.
-    alt: "Chart titled Same work. A fraction of the cost. A tall bar, $52, Before: about $52 per finished task; a short bar, $4, After: about $4 per finished task; an arrow marked -92%. Three tiles: 85 tasks merged in a day; 99% of tokens served from cache; 93% lower cost with agent templates. Footer: Measured on a real fleet, Dec 2026."
+    alt: Cost per finished task, 92% lower, measured.
     pivot: vs-tools
     alt_brief: Left, a cluttered desk with five separate tool windows; right, the same desk with one FleetCommand window.
     alt_alt: Five separate tool windows on one side, a single FleetCommand window on the other.
     use: main
+    # Its picture drew money: removed (owner, 26 Dec 2026, percentages only).
     # Off the page after the review (25 Dec 2026): its "Same work" title sat above a note that this was not a
     # controlled test, and the value section's chart shows the same costs. The picture stays in assets/img/home.
     file:
     alt_file:
-    label: Measured
-    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the laptop, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
 
   # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
   - id: areas-coding-16x9
@@ -145,15 +144,14 @@ slots:
   - id: value-16x9
     ratio: 16x9
     brief: "A typical week without orchestration beside the same week with FleetCommand: hours, context time, task counts and token meters as examples."
-    alt: "Illustrative comparison. Left, Typical week, no orchestration: a clock at 60 hrs, a pile of sticky notes, a token meter near full, 6 tasks shipped, 20% of time re-explaining context, late Friday deploy. Right, With FleetCommand: a clock at 40 hrs, a board of ticked tasks, a token meter 1/3 full, 40+ tasks shipped, memory carries context forward, done by Thursday. Footer: Illustrative week, based on measured fleet results."
+    alt: A typical week without orchestration beside the same week with FleetCommand.
     pivot: metric
-    alt_brief: A simple bar falling from tall to short, labelled "Cost per finished task, about 94% lower, 13-15 Dec to 20 Dec 2026, measured".
-    alt_alt: A bar chart showing cost per finished task about 94% lower from 13 to 15 December to 20 December 2026, measured.
+    alt_brief: A simple bar falling from tall to short, labelled "Cost per finished task, 92% lower, 13-15 Dec to 18 Dec 2026, measured".
+    alt_alt: A bar chart showing cost per finished task 92% lower from 13 to 15 December to 18 December 2026, measured.
     use: main
-    file: typical-week-vs-fleet.webp
+    # The first picture stated things the page does not (owner, 26 Dec 2026): a new one is to come.
+    file:
     alt_file:
-    label: Illustrative
-    basis: "Illustrative week. The hours, context time, task counts and token meters are examples, not measurements. Measured figures are in the value section."
 
   # Time back: one square picture per tile.
   - id: value-family-1x1
@@ -181,8 +179,8 @@ slots:
     brief: A delivery handed over on the planned day, a calendar date ticked off.
     alt: A delivery handed over on the planned day, a calendar date ticked off.
     pivot: metric
-    alt_brief: A calendar with the day ticked off and a tag reading "3.06 dollars a finished task, 20 Dec 2026, measured at API list prices".
-    alt_alt: A ticked-off calendar day with a tag showing 3.06 dollars a finished task on 20 December 2026, measured at API list prices.
+    alt_brief: A calendar with the day ticked off and a tag reading "92% lower cost per finished task, measured".
+    alt_alt: A ticked-off calendar day with a tag showing 92% lower cost per finished task, measured.
     use: main
     file:
     alt_file:
@@ -245,8 +243,8 @@ slots:
     brief: A spend gauge by day and project, with a shield holding back a sprint that ran out of budget.
     alt: A spend gauge by day and project, with a shield holding a sprint that ran out of budget.
     pivot: metric
-    alt_brief: "Measured: cost per finished task down 94%, 13 to 15 Dec against 20 Dec 2026 (fleetctl usage, API list price)."
-    alt_alt: Cost per finished task falling 94%, measured between 13 to 15 December and 20 December 2026.
+    alt_brief: "Measured: cost per finished task down 92%, 13 to 15 Dec against 18 Dec 2026 (fleetctl usage)."
+    alt_alt: Cost per finished task falling 92%, measured between 13 to 15 December and 18 December 2026.
     use: main
     file:
     alt_file:
@@ -275,15 +273,13 @@ slots:
   - id: value-stack-4x5
     ratio: 4x5
     brief: The five savings layers as stacked glass plates, with the cost per finished task falling beside them.
-    alt: "How the savings stack. Five glass layers, top to bottom: Director: only real decisions reach you. Lessons and retrospectives: fewer repeated mistakes. Local models on your machines: no per-token cost for routine work. Agent templates: right model, right effort, -93% cost. Prompt cache: 97-99% of tokens at the lowest price. Beside them an arrow down: Cost per finished task: $52 to about $4."
-    fill: "#0c111d"
-    label: Measured
-    basis: "$52 to about $4 is 13 to 15 Dec 2026 ($472 for 9 tasks) against 18 Dec 2026 ($331 for 85). 93% is agent templates, one measured comparison (n=1). 97 to 99% is the daily cache share. Local models, lessons and the Director have no figure yet."
+    alt: The five savings layers, stacked.
     pivot: style
     alt_brief: The same five layers as a flat staircase, each step one layer, cost per task written at the bottom.
     alt_alt: A flat staircase of five steps, one per savings layer, falling towards a lower cost per task.
     use: main
-    file: savings-stack.webp
+    # The first picture drew money (owner, 26 Dec 2026): a new one is to come.
+    file:
     alt_file:
   - id: value-timeback-16x9
     ratio: 16x9
@@ -303,12 +299,13 @@ slots:
   - id: ranks-infographic-4x5
     ratio: 4x5
     brief: "The chain of command as one picture: you, the Fleet Admiral, at the top giving needs and specs; below you the Orchestrator, a First Mate per machine, an Admiral per epic, a Captain per sprint, a Commander per task and a Fighter per work item, flown by a Lieutenant. Beside each rank its plan level (Epic, Feature, Sprint, Task, Work item); underneath, the machines (Mac, PC, Linux) giving compute, memory and AI models. Orders go down, reports come up."
-    alt: "The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess."
+    alt: The FleetCommand chain of command.
     pivot: style
     alt_brief: The same chain as a clean isometric line drawing of a starship fleet in formation, one ship per rank, the machines as a glowing grid beneath.
     alt_alt: Isometric drawing of a fleet in formation, one ship per rank from the Fleet Admiral to a Fighter, over a grid of machines.
     use: main
-    file: ranks-chain-of-command.webp
+    # The first picture put ranks at the wrong plan levels (owner, 26 Dec 2026): a new one is to come.
+    file:
     alt_file:
 
   # Product shots: real FleetView screens on the sample fleet, framed as product shots. Taken 20 Dec 2026 with
@@ -316,7 +313,8 @@ slots:
   - id: shot-dashboard
     ratio: window
     alt: FleetView's dashboard on the sample fleet, with estimated spend, agents working, one decision that needs you, and tokens per day.
-    file: shot-dashboard.webp
+    # Off the page: the screen shows money (owner, 26 Dec 2026, percentages only).
+    file:
   - id: shot-plans
     ratio: window
     alt: FleetView's Plans board on the sample fleet, the sample shop's plan with each sprint's targets done or open.
@@ -328,7 +326,8 @@ slots:
   - id: shot-spend
     ratio: window
     alt: FleetView's Spend page on the sample fleet, estimated spend today, this week and this month from the session logs.
-    file: shot-spend.webp
+    # Off the page: the screen shows money (owner, 26 Dec 2026, percentages only).
+    file:
   - id: shot-agents
     ratio: window
     alt: FleetView with one agent's live terminal open over the Tasks page, on the sample fleet.

@@ -314,7 +314,7 @@ type Row = {
   period: string;
   short: string;
   tasks: number;
-  usd: number;
+  percent: number;
 };
 type Layer = {
   id: string;
@@ -436,12 +436,12 @@ describe("the picture slots", () => {
       ...value.layers.flatMap((l) =>
         l.figure ? (l.figure.match(/\d[\d.]*%/g) ?? []) : [],
       ),
-      "94%",
-      "3.06",
+      // the value chart headline, computed from the cost rows
+      "92%",
     ];
     for (const s of art.slots.filter((x) => x.pivot === "metric")) {
       const nums = s.alt_brief?.match(/\d[\d.]*%?/g) ?? [];
-      const shown = nums.filter((n) => !/^(1|13|15|20|2026)$/.test(n));
+      const shown = nums.filter((n) => !/^(1|13|15|18|20|2026)$/.test(n));
       expect(shown.length, s.id).toBeGreaterThan(0);
       for (const n of shown) expect(figures, `${s.id}: ${n}`).toContain(n);
       expect(s.alt_brief, s.id).toMatch(/measured/i);
@@ -613,17 +613,17 @@ describe("the value section", () => {
   });
 
   test("the cost rows are the measured ones the owner was given (20 Dec 2026)", () => {
-    expect(value.cost_per_task.map((r) => [r.short, r.tasks, r.usd])).toEqual([
-      ["13-15 Dec", 9, 472],
-      ["18 Dec", 85, 331],
-      ["19 Dec", 86, 402],
-      ["20 Dec (to 1 pm)", 54, 165],
+    expect(
+      value.cost_per_task.map((r) => [r.short, r.tasks, r.percent]),
+    ).toEqual([
+      ["13-15 Dec", 9, 100],
+      ["18 Dec", 85, 7.4],
+      ["19 Dec", 86, 8.9],
+      ["20 Dec (to 1 pm)", 54, 5.8],
     ]);
     for (const r of value.cost_per_task)
       expect(r.period, r.id).toMatch(/Dec 2026/);
-    expect(section).toContain(
-      "{{ r.tasks }} merged tasks for ${{ r.usd }}, {{ r.period }}",
-    );
+    expect(section).toContain("{{ r.tasks }} merged tasks, {{ r.period }}");
   });
 
   test("each savings layer shows Measured with a figure, or says Not measured yet; every one has a basis", () => {

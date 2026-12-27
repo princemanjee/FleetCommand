@@ -470,20 +470,8 @@
       "words": "text"
     },
     {
-      "file": "assets/img/home/hero-cost-per-task.webp",
-      "sha256": "4f059ab700c81238f379ec7a2b9be169757133ae1033ed6677e371c00142ea1d",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
       "file": "assets/img/home/one-tool-instead-of-eight.webp",
       "sha256": "dbadb3272bdcce348848936913a39decbcf1acc8dd3a2c22ba79b31a1167c5cf",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/img/home/savings-stack.webp",
-      "sha256": "d0d19ccd61434bed0664f937bf0dfc71dfb095c526f231277bc1e0851deb8e00",
       "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
@@ -532,12 +520,6 @@
     {
       "file": "assets/img/home/time-back.webp",
       "sha256": "0a9db8625e49dd26a32f30a14410f4aa4dd9d35171b8d52f5b20066963eb9f4d",
-      "made_by": "_data/home_art.yml",
-      "words": "tesseract"
-    },
-    {
-      "file": "assets/img/home/typical-week-vs-fleet.webp",
-      "sha256": "66a474e2ec6e107ac9dd52280344efc3559c4257645659cb5c2f8ccf0a8c8327",
       "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
@@ -731,12 +713,6 @@
       "file": "docs/manuals/instructions/img/mac-topology.png",
       "sha256": "75e2cbc2826485d26cac2148f3497438201e64eae4da966b0760a10ab3ce3c50",
       "made_by": "scripts/manual-pictures.ts",
-      "words": "tesseract"
-    },
-    {
-      "file": "docs/manuals/instructions/img/ranks-chain-of-command.webp",
-      "sha256": "480b8b2a04b77e24b14f73348ae4d7530d975f9caeaecc7b3cb375f3aa93d4c5",
-      "made_by": "_data/home_art.yml",
       "words": "tesseract"
     },
     {

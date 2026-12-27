@@ -37,8 +37,11 @@ FleetCommand uses Starfleet names for its parts. Each has a plain word beside it
 | Rank | Plain word | Holds |
 | --- | --- | --- |
 | Fleet Admiral | the owner (you) | everything; accepts finished work |
+| Orchestrator | the one top agent | the Fleet Admiral's goals and deliverables, and one line of status from each fleet's First Mate |
+| Director | code, not a model | which machine has room, and the caps and spawn order of the charter's `[director]` table |
 | First Mate | supervisor | one machine's fleet: dispatch, review, decisions |
 | Admiral | epic orchestrator | one Planet (epic) |
+| Commodore | feature orchestrator | its Space Station and its Ships by title and status, no Task detail |
 | Captain | sprint orchestrator | one Ship (sprint) |
 | Commander | agent | one Task, in its Berth |
 | Fighter | sub agent | one Target (work item) |

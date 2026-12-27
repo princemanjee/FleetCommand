@@ -629,6 +629,8 @@ body.hyp-env.home {
   margin-inline: auto;
 }
 /* A slot with no picture draws nothing: its wrapper takes no room and the words take the full width. */
+.home-hero-shots:not(:has(*)),
+.home-shot-aside:not(:has(*)),
 .look-cards-art:not(:has(*)),
 .look-bento-art:not(:has(*)),
 .look-rows-art:not(:has(*)),
