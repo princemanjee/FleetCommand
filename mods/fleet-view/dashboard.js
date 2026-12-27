@@ -462,7 +462,7 @@ export async function sendAsk(sd, text, goal) {
   const c = askCall(sd, text, goal);
   const r = await fleetctlFor(c.fleet, c.positional, c.options, 60000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
   if (!r?.ok) { toast("Not asked", r?.err || "fleetctl ask failed", "error"); return false; }
-  toast(`Asked in ${sd.name}`, `${r.json?.task ?? "Its Intake"}: questions, spec and tickets come first`, "success");
+  toast(`Asked in ${sd.name}`, r.json?.task ? `Its Intake is ${r.json.task}` : "Its Intake is made", "success");
   return true;
 }
 function submitAsk(cx) {
@@ -473,24 +473,35 @@ function submitAsk(cx) {
   const sd = askProject(S.projects, A.slug, currentSlug());
   A.busy = true;
   cx.spawn(async (cx) => {
-    try { if (await sendAsk(sd, text, A.goal)) { liveHandle(A.input)?.set_value(""); A.goal = false; } }
+    try { if (await sendAsk(sd, text, A.goal)) { A.text = ""; liveHandle(A.input)?.set_value(""); A.goal = false; } }
     finally { A.busy = false; }
     cx.notify();
   });
 }
-function askInput() {
+// The box's input, or null in the draw that asks for it: Herdr lets no input be made, and no cursor be moved, while a
+// page is drawn, so a timer does both. The words typed so far come back when the input was released (a look switched).
+function askInput(cx) {
   A.input = liveHandle(A.input);
-  if (!A.input) {
-    A.input = InputState.new({ placeholder: "Ask for something: a fix, a change, a new goal…" });
-    A.input.on("submit", (_e, cx) => submitAsk(cx));
+  // The palette's "Ask for work" puts the cursor here.
+  const want = shared("mp.askFocus") ?? 0;
+  if ((!A.input || (want && want !== A.focused)) && !A.due) {
+    A.due = true;
+    cx.timer.after(1, (cx) => {
+      A.due = false;
+      if (!liveHandle(A.input)) {
+        const inp = InputState.new({ value: A.text ?? "", placeholder: "Ask for something: a fix, a change, a new goal…" });
+        inp.on("change", () => { A.text = inp.value(); });
+        inp.on("submit", (_e, cx) => submitAsk(cx));
+        A.input = inp;
+      }
+      if (want && want !== A.focused) { A.focused = want; A.input.focus(); }
+      cx.notify();
+    });
   }
   return A.input;
 }
-function askBox(t) {
-  const inp = askInput();
-  // The palette's "Ask for work" puts the cursor here.
-  const want = shared("mp.askFocus") ?? 0;
-  if (want && want !== A.focused) { A.focused = want; inp.focus(); }
+export function askBox(t, cx) {
+  const inp = askInput(cx);
   const list = askProjects(S.projects);
   const sd = askProject(S.projects, A.slug, currentSlug());
   const nameOf = (p) => (isLocalFleet(p.fleet) ? p.name : `${p.name} · ${fleetLabel(p.fleet)}`);
@@ -503,7 +514,7 @@ function askBox(t) {
     .child(h_flex().w_full().min_w(0).flex_wrap().gap(T.sp.sm).items_center()
       .child(h_flex().id("mp-dk-ask-in").flex_1().min_w(220).h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(Input.new(inp).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground)))
+        .when(Boolean(inp), (e) => e.child(Input.new(inp).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground))))
       .child(chip("mp-dk-ask-project", sd ? `In ${nameOf(sd)}` : "No project", A.pick, () => { A.pick = !A.pick; }))
       .child(chip("mp-dk-ask-goal", "New goal", A.goal, () => { A.goal = !A.goal; }))
       .child(button(t, "mp-dk-ask-send", A.busy ? "Asking…" : "Ask", (_e, cx) => { submitAsk(cx); cx.notify(); }, { primary: true, disabled: A.busy || !sd })))
@@ -995,12 +1006,12 @@ export function dashboardView(ws, t, cx) {
   // to 50 ms, and a slow PC cut it off each time.
   if (ws.shortDraw) {
     return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
-      .when(!S.lower, (e) => e.child(askBox(t)))
+      .when(!S.lower, (e) => e.child(askBox(t, cx)))
       .children(S.lower ? [tokensPanel(t, X, small), boardPanel(t, cw), side()] : [tiles(t, G, X, cw, cx, true), wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs().w(leftW).flex_none()).child(v_flex().flex_1().min_w(0).child(activityPanel(t, X, chartH))) : needs()])
       .child(link(t, "mp-dk-half", S.lower ? "Show the top of this page" : "Show the rest of this page", () => { S.lower = !S.lower; }));
   }
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
-    .child(askBox(t))
+    .child(askBox(t, cx))
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
     .when(Boolean(strays), (e) => e.child(strays))

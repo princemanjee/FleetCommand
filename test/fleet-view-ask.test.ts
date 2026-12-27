@@ -100,6 +100,80 @@ describe("the ask box", () => {
     expect(d.askProject([], null, null)).toBeNull();
   });
 
+  it("makes its input and moves the cursor from a timer, never in the draw, and keeps unsent words", async () => {
+    // Herdr throws when either is done while a page is drawn; the whole Dashboard then stays on its last picture.
+    const d = await load("dashboard.js");
+    const lib = await load("lib.js");
+    const { InputState } = await import("gpui-base" as string);
+    const { setShared } = await import("herdr" as string);
+    const real = InputState.new;
+    let drawing = false;
+    let made = 0;
+    let focused = 0;
+    let released = false;
+    const change: (() => void)[] = [];
+    const values: string[] = [];
+    InputState.new = (o: { value?: string }) => {
+      if (drawing)
+        throw new Error("InputState.new(...) cannot run during render");
+      made++;
+      released = false;
+      let value = o.value ?? "";
+      values.push(value);
+      return {
+        value: () => {
+          if (released) throw new Error("this input state has been released");
+          return value;
+        },
+        set_value: (v: string) => {
+          value = v;
+          for (const f of change) f();
+        },
+        on: (e: string, f: () => void) => {
+          if (e === "change") change.push(f);
+        },
+        focus: () => {
+          if (drawing) throw new Error("focus() cannot run during render");
+          focused++;
+        },
+      };
+    };
+    const timers: ((cx: unknown) => void)[] = [];
+    const cx = {
+      notify: () => {},
+      timer: {
+        after: (_ms: number, f: (cx: unknown) => void) => timers.push(f),
+      },
+    };
+    const draw = () => {
+      drawing = true;
+      try {
+        d.askBox({}, cx);
+      } finally {
+        drawing = false;
+      }
+      for (const f of timers.splice(0)) f(cx);
+    };
+    try {
+      draw();
+      draw();
+      expect(made).toBe(1);
+      expect(focused).toBe(0);
+      setShared("mp.askFocus", 5);
+      draw();
+      draw();
+      expect(focused).toBe(1);
+      // biome-ignore lint/suspicious/noExplicitAny: the page's own state
+      (globalThis as any).__fvAsk.input.set_value("half an ask");
+      change.length = 0;
+      released = true;
+      draw();
+      expect(values).toEqual(["", "half an ask"]);
+    } finally {
+      InputState.new = real;
+    }
+  });
+
   it("its call makes an Intake in the real command, whatever the words look like", async () => {
     const root = join(base, "demo");
     mkdirSync(root);
