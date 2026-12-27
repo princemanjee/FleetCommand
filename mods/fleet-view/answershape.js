@@ -156,6 +156,47 @@ export function answerMarkdown(text, cols) {
   return md;
 }
 
+/** The width of a letter of the chat's words, in pixels: the font has one width for all of them. */
+export const LETTER_PX = 6.2;
+/** The pixels of a cell that are not its words. */
+export const CELL_PX = 16;
+// What would make a list, a heading or a rule of a cell that stands by itself.
+const BLOCK_MARK = /^(?:[-+*#>](?=[\s#>]|$)|([-*_=])\1{2,}$)/;
+const cellMd = (cell) => cell.replace(BLOCK_MARK, "\\$&").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+const parts = new Map();
+/**
+ * The Markdown of `text` in the parts it is drawn in: `{ md }`, or `{ rows, widths }` for a table that fits: the Markdown of
+ * each cell, the head first, and each column's width in pixels. A TextView breaks a cell's words at a width it guesses from
+ * the number of letters, too small even in a wide column ("Pier" over "1"), so the chat gives the columns their widths.
+ */
+export function answerParts(text, cols) {
+  const md = answerMarkdown(text, cols), had = parts.get(md);
+  if (had) return had;
+  const out = [], lines = md.split("\n");
+  let words = [], fence = null;
+  const flush = () => { const s = words.join("\n").replace(/^\n+|\s+$/g, ""); if (s) out.push({ md: s }); words = []; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], mark = FENCE.exec(line)?.[1];
+    if (fence ? line.trim().startsWith(fence) && !line.trim().slice(fence.length).trim() : mark) fence = fence ? null : mark;
+    else if (!fence && line.startsWith("| ") && isTable(lines, i)) {
+      flush();
+      const rows = [cellsOf(line)];
+      for (i += 2; i < lines.length && lines[i].startsWith("| "); i++) rows.push(cellsOf(lines[i]));
+      i--;
+      out.push({
+        rows: rows.map((r) => r.map(cellMd)),
+        widths: rows[0].map((_, c) => Math.ceil(Math.max(3, ...rows.map((r) => seen(r[c] ?? ""))) * LETTER_PX) + CELL_PX + 2),
+      });
+      continue;
+    }
+    words.push(line);
+  }
+  flush();
+  if (parts.size >= KEEP) parts.clear();
+  parts.set(md, out);
+  return out;
+}
+
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./answershape.js";
 import { registerMod } from "./modreg.js";

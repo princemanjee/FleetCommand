@@ -986,7 +986,7 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     };
     Chat.prototype.leaveFirstMate.call(self);
     expect(self.fmTo).toBeNull();
-    expect(scrolled).toEqual([4]);
+    expect(scrolled).toEqual([5]); // the mark after the fifth line
     const { readFileSync } = await import("node:fs");
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
     expect(chat).toContain(
