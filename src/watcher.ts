@@ -188,6 +188,7 @@ import { runRepoSync } from "./repo-sync-cli.ts";
 import { REPORT_KIND } from "./report.ts";
 import { reportedElsewhere } from "./reported-elsewhere.ts";
 import { type AskRetro, retroPass } from "./retro.ts";
+import { EPIC_EVERY_MS, epicWakePass } from "./retro-epic.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
@@ -703,6 +704,11 @@ export interface WatchOptions {
    * src/retro.ts); `null` never. Default 10 s. Off while FLEETCTL_NO_RETRO=1.
    */
   retroMs?: number | null;
+  /**
+   * How often a Planet just finished is looked for, so its Admiral is woken once for the epic retro (task
+   * P29.SS3.SH1.T3, src/retro-epic.ts); `null` never. Default 30 s. Off while FLEETCTL_NO_RETRO=1.
+   */
+  epicMs?: number | null;
   /** The retro's model call; tests pass a stand-in. */
   retroAsk?: AskRetro;
   /** What that pass compares with; tests pass a stand-in. Default: the core's terminal.list. */
@@ -1544,6 +1550,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const standingSeen: StandingSeen = new Map();
   let lastRepeats = Date.now();
   let lastRetro = 0;
+  let lastEpic = 0;
   let retroRun: Promise<void> | undefined;
   let lastFirstMate = 0;
   let firstMateRun: Promise<void> | undefined;
@@ -1805,6 +1812,22 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             retroRun = undefined;
           });
       }
+      // A Planet just finished wakes its Admiral once for the epic retro (task P29.SS3.SH1.T3).
+      if (
+        o.epicMs !== null &&
+        process.env.FLEETCTL_NO_RETRO !== "1" &&
+        Date.now() - lastEpic >= (o.epicMs ?? EPIC_EVERY_MS)
+      ) {
+        lastEpic = Date.now();
+        await epicWakePass({
+          fleetHome: sweepHome,
+          connect: o.connect,
+          view: o.standingCore,
+          log: o.log,
+        }).catch((e) =>
+          o.log?.(`epic retro: ${e instanceof Error ? e.message : String(e)}`),
+        );
+      }
       // Work that repeats gets a specialized template proposed (task P29.SS3.SH1.T1).
       if (
         o.repeatMs !== null &&
@@ -1837,6 +1860,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (
         (o.standingMs !== null ||
           o.questionMs !== null ||
+          o.epicMs !== null ||
           o.repeatMs !== null) &&
         Date.now() - lastStandingDelivery >= STANDING_DELIVER_MS
       ) {

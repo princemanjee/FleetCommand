@@ -1,4 +1,5 @@
-// `fleetctl retro run|show|settle <item>` (task P29.SS3.SH1.T2); the retro itself is src/retro.ts.
+// `fleetctl retro run|show|settle <item>` (task P29.SS3.SH1.T2); the retro itself is src/retro.ts. `retro epic
+// <planet>` (task P29.SS3.SH1.T3) is src/retro-epic.ts.
 import type { Platform } from "./paths.ts";
 import { pullFromHome } from "./plan-home.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
@@ -11,9 +12,11 @@ import {
   settleDefect,
   showRetro,
 } from "./retro.ts";
+import { runEpicRetro } from "./retro-epic.ts";
 
 export const RETRO_USAGE = [
   "Usage: fleetctl retro run|show <item> [--root <path>]",
+  "       fleetctl retro epic <planet> [--root <path>]",
   "       fleetctl retro settle <item> <number> (--fix <commit> | --follow-up <task>) [--root <path>]",
 ].join("\n");
 
@@ -47,7 +50,7 @@ export async function runRetroCommand(
     /^[1-9]\d*$/.test(number ?? "") &&
     (fix === undefined) !== (followUp === undefined);
   const reading =
-    (verb === "run" || verb === "show") &&
+    (verb === "run" || verb === "show" || verb === "epic") &&
     rest.length === 2 &&
     fix === undefined &&
     followUp === undefined;
@@ -75,6 +78,20 @@ export async function runRetroCommand(
       io.out(
         `retro of ${id} written to the plan; the readable copy is ${retroFile(id)}`,
       );
+      return 0;
+    }
+    if (verb === "epic") {
+      const { record, decision } = await runEpicRetro(root, id, o);
+      io.out(
+        `epic retro of ${id}: ${record.retros} agent retros read, ${record.mistakes.length} repeated mistakes; the readable copy is ${retroFile(id)}`,
+      );
+      for (const m of record.mistakes) io.out(`${m.count}x ${m.text}`);
+      if (decision !== undefined)
+        io.out(`the proposed rule changes wait on the owner: ${decision}`);
+      else if (record.mistakes.some((m) => m.rule === "waiting"))
+        io.out(
+          "the proposed rule changes wait their turn: one retro choice is open at a time",
+        );
       return 0;
     }
     if (verb === "settle") {

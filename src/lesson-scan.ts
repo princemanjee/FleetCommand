@@ -683,6 +683,65 @@ export function openRetroChoice(plan: Plan): boolean {
 }
 
 /**
+ * Offer the changes to the owner's rules an epic retro proposes as one choice (task P29.SS3.SH1.T3). Every one is
+ * listed, also one that is a lesson already; a chosen new one becomes a lesson. Nothing writes to his rules.
+ */
+export async function holdRuleChanges(
+  root: string,
+  planet: string,
+  changes: { words: string; meaning: string }[],
+  project: string,
+  o: ScanOptions = {},
+): Promise<string> {
+  const known = knownLessons(root, o).map((l) => l.words);
+  const scanId = `${RETRO_SCAN}epic-${randomBytes(4).toString("hex")}`;
+  for (const [i, c] of changes.entries())
+    if (!known.some((k) => sameLesson(k, c.words)))
+      await proposeRetroLesson(root, scanId, i + 1, c, project, o);
+  return await holdChoice(
+    root,
+    scanId,
+    [
+      ...changes.map((c) => ({
+        text: c.words,
+        recommended: true,
+        reason: c.meaning,
+      })),
+      {
+        text: "Change none of my rules",
+        recommended: false,
+        reason: "None of them belongs in the rule pack or library.",
+      },
+    ],
+    `The mistakes of ${planet} that repeated: which of these changes should be made to your own rules?`,
+    "Proposals only: fleetctl writes nothing to your rule pack or library. What you choose is recorded on this decision for the First Mate to act on, and each new one is also kept as a lesson of this project.",
+    o,
+  );
+}
+
+async function proposeRetroLesson(
+  root: string,
+  scanId: string,
+  n: number,
+  l: { words: string; meaning: string },
+  project: string,
+  o: ScanOptions,
+): Promise<void> {
+  await recordProposedLesson(
+    {
+      id: scanLessonId(scanId, n),
+      scope: "project",
+      target: project,
+      words: l.words,
+      meaning: l.meaning,
+      source: `scan:${scanId}`,
+      actor: "fleetctl",
+    },
+    { ...o, root },
+  );
+}
+
+/**
  * Offer a retro's lessons as one choice on the Decisions page (task P29.SS3.SH1.T2). Those already saved or offered
  * are left out; with none left, nothing is held.
  */
@@ -700,18 +759,7 @@ export async function holdLessons(
   if (fresh.length === 0) return undefined;
   const scanId = `${RETRO_SCAN}${randomBytes(4).toString("hex")}`;
   for (const [i, l] of fresh.entries())
-    await recordProposedLesson(
-      {
-        id: scanLessonId(scanId, i + 1),
-        scope: "project",
-        target: project,
-        words: l.words,
-        meaning: l.meaning,
-        source: `scan:${scanId}`,
-        actor: "fleetctl",
-      },
-      { ...o, root },
-    );
+    await proposeRetroLesson(root, scanId, i + 1, l, project, o);
   return await holdChoice(
     root,
     scanId,

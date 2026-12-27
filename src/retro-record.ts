@@ -199,3 +199,99 @@ export function renderRetro(task: string, r: RetroRecord): string {
     "",
   ].join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// The epic retro of a Planet (task P29.SS3.SH1.T3). It sits under the same key on the Planet's item, so it travels
+// and merges as a Task's retro does.
+
+/** A mistake that more than one agent retro of a Planet names: one fix tag, the same words. */
+export interface EpicMistake {
+  tag: RetroFix["tag"];
+  text: string;
+  /** How many agent retros name it. */
+  count: number;
+  items: string[];
+  /** What was done about it inside the fleet. */
+  done?: string;
+  /** A proposed change to the owner's rules: "waiting" for its turn, else the decision that asked it. */
+  rule?: string;
+}
+
+export interface EpicRecord {
+  at: string;
+  epic: true;
+  /** How many agent retros were read. */
+  retros: number;
+  mistakes: EpicMistake[];
+  /** Mistakes left out to stay within {@link MAX_RECORD}. */
+  more?: number;
+}
+
+export function epicRetroOf(item: PlanItem): EpicRecord | undefined {
+  const v = item.detail?.[RETRO_KEY];
+  if (typeof v !== "string") return undefined;
+  try {
+    const r = JSON.parse(v) as Partial<EpicRecord>;
+    return r.epic === true && Array.isArray(r.mistakes)
+      ? (r as EpicRecord)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Cut to the limit: texts get shorter first, then mistakes go, last first, and are counted. */
+export function fitEpicRecord(record: EpicRecord): EpicRecord {
+  const r = structuredClone(record);
+  const size = () => Buffer.byteLength(JSON.stringify(r));
+  const cut = (t: string, max: number) =>
+    t.length > max ? `${t.slice(0, max - 1)}…` : t;
+  for (const max of [200, 120, 80]) {
+    if (size() <= MAX_RECORD) return r;
+    for (const m of r.mistakes) {
+      m.text = cut(m.text, max);
+      if (m.done) m.done = cut(m.done, max);
+      m.items = m.items.slice(0, 6);
+    }
+  }
+  while (size() > MAX_RECORD && r.mistakes.length > 0) {
+    r.mistakes.pop();
+    r.more = (r.more ?? 0) + 1;
+  }
+  return r;
+}
+
+export const withEpicRetro = (item: PlanItem, record: EpicRecord): PlanItem =>
+  withKey(item, RETRO_KEY, JSON.stringify(fitEpicRecord(record)));
+
+const PROPOSED: Record<RetroFix["tag"], string> = {
+  lesson: "a rule",
+  template: "a line in the agent's brief",
+  task: "a follow-up Task",
+};
+
+export function renderEpicRetro(planet: string, r: EpicRecord): string {
+  return [
+    `# Epic retro: ${planet}`,
+    "",
+    `Agent retros read: ${r.retros}.`,
+    "",
+    "## Repeated mistakes",
+    ...(r.mistakes.length === 0 ? ["- none"] : []),
+    ...r.mistakes.flatMap((m, i) => [
+      `${i + 1}. ${m.text}`,
+      `   times: ${m.count} (${m.items.join(", ")})`,
+      `   proposed fix: ${PROPOSED[m.tag]} [${m.tag}]`,
+      ...(m.done ? [`   done: ${m.done}`] : []),
+      ...(m.rule === undefined
+        ? []
+        : [
+            m.rule === "waiting"
+              ? "   change to the owner's rules: proposed, waits its turn on the Decisions page"
+              : `   change to the owner's rules: asked in ${m.rule}`,
+          ]),
+    ]),
+    ...(r.more ? [`And ${r.more} more, not kept.`] : []),
+    "",
+  ].join("\n");
+}
