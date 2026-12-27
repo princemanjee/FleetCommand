@@ -16,7 +16,8 @@ import { captainLabels } from "../src/captain.ts";
 import { charterFile, loadCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
 import { commodoreLabels } from "../src/commodore.ts";
-import type { HcClient } from "../src/herdr/client.ts";
+import { createHcClient, type HcClient } from "../src/herdr/client.ts";
+import { createTerminalOps } from "../src/herdr/terminal.ts";
 import type { MachineView, Terminal } from "../src/herdr/types.ts";
 import { setPlanHome } from "../src/plan-home.ts";
 import { type Plan, planPath, type Status } from "../src/plan-store.ts";
@@ -31,6 +32,7 @@ import {
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatchCommand } from "../src/watch-cli.ts";
 import { runWatcher } from "../src/watcher.ts";
+import { findHc, startPrivateCore } from "./private-core.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-standing-")));
@@ -256,8 +258,12 @@ describe("the pass", () => {
       ["stop", "commodore", SS],
       ["stop", "captain", SHIP],
     ]);
-    expect(f.mate()).toHaveLength(3);
-    for (const l of f.mate()) expect(l).toContain("may stop");
+    // Told from the bottom up, the order to stop them in.
+    expect(f.mate().map((l) => l.split(" may stop")[0])).toEqual([
+      `the Captain of ${SHIP}`,
+      `the Commodore of ${SS}`,
+      "the Admiral of P1",
+    ]);
     // None of them ever ran: nothing is left to ask, and nothing is asked again.
     expect((await f.pass()).wakes).toEqual([]);
     expect(f.mate()).toEqual([]);
@@ -366,6 +372,56 @@ describe("delivery to an orchestrator", () => {
     expect(f.orch()).toEqual([]);
     expect(f.mate()).toHaveLength(1);
     expect(f.mate()[0]).toContain(`fleetctl captain start ${SHIP}`);
+  });
+});
+
+describe.skipIf(findHc() === undefined)("on a private core", () => {
+  test("the watcher types the wake into the running Admiral's terminal, once, and starts nobody", async () => {
+    const f = setup();
+    f.set(plan("doing"));
+    const hc = startPrivateCore(findHc() as string);
+    try {
+      const session = await hc.connect();
+      const client = createHcClient(session);
+      await client.hello();
+      const { address } = await client.call("terminal.run", {
+        argv: [
+          process.execPath,
+          join(import.meta.dir, "fixtures", "echo-commander.mjs"),
+        ],
+        name: "adm-p1",
+        labels: admiralLabels({ planet: "P1", spacedock: f.name }),
+      });
+      const screen = async () =>
+        (await createTerminalOps(client).read(address)).text;
+      const stop = new AbortController();
+      const run = runWatcher({
+        fleetHome: f.fleetHome,
+        connect: { env: hc.env },
+        pollMs: 50,
+        standingMs: 300,
+        directorMs: null,
+        supervisorMs: null,
+        firstMateMs: null,
+        signal: stop.signal,
+      });
+      const until = Date.now() + 30_000;
+      while (!(await screen()).includes("GOT") && Date.now() < until)
+        await Bun.sleep(200);
+      await Bun.sleep(6_000); // one more delivery round: nothing is typed twice
+      stop.abort();
+      await run;
+      const text = (await screen()).replace(/\s+/g, "");
+      expect(text.split("GOTFleetwake:")).toHaveLength(2);
+      expect(text).toContain(`starttheCommodoreof${SS}`);
+      expect(text).toContain(`starttheCaptainof${SHIP}`);
+      const { terminals } = await client.call("terminal.list", {});
+      expect(terminals.map((t) => t.name)).toEqual(["adm-p1"]);
+      expect(f.mate()).toEqual([]);
+      session.close();
+    } finally {
+      hc.stop();
+    }
   });
 });
 

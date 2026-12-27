@@ -430,8 +430,10 @@ function passOver(
   if (gone.size > 0)
     for (const q of [mate, orchestrators])
       withdrawWakes(q, (e) => gone.has(e.id));
-  for (const w of fresh) {
-    const entry = entryOf(w, new Date(at).toISOString());
+  for (const [i, w] of fresh.entries()) {
+    // The queue tells the oldest first: starts from the top level down, stops from the bottom up.
+    const nth = w.action === "start" ? i : fresh.length - i;
+    const entry = entryOf(w, new Date(at + nth).toISOString());
     const toMate = w.to.item === undefined;
     if (enqueueWake(toMate ? mate : orchestrators, entry)) out.wakes.push(w);
   }
