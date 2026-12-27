@@ -370,44 +370,59 @@ export function answeredLater(events, i, opts = {}) {
 // "You need to choose nothing. The 1 was a DeskCam agent's permission request.").
 //
 // Task P30.SS2.SH4.T10: a line that ended in "Nothing is waiting for your decision." had the buttons and counted in NEED
-// YOU. A message is a whole answer now, so it is read sentence by sentence: it asks when it ends in a question (a list of
-// choices may follow it), or when one of its sentences asks the owner for a word and does not say the opposite. What stands
-// in code, in quotes or in a table is what the answer talks about, not what it asks.
+// YOU. A message is a whole answer now, so it is read sentence by sentence: it asks when one of its sentences is a question,
+// wherever it stands, or asks the owner for a word and does not say the opposite. What stands in code, in quotes or in a table
+// is what the answer talks about, not what it asks. No question put to the owner may lose its buttons; one too many is the
+// smaller fault, so a question asks unless it only tells of another ("You asked why it failed? The lamp was out.").
 const NEEDS = "(?:needs?|wants?|await(?:s|ing)?|requires?|wait(?:s|ing)? for|ask(?:s|ing)? (?:you )?for|without|until|give(?: me)?)";
 const WORD_OF = "(?:approval|go.?ahead|ok|okay|yes|word|sign.?off|decision|choice|call(?! apps?\\b)|answer|permission|confirmation)";
 const PICK = "(?:approve|confirm|decide|choose|pick|answer|advise|say|tell)";
 const REQUEST = new RegExp([
   `\\bplease (?:${PICK}|reply|let me know)\\b`,
-  `^(?:${PICK.replace("|say|tell", "")}|ok(?:ay)? to)\\b`,
-  `\\b${NEEDS} your ${WORD_OF}\\b`, "\\bwait(?:s|ing)? (?:for|on) you\\b",
+  // At the start of a sentence, or after a colon when what stands before it names a question: "Open Add source: pick a window"
+  // tells how to do it, and "Decide-as-x" is a name.
+  `^(?:${PICK.replace("|say|tell", "")}|ok(?:ay)? to)\\b(?!-)`,
+  `\\b(?:(?:question|decision|choice)\\b[^:]*|admiral|for you|from you|needed|please):\\s*${PICK}\\b(?!-)`,
+  `\\b${NEEDS} your ${WORD_OF}\\b`, "\\bwait(?:s|ing)? (?:for|on) you\\b", "\\bneeds? (?:(?!nothing\\b|no\\b)[\\w'’]+ ){0,4}from you\\b",
   "\\b(?:is|are) your (?:call|decision|choice)(?! apps?\\b)\\b",
   `\\byou (?:must|have to|need to) ${PICK}\\b`,
   "\\b(?:may|can|shall|should) (?:i|we)\\b", "\\bdo you want\\b", "\\b(?:tell me|let me know|say) (?:which|whether)\\b",
-].join("|"), "i");
+].join("|"), "gi");
 // Words that turn the request round, in the same part of the sentence and before it: "Nothing is waiting for your decision."
 // "I cannot go on without your approval" asks all the same.
 const NEGATED = /\b(?:nothing|none|nobody|no|not|never|neither|cannot|\w+n['’]t)\b(?:(?!\b(?:without|until|unless|before|but|and|so)\b)[^,;:])*$/i;
 const NOTHING_NEEDED = /\b(?:you (?:need|have) to \w+ nothing|nothing (?:is|was) (?:needed|required|wanted) (?:from|of) you|no (?:action|answer|choice) (?:is )?(?:needed|required))\b/i;
-// A question in the middle of the words: only one put to the owner asks ("You asked why it failed? The lamp was out." does not).
-const TO_YOU = /\b(?:do|would|could|can|will|should|shall|may) (?:you|i|we)\b[^?]*\?$/i;
+// "Nothing gets published without your yes" promises; "Nothing can go on until your approval" asks.
+const PROMISED = /\b(?:nothing|nobody|none|never|no \w+)\b(?![^,;:]*\b(?:can|could)\b)[^,;:]*$/i;
+// "It was waiting for your answer" tells of the past.
+const PAST = /\b(?:was|were|had been)(?: \w+)?\s*$/i;
+const QUESTION = /\?!*[)\]]*$/;
+// A question somebody put before, told again: "You asked why it failed?" "You asked for a page: install it now?" is one of its own.
+const TOLD = /^(?:(?:and|but|so|then) )?(?:the )?[\w-]+ (?:(?:had|also|just) )?(?:asked|wondered|wanted to know)(?: (?:me|us))?[:,]? (?:why|whether|if|how|what|who|when|where|which|is|are|was|were|did|does|do)\b[^:]*$/i;
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)]|[a-z][.)])\s/i;
-/** The sentences of an answer that are its own words, without the marks they are written with. */
+// The step of a how-to, as an item of a list.
+const STEP = /^(?:choose|pick|answer)\b/i;
+/** The sentences of an answer that are its own words, without the marks they are written with: [{ s, item: of a list }]. */
 function sentencesOf(text) {
-  const lines = text.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, "").replace(/`[^`\n]*`/g, "x")
-    .replace(/"[^"\n]*"|“[^”\n]*”/g, "x").split("\n").filter((l) => l.trim() && !/^\s*[|│┌├└>]/.test(l));
-  const cut = (ls) => ls.flatMap((l) => l.replace(/^[\s#]*(?:[-*+]|\d+[.)])?\s+/, "").replace(/\*\*|__|\*/g, "").split(/(?<=[.!?:][)\]]?)\s+/)).map((s) => s.trim()).filter(Boolean);
-  let end = lines.length;
-  while (end > 0 && LIST_LINE.test(lines[end - 1])) end--;
-  return { all: cut(lines), last: [cut(lines).at(-1) ?? "", cut(lines.slice(0, end)).at(-1) ?? ""] };
+  return text.replace(/^\s*(```|~~~)[\s\S]*?^\s*\1.*$/gm, "").replace(/`[^`\n]*`/g, "x")
+    .replace(/"[^"\n]*"|“[^”\n]*”/g, "x").split("\n").filter((l) => l.trim() && !/^\s*[|│┌├└]/.test(l))
+    .flatMap((l) => l.replace(/^[\s#>]*(?:[-*+]|\d+[.)])?\s+/, "").replace(/\*\*|__|\*/g, "").split(/(?<=[.!?][)\]]?)\s+/)
+      .map((s) => ({ s: s.trim(), item: LIST_LINE.test(l) })).filter((x) => x.s));
+}
+function requests(s, item) {
+  if (NOTHING_NEEDED.test(s)) return false;
+  for (const m of s.matchAll(REQUEST)) {
+    const before = s.slice(0, m.index);
+    if (item && m.index === 0 && STEP.test(m[0])) continue;
+    if (/^(?:tell me|let me know|say) /i.test(m[0]) && /\bif\b/i.test(before)) continue;
+    if (PAST.test(before)) continue;
+    if (!(/^(?:without|until)\b/i.test(m[0]) ? PROMISED : NEGATED).test(before)) return true;
+  }
+  return false;
 }
 function asksIn(text) {
-  const { all, last } = sentencesOf(text);
-  if (last.some((s) => /\?[)\]]*$/.test(s))) return true;
-  return all.some((s) => {
-    if (TO_YOU.test(s)) return true;
-    const m = NOTHING_NEEDED.test(s) ? null : REQUEST.exec(s);
-    return Boolean(m) && (/^(?:without|until)\b/i.test(m[0]) || !NEGATED.test(s.slice(0, m.index)));
-  });
+  const all = sentencesOf(text);
+  return all.some(({ s, item }, i) => (QUESTION.test(s) && (i === all.length - 1 || !TOLD.test(s))) || requests(s, item));
 }
 export const asksSomething = (e) => {
   if (!e) return false;

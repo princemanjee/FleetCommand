@@ -245,6 +245,15 @@ describe("what is a question", () => {
       'The page says "Shall I go on?" and that is fixed.',
       "The check `ready?` passes now.",
       "```\nif (ready ? a : b) go();\n```\nIt is in.",
+      // A how-to, a name, a promise, the past, and a word only for the case that something fails.
+      "Open Add source: pick a window and press Use.",
+      "How it goes:\n\n1. Open Add source\n2. Pick a window and press Use",
+      "You can now choose a primary and a backup machine for each service.",
+      "Decide-as-x reads the whole card.",
+      "Nothing gets published without your yes.",
+      "Nothing ran, because it was waiting for your answer.",
+      "Press both buttons; if one does nothing, tell me which.",
+      "The crew is at work and needs nothing from you.",
     ])
       expect([text, asks(text)]).toEqual([text, false]);
   });
@@ -261,6 +270,23 @@ describe("what is a question", () => {
       "Merge `main`?",
       "Both are ready.\n\nApprove or reject the second one.",
       "Nothing else is open. Do you want the report?",
+      // Put to the owner in the middle of the words.
+      "OPEN QUESTION, Fleet Admiral: install the new pages on this PC now? They passed.",
+      "All three are tested. Install on every machine now, with one restart? I recommend yes.",
+      "The old page is still there. Keep it, change it or remove it? It harms nothing.",
+      "(1) Create a private repo and push that work? (2) Move the tool to 5 GB, right after the merges?",
+      "(1) Create a private repo and push that work? (2) Move the tool to 5 GB? Both can wait.",
+      "You asked for a new page: put it on every machine now? It passed.",
+      "You asked why it failed. Change the lamp now? It is here.",
+      "> Change the lamp now?\n\nIt is here.",
+      "Approve it above and I start it.",
+      "The plan is written and it waits for your word.",
+      "Yes or no?",
+      "It is ready, may I commit it?",
+      "What I need from you:\n\n- the name of the lamp",
+      "Open question: choose the red lamp or the green one.",
+      "Nothing can go on until your approval.",
+      "The lamp is here. Fleet Admiral: approve the plan for pier 2.",
     ])
       expect([text, asks(text)]).toEqual([text, true]);
   });
