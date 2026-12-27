@@ -3,7 +3,7 @@
 // shut the dialog. Used by the site's layouts and by the manuals site (scripts/docs-site.ts).
 (function () {
   var blocks = document.querySelectorAll("pre.mermaid");
-  var pictures = document.querySelectorAll('main img[src*="chain-of-command"], .home-ranks-art a.home-art-open img');
+  var pictures = document.querySelectorAll('main img[src*="chain-of-command"], main img[src*="typical-week"], main img[src*="savings-stack"]');
   if ((!blocks.length && !pictures.length) || !window.HTMLDialogElement) return;
   var dialog = document.createElement("dialog");
   dialog.className = "diagram-large";
