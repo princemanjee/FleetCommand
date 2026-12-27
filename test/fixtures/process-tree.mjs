@@ -27,11 +27,12 @@ if (every) {
 }
 if (kid)
   setTimeout(() => {
-    spawn(process.execPath, [self, "0", file], {
+    const apart = spawn(process.execPath, [self, "0", file], {
       stdio: "ignore",
       detached: true,
       windowsHide: true,
     });
+    if (apart.pid) appendFileSync(`${file}.apart`, `${apart.pid}\n`);
   }, 100);
 if (depth > 0) {
   spawn(process.execPath, [self, String(depth - 1), file], {

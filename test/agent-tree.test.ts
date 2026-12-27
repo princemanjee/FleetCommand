@@ -1770,7 +1770,10 @@ describe("on this machine, with real programs", () => {
       expect(jobs.add(pid, processStarted(pid) as string)).toBe(true);
       expect(jobs.members()).toContain(pid);
       // It starts programs from here on; then it is ended, and they name a parent that is gone.
-      expect(await until(() => jobs.members().length >= 4)).toBe(true);
+      // Windows ends the ones not started apart together with it, so one started apart must be there.
+      const apart = () =>
+        pidsIn(`${file}.apart`).filter((x) => jobs.members().includes(x));
+      expect(await until(() => apart().length >= 1)).toBe(true);
       processEnd(pid, { alone: true });
       expect(await until(() => !processAlive(pid))).toBe(true);
       await new Promise((r) => setTimeout(r, 500));
