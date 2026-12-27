@@ -447,13 +447,13 @@ describe("a short draw", () => {
       c.shortDraw = light;
       c.stayNewest(list);
     }
-    expect(went).toEqual([39]);
+    expect(went).toEqual([40]); // the mark after the last line
     c.back = 40;
     for (const light of [true, false]) {
       c.shortDraw = light;
       c.stayNewest(list);
     }
-    expect(went).toEqual([39]);
+    expect(went).toEqual([40]); // the mark after the last line
   });
   test("of the chat has its newest lines, and Earlier goes on from them", () => {
     const list = Array.from({ length: 200 }, (_, i) => i);

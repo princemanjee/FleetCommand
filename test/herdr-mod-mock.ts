@@ -354,6 +354,10 @@ export function resetWindowState(): void {
 function forgetSharedReads(): void {
   for (const k of [...memoryFiles.keys()])
     if (SHARED_READS_FILE.test(k.replace(/\\/g, "/"))) memoryFiles.delete(k);
+  // An earlier test file's copy of the mod may have made the reader; it reads that file's memory for good (T122).
+  const shared = (globalThis as { __fvSharedReads?: { reads: unknown } })
+    .__fvSharedReads;
+  if (shared) shared.reads = null;
 }
 
 export function resetSharedStore(): void {

@@ -4,7 +4,7 @@
 // .claude/settings.json, as they are there.
 //   bun p30-sh4-t7-fake-agent.ts <name> <transcript> <fleet home> <bin folder>
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -79,8 +79,16 @@ const hooks = (event: string, more: Record<string, unknown> = {}) => {
 const inbox: string[] = [];
 let screen: string | null = null;
 let working = false;
-const answerTo = (line: string) =>
-  `${name === "orchestrator" ? "Orchestrator" : "First Mate"} answer to: ${line.split("\n").at(-1)}`;
+/** Its next answer, when one is written out for it (the window's step `answer`, task P30.SS2.SH4.T10). */
+const written = join(process.cwd(), "next-answer.md");
+const answerTo = (line: string) => {
+  if (existsSync(written)) {
+    const text = readFileSync(written, "utf8").replace(/\r\n/g, "\n").trim();
+    rmSync(written);
+    return text;
+  }
+  return `${name === "orchestrator" ? "Orchestrator" : "First Mate"} answer to: ${line.split("\n").at(-1)}`;
+};
 const queue: string[] = [];
 const got = (line: string) => {
   if (working) {

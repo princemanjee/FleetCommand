@@ -176,6 +176,7 @@ describe("T132: the First Mate conversation is kept in the ledger", () => {
       filter: null,
       pair: null,
       reload: () => {},
+      hookFirstMs: 1, // no hook runs here
     });
     chat.sendFirstMate(cx, "why are my chat messages gone?");
     for (let i = 0; i < 20 && pending.length; i++)
@@ -197,7 +198,7 @@ describe("T132: the First Mate conversation is kept in the ledger", () => {
       [
         "first-mate",
         "admiral",
-        "The PC ledger holds all 83, Fleet Admiral. The window could not read past 1 MiB.",
+        "The PC ledger holds all 83, Fleet Admiral.\nThe window could not read past 1 MiB.",
         "terminal",
       ],
     ]);
@@ -214,7 +215,7 @@ describe("T132: the First Mate conversation is kept in the ledger", () => {
     chat.events = await lib.loadEvents(sd.slug);
     expect(chat.visible().map((e: Any) => e.text)).toEqual([
       "why are my chat messages gone?",
-      "The PC ledger holds all 83, Fleet Admiral. The window could not read past 1 MiB.",
+      "The PC ledger holds all 83, Fleet Admiral.\nThe window could not read past 1 MiB.",
     ]);
 
     // The window restarts: its memory is gone, the ledger is not.
@@ -234,7 +235,7 @@ describe("T132: the First Mate conversation is kept in the ledger", () => {
     );
   });
 
-  it("a long answer is kept whole, as several lines of one thread cut between words", async () => {
+  it("a long line of the owner's is kept whole, as several of one thread cut between words; an answer is one message", async () => {
     const lib = await load("lib.js");
     const words = Array.from({ length: 300 }, (_, i) => `word${i}`).join(" ");
     const parts: string[] = lib.chatChunks(words);
@@ -250,13 +251,26 @@ describe("T132: the First Mate conversation is kept in the ledger", () => {
       .flatMap((g: Any) => g.spacedocks)
       .find((s: Any) => s.name === "FleetCommand");
     const before = readLedger(ledgerPath(repo)).records.length;
-    const r = await lib.recordChatLine(sd.slug, "first-mate", "admiral", words);
+    const r = await lib.recordChatLine(sd.slug, "ty", "first-mate", words);
     expect(r.ok).toBe(true);
     expect(r.ids.length).toBe(parts.length);
     const added = readLedger(ledgerPath(repo)).records.slice(before);
     expect(added.map((x) => x.data?.text).join(" ")).toBe(words);
     const thread = added[0]?.id;
     expect(added.slice(1).every((x) => x.data?.thread === thread)).toBe(true);
+
+    // Task P30.SS2.SH4.T10.
+    const answer = `${words}\n\n- one\n- two`;
+    const a = await lib.recordChatLine(
+      sd.slug,
+      "first-mate",
+      "admiral",
+      answer,
+    );
+    expect(a.ids.length).toBe(1);
+    expect(readLedger(ledgerPath(repo)).records.at(-1)?.data?.text).toBe(
+      answer,
+    );
   });
 });
 

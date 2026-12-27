@@ -9,6 +9,7 @@ import {
   tile, iconEl, TASK_EN, TASK_COLOR, fmtTime, clear, colorFor, scrollY,
   agentsText,
 } from "./lib.js";
+import { oneLine } from "./answershape.js";
 import { loadClips } from "./clipboard.js";
 import { openTaskPanel } from "./taskpanel.js";
 
@@ -27,7 +28,7 @@ export async function buildIndex() {
     const events = await loadEvents(p.slug);
     for (const e of events.slice(-400)) {
       if (e.type !== "message") continue;
-      items.push({ kind: "message", title: e.text, sub: `${p.name} · ${e.from === "ty" ? "You" : e.from} · ${fmtTime(e.ts)}`, hay: `${e.text} ${e.from}`, p, e });
+      items.push({ kind: "message", title: oneLine(e.text), sub: `${p.name} · ${e.from === "ty" ? "You" : e.from} · ${fmtTime(e.ts)}`, hay: `${e.text} ${e.from}`, p, e });
     }
   }
   for (const m of await loadMachines()) items.push({ kind: "vm", title: m.name, sub: `${m.os || ""} ${m.user}@${m.host}`.trim(), hay: `${m.name} ${m.host} ${m.os ?? ""} ${m.desc ?? ""}`, m });

@@ -36,6 +36,7 @@ import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView, readLocalState } from "./mailbox.js";
 import { taskTally, sameLines, readyLines, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, isMarkedDone, waitsOnYou } from "./counts.js";
+import { oneLine } from "./answershape.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView, planGateLine } from "./projectsview.js";
@@ -642,7 +643,7 @@ export class Workspace {
       this.todayWaits = { key, list: ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name])) };
     }
     const waiting = this.todayWaits.list;
-    for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
+    for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${oneLine(e.text)}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
     // Tasks only, as the tiles above count them: a blocked Planet is not a second blocked Task (task 162).

@@ -64,9 +64,10 @@ describe("chat column: fleetctl asks to you (T10)", () => {
 
   it("Approve / Reject on an approval run fleetctl approve|reject <id>; buttons and keys share it", async () => {
     const s = await src();
+    // Task P10.SS1.SH1.T91: decided in the copy whose ledger holds the request (`src`), else the open one, if one is open.
+    expect(s).toContain("const at = e.src ?? this.project?.slug;");
     expect(s).toContain(
-      // Task P10.SS1.SH1.T91: decided in the copy whose ledger holds the request (`src`), else the open one.
-      'const r = await hp([verb, String(e.approvalId)], { p: e.src ?? p.slug, as: "ty" });',
+      'const r = await hp([verb, String(e.approvalId)], { p: at, as: "ty" });',
     );
     expect(s).toContain(
       ".on_click((_e, cx) => this.answerAsk(cx, e, key, text))",

@@ -223,6 +223,7 @@ describe("T164: a chat line's answer, written by the First Mate's Stop hook, sho
       filter: null,
       pair: null,
       reload: () => {},
+      hookFirstMs: 1, // the hook has written already
     });
     chat.sendFirstMate(cx, "I Need A status update.");
     for (let i = 0; i < 30 && pending.length; i++)
@@ -242,9 +243,7 @@ describe("T164: a chat line's answer, written by the First Mate's Stop hook, sho
     const answers = said.filter((r) => r.data?.from === "first-mate");
     expect(owner?.data?.text).toBe("I Need A status update.");
     // The whole answer once, in the thread of the line; the window's short copy and the wake's answer never.
-    expect(answers.map((r) => r.data?.text).join(" ")).toBe(
-      LONG.replace(/\s+/g, " ").trim(),
-    );
+    expect(answers.map((r) => r.data?.text)).toEqual([LONG.trim()]);
     expect(answers.every((r) => r.data?.thread === owner?.id)).toBe(true);
     // The window asked with --once and wrote nothing.
     expect(
@@ -255,7 +254,7 @@ describe("T164: a chat line's answer, written by the First Mate's Stop hook, sho
     chat.events = await lib.loadEvents(sd.slug);
     const texts = chat.visible().map((e: Any) => e.text);
     expect(texts[0]).toBe("I Need A status update.");
-    expect(texts.slice(1).join(" ")).toBe(LONG.replace(/\s+/g, " ").trim());
+    expect(texts.slice(1)).toEqual([LONG.trim()]);
     expect(
       texts.some(
         (t: string) => t === "Item 1: the berth for task T100 is working",

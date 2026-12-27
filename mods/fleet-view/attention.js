@@ -7,6 +7,7 @@ import { shared, setShared, run } from "herdr";
 import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal, idleGate, isWatcher } from "./lib.js";
 import { loadMailbox } from "./mailbox.js";
 import { needsYouItems } from "./counts.js";
+import { oneLine } from "./answershape.js";
 
 let started = false;
 let projects = [];
@@ -48,7 +49,7 @@ export function waitingNow() {
   for (const it of mail) {
     const k = `${it.slug}:${it.from}`;
     if (out.has(k)) continue;
-    out.set(k, { k, slug: it.slug, project: it.proj?.loose ? it.from : it.proj?.name ?? it.slug, name: it.from, why: it.kind, text: String(it.text ?? "").slice(0, 120), ts: String(it.ts ?? "") });
+    out.set(k, { k, slug: it.slug, project: it.proj?.loose ? it.from : it.proj?.name ?? it.slug, name: it.from, why: it.kind, text: oneLine(it.text).slice(0, 120), ts: String(it.ts ?? "") });
   }
   return [...out.values()].sort((a, b) => b.ts.localeCompare(a.ts)).map(({ ts, ...w }) => w);
 }

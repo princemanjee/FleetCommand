@@ -273,7 +273,7 @@ describe("8: who gets the line", () => {
     const seen: number[] = [];
     const c = view({ scroll: { scroll_to_item: (i: number) => seen.push(i) } });
     c.newestAfterWidth(cx);
-    expect(seen.at(-1)).toBe(c.visible().length - 1);
+    expect(seen.at(-1)).toBe(c.visible().length); // the mark after the last line
     seen.length = 0;
     c.back = 20;
     c.newestAfterWidth(cx);
@@ -509,7 +509,7 @@ describe("the newest answer stays whole over the box", () => {
     expect(went).toEqual([]);
     o.all = 1517;
     v.stayAtEnd(cx);
-    expect(went).toEqual([v.visible().length - 1]);
+    expect(went).toEqual([v.visible().length]);
     o.y = 1017;
     o.seen = 480;
     v.stayAtEnd(cx);
@@ -525,6 +525,97 @@ describe("the newest answer stays whole over the box", () => {
     o.all = 1700;
     v.stayAtEnd(cx);
     expect(went).toEqual([]);
+  });
+
+  // Task P30.SS2.SH4.T10: the end of a long answer stood under the box.
+  it("ends in a mark of its own, for the top of an answer higher than the list is what a jump to it shows", async () => {
+    const o = { y: 1000, all: 1500, seen: 500 };
+    const { v, went } = list(o);
+    v.scroll.release = () => true;
+    const chat = await load("chat.js");
+    chat.toEnd(v);
+    expect(went).toEqual([v.visible().length]);
+    const all = drawn(() => v.render(cx));
+    expect(byId(all, "mp-chat-end")).toBeDefined();
+  });
+  it("a height that comes only after the draw is followed, with no new draw", () => {
+    const o = { y: 1000, all: 1500, seen: 500 };
+    const { v, went } = list(o);
+    const later: (() => void)[] = [];
+    // As in the window: a cx is good only until what it was given to is over.
+    const fresh = () => {
+      let over = false;
+      const own = {
+        ...cx,
+        timer: {
+          after: (_ms: number, f: (c: Any) => void) => {
+            if (over) throw new Error("this context is over");
+            later.push(() => {
+              const next = fresh();
+              f(next.own);
+              next.end();
+            });
+          },
+        },
+      };
+      return {
+        own,
+        end: () => {
+          over = true;
+        },
+      };
+    };
+    const draw = fresh();
+    v.stayAtEnd(draw.own);
+    draw.end();
+    later.shift()?.();
+    expect(went).toEqual([]);
+    o.all = 2600; // the text, the table and the code box have their heights now
+    later.shift()?.();
+    expect(went.length).toBe(1);
+    o.y = 2100;
+    later.shift()?.();
+    expect(went.length).toBe(1);
+    expect(later.length).toBe(0);
+  });
+  it("a jump that changes nothing is not made again and again", () => {
+    const o = { y: 1000, all: 1500, seen: 500 };
+    const { v, went } = list(o);
+    v.stayAtEnd(cx);
+    o.all = 1600;
+    for (let i = 0; i < 5; i++) v.stayAtEnd(cx);
+    expect(went.length).toBe(1);
+  });
+  it("a reader who scrolled up keeps the page's first line when new lines come, and gets the newest page at the end", async () => {
+    const chat = await load("chat.js");
+    const o = { y: 1000, all: 1500, seen: 500 };
+    const { v } = list(o);
+    const line = (n: number) => ({
+      id: `x${n}`,
+      type: "message",
+      from: "first-mate",
+      to: "ty",
+      text: `Line ${n}`,
+      ts: "2026-12-27T12:00:00.000Z",
+    });
+    let lines = Array.from({ length: 100 }, (_, n) => line(n));
+    const kept = chat.Chat.prototype.lines;
+    chat.Chat.prototype.lines = () => lines;
+    try {
+      v.stayAtEnd(cx);
+      expect(v.visible()[0].id).toBe("x20");
+      o.y = 300;
+      expect(chat.atListEnd(v)).toBe(false);
+      v.held = v.page.lines[0];
+      lines = [...lines, line(100), line(101)];
+      expect(v.visible()[0].id).toBe("x20");
+      expect(v.visible().at(-1).id).toBe("x101");
+      o.y = 1000;
+      v.stayAtEnd(cx);
+      expect(v.visible()[0].id).toBe("x22");
+    } finally {
+      chat.Chat.prototype.lines = kept;
+    }
   });
 });
 

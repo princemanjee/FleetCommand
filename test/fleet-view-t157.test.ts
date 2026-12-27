@@ -341,6 +341,45 @@ function freshState() {
   }
 }
 
+/**
+ * How many programs a minute are started between `from` and `to`. Each command is taken by itself, and each of its starts
+ * is spread over the time since the one before, so a start just inside or outside an edge counts for the part of its wait
+ * that lies inside. Counted whole, a read made every 5 minutes, or a 40 s one a second over the edge, decided which of two
+ * times had more, and the same code gave 6.7, 7.0 or 7.3 beside 6.7 (task P30.SS1.SH1.T122).
+ */
+function paceOf(
+  list: { at: number; args: string[] }[],
+  from: number,
+  to: number,
+): number {
+  const byCommand = new Map<string, number[]>();
+  for (const s of list) {
+    const k = JSON.stringify(s.args);
+    byCommand.set(k, [...(byCommand.get(k) ?? []), s.at]);
+  }
+  let n = 0;
+  for (const at of byCommand.values()) {
+    let wait = 0; // the last wait that ended before `to`
+    let last: number | undefined;
+    for (const t of at) {
+      if (t >= to) break;
+      if (last === undefined) n += t >= from ? 1 : 0;
+      else {
+        wait = t - last;
+        n += Math.max(0, t - Math.max(last, from)) / wait;
+      }
+      last = t;
+    }
+    // The wait that goes on past `to`: what starts after it belongs to another time, so it can only make it longer.
+    const next = at.find((t) => t >= to);
+    if (last === undefined || (wait === 0 && next === undefined)) continue;
+    n +=
+      (to - Math.max(last, from)) /
+      Math.max(wait, next === undefined ? 0 : next - last, to - last);
+  }
+  return n / ((to - from) / MIN);
+}
+
 // What one screen does in ten simulated minutes: 0-4 min fleetctl answers at once, 4-7 min it is
 // slow (3-6 s a program), 7-10 min every other program fails.
 async function tenMinutes(shared: Record<string, unknown>) {
@@ -367,16 +406,15 @@ async function tenMinutes(shared: Record<string, unknown>) {
   let most = 0;
   for (let t = start + MIN; t + MIN <= start + 10 * MIN; t += 5000)
     most = Math.max(most, inMinute(t));
-  const between = (a: number, b: number) =>
-    starts.filter((s) => s.at >= start + a * MIN && s.at < start + b * MIN)
-      .length;
+  const pace = (a: number, b: number) =>
+    paceOf(starts, start + a * MIN, start + b * MIN);
   return {
     most,
     peak,
     overlapSame,
-    normal: between(1, 4) / 3,
-    slow: between(4, 7) / 3,
-    failing: between(7, 10) / 3,
+    normal: pace(1, 4),
+    slow: pace(4, 7),
+    failing: pace(7, 10),
     total: starts.length,
     by: Object.entries(
       starts.reduce<Record<string, number>>((m, s) => {
@@ -451,6 +489,35 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     rmSync(base, { recursive: true, force: true });
   });
 
+  it("the pace of a time does not depend on where its edges fall, and shows a command started more often", () => {
+    const every = (secs: number, first: number, args: string[]) =>
+      Array.from({ length: Math.floor((600 - first) / secs) + 1 }, (_, i) => ({
+        at: (first + i * secs) * 1000,
+        args,
+      }));
+    for (let first = 0; first < 40; first++) {
+      const list = [
+        ...every(40, first, ["spend"]),
+        ...every(300, first, ["usage"]),
+      ];
+      for (const [a, b] of [
+        [1, 4],
+        [4, 7],
+      ] as const)
+        expect(paceOf(list, a * MIN, b * MIN)).toBeCloseTo(1.5 + 0.2, 6);
+    }
+    // Twice as often from the fourth minute on: seen, in that time only.
+    const more = [
+      ...every(40, 0, ["spend"]).filter((s) => s.at < 4 * MIN),
+      ...every(20, 240, ["spend"]),
+    ];
+    expect(paceOf(more, MIN, 4 * MIN)).toBeCloseTo(1.5, 6);
+    expect(paceOf(more, 4 * MIN, 7 * MIN)).toBeCloseTo(3, 6);
+    // A command never asked before counts whole.
+    const fresh = [{ at: 5 * MIN, args: ["new"] }];
+    expect(paceOf(fresh, 4 * MIN, 7 * MIN)).toBeCloseTo(1 / 3, 6);
+  });
+
   for (const [name, shared] of SCREENS) {
     it(`${name}: at most 12 starts in any minute and 2 alive, slow or failing`, async () => {
       const r = await tenMinutes(shared);
@@ -461,7 +528,7 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
       expect(r.peak).toBeLessThanOrEqual(2);
       expect(r.overlapSame).toBe(0); // a read already running is never started again beside it
       // A slow fleetctl is waited for: it never makes more programs start.
-      expect(r.slow).toBeLessThanOrEqual(r.normal + 0.5);
+      expect(r.slow).toBeLessThanOrEqual(r.normal);
       expect(r.failing).toBeLessThanOrEqual(12);
     }, 300000);
   }
