@@ -542,6 +542,17 @@ export class Chat {
     if (on) rememberLayout("right", "open"); // so that a restart shows it again
     setShared(FULL, on);
     this.slide(cx, this.curPx(), on ? this.fullPx() : RIGHT.open);
+    this.newestAfterWidth(cx);
+  }
+  // Task P30.SS2.SH4.T7: another width wraps the lines anew, and the list then stood hours back. The newest line is shown again,
+  // unless earlier lines were asked for.
+  newestAfterWidth(cx) {
+    if (this.back) return;
+    for (const ms of [50, 400]) cx.timer.after(ms, (cx) => {
+      if (this.back || isCollapsed(RIGHT)) return;
+      try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+      cx.notify();
+    });
   }
   collapse(cx) {
     rememberLayout("right", "rail");
@@ -554,7 +565,7 @@ export class Chat {
     if (this.sliding || isCollapsed(RIGHT)) return;
     const want = Boolean(shared(FULL));
     let to = null;
-    if (want !== Boolean(this.fullOn)) { this.fullOn = want; to = want ? this.fullPx() : RIGHT.open; }
+    if (want !== Boolean(this.fullOn)) { this.newestAfterWidth(cx); this.fullOn = want; to = want ? this.fullPx() : RIGHT.open; }
     else if (want) { const px = this.fullPx(); if (Math.abs(px - (this.px ?? 0)) > 4) to = px; }
     if (to == null) return;
     this.px = to;
@@ -1046,6 +1057,7 @@ export class Chat {
     // (task P30.SS1.SH1.T91): the space's own list of typed lines, until another project opens.
     this.fmLeft = !this.project || Chat.prototype.firstMateHome.call(this);
     this.fmTo = null;
+    if (shared("mp.fmTalk")) setShared("mp.fmTalk", null); // nor does the next start of the window go back to it
     this.mateBox = false;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
@@ -1059,7 +1071,7 @@ export class Chat {
   writeTo(who, cx) {
     const words = this.input?.value?.() ?? "", from = this.draftKey();
     const homeWas = this.firstMateHome();
-    if (who === "team") { this.leaveFirstMate(); this.fmLeft = Boolean(this.project && isFirstMateSpace(this.project)); setShared("mp.fmTalk", null); }
+    if (who === "team") { this.leaveFirstMate(); this.fmLeft = Boolean(this.project && isFirstMateSpace(this.project)); }
     else {
       const at = Date.now();
       this.fmTo = { ...(who === ORCHESTRATOR ? orchestratorTalk() : firstMateTalk() ?? awayFirstMate()), at };
@@ -1888,7 +1900,14 @@ export class Chat {
       // Task P30.SS1.SH1.T96: with none running the conversation is open too: what is written waits for it.
       this.mateBox = false;
       const f = firstMateTalk() ?? (!demo() && terminalsKnown() ? awayFirstMate() : null);
-      if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
+      if (f) {
+        this.fmTo = f; this.pickInput?.();
+        // Kept, so that who gets the lines is the same after a restart (task P30.SS2.SH4.T7). What is kept already stands.
+        if (!shared("mp.fmTalk") && !demo()) {
+          const at = Date.now();
+          this.ftAt = at;
+          cx.timer.after(1, () => { if (!shared("mp.fmTalk") && this.fmTo === f) setShared("mp.fmTalk", { ...f, at }); });
+        } try { this.draft = this.input.value(); } catch {} }
     }
     const ft = shared("mp.fmTalk");
     if (ft && ft.at !== this.ftAt) {

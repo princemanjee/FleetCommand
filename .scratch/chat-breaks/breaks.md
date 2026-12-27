@@ -7,6 +7,14 @@ Orchestrator's terminal tab. File and line are those of `main` at e2283191. The 
 
 Breaks 1 to 8 are the eight of the Task's brief; 9 to 13 were found here.
 
+All 13 are fixed on the Task's branch, each with a test (`test/fleet-view-chat-owner-use.test.ts`,
+`test/p30-sh4-t7-typed-lines.test.ts`). Four more were seen in the pictures of the fixed chat, and are fixed too:
+
+- 14: a sent line lost its mark ("Delivered") as soon as the shared history had it.
+- 15: back from the full width, the list stood hours back and not at the newest line.
+- 16: after a restart on a project page, the lines went to the team and no longer to the First Mate picked before.
+- 17: the ring round a picked agent's icon ran through its name.
+
 ## 1. The full chat opens only through the First Mate button
 
 - Does: on the Dashboard, or in a terminal tab, runs "Toggle chat full width".

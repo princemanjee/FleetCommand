@@ -241,6 +241,22 @@ describe("8: who gets the line", () => {
     expect(c.fmTo.role).toBeUndefined();
     expect(c.input.value()).toBe("made-up words");
   });
+  it("the pill's × is kept too: a restart does not go back to the First Mate", () => {
+    const c = view({ project: PROJECT, eventsSlug: PROJECT.slug });
+    sharedStore.set("mp.fmTalk", { name: "first-mate", at: 1 });
+    c.leaveFirstMate();
+    expect(sharedStore.get("mp.fmTalk")).toBeNull();
+  });
+  it("back from the full width the newest line is on show, unless earlier ones were asked for", () => {
+    const seen: number[] = [];
+    const c = view({ scroll: { scroll_to_item: (i: number) => seen.push(i) } });
+    c.newestAfterWidth(cx);
+    expect(seen.at(-1)).toBe(c.visible().length - 1);
+    seen.length = 0;
+    c.back = 20;
+    c.newestAfterWidth(cx);
+    expect(seen).toEqual([]);
+  });
   it("a project page offers its team as well", () => {
     const c = view({ project: PROJECT, eventsSlug: PROJECT.slug });
     click(
@@ -296,17 +312,18 @@ describe("7: a line's state", () => {
     );
   });
   it("keeps its mark once the ledger has the line", () => {
-    lib.logLocalChat("fm:first-mate", {
-      to: "first-mate",
+    // A name of its own: the window's lines are one store for every test file of the process.
+    lib.logLocalChat("fm:made-up-mate", {
+      to: "made-up-mate",
       text: "marked",
       input: "oi-marked",
       delivered: "2026-12-27T15:30:00.000Z",
     });
     const e = lib.mapLedgerEvent({
-      ...say(8, "ty", "first-mate", "marked"),
+      ...say(8, "ty", "made-up-mate", "marked"),
       data: {
         from: "ty",
-        to: "first-mate",
+        to: "made-up-mate",
         text: "marked",
         input: "oi-marked",
       },
