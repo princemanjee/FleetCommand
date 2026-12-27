@@ -4,7 +4,7 @@
 // The same command on macOS and Windows: bun test test/retro-epic.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { loadCharter } from "../src/charter.ts";
 import { normalizeOptions } from "../src/decision-options.ts";
 import { spacedockNameOf } from "../src/dispatch.ts";
@@ -236,7 +236,7 @@ async function twoStations() {
 const waiting = (repo: string) => {
   const mine = (paths: ReturnType<typeof wakeQueuePaths>) =>
     listPending(paths).filter(
-      (e) => e.reason === "epic-retro" && repo.endsWith(`/${e.spacedock}`),
+      (e) => e.reason === "epic-retro" && basename(repo) === e.spacedock,
     );
   return {
     admiral: mine(standingQueuePaths(fleetHome)),
