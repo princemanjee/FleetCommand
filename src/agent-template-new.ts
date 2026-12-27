@@ -324,7 +324,9 @@ export async function runTemplateNew(
   }
   o.out(
     saved.scope === "project"
-      ? `saved: ${slug} in ${saved.path}; dispatch it with fleetctl dispatch <task> --agent ${slug}`
+      ? trial === undefined
+        ? `saved: ${slug} in ${saved.path}; dispatch it with fleetctl dispatch <task> --agent ${slug}`
+        : `saved: ${slug} in ${saved.path}, on trial: it is used only for ${trial}; prepare that Task with --agent ${slug}`
       : `Task ${saved.taskId} created in FleetCommand's plan for the ${slug} template; it ships with the next upgrade`,
   );
   return 0;
