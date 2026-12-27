@@ -9,6 +9,7 @@
 //   fallback_model = "omniroute/qwen3-coder"  # its model
 //   login_check_minutes = 15                  # how often each machine's logins are checked
 //   director_wait_minutes = 30                # a Task no machine can take this long is asked about
+//   prepare_wait_minutes = 10                 # a ready Task nobody prepared this long wakes its Captain
 //
 //   [director.caps]                           # agents at once, all machines together
 //   claude-code = 15
@@ -95,6 +96,10 @@ export interface DirectorDef {
    * (task P28.SS1.SH1.T2); default 30. 0 asks on the first pass that cannot place it.
    */
   director_wait_minutes: number;
+  /**
+   * Minutes a ready Task may stand unprepared before its Captain is woken, once (task P28.SS4.SH1.T1); default 10.
+   */
+  prepare_wait_minutes: number;
   /** Timed overrides for caps or limits. */
   overrides?: DirectorOverrideDef[];
   machines: DirectorMachineDef[];
@@ -102,6 +107,8 @@ export interface DirectorDef {
 
 /** `director_wait_minutes` when the charter names none. */
 export const DEFAULT_DIRECTOR_WAIT_MINUTES = 30;
+/** `prepare_wait_minutes` when the charter names none. */
+export const DEFAULT_PREPARE_WAIT_MINUTES = 10;
 
 export const DIRECTOR_KEYS = [
   "start",
@@ -113,6 +120,7 @@ export const DIRECTOR_KEYS = [
   "fallback_model",
   "login_check_minutes",
   "director_wait_minutes",
+  "prepare_wait_minutes",
   "overrides",
   "machines",
 ] as const;
@@ -256,16 +264,24 @@ export function parseDirector(
     else loginMinutes = t.login_check_minutes;
   }
 
-  let waitMinutes = DEFAULT_DIRECTOR_WAIT_MINUTES;
-  if (t.director_wait_minutes !== undefined) {
-    if (!count(t.director_wait_minutes))
-      bad(
-        "director_wait_minutes",
-        "a whole number of minutes, 0 or more",
-        t.director_wait_minutes,
-      );
-    else waitMinutes = t.director_wait_minutes;
-  }
+  const minutes = (
+    key: "director_wait_minutes" | "prepare_wait_minutes",
+    unset: number,
+  ): number => {
+    const v = t[key];
+    if (v === undefined) return unset;
+    if (count(v)) return v;
+    bad(key, "a whole number of minutes, 0 or more", v);
+    return unset;
+  };
+  const waitMinutes = minutes(
+    "director_wait_minutes",
+    DEFAULT_DIRECTOR_WAIT_MINUTES,
+  );
+  const prepareMinutes = minutes(
+    "prepare_wait_minutes",
+    DEFAULT_PREPARE_WAIT_MINUTES,
+  );
 
   const machines: DirectorMachineDef[] = [];
   if (t.machines === undefined)
@@ -429,6 +445,7 @@ export function parseDirector(
     ...(fallback === undefined ? {} : { fallback }),
     login_check_minutes: loginMinutes,
     director_wait_minutes: waitMinutes,
+    prepare_wait_minutes: prepareMinutes,
     overrides,
     machines,
   };

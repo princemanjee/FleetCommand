@@ -10,6 +10,8 @@
 //   * A title, description, priority or order carries the time it was last edited (`edited`, src/plan-order.ts): of
 //     two values the later edit wins, so an older copy of the plan never puts back what the owner changed.
 //   * The owner's authorization of a Task (`authorized`) carries its own time: the later press or take back stands.
+//   * So does what a Task was prepared with (`prepared`): the later one stands, with the template it was made for
+//     (`agent`), since its model is one of that template's.
 //   * An id both sides added for different items (two machines each made the next task under one Ship, or the
 //     PC's P3 and the Mac's P3 are different Planets) is a collision: the item with the smaller subtree (ties: the
 //     incoming side) moves to the next free id, with its whole subtree and every reference to it, and the move is
@@ -654,14 +656,14 @@ function later(a?: string, b?: string): string | undefined {
 /**
  * Of two copies of an owner's authorization (task P30.SS1.SH1.T109) the later press or take back stands, whatever the
  * base says: a take back is a mark of its own, so a copy with none is an older copy. Of one press, the Director's later
- * word on it.
+ * word on it. A Task's preparation (task P28.SS4.SH1.T1) is never taken off either, and follows the same rule.
  */
-export function laterMark(
-  a: Authorization | undefined,
-  b: Authorization | undefined,
-): Authorization | undefined {
+export function laterMark<T extends Pick<Authorization, "at" | "checked">>(
+  a: T | undefined,
+  b: T | undefined,
+): T | undefined {
   if (a === undefined || b === undefined) return a ?? b;
-  const when = (x: Authorization) => [x.at, x.checked ?? "", stable(x)];
+  const when = (x: T) => [x.at, x.checked ?? "", stable(x)];
   const [p, q] = [when(a), when(b)];
   const i = p.findIndex((x, n) => x !== q[n]);
   return i < 0 || (p[i] as string) > (q[i] as string) ? a : b;
@@ -710,6 +712,14 @@ function mergeItem(
     if (k === "edited") v = mergeEdited(o.edited, t.edited);
     else if (same(vo, vt)) v = vo;
     else if (k === "authorized") v = laterMark(o.authorized, t.authorized);
+    else if (k === "prepared") v = laterMark(o.prepared, t.prepared);
+    else if (
+      k === "agent" &&
+      o.prepared !== undefined &&
+      t.prepared !== undefined &&
+      !same(o.prepared, t.prepared)
+    )
+      v = laterMark(o.prepared, t.prepared) === o.prepared ? vo : vt;
     else if ((EDIT_FIELDS as readonly string[]).includes(k) && so !== st) {
       // The later edit wins, whatever the base says.
       const keepT = st > so;

@@ -1276,6 +1276,18 @@ The Director (`src/director.ts`) counts an authorized Task in `backlog` as ready
 
 The panel (`mods/fleet-view/planeditview.js`, `authOf` in `planedit.js`) names an unfinished dependency itself and takes every other reason from `waits`. While an authorized Task of the open plan has not started, the page reads that plan every 10 seconds.
 
+### A Task is prepared before the Director starts it (task P28.SS4.SH1.T1)
+
+`prepared: { at, model?, read?, try }` on a Task in `plan.json` is written by `fleetctl task prepare` (`prepareTask` in `src/plan-store.ts`), in one write with the Task's `agent` and its new work items. Preparing it again replaces everything but the work items, which are only added to. Who may run it follows `src/plan-rights.ts`, and the Task's own agent is refused as well (`refuseBeyondOwn` in `src/plan-command.ts`). When two copies of a plan meet, the later `at` stands, with the `agent` of that copy (`mergeItem` in `src/plan-merge.ts`).
+
+- **The Director** (`src/director.ts`) leaves a ready Task without `prepared` and notes `supervisor.skipped` with "waiting to be prepared". A Task the owner authorized starts all the same; its `supervisor.started` note then says "started unprepared". `fleetctl dispatch` never asks whether a Task is prepared.
+- **The model** given with `--model` belongs to the template's class. It counts against that model's cap, and the Director sends the Task to no other class. A dispatch uses it when the Task's own template is used and neither `--model` nor another `--class` is given.
+- **The wake** (`src/director-prepare.ts`) goes out only for projects with `start = true`, after `prepare_wait_minutes` (charter `[director]`, default 10; the first charter with the table sets it for the fleet). `<fleet home>/director/prepare.json` keeps since when each Task stands ready and whether its wake went out. The wait starts again when a Task was not ready for a while; the one wake is not sent again until the Task was prepared. It goes to the agent of the Task's sprint, else of its feature, else of its epic, typed into the terminal while it is idle and tried again each pass until then; with none of them running, it goes in the supervisor's queue. All Tasks due for one agent go in one line, with a `director.prepare_woke` record.
+- **The try-it steps** a Task was prepared with count as its try-it steps for a dispatch (`hasTrySteps` in `src/dispatch-template.ts`).
+- **The suggested template** (`src/agent-suggest.ts`): `taskKind` reads from the start of a title, or from the skills, that a Task grills, writes a spec, researches, reviews or writes docs. Such a Task chooses among the templates whose role or skills name that kind, and gets none when none stands out. No built-in template grills or writes a spec, so those Tasks have none until somebody names one.
+
+The check is `bun test test/task-prepare.test.ts`.
+
 ### The Director as a layer of the chain (task P28.SS1.SH1.T2, decision D34)
 
 The Director stays code at zero tokens. Its orders come only from the Orchestrator: the priorities in the plan, and the caps and placement set with `fleetctl director set` and `fleetctl director override`. What it adds as a layer is in `src/director-handoff.ts`.

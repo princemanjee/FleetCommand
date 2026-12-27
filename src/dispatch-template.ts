@@ -201,6 +201,11 @@ export function hasTryItSteps(desc: string): boolean {
   return /\S/.test(m[2] ?? "");
 }
 
+/** Whether a Task has try-it steps: those it was prepared with, or its description's. */
+export const hasTrySteps = (
+  item: Pick<PlanItem, "desc" | "prepared">,
+): boolean => item.prepared !== undefined || hasTryItSteps(item.desc);
+
 /** The fleet's machine names and aliases, as the charter names them (task P10.SS1.SH1.T180). */
 const MACHINE_ALIASES: Record<string, readonly string[]> = {
   mac: ["mac", "macos", "darwin", "macstudios-mac-studio"],
@@ -356,7 +361,7 @@ export interface Refusals {
   shipClass: Pick<ShipClass, "name" | "limits">;
   /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
   machine: string;
-  item: Pick<PlanItem, "id" | "desc" | "findings" | "kind">;
+  item: Pick<PlanItem, "id" | "desc" | "findings" | "kind" | "prepared">;
   /** Whether `--kind build` was asked for. */
   buildNamed?: boolean;
   /** The template to name in that refusal; asked only when it refuses. */
@@ -404,7 +409,7 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
       "wrong_machine",
       `template ${template.slug} runs only on ${template.machines.join(", ")} and this machine is ${r.machine}; run the dispatch on ${template.machines.join(" or ")}, or pick another template (fleetctl agent template list)`,
     );
-  if (r.tryIt && !hasTryItSteps(r.item.desc))
+  if (r.tryIt && !hasTrySteps(r.item))
     throw new DispatchError(
       "no_try_it",
       `${r.item.id} has no try-it steps in its description, so nobody can check what ${template.slug} builds; add them with fleetctl plan set ${r.item.id} --desc "<what it does>. Try it: 1. <step> 2. <step>"`,

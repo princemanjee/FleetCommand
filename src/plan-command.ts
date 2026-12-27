@@ -12,8 +12,9 @@ import {
   suggestTemplate,
   writeBackfillMarker,
 } from "./agent-suggest.ts";
+import { CLASS_MODELS } from "./agent-templates.ts";
 import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
-import { ClashError, passClash, withFilesLine } from "./clashes.ts";
+import { ClashError, passClash, taskFiles, withFilesLine } from "./clashes.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
 import { type InboxCore, InboxError, sendInbox } from "./inbox.ts";
 import {
@@ -51,6 +52,7 @@ import {
 import type { PlanConflict } from "./plan-merge.ts";
 import { countedPriority, type Place } from "./plan-order.ts";
 import {
+  planHolder,
   type RightsIo,
   refuseOthersItem,
   refuseWholePlan,
@@ -92,6 +94,7 @@ import {
   type Priority,
   placeItem,
   planConflicts,
+  prepareTask,
   readPlan,
   rejectItem,
   removeItem,
@@ -190,6 +193,7 @@ const CHANGES_ITEM = [
   "assign",
   "delegate",
   "handoff",
+  "prepare",
   "rm",
 ];
 
@@ -246,6 +250,14 @@ async function refuseBeyondOwn(
   )
     await refuseAgent("sets a Task done", o);
   await refuseOthersItem(plan, root, id, o);
+  // The layer above prepares a Task; its own agent does not write its own orders (task P28.SS4.SH1.T1).
+  if (
+    verb === "prepare" &&
+    (await planHolder(o))?.item?.toLowerCase() === id.toLowerCase()
+  )
+    throw new PlanError(
+      `refused: the agent of ${id} runs this, and ${id} is prepared from above: by the Captain of its Ship, a level above that, the First Mate or the owner`,
+    );
 }
 
 /**
@@ -380,6 +392,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
+  prepare: ["agent", "model"],
   handoff: ["to", "note", "by", "input"],
   rm: [],
   import: [],
@@ -398,6 +411,10 @@ const VALUE_FLAGS: Record<string, string[]> = {
   settle: [],
   "backfill-agents": [],
   "needs-plan": ["why"],
+};
+/** Options that may be given more than once. */
+const LIST_FLAGS: Record<string, string[]> = {
+  prepare: ["target", "read", "try"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -446,6 +463,7 @@ export const PLAN_USAGE = [
   "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
+  '       fleetctl task prepare <id> --agent <template> [--model <m>] [--target "<text>"]... [--read <path>]... --try "<step>"...   (what its agent is built from, its work items, what it reads first and the steps that show it works; for its Captain or a level above, never its own agent. The Director starts by itself only prepared Tasks. Preparing it again replaces all but the work items, which are only added to)',
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>] [--input <owner input id>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
   "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
@@ -469,10 +487,14 @@ export const PLAN_USAGE = [
 interface Parsed {
   flags: Map<string, string | true>;
   positional: string[];
+  /** Every value of each option that may be given more than once. */
+  lists: Map<string, string[]>;
 }
 
 function parseArgs(verb: string, rest: string[]): Parsed {
-  const values = [...(VALUE_FLAGS[verb] ?? []), "root"];
+  const many = LIST_FLAGS[verb] ?? [];
+  const values = [...(VALUE_FLAGS[verb] ?? []), ...many, "root"];
+  const lists = new Map<string, string[]>();
   const bools = BOOL_FLAGS[verb] ?? [];
   const flags = new Map<string, string | true>();
   const positional: string[] = [];
@@ -501,6 +523,10 @@ function parseArgs(verb: string, rest: string[]): Parsed {
         value = next;
         i++;
       }
+      if (many.includes(name)) {
+        lists.set(name, [...(lists.get(name) ?? []), value]);
+        continue;
+      }
       if (flags.has(name)) throw new PlanError(`--${name} given twice`);
       flags.set(name, value);
     } else if (verb === "note" && /\s/.test(a)) {
@@ -508,7 +534,7 @@ function parseArgs(verb: string, rest: string[]): Parsed {
       positional.push(a);
     } else throw new PlanError(`unknown option --${name} for ${verb}`);
   }
-  return { flags, positional };
+  return { flags, positional, lists };
 }
 
 function str(p: Parsed, name: string): string | undefined {
@@ -735,6 +761,14 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
     lines.push(
       `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (waits for ${item.authorized.waits})`}`,
     );
+  if (item.prepared !== undefined) {
+    const { at, model, read, try: steps } = item.prepared;
+    lines.push(
+      `prepared: ${at}${model === undefined ? "" : ` (model ${model})`}`,
+    );
+    for (const r of read ?? []) lines.push(`read first: ${r}`);
+    for (const s of steps) lines.push(`try: ${s}`);
+  }
   if (item.accepted !== undefined)
     lines.push(`accepted: ${item.accepted.at} "${item.accepted.words}"`);
   for (const n of item.notes ?? [])
@@ -1027,10 +1061,12 @@ async function runBackfillAgents(
     for (const l of pad(
       rows.map((r) => [
         `  ${r.id}`,
-        r.slug,
-        r.state === "kept"
-          ? "(already set)"
-          : `(${f.dryRun ? "would set" : "set"}${r.words.length ? `; matched ${r.words.join(", ")}` : "; nothing matched"})`,
+        r.slug ?? "none",
+        r.state === "none"
+          ? `(left open: a ${r.kind} Task, and no one template fits it; name one with fleetctl plan set ${r.id} --agent <slug>)`
+          : r.state === "kept"
+            ? "(already set)"
+            : `(${f.dryRun ? "would set" : "set"}${r.words.length ? `; matched ${r.words.join(", ")}` : "; nothing matched"})`,
         r.title,
       ]),
     ))
@@ -1060,6 +1096,7 @@ export async function runPlanCommand(
     "assign",
     "delegate",
     "handoff",
+    "prepare",
     "authorize",
     "accept",
     "reject",
@@ -1955,6 +1992,49 @@ export async function runPlanCommand(
         await assignItem(root, id, who, so);
         await noteItem(root, id, `Dispatched to ${who}`, "system", so);
         o.out(`delegated ${id} to ${who}`);
+        return 0;
+      }
+      case "prepare": {
+        expectPositional(p, verb, 1);
+        const id = p.positional[0] as string;
+        const slug = agentOf(p);
+        if (slug === undefined)
+          throw new PlanError("prepare needs --agent <template>");
+        const { startsAsScout } = await import("./dispatch-template.ts");
+        const fits = suggestableTemplates({ repoRoot: root, ...so });
+        const template = fits.find((t) => t.slug === slug);
+        if (template === undefined)
+          throw new PlanError(
+            `no agent template "${slug}" that a Task can start with; use one of ${fits.map((t) => t.slug).join(", ")}`,
+          );
+        const model = str(p, "model");
+        if (
+          model !== undefined &&
+          CLASS_MODELS[template.class]?.test(model) !== true
+        )
+          throw new PlanError(
+            `${template.class}, which ${slug} runs on, has no model "${model}"`,
+          );
+        const { item, added } = await prepareTask(
+          root,
+          id,
+          {
+            agent: slug,
+            ...(model === undefined ? {} : { model }),
+            targets: p.lists.get("target") ?? [],
+            read: p.lists.get("read") ?? [],
+            try: p.lists.get("try") ?? [],
+          },
+          so,
+        );
+        o.out(
+          `prepared ${id} for ${slug}${added.length === 0 ? "" : `, with ${added.join(", ")}`}`,
+        );
+        // Without it the Director still leaves the Task (task P30.SS1.SH1.T92).
+        if (taskFiles(item.desc) === undefined && !startsAsScout(root, item))
+          o.out(
+            `it still has no file list, which the Director needs: fleetctl plan set ${id} --files "<file or folder>, ..."`,
+          );
         return 0;
       }
       case "handoff": {
