@@ -692,6 +692,24 @@ export async function runGate(o: GateOptions): Promise<number> {
       "report",
       "the Commander reports done from its berth and the ledger takes it",
       () => {
+        // The stand-in harness writes nothing, so the gate makes the Commander's commits,
+        // before the proof: a proof is of the commit that is accepted (task P29.SS2.SH1.T1).
+        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
+        must(git(berthPath, "add", "gate-work.txt"), "git add");
+        must(
+          git(
+            berthPath,
+            "-c",
+            "user.name=fleetctl gate",
+            "-c",
+            "user.email=gate@localhost",
+            "commit",
+            "-q",
+            "-m",
+            "gate work",
+          ),
+          "git commit",
+        );
         commitGateWork(berthPath, TASK);
         for (const args of gateDone(TASK, "gate run finished"))
           must(fleetctl(args, berthPath), `fleetctl ${args[0]}`);
@@ -742,23 +760,6 @@ export async function runGate(o: GateOptions): Promise<number> {
       "restart",
       "after a restart of the private herdr-core, fleetctl recover names the task as stopped responding and advises reviewing, accepting and merging its commit before cleanup",
       () => {
-        // The stand-in harness writes nothing, so the gate makes the Commander's commit.
-        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
-        must(git(berthPath, "add", "gate-work.txt"), "git add");
-        must(
-          git(
-            berthPath,
-            "-c",
-            "user.name=fleetctl gate",
-            "-c",
-            "user.email=gate@localhost",
-            "commit",
-            "-q",
-            "-m",
-            "gate work",
-          ),
-          "git commit",
-        );
         type Row = {
           task: string;
           state: string;
