@@ -226,10 +226,6 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
 .five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture {
   border-radius: var(--five-jobs-bento-radius);
 }
-.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-name,
-.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-ph .five-jobs-bento-svg {
-  display: none;
-}
 .five-jobs-bento-item--feature .five-jobs-bento-picture {
   aspect-ratio: var(--five-jobs-bento-feature-ratio);
   background: var(--art-fill, var(--surface-2));
@@ -290,6 +286,13 @@ const { title, intro, id, style, items = [] } = Astro.props as Props;
     --five-jobs-bento-gap: var(--space-4);
     --five-jobs-bento-pad: var(--space-3) var(--space-4) var(--space-4);
     --five-jobs-bento-thumb: 56px;
+  }
+  /* The small picture goes above its words, which keep the whole width of the card. */
+  .five-jobs-bento-item:not(.five-jobs-bento-item--feature) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-art {
+    max-width: 96px;
   }
 }
 /* The five jobs in the bento: more words than the home page's time-back tiles, so a small tile puts its title beside the

@@ -556,26 +556,17 @@ body.hyp-env.home {
 }
 .home-stack-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
-  align-items: start;
 }
+/* The tall picture stands under the layers: beside them it squeezed their words to a narrow column. */
 .home-stack-art {
-  position: sticky;
-  top: var(--space-6);
+  width: 100%;
+  max-width: 420px;
+  margin-inline: auto;
 }
 .home-timeback-art {
   margin-bottom: var(--space-5);
-}
-@media (max-width: 900px) {
-  .home-stack-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .home-stack-art {
-    position: static;
-    max-width: 420px;
-    margin-inline: auto;
-  }
 }
 /* On a phone a floating button covers the text, so the theme button sits at the end of the page instead. */
 @media (max-width: 900px) {
