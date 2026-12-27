@@ -398,6 +398,13 @@ describe("template draft --from <tasks>", () => {
         status: "backlog",
         desc: `Shows thing${i}.`,
         ...(level === "task" ? { ref: i, after: [], priority: "normal" } : {}),
+        // The first three Tasks are done and accepted; the fourth is the next of the kind.
+        ...(level === "task" && i < 6
+          ? {
+              status: "done",
+              accepted: { words: "good", at: "2026-12-20T00:00:00Z" },
+            }
+          : {}),
       })),
     }),
   );
