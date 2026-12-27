@@ -59,12 +59,12 @@ slots:
   - id: areas-devops-16x9
     ratio: 16x9
     brief: A Mac, a Windows PC and a Linux machine linked as one fleet.
-    alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    alt: "A Mac, a Windows PC and a server, each with a small robot at work, all joined by lines of light to one hub."
     pivot: vs-tools
     alt_brief: Three machines each with its own remote-access tool, build service and restart script, against the same three machines joined by one fleet.
     alt_alt: Three machines with a separate tool each, against the same machines joined as one fleet.
     use: main
-    file:
+    file: areas-devops.webp
     alt_file:
   - id: areas-devops-1x1
     ratio: 1x1
@@ -79,12 +79,12 @@ slots:
   - id: areas-bugs-16x9
     ratio: 16x9
     brief: A bug report turning into a fix task on a board.
-    alt: A bug report turning into a fix task on a board.
+    alt: "A card with a red bug travels to a robot that repairs it beside a task board, then passes through a gate with a green tick."
     pivot: vs-tools
     alt_brief: An issue tracker and a separate task board with a person copying between them, against one bug that is already its fix task.
     alt_alt: A person copying a bug between two tools, against one bug that is already its own fix task.
     use: main
-    file:
+    file: areas-bugs.webp
     alt_file:
   - id: areas-bugs-1x1
     ratio: 1x1
@@ -99,12 +99,12 @@ slots:
   - id: areas-agents-16x9
     ratio: 16x9
     brief: Several different AI agents working side by side, each on its own task.
-    alt: Several different AI agents working side by side, each on its own task.
+    alt: "Six different robots side by side, each at its own desk on its own job: code, experiments, research, writing, checklists and repairs."
     pivot: metric
     alt_brief: The same agents, with one large label reading "Agent templates, 93.1% lower cost, measured on one task (n=1)".
     alt_alt: AI agents at work, labelled with the measured saving from agent templates, 93.1% lower cost on one task.
     use: main
-    file:
+    file: areas-agents.webp
     alt_file:
   - id: areas-agents-1x1
     ratio: 1x1
@@ -144,13 +144,14 @@ slots:
   - id: value-16x9
     ratio: 16x9
     brief: "A typical week without orchestration beside the same week with FleetCommand: hours, context time, task counts and token meters as examples."
-    alt: A typical week without orchestration beside the same week with FleetCommand.
+    alt: "A typical week beside a week With FleetCommand. A typical week: a heap of windows and sticky notes; Tasks spread over many tools; Context explained again and again; Late Friday deploy. With FleetCommand: a board of ticked cards; One board for all work; Memory carries context forward; Done by Thursday. Illustration, not a measurement."
     pivot: metric
     alt_brief: A simple bar falling from tall to short, labelled "Cost per finished task, 92% lower, 13-15 Dec to 18 Dec 2026, measured".
     alt_alt: A bar chart showing cost per finished task 92% lower from 13 to 15 December to 18 December 2026, measured.
     use: main
-    # The first picture stated things the page does not (owner, 26 Dec 2026): a new one is to come.
-    file:
+    file: typical-week.webp
+    label: Illustrative
+    basis: "An illustration: the two weeks are examples, not measurements."
     alt_file:
 
   # Time back: one square picture per tile.
@@ -189,74 +190,74 @@ slots:
   - id: install-16x9
     ratio: 16x9
     brief: One line typed into a terminal, and a whole fleet of machines and agents lighting up in response.
-    alt: One install line in a terminal bringing a fleet of machines and agents online.
+    alt: "One line typed in a terminal sends a wave of light that switches on computers, a server and many small robots."
     pivot: vs-tools
     alt_brief: A long shopping list of separate tools crossed out, beside one install line.
     alt_alt: A long list of separate tools crossed out beside a single install line.
     use: main
-    file:
+    file: install-one-line.webp
     alt_file:
 
   # Features, by job: a square picture per role, in the rows look (_includes/look-rows.html).
   - id: features-job-developers-1x1
     ratio: 1x1
     brief: A developer reviewing one finished branch while several agents keep building in their own copies.
-    alt: A developer reviewing one finished piece of work while agents keep building in their own copies.
+    alt: "A developer with a coffee looks at one branch diagram on a wide screen while five robots build in separate glass boxes."
     pivot: vs-tools
     alt_brief: Left, a developer juggling an editor, five terminals and a branch script; right, one review queue.
     alt_alt: An editor, five terminals and a branch script on one side, one review queue on the other.
     use: main
-    file:
+    file: job-developers.webp
     alt_file:
   - id: features-job-devops-1x1
     ratio: 1x1
     brief: A Mac, a Windows PC and a Linux box joined as one fleet, a guard at the merge gate.
-    alt: A Mac, a Windows PC and a Linux machine joined as one fleet, with a guard at the merge.
+    alt: "A desktop, a laptop and a tablet feed one track through a gate, where a robot with a shield lets ticked work pass."
     pivot: vs-tools
     alt_brief: A remote-access window per machine and a build service on one side; one fleet map on the other.
     alt_alt: A remote-access window for each machine on one side, one fleet map on the other.
     use: main
-    file:
+    file: job-devops.webp
     alt_file:
   - id: features-job-qa-1x1
     ratio: 1x1
     brief: A bug report turning into a fix task, then a ticked, merged fix, along one line.
-    alt: A bug report becoming a fix task and then a merged fix, along one line.
+    alt: "A tester at a console watches a row of test tubes: a small robot removes a red bug from one, and those after it show green ticks."
     pivot: style
     alt_brief: The same path as a flat three-step comic strip, the bug, the fix at work, the tick.
     alt_alt: A three-step comic strip, a bug, the fix at work, and a tick.
     use: main
-    file:
+    file: job-qa.webp
     alt_file:
   - id: features-job-leads-1x1
     ratio: 1x1
     brief: A plan board with tasks moving on their own, and one question card held for the lead.
-    alt: A plan board with tasks moving on their own, and one question card held for the lead.
+    alt: "A lead holds one lit card over a board table where small robots move the other task cards along their tracks."
     pivot: style
     alt_brief: The same board drawn as a ship's chart table, the lead holding a single card.
     alt_alt: A ship's chart table with the plan on it, the lead holding a single question card.
     use: main
-    file:
+    file: job-leads.webp
     alt_file:
   - id: features-job-finance-1x1
     ratio: 1x1
     brief: A spend gauge by day and project, with a shield holding back a sprint that ran out of budget.
-    alt: A spend gauge by day and project, with a shield holding a sprint that ran out of budget.
+    alt: "A large gauge and a rising bar chart, with two small ships flying on and a shield holding a third one back."
     pivot: metric
     alt_brief: "Measured: cost per finished task down 92%, 13 to 15 Dec against 18 Dec 2026 (fleetctl usage)."
     alt_alt: Cost per finished task falling 92%, measured between 13 to 15 December and 18 December 2026.
     use: main
-    file:
+    file: job-finance.webp
     alt_file:
   - id: features-job-executives-1x1
     ratio: 1x1
     brief: One calm screen showing every project and machine, and a short list of decisions with their answers.
-    alt: One screen showing every project and machine, and a short list of decisions with their answers.
+    alt: "A person rests in a chair with a coffee, facing one wide screen of planets and ships, beside a list of three ticked items."
     pivot: vs-tools
     alt_brief: A stack of status emails and meeting invites on one side, one screen on the other.
     alt_alt: A stack of status emails and meeting invites on one side, one dashboard screen on the other.
     use: main
-    file:
+    file: job-executives.webp
     alt_file:
 
   # Pictures the supervisor made in Gemini, 20 Dec 2026, placed beside the parts of the page they explain.
@@ -273,13 +274,13 @@ slots:
   - id: value-stack-4x5
     ratio: 4x5
     brief: The five savings layers as stacked glass plates, with the cost per finished task falling beside them.
-    alt: The five savings layers, stacked.
+    alt: "How the savings stack. Five glass layers, top to bottom. Director: only real decisions reach you. Lessons: fewer repeated mistakes. Local models: no per-token cost for routine work. Agent templates: right model, right effort. Prompt cache: most tokens at the lowest price. Beside them an arrow pointing down: Cost per finished task."
     pivot: style
     alt_brief: The same five layers as a flat staircase, each step one layer, cost per task written at the bottom.
     alt_alt: A flat staircase of five steps, one per savings layer, falling towards a lower cost per task.
     use: main
-    # The first picture drew money (owner, 26 Dec 2026): a new one is to come.
-    file:
+    file: savings-stack-no-money.webp
+    fill: "#0e1620"
     alt_file:
   - id: value-timeback-16x9
     ratio: 16x9
@@ -299,13 +300,14 @@ slots:
   - id: ranks-infographic-4x5
     ratio: 4x5
     brief: "The chain of command as one picture: you, the Fleet Admiral, at the top giving needs and specs; below you the Orchestrator, a First Mate per machine, an Admiral per epic, a Captain per sprint, a Commander per task and a Fighter per work item, flown by a Lieutenant. Beside each rank its plan level (Epic, Feature, Sprint, Task, Work item); underneath, the machines (Mac, PC, Linux) giving compute, memory and AI models. Orders go down, reports come up."
-    alt: The FleetCommand chain of command.
+    alt: "The FleetCommand chain of command, from top to bottom: Fleet Admiral (you), Orchestrator, Director, First Mate (one machine), Admiral (epic), Commodore (feature), Captain (sprint), Commander (task), Fighter (work item). Each layer gets exactly what it needs."
     pivot: style
     alt_brief: The same chain as a clean isometric line drawing of a starship fleet in formation, one ship per rank, the machines as a glowing grid beneath.
     alt_alt: Isometric drawing of a fleet in formation, one ship per rank from the Fleet Admiral to a Fighter, over a grid of machines.
     use: main
-    # The first picture put ranks at the wrong plan levels (owner, 26 Dec 2026): a new one is to come.
-    file:
+    file: chain-of-command.webp
+    file_ratio: "3x4"
+    fill: "#0e1420"
     alt_file:
 
   # Product shots: real FleetView screens on the sample fleet, framed as product shots. Taken 20 Dec 2026 with

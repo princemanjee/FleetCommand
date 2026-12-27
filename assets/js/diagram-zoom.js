@@ -1,9 +1,10 @@
-// A diagram is too small to read on a phone, so each one opens large: a button above it, or a tap on
-// it, shows it at its drawn size in a dialog that scrolls. Escape and Close shut it. Used by the
-// site's layout and by the manuals site (scripts/docs-site.ts).
+// A diagram or a picture with words in it is too small to read on a phone, so it opens large: in a dialog that
+// scrolls, at its own size. A diagram has a button above it and takes a tap; a picture takes a tap. Escape and Close
+// shut the dialog. Used by the site's layouts and by the manuals site (scripts/docs-site.ts).
 (function () {
   var blocks = document.querySelectorAll("pre.mermaid");
-  if (!blocks.length || !window.HTMLDialogElement) return;
+  var pictures = document.querySelectorAll('main img[src*="chain-of-command"], .home-ranks-art a.home-art-open img');
+  if ((!blocks.length && !pictures.length) || !window.HTMLDialogElement) return;
   var dialog = document.createElement("dialog");
   dialog.className = "diagram-large";
   dialog.setAttribute("aria-label", "Diagram, large");
@@ -23,12 +24,7 @@
   close.addEventListener("click", function () {
     dialog.close();
   });
-  function show(pre) {
-    var svg = pre.querySelector("svg");
-    if (!svg) return;
-    var copy = svg.cloneNode(true);
-    var view = (svg.getAttribute("viewBox") || "").split(/\s+/);
-    var wide = Number(view[2]) || svg.getBoundingClientRect().width;
+  function large(copy, wide) {
     copy.style.maxWidth = "none";
     copy.style.width = Math.round(wide) + "px";
     copy.style.height = "auto";
@@ -36,6 +32,22 @@
     box.appendChild(copy);
     dialog.showModal();
   }
+  function show(pre) {
+    var svg = pre.querySelector("svg");
+    if (!svg) return;
+    var view = (svg.getAttribute("viewBox") || "").split(/\s+/);
+    large(svg.cloneNode(true), Number(view[2]) || svg.getBoundingClientRect().width);
+  }
+  pictures.forEach(function (img) {
+    img.style.cursor = "zoom-in";
+    img.addEventListener("click", function (e) {
+      e.preventDefault();
+      var copy = document.createElement("img");
+      copy.src = img.currentSrc || img.src;
+      copy.alt = img.alt;
+      large(copy, img.naturalWidth || 1100);
+    });
+  });
   blocks.forEach(function (pre) {
     var open = document.createElement("button");
     open.type = "button";

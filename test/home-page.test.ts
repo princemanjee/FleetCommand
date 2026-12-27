@@ -534,7 +534,7 @@ describe("the picture slots", () => {
     const ids = art.slots.map((s) => s.id);
     for (const s of art.slots) {
       if (s.file_ratio)
-        expect(["16x9", "1x1", "4x5"], s.id).toContain(s.file_ratio);
+        expect(["16x9", "1x1", "4x5", "3x4"], s.id).toContain(s.file_ratio);
       if (s.fill) expect(s.fill, s.id).toMatch(/^#[0-9a-f]{6}$/i);
       if (s.stand_in) {
         expect(ids, s.id).toContain(s.stand_in);

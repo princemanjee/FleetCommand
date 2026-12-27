@@ -152,6 +152,10 @@ The diagram below sets each rank beside its plan level (Epic > Feature > Sprint 
 
 ![The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down](img/chain-of-command.svg)
 
+The same chain as a picture.
+
+![The FleetCommand chain of command, from top to bottom: Fleet Admiral (you), Orchestrator, Director, First Mate (one machine), Admiral (epic), Commodore (feature), Captain (sprint), Commander (task), Fighter (work item). Each layer gets exactly what it needs.](img/chain-of-command.webp)
+
 ### Ranks and Scoped Context
 
 Run `fleetctl chain` to print the full rank table, or `fleetctl chain <item-id>` to see the chain above a specific item and the exact context its holder receives.
