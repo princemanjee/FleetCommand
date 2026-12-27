@@ -258,7 +258,7 @@ describe("agent Remove ends its terminal (t156)", () => {
   it("the terminal is looked up when Remove is clicked, before the roster row goes", () => {
     const a = src("actions.js");
     expect(a).toContain("const term = liveAgent(p, name) ?? live;");
-    expect(a).toContain('run("terminal.kill", { terminal: term.address })');
+    expect(a).toContain("stopTreeSaid(term.address, name)");
   });
 });
 
@@ -403,7 +403,7 @@ describe("agent Remove (t156)", () => {
         '{ id: "rm", title: "Remove", icon: "x", danger: true, go: async () => {',
       ),
     );
-    const kill = rm.indexOf('run("terminal.kill", { terminal: term.address })');
+    const kill = rm.indexOf("stopTreeSaid(term.address, name)");
     const roster = rm.indexOf('await change(["agent", "rm", name]');
     expect(kill).toBeGreaterThan(0);
     expect(roster).toBeGreaterThan(kill);

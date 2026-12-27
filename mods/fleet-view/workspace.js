@@ -14,7 +14,7 @@ import { pause,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   stateText, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
-  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
+  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, stopTreeSaid, agentStopping, saidStopped, stoppingButton, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath,
   keepLists, keptLists,
@@ -796,10 +796,10 @@ export class Workspace {
     if (!isEngineProject(p)) {
       const fm = projectKind(p).startsWith("fm-");
       const otherActs = h_flex().flex_none().gap(T.sp.sm).items_center()
-        .child(live
+        .child(live && agentStopping(p, name) ? stoppingButton(t) : live
           ? this.confirmButton(t, "mp-ag-stop", "Stop", (_e, cx) => cx.spawn(async (cx) => {
             const err = await stopAgentTerminal(p, name, live);
-            if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+            if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name, fm ? "firstmate sees it as finished." : ""); fmRefresh(); }
             this.reload(cx);
           }), { small: true, iconName: "square" }).tooltip(`Ends its terminal${live.remote ? ` ${hcAddress(p, name, live)}` : ""}`)
           : fm ? button(t, "mp-ag-start", a.startReq?.state === "pending" ? `Start requested ${reqTime(a.startReq)}` : "Ask firstmate to start",
@@ -813,8 +813,8 @@ export class Workspace {
       this._otherActs = otherActs;
     } else this._otherActs = null;
     const actions = this._otherActs ?? h_flex().flex_none().gap(T.sp.sm).items_center()
-      .child(live
-        ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); run("terminal.kill", { terminal: live.address }); }, { small: true, iconName: "square" })
+      .child(live && agentStopping(p, name) ? stoppingButton(t) : live
+        ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); stopTreeSaid(live.address, name, p); }, { small: true, iconName: "square" })
         : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
       .when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" })))
       .child(button(t, "mp-ag-chat", "Chat", () => setShared("mp.chatGo", { name, text: "", at: Date.now() }), { small: true, ghost: true, iconName: "messages" }))

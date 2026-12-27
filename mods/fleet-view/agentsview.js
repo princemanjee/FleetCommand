@@ -11,7 +11,7 @@ import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
   liveAgent, currentTask, nextTask, taskWithId, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
   ENGINES, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
-  isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
+  isEngineProject, engineRefusal, stopAgentTerminal, stopTree, stopTreeSaid, stopNote, stopNoteShown, fmRefresh,
   sendStartRequest, stateText, wordOf, wordText, seenText, groupText, awayLine,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
  hereFleetName, agentsOf, crewOfProject, crewLive, showAgentTerminal, offText, offTextOf, machineShort } from "./lib.js";
@@ -197,7 +197,7 @@ async function bulk(ws, cx, p, names, what, val) {
     }
     fmRefresh();
     if (errs.length) toast(`Stopped ${n}, ${errs.length} failed`, errs.join("\n"), "error");
-    else toast(n ? `Stopped ${n} agent${n === 1 ? "" : "s"}` : "Nothing to stop", n ? "" : "None of them is running.", n ? "success" : "info");
+    else if (!n || !stopNoteShown(p)) toast(n ? `Stopped ${n} agent${n === 1 ? "" : "s"}` : "Nothing to stop", n ? "" : "None of them is running.", n ? "success" : "info");
     ws.reload(cx);
     return;
   }
@@ -205,10 +205,11 @@ async function bulk(ws, cx, p, names, what, val) {
   for (const a of list) {
     const live = liveAgent(p, a.name);
     if (what === "start" && !live) { resetRestarts(p.slug, a.name); startAgent(p, a); }
-    else if (what === "stop" && live) { markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); }
+    else if (what === "stop" && live) { markManualStop(p.slug, a.name); stopTreeSaid(live.address, a.name, p); }
     else if (what === "restart") {
-      if (live) { markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); }
-      cx.timer.after(live ? 1500 : 0, () => { resetRestarts(p.slug, a.name); startAgent(p, a); });
+      // The start waits for the stop: it ends the old program and all it started (ticket W5).
+      if (live) { markManualStop(p.slug, a.name); await stopTreeSaid(live.address, a.name); }
+      cx.timer.after(live ? 500 : 0, () => { resetRestarts(p.slug, a.name); startAgent(p, a); });
     } else if (what === "risk" || what === "auto") {
       const r = await hp(["agent", "set", a.name], { p: p.slug, ...(what === "risk" ? { risk: val } : { autorestart: val ? "on" : "off" }) });
       if (!r.ok) bad++;
@@ -326,6 +327,7 @@ export function agentsTab(ws, t, p) {
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${every.length} running · ${A.working} working${slept.length ? ` · ${slept.length} asleep` : ""}`))
+      .when(Boolean(stopNote(p)), (el) => el.child(div().id("mp-agt-stopped").min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(stopNote(p))))
       .child(div().flex_1())
       .child(button(t, "mp-agt-add", "Add Agent", () => openForm("agent-new", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
