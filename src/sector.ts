@@ -262,7 +262,10 @@ export function runOnSector(
   });
 }
 
-/** Read a text file on a Sector: lines from `offset`, at most `limit`. */
+/**
+ * Read a text file on a Sector: lines from `offset`, at most `limit`. One call gives a few MB at most: `last` less
+ * than `lines` means there is more. For a whole file use `readWholeSectorFile` (src/sector-large-file.ts).
+ */
 export function readSectorFile(
   client: HcClient,
   path: string,
@@ -277,7 +280,10 @@ export function readSectorFile(
   });
 }
 
-/** Write a file on a Sector, making missing folders; swapped in whole. */
+/**
+ * Write a file on a Sector, making missing folders; swapped in whole. The core refuses more than 8 MB: for a file
+ * of any size use `writeWholeSectorFile` (src/sector-large-file.ts).
+ */
 export function writeSectorFile(
   client: HcClient,
   path: string,

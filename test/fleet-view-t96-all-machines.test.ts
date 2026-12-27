@@ -27,7 +27,12 @@ const kept: Any = await import(mod("chatkept.js"));
 const saved: Any = await import(mod("chatsaved.js"));
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), "fv-t96-kept-")));
-beforeAll(() => mock.setHomes({ appHome: home }));
+beforeAll(() => {
+  // A test file before this one in the process may leave its own answer to a file read (fleet-view-t32-editor.test.ts does):
+  // here files are read from the disk, as when the file runs alone.
+  mock.resetReadTextFileHandler();
+  mock.setHomes({ appHome: home });
+});
 afterAll(() => {
   mock.setHomes({ appHome: null });
   rmSync(home, { recursive: true, force: true });

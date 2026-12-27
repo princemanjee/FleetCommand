@@ -25,6 +25,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { readFleetSettings } from "./fleet-home.ts";
+import type { ActiveRecord, Voting } from "./services-backup.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 export interface ServiceProbe {
@@ -162,6 +163,10 @@ export interface ServiceDef {
   primary?: string | null;
   /** The machine that stands ready to take over. */
   backup?: string | null;
+  /** Which machine is currently in charge (only for services with a backup). */
+  active?: ActiveRecord;
+  /** Who votes on that and where it runs; without it the backup only stands ready (task P27.SS1.SH2.T2). */
+  voting?: Voting;
   /** How its container is made on a machine. */
   container?: ContainerDef;
   /** The same for a group: they move together, and start in this order. */
@@ -268,12 +273,15 @@ export const RULE_DOCKER =
 export const RULE_LOCAL_MODELS =
   "local models run on the Mac only (rule pack section 7); for another machine the owner changes that rule first";
 export const RULE_LIVE_STORE =
+  "the live store runs on the Mac in Docker (ADR 0012, D6); it can have a backup: fleetctl livestore backup <machine>, on the Mac";
+const OLD_RULE_LIVE_STORE =
   "the live store runs on the Mac in Docker (ADR 0012, D6); another machine for it comes with P27.SS1.SH2.T2, and until then there is nothing to set up";
 /** What older lists have for these two: they named the rule and not what to do about it. */
 const OLD_LOCKS: Record<string, string> = {
   "rule pack section 7: local models run on the Mac first": RULE_LOCAL_MODELS,
   "ADR 0012 (D6): the live store runs on the Mac in Docker; its backup comes with P27.SS1.SH2.T2":
     RULE_LIVE_STORE,
+  [OLD_RULE_LIVE_STORE]: RULE_LIVE_STORE,
 };
 
 /** The live store's row (container fleet-live-store, epic P26). */

@@ -431,7 +431,7 @@
       "may_run_on": [
         "macos"
       ],
-      "locked": "the live store runs on the Mac in Docker (ADR 0012, D6); another machine for it comes with P27.SS1.SH2.T2, and until then there is nothing to set up"
+      "locked": "the live store runs on the Mac in Docker (ADR 0012, D6); it can have a backup: fleetctl livestore backup <machine>, on the Mac"
     }
   ]
 }

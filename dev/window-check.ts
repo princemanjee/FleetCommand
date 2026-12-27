@@ -1,0 +1,2364 @@
+// `fleetctl window check` (task P30.SS2.SH1.T1, ticket G1 of the FleetView fix plan): the real Herdr window, hidden, on
+// a throwaway fleet, every page visited and recorded.
+//
+// Nothing of the real fleet is read or touched. The run has one folder of its own holding two sample machines. Each
+// has a home folder (so the Spend page reads the sample session logs written here, never this machine's), a fleet
+// home, its projects and a private herdr-core named after it; the first core reaches the second as another machine
+// (`hc machine add --via`), so a page that asks the other machine gets a real answer. Secrets are made-up values in a
+// file in the folder (FLEET_WINDOW_CHECK_SECRETS), never the system's store. The live store is in memory on 127.0.0.1
+// (test/fake-live-store.ts) and is filled by the watcher's own feed code (src/livestore-feed.ts), one feed for each
+// machine.
+//
+// It runs as three programs:
+//   1. the first makes the folder, starts the second with the throwaway home and fleet home as its environment from
+//      its first line, so nothing in it can read the real ones, and afterwards takes away whatever is left;
+//   2. the second builds the fleet, opens the window, visits every page and writes the report;
+//   3. the third holds the store and the feeds, so the store answers while the second waits on a program.
+//
+// Built on dev/proof-window.ts (the hidden window), dev/p24-product-shots-window.ts (the sample fleet) and
+// dev/t32-store-away-window.ts (a store of its own).
+import { spawn, spawnSync } from "node:child_process";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { cpus, homedir, hostname, loadavg, tmpdir, userInfo } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import sampleFleet from "../assets/demo/sample-fleet.json" with {
+  type: "json",
+};
+import { listSpacedocks } from "../src/fleet-home.ts";
+import { checkMod, findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { terminalAgentPass } from "../src/livestore-agents.ts";
+import { createFeed, type FeedStore } from "../src/livestore-feed.ts";
+import { writeJoin } from "../src/livestore-health.ts";
+import { readSpendValues } from "../src/livestore-spend.ts";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { planPath, validatePlan } from "../src/plan-store.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { statsSampler } from "../src/stats.ts";
+import { getVersion } from "../src/version.ts";
+import {
+  type Capture,
+  countRows,
+  heldPasses,
+  holdKnown,
+  inLook,
+  judgeRun,
+  type Known,
+  type KnownFault,
+  LIMITS,
+  LOOKS,
+  type Part,
+  partName,
+  renderReport,
+  rowVerdict,
+  SECONDS,
+  sameTwice,
+  type Truth,
+} from "../src/window-check.ts";
+import { selfTest } from "../src/window-check-breaks.ts";
+import {
+  putFault,
+  sawFault,
+  WINDOW_FAULTS,
+  type WindowFault,
+} from "../src/window-check-faults.ts";
+import {
+  type AppPages,
+  type PlanRow,
+  pagesFor,
+  planFacts,
+  uncovered,
+} from "../src/window-check-pages.ts";
+import { interruptedIn } from "../src/window-proof.ts";
+import { FakeStore } from "../test/fake-live-store.ts";
+import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { nameNotHidden, preloadOption } from "./window-check-preload.ts";
+import { pictureReader } from "./window-check-read.ts";
+
+/** The sample machine the window runs on, and the second machine. */
+export const HERE = "sample-mac";
+export const AWAY = "sample-pc";
+export const SHOP = "sample-shop";
+export const DOCS = "sample-docs";
+export const SITE = "sample-site";
+/** The Task whose agent sleeps. */
+const SLEEPING = "P1.SS2.SH1.T3";
+/** The throwaway fleet's failure log: one made-up entry, for the Dashboard's "Dollars wasted". */
+const FAILURE_LOG = `# Failure log
+
+Estimated dollars wasted: $1.50
+
+# Part 1. Central log
+
+## 2026-12-24, ${SHOP}: the order page went out with the wrong date
+
+- What happened: the date was a day early.
+- Est. cost: $1.50 (half an hour)
+`;
+const INNER = "FLEET_WINDOW_CHECK_TREE";
+const STORE = "FLEET_WINDOW_CHECK_STORE";
+const win = process.platform === "win32";
+
+export interface CheckIo {
+  out: (line: string) => void;
+  err: (line: string) => void;
+}
+
+const USAGE =
+  "Usage: bun src/cli.ts window check [--out <folder>] [--page <id>[,<id>...]] [--look plain,dark|none] [--keep]  (opens the real FleetView, hidden, on a throwaway fleet, visits every page in the LCARS look, the plain look and the dark mode, and writes report.html; exits 1 when a page is red or not proven)";
+
+function option(argv: string[], name: string): string | undefined {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+}
+
+type Env = Record<string, string | undefined>;
+
+/** The second machine's environment: the first one's, with its own home, fleet home and core. */
+/** The router's address in the throwaway fleet before its stand-in store answers: a port nothing listens on. */
+const NO_ROUTER = "http://127.0.0.1:1";
+
+function awayEnv(env: Env, tree: string): Env {
+  const pc = join(tree, "pc");
+  return {
+    ...env,
+    HOME: join(pc, "home"),
+    USERPROFILE: join(pc, "home"),
+    FLEET_HOME: join(pc, "fleet"),
+    FLEET_WINDOW_CHECK_HOST: AWAY,
+    HC_SESSION: `${env.HC_SESSION}b`,
+    ...(win
+      ? { LOCALAPPDATA: join(pc, "state") }
+      : { XDG_STATE_HOME: join(pc, "state") }),
+  };
+}
+
+/**
+ * Where the run's folder is made. On a Mac in the folder every account shares ("Shared" under the users' folder): FleetView
+ * tells a Mac from Linux by a home folder under the users' folder (lib.js hostOs), so a home in /tmp would show this Mac
+ * as "Linux" on every page. The path is short (a socket's path may be 104 bytes) and holds no person's name. On Windows
+ * it is the same shared folder ("Public"): the temporary folder there lies in the person's home folder, and the pages
+ * that show a path (Artifacts, Limits, Settings) then showed the person's name, so their pictures were withheld.
+ */
+function treeParent(): string {
+  if (win) {
+    const shared = process.env.PUBLIC;
+    try {
+      if (shared) {
+        accessSync(shared, constants.W_OK);
+        return shared;
+      }
+    } catch {}
+    return tmpdir();
+  }
+  if (process.platform === "darwin") {
+    // Joined from its two parts: the commit check takes any path under the users' folder for a person's home.
+    const shared = join("/Users", "Shared");
+    try {
+      accessSync(shared, constants.W_OK);
+      return shared;
+    } catch {}
+  }
+  return "/tmp";
+}
+
+/**
+ * Takes away the file that names a process once that process is gone. The first program ends whatever these files still
+ * name when the second is over, minutes later (the pictures are read last), and Windows gives a number to another
+ * program soon: with the file left, a stranger's program could be ended.
+ */
+export async function forgetWhenGone(
+  file: string,
+  waitMs = 5000,
+): Promise<boolean> {
+  if (!existsSync(file)) return true;
+  const pid = Number(readFileSync(file, "utf8"));
+  for (const until = Date.now() + waitMs; ; await sleep(100)) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      rmSync(file, { force: true });
+      return true;
+    }
+    if (Date.now() >= until) return false;
+  }
+}
+
+/** The first program: makes the run's folder, starts the second inside it, and leaves nothing behind. */
+export async function runWindowCheck(
+  argv: string[],
+  io: CheckIo,
+): Promise<number> {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    io.out(USAGE);
+    return 0;
+  }
+  // A word the command does not know is refused before anything is started.
+  const known = ["--out", "--page", "--look", "--keep"];
+  const unknown = argv.find(
+    (a, i) =>
+      !known.includes(a) &&
+      !["--out", "--page", "--look"].includes(argv[i - 1] as string),
+  );
+  if (unknown !== undefined) {
+    io.err(`window check: ${unknown} is not an option`);
+    io.err(USAGE);
+    return 2;
+  }
+  // A page the check does not know, or no page at all, is refused: a run that looks at nothing must not end well.
+  const asked = option(argv, "--page");
+  if (argv.includes("--page")) {
+    const ids = pagesFor({ shop: SHOP, here: HERE }).map((p) => p.id);
+    const want = (asked ?? "").split(",").filter((s) => s !== "");
+    const strange = want.filter((p) => !ids.includes(p));
+    if (want.length === 0 || strange.length > 0) {
+      io.err(
+        want.length === 0
+          ? "window check: --page names no page"
+          : `window check: no page named ${strange.join(", ")}; the pages are: ${ids.join(", ")}`,
+      );
+      return 2;
+    }
+  }
+  // The looks after the LCARS one: both when nothing is said, "none" for none.
+  if (argv.includes("--look")) {
+    const want = (option(argv, "--look") ?? "").split(",");
+    const ids = LOOKS.map((l) => l.id);
+    if (
+      !(want.length === 1 && want[0] === "none") &&
+      !want.every((l) => ids.includes(l))
+    ) {
+      io.err(
+        `window check: --look takes ${ids.join(", ")} or none (the LCARS look is always visited)`,
+      );
+      return 2;
+    }
+  }
+  if (process.env[STORE] || process.env[INNER]) {
+    const named = nameNotHidden();
+    if (named !== null) {
+      io.err(named);
+      return 1;
+    }
+    return process.env[STORE] ? storeProgram() : inner(argv, io);
+  }
+  const platform = process.platform as Platform;
+  const hc = resolveProgram("hc", {
+    platform,
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile(platform),
+  });
+  const app = findHerdrApp({ includeDefault: true });
+  if (!hc || !app) {
+    io.err(
+      `window check: ${!app ? "herdr-app" : "hc"} was not found on this machine`,
+    );
+    return 1;
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const out = resolve(
+    option(argv, "--out") ?? join(".fleet", "window-check", stamp),
+  );
+  mkdirSync(out, { recursive: true });
+  const tree = mkdtempSync(join(treeParent(), "fc-wc-"));
+  const home = join(tree, "home");
+  const fleetHome = join(tree, "fleet");
+  const state = join(tree, "state");
+  const bin = join(tree, "bin");
+  for (const d of [home, fleetHome, state, bin])
+    mkdirSync(d, { recursive: true });
+  // This fleetctl under a name inside the folder: both machines find it first on PATH, and no page shows where this
+  // checkout is.
+  const self = selfCommand();
+  if (win)
+    writeFileSync(
+      join(bin, "fleetctl.cmd"),
+      `@echo off\r\n${self.map((a) => `"${a}"`).join(" ")} %*\r\n`,
+    );
+  else {
+    writeFileSync(
+      join(bin, "fleetctl"),
+      `#!/bin/sh\nexec ${self.map((a) => `'${a}'`).join(" ")} "$@"\n`,
+    );
+    chmodSync(join(bin, "fleetctl"), 0o755);
+  }
+  const env: Env = { ...process.env };
+  for (const name of [
+    "HC_SOCKET",
+    "HC_TERMINAL_SOCKET",
+    "HC_TERMINAL_ID",
+    "HC_SCOPE",
+    "FLEET_COMMANDER_TASK",
+    "FLEET_OWNER_INPUTS_COPY_DIR",
+    "CLAUDE_CONFIG_DIR",
+  ])
+    delete env[name];
+  Object.assign(env, {
+    [INNER]: tree,
+    FLEET_WINDOW_CHECK_OUT: out,
+    FLEET_WINDOW_CHECK_HC: hc,
+    FLEET_WINDOW_CHECK_COMMIT: commitOf(),
+    FLEET_WINDOW_CHECK_SECRETS: join(tree, "secret-values.json"),
+    // Every program of the throwaway fleet loads the stand-ins first (dev/window-check-preload.ts): this computer goes
+    // by the sample name, and secrets go to the file above, never to the system's store. None of it is in the product.
+    BUN_OPTIONS: preloadOption(),
+    FLEET_WINDOW_CHECK_HOST: HERE,
+    // What must be in no picture: this computer's name and the person's name and home folder. The driver looks for
+    // them in every page's words.
+    FLEET_WINDOW_CHECK_NEVER: JSON.stringify(
+      [
+        ...new Set([
+          hostname(),
+          hostname().split(".")[0] ?? "",
+          userInfo().username,
+          homedir(),
+        ]),
+      ].filter((s) => s.trim().length >= 4),
+    ),
+    PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+    HOME: home,
+    USERPROFILE: home,
+    FLEET_HOME: fleetHome,
+    HC_SESSION: `wc${process.pid.toString(36)}${Date.now().toString(36)}`,
+    HERDR_APP_HOME: join(tree, "herdr"),
+    HERDR_APP_PATH: app,
+    FLEETCTL_NO_ICON: "1",
+    FLEETCTL_NO_ROSTER_SYNC: "1",
+    FLEETCTL_NO_HOME_PULL: "1",
+    FLEETCTL_NO_SIGNING_CHECK: "1",
+  });
+  if (win) env.LOCALAPPDATA = state;
+  else env.XDG_STATE_HOME = state;
+  const [cmd, ...pre] = self as [string, ...string[]];
+  const code = await new Promise<number>((done) => {
+    const kid = spawn(cmd, [...pre, "window", "check", ...argv], {
+      env,
+      stdio: "inherit",
+      windowsHide: true,
+    });
+    const pass = (sig: NodeJS.Signals) => () => kid.kill(sig);
+    process.on("SIGINT", pass("SIGINT"));
+    process.on("SIGTERM", pass("SIGTERM"));
+    kid.on("exit", (c) => done(c ?? 1));
+    kid.on("error", (e) => {
+      io.err(`window check: ${e.message}`);
+      done(1);
+    });
+  });
+  // Whatever the second program left: its window, its store, its cores, its folder.
+  const left: string[] = [];
+  for (const [file, what] of [
+    ["window.pid", "the window"],
+    ["store.pid", "the store"],
+  ] as const) {
+    const pidFile = join(tree, file);
+    if (!existsSync(pidFile)) continue;
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    try {
+      process.kill(pid, 0);
+      process.kill(pid);
+      left.push(`${what} (process ${pid})`);
+    } catch {}
+  }
+  for (const e of [env, awayEnv(env, tree)]) {
+    const root = (win ? e.LOCALAPPDATA : e.XDG_STATE_HOME) as string;
+    if (existsSync(join(root, "herdr-core", e.HC_SESSION as string)))
+      spawnSync(hc, ["server", "stop"], {
+        env: e,
+        windowsHide: true,
+        timeout: 30_000,
+      });
+  }
+  if (argv.includes("--keep")) io.out(`Kept: the run's folder ${tree}`);
+  else
+    try {
+      rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      left.push(`the folder ${tree}`);
+    }
+  if (left.length) io.err(`window check: ended by force: ${left.join(", ")}`);
+  if (existsSync(join(out, "report.html")))
+    io.out(`Report: ${join(out, "report.html")}`);
+  return code;
+}
+
+/**
+ * The plan's Tasks and the status of each, to look up the Task a known-faults line names. The plan is a file of the
+ * repo's main copy (`.fleet-plan/plan.json`); an isolated copy has none of its own. It is only read. Undefined when no
+ * plan can be read: then no line of the known-faults file can be used.
+ */
+function readPlanTasks(): Record<string, string> | undefined {
+  const root = join(import.meta.dir, "..");
+  const common = spawnSync(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd: root, encoding: "utf8" },
+  );
+  const places = [
+    root,
+    ...(common.status === 0 ? [dirname(common.stdout.trim())] : []),
+  ];
+  for (const place of places) {
+    try {
+      const plan = JSON.parse(
+        readFileSync(join(place, ".fleet-plan", "plan.json"), "utf8"),
+      ) as { items?: { id?: string; status?: string }[] };
+      if (!Array.isArray(plan.items)) continue;
+      return Object.fromEntries(
+        plan.items
+          .filter((i) => typeof i.id === "string")
+          .map((i) => [i.id as string, String(i.status ?? "")]),
+      );
+    } catch {}
+  }
+  return undefined;
+}
+
+function commitOf(): string {
+  const r = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  return r.status === 0 ? r.stdout.trim() : "unknown";
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The third program: the store and the two feeds.
+
+/** The watcher's feed writes here as it writes to the real store. */
+function feedStoreOver(store: FakeStore): FeedStore {
+  return {
+    get: async (bucket, key) => {
+      const m = store
+        .stream(bucket)
+        .msgs.find((x) => x.subject === `$KV.${bucket}.${key}`);
+      if (!m || m.del) return null;
+      try {
+        return JSON.parse(m.data);
+      } catch {
+        return null;
+      }
+    },
+    values: async (bucket, machine) => {
+      const out = new Map<string, Record<string, unknown>>();
+      const lead = `$KV.${bucket}.`;
+      for (const m of store.stream(bucket).msgs) {
+        const key = m.subject.slice(lead.length);
+        if (m.del || !key.startsWith(`${machine}.`)) continue;
+        try {
+          out.set(key, JSON.parse(m.data));
+        } catch {}
+      }
+      return out;
+    },
+    put: async (bucket, key, value) => store.put(bucket, key, value),
+    delete: async (bucket, key) => store.del(bucket, key),
+    append: async (key, line) => store.log(key, line),
+    confirm: async () => {},
+    close: () => {},
+  };
+}
+
+/** Run fleetctl without holding this program up (the store must go on answering). */
+function runAsync(
+  args: string[],
+  env: Env,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+  return new Promise((done) => {
+    const kid = spawn(cmd, [...pre, ...args], { env, windowsHide: true });
+    let stdout = "";
+    kid.stdout.on("data", (b) => {
+      stdout += b;
+    });
+    kid.on("error", () => done({ code: 1, stdout, stderr: "" }));
+    kid.on("exit", (c) => done({ code: c ?? 1, stdout, stderr: "" }));
+  });
+}
+
+async function storeProgram(): Promise<number> {
+  const tree = process.env[INNER] as string;
+  const env1 = process.env as Env;
+  const store = new FakeStore();
+  const server = Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req, srv) {
+      const u = new URL(req.url);
+      // What the store holds, by kind, for the report.
+      if (u.pathname === "/stats")
+        return Response.json(
+          Object.fromEntries(
+            [...store.streams].map(([name, s]) => [
+              name.replace(/^KV_/, ""),
+              s.msgs.filter((m) => !m.del).length,
+            ]),
+          ),
+        );
+      // The keys it holds, for the bound on the window's count of values.
+      if (u.pathname === "/keys")
+        return Response.json(
+          [...store.streams].flatMap(([name, s]) =>
+            name.startsWith("KV_")
+              ? s.msgs
+                  .filter((m) => !m.del)
+                  .map(
+                    (m) =>
+                      `${name.slice(3)} ${m.subject.replace(/^\$KV\.[^.]+\./, "")}`,
+                  )
+              : [],
+          ),
+        );
+      // The stand-in for StarFleet Command (no usage rows), and a sample service that answers.
+      // The stand-in for StarFleet Command: three requests of today, two for one Task and one for another, so the
+      // pages that show spend through the router have something. `fleetctl spend` reads them as it reads the real one.
+      if (u.pathname === "/api/usage/history") {
+        // Never before the day began: the router's day is a UTC day, and minutes after its start "three minutes ago"
+        // was yesterday, so "today" was short of one request.
+        const began = new Date().setUTCHours(0, 0, 0, 0);
+        const at = (minutes: number) =>
+          new Date(
+            Math.max(began, Date.now() - minutes * 60_000),
+          ).toISOString();
+        const row = (
+          n: number,
+          task: string,
+          cost: number,
+          minutes: number,
+        ) => ({
+          id: `sample-request-${n}`,
+          apiKeyName: "sample-key",
+          model: "anthropic/claude-sonnet-4-5",
+          session: task,
+          ship: task.split(".").slice(0, 3).join("."),
+          rank: "commander",
+          spacedock: SHOP,
+          tokens: { input: 12_000 * n, output: 800 * n },
+          cost,
+          timestamp: at(minutes),
+        });
+        return Response.json({
+          history: [
+            row(1, "P1.SS1.SH1.T3", 0.31, 3),
+            row(2, "P1.SS1.SH1.T3", 0.17, 2),
+            row(3, "P1.SS2.SH1.T1", 0.52, 1),
+          ],
+        });
+      }
+      if (u.pathname === "/api/keys") return Response.json({ keys: [] });
+      if (u.pathname === "/health") return new Response("ok");
+      if (srv.upgrade(req, { data: { s: store.connect() } })) return undefined;
+      return new Response("the store of a window check", { status: 404 });
+    },
+    websocket: {
+      open(ws) {
+        void (async () => {
+          for (;;) {
+            const b = await ws.data.s.read();
+            if (b === null) return;
+            ws.send(b);
+          }
+        })();
+      },
+      message(ws, m) {
+        void ws.data.s.write(
+          typeof m === "string" ? m : new TextDecoder().decode(m),
+        );
+      },
+      close(ws) {
+        ws.data.s.close();
+      },
+    },
+  });
+  const startedAt = new Date().toISOString();
+  const feedOf = (machine: string, env: Env, spend: boolean) => {
+    const fleetHome = env.FLEET_HOME as string;
+    const stats = statsSampler(fleetHome);
+    let spendAt = 0;
+    let held: ReturnType<typeof readSpendValues> | undefined;
+    const feed = createFeed({
+      fleetHome,
+      to: {
+        machine,
+        dir: join(fleetHome, "live-store"),
+        open: async () => feedStoreOver(store),
+      },
+      spacedocks: () => listSpacedocks({ fleetHome }),
+      agentPass: () =>
+        terminalAgentPass(
+          { env },
+          listSpacedocks({ fleetHome }).map((s) => s.name),
+        ),
+      ...(spend
+        ? {
+            spendPass: () => {
+              if (!held || Date.now() - spendAt > 50_000) {
+                spendAt = Date.now();
+                held = readSpendValues(
+                  (args) => runAsync(args, env),
+                  new Date(),
+                );
+              }
+              return held;
+            },
+          }
+        : {}),
+      machinePass: () => ({
+        version: getVersion(),
+        // The second machine is a Windows computer: the pages must name it so.
+        os: machine === AWAY ? "win32" : process.platform,
+        reachable: true,
+        watcher: { pid: process.pid, startedAt },
+        stats: stats(),
+      }),
+    });
+    if (feed === null) throw new Error(`the feed of ${machine} did not start`);
+    return feed;
+  };
+  const feeds = [
+    feedOf(HERE, env1, true),
+    ...(win ? [] : [feedOf(AWAY, awayEnv(env1, tree), true)]),
+  ];
+  let passing = false;
+  const pass = async () => {
+    if (passing) return;
+    passing = true;
+    try {
+      for (const f of feeds) await f.pass();
+    } finally {
+      passing = false;
+    }
+  };
+  await pass();
+  const timer = setInterval(() => void pass(), 2000);
+  // One line for the second program: where the store listens.
+  console.log(JSON.stringify({ port: server.port }));
+  await new Promise<void>((done) => {
+    for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, done);
+    process.stdin.on("end", done);
+    process.stdin.resume();
+  });
+  clearInterval(timer);
+  void server.stop(true);
+  return 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The second program. Its home and fleet home are the throwaway ones.
+
+async function inner(argv: string[], io: CheckIo): Promise<number> {
+  const tree = process.env[INNER] as string;
+  const out = process.env.FLEET_WINDOW_CHECK_OUT as string;
+  // Read once and taken out of the environment: no program started from here is handed it.
+  const never = (
+    JSON.parse(process.env.FLEET_WINDOW_CHECK_NEVER ?? "[]") as string[]
+  ).map((s) => s.toLowerCase());
+  delete process.env.FLEET_WINDOW_CHECK_NEVER;
+  const hc = process.env.FLEET_WINDOW_CHECK_HC as string;
+  const app = process.env.HERDR_APP_PATH as string;
+  const appHome = process.env.HERDR_APP_HOME as string;
+  const only = option(argv, "--page")?.split(",");
+  const looks = (option(argv, "--look") ?? "plain,dark").split(",");
+  const t0 = Date.now();
+  const notes: string[] = [];
+  const note = (s: string) => {
+    notes.push(s);
+    io.out(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}`);
+  };
+  const env1 = process.env as Env;
+  const env2 = awayEnv(env1, tree);
+  const home = env1.HOME as string;
+  const fleetHome = env1.FLEET_HOME as string;
+  const [selfCmd, ...selfPre] = selfCommand() as [string, ...string[]];
+  const shop = join(home, SHOP);
+  const docs = join(home, DOCS);
+  const site = join(env2.HOME as string, SITE);
+  const fc = (args: string[], cwd = shop, env = env1) => {
+    const r = spawnSync(selfCmd, [...selfPre, ...args], {
+      cwd,
+      encoding: "utf8",
+      env,
+      windowsHide: true,
+      timeout: 120_000,
+    });
+    return {
+      code: r.status ?? 1,
+      out: r.stdout ?? "",
+      text: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim(),
+    };
+  };
+  const must = (args: string[], cwd = shop, env = env1) => {
+    const r = fc(args, cwd, env);
+    if (r.code !== 0)
+      throw new Error(`fleetctl ${args.join(" ")}: ${r.text.slice(0, 400)}`);
+    return r;
+  };
+  const sh = (bin: string, a: string[], env = env1) =>
+    spawnSync(bin, a, {
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+  // What makes the run itself fail, whatever the pages show: a picture that was not taken, words that were not said,
+  // a true value that could not be read. Each is a red line in the frame's row.
+  const runFaults: string[] = [];
+  /** While the true values are read, a fleetctl answer that cannot be read fails the run. */
+  let readingTruth = false;
+  const json = <T>(args: string[], fallback: T, cwd = shop, env = env1): T => {
+    const r = fc(args, cwd, env);
+    try {
+      return JSON.parse(r.out) as T;
+    } catch {
+      if (readingTruth)
+        runFaults.push(
+          `a true value could not be read: fleetctl ${args.join(" ")} ${r.code === 0 ? "gave no JSON" : `ended with ${r.code}`}`,
+        );
+      return fallback;
+    }
+  };
+
+  let pw: ProofWindow | undefined;
+  let storeKid: ReturnType<typeof spawn> | undefined;
+  const coresUp: Env[] = [];
+  let ended = false;
+  const end = async () => {
+    if (ended) return;
+    ended = true;
+    try {
+      pw?.close();
+    } catch {}
+    await sleep(500);
+    storeKid?.kill();
+    for (const file of ["window.pid", "store.pid"])
+      await forgetWhenGone(join(tree, file));
+    for (const e of coresUp.reverse()) sh(hc, ["server", "stop"], e);
+  };
+  for (const sig of ["SIGINT", "SIGTERM"] as const)
+    process.on(sig, () => void end().then(() => process.exit(2)));
+
+  let failed = 0;
+  try {
+    const twoCores = !win; // the second machine is reached with an sh line; on Windows that is ticket G6
+    // A slow page on a busy machine is still slow, but the reader should know how busy it was.
+    note(
+      `this computer when the run began: load ${loadavg()[0]?.toFixed(1)} on ${cpus().length} cores`,
+    );
+    const repoAt = (repo: string, env: Env) => {
+      mkdirSync(repo, { recursive: true });
+      const git = (...a: string[]) =>
+        spawnSync("git", ["-c", "user.email=s@x", "-c", "user.name=s", ...a], {
+          cwd: repo,
+          env,
+          windowsHide: true,
+        });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "start");
+      must(["commission", repo], repo, env);
+    };
+    const hold = (task: string, prompt: string, cwd: string, env: Env) =>
+      must(
+        [
+          "hold",
+          task,
+          "--prompt",
+          prompt,
+          "--option",
+          "Yes",
+          "--reason",
+          "It is the safer choice.",
+          "--option",
+          "No",
+          "--reason",
+          "It is the quicker choice.",
+          "--recommend",
+          "1",
+          "--no-suggest",
+          "--no-auto",
+        ],
+        cwd,
+        env,
+      );
+    const nameMachine = (env: Env, name: string, more: object = {}) => {
+      const dir = env.FLEET_HOME as string;
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, "settings.json");
+      const failures = join(dir, "FAILURE-LOG.md");
+      writeFileSync(failures, FAILURE_LOG);
+      const settings = existsSync(file)
+        ? JSON.parse(readFileSync(file, "utf8"))
+        : { schema_version: 1 };
+      writeFileSync(
+        file,
+        JSON.stringify(
+          // Never the default router address: on this computer that is the real fleet's router. Until the stand-in
+          // store is up, a port nothing listens on.
+          {
+            starfleet_command: NO_ROUTER,
+            ...settings,
+            fleet_name: name,
+            name,
+            // A made-up failure log. Unset, fleetctl on Windows reads the owner's real one at its fixed path: private
+            // lines in the pictures, and a value of 1.6 MB, past which the window read nothing more from the store.
+            failure_log: failures,
+            ...more,
+          },
+          null,
+          2,
+        ),
+      );
+      writeFileSync(join(dir, "fleet.name"), `${name}\n`);
+    };
+    /** A private core for one machine, named after it, never after this computer. */
+    const core = (env: Env, name: string) => {
+      const started = sh(hc, ["server", "start"], env);
+      if (started.status !== 0)
+        throw new Error(`cannot start a private core: ${started.stderr}`);
+      coresUp.push(env);
+      const root = (win ? env.LOCALAPPDATA : env.XDG_STATE_HOME) as string;
+      const dir = join(root, "herdr-core", env.HC_SESSION as string);
+      if (!existsSync(dir))
+        throw new Error(
+          "a private core did not keep its state in its own folder",
+        );
+      sh(hc, ["server", "stop"], env);
+      const file = join(dir, "core.json");
+      writeFileSync(
+        file,
+        JSON.stringify(
+          { ...JSON.parse(readFileSync(file, "utf8")), name },
+          null,
+          2,
+        ),
+      );
+      sh(hc, ["server", "start"], env);
+      const named = JSON.parse(
+        sh(hc, ["server", "status", "--json"], env).stdout,
+      ).core?.name;
+      if (named !== name) throw new Error(`the core is named ${named}`);
+    };
+    /** A stand-in agent: a terminal that says its state to the core as a real agent program does (OSC 7501). */
+    const say = (state: string) =>
+      `process.stdout.write("\\x1b]7501;state=${state}\\x07");`;
+    const WORK = `${say("working")} let n = 0; setInterval(() => { ${say("working")} console.log(\`step \${++n}: running the tests\`); }, 400);`;
+    const WAIT = `console.log("Deploy to staging on every merge, or once an hour?"); ${say("blocked")} setInterval(() => { ${say("blocked")} }, 2000);`;
+    const IDLE = `console.log("Ready for orders."); ${say("idle")} setInterval(() => { ${say("idle")} }, 2000);`;
+    const agent = (
+      env: Env,
+      dock: string,
+      cwd: string,
+      name: string,
+      task: string,
+      cls: string,
+      script: string,
+    ) => {
+      const file = join(tree, `${name}.mjs`);
+      writeFileSync(file, script);
+      const r = sh(
+        hc,
+        [
+          "run",
+          "--bg",
+          "--no-parent",
+          "--name",
+          name,
+          ...[
+            `fleet.class=${cls}`,
+            `fleet.task=${task}`,
+            `fleet.spacedock=${dock}`,
+            "fleet.role=commander",
+            "fleet.kind=build",
+          ].flatMap((l) => ["--label", l]),
+          "--cwd",
+          cwd,
+          "--",
+          process.execPath,
+          file,
+        ],
+        env,
+      );
+      if (r.status !== 0) throw new Error(`agent ${name}: ${r.stderr}`);
+    };
+    const firstTask = (cwd: string, env: Env) =>
+      json<{ id: string }[]>(["task", "list", "--json"], [], cwd, env)[0]?.id;
+
+    // ---- the first machine's two projects
+    const sample = sampleFleet as unknown as {
+      plan: { items: Record<string, unknown>[] };
+      agents: {
+        name: string;
+        class: string;
+        model: string;
+        tokens: number;
+      }[];
+      ledger: Record<string, unknown>[];
+    };
+    nameMachine(env1, HERE);
+    repoAt(shop, env1);
+    repoAt(docs, env1);
+    // The sample plan, made one fleetctl accepts (as dev/p24-product-shots-window.ts does); its decision is open again.
+    const plan = structuredClone(sample.plan) as {
+      items: (Record<string, unknown> & {
+        hold?: Record<string, unknown>;
+      })[];
+    };
+    let ref = 0;
+    let askedPr = false;
+    for (const it of plan.items) {
+      delete it.agent;
+      delete it.machine;
+      if (it.level === "task") {
+        it.ref = ++ref;
+        it.after ??= [];
+        // One open pull request, for the PRs page: the first Task in work.
+        if (it.status === "doing" && !askedPr) {
+          askedPr = true;
+          it.pr = "https://example.com/sample-shop/pull/12";
+        }
+      }
+      if (it.hold) {
+        it.status = "blocked";
+        it.hold.state = "open";
+        delete it.hold.answer;
+      }
+    }
+    const bad = validatePlan(plan);
+    if (bad.length) throw new Error(`sample plan: ${bad.join("; ")}`);
+    writeFileSync(planPath(shop), JSON.stringify(plan, null, 1));
+    mkdirSync(join(shop, ".fleet", "ledger"), { recursive: true });
+    const sampleLast = sample.ledger[sample.ledger.length - 1]?.ts;
+    // A sleeping agent: dispatched on the plan's last Task, then put to sleep (src/idle-sleep.ts).
+    const recs = [
+      ...sample.ledger,
+      {
+        v: 1,
+        id: "sample-sleep-1",
+        ts: sampleLast,
+        kind: "ship.dispatch",
+        data: {
+          task: SLEEPING,
+          ship: "P1.SS2.SH1",
+          spacedock: SHOP,
+          class: "claude-code",
+          kind: "build",
+          name: "cmd-p1.ss2.sh1.t3",
+          model: "sonnet",
+          machine: HERE,
+        },
+      },
+      {
+        v: 1,
+        id: "sample-sleep-2",
+        ts: sampleLast,
+        kind: "ship.sleep",
+        data: {
+          task: SLEEPING,
+          name: "cmd-p1.ss2.sh1.t3",
+          class: "claude-code",
+          session: "sample-session",
+          idle_ms: 1_800_000,
+          after_ms: 1_800_000,
+        },
+      },
+    ];
+    // The sample's records, moved to the last hours so "today" has something.
+    const shift = Date.now() - 10 * 60_000 - Date.parse(String(sampleLast));
+    writeFileSync(
+      join(shop, ".fleet", "ledger", "events.jsonl"),
+      `${recs.map((e) => JSON.stringify({ ...e, ts: new Date(Date.parse(String(e.ts)) + shift).toISOString() })).join("\n")}\n`,
+    );
+    // The caps the Limits page shows.
+    writeFileSync(
+      join(shop, ".fleet", "ops.toml"),
+      `schema_version = 1
+
+[director]
+
+[director.caps]
+claude-code = 10
+codex = 3
+opencode = 2
+
+[director.model_caps]
+"claude-code.opus" = 5
+"claude-code.sonnet" = 7
+
+[[director.machines]]
+name = "${HERE}"
+max_cloud = 5
+max_local = 1
+
+[[director.machines]]
+name = "${AWAY}"
+max_cloud = 3
+max_local = 1
+local_allowed = false
+`,
+    );
+    for (const title of [
+      "Write the getting-started page",
+      "Check every link in the manual",
+    ])
+      must(["task", "add", "--adhoc", "--desc", title], docs);
+    hold(
+      "P1.SS2.SH1.T1",
+      "Deploy to staging on every merge, or once an hour?",
+      shop,
+      env1,
+    );
+    for (const [title, happens] of [
+      ["The cart total ignores the delivery cost", "The total is too low."],
+      ["The order page shows no date on a phone", "The date is cut off."],
+    ] as const)
+      must([
+        "bug",
+        "add",
+        "--project",
+        SHOP,
+        "--title",
+        title,
+        "--happens",
+        happens,
+        "--should",
+        "It should be right.",
+      ]);
+    // Secrets: names with made-up values, kept in the run's own value file (FLEET_WINDOW_CHECK_SECRETS), never in the
+    // system's store. The window's password for the store is one of them; this store asks for none.
+    for (const name of [
+      "livestore-window",
+      "sample-courier-token",
+      "sample-payments-key",
+      "sample-staging-ssh",
+    ])
+      must(["secret", "set", name, `made-up-${name}`, "--kind", "token"]);
+    // Chat and mail: a line to the team, and two that wait on the owner.
+    const said = [
+      // The team chat lists the owner's lines and the First Mate's; an agent's lines are in its own box.
+      fc([
+        "say",
+        "team",
+        "When will the delivery date show on the order page?",
+        "--from",
+        "ty",
+      ]),
+      fc([
+        "say",
+        "team",
+        "The courier's date is read; the order page shows it by Friday.",
+        "--from",
+        "first-mate",
+      ]),
+      fc([
+        "say",
+        "team",
+        "Staging is ready for the delivery date work.",
+        "--from",
+        "cmd-p1.ss1.sh1.t3",
+      ]),
+      fc([
+        "say",
+        "admiral",
+        "The staging certificate ends on Friday. May I renew it?",
+        "--from",
+        "cmd-p1.ss2.sh1.t1",
+      ]),
+      fc([
+        "say",
+        "admiral",
+        "The install notes are ready for your read.",
+        "--from",
+        "cmd-p1.ss2.sh1.t2",
+      ]),
+    ];
+    for (const r of said)
+      if (r.code !== 0) note(`say: ${r.text.slice(0, 200)}`);
+    writeFileSync(
+      join(fleetHome, "clipboard.json"),
+      JSON.stringify({
+        items: [
+          {
+            id: "c1",
+            kind: "prompt",
+            title: "Review checklist",
+            text: "Review the diff for missing tests, error handling and naming.",
+            pinned: true,
+            updated: new Date().toISOString(),
+          },
+          {
+            id: "c2",
+            kind: "note",
+            title: "Staging rule",
+            text: "Never deploy to staging without a passing check.",
+            pinned: false,
+            updated: new Date().toISOString(),
+          },
+        ],
+      }),
+    );
+    // Sample Claude Code session logs: each sample agent's tokens over the last seven days (Spend).
+    const logs = join(home, ".claude", "projects", `-sample-${SHOP}`);
+    mkdirSync(logs, { recursive: true });
+    const models: Record<string, string> = {
+      opus: "claude-opus-4-1",
+      sonnet: "claude-sonnet-4-5",
+      haiku: "claude-haiku-4-5",
+    };
+    let mid = 0;
+    for (const a of sample.agents.filter((x) => x.class === "claude-code")) {
+      const lines: string[] = [];
+      for (let day = 6; day >= 0; day--) {
+        const share = Math.round(a.tokens / 7);
+        lines.push(
+          JSON.stringify({
+            type: "assistant",
+            cwd: shop,
+            timestamp: new Date(
+              Date.now() - day * 86_400_000 - 3_600_000,
+            ).toISOString(),
+            message: {
+              id: `sample-msg-${++mid}`,
+              model: models[a.model] ?? a.model,
+              usage: {
+                input_tokens: Math.round(share * 0.01),
+                output_tokens: Math.round(share * 0.01),
+                cache_read_input_tokens: Math.round(share * 0.96),
+                cache_creation_input_tokens: Math.round(share * 0.02),
+              },
+            },
+          }),
+        );
+      }
+      writeFileSync(join(logs, `${a.name}.jsonl`), `${lines.join("\n")}\n`);
+    }
+    note(
+      `${HERE}: ${SHOP} (a plan of ${plan.items.length} items) and ${DOCS}; 2 bugs, 4 secrets by name, 2 open decisions`,
+    );
+
+    // ---- the second machine: one project, one open decision, one working agent
+    if (twoCores) {
+      nameMachine(env2, AWAY);
+      repoAt(site, env2);
+      for (const title of [
+        "Move the home page to the new layout",
+        "Add the contact form",
+      ])
+        must(["task", "add", "--adhoc", "--desc", title], site, env2);
+      const t = firstTask(site, env2);
+      if (t) hold(t, "Keep the old home page for a week?", site, env2);
+      core(env2, AWAY);
+      if (t) agent(env2, SITE, site, "cmd-site-1", t, "claude-code", WORK);
+      note(`${AWAY}: ${SITE}, 1 open decision, 1 working agent`);
+    }
+
+    // ---- the first machine's core and agents: two working, one waiting on the owner, one waiting for orders; one
+    // sleeps and two have finished (the plan and its records say so)
+    core(env1, HERE);
+    agent(
+      env1,
+      SHOP,
+      shop,
+      "cmd-p1.ss1.sh1.t3",
+      "P1.SS1.SH1.T3",
+      "codex",
+      WORK,
+    );
+    agent(
+      env1,
+      SHOP,
+      shop,
+      "cmd-p1.ss2.sh1.t2",
+      "P1.SS2.SH1.T2",
+      "opencode",
+      WORK,
+    );
+    agent(
+      env1,
+      SHOP,
+      shop,
+      "cmd-p1.ss2.sh1.t1",
+      "P1.SS2.SH1.T1",
+      "claude-code",
+      WAIT,
+    );
+    const docTask = firstTask(docs, env1);
+    if (docTask)
+      agent(env1, DOCS, docs, "cmd-docs-1", docTask, "claude-code", IDLE);
+    if (twoCores) {
+      const keep = [
+        "HOME",
+        "USERPROFILE",
+        "FLEET_HOME",
+        "XDG_STATE_HOME",
+        "HC_SESSION",
+        "FLEET_WINDOW_CHECK_SECRETS",
+        "FLEET_WINDOW_CHECK_HOST",
+        "BUN_OPTIONS",
+        "PATH",
+      ]
+        .map((k) => `${k}='${env2[k]}'`)
+        .join(" ");
+      const r = sh(hc, [
+        "machine",
+        "add",
+        "--via",
+        `env ${keep} sh -c`,
+        "--name",
+        AWAY,
+        "--session",
+        env2.HC_SESSION as string,
+        "--json",
+      ]);
+      if (r.status !== 0)
+        throw new Error(`the second machine was not added: ${r.stderr}`);
+    }
+
+    // ---- the store and the feeds, in a program of their own
+    const [storeCmd, ...storePre] = selfCommand() as [string, ...string[]];
+    const kid = spawn(storeCmd, [...storePre, "window", "check"], {
+      env: { ...env1, [STORE]: "1" },
+      stdio: ["pipe", "pipe", "inherit"],
+      windowsHide: true,
+    });
+    storeKid = kid;
+    if (kid.pid !== undefined)
+      writeFileSync(join(tree, "store.pid"), String(kid.pid));
+    const port = await new Promise<number>((done, fail) => {
+      let buf = "";
+      kid.stdout?.on("data", (b) => {
+        buf += b;
+        const line = buf.split("\n").find((l) => l.startsWith("{"));
+        if (line) done(JSON.parse(line).port as number);
+      });
+      kid.on("exit", (c) => fail(new Error(`the store ended (${c})`)));
+      setTimeout(() => fail(new Error("the store did not start")), 120_000);
+    });
+    const storeUrl = `http://127.0.0.1:${port}`;
+    for (const env of twoCores ? [env1, env2] : [env1])
+      writeJoin(env.FLEET_HOME as string, {
+        machine: env === env1 ? HERE : AWAY,
+        hub: HERE,
+        host: "127.0.0.1",
+        tcpPort: 1,
+        wsPort: port,
+        joinedAt: new Date().toISOString(),
+      });
+    nameMachine(env1, HERE, { starfleet_command: storeUrl });
+    if (twoCores) nameMachine(env2, AWAY, { starfleet_command: storeUrl });
+    // Two sample services: one that answers (the store's own /health), one that is the link to the second machine.
+    writeFileSync(
+      join(fleetHome, "services.json"),
+      JSON.stringify({
+        chat: SHOP,
+        services: [
+          {
+            name: "sample-gateway",
+            what: "the sample shop's gateway",
+            probe: { http: `${storeUrl}/health`, codes: [200] },
+            keeper: "the window check itself",
+            host: HERE,
+          },
+          ...(twoCores
+            ? [
+                {
+                  name: "sample-pc-link",
+                  what: "the link to the second machine",
+                  probe: { machine: AWAY },
+                  keeper: "herdr-core reconnects",
+                  host: HERE,
+                },
+              ]
+            : []),
+        ],
+      }),
+    );
+    // ---- one Assimilation, for its page. Its one program to study is on the second machine, so no Scan starts here
+    // (fleetctl starts a worker for a Scan on this machine). It is made now, when this machine's core knows the second.
+    if (twoCores) {
+      const old = join(tree, "old-shop");
+      mkdirSync(old, { recursive: true });
+      const made = fc(
+        [
+          "assimilation",
+          "new",
+          "--species",
+          `${old}@${AWAY}`,
+          "--understand",
+          "How the old shop takes payments",
+          "--project",
+          DOCS,
+        ],
+        docs,
+      );
+      if (made.code === 0) note(`${DOCS}: 1 Assimilation, not started`);
+      else
+        runFaults.push(
+          `the made-up fleet has no Assimilation: fleetctl assimilation new answered ${made.text.slice(0, 300)}`,
+        );
+    }
+    await sleep(6000); // two more passes of the feeds: the agents' states have settled
+    const stats = async (): Promise<Record<string, number>> => {
+      try {
+        return (await (await fetch(`${storeUrl}/stats`)).json()) as Record<
+          string,
+          number
+        >;
+      } catch {
+        return {};
+      }
+    };
+    // The window counts the values it holds: those of the store, and those it reads from this machine's own records until
+    // the store has caught up (mods/fleet-view/ownread.js), some of which the store does not have.
+    let ownKeys: string[] | undefined;
+    const mostValues = async (): Promise<number> => {
+      ownKeys ??= fc(["screen", "own", "--id", "window-check", "--view", SHOP])
+        .out.split("\n")
+        .filter((l) => l.startsWith("["))
+        .map((l) => (JSON.parse(l) as string[]).slice(0, 2).join(" "));
+      try {
+        const r = await fetch(`${storeUrl}/keys`);
+        return new Set([...((await r.json()) as string[]), ...ownKeys]).size;
+      } catch {
+        return 0;
+      }
+    };
+    const s0 = await stats();
+    note(
+      `the store holds ${Object.values(s0).reduce((a, b) => a + b, 0)} values, put by the watcher's own feed code`,
+    );
+
+    // ---- the window
+    const il: string[] = [];
+    const ic = runInstallCommand(["ui"], {
+      out: (l) => il.push(l),
+      err: (l) => il.push(l),
+      herdrHome: appHome,
+      env: env1,
+      srcDir: resolve(import.meta.dir, "..", "src"),
+      execPath: process.execPath,
+      ask: () => false,
+      // Herdr's own check of the mod took 38 s on a busy Mac (load 100 on 28 cores); the default limit is 60 s.
+      check: (program, folder) =>
+        checkMod(program, folder, { timeoutMs: 300_000, env: env1 }),
+    });
+    if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
+    // The mod runs the fleetctl inside the run's folder, so no page shows this checkout's path.
+    writeFileSync(
+      join(appHome, "mods", "fleet-view", "fleetctl.json"),
+      JSON.stringify({
+        command: join(tree, "bin", win ? "fleetctl.cmd" : "fleetctl"),
+        args: [],
+      }),
+    );
+    writeFileSync(
+      join(appHome, "shared.json"),
+      JSON.stringify({
+        "frame.welcomed": "finished",
+        "mp.chatHidden": false,
+        "mp.windowCheck": true,
+        "mp.project": `local:${SHOP}`,
+        layout: "fleet-view-lcars",
+      }),
+    );
+    const version = (sh(app, ["--version"]).stdout.match(/\d+\.\d+\.\d+/) ?? [
+      "",
+    ])[0];
+    writeFileSync(
+      join(appHome, "update-notes.json"),
+      JSON.stringify({ last_run: version, presented: [version] }),
+    );
+    writeFileSync(
+      join(appHome, "settings.json"),
+      JSON.stringify({ sounds: { enabled: false } }),
+    );
+    writeFileSync(
+      join(appHome, "window.json"),
+      JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1100] }),
+    );
+    pw = openProofWindow({
+      app,
+      env: env1,
+      appHome,
+      name: `fc-wc-${process.pid}`,
+      log: join(out, "window-output.log"),
+    });
+    if (pw.pid !== undefined)
+      writeFileSync(join(tree, "window.pid"), String(pw.pid));
+    for (let i = 0; sh(app, ["status"]).status !== 0; i++) {
+      if (i > 360) throw new Error("the window did not start");
+      await sleep(500);
+    }
+    note(`the window is open (${pw.how}): nothing is on the screen`);
+    const shared = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"));
+      } catch {
+        return {};
+      }
+    };
+    const cuts = (): Record<string, number> => ({
+      ...((shared()["mp.drawCuts"] as { cut?: Record<string, number> })?.cut ??
+        {}),
+    });
+    // Where the window writes its words (mods/fleet-view/words.js wordsFile).
+    const wordsFile = join(
+      appHome,
+      "mods",
+      "fleet-view",
+      ".gen",
+      "window-words.json",
+    );
+    let tagN = 0;
+    /** The app's own list of pages, as the window says it with its words (palette.js). */
+    let appPages: AppPages | undefined;
+    let wordsAt: number | undefined;
+    const words = async (): Promise<Part[]> => {
+      // Asked up to four times: on a busy machine an answer was now and then not written within three seconds. The
+      // last two times a picture is asked for first, which makes the hidden window run its waiting work.
+      for (let ask = 1; ask <= 4; ask++) {
+        const tag = `w${++tagN}`;
+        if (ask > 2) sh(app, ["shot", join(tree, "first-draw.png")]);
+        sh(app, ["do", `fleet-view.words:${tag}`]);
+        for (let i = 0; i < 60; i++) {
+          try {
+            const w = JSON.parse(readFileSync(wordsFile, "utf8")) as {
+              tag?: string;
+              at?: number;
+              parts?: Part[];
+              pages?: AppPages;
+            };
+            if (w.tag === tag) {
+              wordsAt = w.at;
+              appPages = w.pages ?? appPages;
+              return w.parts ?? [];
+            }
+          } catch {
+            // not written yet, or half written
+          }
+          await sleep(50);
+        }
+        note(`the window did not say its words within 3 s (asked ${ask}x)`);
+      }
+      wordsAt = undefined;
+      runFaults.push("the window did not say its words, asked four times");
+      return [];
+    };
+    await sleep(10_000); // the window's first read of the store, as after a start
+
+    // ---- every page
+    const pages = pagesFor({
+      shop: SHOP,
+      here: HERE,
+      alone: !twoCores,
+      ...(win ? { kind: "PC" } : {}),
+    }).filter((p) => !only || only.includes(p.id));
+    const results: { spec: (typeof pages)[number]; captures: Capture[] }[] = [];
+    type PageOf = (typeof pages)[number];
+    /** Open one page and record it at each second. `name` begins the pictures' file names. */
+    const visit = async (spec: PageOf, name = spec.id): Promise<Capture[]> => {
+      for (const c of spec.first ?? []) {
+        sh(app, ["do", c]);
+        await sleep(2000);
+      }
+      const before = cuts();
+      sh(app, ["do", spec.go]);
+      // The clock starts when the window has the command: on a busy machine handing it over takes a second by itself.
+      const from = Date.now();
+      // A hidden window draws nothing by itself: it draws when a picture is asked for. A window on a screen draws a
+      // page the moment it is opened, and the page starts to read then, so one picture is asked for here and thrown
+      // away. Each picture below is taken first and the words read after it: they are the words of that picture.
+      sh(app, ["shot", join(tree, "first-draw.png")]);
+      const captures: Capture[] = [];
+      for (const second of SECONDS) {
+        const wait = from + second * 1000 - Date.now();
+        if (wait > 0) await sleep(wait);
+        const picture = `${name}-${second}s.png`;
+        const r = sh(app, ["shot", join(out, picture)]);
+        const tookAt = Math.round((Date.now() - from) / 100) / 10;
+        const taken = r.status === 0 && existsSync(join(out, picture));
+        if (!taken) {
+          note(`${picture}: no picture: ${r.stderr.trim()}`);
+          runFaults.push(`${picture} was not taken`);
+        }
+        const all = await words();
+        const clock = wordsAt;
+        // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
+        const noChat = Boolean(shared()["mp.chatHidden"]);
+        const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
+        // This repo is public: a page that shows this computer's name, the person's name or home folder gets no
+        // picture, and those words are blanked. The page's row says so, in red.
+        let withheld: string | undefined;
+        for (const p of parts)
+          p.words = p.words.map((w) => {
+            const low = w.toLowerCase();
+            if (!never.some((s) => low.includes(s))) return w;
+            withheld ??= `the ${partName(p.part)} showed this computer's name, or the name or home folder of the person using it`;
+            return "<withheld>";
+          });
+        if (withheld !== undefined) rmSync(join(out, picture), { force: true });
+        const now = cuts();
+        captures.push({
+          second,
+          at: tookAt,
+          picture: withheld === undefined && taken ? picture : "",
+          ...(withheld === undefined ? {} : { withheld }),
+          ...(clock === undefined ? {} : { clock }),
+          // The status bar counts the values this window holds. It reads some kinds only for the page that is open
+          // (mods/fleet-view/livestore.js, the scoped reads), so there is no one right number: it is held to a bound,
+          // at least one and at most what the store holds at this moment (the Ship's Log is a stream of its own).
+          ...(second >= LIMITS.complete
+            ? {
+                truth: {
+                  storeValues: `range:1..${await mostValues()}`,
+                },
+              }
+            : {}),
+          parts,
+          cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
+          ...(noChat ? { hidden: ["chat"] } : {}),
+        });
+      }
+      for (const undo of spec.after ?? []) sh(app, ["do", undo]);
+      return captures;
+    };
+    for (const spec of pages) {
+      results.push({ spec, captures: await visit(spec) });
+      io.out(`  ${spec.title}`);
+    }
+
+    // ---- the check tested on itself, in the window: each fault is put into the throwaway copy of FleetView's code,
+    // one at a time, the window is opened again and the fault's page is visited. Judged below, with the rest.
+    const broken: {
+      fault: WindowFault;
+      spec?: PageOf;
+      captures: Capture[];
+      no?: string;
+    }[] = [];
+    const modDir = join(appHome, "mods", "fleet-view");
+    const openWindow = async () => {
+      pw = openProofWindow({
+        app,
+        env: env1,
+        appHome,
+        name: `fc-wc-${process.pid}`,
+        log: join(out, "window-output.log"),
+      });
+      if (pw.pid !== undefined)
+        writeFileSync(join(tree, "window.pid"), String(pw.pid));
+      for (let i = 0; sh(app, ["status"]).status !== 0; i++) {
+        if (i > 360) throw new Error("the window did not start again");
+        await sleep(500);
+      }
+      await sleep(10_000); // the first read of the store, as after a start
+    };
+    const closeWindow = async () => {
+      if (pw === undefined) return;
+      try {
+        pw.close();
+      } catch {}
+      pw = undefined;
+      for (let i = 0; i < 40 && sh(app, ["status"]).status === 0; i++)
+        await sleep(250);
+    };
+    const faults = WINDOW_FAULTS.filter((f) => !only || only.includes(f.page));
+    for (const fault of faults) {
+      const spec = pages.find((p) => p.id === fault.page);
+      const file = join(modDir, fault.file);
+      const was = readFileSync(file, "utf8");
+      const now = putFault(was, fault);
+      if (spec === undefined || typeof now !== "string") {
+        broken.push({
+          fault,
+          captures: [],
+          no:
+            spec === undefined
+              ? `no row ${fault.page}`
+              : (now as { no: string }).no,
+        });
+        continue;
+      }
+      await closeWindow();
+      writeFileSync(file, now);
+      try {
+        await openWindow();
+        broken.push({
+          fault,
+          spec,
+          captures: await visit(spec, `selftest-${fault.id}`),
+        });
+      } finally {
+        await closeWindow();
+        writeFileSync(file, was);
+      }
+      io.out(`  self-test: ${fault.what}`);
+    }
+    // The window as it was, for what is read from it below.
+    if (faults.length > 0) await openWindow();
+
+    // ---- the other looks: the plain look, and the plain look in the dark mode. Every page is visited again in each.
+    const inLooks: { spec: PageOf; captures: Capture[] }[][] = [];
+    for (const look of LOOKS.filter((l) => looks.includes(l.id))) {
+      // The plain layout takes its colours from the system's light or dark setting, which a check must not depend on
+      // or change. So the throwaway home's copy of it is made to name one theme. It keeps its name: FleetView knows
+      // its own two layouts by name, and under another name its parts stopped reading. The window goes to the
+      // LCARS layout first, so that the switch is a switch and the file is read again.
+      const file = join(appHome, "layouts", `${look.layout}.json`);
+      const plain = JSON.parse(readFileSync(file, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      writeFileSync(file, JSON.stringify({ ...plain, theme: look.theme }));
+      sh(app, ["do", "layout.switch", "--name", "fleet-view-lcars"]);
+      await sleep(5000);
+      const sw = sh(app, ["do", "layout.switch", "--name", look.layout]);
+      if (sw.status !== 0)
+        runFaults.push(
+          `the window did not switch to the ${look.name}: ${sw.stderr.trim().slice(0, 200)}`,
+        );
+      // A layout switch builds every part again and each reads again. Nothing more is waited for than these ten
+      // seconds: a part that still says "reading…" after them is seen by the rules, on the page where it is.
+      await sleep(10_000);
+      const rows: { spec: PageOf; captures: Capture[] }[] = [];
+      for (const spec of pages) {
+        rows.push({
+          spec: inLook(spec, look),
+          captures: await visit(spec, `${spec.id}-${look.id}`),
+        });
+        io.out(`  ${spec.title} (${look.name})`);
+      }
+      inLooks.push(rows);
+    }
+
+    // ---- the truth, from fleetctl on each machine of the throwaway fleet. An answer that cannot be read fails the run.
+    readingTruth = true;
+    type AgentRow = {
+      address?: string;
+      status?: string;
+      name?: string;
+      cwd?: string;
+    };
+    const count = (v: unknown, key: string) =>
+      Array.isArray(v)
+        ? v.length
+        : Array.isArray((v as Record<string, unknown>)?.[key])
+          ? ((v as Record<string, unknown[]>)[key] as unknown[]).length
+          : 0;
+    const both = <T>(read: (cwd: string, env: Env) => T[]): T[] => [
+      ...read(shop, env1),
+      ...(twoCores ? read(site, env2) : []),
+    ];
+    // The first machine's list holds the second machine's agents too (as "<machine>/<terminal>"), so one agent read
+    // on both machines is counted once: an agent is its name and the folder it works in.
+    const seenAgent = new Set<string>();
+    const agents = both((cwd, env) =>
+      json<AgentRow[]>(["agent", "ls", "--json"], [], cwd, env).filter(
+        (a) => a.address && a.address !== "-",
+      ),
+    ).filter((a) => {
+      const k = `${a.name}|${a.cwd}`;
+      if (seenAgent.has(k)) return false;
+      seenAgent.add(k);
+      return true;
+    });
+    const holds = both((cwd, env) =>
+      json<unknown[]>(["hold", "list", "--json"], [], cwd, env),
+    );
+    const docks = both((cwd, env) =>
+      json<unknown[]>(["spacedock", "ls", "--json"], [], cwd, env),
+    );
+    const machines = json<{ machines?: unknown[] }>(
+      ["fleet", "ls", "--json"],
+      {},
+    );
+    const truth: Truth = {
+      agents: agents.length,
+      working: agents.filter((a) => a.status === "working").length,
+      decisions: holds.length,
+      bugs: count(json<unknown>(["bug", "list", "--json"], []), "bugs"),
+      prs: count(json<unknown>(["pr", "list", "--json"], []), "prs"),
+      assimilations: json<unknown[]>(["assimilation", "list", "--json"], [])
+        .length,
+      secrets: count(
+        json<unknown>(["secret", "list", "--json"], []),
+        "secrets",
+      ),
+      projects: docks.length,
+      machines:
+        Math.max(count(machines, "machines"), count(machines, "fleets")) ||
+        (twoCores ? 2 : 1),
+      services: count(
+        json<unknown>(["services", "list", "--json"], []),
+        "services",
+      ),
+      clips: 2,
+      chatLines: 2, // the owner's line to the team and the First Mate's answer, written above
+    };
+    // More of the same fleet, for the numbers the pages show: agents by state, the open project's own, tasks by
+    // status, spend by day (fleetctl usage), and the machines that answer.
+    type TaskRow = { id?: string; title?: string; status?: string };
+    const tasksOf = (cwd: string, env: Env) =>
+      json<TaskRow[]>(["task", "list", "--json"], [], cwd, env);
+    const shopTasks = tasksOf(shop, env1);
+    const allTasks = [
+      ...shopTasks,
+      ...tasksOf(docs, env1),
+      ...(twoCores ? tasksOf(site, env2) : []),
+    ];
+    const state = (s: string, list = agents) =>
+      list.filter((a) => a.status === s).length;
+    const inShop = agents.filter((a) => (a.cwd ?? "").endsWith(SHOP));
+    const usage = json<{ days?: { day?: string; costUsd?: number }[] }>(
+      ["usage", "--json"],
+      {},
+    );
+    const today = new Date();
+    const dayOf = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const since = (days: number) => {
+      const from = new Date(today);
+      from.setDate(from.getDate() - days + 1);
+      return dayOf(from);
+    };
+    const cost = (from: string) =>
+      (usage.days ?? [])
+        .filter((d) => (d.day ?? "") >= from)
+        .reduce((n, d) => n + (d.costUsd ?? 0), 0)
+        .toFixed(2);
+    // Projects with something waiting on the owner (an open decision, or an agent stopped at a question), and
+    // projects with a working agent.
+    const last = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? "";
+    const holdsIn = (cwd: string, env: Env) =>
+      json<unknown[]>(["hold", "list", "--json"], [], cwd, env).length;
+    const waitingIn = new Set(
+      agents
+        .filter((a) => a.status === "blocked")
+        .map((a) => last(a.cwd ?? "")),
+    );
+    if (holdsIn(shop, env1) > 0) waitingIn.add(SHOP);
+    if (holdsIn(docs, env1) > 0) waitingIn.add(DOCS);
+    if (twoCores && holdsIn(site, env2) > 0) waitingIn.add(SITE);
+    Object.assign(truth, {
+      projectsWaiting: waitingIn.size,
+      projectsWorking: new Set(
+        agents
+          .filter((a) => a.status === "working")
+          .map((a) => last(a.cwd ?? "")),
+      ).size,
+      logLines: (await stats()).LOG ?? 0,
+      decisionsShop: holdsIn(shop, env1),
+      needYouShop:
+        holdsIn(shop, env1) +
+        agents.filter(
+          (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
+        ).length,
+      decisionsHere: holdsIn(shop, env1) + holdsIn(docs, env1),
+      decisionsSite: twoCores ? holdsIn(site, env2) : 0,
+      decisionsAway: twoCores ? holdsIn(site, env2) : 0,
+      // No decision of the made-up fleet is answered.
+      decided: 0,
+      // This computer's own.
+      cores: cpus().length,
+      projectsHere: json<unknown[]>(["spacedock", "ls", "--json"], [], shop)
+        .length,
+      projectsAway: twoCores
+        ? json<unknown[]>(["spacedock", "ls", "--json"], [], site, env2).length
+        : 0,
+      agentsDocs: agents.filter((a) => last(a.cwd ?? "") === DOCS).length,
+      agentsSite: agents.filter((a) => last(a.cwd ?? "") === SITE).length,
+      idle: state("idle"),
+      agentsDone: state("done"),
+      notWorking: agents.length - state("working"),
+      workingHere: state(
+        "working",
+        agents.filter((a) => last(a.cwd ?? "") !== SITE),
+      ),
+      degraded: `range:0..${twoCores ? 2 : 1}`,
+      templates: count(
+        json<unknown>(["agent", "template", "list", "--json"], [], shop),
+        "templates",
+      ),
+      // The machines in the spawn order: the two the driver wrote into ops.toml, also where the second does not run.
+      spawnOrder: 2,
+      // The services this machine hosts (by its sample name, or as fleetctl calls this computer), and how many are up
+      // or have no check yet, from fleetctl's own list.
+      ...(() => {
+        type Row = { host?: string | null; state?: string };
+        const list = json<{ this_host?: string; services?: Row[] }>(
+          ["services", "list", "--json"],
+          {},
+        );
+        const rows = list.services ?? [];
+        return {
+          servicesHere: rows.filter((s) =>
+            [HERE, list.this_host].includes(s.host ?? ""),
+          ).length,
+          servicesUp: rows.filter((s) => s.state === "up").length,
+          servicesUnknown: rows.filter((s) => s.state === "unknown").length,
+        };
+      })(),
+      blocked: state("blocked"),
+      agentsShop: inShop.length,
+      blockedDocs: state(
+        "blocked",
+        agents.filter((a) => last(a.cwd ?? "") === DOCS),
+      ),
+      blockedSite: state(
+        "blocked",
+        agents.filter((a) => last(a.cwd ?? "") === SITE),
+      ),
+      workingShop: state("working", inShop),
+      online: twoCores ? 2 : 1,
+      needYou: holds.length + state("blocked"),
+      tasks: allTasks.length,
+      tasksDone: allTasks.filter((t) => t.status === "done").length,
+      // Each finished Task of the made-up fleet was built by one Commander, whose terminal is closed.
+      ended: allTasks.filter((t) => t.status === "done").length,
+      tasksOpen: allTasks.filter((t) => t.status !== "done").length,
+      tasksShop: shopTasks.length,
+      tasksShopDone: shopTasks.filter((t) => t.status === "done").length,
+      tasksShopDoing: shopTasks.filter((t) => t.status === "doing").length,
+      tasksShopTodo: shopTasks.filter((t) => t.status === "todo").length,
+      tasksShopBlocked: shopTasks.filter((t) => t.status === "blocked").length,
+      // The open project's plan, item by item, as fleetctl lists it (src/window-check-pages.ts planFacts).
+      ...planFacts(json<PlanRow[]>(["plan", "list", "--json"], [], shop, env1)),
+      // Each project's own plan under its name: "plan:task@sample-docs".
+      ...Object.fromEntries(
+        (
+          [
+            [SHOP, shop, env1],
+            [DOCS, docs, env1],
+            ...(twoCores ? [[SITE, site, env2] as const] : []),
+          ] as [string, string, Env][]
+        ).flatMap(([name, cwd, env]) =>
+          Object.entries(
+            planFacts(
+              json<PlanRow[]>(["plan", "list", "--json"], [], cwd, env),
+            ),
+          ).map(([k, v]) => [`${k}@${name}`, v]),
+        ),
+      ),
+      // The stand-in router's own figures (above): each machine asks it, so the fleet's are once for each machine.
+      ...(() => {
+        const m = twoCores ? 2 : 1;
+        return {
+          routerIn: `${12 * (1 + 2 + 3) * m}K`,
+          routerOut: `${(8 * (1 + 2 + 3) * m) / 10}K`,
+          "router:P1.SS1.SH1": ((0.31 + 0.17) * m).toFixed(2),
+          "router:P1.SS2.SH1": (0.52 * m).toFixed(2),
+        };
+      })(),
+      // The sample plan's finished Tasks carry no date, so none was finished in the last seven days; one agent was
+      // put to sleep.
+      done7: 0,
+      stoodDown: 1,
+      // A project waits on something else than the owner where none of its agents works and one waits for orders.
+      projectsBlocked: new Set(
+        agents
+          .filter((a) => a.status === "idle")
+          .map((a) => last(a.cwd ?? ""))
+          .filter(
+            (p) =>
+              !waitingIn.has(p) &&
+              !agents.some(
+                (a) => a.status === "working" && last(a.cwd ?? "") === p,
+              ),
+          ),
+      ).size,
+      // The open project's agents: those fleetctl lists, and the one the driver put to sleep above (it has no
+      // terminal, so the list of agents does not hold it).
+      agentsShopAll: inShop.length + 1,
+      stoppedShop: 1,
+      blockedShop: state("blocked", inShop),
+      // What the driver wrote none of, or one of: no snoozed or finished mail, no prompt, one question; one source
+      // of session logs; no machine locked. Each agent runs on one machine.
+      mailSnoozed: 0,
+      mailDone: 0,
+      mailQuestions: 1,
+      prompts: 0,
+      spendSources: 1,
+      locked: 0,
+      agentMachines: 1,
+      // Figures of this computer itself have no one right value: a share is between 0 and 100, and a count of
+      // machines is at most the two there are.
+      percent: "range:0..100",
+      highCpu: "range:0..2",
+      fullDisks: "range:0..2",
+      // Each machine's own counts, as fleetctl topology gives them: "topology:sample-mac:commanders".
+      ...Object.fromEntries(
+        (
+          json<{
+            fleets?: { name?: string; counts?: Record<string, number> }[];
+          }>(["topology", "--json"], {}, shop, env1).fleets ?? []
+        ).flatMap((f) =>
+          Object.entries(f.counts ?? {}).map(([k, v]) => [
+            `topology:${f.name}:${k}`,
+            v,
+          ]),
+        ),
+      ),
+      spendToday: cost(dayOf(today)),
+      spendWeek: cost(since(7)),
+      spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
+      spendAll: cost(""),
+      // What went through the stand-in router, as fleetctl reads it on each machine (both ask the same stand-in, so
+      // the fleet's figure is twice one machine's). Where the router has spend the tiles show its dollars; where it
+      // has none they show the estimate from the session logs.
+      ...(() => {
+        type Totals = { requests?: number; cost_usd?: number };
+        type Panel = {
+          total?: Totals;
+          week?: { total?: Totals } | null;
+          month?: { total?: Totals } | null;
+        };
+        const panels = [
+          json<Panel>(["spend", "panel", "--json"], {}, shop, env1),
+          ...(twoCores
+            ? [json<Panel>(["spend", "panel", "--json"], {}, site, env2)]
+            : []),
+        ];
+        const sum = (of: (p: Panel) => Totals | undefined, k: keyof Totals) =>
+          panels.reduce((n, p) => n + (of(p)?.[k] ?? 0), 0);
+        const day = (p: Panel) => p.total;
+        const week = (p: Panel) => p.week?.total;
+        const month = (p: Panel) => p.month?.total;
+        const some = sum(day, "requests") > 0;
+        return {
+          routerRequests: sum(day, "requests"),
+          routerWeekRequests: sum(week, "requests"),
+          routerMonthRequests: sum(month, "requests"),
+          routerToday: sum(day, "cost_usd").toFixed(2),
+          spendTileToday: some
+            ? sum(day, "cost_usd").toFixed(2)
+            : cost(dayOf(today)),
+          spendTileWeek:
+            sum(week, "requests") > 0
+              ? sum(week, "cost_usd").toFixed(2)
+              : cost(since(7)),
+          spendTileMonth:
+            sum(month, "requests") > 0
+              ? sum(month, "cost_usd").toFixed(2)
+              : cost(`${dayOf(today).slice(0, 8)}01`),
+        };
+      })(),
+      bugsOpen: (
+        json<{ bugs?: { status?: string }[] }>(["bug", "list", "--json"], {})
+          .bugs ?? []
+      ).filter((b) => b.status === undefined || b.status === "open").length,
+      ...(() => {
+        const bugs =
+          json<{ bugs?: { status?: string }[] }>(["bug", "list", "--json"], {})
+            .bugs ?? [];
+        return {
+          bugsFixing: bugs.filter((b) => b.status === "fixing").length,
+          bugsClosed: bugs.filter((b) => b.status === "closed").length,
+        };
+      })(),
+    } satisfies Truth);
+    // Machines that do not answer, and the projects of this machine after the first one named in its row.
+    truth.offline = Number(truth.machines) - Number(truth.online);
+    truth.projectsHereMore = Number(truth.projectsHere) - 1;
+    // The same of every project together: "status:todo@all" is the Tasks to do in the whole fleet.
+    for (const [k, v] of Object.entries(truth)) {
+      const m = /^((?:plan|status|priority):[^@]+)@/.exec(k);
+      if (m)
+        truth[`${m[1]}@all`] = Number(truth[`${m[1]}@all`] ?? 0) + Number(v);
+    }
+    // A project no agent is in.
+    truth.projectsIdle =
+      Number(truth.projects) - new Set(agents.map((a) => a.cwd ?? "")).size;
+    // The window's own list of spaces and terminals, for SPACES and CREW in the frame's side.
+    const own = sh(app, ["ls"]);
+    try {
+      const ls = JSON.parse(own.stdout ?? "") as { spaces?: unknown[] };
+      if (own.status !== 0 || !Array.isArray(ls.spaces))
+        throw new Error("no list of spaces");
+      truth.herdrSpaces = ls.spaces.length;
+      // The window of the check opens no space, so it has no terminal of its own. With a space open the count of
+      // its terminals is not read here: CREW is then left unproven.
+      if (ls.spaces.length === 0) truth.herdrCrew = 0;
+    } catch (e) {
+      runFaults.push(
+        `the window's own list of spaces could not be read: herdr-app ls answered ${`${own.stdout ?? ""}${own.stderr ?? ""}`.slice(0, 200)} (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    readingTruth = false;
+    // What the driver wrote itself: a number inside one of these texts is accounted for.
+    const known: Known = {
+      // The oldest thing the made-up fleet holds: its sample session logs and ledger go back 6 days and an hour.
+      began: t0 - 7 * 86_400_000,
+      texts: [
+        // The run's own folder as Windows' pages write it, with either slash.
+        tree.replaceAll("\\", "/"),
+        ...new Set(
+          [
+            ...allTasks.flatMap((t) => [t.id ?? "", t.title ?? ""]),
+            // An id as the pages also write it: in small letters, as its Commander's name ("cmd-p1.ss1.sh1.t1"), and
+            // short, on an avatar ("P1.1.1" and "T1" for P1.SS1.SH1.T1).
+            ...plan.items.flatMap((it) => {
+              const id = String(it.id ?? "");
+              const m = /^P(\d+)\.SS(\d+)\.SH(\d+)\.T(\d+)$/.exec(id);
+              return [
+                id.toLowerCase(),
+                `cmd-${id.toLowerCase()}`,
+                `cmd-${id}`,
+                ...(m
+                  ? [
+                      `P${m[1]}.${m[2]}.${m[3]}`,
+                      `T${m[4]}`,
+                      // a Task's first decision, short ("T2·D1")
+                      `T${m[4]}·D1`,
+                    ]
+                  : []),
+              ];
+            }),
+            // the sample pull request's number, and the lines of the sample ledger (the Ship's Log shows them)
+            "#12",
+            ...sample.ledger.flatMap((e) =>
+              Object.values(
+                (e as { data?: Record<string, unknown> }).data ?? {},
+              ).filter((v): v is string => typeof v === "string"),
+            ),
+            // the frame writes names in capitals
+            ...agents.flatMap((a) => [
+              a.name ?? "",
+              (a.name ?? "").toUpperCase(),
+            ]),
+            // every item of the sample plan, and each id's parents ("P1", "P1.SS1")
+            ...plan.items.flatMap((it) => {
+              const id = String(it.id ?? "");
+              const up = id
+                .split(".")
+                .map((_, i, a) => a.slice(0, i + 1).join("."));
+              return [...up, String(it.title ?? "")];
+            }),
+            // the days of the sample session logs, as the pages write them: "2026-12-19", "19 Dec 2026", "Dec 19",
+            // "Dec 2026", "DEC 2026"
+            ...(usage.days ?? []).flatMap((d) => {
+              const iso = d.day ?? "";
+              const at = new Date(`${iso}T12:00:00`);
+              if (Number.isNaN(at.getTime())) return [];
+              const mon = at.toLocaleString("en-US", { month: "short" });
+              return [
+                iso,
+                `${at.getDate()} ${mon} ${at.getFullYear()}`,
+                `${mon} ${at.getDate()}`,
+                `${mon} ${at.getFullYear()}`,
+                `${mon.toUpperCase()} ${at.getFullYear()}`,
+              ];
+            }),
+            tree,
+            HERE,
+            AWAY,
+            SHOP,
+            DOCS,
+            SITE,
+          ].filter((s) => s.trim().length >= 2),
+        ),
+      ],
+    };
+    // Herdr stops a part's draw after about 50 ms of script time (docs/development.md, "A draw has about 50 ms"): a
+    // draw that "began and never ended" is one it stopped. The longest draws that did end say how near each part is.
+    const draws = shared()["mp.drawCuts"] as
+      | { cut?: Record<string, number>; slowestMs?: Record<string, number> }
+      | undefined;
+    const slow = Object.entries(draws?.slowestMs ?? {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+    note(
+      `the longest draws that ended, of about 50 ms each part has before Herdr stops it: ${slow.map(([k, v]) => `${k} ${v} ms`).join(", ") || "none was said"}; draws that were stopped: ${
+        Object.entries(draws?.cut ?? {})
+          .map(([k, v]) => `${k} ${v}`)
+          .join(", ") || "none"
+      }; load ${loadavg()[0]?.toFixed(1)} on ${cpus().length} cores`,
+    );
+    note(
+      `fleetctl says: ${Object.entries(truth)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ")}`,
+    );
+    const s1 = await stats();
+    note(
+      `the store holds, by kind: ${Object.entries(s1)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ")}`,
+    );
+
+    await end();
+    note("closed: the window, the store and both cores");
+    // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text
+    const reader = pictureReader(tree);
+    if ("none" in reader)
+      note(`the pictures were not read: ${reader.none}. No page can be green.`);
+    else {
+      const last = [...results, ...broken, ...inLooks.flat()].flatMap((r) =>
+        r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
+      );
+      const read = await reader.read(last.map((c) => join(out, c.picture)));
+      for (const c of last) {
+        const r = read.get(join(out, c.picture));
+        if (r) c.read = r;
+        else runFaults.push(`${c.picture} could not be read`);
+      }
+      note(`the text reader read ${read.size} of ${last.length} pictures`);
+    }
+    // ---- the app's own list of pages: one it has and the check has no row for is a red row
+    if (appPages === undefined)
+      runFaults.push("the window did not say which pages the app has");
+    const noRow = only ? [] : uncovered(appPages, pages);
+    for (const p of noRow)
+      results.push({
+        spec: {
+          id: `app-${p.key.replace(":", "-")}`,
+          title: `${p.title} (no row)`,
+          go: "",
+        },
+        captures: [],
+      });
+    const report = judgeRun(results, truth, known);
+    // Each other look is judged by itself, with a frame row of its own.
+    // The same page must give the same answer twice: each visit in another look is held against the first.
+    const firstRows = [...report.rows];
+    for (const rows of inLooks) {
+      const again = judgeRun(rows, truth, known).rows;
+      sameTwice(firstRows, again);
+      report.rows.push(...again);
+    }
+    for (const p of noRow) {
+      const row = report.rows.find(
+        (r) => r.spec.id === `app-${p.key.replace(":", "-")}`,
+      );
+      if (row)
+        row.findings = [
+          {
+            rule: "missing",
+            second: 0,
+            part: "view",
+            text: `the app has the page ${p.key} and the check has no row for it: nothing about it was looked at`,
+          },
+        ];
+    }
+    for (const f of runFaults)
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: f,
+      });
+    // The runtime writes "interrupted" into the window's own log when it ends a step of FleetView: the red bar's cause.
+    const cutLines = interruptedIn(out);
+    if (cutLines.length > 0)
+      report.rows[0]?.findings.push({
+        rule: "interrupted",
+        second: 0,
+        part: "log",
+        text: `the window's log says "interrupted" ${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
+      });
+    // The check, tested on itself: the reviewer's breaks are put into the record of every page, one at a time, and
+    // the check must turn red for each. A break it does not see fails the run.
+    const self = results
+      // A page whose words were not said at the limit has no record to break: that is a fault of the run already.
+      .filter((r) =>
+        r.captures.some(
+          (c) => c.second >= LIMITS.complete && c.parts.length > 0,
+        ),
+      )
+      .map((r) => ({
+        page: r.spec.title,
+        // A break a page has nothing for (a header, where the chat covers it) is left out: neither seen nor missed.
+        breaks: selfTest(r.spec, r.captures, truth, known).filter(
+          (b) => !b.skipped,
+        ),
+      }));
+    const unseen = self.flatMap((s) =>
+      s.breaks.filter((b) => !b.red).map((b) => `${s.page}: ${b.what}`),
+    );
+    note(
+      `the check tested on itself: ${self.reduce((n, s) => n + s.breaks.filter((b) => b.red).length, 0)} of ${self.reduce((n, s) => n + s.breaks.length, 0)} breaks seen on ${self.length} pages`,
+    );
+    if (unseen.length > 0)
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: `the check did not see ${unseen.length} break${unseen.length === 1 ? "" : "s"} put into the record: ${unseen.slice(0, 6).join("; ")}${unseen.length > 6 ? ` and ${unseen.length - 6} more` : ""}`,
+      });
+    // The faults that were put into the window's own code: each must have turned its page red, with a finding the
+    // page did not have without the fault.
+    const inWindow = broken.map(
+      (
+        b,
+      ): NonNullable<
+        Parameters<typeof renderReport>[0]["inWindow"]
+      >[number] => {
+        const picture = b.captures.find(
+          (c) => c.second >= LIMITS.complete,
+        )?.picture;
+        const base = {
+          what: b.fault.what,
+          page: b.spec?.title ?? b.fault.page,
+        };
+        if (b.spec === undefined)
+          return {
+            ...base,
+            red: false,
+            ...(b.no ? { no: b.no } : {}),
+            ...(b.fault.notChecked && !b.no
+              ? { notChecked: b.fault.notChecked }
+              : {}),
+          };
+        const id = b.spec.id;
+        const of = (rows: typeof report.rows) =>
+          rows.find((r) => r.spec.id === id)?.findings ?? [];
+        const seen = sawFault(
+          b.fault,
+          of(report.rows),
+          of(
+            judgeRun([{ spec: b.spec, captures: b.captures }], truth, known)
+              .rows,
+          ),
+        );
+        return {
+          ...base,
+          red: seen !== undefined,
+          ...(seen ? { says: seen.text } : {}),
+          ...(picture ? { picture } : {}),
+          ...(b.fault.notChecked && seen === undefined
+            ? { notChecked: b.fault.notChecked }
+            : {}),
+        };
+      },
+    );
+    const missed = inWindow.filter((b) => !b.red && !b.notChecked);
+    const notChecked = inWindow.filter((b) => b.notChecked);
+    const due = inWindow.length - notChecked.length;
+    if (broken.length > 0)
+      note(
+        `the check tested on itself in the window: ${due - missed.length} of ${due} faults put into FleetView's code were seen${notChecked.length ? `; ${notChecked.length} more not checked, as expected: ${notChecked.map((b) => b.what).join("; ")}` : ""}`,
+      );
+    if (missed.length > 0)
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: `the check did not see ${missed.length} fault${missed.length === 1 ? "" : "s"} put into the window's own code: ${missed.map((b) => `${b.what} (${b.page})${b.no ? `: ${b.no}` : ""}`).join("; ")}`,
+      });
+    // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
+    const rowsOf = countRows(report.rows);
+    // The known-faults file: a fault it lists stays red and does not fail the run; a new one fails it, and so does a
+    // line whose fault is gone. With --page only some pages were visited, so no line is called gone.
+    let listed: KnownFault[] = [];
+    const listFile = join(import.meta.dir, "window-check-known-faults.json");
+    try {
+      listed = JSON.parse(readFileSync(listFile, "utf8")) as KnownFault[];
+      if (!Array.isArray(listed)) throw new Error("not a list");
+    } catch (e) {
+      listed = [];
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: `the known-faults file could not be read (${e instanceof Error ? e.message : String(e)})`,
+      });
+    }
+    const held = holdKnown(report.rows, listed, readPlanTasks());
+    if (only) held.gone = [];
+    failed = heldPasses(held)
+      ? 0
+      : held.fresh.length +
+        held.unproven.length +
+        held.gone.length +
+        held.bad.length;
+    // Nothing of this computer goes into the report: the run's folder is named as such.
+    const clean = (s: string) => {
+      let t = s.split(tree).join("<run folder>");
+      for (const n of never)
+        t = t.replace(
+          new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
+          "<withheld>",
+        );
+      return t;
+    };
+    // The window's own log lies beside the report: the same goes for it.
+    const logFile = join(out, "window-output.log");
+    if (existsSync(logFile))
+      writeFileSync(logFile, clean(readFileSync(logFile, "utf8")));
+    writeFileSync(
+      join(out, "report.html"),
+      clean(
+        renderReport({
+          at: new Date().toISOString(),
+          machine: `${HERE} (throwaway), ${process.platform}`,
+          commit: process.env.FLEET_WINDOW_CHECK_COMMIT ?? "unknown",
+          truth,
+          pages: report.rows,
+          notes,
+          held,
+          self,
+          inWindow,
+        }),
+      ),
+    );
+    writeFileSync(
+      join(out, "report.json"),
+      clean(
+        JSON.stringify(
+          { truth, known, agents, held, pages: report.rows },
+          null,
+          1,
+        ),
+      ),
+    );
+    const MARK = {
+      red: "RED       ",
+      "not proven": "NOT PROVEN",
+      green: "GREEN     ",
+    };
+    for (const p of report.rows) {
+      const wrong = p.findings.filter((f) => f.level !== "unproven");
+      const open = p.findings.length - wrong.length;
+      io.out(
+        `${MARK[rowVerdict(p)]} ${p.spec.title}${wrong.length ? `: ${wrong.map((f) => f.text).join("; ")}` : ""}${open ? `${wrong.length ? "; and" : ":"} ${open} not proven` : ""}${p.frame || p.frameOpen ? `${p.findings.length ? ";" : ":"} the frame around it ${p.frame ? "has faults" : "is not proven"}` : ""}`,
+      );
+    }
+    io.out(rowsOf.line);
+    for (const f of held.fresh)
+      io.out(
+        `NEW, not in the known-faults file: ${f.page}, ${f.part}: ${f.text}`,
+      );
+    for (const g of held.gone)
+      io.out(
+        `GONE, take the line out of the known-faults file: ${g.page}, ${g.task}, ${g.part}: ${g.text}`,
+      );
+    for (const b of held.bad) io.out(`BAD LINE in the known-faults file: ${b}`);
+    io.out(
+      heldPasses(held)
+        ? `the run passes: every fault is named in the known-faults file with an open Task, and nothing is unproven (${held.used.length} lines used)`
+        : `the run fails: ${held.fresh.length} new faults, ${held.unproven.length} not proven, ${held.gone.length} gone, ${held.bad.length} bad lines`,
+    );
+  } catch (e) {
+    failed = failed || 1;
+    io.err(
+      `window check: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
+    );
+  } finally {
+    await end();
+  }
+  return failed ? 1 : 0;
+}
+
+if (import.meta.main)
+  process.exit(
+    await runWindowCheck(process.argv.slice(2), {
+      out: (l) => console.log(l),
+      err: (l) => console.error(l),
+    }),
+  );

@@ -9,6 +9,7 @@ import { exec, home } from "herdr";
 import * as fs from "./safefs.js";
 import { markdownOf, pathTarget, openArgs, allRefs } from "./textrefs.js";
 import { hostOs, openerFor, iconButton, toast } from "./lib.js";
+import { wordText } from "./words.js";
 
 // What is selected in each text, and the one open right-click menu. Kept across redraws and reloads.
 const S = (globalThis.__fvSelect ??= { sel: new Map(), menu: null });
@@ -65,6 +66,7 @@ export function selectable(t, id, text, { size = T.text.sm, color = null, weight
   const raw = String(text ?? "");
   // Worked out once per text, not on every draw (task P4.SS1.SH1.T10).
   const { refs, md } = markdownOf(raw);
+  wordText(raw); // a check's own window keeps the words it draws (words.js); nothing elsewhere
   const view = TextView.markdown(id, md).selectable(true).raw_html(false)
     .w_full().text_size(size).text_color(color ?? t.foreground)
     .when(Boolean(weight), (el) => el.font_weight(weight))

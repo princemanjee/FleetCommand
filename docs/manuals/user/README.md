@@ -714,10 +714,12 @@ Open it with the lower layers icon.
 ```mermaid
 flowchart TD
   FA["Fleet Admiral (you)"] --> O[Orchestrator]
-  O --> FM1["First Mate · Mac"]
-  O --> FM2["First Mate · PC"]
+  O --> D[Director]
+  D --> FM1["First Mate · Mac"]
+  D --> FM2["First Mate · PC"]
   FM1 --> A[Admiral]
-  A --> C[Captain]
+  A --> Co[Commodore]
+  Co --> C[Captain]
   C --> Cm[Commander]
   Cm --> F[Fighter]
 ```
