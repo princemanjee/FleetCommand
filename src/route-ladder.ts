@@ -1,19 +1,21 @@
 // Cheaper routes by proof (task P29.SS4.SH1.T1; spec .scratch/orchestration-layers/spec.md section 8, D33). A
 // template may list `routes`, most capable first. In `step-down` mode three accepted Tasks in a row whose proof held
-// move it one step down; a rejected or failed Task moves it one step up. `fixed` and `owner` never step. The state is
-// kept in the plan home's `.fleet/route-ladder.json` and brought up to date from the ledger when it is read, so an
-// accept writes nothing for it. Standard library plus the ledger and paths.
+// move it one step down; a rejected or failed Task moves it one step up. `fixed` and `owner` never step.
+//
+// The record is the plan's, so it travels between machines and every one of them works out the same step: dispatch
+// marks the Task with its template and route (`route_run`), the accept or reject leaves the verdict on it
+// (`route_verdict`), and a mode change is a key of the plan (`route_mode_<slug>`). Each is a key of its own, which the
+// plan merge takes by itself. Nothing is stored beside the plan and nothing asks another machine.
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import type { Platform } from "./paths.ts";
+import {
+  type Plan,
+  type PlanItem,
+  readPlan,
+  updatePlan,
+} from "./plan-store.ts";
 
 export type RouteMode = "step-down" | "fixed" | "owner";
 
@@ -51,10 +53,33 @@ export interface LadderState {
   record: LadderEntry[];
 }
 
-export interface LadderFile {
-  schema_version: 1;
-  templates: Record<string, LadderState>;
+/** What dispatch leaves on a Task. `counts` is false for a start that named another route or a prepared model. */
+export interface RouteRun {
+  template: string;
+  route: string;
+  at: string;
+  counts: boolean;
 }
+
+/** What a Task came to on the route it ran; the first verdict stays. */
+export type RouteVerdict = LadderEntry & { template: string };
+
+/** One change of a template's mode, with the owner's route when it is `owner`. */
+export interface ModeChange {
+  at: string;
+  mode: RouteMode;
+  owner?: string;
+}
+
+type Marked = PlanItem & {
+  route_run?: RouteRun;
+  route_verdict?: RouteVerdict;
+};
+const modeKey = (slug: string): string => `route_mode_${slug}`;
+const modeChanges = (plan: Plan | undefined, slug: string): ModeChange[] =>
+  (plan as unknown as Record<string, ModeChange[] | undefined> | undefined)?.[
+    modeKey(slug)
+  ] ?? [];
 
 export interface LadderOptions {
   platform?: Platform;
@@ -102,139 +127,168 @@ export function applyVerdict(
   return { ...next, step, passes };
 }
 
+const recordsOf = (root: string, o: LadderOptions): readonly LedgerRecord[] => {
+  const file = ledgerPath(root, o);
+  return existsSync(file) ? readLedger(file).records : [];
+};
+
 /**
- * The verdicts the ledger holds on Tasks dispatched on this template's route (`route_ladder` on the dispatch), in the
- * order they were given, the first one of each Task only. A dispatch that named another route is left out.
+ * The verdicts of the `failed` reports in this machine's ledger that the plan does not hold yet: the ledger does not
+ * travel, so the next dispatch here puts them on the plan (`markRun`).
  */
-export function ledgerVerdicts(
+function failures(
+  items: readonly Marked[],
   records: readonly LedgerRecord[],
-  slug: string,
-  counted: ReadonlySet<string>,
-): LadderEntry[] {
-  const runs = new Map<string, { route: string; held: boolean }>();
-  const done = new Set(counted);
-  const out: LadderEntry[] = [];
+): Map<string, RouteVerdict> {
+  const open = new Map<string, RouteRun>();
+  for (const i of items)
+    if (i.route_run?.counts === true && i.route_verdict === undefined)
+      open.set(i.id, i.route_run);
+  const out = new Map<string, RouteVerdict>();
   for (const r of records) {
-    const d = r.data ?? {};
-    const task =
-      typeof d.task === "string"
-        ? d.task
-        : r.kind === "ship.report"
-          ? r.actor?.replace(/^cmd-/, "")
-          : undefined;
-    if (task === undefined) continue;
-    if (r.kind === "ship.dispatch") {
-      if (d.template === slug && d.route_ladder === true)
-        runs.set(task, { route: `${d.class}:${d.model}`, held: false });
-      else runs.delete(task);
-      continue;
-    }
-    const run = runs.get(task);
-    if (run === undefined) continue;
-    let result: LadderEntry["result"] | undefined;
-    if (r.kind === "task.proof_checked") run.held = d.held === true;
-    else if (r.kind === "task.proof_passed_over") run.held = false;
-    else if (r.kind === "task.accepted")
-      result = run.held ? "pass" : "unproven";
-    else if (r.kind === "task.rejected") result = "fail";
-    else if (r.kind === "ship.report" && d.state === "failed") result = "fail";
-    if (result === undefined || done.has(task)) continue;
-    done.add(task);
-    out.push({ task, result, route: run.route, at: r.ts });
+    if (r.kind !== "ship.report" || r.data?.state !== "failed") continue;
+    const task = r.actor?.replace(/^cmd-/, "") ?? "";
+    const run = open.get(task);
+    if (run === undefined || r.ts < run.at || out.has(task)) continue;
+    out.set(task, {
+      task,
+      result: "fail",
+      template: run.template,
+      route: run.route,
+      at: r.ts,
+    });
   }
   return out;
 }
 
-export function ladderPath(root: string, o: LadderOptions = {}): string {
-  const platform = o.platform ?? (process.platform as Platform);
-  return joinPath(
-    { platform, home: o.home },
-    root,
-    ".fleet",
-    "route-ladder.json",
-  );
-}
-
-/** The record file; empty when there is none. A file that cannot be read is an error, so it is never written over. */
-export function readLadderFile(
+/**
+ * What an accept or a reject puts on the Task, to be spread into it: nothing when the Task did not run a counted route
+ * or has a verdict already. An accept is a pass only when the last look at its proof here held.
+ */
+export function verdictMark(
   root: string,
+  item: PlanItem,
+  verdict: "accept" | "reject",
+  at: string,
   o: LadderOptions = {},
-): LadderFile {
-  const file = ladderPath(root, o);
-  if (!existsSync(file)) return { schema_version: 1, templates: {} };
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as LadderFile;
-    if (typeof raw.templates === "object" && raw.templates !== null) return raw;
-  } catch {
-    // said below
+): { route_verdict?: RouteVerdict } {
+  const { route_run: run, route_verdict: had } = item as Marked;
+  if (run?.counts !== true || had !== undefined) return {};
+  let result: LadderEntry["result"] = "fail";
+  if (verdict === "accept") {
+    let held = false;
+    for (const r of recordsOf(root, o)) {
+      if (r.data?.task !== item.id) continue;
+      if (r.kind === "task.proof_checked") held = r.data.held === true;
+      else if (r.kind === "task.proof_passed_over") held = false;
+    }
+    result = held ? "pass" : "unproven";
   }
-  throw new Error(
-    `${file} cannot be read as the route record; repair or remove it`,
-  );
-}
-
-function save(
-  root: string,
-  slug: string,
-  state: LadderState,
-  o: LadderOptions,
-): void {
-  const file = ladderPath(root, o);
-  const all = readLadderFile(root, o);
-  all.templates[slug] = state;
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`);
-  renameSync(tmp, file);
+  return {
+    route_verdict: {
+      task: item.id,
+      result,
+      template: run.template,
+      route: run.route,
+      at,
+    },
+  };
 }
 
 /**
- * A template's state, brought up to date with the ledger and saved. Undefined for a template with no `routes` whose
- * mode was never set: nothing is kept for it and it runs as it always did.
+ * A template's state, worked out from the plan: every verdict and mode change in the order given. Undefined for a
+ * template with no `routes` whose mode was never set: it runs as it always did.
  */
-export function syncLadder(
+export function ladderState(
   root: string,
   slug: string,
   routes: readonly string[],
   o: LadderOptions = {},
 ): LadderState | undefined {
-  const kept = readLadderFile(root, o).templates[slug];
-  if (kept === undefined && routes.length === 0) return undefined;
-  let state = kept ?? newState();
-  const file = ledgerPath(root, o);
-  const fresh = existsSync(file)
-    ? ledgerVerdicts(
-        readLedger(file).records,
-        slug,
-        new Set(state.record.map((e) => e.task)),
-      )
-    : [];
-  for (const entry of fresh) state = applyVerdict(state, routes, entry);
-  if (kept === undefined || fresh.length > 0) save(root, slug, state, o);
+  const plan = readPlan(root, o);
+  const changes = modeChanges(plan, slug);
+  if (routes.length === 0 && changes.length === 0) return undefined;
+  const items = (plan?.items ?? []) as Marked[];
+  const local = failures(items, recordsOf(root, o));
+  const verdicts = items.flatMap((i) => {
+    const v = i.route_verdict ?? local.get(i.id);
+    return v?.template === slug ? [{ ...v, task: i.id }] : [];
+  });
+  let state = newState();
+  const events = [...changes, ...verdicts].sort((a, b) =>
+    a.at.localeCompare(b.at),
+  );
+  for (const e of events)
+    if ("mode" in e)
+      state = { ...state, passes: 0, mode: e.mode, owner: e.owner };
+    else {
+      const { template: _, ...entry } = e;
+      state = applyVerdict(state, routes, entry);
+    }
   return state;
 }
 
+/** Put a started run on its Task, and with it the failures this machine knows of. */
+export async function markRun(
+  root: string,
+  task: string,
+  run: Omit<RouteRun, "at">,
+  o: LadderOptions = {},
+): Promise<void> {
+  const records = recordsOf(root, o);
+  await updatePlan(root, o, (current) => {
+    if (current === undefined) return { plan: undefined, result: null };
+    const items = current.items as Marked[];
+    // Only a Task of a template with a ladder or a mode is ever marked.
+    if (
+      !run.counts &&
+      items.find((i) => i.id === task)?.route_run === undefined
+    )
+      return { plan: undefined, result: null };
+    const failed = failures(items, records);
+    const at = new Date().toISOString();
+    return {
+      plan: {
+        ...current,
+        items: items.map((i) => {
+          const verdict = failed.get(i.id);
+          const next =
+            verdict === undefined ? i : { ...i, route_verdict: verdict };
+          return i.id === task ? { ...next, route_run: { ...run, at } } : next;
+        }),
+      },
+      result: null,
+    };
+  });
+}
+
 /**
- * Set the owner's route (mode `owner`), or switch to `step-down` or `fixed`. What the ledger holds is counted under
- * the old mode first; the step is kept and the passes toward the next one start over.
+ * Set the owner's route (mode `owner`), or switch to `step-down` or `fixed`. The step is kept and the passes toward
+ * the next one start over.
  */
-export function setRouteMode(
+export async function setRouteMode(
   root: string,
   slug: string,
-  routes: readonly string[],
   change: { owner: string } | { mode: "step-down" | "fixed" },
   o: LadderOptions = {},
-): LadderState {
-  const state = syncLadder(root, slug, routes, o) ?? newState();
-  const next: LadderState = {
-    ...state,
-    passes: 0,
-    ...("owner" in change
-      ? { mode: "owner", owner: change.owner }
-      : { mode: change.mode }),
-  };
-  save(root, slug, next, o);
-  return next;
+): Promise<void> {
+  await updatePlan(root, o, (current) => {
+    if (current === undefined)
+      throw new Error("this project has no plan to keep the route mode in");
+    const next: ModeChange = {
+      at: new Date().toISOString(),
+      ...("owner" in change
+        ? { mode: "owner", owner: change.owner }
+        : { mode: change.mode }),
+    };
+    return {
+      plan: {
+        ...current,
+        [modeKey(slug)]: [...modeChanges(current, slug), next],
+      } as Plan,
+      result: null,
+    };
+  });
 }
 
 /** The route in force and why, or undefined when the template's own class and model stand. */

@@ -1214,6 +1214,16 @@ describe("cheaper routes by proof (task P29.SS4.SH1.T1)", () => {
       "claude-code, haiku; step-down mode: step 1 of 2 of the ladder, 0 of 3 proven passes",
     );
     expect(dispatched(r.dir)?.route_ladder).toBe(true);
+    // The run is on the plan, which travels to the machine that accepts it.
+    expect(
+      findItem(requirePlan(r.dir, { home: base }), TASK) as object,
+    ).toMatchObject({
+      route_run: {
+        template: "ladder",
+        route: "claude-code:haiku",
+        counts: true,
+      },
+    });
   });
 
   test("a model named on the dispatch wins and does not count", async () => {
@@ -1286,6 +1296,8 @@ describe("cheaper routes by proof (task P29.SS4.SH1.T1)", () => {
     expect(r.brief).toContain("2. provider and model: claude-code, sonnet\\n");
     expect(dispatched(r.dir)?.template).toBe("alpha");
     expect(dispatched(r.dir)?.route_ladder).toBeUndefined();
-    expect(existsSync(join(r.dir, ".fleet", "route-ladder.json"))).toBe(false);
+    expect(
+      findItem(requirePlan(r.dir, { home: base }), TASK),
+    ).not.toHaveProperty("route_run");
   });
 });

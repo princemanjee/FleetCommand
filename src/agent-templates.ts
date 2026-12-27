@@ -23,10 +23,10 @@ import { addItem, findRepoRoot, type Plan, readPlan } from "./plan-store.ts";
 import {
   type LadderState,
   ladderLines,
+  ladderState,
   parseRoute,
   routeInForce,
   setRouteMode,
-  syncLadder,
 } from "./route-ladder.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
@@ -904,7 +904,7 @@ export async function runTemplateCommand(
     return 1;
   }
   if (verb === "route")
-    return routeVerb(
+    return await routeVerb(
       all.find((t) => t.slug === slug),
       slug as string,
       { route: extra[0], mode: flagString(parsed.flags, "mode") },
@@ -1082,7 +1082,7 @@ export async function runTemplateCommand(
   return 0;
 }
 
-/** The plan home a folder belongs to: its repository; the folder itself when it is in none. */
+/** The plan a folder belongs to: its repository; the folder itself when it is in none. */
 function planHome(dir: string, o: TemplateCommandOptions): string {
   try {
     return findRepoRoot(dir, { platform: o.platform, home: o.home });
@@ -1102,7 +1102,7 @@ function shownRoute(
 ): { state: LadderState; routes: string[]; rank: string } | undefined {
   const routes = routesOf(t);
   try {
-    const state = syncLadder(planHome(repoRoot, o), t.slug, routes, {
+    const state = ladderState(planHome(repoRoot, o), t.slug, routes, {
       platform: o.platform,
       home: o.home,
     });
@@ -1118,13 +1118,13 @@ function shownRoute(
 }
 
 /** `template route <slug> <class:model>` (mode `owner`) and `template route <slug> --mode step-down|fixed`. */
-function routeVerb(
+async function routeVerb(
   t: LoadedTemplate | undefined,
   slug: string,
   a: { route: string | undefined; mode: string | undefined },
   repoRoot: string,
   o: TemplateCommandOptions,
-): number {
+): Promise<number> {
   const fail = (why: string): number => {
     o.err(`fleetctl agent template route: ${why}`);
     return 1;
@@ -1137,15 +1137,17 @@ function routeVerb(
   const bad = a.route === undefined ? undefined : routeProblem(a.route);
   if (bad !== undefined) return fail(bad);
   try {
-    const state = setRouteMode(
-      planHome(repoRoot, o),
+    const at = { platform: o.platform, home: o.home };
+    const root = planHome(repoRoot, o);
+    await setRouteMode(
+      root,
       slug,
-      routesOf(t),
       a.route === undefined
         ? { mode: a.mode as "step-down" | "fixed" }
         : { owner: a.route },
-      { platform: o.platform, home: o.home },
+      at,
     );
+    const state = ladderState(root, slug, routesOf(t), at) as LadderState;
     const now = routeInForce(state, routesOf(t), String(t.table?.rank));
     o.out(
       `${slug}: route mode ${state.mode}; ${now === undefined ? "its own class and model" : `route ${now.route}`}`,

@@ -3,6 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -16,8 +17,17 @@ import {
   runTemplateCommand,
   validateTemplateTable,
 } from "../src/agent-templates.ts";
+import { commission } from "../src/commission.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { ladderPath, routeInForce, syncLadder } from "../src/route-ladder.ts";
+import {
+  acceptItem,
+  findItem,
+  importPlan,
+  planPath,
+  rejectItem,
+  requirePlan,
+} from "../src/plan-store.ts";
+import { ladderState, markRun, routeInForce } from "../src/route-ladder.ts";
 import { parseToml } from "../src/toml.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-ladder-")));
@@ -43,54 +53,97 @@ mcp = []
 steps = "Report."
 `;
 
+const TASKS = Array.from({ length: 16 }, (_, i) => `P1.SS1.SH1.T${i + 1}`);
+const PLAN = JSON.stringify({
+  title: "ladder test",
+  project: "T",
+  labels: {
+    epic: "Planet",
+    feature: "Space Station",
+    sprint: "Ship",
+    task: "Task",
+    item: "Target",
+  },
+  items: [
+    { id: "P1", level: "epic", title: "E", parent: null },
+    { id: "P1.SS1", level: "feature", title: "F", parent: "P1" },
+    { id: "P1.SS1.SH1", level: "sprint", title: "S", parent: "P1.SS1" },
+    ...TASKS.map((id, i) => ({
+      id,
+      level: "task",
+      title: `Task ${i + 1}`,
+      parent: "P1.SS1.SH1",
+      ref: i + 1,
+      after: [],
+      priority: "normal",
+    })),
+  ].map((i) => ({ status: "todo", desc: "", ...i })),
+});
+
 let n = 0;
-function project(routes = `routes = ["${HAIKU}", "${LOCAL}"]`): string {
+/** A made-up machine's copy of the project, with its own ledger and its own copy of the one plan. */
+async function project(
+  routes = `routes = ["${HAIKU}", "${LOCAL}"]`,
+): Promise<string> {
   const dir = join(base, `p${n++}`);
-  mkdirSync(join(dir, ".fleet", "agents"), { recursive: true });
+  mkdirSync(dir);
   spawnSync("git", ["init", "-q"], { cwd: dir });
+  commission(dir);
+  await importPlan(dir, PLAN);
+  mkdirSync(join(dir, ".fleet", "agents"), { recursive: true });
   writeFileSync(join(dir, ".fleet", "agents", "runner.toml"), template(routes));
   return dir;
 }
 
-let tasks = 0;
+/** The plan travels; the ledgers stay where they are. */
+const carry = (from: string, to: string) =>
+  copyFileSync(planPath(from), planPath(to));
+
+let next = 0;
+const task = () => TASKS[next++ % TASKS.length] as string;
 type Verdict = "pass" | "fail" | "report-failed" | "override";
 
-/** One Task dispatched on the ladder and judged, as the ledger records it. */
+/** A Task dispatched on `b` and judged on `a`, as dispatch, the proof, the accept and the reject do it. */
 async function judged(
-  root: string,
+  b: string,
   verdict: Verdict,
-  o: { task?: string; onLadder?: boolean } = {},
-): Promise<void> {
-  const task = o.task ?? `T${++tasks}`;
-  const add = (kind: string, data: Record<string, unknown>, actor?: string) =>
-    appendEvent(root, {
-      kind,
-      data,
-      ...(actor === undefined ? {} : { actor }),
-    });
-  await add("ship.dispatch", {
-    task,
+  o: { a?: string; task?: string; counts?: boolean } = {},
+): Promise<string> {
+  const a = o.a ?? b;
+  const id = o.task ?? task();
+  if (a !== b) carry(a, b);
+  await markRun(b, id, {
     template: "runner",
-    class: "claude-code",
-    model: "haiku",
-    ...(o.onLadder === false ? {} : { route_ladder: true }),
+    route: HAIKU,
+    counts: o.counts ?? true,
   });
-  if (verdict === "fail") await add("task.rejected", { task, words: "no" });
-  else if (verdict === "report-failed")
-    await add("ship.report", { state: "failed", line: "x" }, `cmd-${task}`);
-  else {
-    await add("task.proof_checked", { task, held: verdict === "pass" });
-    if (verdict === "override")
-      await add("task.proof_passed_over", {
-        task,
-        why: "accepted all the same",
-      });
-    await add("task.accepted", { task, words: "ok" });
+  if (verdict === "report-failed") {
+    await appendEvent(b, {
+      kind: "ship.report",
+      actor: `cmd-${id}`,
+      data: { state: "failed", line: "x" },
+    });
+    return id;
   }
+  if (a !== b) carry(b, a);
+  if (verdict === "fail") await rejectItem(a, id);
+  else {
+    await appendEvent(a, {
+      kind: "task.proof_checked",
+      data: { task: id, held: verdict === "pass" },
+    });
+    if (verdict === "override")
+      await appendEvent(a, {
+        kind: "task.proof_passed_over",
+        data: { task: id },
+      });
+    await acceptItem(a, id, "ok");
+  }
+  return id;
 }
 
 const state = (root: string) => {
-  const s = syncLadder(root, "runner", LADDER);
+  const s = ladderState(root, "runner", LADDER);
   if (s === undefined) throw new Error("no state");
   return s;
 };
@@ -109,7 +162,7 @@ async function command(root: string, ...args: string[]) {
 
 describe("step-down", () => {
   test("three proven passes step down and one failure steps up and resets", async () => {
-    const root = project();
+    const root = await project();
     await judged(root, "pass");
     await judged(root, "pass");
     expect(inForce(root)).toBe(HAIKU);
@@ -124,7 +177,7 @@ describe("step-down", () => {
   });
 
   test("the bottom step stays put and the top step does not go higher", async () => {
-    const root = project();
+    const root = await project();
     await judged(root, "fail");
     expect(state(root).step).toBe(0);
     for (let i = 0; i < 9; i++) await judged(root, "pass");
@@ -133,7 +186,7 @@ describe("step-down", () => {
   });
 
   test("an accept whose proof did not hold breaks the row", async () => {
-    const root = project();
+    const root = await project();
     await judged(root, "pass");
     await judged(root, "pass");
     await judged(root, "override");
@@ -142,27 +195,74 @@ describe("step-down", () => {
   });
 
   test("a Task counts once, and a run that was not on the ladder never", async () => {
-    const root = project();
-    await judged(root, "pass", { task: "A" });
-    state(root);
-    await judged(root, "pass", { task: "A" });
-    await judged(root, "pass", { onLadder: false });
-    await judged(root, "fail", { onLadder: false });
-    expect(state(root).record.map((e) => e.task)).toEqual(["A"]);
+    const root = await project();
+    const id = await judged(root, "pass");
+    await judged(root, "fail", { task: id });
+    await judged(root, "pass", { counts: false });
+    await judged(root, "fail", { counts: false });
+    expect(state(root).record.map((e) => [e.task, e.result])).toEqual([
+      [id, "pass"],
+    ]);
   });
 
   test("a template with no routes keeps no record", async () => {
-    const root = project("");
+    const root = await project("");
     await judged(root, "pass");
-    expect(syncLadder(root, "runner", [])).toBeUndefined();
+    expect(ladderState(root, "runner", [])).toBeUndefined();
     const shown = await command(root, "show", "runner");
     expect(shown.out).not.toContain("route mode");
   });
 });
 
+describe("two machines, one plan carried between them", () => {
+  test("dispatched on B and accepted on A, three times: B's next dispatch is one step down; a reject on A moves it up", async () => {
+    const a = await project();
+    const b = await project();
+    for (let i = 0; i < 3; i++) await judged(b, "pass", { a });
+    carry(a, b);
+    expect(inForce(b)).toBe(LOCAL);
+    expect(inForce(a)).toBe(LOCAL);
+    await judged(b, "fail", { a });
+    carry(a, b);
+    expect(inForce(b)).toBe(HAIKU);
+  });
+
+  test("the owner's route set on A is used on B", async () => {
+    const a = await project();
+    const b = await project();
+    await command(a, "route", "runner", "claude-code:sonnet");
+    carry(a, b);
+    expect(inForce(b)).toBe("claude-code:sonnet");
+  });
+
+  test("a failed report on B reaches A with B's next dispatch, and counts once", async () => {
+    const a = await project();
+    const b = await project();
+    for (let i = 0; i < 3; i++) await judged(b, "pass", { a });
+    const failed = await judged(b, "report-failed", { a });
+    expect(inForce(b)).toBe(HAIKU);
+    await markRun(b, task(), {
+      template: "runner",
+      route: HAIKU,
+      counts: true,
+    });
+    carry(b, a);
+    expect(inForce(a)).toBe(HAIKU);
+    // The same Task read on both machines, then judged again on A, is still one verdict.
+    await rejectItem(a, failed);
+    for (const root of [a, b])
+      expect(state(root).record.filter((e) => e.task === failed)).toHaveLength(
+        1,
+      );
+    expect(findItem(requirePlan(a), failed) as object).toMatchObject({
+      route_verdict: { result: "fail" },
+    });
+  });
+});
+
 describe("fleetctl agent template route", () => {
   test("show prints the mode, the ladder, the step and the record", async () => {
-    const root = project();
+    const root = await project();
     for (let i = 0; i < 3; i++) await judged(root, "pass");
     const shown = await command(root, "show", "runner");
     expect(shown.code).toBe(0);
@@ -181,7 +281,7 @@ describe("fleetctl agent template route", () => {
   });
 
   test("an owner route never steps, whatever the record", async () => {
-    const root = project();
+    const root = await project();
     const set = await command(root, "route", "runner", "claude-code:sonnet");
     expect(set.code).toBe(0);
     for (let i = 0; i < 3; i++) await judged(root, "pass");
@@ -195,7 +295,7 @@ describe("fleetctl agent template route", () => {
   });
 
   test("a fixed template takes its rank's row and never steps", async () => {
-    const root = project();
+    const root = await project();
     for (let i = 0; i < 3; i++) await judged(root, "pass");
     // What was passed before the switch is counted under step-down.
     expect(
@@ -209,7 +309,7 @@ describe("fleetctl agent template route", () => {
   });
 
   test("a bad route or mode is refused and nothing is written", async () => {
-    const root = project();
+    const root = await project();
     for (const args of [
       ["route", "runner", "haiku"],
       ["route", "runner", "claude-code:gpt-5"],
@@ -218,7 +318,7 @@ describe("fleetctl agent template route", () => {
       ["route", "nobody", HAIKU],
     ])
       expect((await command(root, ...args)).code).toBe(1);
-    expect(() => readFileSync(ladderPath(root))).toThrow();
+    expect(readFileSync(planPath(root), "utf8")).not.toContain("route_mode");
   });
 
   test("a routes list is checked", () => {

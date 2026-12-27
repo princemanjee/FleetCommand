@@ -20,7 +20,7 @@ import { DispatchError } from "./dispatch.ts";
 import type { PlanItem } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 import type { RosterAgent } from "./roster.ts";
-import { parseRoute, routeInForce, syncLadder } from "./route-ladder.ts";
+import { ladderState, parseRoute, routeInForce } from "./route-ladder.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
 import {
   isWellFormedSkillName,
@@ -171,7 +171,7 @@ export function onItsRoute(
   } = {},
 ): AgentTemplate {
   const at = { home: o.home, platform: o.platform };
-  // An isolated copy has no record of its own: it is the plan home's.
+  // An isolated copy has no plan of its own: it is its repository's.
   let root = repoRoot;
   try {
     root = resolveSpacedock(repoRoot, o.platform, o.home).root;
@@ -181,7 +181,7 @@ export function onItsRoute(
   const routes = template.routes ?? [];
   let now: ReturnType<typeof routeInForce>;
   try {
-    const state = syncLadder(root, template.slug, routes, at);
+    const state = ladderState(root, template.slug, routes, at);
     now =
       state === undefined
         ? undefined

@@ -158,6 +158,7 @@ import {
   setItem,
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
+import { markRun } from "./route-ladder.ts";
 import { selfCommand } from "./self-command.ts";
 import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
@@ -1492,6 +1493,29 @@ export async function dispatchTask(
       },
       deps.ledger ?? popts,
     );
+    // The run goes on the plan, which travels, so its verdict counts on whatever machine gives it.
+    if (
+      input.template !== undefined &&
+      (onRoute ||
+        input.template.template.routes !== undefined ||
+        "route_run" in item)
+    )
+      try {
+        await markRun(
+          repo,
+          item.id,
+          {
+            template: input.template.template.slug,
+            route: `${input.shipClass.name}:${(onRoute ? model : runModel) ?? "its own model"}`,
+            counts: onRoute,
+          },
+          popts,
+        );
+      } catch (e) {
+        warnings.push(
+          `the run was not marked on the plan, so it will not count for the route ladder: ${problem(e)}`,
+        );
+      }
     event = r.record.id;
     dispatchRecord = r.record;
     if (input.localRoute !== undefined)
