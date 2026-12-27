@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
-import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, OK, WARN, BAD } from "./lib.js";
+import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, fleetctlNow, fleetctlUrgent, pause, dropReads, liveState, OK, WARN, BAD } from "./lib.js";
 import { ALL, targetFleets, fleetChoicesNow, loadFleetChoices } from "./fleetsel.js";
 import { cardHead } from "./ide.js";
 import { keepResult, keptName, readKeptResult } from "./keptresult.js";
@@ -165,7 +165,12 @@ function choicesRefresh(cx, force = false) {
 
 export function servicesRefresh(cx, force = false) {
   if (SV.loading && Date.now() - SV.loading < 30000) return;
-  if (!force && SV.at && Date.now() - SV.at < FRESH) return;
+  // Task P27.SS1.SH2.T2: when another machine took the live store over, what was read before says the wrong one is in charge.
+  const term = liveState()?.term ?? 0;
+  const moved = SV.term !== undefined && SV.term !== term;
+  if (!force && !moved && SV.at && Date.now() - SV.at < FRESH) return;
+  if (moved) dropReads(0);
+  SV.term = term;
   SV.loading = Date.now();
   cx.spawn(async (cx) => {
     const read = async (fleet) => {

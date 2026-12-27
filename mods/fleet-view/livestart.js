@@ -227,7 +227,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
       flushNotes();
       // Before the link's own first word the store is being read, as the start said: an undefined phase here took the time
       // off every page and the entry off the status bar for 9 to 15 s (task P30.SS1.SH1.T64).
-      setShared("mp.live", { phase: s.phase ?? "loading", quiet: Boolean(s.quiet), note: liveDownNote()?.text ?? null, error: s.error ?? null, cause: s.error ? s.cause ?? null : null, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: Date.now(), fill: f ? { phase: f.phase, okAt: f.okAt, error: f.error } : null, restarts: FILL.restarts, why });
+      setShared("mp.live", { phase: s.phase ?? "loading", host: s.host ?? null, term: s.term ?? 0, quiet: Boolean(s.quiet), note: liveDownNote()?.text ?? null, error: s.error ?? null, cause: s.error ? s.cause ?? null : null, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: Date.now(), fill: f ? { phase: f.phase, okAt: f.okAt, error: f.error } : null, restarts: FILL.restarts, why });
     },
   });
   // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a

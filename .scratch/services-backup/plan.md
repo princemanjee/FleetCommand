@@ -38,7 +38,7 @@ The row carries what every voter must agree on, so no machine works it out for i
 ## Taking over
 
 1. The backup's loop no longer gets into the store in charge, three times in a row.
-2. It asks the voters over the fleet's own connection (`fleetctl services vote`). Each voter tries the holder itself and never takes the asker's word. It refuses while the holder answers it, or while its own promise to the holder still runs.
+2. It asks the voters over the fleet's own connection (`fleetctl services vote`). Each voter tries the holder itself and never takes the asker's word. It refuses while the holder answers it, or while its own promise to the holder still runs. Each voter is asked over a connection of its own: a frozen machine held up every question on a shared one for 45 s. A voter with no record begins to wait its whole lease as soon as it knows of the backup, not at the first question.
 3. With a majority the backup's store goes active under the new term.
 4. The feeds and windows follow: each machine's loop writes who is in charge into `live-store/charge.json`, which both read from disk.
 
@@ -75,6 +75,8 @@ There is no "resume". If the primary fails after step 2, or its answers are lost
 
 ## Proof
 
-`dev/p27-sh2-t2-three-machines.ts`: three Linux containers with their own herdr-core, fleetctl and fleet home, joined over SSH, and a store container beside two of them. It stops, freezes and cuts real programs and networks and hands nothing in. An observer writes down every second which stores accept a feed. Steps: the four of the Task, the holder frozen past its lease and woken, and the store running while its fleetctl is dead.
+`dev/p27-sh2-t2-three-machines.ts`: three Linux containers with their own herdr-core, fleetctl and fleet home, joined over SSH, and a store container beside two of them. It stops, freezes and cuts real programs and networks and hands nothing in. An observer writes down every second which stores accept a feed. Steps: the four of the Task, the holder frozen past its lease and woken, the store running while its fleetctl is dead, the primary lost in the middle of the hand-back, and the backup taken away.
+
+`dev/p27-sh2-t2-services-window.ts`: the real Herdr window, never shown, with Machines > Services open while a throwaway primary is killed and comes back.
 
 Tests: `test/services-backup.test.ts` (the voter's rules), `test/livestore-backup.test.ts` (copy, positions, fence, the loop against real stores), `test/services-page.test.ts`.

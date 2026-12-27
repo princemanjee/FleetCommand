@@ -742,7 +742,8 @@ export async function runLiveStoreCommand(
     setup !== null && (me === setup.primary || me === setup.backup);
   if (
     !guarded &&
-    !(sub === "down" && existsSync(guardDir(fleetHome))) &&
+    // One that had a backup, or was one, keeps its store when the backup is taken away.
+    !((sub === "up" || sub === "down") && existsSync(guardDir(fleetHome))) &&
     refuseOffMac(o, sub)
   )
     return 1;

@@ -27,6 +27,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const LEASE = Number(process.argv[2] ?? 30);
+/** `STEPS=5,8`: only those steps, after the set-up. */
+const ONLY = process.env.STEPS?.split(",");
 const repo = resolve(import.meta.dir, "..");
 const root = mkdtempSync(join(tmpdir(), "p27bk-"));
 const record = process.argv[3] ?? join(root, "record");
@@ -154,16 +156,17 @@ async function until(
 }
 
 /** The store as this machine's `fleetctl livestore up` wrote it, in this machine's network. */
-function startStore(m: Name): void {
+function startStore(m: Name, guarded = true): void {
   const dir = join(homeOf(m), "live-store");
   const over = join(root, m, "override.yml");
   writeFileSync(
     over,
     `services:\n  nats:\n    container_name: ${store(m)}\n    restart: "no"\n    network_mode: "container:${box(m)}"\n    ports: !reset []\n`,
   );
-  const files = ["docker-compose.yml", "docker-compose.guard.yml"].map((f) =>
-    join(dir, f),
-  );
+  const files = [
+    "docker-compose.yml",
+    ...(guarded ? ["docker-compose.guard.yml"] : []),
+  ].map((f) => join(dir, f));
   const r = sh(
     [
       ...["docker", "compose", "-p", store(m)],
@@ -398,6 +401,7 @@ async function run(): Promise<void> {
   say(`start: ${last(PC)?.reason} (term ${term()}); ${t} is on every page`);
 
   const step = async (name: string, f: () => Promise<void>) => {
+    if (ONLY && !ONLY.includes(name.split(".")[0] as string)) return;
     say(`--- ${name}`);
     await f();
   };
@@ -570,6 +574,28 @@ async function run(): Promise<void> {
     },
   );
 
+  await step("8. the backup is taken away", async () => {
+    // Up to here: what follows has one store and nobody to be in charge of it.
+    judge();
+    say(fleetctl(MAC, "livestore", "backup", "none"));
+    startStore(MAC, false);
+    docker("stop", store(ROG));
+    t = change(PC);
+    await until("the change is on every page", () => shown(t), LONG);
+    check(true, `"${t}" is on every page, from ${last(ROG)?.from}`);
+    for (const m of NAMES) {
+      const s = pageOf(m).find((x) => x.name === "live-store");
+      const left = existsSync(join(homeOf(m), "live-store", "charge.json"));
+      check(
+        s !== undefined && !s.active && !left,
+        `${m}: as before there was one: ${JSON.stringify({ active: s?.active ?? null })}`,
+      );
+    }
+  });
+}
+
+/** Whether two were ever in charge. */
+function judge(): void {
   const looks = NAMES.reduce((n, m) => n + lines[m].length, 0);
   const when = (l: { at: number; m: Name }) =>
     `${((l.at - t0) / 1000).toFixed(1)}s ${l.m}`;

@@ -11,9 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -25,9 +23,9 @@ import {
   staleStore,
 } from "../src/livestore-backup.ts";
 import { createFeed } from "../src/livestore-feed.ts";
-import { readCharge, storeNow, writeJoin } from "../src/livestore-health.ts";
-import { type Keeper, startKeeper, voteHere } from "../src/livestore-keeper.ts";
-import { grantStore, guardDir, keepGuard } from "../src/livestore-lease.ts";
+import { readCharge, storeNow } from "../src/livestore-health.ts";
+import { startKeeper } from "../src/livestore-keeper.ts";
+import { grantStore, guardDir } from "../src/livestore-lease.ts";
 import {
   connectNats,
   ensureBucket,
@@ -40,17 +38,20 @@ import {
   streamStates,
   streamSubjects,
 } from "../src/livestore-nats.ts";
-import {
-  readGrants,
-  renderUsersConf,
-  usersDir,
-  writeUsers,
-} from "../src/livestore-users.ts";
-import type { ServiceDef } from "../src/mac-services.ts";
+import { renderUsersConf } from "../src/livestore-users.ts";
 import { listRows } from "../src/services.ts";
 import { usableMsOf } from "../src/services-backup.ts";
-import type { ServicesFleet } from "../src/services-fleet.ts";
 import { readList, writeList } from "../src/services-store.ts";
+import {
+  docker,
+  freePort,
+  MACHINES,
+  makeMachine,
+  PASSWORD,
+  type Ports,
+  startStore as startBox,
+  startKeepers,
+} from "./two-stores.ts";
 
 const dirs: string[] = [];
 const names: string[] = [];
@@ -64,49 +65,8 @@ const folder = () => {
   return d;
 };
 
-const MACHINES = ["mac", "rog", "pc"];
-const LEASE = 5_000;
-const machines = Object.fromEntries(
-  MACHINES.map((m) => [m, { host: `${m}.local`, sector: `s-${m}` }]),
-);
-const solo: ServiceDef = {
-  name: "solo",
-  what: "a service without a backup",
-  probe: { docker: "solo" },
-  host: "mac",
-};
-function row(ports: { mac: number; rog: number }, backup = true): ServiceDef {
-  const at = (p: number) => ({ host: "127.0.0.1", tcpPort: p, wsPort: 1 });
-  return {
-    name: "live-store",
-    what: "the live store",
-    probe: { docker: "p27-not-there" },
-    host: "mac",
-    ...(backup
-      ? {
-          backup: "rog",
-          voting: {
-            voters: MACHINES,
-            lease_ms: LEASE,
-            stores: { mac: at(ports.mac), rog: at(ports.rog) },
-          },
-        }
-      : {}),
-  };
-}
-function machine(
-  name: string,
-  ports: { mac: number; rog: number },
-  backup = true,
-) {
-  const home = folder();
-  writeJoin(home, {
-    ...{ machine: name, hub: "mac", host: "127.0.0.1" },
-    ...{ tcpPort: ports.mac, wsPort: 1, joinedAt: "2026-12-26T00:00:00Z" },
-  });
-  writeList(home, { machines, services: [row(ports, backup), solo] });
-  return home;
-}
+const machine = (name: string, ports: Ports, backup = true) =>
+  makeMachine(folder(), name, ports, backup);
 
 describe("without a server", () => {
   const ports = { mac: 1, rog: 2 };
@@ -220,51 +180,9 @@ describe("without a server", () => {
 // ------------------------------------------------------------ real servers
 
 const useDocker = process.env.FLEET_LIVESTORE_TEST_DOCKER === "1";
-const PASSWORD = "pw";
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const p = (s.address() as { port: number }).port;
-      s.close(() => resolve(p));
-    });
-  });
-
-function docker(...args: string[]): void {
-  const r = spawnSync("docker", args, { encoding: "utf8", timeout: 30_000 });
-  if (r.status !== 0) throw new Error(`docker ${args[0]}: ${r.stderr}`);
-}
-
-/** `machine`'s store as `fleetctl livestore up` runs it, under the guard. */
 async function startStore(home: string, name: string, port: number) {
-  const hash = await Bun.password.hash(PASSWORD, {
-    algorithm: "bcrypt",
-    cost: 4,
-  });
-  const grants = MACHINES.map((m) => ({
-    ...{ machine: m, feedHash: hash, windowHash: hash },
-    ...(m === "pc" ? {} : { keeperHash: hash }),
-  }));
-  writeUsers(home, grants, name);
-  expect(readGrants(home)).toHaveLength(3);
-  const conf = join(home, "nats.conf");
-  writeFileSync(
-    conf,
-    readFileSync(
-      join(import.meta.dir, "../containers/live-store/nats.conf"),
-      "utf8",
-    ),
-  );
-  const box = `p27bk-test-${name}-${port}`;
+  const box = await startBox(home, name, port);
   names.push(box);
-  docker(
-    ...["run", "-d", "--name", box, "-p", `127.0.0.1:${port}:4222`],
-    ...["-v", `${conf}:/etc/nats/nats.conf:ro`],
-    ...["-v", `${usersDir(home)}:/etc/nats/users:ro`],
-    ...["-v", `${keepGuard(home)}:/guard`],
-    ...["--entrypoint", "/bin/sh", "nats:2.15.4-alpine", "/guard/guard.sh"],
-  );
   return box;
 }
 
@@ -379,31 +297,7 @@ describe.skipIf(!useDocker)("two real stores", () => {
       startStore(home("mac"), "mac", ports.mac),
       startStore(home("rog"), "rog", ports.rog),
     ]);
-    const fleetOf = (here: string) => async (): Promise<ServicesFleet> => ({
-      here,
-      machines: MACHINES.map((name) => ({ name, here: name === here })),
-      run: async () => ({ code: 1, out: "", err: "" }),
-      close: () => {},
-      fleetctl: async (m, args) => {
-        if (args[0] !== "services") return { code: 0, out: "", err: "" };
-        const v = (n: string) => args[args.indexOf(n) + 1] as string;
-        const said = await voteHere(
-          home(m),
-          v("--ask") as "take",
-          v("--machine"),
-          Number(v("--term")),
-          async () => PASSWORD,
-        );
-        return { code: 0, out: JSON.stringify(said), err: "" };
-      },
-    });
-    const keepers: Keeper[] = MACHINES.map((m) =>
-      startKeeper({
-        fleetHome: home(m),
-        password: async () => PASSWORD,
-        fleet: fleetOf(m),
-      }),
-    );
+    const keepers = startKeepers(home);
     // pc's feed, and records that never stop coming.
     const dock = join(folder(), "dock");
     mkdirSync(join(dock, ".fleet", "ledger"), { recursive: true });

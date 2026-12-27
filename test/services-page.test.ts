@@ -158,6 +158,27 @@ describe("the Services page", () => {
     expect(find("mp-sv-a-watcher")).toBeUndefined();
   });
 
+  it("reads again at once when another machine took the live store over", async () => {
+    const lists = () =>
+      asked.filter((a) => a.startsWith("services list")).length;
+    const lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    const was = lib.liveState();
+    try {
+      lib.setLiveState({ phase: "live", term: 1 });
+      draw();
+      await until("server");
+      const before = lists();
+      draw();
+      expect(lists()).toBe(before); // what was read a moment ago is kept
+      lib.setLiveState({ phase: "live", term: 2 });
+      draw();
+      for (let i = 0; i < 100 && lists() === before; i++) await Bun.sleep(10);
+      expect(lists()).toBe(before + 1);
+    } finally {
+      lib.setLiveState(was);
+    }
+  });
+
   it("greys a machine that cannot run it, with its reason, and it cannot be picked", async () => {
     draw();
     await until("server");

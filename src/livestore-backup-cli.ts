@@ -307,7 +307,12 @@ async function take(
   });
   if (down.code !== 0)
     o.out(`the store on ${was} was not stopped: ${down.err.trim()}`);
-  o.out(`live store: no backup; it runs on ${fleet.here} as before`);
+  if (up === 0)
+    o.out(`live store: no backup; it runs on ${fleet.here} as before`);
+  else
+    o.err(
+      "live store: the backup is taken away, but the store did not start; run fleetctl livestore up",
+    );
   return up;
 }
 

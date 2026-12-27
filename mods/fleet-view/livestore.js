@@ -514,7 +514,7 @@ export function createLiveClient(o) {
   const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
   // `linked`: the link this one goes on from ({ liveAt }), after a switch of the look: it is live until a poll says otherwise.
-  const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
+  const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, term: join.term ?? 0, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
@@ -842,7 +842,7 @@ export function createLiveClient(o) {
     const j = o.rejoin ? await o.rejoin().catch(() => null) : null;
     if (!j || (j.host === join.host && j.wsPort === join.wsPort && (j.term ?? 0) === (join.term ?? 0))) return false;
     join = j; host = `${j.host}:${j.wsPort}`; url = o.url ?? `ws://${host}`;
-    setState({ host });
+    setState({ host, term: j.term ?? 0 });
     return true;
   }
 
