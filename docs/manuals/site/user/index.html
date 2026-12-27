@@ -101,7 +101,7 @@ The window has five parts.</p>
 <li>The <strong>explorer</strong> is the tree beside it. It shows only on pages that need it (Spacedocks, Machines, Agents).</li>
 <li>The <strong>header</strong> runs across the top. It shows where you are and holds the page's buttons.</li>
 <li>The <strong>page</strong> fills the middle.</li>
-<li>The <strong>chat column</strong> sits on the right on pages that have one.</li>
+<li>The <strong>chat column</strong> sits on the right. On most pages it is folded to a narrow strip; a click on the strip opens it.</li>
 <li>The <strong>status bar</strong> runs along the bottom.</li>
 </ul>
 <p>Each page decides which side columns it shows.
@@ -111,9 +111,9 @@ The table lists them as the code sets them (<code>toolbar.js</code>, <code>MODES
 <tr><th>Page</th><th>Explorer</th><th>Chat column</th></tr>
 </thead>
 <tbody>
-<tr><td>Dashboard, Tasks, Mailbox, Clipboard, Artifacts, Decisions, Ship's Log, Tokens &amp; Access, Agent map, Topology, Settings</td><td>folded to the rail</td><td>hidden</td></tr>
+<tr><td>Dashboard, Tasks, Mailbox, Clipboard, Artifacts, Decisions, Ship's Log, Tokens &amp; Access, Agent map, Topology, Settings</td><td>folded to the rail</td><td>folded to its strip</td></tr>
 <tr><td>Spacedocks</td><td>open</td><td>open</td></tr>
-<tr><td>Machines</td><td>open</td><td>hidden</td></tr>
+<tr><td>Machines</td><td>open</td><td>folded to its strip</td></tr>
 <tr><td>Agents</td><td>open</td><td>open</td></tr>
 </tbody>
 </table>
@@ -211,7 +211,7 @@ A green dot and a count (for example &quot;7 working&quot;) show how many agents
 It reads &quot;First Mate · <em>machine name</em>&quot;.
 There is one button for each machine that has a First Mate.</p>
 <ul>
-<li><strong>Click it</strong> to talk to that First Mate. The chat column opens, even on a page that hides it, and the First Mate is put in the composer.</li>
+<li><strong>Click it</strong> to talk to that First Mate. The chat column opens, also where it is folded, and the First Mate is put in the composer.</li>
 <li><strong>Right-click it</strong> (on another machine's button) to show that First Mate's terminal.</li>
 <li>When no First Mate runs on a machine, the button says so in its tooltip.</li>
 </ul>
@@ -770,12 +770,26 @@ The Agent command card shows the Windows paths.</p>
 <p>The PC pictures do not include FleetView's own Settings page.</p>
 </section>
 <h2 id="24-chat"><a href="#24-chat">24. Chat</a></h2>
-<p>The chat column is on the right of the Spacedocks and Agents pages.
-It is the conversation with the selected spacedock's agents.</p>
+<p>The chat column is on the right of every page, and beside a terminal.
+It is open on the Spacedocks and Agents pages, and folded to a strip on the others.
+It is your conversation with the First Mate, the Director and the Orchestrator, with their answers to you.
+Every other agent has a box of its own: click its icon in the strip.</p>
+<p>To open it:</p>
+<ul>
+<li>Click the strip, or its <strong>&lt;</strong> button (Open the chat).</li>
+<li>Click the arrows in the strip (Open the chat full width), or run <strong>Toggle chat full width</strong> from the command palette, to get it over the whole page.</li>
+<li>Click the First Mate button in the header.</li>
+</ul>
+<p>FleetView remembers for each page whether the chat was open, and keeps the full width over a restart.</p>
 <p><img src="../../user/img/mac-chat.png" alt="The chat column on the Mac" /></p>
 <ul>
 <li>The tab at the top names who you talk to, for example &quot;→ First Mate · <em>machine</em>&quot;. Its <strong>×</strong> stops talking to the First Mate. The terminal button beside it shows the First Mate's terminal.</li>
-<li><strong>&gt;</strong> (Collapse panel) folds the column to a rail of agent avatars. The arrows (Expand to full width) widen it; press again to restore.</li>
+<li>The buttons over the composer (<strong>To</strong>) say who gets your line: the First Mate, the Orchestrator, or the team of the open spacedock. One click changes it.</li>
+<li>What you type in the First Mate's or the Orchestrator's own terminal is in the chat too, with the answer.</li>
+<li>What the First Mate and the Orchestrator say to each other is in the Orchestrator's box, not in the main chat.</li>
+<li>Your line shows at once, with its state under it. One that could not be delivered says so and is sent again until it lands.</li>
+<li>While the chat is open, notices stand beside it and not over the box.</li>
+<li><strong>&gt;</strong> (Collapse panel) folds the column to its strip. The arrows (Expand to full width) widen it; press again to restore.</li>
 <li>Messages show who wrote, to whom, and when.</li>
 <li>The composer at the bottom sends your message. Enter or Ctrl+Enter sends.</li>
 <li>Type <strong>@</strong> to ask one agent.</li>
