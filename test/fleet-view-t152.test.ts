@@ -455,6 +455,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "task note",
       "task assign",
       "task add",
+      // The Dashboard's ask box, and an agent started with no Task (task P29.SS1.SH1.T1).
+      "ask",
       "inbox send",
       "dispatch",
       "spacedock set",
