@@ -4,8 +4,9 @@
 //
 // It makes a scratch Spacedock (a tiny shop repo) in /tmp/fleet-demo with a fleet home and a private herdr-core of its
 // own, so the owner's fleet, windows and cores are never touched. Then it runs the real fleetctl commands in order:
-// commission, a bug filed, its fix Task dispatched to a real Claude Code agent (Haiku), the agent's decision answered,
-// the check passing, the accepted work merged. While that runs, a private FleetView window (placed off every screen)
+// commission, a bug filed (which starts with an Intake: questions, spec and tickets, not a fix Task at once), its
+// Intake Task dispatched to a real Claude Code agent (Haiku), the agent's questions answered, and the resulting spec
+// and backlog fix tickets shown. While that runs, a private FleetView window (placed off every screen)
 // is shot about twice a second with `herdr-app shot`. Both records share one clock (milliseconds from the first
 // command), so the replay and the video are the same run.
 //
@@ -155,7 +156,7 @@ const startWindow = async (): Promise<void> => {
     await sleep(500);
   }
   wrun(["do", "layout.switch", "--name", "fleet-view"]);
-  await sleep(5000);
+  await sleep(8000);
 };
 const stopWindow = async (): Promise<void> => {
   wrun(["do", "app.quit"]);
@@ -194,7 +195,7 @@ const CROPS: Record<
   // The decision card alone: the line above it names this machine. Cut for the window without the sidebar; if the
   // sidebar shows, the machine name in it is found by the text scan and the run stops.
   "go:decisions": {
-    box: [70, 240, 1530, 430],
+    box: [70, 285, 1490, 385],
     must: /waiting on p1|recommended/,
   },
 };
@@ -273,27 +274,31 @@ try {
   shoot();
   await sleep(1500);
 
-  // 1. A bug is filed.
+  // 1. A bug is filed (it starts with an Intake Task: questions, spec and tickets).
   await record(
-    'fleetctl bug add --project shop --title "Cart total ignores quantity" --happens "Two of a 5.00 item add up to 5.00" --should "Two of a 5.00 item add up to 10.00" --steps "Old carts hold items with no qty. Ask the owner first whether such an item counts as 1 or 0." --severity high',
-    'fleetctl bug add --project shop --title "Cart total ignores quantity" --happens "Two of a 5.00 item add up to 5.00" --should "Two of a 5.00 item add up to 10.00" --steps "Old carts hold items with no qty. Ask the owner first whether such an item counts as 1 or 0." --severity high',
+    'fleetctl bug add --project shop --title "Cart total ignores quantity" --happens "Two of a 5.00 item add up to 5.00" --should "Two of a 5.00 item add up to 10.00" --steps "Old carts hold items with no qty. This is a product choice (--category taste): ask the owner first whether such an item counts as 1 or 0." --severity high',
+    'fleetctl bug add --project shop --title "Cart total ignores quantity" --happens "Two of a 5.00 item add up to 5.00" --should "Two of a 5.00 item add up to 10.00" --steps "Old carts hold items with no qty. This is a product choice (--category taste): ask the owner first whether such an item counts as 1 or 0." --severity high',
     SHOP,
-    { id: "bug", label: "A bug is filed; its fix Task is made at once" },
+    {
+      id: "bug",
+      label:
+        "A bug is filed; its Intake starts with questions, a spec and tickets",
+    },
   );
   await sleep(1000);
   await open("go:bugs"); // opened again to show the new bug
   await sleep(5500);
 
-  // 2. The fix Task is dispatched to a real agent.
+  // 2. The Intake Task is dispatched to a real agent.
   await record(
     `fleetctl dispatch ${TASK} --class claude-code --model haiku`,
     `fleetctl dispatch ${TASK} --class claude-code --model haiku --no-window`,
     SHOP,
-    { id: "dispatch", label: "The fix Task is dispatched to an agent" },
+    { id: "dispatch", label: "The Intake Task is dispatched to an agent" },
   );
-  await open("go:bugs"); // the bug is now being fixed
+  await open("go:bugs"); // the bug's Intake is now running
 
-  // 3. The agent asks; the owner answers.
+  // 3. The agent asks the bug's questions; the owner answers.
   const dm = await waitFor(
     "the agent's decision",
     () =>
@@ -302,20 +307,30 @@ try {
       ) as RegExpMatchArray | null,
     240,
   );
+  // If a small model filed the question as routine, pass it up so the owner sees it on the Decisions page.
+  for (let hop = 0; hop < 4; hop++) {
+    const st = quiet("fleetctl status");
+    if (!new RegExp(`HELD BY .* ${dm[0].replace(/\./g, "\\.")}\\b`).test(st))
+      break;
+    quiet(
+      `fleetctl hold up ${dm[0]} "Product choice for old carts: the owner decides."`,
+    );
+  }
   const fresh = stopWindow().then(startWindow); // the new window reads the waiting question as it opens
   await record("fleetctl status", "fleetctl status", SHOP, {
     id: "decision",
-    label: "The agent stops to ask a question",
+    label: "The agent stops to ask the bug's questions",
   });
   await fresh;
   await open("go:decisions");
-  await sleep(9000);
+  // screen fleet can take ~25s when other fleets are reachable; give the Decisions page time to render the card.
+  await sleep(35000);
   await record(
     `fleetctl answer ${dm[0]} --option 1 --words "Count it as 1."`,
     `fleetctl answer ${dm[0]} --option 1 --words "Count it as 1."`,
   );
 
-  // 4. The agent finishes; the check passes.
+  // 4. The Intake finishes: it wrote the grill record, spec and backlog fix tickets (nothing is built yet).
   await waitFor(
     "the agent to finish",
     () => /\[review\]|done .*:/.exec(quiet("fleetctl status")),
@@ -325,39 +340,22 @@ try {
   await sleep(1500);
   await record("fleetctl status", "fleetctl status", SHOP, {
     id: "done",
-    label: "The agent reports done",
+    label: "The Intake finishes its questions, spec and tickets",
+  });
+  await record("fleetctl plan list", "fleetctl plan list", SHOP, {
+    id: "tickets",
+    label: "The bug's fix tickets wait in the backlog",
   });
   await record(`fleetctl berth diff ${TASK}`, `fleetctl berth diff ${TASK}`);
   await sleep(1500);
-  await record(
-    `cd .fleet/spacedock/cmd-${TASK} && bun test`,
-    "bun test 2>&1",
-    join(SHOP, ".fleet", "spacedock", `cmd-${TASK}`),
-    { id: "check", label: "The check passes" },
-  );
-  await sleep(2500);
 
-  // 5. The work is accepted and merged; the bug closes.
-  await record(
-    `fleetctl task accept ${TASK} "bun test passes"`,
-    `fleetctl task accept ${TASK} "bun test passes"`,
-    SHOP,
-    { id: "merge", label: "The work is accepted and merged" },
-  );
-  await sleep(1500);
-  const merged = await record(
-    `fleetctl ship merge ${TASK}`,
-    `fleetctl ship merge ${TASK}`,
-  );
-  // The merge guard is real and may refuse; a run that did not merge is not the run to publish.
-  if (!/^merged /m.test(merged))
-    throw new Error(`the merge did not happen:\n${merged}`);
+  // 5. The bug stays open with its backlog fix Task waiting for the owner's go.
   await open("go:bugs");
   await record(
     "fleetctl bug show B1 --project shop",
     "fleetctl bug show B1 --project shop",
     SHOP,
-    { id: "closed", label: "The bug is closed" },
+    { id: "open", label: "The bug waits for the owner's go on its tickets" },
   );
   await sleep(8000);
 } catch (e) {
@@ -435,7 +433,7 @@ const textOf = (file: string): string => {
   const big = file.replace(/\.c\.png$/, ".big.png");
   const up = spawnSync(
     ffmpeg,
-    ["-y", "-loglevel", "error", "-i", file, "-vf", "scale=iw*2:ih*2", big],
+    ["-y", "-loglevel", "error", "-i", file, "-vf", "scale=iw*3:ih*3", big],
     { encoding: "utf8" },
   );
   if (up.status !== 0) throw new Error(`enlarge: ${up.stderr}`);
@@ -584,9 +582,8 @@ writeFileSync(join(out, "captions.vtt"), `WEBVTT\n\n${cues.join("\n")}`);
 const seen: string[] = [];
 const expect: [string, RegExp][] = [
   ["the Bugs page with the bug open", /open 1/],
-  ["the Bugs page with the bug being fixed", /fixing 1/],
+  ["the Bugs page with the bug's Intake running", /fixing 1/],
   ["the decision card waiting", /waiting on p1|recommended/],
-  ["the Bugs page with the bug closed", /closed 1/],
 ];
 const showed = new Set<string>();
 for (const f of good) {
