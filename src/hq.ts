@@ -69,7 +69,7 @@ import {
 import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
 import type { PluginInstaller } from "./template-skills.ts";
 import { refuseRealWrite } from "./test-guard.ts";
-import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
+import { FIRST_MATE_ROLE, ROLE_LABEL, STEP_EVENTS } from "./wake-queue.ts";
 import { startWatcherTerminal } from "./watch-cli.ts";
 import { watcherPaths } from "./watcher.ts";
 
@@ -343,15 +343,44 @@ export const WAKE_TYPED_COMMAND = "fleetctl wake typed";
  * Put `fleetctl wake hook` in the First Mate folder's `.claude/settings.json` as a Stop hook, and
  * `fleetctl wake compact` as a SessionStart hook (plan task P15.SS3.SH1.T1: the lessons block is sent in
  * full again after a new start or a compaction) and `fleetctl wake typed` as a UserPromptSubmit hook, keeping every other setting and hook, and adding nothing a
- * second time. Without the Stop hook a working Claude Code First Mate is never woken: delivery leaves wakes
+ * second time. `wake hook` also runs after each step, so what waits is told then and not only when a long turn ends
+ * (task P30.SS2.SH5.T2). Without the Stop hook a working Claude Code First Mate is never woken: delivery leaves wakes
  * to it.
  */
 export function installFirstMateHook(dir: string): void {
   addHooks(dir, [
     ["Stop", WAKE_HOOK_COMMAND],
+    ...STEP_EVENTS.map((e) => [e, WAKE_HOOK_COMMAND] as const),
     ["SessionStart", WAKE_COMPACT_COMMAND],
     ["UserPromptSubmit", WAKE_TYPED_COMMAND],
   ]);
+}
+
+/**
+ * The hooks a First Mate's folder made by an older fleetctl lacks. Only in a folder that has our Stop hook, and never
+ * in settings that cannot be read: those are the owner's to mend, and writing would lose them.
+ */
+export function ensureFirstMateHooks(dir: string): void {
+  const p = { platform: process.platform as Platform };
+  let hooks: { Stop?: unknown } | undefined;
+  try {
+    hooks = JSON.parse(
+      stripBom(
+        readFileSync(joinPath(p, dir, ".claude", "settings.json"), "utf8"),
+      ),
+    )?.hooks;
+  } catch {
+    return;
+  }
+  const stops = Array.isArray(hooks?.Stop) ? hooks.Stop : [];
+  if (
+    stops.some((g) =>
+      (g as { hooks?: { command?: string }[] })?.hooks?.some(
+        (h) => h.command === WAKE_HOOK_COMMAND,
+      ),
+    )
+  )
+    installFirstMateHook(dir);
 }
 
 /**
