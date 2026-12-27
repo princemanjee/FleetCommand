@@ -100,6 +100,75 @@ describe("the ask box", () => {
     expect(d.askProject([], null, null)).toBeNull();
   });
 
+  it("aims at a real machine's FleetCommand, never at a test container's, and lists the containers last", async () => {
+    const d = await load("dashboard.js");
+    // biome-ignore lint/suspicious/noExplicitAny: the page's own state
+    const store = (globalThis as any).__fvStore;
+    const was = store.fleet.val;
+    store.fleet.val = {
+      fleets: {
+        fleets: [
+          { name: "local", local: true },
+          { name: "macos" },
+          { name: "rog" },
+          { name: "fc-arch", hosted: true },
+          { name: "fc-debian", via: "macos" },
+        ],
+      },
+    };
+    const on = (fleet: string, name: string) => ({
+      ...sd,
+      slug: `${fleet}:${name}`,
+      name,
+      fleet,
+    });
+    const arch = on("fc-arch", "FleetCommand");
+    const debian = on("fc-debian", "FleetCommand");
+    const rog = on("rog", "FleetCommand");
+    const mac = on("macos", "FleetCommand");
+    const macOther = on("macos", "Other");
+    const here = on("local", "FleetCommand");
+    const hereDemo = on("local", "demo");
+    const slugs = (l: { slug: string }[]) => l.map((p) => p.slug);
+    // biome-ignore lint/suspicious/noExplicitAny: plain JS answers
+    const aim = (l: any[], picked: string | null = null, view: any = null) =>
+      d.askProject(l, picked, view)?.slug;
+    try {
+      const all = [arch, debian, rog, macOther, mac, hereDemo, here];
+      const given = slugs(all);
+      expect(slugs(d.askProjects(all))).toEqual([
+        "local:demo",
+        "local:FleetCommand",
+        "macos:Other",
+        "macos:FleetCommand",
+        "rog:FleetCommand",
+        "fc-arch:FleetCommand",
+        "fc-debian:FleetCommand",
+      ]);
+      expect(slugs(all)).toEqual(given); // the page's own list keeps its order
+      expect(aim(all)).toBe("local:FleetCommand");
+      expect(aim([arch, rog, hereDemo])).toBe("rog:FleetCommand");
+      expect(aim([arch, macOther, hereDemo])).toBe("local:demo");
+      expect(aim([arch, macOther])).toBe("macos:Other");
+      expect(aim([debian, arch])).toBe("fc-arch:FleetCommand");
+      // Chosen by hand, or in view, a container's project is asked in.
+      expect(aim(all, arch.slug, mac.slug)).toBe(arch.slug);
+      expect(aim(all, null, arch.slug)).toBe(arch.slug);
+      // On the live store the fleet list may not be read: the containers are known by their names.
+      store.fleet.val = null;
+      expect(aim([arch, debian, rog, macOther, mac])).toBe(
+        "macos:FleetCommand",
+      );
+      expect(slugs(d.askProjects([arch, rog, here]))).toEqual([
+        "local:FleetCommand",
+        "rog:FleetCommand",
+        "fc-arch:FleetCommand",
+      ]);
+    } finally {
+      store.fleet.val = was;
+    }
+  });
+
   it("makes its input and moves the cursor from a timer, never in the draw, and keeps unsent words", async () => {
     // Herdr throws when either is done while a page is drawn; the whole Dashboard then stays on its last picture.
     const d = await load("dashboard.js");

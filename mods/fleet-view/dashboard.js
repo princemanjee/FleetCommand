@@ -13,7 +13,7 @@ import {
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineCount, machineOnline, machineDegraded, otherCounts, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveHasProjects, liveWaiting, openDecisions, engineHas, planOld, plansPart,
-  button, currentSlug, fleetctlFor, fleetLabel, isEngineProject,
+  button, currentSlug, fleetctlFor, fleetLabel, fleetOrder, hostedFleet, isEngineProject,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { NOT_JOINED } from "./fleetroster.js";
@@ -443,11 +443,16 @@ function row(t, r, i) {
 // One line that asks for work in a project: `fleetctl ask` on the machine that holds it keeps the words as typed and
 // makes their Intake (questions, spec, tickets). Nothing is started from here.
 const A = (globalThis.__fvAsk ??= { input: null, slug: null, goal: false, pick: false, busy: false, focused: 0 });
-export const askProjects = (projects) => arr(projects).filter((p) => p && !p.loose && isEngineProject(p));
-// The project the next ask goes to: the one picked, else the one in view, else FleetCommand, else the first.
+// A window on the live store may never read the fleet list, so a container is known by its name too, as in livepages.js.
+const isBox = (fleet) => !isLocalFleet(fleet) && (hostedFleet(fleet) || /^fc-/.test(String(fleet)));
+// This machine's projects first, then the other machines', the test containers' last (task P29.SS1.SH1.T3).
+export const askProjects = (projects) => arr(projects).filter((p) => p && !p.loose && isEngineProject(p))
+  .sort((a, b) => Number(isLocalFleet(b.fleet)) - Number(isLocalFleet(a.fleet)) || Number(isBox(a.fleet)) - Number(isBox(b.fleet)) || fleetOrder(a.fleet, b.fleet));
+// The project the next ask goes to: the one picked, else the one in view, else FleetCommand on this machine, else on another
+// that is no test container, else the first of the list (this machine's first, when it has one).
 export function askProject(projects, picked, current) {
   const list = askProjects(projects);
-  return list.find((p) => p.slug === picked) ?? list.find((p) => p.slug === current) ?? list.find((p) => p.name === "FleetCommand") ?? list[0] ?? null;
+  return list.find((p) => p.slug === picked) ?? list.find((p) => p.slug === current) ?? list.find((p) => p.name === "FleetCommand" && !isBox(p.fleet)) ?? list[0] ?? null;
 }
 export const askCall = (sd, text, goal) => ({
   fleet: sd?.fleet ?? "local",
