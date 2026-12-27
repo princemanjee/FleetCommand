@@ -327,7 +327,7 @@ describe("a Task in progress", () => {
     expect(states()).toEqual({
       T1: "working",
       T2: "started, its agent is waiting for orders",
-      T3: "ready for you",
+      T3: "in review",
       T4: "started, its agent is asleep",
       T5: "started, no agent",
       B1: "working",

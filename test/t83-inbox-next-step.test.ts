@@ -41,6 +41,7 @@ import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { SESSION_EVENT } from "../src/native-session.ts";
 import { type ReportOptions, report } from "../src/report.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+import { proveBerth } from "./berth-work.ts";
 
 setDefaultTimeout(60_000);
 
@@ -395,7 +396,8 @@ describe("report done and paused", () => {
       expect(e?.message).toContain(messageForAgent(TASK, 2, long));
       expect(records(repo, "ship.report")).toHaveLength(0);
       expect(await hook(repo, event("PostToolUse"))).toBe(""); // given once
-      await report({ state, line: "finished" }, o);
+      const proof = state === "done" ? { proof: await proveBerth(berth) } : {};
+      await report({ state, line: "finished", ...proof }, o);
       expect(records(repo, "ship.report")).toHaveLength(1);
     });
 
@@ -432,7 +434,8 @@ describe("report done and paused", () => {
     const { repo, berth } = withBerth();
     await sendInbox(repo, TASK, "one");
     await cli(repo, noCore, "ack", TASK, "1");
-    await report({ state: "done", line: "x" }, reportOptions(berth));
+    const proof = await proveBerth(berth);
+    await report({ state: "done", line: "x", proof }, reportOptions(berth));
   });
 });
 
@@ -454,7 +457,8 @@ describe("nothing is dropped", () => {
     await expect(
       report({ state: "done", line: "x" }, reportOptions(berth)),
     ).rejects.toThrow("lost?");
-    await report({ state: "done", line: "x" }, reportOptions(berth));
+    const proof = await proveBerth(berth);
+    await report({ state: "done", line: "x", proof }, reportOptions(berth));
   });
 
   test("a message the core refused to type stays unread and is given at the next step", async () => {
