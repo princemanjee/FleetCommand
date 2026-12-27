@@ -3986,7 +3986,27 @@ A template may list `routes`, `class:model` entries, most capable first. `src/ro
 - **A `failed` report** is in that machine's ledger only. It reaches the other machines with the next dispatch of a laddered Task on that machine.
 - **What keeps a start off the ladder.** `--class` or `--model` naming another route, or a prepared model (`task prepare --model`): the template's own class is used and the result counts neither way.
 - **No other route is tried.** A step whose class is at its cap or signed out waits and says why.
-- **Limits.** `detail` merges as one value, so two machines that change the same item's `detail` before they sync can lose one of the changes. A Fighter launch uses the step but records no verdict, so only starts of rank `commander` move a ladder.
+- **Limits.** The `detail` of a Task that carries a retro key (`retro_due` or `retro`) merges key by key. Any other item's `detail` merges as one value, so two machines that change it before they sync can lose one of the changes. A Fighter launch uses the step but records no verdict, so only starts of rank `commander` move a ladder.
+
+### Retros (task P29.SS3.SH1.T2)
+
+`src/retro.ts` makes a retro. `src/retro-record.ts` holds what it leaves on the Task and the accept's rule.
+
+- **What owes one.** A `done` or `failed` report from a task's isolated copy marks the Task in the plan (`detail.retro_due`: the report's time, commit and state). A Fighter's report and a loop run that found nothing mark none. Reports made before this was installed have no mark, so those Tasks are not held.
+- **Who makes it.** The watcher of the machine that has the report, one at a time, on the route of the `retro` template (Haiku, low effort). The call runs `claude` on the owner's own login with no tools, no MCP servers and no settings, and has 180 seconds. What it reads is data, never orders.
+- **What is kept.** `detail.retro`, at most 6 KB, which travels with the plan. A second retro replaces the first. `.fleet/retros/<item>.md` in the project folder is a readable copy. A retro is written from the owner's words and a repository may be public, so it is never committed and never pushed.
+- **Fixes.** A `task` fix opens a Task in the same sprint. A `template` fix saves a project `trial` template, when there is an open Task to prove it on and it has no right that `builder` lacks. `lesson` fixes wait in their retros. A project has at most one open choice of them on the Decisions page, and the plan home offers the next when it is answered. A lesson that names one Task only is not offered.
+- **The accept.** `fleetctl task accept` and the automatic accepts read the plan alone. They wait while the retro of the last report is missing or its call failed, or while a defect has neither a fix commit nor a follow-up Task.
+- **Limits.** A machine that has not yet received the mark does not wait for a retro. On a machine other than the one the agent ran on, the accept also needs `--proof-override "<why>"`, because the done report is in the other machine's ledger. A plan home on an older version merges a Task's `detail` as one value and can lose one of two changes.
+
+What an operator runs:
+
+- `fleetctl retro show <item>` prints the retro, on any machine.
+- `fleetctl retro run <item>` makes it now: after a failed call, which is not tried again by itself, or for an item above a Task. On a machine without the report it reads origin's branch and the plan, and says what it could not read.
+- `fleetctl retro settle <item> <number> --fix <commit>` or `--follow-up <task>` settles a defect by its number. The commit must be on the Task's branch or the default branch, and the follow-up must be another Task of the plan.
+- `fleetctl task accept <task> <words> --retro-override "<why>"` accepts without waiting. The reason is kept on the Task and in the ledger.
+
+`FLEETCTL_NO_RETRO=1` stops the marks and the watcher's retros. The test preload sets it.
 
 ## A rule card per level (task P29.SS5.SH1.T1)
 

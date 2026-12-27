@@ -168,6 +168,8 @@ export function startCore(hc: string, fleetHome: string): GateCore {
   ])
     delete env[name];
   env.HC_SESSION = session;
+  // A practice run reports done too: no retro of it, which would call a real model (task P29.SS3.SH1.T2).
+  env.FLEETCTL_NO_RETRO = "1";
   env.FLEET_HOME = fleetHome;
   if (PLATFORM === "win32") env.LOCALAPPDATA = stateRoot;
   else env.XDG_STATE_HOME = stateRoot;
