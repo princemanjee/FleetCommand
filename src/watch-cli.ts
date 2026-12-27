@@ -5,11 +5,17 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { handleRecord } from "./alerts.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { withLedgerLock } from "./ledger.ts";
 import { selfCommand } from "./self-command.ts";
+import {
+  type CoreView,
+  coreView,
+  passText,
+  standingPass,
+} from "./standing-orchestrators.ts";
 import {
   markManualStop,
   readSupervisorState,
@@ -125,6 +131,7 @@ export async function ensureWatcher(
 export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | --ensure]
        fleetctl watch stop | status | restart
        fleetctl watch autostart [on | off | status]
+       fleetctl watch pass --once [--json]
        fleetctl watch supervisor [--json]
        fleetctl watch manual-stop <spacedock/agent>
        fleetctl watch reset-restarts <spacedock/agent>
@@ -139,6 +146,10 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | -
   --ensure      as --terminal, but first wait for herdr-core to answer, up to 12 hours, and leave a
                 watcher stopped with \`watch stop\` stopped (what the timer runs)
   stop          end the watcher and keep it stopped until it is started by hand (--terminal, hq)
+  pass --once   compare the orchestrators the plans need (an Admiral, Commodore or Captain for each
+                Planet, Space Station or Ship with a Task in flight) with those that run, queue a
+                wake for the level above each new difference, print the wakes and end. It starts and
+                stops no agent, and asks for a start only where the charter's [director] has start = true
   autostart     the timer that runs \`watch --ensure\` every 30 s while you are signed in, so a
                 watcher that ended is started again; install and upgrade turn it on`;
 
@@ -486,6 +497,8 @@ export async function runWatchCommand(
     /** The installed fleetctl a login item starts; undefined when there is none (a source checkout). */
     program?: string;
     autostart?: AutostartDeps;
+    /** What `watch pass` compares with; tests pass a stand-in. Default: herdr-core's list. */
+    standingCore?: () => Promise<CoreView>;
   },
 ): Promise<number> {
   const fleetHome = getFleetHome();
@@ -587,6 +600,30 @@ export async function runWatchCommand(
     } finally {
       session?.close();
     }
+  }
+  if (sub === "pass") {
+    const rest = args.slice(1).filter((a) => a !== "--json");
+    if (rest.length !== 1 || rest[0] !== "--once") {
+      o.err(WATCH_USAGE);
+      return 2;
+    }
+    let view: CoreView;
+    try {
+      view = await (o.standingCore ?? coreView)();
+    } catch (e) {
+      o.err(
+        `watch pass: herdr-core did not answer, so which orchestrators run is not known and no wake is queued: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return 1;
+    }
+    const r = await standingPass({
+      fleetHome,
+      spacedocks: listSpacedocks({ fleetHome }),
+      ...view,
+    });
+    if (args.includes("--json")) o.out(JSON.stringify(r, null, 2));
+    else for (const l of passText(r)) o.out(l);
+    return r.problems.length === 0 ? 0 : 1;
   }
   if (sub === "supervisor") {
     const json = args.length === 2 && args[1] === "--json";

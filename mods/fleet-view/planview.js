@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveReadingCount, liveReadingPlans, livePrioritizePlanet, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, ago, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, pause, liveReadingCount, liveReadingPlans, livePrioritizePlanet, selectProject, showCenter, liveValues, liveDownNote, liveDownBanner } from "./lib.js";
 import { asOfText } from "./chatsaved.js";
 import { noteLater } from "./drawpace.js";
 import { keepPlan, planLast } from "./planlast.js";
@@ -19,11 +19,12 @@ import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns, boardSign,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
+  commentsCall, commentCall, noteComments, commentRows, commentToast, commentTrouble,
 } from "./planmodel.js";
 import { planCtx, withEdits, editVersion, heldPlan, forgetPlan, priorityOf, GONE } from "./planedit.js";
 import { ROWS, moreRows, planSort, sortSwitch, offlineLine, readDrafts, wantFull, planRow, planCard, planRows, priorityChip, tight, cramped, rowMark, itemPanel, gonePanel, keepLabels, labelsFor, planSaved, canEdit, startEdit } from "./planeditview.js";
 
-const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
+const PANEL_TABS = [["detail", "Detail"], ["comments", "Comments"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
 // One state per spacedock (plan task 156: one state for every spacedock showed the first one's plan, or its
 // error, on all the others).
@@ -251,7 +252,8 @@ function board(o, host, t, p, s) {
           .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
           .child(div().text_color(pcolor).child(plabel))
           .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))))
-        .child(delegateRow(host, t, p, s, x)), x, () => selectTask(p, s, x.id));
+        .child(delegateRow(host, t, p, s, x))
+        .child(commentsLink(t, p, s, x)), x, () => selectTask(p, s, x.id));
     }))
     .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
       (_e, cx) => { (s.cards ??= {})[c.status] = (s.cards[c.status] ?? CARDS) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
@@ -300,6 +302,111 @@ function delegateRow(host, t, p, s, x) {
         .child(button(t, `mp-plan-dno-${x.id}`, "Cancel", (_e, cx) => { s.delegate = null; cx.notify(); }, { small: true, ghost: true })))));
 }
 
+// ---------------------------------------------------------------- comments (task P21.SS2.SH1.T2)
+/** The open card's comments are read again this often, so an agent's answer shows without a click. */
+export const COMMENTS_MS = 5000;
+const KIND_COLOR = { owner: "#6f9fd0", agent: OK, system: "#9aa3ad" };
+// The card's number travels with the Task's row, in the live copy as in `plan ls` (`comments`, src/livestore-keys.ts
+// taskValue), so no program is started for it. While the card's tab is open it is the rows shown there, and those stand
+// after it until the row's number moves: the window reads the store every 5 minutes or on a click, so the row may be the
+// older one. A row from an older fleetctl has none: null, and the card shows no number.
+function commentCount(s, x) {
+  if (demo()) return noteComments(x).length;
+  const c = s.comments?.[x.id], open = s.sel === x.id && s.tab === "comments";
+  if (c?.rows && (open || (typeof x.comments === "number" && x.comments === c.rowSaid))) return c.rows.length;
+  return typeof x.comments === "number" ? x.comments : null;
+}
+// The card's way to its comments: a click opens the panel on them.
+function commentsLink(t, p, s, x) {
+  const n = commentCount(s, x);
+  return button(t, `mp-plan-comments-${x.id}`, n ? `Comments (${n})` : "Comments", (_e, cx) => { selectTask(p, s, x.id, "comments"); cx.notify(); }, { small: true, ghost: true, iconName: "messages" });
+}
+async function loadComments(p, s, x) {
+  const c = ((s.comments ??= {})[x.id] ??= {});
+  if (demo()) { c.rows = noteComments(x); c.at = Date.now(); return; }
+  const r = await fc(p, commentsCall(x.id, rootOf(p)));
+  let list = null;
+  try { list = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { list = null; }
+  if (Array.isArray(list)) { c.rows = list; c.rowSaid = x.comments; c.error = null; } else c.error = r.err || "fleetctl gave no comments";
+  c.at = Date.now();
+}
+// Read when the tab is drawn and its last read is old; one timer wakes the next read, and none runs once the tab is left.
+function wantComments(p, s, x, cx) {
+  const c = ((s.comments ??= {})[x.id] ??= {});
+  const run = (c.run ??= {});
+  if (busy(run) || (c.at && Date.now() - c.at < COMMENTS_MS)) return;
+  runRefresh(run, cx, async (cx) => {
+    await loadComments(p, s, x);
+    cx.notify();
+    if (!demo()) cx.timer?.after?.(COMMENTS_MS + 50, (c2) => { if (s.sel === x.id && s.tab === "comments") (c2 ?? cx).notify(); });
+  });
+}
+function sendComment(p, s, id, cx) {
+  const box = s.commentBoxes?.[id];
+  const text = box?.value().trim();
+  if (!text || s.commenting) return;
+  if (demo()) { toast("Comment added", "Demo mode: nothing was sent.", "success"); return; }
+  s.commenting = true;
+  cx.notify();
+  cx.spawn(async (cx) => {
+    let kept = null;
+    try {
+      try { kept = await keepInput({ kind: "card-comment", where: rootOf(p) ?? p?.slug ?? null, to: String(id), task: String(id), text }); } catch (e) {
+        const what = "Your comment could not be kept on this computer, so it was not sent.";
+        (s.commentFail ??= {})[id] = { what, todo: "Check that the disk is not full. Your words are still in the box: press Comment to try again.", raw: String(e?.message ?? e) };
+        toast("Not kept, so not sent", "Your words are still in the box.", "error");
+        return;
+      }
+      // The same words sent again after a failure carry their first time: the first try may have saved them.
+      const t = s.commentTry?.id === id && s.commentTry.text === text ? s.commentTry : (s.commentTry = { id, text, at: new Date().toISOString() });
+      const r = await fc(p, commentCall(id, text, rootOf(p), t.at, kept));
+      if (r.ok) {
+        s.commentTry = null;
+        if (s.commentFail) delete s.commentFail[id];
+        sentOk(kept);
+        clearDraft(`plan-comment:${id}`, text);
+        box.set_value?.("");
+        toast(...commentToast(id, r.out));
+      } else { sentSuperseded(kept, `not sent (${r.err}); the words are still in the box`); const f = ((s.commentFail ??= {})[id] = commentTrouble(r.err, "send")); toast("Comment not sent", f.what, "error"); }
+      const x = s.model?.byId.get(id);
+      if (x) await loadComments(p, s, x);
+    } finally { s.commenting = false; cx.notify(); }
+  });
+}
+// A program's own message, closed until Details is clicked.
+function rawDetails(t, s, key, raw) {
+  const open = (s.commentRaw ??= new Set());
+  const on = open.has(key);
+  return v_flex().gap(2).items_start()
+    .child(button(t, `mp-plan-comment-raw-${key}`, on ? "Hide details" : "Details", (_e, cx) => { if (on) open.delete(key); else open.add(key); cx.notify(); }, { small: true, ghost: true }))
+    .when(on, (el) => el.child(div().w_full().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(raw)));
+}
+function commentsView(t, p, s, x, cx) {
+  wantComments(p, s, x, cx);
+  const c = s.comments[x.id];
+  const rows = commentRows(c.rows ?? noteComments(x));
+  const box = s.commentBoxes?.[x.id];
+  // A failed send says more than a failed read, while its words are still in the box.
+  const bad = (box?.value().trim() && s.commentFail?.[x.id]) || (c.error ? commentTrouble(c.error, "read") : null);
+  return v_flex().id("mp-plan-comments").gap(T.sp.md)
+    .when(Boolean(bad), (el) => el.child(v_flex().id("mp-plan-comment-error").gap(2)
+      .child(div().text_size(T.text.sm).text_color(BAD).whitespace_normal().child(bad.what))
+      .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(bad.todo))
+      .when(Boolean(bad.raw), (e) => e.child(rawDetails(t, s, x.id, bad.raw)))))
+    .when(rows.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child(c.at ? "No comments yet." : "Reading the comments…")))
+    .children(rows.map((r, i) => v_flex().id(`mp-plan-comment-${i}`).gap(2)
+      .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs)
+        .child(div().flex_none().size(T.dot).rounded_full().bg(KIND_COLOR[r.kind] ?? "#9aa3ad"))
+        .child(div().flex_1().min_w(0).truncate().font_medium().text_color(r.kind === "system" ? t.dim : t.foreground).child(r.who))
+        .child(div().flex_none().text_color(t.dim).child(ago(r.ts))))
+      .child(div().text_size(r.kind === "system" ? T.text.xs : T.text.sm).text_color(r.kind === "system" ? t.muted : t.foreground).whitespace_normal().child(r.text))
+      .when(Boolean(r.foot), (el) => el.child(div().text_size(r.warn ? T.text.sm : T.text.xs).text_color(r.warn ? t.foreground : t.dim).whitespace_normal().child(r.foot)))
+      .when(Boolean(r.raw), (el) => el.child(rawDetails(t, s, `${x.id}-${i}`, r.raw)))))
+    .when(Boolean(box), (el) => el.child(h_flex().id("mp-plan-comment-box").on_click(() => { try { box.focus(); } catch {} }).w_full().min_w(0).h(T.h.inputLg).px(8).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
+      .child(Input.new(box).flex_1().h(28).text_size(T.text.sm).text_color(t.foreground))))
+    .child(button(t, "mp-plan-comment-send", s.commenting ? "Sending…" : "Comment", (_e, cx) => sendComment(p, s, x.id, cx), { primary: true, small: true, iconName: "send" }));
+}
+
 // ---------------------------------------------------------------- task panel
 function runPanel(host, p, key, fn) {
   return (_e, cx) => cx.spawn(async (cx) => {
@@ -344,9 +451,16 @@ async function loadMessages(p, s) {
   try { rows = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { rows = null; }
   s.panel.messages = r.ok ? { rows: messageStateLines(rows) } : { error: r.err };
 }
-function selectTask(p, s, id) {
+function selectTask(p, s, id, tab = "detail") {
   s.sel = id;
-  s.tab = "detail";
+  s.tab = tab;
+  // One box per card, so words typed for one card never go to another.
+  const boxes = (s.commentBoxes ??= {});
+  if (!boxes[id] && s.model?.byId.get(id)?.level === "task") {
+    boxes[id] = InputState.new({ placeholder: "Comment on this card…" });
+    boxes[id].on?.("submit", (_e, cx) => sendComment(p, s, id, cx));
+    bindDraft(boxes[id], `plan-comment:${id}`);
+  }
   if (!s.input) {
     s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
     s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
@@ -361,7 +475,7 @@ function messageStates(t, m) {
   return v_flex().gap(2).children(m.rows.map((l, i) => div().id(`mp-plan-msg-${i}`).text_size(T.text.xs).text_color(t.foreground).whitespace_normal().child(l)));
 }
 
-function tabBody(host, t, p, s, x) {
+function tabBody(host, t, p, s, x, cx) {
   const root = rootOf(p);
   const st = s.panel;
   const out = (key, empty) => {
@@ -371,6 +485,7 @@ function tabBody(host, t, p, s, x) {
     return div().text_size(T.text.xs).text_color(v.error ? BAD : t.foreground).whitespace_normal().child(v.error ?? v.text);
   };
   if (s.tab === "detail") return detailView(t, s, x, p?.skillSources);
+  if (s.tab === "comments") return commentsView(t, p, s, x, cx);
   if (s.tab === "chat") {
     const send = (_e, cx) => sendChat(p, s, cx);
     return v_flex().gap(T.sp.md).child(div().text_size(T.text.xs).text_color(t.dim).child("Messages go to the Commander's steering inbox and survive a restart."))
@@ -418,8 +533,8 @@ function detailView(t, s, x, skillSources) {
 }
 
 // The panel of the open item, whatever its level: its title, full details, priority and Edit (planeditview.js), and below them
-// a Task's run, chat, changes, terminal and merge, or a work item's run.
-function itemPanelView(host, o, t, p, s, x) {
+// a Task's run, comments, chat, changes, terminal and merge, or a work item's run.
+function itemPanelView(host, o, t, p, s, x, cx) {
   const path = pathNames(s.view, x);
   const tabs = x.level === "task" ? PANEL_TABS : PANEL_TABS.slice(0, 1);
   if (x.level !== "task") s.tab = "detail";
@@ -427,7 +542,7 @@ function itemPanelView(host, o, t, p, s, x) {
     .when(tabs.length > 1, (el) => el.child(h_flex().gap(T.sp.lg).children(tabs.map(([k, label]) => div().id(`mp-plan-tab-${k}`).cursor_pointer().h(T.h.rowDense)
       .text_size(T.text.sm).font_medium().text_color(s.tab === k ? t.foreground : t.muted)
       .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label)))))
-    .child(tabBody(host, t, p, s, x));
+    .child(tabBody(host, t, p, s, x, cx));
   const c = countsOf(s.view, x.id);
   return itemPanel(o, t, x, { path: path.map((n) => `${n.name} ${n.title}`).join(" › "), status: [TASK_EN[x.status] ?? x.status, TASK_COLOR[x.status] ?? "#9aa3ad"],
     progress: extra || !c.total ? "" : `${c.done} of ${c.total} ${c.total === 1 ? "task" : "tasks"} done`, extra });
@@ -439,7 +554,7 @@ function takePlanCommand(now = Date.now()) {
   const pc = shared("mp.planCmd");
   if (!pc) return null;
   setShared("mp.planCmd", null);
-  return now - Number(pc.at) < 15000 ? { id: String(pc.id), edit: Boolean(pc.edit) } : null;
+  return now - Number(pc.at) < 15000 ? { ...pc, id: String(pc.id), edit: Boolean(pc.edit) } : null;
 }
 // Task P10.SS1.SH1.T230 (timing): what the Plan tab last drew, for a check to time it: shared "mp.planDraw" with the Planets
 // drawn and whether the plan is still being read. Written only when that changes.
@@ -510,11 +625,22 @@ export function planTab(host, t, p, cx) {
   if (!s.model) return (s.error ? null : last()) ?? planNone(planMissing(host, t, p, s));
   planSeen("plan");
   // A "plan-open" command (palette.js) selects its task as a click on its row would, once the model holds it (T230).
-  const cmd = takePlanCommand(), pc = cmd?.id;
-  if (cmd) s.wantEdit = cmd.edit ? pc : null;
-  if (pc && s.model.byId.has(pc)) {
+  const pc = takePlanCommand();
+  if (pc) s.wantEdit = pc.edit ? pc.id : null;
+  if (pc && s.model.byId.has(pc.id)) {
     // A Planet opened from the palette is expanded as its row's click would, and its tasks are read ahead (T230).
-    if (s.model.byId.get(pc).level === "epic") { s.open.add(pc); livePrioritizePlanet(p.name, pc); } else selectTask(p, s, pc);
+    if (s.model.byId.get(pc.id).level === "epic") { s.open.add(pc.id); livePrioritizePlanet(p.name, pc.id); } else {
+      s.sel = pc.id;
+      s.tab = pc.tab ?? "detail";
+      // The boxes are made after this draw: an InputState made while drawing throws.
+      cx.spawn(async (cx) => {
+        if (typeof cx?.sleep === "function") await cx.sleep(1); else await null;
+        selectTask(p, s, pc.id, pc.tab);
+        // "plan-comment-details" opens the error's raw text, as a click on Details does.
+        if (pc.details) (s.commentRaw ??= new Set()).add(pc.id);
+        cx.notify();
+      });
+    }
   }
   planDrawn(p, s, reading);
   if (!reading && !demo()) {
@@ -531,7 +657,7 @@ export function planTab(host, t, p, cx) {
   if (s.wantEdit && canEdit(o, s.wantEdit)) { const id = s.wantEdit; s.wantEdit = null; cx?.timer?.after?.(1, (cx) => startEdit(o, id, cx)); }
   const x = s.sel ? s.view.byId.get(s.sel) : null;
   const scope = s.scope ? s.view.byId.get(s.scope) : null;
-  const panel = x ? itemPanelView(host, o, t, p, s, x) : s.sel ? gonePanel(o, t) : null;
+  const panel = x ? itemPanelView(host, o, t, p, s, x, cx) : s.sel ? gonePanel(o, t) : null;
   // The panel stands beside the page where the page has room for it (workspace.js takeSide), else beside the tree.
   const aside = Boolean(panel && host.takeSide);
   if (aside) { host.takeSide(); host.side = panel; }

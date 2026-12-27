@@ -88,6 +88,7 @@ import { storeDir } from "./livestore-users.ts";
 import { planGateOf } from "./plan-gate.ts";
 import { planPath, readPlan } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
+import { planCommentCounts, showsOnCard } from "./task-comments.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 type BerthRow = Pick<Berth, "task" | "branch" | "path">;
@@ -240,10 +241,11 @@ const idOf = (b: string, k: string): string => `${b}/${k}`;
 export function planHashes(
   where: { machine: string; spacedock: string },
   plan: unknown,
+  counts?: Record<string, number>,
 ): { changes: KeyChange[]; keys: Record<string, string> } {
   const changes: KeyChange[] = [];
   const keys: Record<string, string> = {};
-  for (const ch of planChanges(where, null, plan))
+  for (const ch of planChanges(where, null, plan, counts))
     if (ch.op === "put") {
       keys[idOf(ch.bucket, ch.key)] = hash(ch.value);
       changes.push(ch);
@@ -865,6 +867,7 @@ class LiveFeed implements Feed {
           if (r.ok) records.push(r.record);
           else this.o.log?.(`live store: skipped an invalid line in ${ledger}`);
         }
+        if (records.some(showsOnCard)) this.counted.delete(planPath(s.path));
         const changes = await this.changesOf(c, where, records);
         await this.send(c, changes);
         // Only now, with every put confirmed, does the position move.
@@ -902,6 +905,12 @@ class LiveFeed implements Feed {
     return this.hashesRead.hashes;
   }
 
+  /**
+   * The plans whose rows carry their Tasks' comment counts as the ledger has them now (task P21.SS2.SH1.T2). A report or
+   * an acceptance is in the ledger only, so the plan is gone over again after one, and once after each start.
+   */
+  private readonly counted = new Set<string>();
+
   private async plans(c: FeedStore): Promise<void> {
     const file = join(this.dir, PLAN_HASHES_FILE);
     const docks = (
@@ -918,7 +927,8 @@ class LiveFeed implements Feed {
       }
       const all = this.planHashesOf(file);
       const kept = all[pf];
-      if (kept !== undefined && kept.mtimeMs === mtimeMs) continue;
+      const written = kept?.mtimeMs !== mtimeMs;
+      if (!written && this.counted.has(pf)) continue;
       let plan: unknown;
       try {
         plan = JSON.parse(readFileSync(pf, "utf8"));
@@ -930,7 +940,7 @@ class LiveFeed implements Feed {
         kept?.mtimeMs === COMPARE
           ? await this.planHeld(c, where.spacedock)
           : (kept?.keys ?? {});
-      const all0 = planHashes(where, plan);
+      const all0 = planHashes(where, plan, planCommentCounts(s.path, plan));
       const now = all0.keys;
       const changes: KeyChange[] = all0.changes.filter(
         (ch) =>
@@ -953,7 +963,8 @@ class LiveFeed implements Feed {
           readJson<Positions>(join(this.dir, POSITIONS_FILE), {}),
           next,
         );
-      writeJson(file, next);
+      if (written || changes.length > 0) writeJson(file, next);
+      this.counted.add(pf);
     }
   }
 

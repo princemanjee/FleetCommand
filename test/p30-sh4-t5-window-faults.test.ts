@@ -11,7 +11,7 @@
 //   7. The First Mate's chat was empty on its own page.
 //   8. A group "repo" with one agent stood in the Agents explorer.
 //   9. "0 waiting for orders" stood beside about 20 idle agents.
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -46,6 +46,14 @@ beforeAll(async () => {
   side = await import(url("sidebar.js"));
   limits = await import(url("limitstext.js"));
   counts = await import(url("counts.js"));
+});
+
+// The next test file of the process finds no page, space or terminal of this one.
+afterAll(() => {
+  resetSharedStore();
+  setSpacesList([]);
+  setPanesList([]);
+  setTerminalsList([]);
 });
 
 /** A drafts store over memory, written at once. */

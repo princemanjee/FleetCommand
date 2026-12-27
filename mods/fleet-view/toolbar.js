@@ -325,6 +325,11 @@ export function brandFit({ w, dots, zoom = 1 }) {
 export const CRUMBS_NARROW = 1000;
 export const crumbsShown = (items, w) => (items.length >= 3 && Number.isFinite(w) && w > 0 && w < CRUMBS_NARROW ? items.slice(1) : items);
 export const headerTwoRows = (w) => Number.isFinite(w) && w > 0 && w < HEADER_NARROW;
+// Task P30.SS2.SH4.T8: the full chat leaves the page a few pixels, and its button slides it there and back. The header chose
+// its rows by such a width, and nothing drew it again once the page was wide: it stood in two rows for seconds. So a width
+// counts once it has stood this long, never while the chat covers the page, and a new one draws the header again.
+const HEADER_SETTLE_MS = 250;
+const pageCovered = () => Boolean(shared("mp.chatFull")) && chatState() === "open";
 function layoutPxOf(id) {
   try {
     const walk = function walk(n) { if (!n || typeof n !== "object") return null; if (n.id === id) return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return walk(n.root); };
@@ -391,6 +396,16 @@ export class Header {
     if (Math.abs(cur - px) < 1) return;
     this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
+  }
+
+  // The window told the header's size: kept once it has settled (HEADER_SETTLE_MS).
+  sized(size, cx) {
+    this.lastSize = size;
+    cx.timer.after(HEADER_SETTLE_MS, (cx) => {
+      if (this.lastSize !== size || pageCovered() || tourSizes().header?.w === size.width) return;
+      measure("header")(size);
+      cx.notify();
+    });
   }
 
   ref(v) {
@@ -597,7 +612,7 @@ export class Header {
     return h_flex().id("mp-header").size_full().px(T.sp.xl).gap(T.sp.lg).items_center().bg(t.canvas).text_color(t.foreground)
       .border_b_1().border_color(t.border)
       .when(Boolean(KHs(this).fh), (el) => el.track_focus(KHs(this).fh)).key_context("HvHeader").on_key_down((e, cx) => this.key(e, cx))
-      .on_size_change(measure("header"))
+      .on_size_change((size, cx) => this.sized(size, cx))
       .on_hover((h, cx) => { if (this.hover !== h) { this.hover = h; cx.notify(); } })
       .when(collapsed && window().buttons, (el) => el.child(windowDots(t, this.hover, "mp-h")))
       .when(this.two, (el) => el.flex_wrap().content_center().gap_y(T.sp.xs))
