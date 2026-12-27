@@ -93,17 +93,17 @@ The screens use Starfleet names. The commands and docs often use plain words. Th
 | isolated copy | Berth |
 | epic, feature, sprint | Planet, Space Station, Ship |
 
-The full list is in [the Glossary](../../glossary.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. `fleetctl chain` prints it.
+The full list is in [the Glossary](../../glossary.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, Director, First Mate, Admiral, Commodore, Captain, Commander, Fighter. `fleetctl chain` prints it.
 
 ### Which version am I running?
 
 Run `fleetctl --version`. It prints the release, then the build's commit and date:
 
 ```text
-0.10.2 (3210c34 2026-12-16)
+0.10.3 (3210c34 2026-12-16)
 ```
 
-A run from a source checkout prints `0.10.2 (source checkout)`.
+A run from a source checkout prints `0.10.3 (source checkout)`.
 
 ### Where does FleetCommand keep its files?
 
@@ -486,7 +486,7 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **Dollars wasted** — [What is the Dollars wasted tile?](#what-is-the-dollars-wasted-tile), [Why does Dollars wasted say there is no failure log on the Mac?](#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac)
 - **Documents folder (Mac)** — [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
 - **fleet home** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files), [Where is the fleet home on a Mac?](#where-is-the-fleet-home-on-a-mac), [Where is the fleet home on a PC?](#where-is-the-fleet-home-on-a-pc)
-- **--fleet** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
+- **`--fleet`** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
 - **FLEET_UI_TESTS** — [Do tests open windows on my desktop?](#do-tests-open-windows-on-my-desktop)
 - **FLEET_HOME** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
 - **fleetctl.exe.old** — [What is fleetctl.exe.old?](#what-is-fleetctlexeold)

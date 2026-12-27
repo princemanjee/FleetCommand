@@ -1,10 +1,13 @@
 # Chain of command: design write-up for the Fleet Admiral's approval
 
-Status: proposal. Nothing here is built and nothing is recorded as decided. This covers
-P9.SS1.SH2.T4 (the chain of command) and P9.SS1.SH2.T5 (agents talk through logs the owner can
-see; status is read from what is surfaced, fast). Where there is a real choice, the options are
-given with a recommendation. The Fleet Admiral approves, changes or rejects each recommendation;
-only then is the new course recorded in `docs/decisions.md` and the contracts rewritten.
+Status: the proposal as it was written, kept for the record. The chain of command has been
+built since, under decisions D18, D31 and D34 (`docs/decisions.md`), and differs from this
+proposal: the ranks today are Orchestrator, Director, First Mate, Admiral, Commodore, Captain,
+Commander and Fighter. `fleetctl chain` prints them, and section 12 of the
+[Technical Manual](../manuals/technical/README.md) describes how orders and reports flow. Where
+the text below says that something is not built, or gives a choice to be made, it describes the
+time of writing. It covers P9.SS1.SH2.T4 (the chain of command) and P9.SS1.SH2.T5 (agents talk
+through logs the owner can see; status is read from what is surfaced, fast).
 
 ## 0. What the owner asked for, and what already exists
 
