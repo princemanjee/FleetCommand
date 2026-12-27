@@ -64,6 +64,7 @@ const HOOKS = {
   tooltip: (el, x) => { if (typeof x === "string") rec(el).tip = x; },
   open: (el, x) => { rec(el).open = Boolean(x); },
   cursor_not_allowed: (el) => { mark(el).off = true; },
+  track_focus: (el, x) => { rec(el).focus = x; },
   key_context: (el, x) => { rec(el).context = String(x); },
   on_click: (el, f) => { mark(el).click = f; },
   on_mouse_down: (el, button, f) => { const r = rec(el); if (!onlyStops(f)) mark(el); (r.down ??= {})[button] = f; },
@@ -238,6 +239,8 @@ function act(e, job, cx, waits) {
   }
   if (c.kind === "list") { const p = r.item(String(job.key ?? ""), insideOnly(cx)); if (typeof p?.then === "function") waits.push(p); return; }
   if (c.kind === "keys") {
+    // Keys go to the part that has the keyboard, and the pages look whether they have it.
+    try { r.focus?.focus(); } catch {}
     const chord = String(job.key ?? "");
     const parts = chord.split("-");
     const key = parts.pop() || "-";

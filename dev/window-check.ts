@@ -2228,7 +2228,7 @@ local_allowed = false
       };
       /** The controls a step names, waited for: a page may still be reading. */
       const waitFor = async (step: Step): Promise<Control[]> => {
-        for (const until = Date.now() + 8000; ; await sleep(250)) {
+        for (const until = Date.now() + 5000; ; await sleep(250)) {
           const found = findAll(await look(), step);
           if (found.length > 0 || Date.now() > until) return found;
         }
@@ -2248,8 +2248,15 @@ local_allowed = false
         name: string;
         tip?: string;
         unless?: string;
+        filled?: string;
       }[] = [
         { part: "lights", name: "mp-logo-rail" },
+        // Escape empties the side list's filter, where something stands in it.
+        {
+          part: "sidebar",
+          name: "key:hv_tree_esc",
+          filled: "field:Filter",
+        },
         { part: "chat", name: "mp-chat-expand" },
         { part: "chat", name: "mp-chat-full", tip: "Restore width" },
         { part: "chat", name: "mp-chat-filter" },
@@ -2271,17 +2278,20 @@ local_allowed = false
         await sleep(300);
         // An earlier press may have folded the side list or the chat, or left another conversation or a filter in it.
         if (!spec.id.startsWith("project-")) return;
+        await sleep(300);
         for (const back of AS_OPENED) {
-          const found = findAll(await words(), back)[0];
+          const now = await look();
+          const found = findAll(now, back)[0];
           if (
             found === undefined ||
             (back.tip && found.tip !== back.tip) ||
-            (back.unless && found.tip?.includes(back.unless))
+            (back.unless && found.tip?.includes(back.unless)) ||
+            (back.filled &&
+              !findAll(now, { part: back.part, name: back.filled })[0]?.value)
           )
             continue;
           await press({ part: back.part, name: found.name });
           await sleep(300);
-          await look();
         }
       };
       const at = {
@@ -2326,9 +2336,15 @@ local_allowed = false
             },
           ];
           for (const [i, step] of steps.entries()) {
-            const found = await waitFor(step);
-            const control = found[0];
             const last = i === steps.length - 1;
+            // A name with `*` also fits controls that have a line of their own: those are not this line's.
+            const found = (await waitFor(step)).filter(
+              (c) =>
+                !last ||
+                name !== rule.name ||
+                ruleFor(id, step.part, c)?.name === rule.name,
+            );
+            const control = found[0];
             if (control === undefined) {
               if (last) row.notSeen.push(rule);
               else
@@ -2433,7 +2449,12 @@ local_allowed = false
             !row.skipped.some((s) => s.rule === rule)
           )
             row.notSeen.push(rule);
-        row.unwritten = unwritten(id, shots);
+        // The frame's presses are judged by the frame's lines: what the page under it draws is that page's row's.
+        const own =
+          id === "frame"
+            ? "none"
+            : captures[0]?.parts.find((p) => p.part.startsWith("view "))?.part;
+        row.unwritten = unwritten(id, shots, RULES, own);
         const wrong = row.pressed.filter((p: Pressed) => p.wrong.length > 0);
         note(
           `${id}: ${row.pressed.length} controls pressed, ${wrong.length} did not do what is written; ${row.skipped.length} kinds not pressed; ${row.unwritten.length} with no written expectation`,

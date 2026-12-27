@@ -154,16 +154,22 @@ export function findAll(
     .filter((c) => named(step.name, c.name));
 }
 
-/** The controls of these pictures that have no line, each once. A part the layout hides is on no picture. */
+/**
+ * The controls of these pictures that have no line, each once. A part the layout hides is on no picture. `own` is the
+ * window's name for the page itself: a press may lead to another page, whose buttons are its own row's.
+ */
 export function unwritten(
   page: string,
   shots: Capture[],
   rules: ButtonRule[] = RULES,
+  own?: string,
 ): { part: string; control: Control }[] {
   const out = new Map<string, { part: string; control: Control }>();
   for (const c of shots)
     for (const p of c.parts) {
       if (c.hidden?.includes(roleOf(p.part))) continue;
+      if (roleOf(p.part) === "view" && own !== undefined && p.part !== own)
+        continue;
       for (const control of p.controls ?? [])
         if (ruleFor(page, p.part, control, rules) === undefined)
           out.set(`${roleOf(p.part)}|${control.name}`, {
@@ -587,7 +593,163 @@ const wide = at("sidebar", "mp-act-decisions");
 /** Texts of the made-up fleet that say which list or page is there. */
 const TEAM_ASKED = "When will the delivery date show on the order page?";
 const SHOP_AGENT = "cmd-p1.ss1.sh1.t3";
-const palette = at("lcars-bottom", "lcars-palette");
+const palette = at("sidebar", "mp-search-k");
+const EDITOR =
+  "it starts the editor of the person using this computer in a terminal, with their own files: no picture of it may be taken";
+const AGENT =
+  "it starts a real agent on the account of the person using this computer";
+
+// ---- the dialogs that open from the frame: a new Task, a new agent, the project's name
+const newTask = at("header", "mp-h-task");
+const newAgent = at("header", "mp-h-agent");
+const rename = [at("header", "mp-h-more"), at("pmenu", "mp-pm-rename")];
+const TITLE = "field:Deploy API to staging";
+const form = (
+  name: string,
+  what: string,
+  see: string,
+  after: After,
+  more: More = {},
+) => frame("form", name, what, see, after, { first: [newTask], ...more });
+const FORMS: ButtonRule[] = [
+  form(
+    "keys:mp-form",
+    "The Escape key in a dialog",
+    "The dialog closes; nothing is kept.",
+    { closes: "form" },
+    { key: "escape" },
+  ),
+  form("mp-f-cancel", '"Cancel" in a dialog', "The dialog closes.", {
+    closes: "form",
+  }),
+  form(
+    "mp-f-dd-spacedock",
+    "The project of the new Task",
+    "The list of projects opens.",
+    { at: "form", shows: ["sample-docs"], changes: "form" },
+  ),
+  form(
+    "mp-f-dd-spacedock-*",
+    "A project of that list",
+    "The list closes and the project stands in the field.",
+    { opens: "form", changes: "form" },
+    { first: [newTask, at("form", "mp-f-dd-spacedock")] },
+  ),
+  form(
+    "mp-f-dd-for",
+    "The agent of the new Task",
+    "The list of agents opens.",
+    { changes: "form" },
+  ),
+  form(
+    "mp-f-dd-for-*",
+    "An agent of that list",
+    "The list closes and the agent stands in the field.",
+    { opens: "form", changes: "form" },
+    { first: [newTask, at("form", "mp-f-dd-for")] },
+  ),
+  form(
+    "mp-f-seg-kind-epic",
+    '"Planet" in the form for a Task',
+    "The form is for a Planet.",
+    { changes: "form" },
+  ),
+  form(
+    "mp-f-seg-kind-task",
+    '"Task" in the form for a Task',
+    "The form is for a Task again.",
+    { changes: "form" },
+    { first: [newTask, at("form", "mp-f-seg-kind-epic")] },
+  ),
+  form(
+    "mp-f-seg-*",
+    "A choice in the form: the priority, the column, the risk",
+    "The form stays open and the choice is lit.",
+    { opens: "form" },
+    { each: true },
+  ),
+  form(
+    "mp-f-more",
+    '"More options"',
+    "The Ship, the machine, what it waits for and the source are shown.",
+    { at: "form", changes: "form", shows: ["Waits for"] },
+  ),
+  form(
+    "field:Details, links, what done looks like",
+    "The description of the new Task",
+    "The words stand in the field.",
+    { opens: "form" },
+    { text: "The price stands on the order page." },
+  ),
+  form(
+    TITLE,
+    "The title of the new Task",
+    "The words stand in the field.",
+    { opens: "form" },
+    { text: "Show the price on the order page" },
+  ),
+  form(
+    "mp-f-ok",
+    "The button that keeps a new Task, with a title",
+    "The dialog closes and the Task is in the plan.",
+    {
+      closes: "form",
+      fleetctl: {
+        args: ["task", "ls", "--json"],
+        has: "Show the price on the order page",
+      },
+    },
+    {
+      first: [
+        newTask,
+        at("form", TITLE, { text: "Show the price on the order page" }),
+      ],
+      wait: 15,
+    },
+  ),
+  form(
+    "mp-ch-*",
+    "A choice in the form for a new agent: the project, one or a team, the program",
+    "The form stays open and the choice is lit.",
+    { opens: "form" },
+    { first: [newAgent], each: true },
+  ),
+  form(
+    "field:deploy-agent",
+    "The name of the new agent",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [newAgent], text: "sample-helper" },
+  ),
+  form(
+    "field:Handles deployments and CI/CD",
+    "What the new agent does",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [newAgent], text: "Reads the orders" },
+  ),
+  form(
+    "field:What should the agent (or team) do?",
+    "What the new agent is told",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: [newAgent], text: "Read the orders of today." },
+  ),
+  form(
+    "field:text",
+    "The project's name in its form",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: rename, text: "sample-shop" },
+  ),
+  form(
+    "field:long text",
+    "The project's description in its form",
+    "The words stand in the field.",
+    { opens: "form" },
+    { first: rename, text: "The shop of the check." },
+  ),
+];
 const FRAME: ButtonRule[] = [
   // ---- the icons at the left
   opens("tasks-page", "Tasks", "tasks-page"),
@@ -603,7 +765,13 @@ const FRAME: ButtonRule[] = [
   opens("bugs", "Bugs", "bugs"),
   opens("map", "Agent map", "map"),
   opens("topology", "Fleet topology", "topology"),
-  opens("settings", "Settings", "settings"),
+  frame(
+    "sidebar",
+    "mp-act-settings",
+    'The wheel at the bottom of the icons, "Settings"',
+    "Herdr's own settings open over the page.",
+    { overlay: "frame-settings" },
+  ),
   frame(
     "sidebar",
     "mp-act-vms",
@@ -704,13 +872,6 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "sidebar",
-    "mp-tr-chev-*",
-    "The arrow before a line of the side list",
-    "The line's own lines are shown or hidden.",
-    { changes: "sidebar" },
-  ),
-  frame(
-    "sidebar",
     "mp-tr-p:local:sample-docs",
     "A project in the side list",
     "Its page opens.",
@@ -722,13 +883,6 @@ const FRAME: ButtonRule[] = [
     "A project of the second machine in the side list",
     "Its page opens.",
     { page: "project", at: "header", shows: ["sample-site"] },
-  ),
-  frame(
-    "sidebar",
-    "mp-tr-fl:*",
-    "A fleet in the side list",
-    "Its projects are shown or hidden.",
-    { changes: "sidebar" },
   ),
   frame(
     "sidebar",
@@ -753,6 +907,97 @@ const FRAME: ButtonRule[] = [
     "The page of all machines opens.",
     { page: "machines" },
     { first: [at("sidebar", "mp-act-vms")] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-p:local:sample-shop",
+    "The project that is open, in the side list",
+    "Its page is there, and its own lines are shown under it.",
+    { page: "project", at: "sidebar", shows: ["Tasks"] },
+  ),
+  ...(
+    [
+      ["overview", "project/overview"],
+      ["agents", "project/agents"],
+      ["tasks", "project/tasks"],
+      ["epics", "project/epics"],
+      ["machines", "project/machines"],
+      ["activity", "project/activity"],
+      ["plan", "project/plan"],
+      ["board", "project/board"],
+      ["prs", "project/prs"],
+    ] as const
+  ).map(([view, page]) =>
+    frame(
+      "sidebar",
+      `mp-tr-p:*/${view}`,
+      `The line "${view}" under a project`,
+      "That view of the project opens.",
+      { page },
+      { first: [at("sidebar", "mp-tr-p:local:sample-docs")] },
+    ),
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-agt:templates",
+    '"Templates" over the agents',
+    "The page Templates opens.",
+    { page: "templates" },
+    { first: [agents] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-agt:limits",
+    '"Limits" over the agents',
+    "The page Limits opens.",
+    { page: "limits" },
+    { first: [agents] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-ag:*",
+    "An agent in the side list",
+    "Its own page opens.",
+    { page: "project/agent" },
+    { first: [agents] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-agp:*asleep",
+    '"Asleep" under the agents',
+    "The agents that sleep are listed.",
+    { changes: "sidebar" },
+    { first: [agents] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-agp:*",
+    "A project over its agents in the side list",
+    "Its agents are shown or hidden.",
+    { changes: "sidebar" },
+    { first: [agents] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-chev-*",
+    "The arrow before a line of the side list",
+    "The line's own lines are shown or hidden.",
+    { changes: "sidebar" },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-fl:sample-pc",
+    "The second machine in the side list",
+    "Its project is hidden.",
+    { at: "sidebar", lacks: ["sample-site"] },
+  ),
+  frame(
+    "sidebar",
+    "mp-tr-fl:local",
+    "This computer in the side list",
+    "Its projects are hidden, and shown again by the next press.",
+    { at: "sidebar", shows: ["sample-docs"] },
+    { first: [at("sidebar", "mp-tr-fl:local")] },
   ),
   // ---- the header
   frame(
@@ -831,14 +1076,6 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "header",
-    "mp-crumb-2",
-    "The last word of the path of an agent's page",
-    "The project's agents open.",
-    { page: "project/agents" },
-    { skip: "it stands on an agent's page only, and is pressed there" },
-  ),
-  frame(
-    "header",
     "mp-h-task",
     '"New task" in the header',
     "The form for a new Task.",
@@ -863,8 +1100,56 @@ const FRAME: ButtonRule[] = [
     "mp-h-pause",
     '"Pause spacedock" in the header',
     "The project is paused, and the same button resumes it.",
-    { changes: "header" },
-    { wait: 10 },
+    {
+      changes: "header",
+      fleetctl: {
+        args: ["spacedock", "show", "sample-shop", "--json"],
+        has: "paused",
+      },
+    },
+    { wait: 20 },
+  ),
+  ...(
+    [
+      ["mp-h-dnew", "dash", "New project", "a new project"],
+      ["mp-h-clip", "clipboard", "Add snippet", "a snippet"],
+      ["mp-h-secret", "tokens", "Add secret", "a secret"],
+      ["mp-h-anew", "assimilations", "New Assimilation", "an Assimilation"],
+      ["mp-h-bug", "bugs", "Report a bug", "a bug"],
+    ] as const
+  ).map(([id, icon, label, what]) =>
+    frame(
+      "header",
+      id,
+      `"${label}" in the header`,
+      `The form for ${what}.`,
+      { opens: "form" },
+      { first: [at("sidebar", `mp-act-${icon}`)] },
+    ),
+  ),
+  frame(
+    "header",
+    "mp-h-vssh",
+    '"Open editor + terminal" on a machine\'s page',
+    "An editor on that machine.",
+    {},
+    { skip: EDITOR },
+  ),
+  frame(
+    "header",
+    "mp-h-amore",
+    '"Agent actions" on an agent\'s page',
+    "The list of what can be done with the agent.",
+    { opens: "palette" },
+    { first: [agents, at("sidebar", "mp-tr-ag:*")] },
+  ),
+  frame(
+    "header",
+    "mp-crumb-2",
+    "The last word but one of the path of an agent's page",
+    "The project's agents open.",
+    { page: "project/agents" },
+    { first: [agents, at("sidebar", "mp-tr-ag:local:sample-shop:*")] },
   ),
   // ---- the menu of the project
   frame(
@@ -885,21 +1170,13 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "pmenu",
-    "mp-pm-docs",
-    '"Regenerate AGENTS.md"',
-    "The menu closes and a notice says it was done.",
-    { closes: "pmenu", shows: ["AGENTS.md regenerated"] },
-    { first: [at("header", "mp-h-more")], wait: 10 },
-  ),
-  frame(
-    "pmenu",
     "mp-pm-delete",
     '"Delete project"',
     "It asks once more and deletes nothing.",
     {
       at: "pmenu",
       shows: ["Click again to delete"],
-      fleetctl: { args: ["ls"], has: "sample-shop" },
+      fleetctl: { args: ["spacedock", "ls", "--json"], has: "sample-shop" },
     },
     { first: [at("header", "mp-h-more")] },
   ),
@@ -951,7 +1228,7 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "chat",
-    "mp-cr-*",
+    "mp-cr-cmd-*",
     "An agent on the strip",
     "The chat opens with that agent's lines.",
     { at: "chat", shows: [SHOP_AGENT], changes: "chat" },
@@ -1025,7 +1302,7 @@ const FRAME: ButtonRule[] = [
   ),
   frame(
     "chat",
-    "mp-cs-*",
+    "mp-cs-cmd-*",
     "An agent on the strip beside the chat",
     "That agent's own lines.",
     { at: "chat", changes: "chat", shows: [SHOP_AGENT] },
@@ -1089,6 +1366,30 @@ const FRAME: ButtonRule[] = [
       ],
       wait: 8,
     },
+  ),
+  frame(
+    "chat",
+    "mp-chat-fm",
+    'The "→ First Mate" over the chat, with its ×',
+    "The team's chat is back.",
+    { at: "chat", shows: [TEAM_ASKED] },
+    { first: [at("chat", "mp-chat-to-first-mate")] },
+  ),
+  frame(
+    "chat",
+    "mp-chat-fm-term",
+    "The terminal button over the Orchestrator's chat, with none running",
+    "A notice says that it is not running and how to start it.",
+    { shows: ["The Orchestrator is not running"] },
+    { first: [at("chat", "mp-chat-to-orchestrator")] },
+  ),
+  frame(
+    "chat",
+    "mp-chat-start-mate",
+    '"Start the First Mate" in the chat',
+    "A First Mate starts.",
+    {},
+    { skip: AGENT },
   ),
   // ---- the bar at the bottom of the page
   frame(
@@ -1196,8 +1497,8 @@ const FRAME: ButtonRule[] = [
     "lcars-bottom",
     "lcars-palette",
     '"⌘ SHIFT P" in the bottom line',
-    "The command list opens.",
-    { opens: "palette" },
+    "Herdr's own command list opens.",
+    { overlay: "palette" },
   ),
   frame(
     "lcars-bottom",
@@ -1318,6 +1619,55 @@ const FRAME: ButtonRule[] = [
     { at: "palette", changes: "palette", shows: ["Decisions"] },
     { first: [palette], text: "decisions" },
   ),
+  frame(
+    "palette",
+    "key:hv_pal_go",
+    "Enter in the command list",
+    "The marked line is carried out and the list closes.",
+    { closes: "palette", page: "decisions" },
+    { first: [palette, at("palette", "field:*", { text: "decisions" })] },
+  ),
+  frame(
+    "palette",
+    "key:hv_pal_drill",
+    "The arrow right in the command list",
+    "What can be done with the marked project is listed.",
+    { opens: "palette", changes: "palette" },
+    { first: [palette, at("palette", "field:*", { text: "sample-docs" })] },
+  ),
+  frame(
+    "palette",
+    "hvpl-drill-*",
+    '"Actions" on the marked line of the command list',
+    "What can be done with it is listed.",
+    { opens: "palette", changes: "palette" },
+    { first: [palette, at("palette", "field:*", { text: "sample-docs" })] },
+  ),
+  frame(
+    "palette",
+    "key:hv_pal_back",
+    "Backspace in the empty field of the command list",
+    "The whole list, where it is already: nothing changes.",
+    { opens: "palette" },
+    { first: [palette] },
+  ),
+  frame(
+    "palette",
+    "keys:HvPalette",
+    "The other keys of the command list",
+    "The list stays open.",
+    { opens: "palette" },
+    { first: [palette], key: "f9" },
+  ),
+  frame(
+    "palette",
+    "hv-pal-crumb-*",
+    "A word of the command list's path",
+    "The list of that word, where it is already.",
+    { opens: "palette" },
+    { first: [at("header", "mp-h-fm-terminal")] },
+  ),
+  ...FORMS,
   // ---- the agents at the left, and the tour: last, for they leave something behind
   frame(
     "lcars-side",
