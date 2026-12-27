@@ -37,6 +37,7 @@ import { DECISIONS_DIR } from "./decision-files.ts";
 import { DOCS_PROMPT } from "./docs-publish.ts";
 import { answeredHolds } from "./hold.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
+import { oldPlanPath } from "./plan-old.ts";
 import { sharedPlanPath } from "./plan-share.ts";
 import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
@@ -181,7 +182,12 @@ function stamp(root: string): string {
   } catch {
     // no decision files
   }
-  return [t(planPath(root)), t(sharedPlanPath(root)), ...files].join("|");
+  return [
+    t(planPath(root)),
+    t(sharedPlanPath(root)),
+    t(oldPlanPath(root)), // an answer given on a machine with an older FleetCommand
+    ...files,
+  ].join("|");
 }
 
 export interface AnswerPassOptions {
