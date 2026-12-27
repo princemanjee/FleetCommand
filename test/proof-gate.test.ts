@@ -827,7 +827,9 @@ describe("Tasks from before proofs were asked for", () => {
       await pass();
       await pass();
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toStartWith("1 Task in review has no proof on record");
+      expect(lines[0]).toStartWith(
+        "1 Task in review has no proof on record, on this machine or in the plan, so nothing shows that it works: T1.",
+      );
       expect(lines[0]).toContain("T1");
       expect(single).toEqual([]);
       // Another one joins: one new line, with both.

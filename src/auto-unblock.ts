@@ -66,7 +66,7 @@ interface State {
 /** The one line the First Mate gets for the Tasks in review that have no proof. */
 export function unprovenLine(tasks: readonly string[]): string {
   const one = tasks.length === 1;
-  return `${tasks.length} Task${one ? "" : "s"} in review ${one ? "has" : "have"} no proof on record on this machine, so nothing here shows that ${one ? "it works" : "they work"}: ${tasks.join(", ")}. Yours to look at, not the owner's: send each back with fleetctl task reject <task> "<what is missing>", or accept it with fleetctl task accept <task> "<words>" --proof-override "<why>"`;
+  return `${tasks.length} Task${one ? "" : "s"} in review ${one ? "has" : "have"} no proof on record, on this machine or in the plan, so nothing shows that ${one ? "it works" : "they work"}: ${tasks.join(", ")}. Yours to look at, not the owner's: send each back with fleetctl task reject <task> "<what is missing>", or accept it with fleetctl task accept <task> "<words>" --proof-override "<why>"`;
 }
 
 function stateFile(root: string): string {
