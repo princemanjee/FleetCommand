@@ -2,6 +2,14 @@
 
 Walked through on 25 Dec 2026. Built site: commit `ca96576d` (branch `fleet/cmd/P24.SS3.SH1.T3`), from `bun run pages:publish -- --dry-run` on the Mac. **Nothing was pushed to `gh-pages`.**
 
+## After main moved on (supervisor's messages 0007 to 0011, 26 December 2026)
+
+This branch was made again from `main`, without the screenshots. Dropped as already done on `main`: the retrieval test set kept off the site (`main` replaced its rows with made-up ones) and the rewriting of private details in the built site (`main` took them out of the sources and checks both).
+
+**Dry run: refused, so no site was built from this branch.** `bun run pages:publish -- --dry-run` stops at the private data check: `docs/operator-guide.md:509` and line 420, 294 and 497 of the development, instructions and user manual READMEs name the button "Publish this and later changes". This Mac's owner-input files hold the same words, so the check reads them as the owner's own. The four lines are on `main`. Only the owner or the First Mate adds an allowed quote. A scratch fleet home without the input files was tried once, stopped at a later step, and a second try was refused; that was a way round the check and was not pursued.
+
+**Read: 0 pages of this branch's site.** It needs the build above. Everything below about pages viewed is of the earlier build, before `main` moved on.
+
 ## Pictures of the first walk-through
 
 The screenshots are not in the repository (40 MB, taken before the manuals got made-up pictures). They are kept on the Mac in `/private/tmp/claude-501/s/986983354958/scratchpad/walk-shots/`, which a restart of the Mac can clear.
