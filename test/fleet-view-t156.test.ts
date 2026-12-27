@@ -268,7 +268,7 @@ describe("opening a task from a chat-less mode (t156)", () => {
     // a task panel that comes with the mode change makes applyMode open the chat (no rail slide racing it)
     expect(sb).toContain('applyMode(mode, cx, tpNew ? "open" : undefined)');
     expect(sb).toMatch(
-      /if \(modeMoved\) \{[^}]*\}\s*else if \(fresh\(tp\) && chatState\(\) === "hidden"\)/,
+      /if \(modeMoved\) \{[^}]*\}[\s\S]{0,160}?else if \(fresh\(tp\) && chatState\(\) !== "open"\)/,
     );
     const tb = src("toolbar.js");
     expect(tb).toContain("export function applyMode(mode, cx, right)");

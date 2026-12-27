@@ -14,16 +14,16 @@ import {
   runPreviewCommand,
   spawnDetachedForward,
 } from "../src/preview.ts";
-import { processAlive, processTreeEnd } from "../src/proc.ts";
+import { processTreeEnd } from "../src/proc.ts";
+import { type Noted, noteProcess, stillRuns } from "./same-process.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fleet-preview-"));
 const FAKE = join(import.meta.dir, "fixtures", "fake-ssh-forward.ts");
-const started: number[] = [];
+const started: Noted[] = [];
 const servers: Server[] = [];
 
 afterEach(() => {
-  for (const pid of started.splice(0))
-    if (processAlive(pid)) processTreeEnd(pid);
+  for (const p of started.splice(0)) if (stillRuns(p)) processTreeEnd(p.pid);
   for (const s of servers.splice(0)) s.close();
 });
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -56,7 +56,7 @@ function deps(home: string, extra: Partial<PreviewDeps> = {}) {
         [process.execPath, FAKE, ...argv.slice(1)],
         log,
       );
-      started.push(child.pid);
+      started.push(noteProcess(child.pid));
       return child;
     },
     ...extra,
@@ -110,7 +110,8 @@ test("a dev server on another Sector is reachable at the printed URL; --stop clo
   expect(await runPreviewCommand(["T1", String(port), "--stop"], d)).toBe(0);
   expect(out[0]).toContain("stopped");
   expect(existsSync(previewFile(home, "T1", port))).toBe(false);
-  expect(processAlive(rec.pid)).toBe(false);
+  expect(started.map((p) => p.pid)).toEqual([rec.pid]);
+  expect(started.filter(stillRuns)).toEqual([]);
   // Awaited here, not with `expect(fetch(url)).rejects`: Bun 1.4.2 on Windows runs its event loop
   // inside that matcher, and after this refused fetch the next listen then crashed Bun or looped
   // without end in about 4 of 10 runs (task P30.SS1.SH1.T111).

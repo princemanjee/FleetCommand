@@ -17,7 +17,7 @@ import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later, freeTask } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask, loadProject, liveAgent, sendToAgent } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -211,7 +211,8 @@ export function typedLines(wheres) {
     .filter((s) => s.input?.kind === "terminal" && set.has(String(s.input.where)) && !s.superseded && (proofWindow || !s.input.proof))
     .sort((a, b) => String(a.input.at).localeCompare(String(b.input.at)))
     .map((s) => ({ type: "message", from: "ty", to: String(s.input.to ?? "all"), text: String(s.input.text ?? ""), ts: s.input.at, id: `input:${s.input.id}`, input: s.input.id, typed: true,
-      ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : {}) }));
+      // Task P30.SS2.SH4.T7: on screen from the press, with how its sending stands.
+      ...(Number.isFinite(Date.parse(s.delivered ?? "")) ? { delivered: s.delivered } : s.delivered ? {} : s.err ? { failed: s.err } : { wait: "sending" }) }));
   TYPED.key = key;
   TYPED.list = list;
   return list;
@@ -332,6 +333,11 @@ async function resend(s) {
       trace(`send again ${id} (${s.input.kind}): ${r.ok ? "delivered" : `not delivered: ${r.err}`}`);
       if (r.ok) await sentOk(id);
       else sentFailed(id, r.err);
+    } else if (a.type === "terminal") {
+      // A line for an agent of a Herdr space (chat.js sendDirect): typed again once it runs.
+      const p = await loadProject(s.input.where), l = p ? liveAgent(p, s.input.to) : null;
+      const err = l ? await sendToAgent(p, s.input.to, l, s.input.text) : `${s.input.to} is not running`;
+      if (err) sentFailed(id, err); else await sentOk(id);
     } else if (a.type === "decision") {
       const { saveDecision } = await modOf("decisions", () => import("./decisions.js"));
       const err = await saveDecision(a.decision, a.pick, a.text, id);

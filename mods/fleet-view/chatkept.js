@@ -14,7 +14,7 @@ import { savedKey, savedList, sig } from "./chatsaved.js";
 export const KEPT_OTHERS = 200;
 /** A file stays under this many characters: under the app's 1 MiB read even at 3 bytes a character. */
 export const KEPT_CHARS = 320 * 1024;
-const VOICES = new Set(["ty", "first-mate", "director"]);
+const VOICES = new Set(["ty", "first-mate", "director", "orchestrator"]);
 
 const dir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-kept`;
 export const keptFile = (id) => `${dir()}/${String(id).replace(/[^A-Za-z0-9._-]/g, "_").slice(-120)}.json`;

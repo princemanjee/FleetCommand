@@ -303,7 +303,7 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
   it("the chat card shows the state under the owner's line", async () => {
     const { readFileSync } = await import("node:fs");
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
-    expect(chat).toContain("const sent = mine ? sentLineState(e, Date.now()");
+    expect(chat).toContain("const sent = own ? sentLineState(own, Date.now()");
     expect(chat).toContain(".when(Boolean(sent), (el) =>");
     expect(chat).toContain("if (waitingLine(key, text, busy))");
     // Once it answers, the line is no longer in its queue.

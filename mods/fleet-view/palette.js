@@ -53,7 +53,7 @@ export const ACTIONS = [
   { cmd: "new-assimilation", title: "New Assimilation", icon: "box", words: "create borg rea species scan understand outcome", go: () => openForm("assimilation", {}) },
   ...(engineHas("vm", "add") ? [{ cmd: "add-machine", title: "Add machine", icon: "server", words: "vm ssh host", go: () => openForm("vm-add", {}) }] : []),
   { cmd: "add-secret", title: "Add secret", icon: "key", words: "token password credential", go: () => openForm("secret-add", {}) },
-  { cmd: "chat-full", title: "Toggle chat full width", icon: "maximize", words: "conversation expand", go: () => setShared("mp.chatFull", !shared("mp.chatFull")) },
+  { cmd: "chat-full", title: "Toggle chat full width", icon: "maximize", words: "conversation expand", go: () => modOf("toolbar", () => import("./toolbar.js")).then((m) => m.toggleFullChat()) },
   { cmd: "focus-sidebar", title: "Explorer: Projects", icon: "layers", words: "focus sidebar tree navigate", go: () => runNav("focus-sidebar") },
   { cmd: "explorer-machines", title: "Explorer: Machines", icon: "server", words: "focus sidebar tree vm hosts", go: () => runNav("explorer-machines") },
   { cmd: "explorer-agents", title: "Explorer: Agents", icon: "bot", words: "focus sidebar tree loose", go: () => runNav("explorer-agents") },

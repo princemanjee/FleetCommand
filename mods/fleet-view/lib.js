@@ -2221,7 +2221,7 @@ export async function recordChatLine(slug, from, to, text, o = {}) {
   let thread = o.thread || undefined;
   for (const [i, part] of parts.entries()) {
     const once = Boolean(o.once && thread && i === 0) || undefined;
-    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", once, root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", once, input: (i === 0 && o.input) || undefined, root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
     if (!r?.ok) return { ok: false, ids, thread: thread ?? null, already: false, err: r?.err || "fleetctl say failed" };
     const had = /already said ([0-9a-f,]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
     if (had) { forgetReads(); storeChanged(); return { ok: true, ids: had[1].split(",").filter(Boolean), thread: had[2], already: true, err: null }; }
@@ -2254,7 +2254,17 @@ export function withChatKept(context, tag) {
 export function unrecordedLocal(local, events) {
   let have = null; // read once a line has ids at all
   const held = (id) => (have ??= arr(events).map((e) => String(e?.id ?? ""))).some((x) => x.startsWith(id));
-  return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
+  return arr(local).filter((l) => (Array.isArray(l.ids) && l.ids.length ? !l.ids.every(held) : !answerHeld(l, events)));
+}
+// Task P30.SS2.SH4.T7: an answer read from the screen stood twice for some seconds, beside the one the agent's hook had already
+// written, until this window's own write came back with the ids. The same words of the same agent at about the same time are
+// that answer (the screen shows them wrapped and without their markdown, so letters and digits alone are compared).
+const SAME_ANSWER_MS = 2 * 60 * 1000;
+const lettersOf = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") || String(s ?? "").trim();
+function answerHeld(l, events) {
+  if (!l?.fm || !l.from || l.from === HUMAN_NAME) return false;
+  const at = Date.parse(l.ts ?? ""), words = lettersOf(l.text);
+  return arr(events).some((e) => e?.type === "message" && e.from === l.from && Math.abs(Date.parse(e.ts) - at) < SAME_ANSWER_MS && lettersOf(e.text) === words);
 }
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
 // the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
@@ -3907,7 +3917,7 @@ export function mapLedgerEvent(rec) {
   const from = who(String(d.from ?? d.officer ?? rec.actor ?? ""));
   const task = d.task ?? null;
   if (rec.kind === "message.say") {
-    return { ...base, type: "message", from, to: who(String(d.to ?? "all")), text: String(d.text ?? ""), thread: d.thread ?? rec.id, task, ...(d.hold ? { hold: d.hold } : {}) };
+    return { ...base, type: "message", from, to: who(String(d.to ?? "all")), text: String(d.text ?? ""), thread: d.thread ?? rec.id, task, ...(d.hold ? { hold: d.hold } : {}), ...(d.input ? { input: d.input } : {}) };
   }
   if (rec.kind === "approval.ask") {
     // approvalId: what `fleetctl approve|reject <id>` takes (the request's record id).
@@ -4144,6 +4154,8 @@ export function firstMateBusy(address) {
   try { const t = (terminals() ?? []).find(same); if (t) return st(t) === "working"; } catch {}
   return false;
 }
+/** A line that no terminal has taken for this long is said to be not delivered yet. */
+export const SEND_LIMIT_MS = 30000;
 // The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
 export function sentLineState(e, now = Date.now(), busy = true) {
   // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
@@ -4151,10 +4163,15 @@ export function sentLineState(e, now = Date.now(), busy = true) {
   if (e?.saving) return { kind: "waiting", text: "Saving…" };
   if (e?.failed) return { kind: "failed", text: e.input ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
   // Task P30.SS1.SH1.T96: nothing was typed, and it is not lost.
-  if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Kept · not typed yet: ${e.waitWhy}` : "Kept · the First Mate is not running; it gets this line when it is back" };
+  const whose = String(e?.to ?? "").toLowerCase() === ORCHESTRATOR ? "the Orchestrator" : "the First Mate";
+  if (e?.wait === "away") return { kind: "waiting", text: e.waitWhy ? `Kept · not typed yet: ${e.waitWhy}` : `Kept · ${whose} is not running; it gets this line when it is back` };
   if (e?.wait) {
-    const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
-    return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
+    const age = now - new Date(e.ts).getTime();
+    // Task P30.SS2.SH4.T7: the core holds a line while someone's own words stand unsent in that terminal. It is not sent a
+    // second time meanwhile: both would arrive.
+    if (e.wait !== "queued" && age > SEND_LIMIT_MS) return { kind: "failed", text: "Not delivered yet · its terminal has not taken the line. It is kept, and goes in as soon as the terminal takes it" };
+    const held = e.wait === "queued" || age > 3000;
+    return { kind: "waiting", text: held ? `Waiting · queued for ${whose}'s turn` : "Sending…" };
   }
   if (e?.delivered) {
     const said = e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered";
@@ -4950,11 +4967,15 @@ function onScreen(sp, term) {
 // list (the space `fleetctl hq` gives it, fleet-hq, or a terminal named first-mate). null when none is running.
 // Task P30.SS1.SH1.T96: a terminal that holds only a shell is no First Mate, whatever its name and labels say. `empty`: also
 // one in which the last look found no agent (foundEmpty), for looking at it again.
-export function firstMateTerminal({ empty = false } = {}) {
+export const firstMateTerminal = (o = {}) => mateTerminal(FIRST_MATE_ROLE, o);
+/** Task P30.SS2.SH4.T7: the Orchestrator's terminal on this machine, found the same way; null when none runs here. */
+export const ORCHESTRATOR = "orchestrator";
+export const orchestratorTerminal = (o = {}) => { const t = mateTerminal(ORCHESTRATOR, o); return t ? { ...t, name: ORCHESTRATOR } : null; };
+function mateTerminal(role, { empty = false } = {}) {
   const none = (x) => !empty && foundEmpty(x.address);
   try {
-    const t = (fleetTerminals() ?? []).find((x) => x && x.role === FIRST_MATE_ROLE && x.launched === "fleetcommand" && (x.fleet ?? "local") === "local" && !terminalGone(x) && !none(x));
-    if (t?.address) return { address: String(t.address), name: String(t.name || "first-mate") };
+    const t = (fleetTerminals() ?? []).find((x) => x && x.role === role && x.launched === "fleetcommand" && (x.fleet ?? "local") === "local" && !terminalGone(x) && !none(x));
+    if (t?.address) return { address: String(t.address), name: String(t.name || role) };
   } catch {}
   // Until the fleet-wide list has loaded: the terminal `fleetctl hq` started on this machine, from the core's own
   // list (its fleet.role label, else its name first-mate), then the agent in the First Mate's space and tab.
@@ -4965,13 +4986,17 @@ export function firstMateTerminal({ empty = false } = {}) {
   try {
     for (const x of terminals() ?? []) if (x?.address && (noAgent(terminalState(x)) || none(x))) lost.add(String(x.address));
     const ts = (terminals() ?? []).filter((x) => mine(x) && !lost.has(String(x.address)));
-    const t = ts.find((x) => x.labels?.["fleet.role"] === FIRST_MATE_ROLE) ?? ts.find((x) => x.name === "first-mate");
-    if (t) return { address: String(t.address), name: String(t.name || "first-mate") };
+    // The two sit in one space: the one is never taken for the other.
+    for (const x of ts) { const r = x.labels?.["fleet.role"]; if (r && r !== role) lost.add(String(x.address)); }
+    const t = ts.find((x) => x.labels?.["fleet.role"] === role) ?? ts.find((x) => x.name === role && !lost.has(String(x.address)));
+    if (t) return { address: String(t.address), name: String(t.name || role) };
   } catch {}
   try {
     const ags = (agents() ?? []).filter((x) => mine(x) && !lost.has(String(x.address)) && !none(x));
-    const a = ags.find((x) => x.space === "fleet-hq" && x.tab_name === "first-mate") ?? ags.find((x) => x.space === "fleet-hq" || x.tab_name === "first-mate");
-    if (a) return { address: String(a.address), name: "first-mate" };
+    const other = role === ORCHESTRATOR ? FIRST_MATE_ROLE : ORCHESTRATOR;
+    const a = ags.find((x) => x.space === "fleet-hq" && x.tab_name === role)
+      ?? ags.find((x) => (x.space === "fleet-hq" && role === FIRST_MATE_ROLE && x.tab_name !== other) || x.tab_name === role);
+    if (a) return { address: String(a.address), name: role };
   } catch {}
   return null;
 }
@@ -5035,11 +5060,18 @@ export function firstMates(list = null, fleet = null, { empty = false } = {}) {
 // whatever its address was when the button was pressed (a restarted First Mate has a new terminal). null when none runs.
 export function liveFirstMate(fm, o = {}) {
   if (!fm) return null;
+  if (fm.role === ORCHESTRATOR) return orchestratorTerminal(o);
   if (!fm.machine) return firstMateTerminal(o);
   return firstMates(null, "local", o).find((x) => x.machine === fm.machine && !x.none) ?? null;
 }
 /** Task P30.SS1.SH1.T96: the conversation with this machine's First Mate while none runs: what is written waits for it. */
 export const awayFirstMate = () => ({ address: null, name: FIRST_MATE, machine: null, label: "First Mate", context: screenContext(), at: 0 });
+/** Task P30.SS2.SH4.T7: the chat's writer to the Orchestrator, running or not: what is written waits for it. */
+export function orchestratorTalk() {
+  let t = null;
+  try { t = orchestratorTerminal(); } catch {}
+  return { address: t?.address ?? null, name: ORCHESTRATOR, role: ORCHESTRATOR, machine: null, label: "Orchestrator", context: screenContext(), at: 0 };
+}
 // Another machine's page whose First Mate is not running: said plainly, with no Start (that would start one here).
 function noFirstMateOn(machine) {
   toast(`No First Mate runs on ${machine}`, `${machine} has no First Mate running, so there is nobody there to talk to. This PC's First Mate has its own button.`, "info");
@@ -5112,7 +5144,9 @@ ${text}`;
 // { text, done }: done once a later prompt follows the answer (its turn is over); text null while there is none yet.
 // P1.SS2.SH1.T6: the First Mate's replies showed only in its terminal, so the conversation in the chat had one side.
 const BULLET = /^[●⏺] /;
-const TOOL_CALL = /^[●⏺] [\w.-]+\(|\(ctrl\+o to expand\)/;
+// A tool's heading stands alone while the tool starts: on 27 Dec 2026 "Read" was kept as the answer to the owner's line (P30.SS2.SH4.T7).
+// `\w+Shell` is Windows' shell tool: this file names that program only where it runs it (test/fleet-view.test.ts).
+const TOOL_CALL = /^[●⏺] [\w.-]+\(|\(ctrl\+o to expand\)|^[●⏺] (?:Read|Bash|Edit|MultiEdit|Write|Update|Grep|Glob|Search|Task|Agent|Skill|WebFetch|WebSearch|Web Search|Fetch|TodoWrite|NotebookEdit|ToolSearch|Monitor|\w+Shell|Explore)$/;
 const COLLAPSED = /^ {2}(?:Ran|Read|Searched|Listed|Wrote|Updated|Edited|Fetched|Called|Waited|Found|Created)\b/;
 const RULE = /^─{10,}/;
 export function firstMateReply(screen, context) {

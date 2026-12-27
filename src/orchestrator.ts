@@ -13,12 +13,13 @@
 // a First Mate's report is one to `orchestrator` in a spacedock of the fleet the Orchestrator runs
 // in. The watcher on that machine types it into the recipient (busy or not, as for the First Mate).
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import {
   type ShipClass as AdapterClass,
   closeAgent,
   launchAgent,
 } from "./adapters.ts";
+import { addHooks } from "./claude-hooks.ts";
 import { LABEL_HERDR_SPACE, LABEL_HERDR_TAB } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -131,6 +132,29 @@ export function prepareOrchestratorFolder(
   );
   refuseRealWrite(joinPath(p, dir, "CLAUDE.md"), "the real fleet home");
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
+  installOrchestratorHooks(dir);
+}
+
+/** The Orchestrator's own hook, at a prompt and at a stop (task P30.SS2.SH4.T7). Never `wake hook`: that hands over the First Mate's wakes. */
+export const ORCHESTRATOR_HOOK_COMMAND = "fleetctl orchestrator hook";
+
+/** What the owner types in the Orchestrator's terminal, and its answer, reach the chat through these. True when added. */
+export function installOrchestratorHooks(dir: string): boolean {
+  return addHooks(dir, [
+    ["Stop", ORCHESTRATOR_HOOK_COMMAND],
+    ["UserPromptSubmit", ORCHESTRATOR_HOOK_COMMAND],
+  ]);
+}
+
+/**
+ * The hooks in the Orchestrator's folder of this fleet home when there is one: a folder made before they were known has
+ * none, and a running Orchestrator is not started again for them. True when they were added.
+ */
+export function ensureOrchestratorHooks(fleetHome: string): boolean {
+  const p = { platform: process.platform as Platform };
+  const dir = joinPath(p, fleetHome, ORCHESTRATOR_NAME);
+  if (!existsSync(joinPath(p, dir, "AGENTS.md"))) return false;
+  return installOrchestratorHooks(dir);
 }
 
 /**

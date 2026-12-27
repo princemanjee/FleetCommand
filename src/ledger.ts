@@ -72,6 +72,8 @@ export interface LedgerOptions {
    * {@link defaultMirrorDir}; pass `null` for no mirror.
    */
   mirrorDir?: string | null;
+  /** The time a new record carries, for words read later than they were said. Default: now; never later than now. */
+  at?: string;
   /** How long to wait for the lock before giving up. Default 60 s. */
   lockTimeoutMs?: number;
   /** A lock older than this is treated as abandoned. Default 30 s. */
@@ -733,7 +735,11 @@ export async function appendEvent(
   input: LedgerInput,
   o: LedgerOptions = {},
 ): Promise<AppendResult> {
-  const record = makeRecord(input);
+  const at = Date.parse(o.at ?? "");
+  const record = makeRecord(
+    input,
+    Number.isNaN(at) ? undefined : new Date(Math.min(at, Date.now())),
+  );
   requireCommissioned(root, o);
   const file = ledgerPath(root, o);
   const mirrorDir =

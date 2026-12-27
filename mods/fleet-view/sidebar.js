@@ -864,7 +864,7 @@ export class Sidebar {
       modeMoved = true;
       G.__fvModeLayout = lk;
       G.__fvModeNow = mode;
-      G.__fvChatAuto = tpNew && wantedLayout(mode).right === "hidden";
+      G.__fvChatAuto = tpNew && wantedLayout(mode).right !== "open";
       G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { applyMode(mode, cx, tpNew ? "open" : undefined); cx.notify(); });
     } else if (G.__fvFit !== JSON.stringify(wantedLayout(mode))) {
@@ -881,8 +881,9 @@ export class Sidebar {
     if (tpAt !== this.tpAt) {
       this.tpAt = tpAt;
       if (modeMoved) { /* applyMode above opens the chat for it */ }
-      else if (fresh(tp) && chatState() === "hidden") { G.__fvChatAuto = true; cx.timer.after(1, (cx) => setChat("open", cx)); }
-      else if (!tp && G.__fvChatAuto) { G.__fvChatAuto = false; if (wantedLayout(mode).right === "hidden") cx.timer.after(1, (cx) => setChat("hidden", cx)); }
+      // A closed chat opens itself for a task (chat.js); a hidden one is shown here. Either goes back when the task closes.
+      else if (fresh(tp) && chatState() !== "open") { G.__fvChatAuto = true; if (chatState() === "hidden") cx.timer.after(1, (cx) => setChat("open", cx)); }
+      else if (!tp && G.__fvChatAuto) { G.__fvChatAuto = false; const to = wantedLayout(mode).right; if (to !== "open") cx.timer.after(1, (cx) => setChat(to, cx)); }
     }
     const cg = shared("mp.chatGo"), fz = shared("mp.focus");
     const ask = (fresh(cg) && cg.at !== this.cgAt) || (fz?.to === "chat" && fresh(fz) && fz.at !== this.fzAt);

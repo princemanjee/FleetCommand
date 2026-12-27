@@ -3,6 +3,8 @@
 // or up the chain through the team chat of the fleet it is for, running that fleet's own fleetctl
 // (`deliver`) when it is another machine.
 import { AdapterError, findShipClass } from "./adapters.ts";
+import { runAgentHook } from "./agent-hook.ts";
+import { readHookInput } from "./chat-answer.ts";
 import { fleetCommandRepo, getFleetHome } from "./fleet-home.ts";
 import { runInFleet } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -16,6 +18,7 @@ import {
 import { MailboxError } from "./mailbox.ts";
 import {
   deliverLocal,
+  ensureOrchestratorHooks,
   ORCHESTRATOR_NAME,
   OrchestratorError,
   startOrchestrator,
@@ -36,10 +39,13 @@ export const ORCHESTRATOR_USAGE = `Usage: fleetctl orchestrator start [--class C
        fleetctl orchestrator order <fleet|local> <line> [--root SPACEDOCK]
        fleetctl orchestrator report <line> [--root SPACEDOCK]
        fleetctl orchestrator deliver <to> <line> --from NAME [--root SPACEDOCK]
+       fleetctl orchestrator hook
   start: the Orchestrator is built from the orchestrator agent template (fleetctl agent template
   show orchestrator; FleetCommand's own copy wins). --class and --model change this run only.
   status: where the Orchestrator runs and every fleet's First Mate.
-  order: the Orchestrator's order to a fleet's First Mate. report: a First Mate's line up to the Orchestrator.`;
+  order: the Orchestrator's order to a fleet's First Mate. report: a First Mate's line up to the Orchestrator.
+  hook: the Orchestrator's own Claude Code hook (a prompt, a stop): what the Fleet Admiral types in its
+  terminal is kept, and its answer is written to the chat.`;
 
 export interface OrchestratorCommandOptions extends SectorCommandOptions {
   home?: string;
@@ -52,6 +58,8 @@ export interface OrchestratorCommandOptions extends SectorCommandOptions {
   topology?: (client: HcClient) => Promise<Topology>;
   /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
   install?: PluginInstaller | false;
+  /** The hook input (tests); by default Claude Code's, read from stdin. */
+  stdin?: () => Promise<string>;
 }
 
 const VALUE = new Set(["class", "model", "root", "from"]);
@@ -132,6 +140,7 @@ export async function runOrchestratorCommand(
     order: [2, ["root"]],
     report: [1, ["root"]],
     deliver: [2, ["from", "root"]],
+    hook: [0, []],
   };
   const want = shape[verb];
   if (
@@ -164,6 +173,20 @@ export async function runOrchestratorCommand(
     else o.err(`fleetctl orchestrator ${verb}: ${b.kind}: ${b.message}`);
     return 1;
   };
+
+  if (verb === "hook") {
+    // Nothing on standard output: Claude Code would give it to the Orchestrator. A problem never stops its turn.
+    try {
+      await runAgentHook(await (o.stdin ?? readHookInput)(), {
+        home: fleetHome,
+        who: ORCHESTRATOR_NAME,
+        err: o.err,
+      });
+    } catch (e) {
+      o.err(`fleetctl orchestrator hook: ${failure(e).message}`);
+    }
+    return 0;
+  }
 
   try {
     if (verb === "deliver") {
@@ -295,6 +318,7 @@ export async function runOrchestratorCommand(
           ...(o.home === undefined ? {} : { home: o.home }),
           install: o.install,
         });
+        ensureOrchestratorHooks(fleetHome); // also for one that runs already
         const r = await startOrchestrator(client, {
           shipClass: findShipClass(build.className),
           model: build.model,

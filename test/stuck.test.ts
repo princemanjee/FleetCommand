@@ -72,6 +72,7 @@ import { takeTestLock } from "../src/test-lock.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
+import { noteProcess, stillRuns } from "./same-process.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-stuck-")));
@@ -260,9 +261,10 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
     expect(l.commands[0]?.command).toContain("sleep 301");
     const pids = l.all.map((p: Proc) => p.pid);
     expect(pids.length).toBeGreaterThanOrEqual(3);
+    const noted = pids.map(noteProcess);
     await endStuck(l);
-    for (let i = 0; i < 200 && pids.some(processAlive); i++) await sleep(50);
-    expect(pids.filter(processAlive)).toEqual([]);
+    for (let i = 0; i < 200 && noted.some(stillRuns); i++) await sleep(50);
+    expect(noted.filter(stillRuns)).toEqual([]);
     expect(processAlive(other.pid as number)).toBe(true);
   });
 

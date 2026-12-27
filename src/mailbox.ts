@@ -448,7 +448,8 @@ const wordsOf = (text: string) =>
 /** From this many letters on, a text that begins with the other is the same answer, cut at another place. */
 const SAME_FROM = 200;
 
-function sameWords(a: string, b: string): boolean {
+/** Whether two texts are one answer, as it was written and as the terminal shows it. */
+export function sameWords(a: string, b: string): boolean {
   const x = wordsOf(a);
   const y = wordsOf(b);
   if (x === y) return true;
