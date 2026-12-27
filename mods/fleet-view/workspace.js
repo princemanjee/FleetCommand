@@ -564,8 +564,9 @@ export class Workspace {
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
     // While its rows hold a part of the plan a number is "…" (lib.js planHolds, task P30.SS1.SH1.T60).
-    const n = taskTally(p.tasks), known = (x) => planNumber(p, x);
-    const open = known(n.open), doing = known(n.doing), blocked = known(n.blocked), review = known(n.review), done = planDone(p, n.done);
+    let { open, done, doing, blocked, review } = taskTally(p.tasks);
+    [open, doing, blocked, review] = [open, doing, blocked, review].map((x) => planNumber(p, x));
+    done = planDone(p, done);
     const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
     const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [

@@ -175,6 +175,15 @@ describe("the ask box", () => {
     const lib = await load("lib.js");
     const { InputState } = await import("gpui-base" as string);
     const { setShared } = await import("herdr" as string);
+    // Another test file in this process may have drawn the box: start with none.
+    // biome-ignore lint/suspicious/noExplicitAny: the page's own state
+    Object.assign((globalThis as any).__fvAsk, {
+      input: null,
+      text: "",
+      due: false,
+      focused: 0,
+    });
+    setShared("mp.askFocus", 0);
     const real = InputState.new;
     let drawing = false;
     let made = 0;

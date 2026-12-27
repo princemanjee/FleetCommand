@@ -971,7 +971,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", group.count || (this.listsRead && everyPageRead() && this.listsCounted && !this.listLate(sec)) ? group.note || String(group.count) : "reading…")))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(seen("explorerCount", this.listLate(sec) ? "reading…" : group.count || (this.listsRead && everyPageRead() && this.listsCounted) ? group.note || String(group.count) : "reading…")))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
