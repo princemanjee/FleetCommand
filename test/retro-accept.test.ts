@@ -10,7 +10,10 @@ import { runTaskAccept } from "../src/window-proof-cli.ts";
 import { base, done, git, reply, sample, standIn } from "./retro-repo.ts";
 
 setDefaultTimeout(120_000);
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+afterAll(() => {
+  process.env.FLEETCTL_NO_RETRO = "1"; // as the preload left it, for the next file
+  rmSync(base, { recursive: true, force: true });
+});
 
 async function accept(cwd: string, ...flags: string[]) {
   const out: string[] = [];

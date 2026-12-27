@@ -437,6 +437,14 @@ export function retroRefusal(
 ): string[] | undefined {
   const records = recordsOf(root, o);
   const due = dueReport(records, task);
+  // A Task that never owed or got one costs no git start: a sweep asks this of many Tasks.
+  if (
+    due === undefined &&
+    !records.some(
+      (r) => r.kind === RETRO_WRITTEN_EVENT && r.data?.task === task,
+    )
+  )
+    return undefined;
   const text = readRetro(root, task);
   const run = `fleetctl retro run ${task}`;
   const retro = text === undefined ? undefined : parseRetro(text);

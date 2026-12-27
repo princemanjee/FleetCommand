@@ -24,7 +24,10 @@ import {
 } from "./retro-repo.ts";
 
 setDefaultTimeout(120_000);
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+afterAll(() => {
+  process.env.FLEETCTL_NO_RETRO = "1"; // as the preload left it, for the next file
+  rmSync(base, { recursive: true, force: true });
+});
 
 const FILE = ".fleet/retros/T1.md";
 const tip = (repo: string) => git(repo, "rev-parse", "fleet/cmd/T1");
