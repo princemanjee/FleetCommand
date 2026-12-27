@@ -1276,6 +1276,18 @@ The Director (`src/director.ts`) counts an authorized Task in `backlog` as ready
 
 The panel (`mods/fleet-view/planeditview.js`, `authOf` in `planedit.js`) names an unfinished dependency itself and takes every other reason from `waits`. While an authorized Task of the open plan has not started, the page reads that plan every 10 seconds.
 
+### A Task is prepared before the Director starts it (task P28.SS4.SH1.T1)
+
+`prepared: { at, model?, read?, try }` on a Task in `plan.json` is written by `fleetctl task prepare` (`prepareTask` in `src/plan-store.ts`), in one write with the Task's `agent` and its new work items. Preparing it again replaces everything but the work items, which are only added to. Who may run it follows `src/plan-rights.ts`, and the Task's own agent is refused as well (`refuseBeyondOwn` in `src/plan-command.ts`). When two copies of a plan meet, the later `at` stands, with the `agent` of that copy (`mergeItem` in `src/plan-merge.ts`).
+
+- **The Director** (`src/director.ts`) leaves a ready Task without `prepared` and notes `supervisor.skipped` with "waiting to be prepared". A Task the owner authorized starts all the same; its `supervisor.started` note then says "started unprepared". `fleetctl dispatch` never asks whether a Task is prepared.
+- **The model** given with `--model` belongs to the template's class. It counts against that model's cap, and the Director sends the Task to no other class. A dispatch uses it when the Task's own template is used and neither `--model` nor another `--class` is given.
+- **The wake** (`src/director-prepare.ts`) goes out only for projects with `start = true`, after `prepare_wait_minutes` (charter `[director]`, default 10; the first charter with the table sets it for the fleet). `<fleet home>/director/prepare.json` keeps since when each Task stands ready and whether its wake went out. The wait starts again when a Task was not ready for a while; the one wake is not sent again until the Task was prepared. It goes to the agent of the Task's sprint, else of its feature, else of its epic, typed into the terminal while it is idle and tried again each pass until then; with none of them running, it goes in the supervisor's queue. All Tasks due for one agent go in one line, with a `director.prepare_woke` record.
+- **The try-it steps** a Task was prepared with count as its try-it steps for a dispatch (`hasTrySteps` in `src/dispatch-template.ts`).
+- **The suggested template** (`src/agent-suggest.ts`): `taskKind` reads from the start of a title, or from the skills, that a Task grills, writes a spec, researches, reviews or writes docs. Such a Task chooses among the templates whose role or skills name that kind, and gets none when none stands out. No built-in template grills or writes a spec, so those Tasks have none until somebody names one.
+
+The check is `bun test test/task-prepare.test.ts`.
+
 ### The Director as a layer of the chain (task P28.SS1.SH1.T2, decision D34)
 
 The Director stays code at zero tokens. Its orders come only from the Orchestrator: the priorities in the plan, and the caps and placement set with `fleetctl director set` and `fleetctl director override`. What it adds as a layer is in `src/director-handoff.ts`.
@@ -1741,6 +1753,19 @@ On 18 Dec a worker in OwnerLibrary sent twelve `fleetctl report needs-decision` 
 - Auto-approve treats it as `fleetctl hold`: a report whose options are only the fallback ones, with Unblock it or Yes, go ahead recommended, is answered at once and its key closed.
 
 The check is `bun test test/reported-decisions.test.ts`, the same in PowerShell and zsh; every test in it fails on the code before this change.
+
+### A question goes up one level at a time (task P28.SS5.SH1.T1, decisions D31 and D34)
+
+A reported question is held by the level right above who asked, not by the owner. Its hold and its file carry `with` (`commander`, `captain`, `commodore`, `admiral`, `orchestrator` or `owner`), `holder` (the plan item that level runs), `category`, `asker` (the work item, when the agent of a work item asked), `asked`, `woken` and `path` (each step: `from`, `to`, `why`, `at`, `by`). The rules are in `src/hold-levels.ts` and the fields in `src/hold-fields.ts`. A hold without `with` is an older one or one made with `fleetctl hold`: it waits for the owner as before.
+
+- **Up.** `fleetctl hold up <id> "<why>"` gives it to the next level on the Task's path in the plan, and after the epic's agent to the Orchestrator, never to the Director or a machine's agent. It writes a `question.up` record, which the log page shows. An agent passes up only what it holds itself; the supervisor and the owner may do it for any level.
+- **Who answers.** `fleetctl answer <id> --by <level>` is taken only from the level that holds it. The answer is stored with `by: "first-mate"`, as every answer that is not the owner's, and `with` says which level it was; `answeredByLevel` reads the two together. An answer from the agent of a sprint, a feature or an epic is sent to the Task's inbox at once. The owner may answer any question; an agent, the supervisor included, that says `--by owner` or `--by fleet-admiral` is refused.
+- **The owner's categories** are `taste`, `money`, `application`, `destructive` and `outside`; all else is `routine`. `fleetctl report needs-decision ... --category <c>` names one. Without it, or with `routine`, `categoryFor` looks for plain words of one in the question and its options. No level answers such a question, closes it as not needed or approves it by itself: it goes up to the owner, who answers it on the Decisions page.
+- **The wake** (`src/question-wakes.ts`, a pass of the watcher every 5 s). The holder is woken once and the hold says so (`woken`), so no restart and no other machine wakes it again. A holder that does not run is passed over, with the reason on the path; at the end the supervisor has the question, and when none runs anywhere for 10 minutes, the owner. A wake still waiting when its question was answered or moved is withdrawn. The report itself wakes the supervisor only when no level can hold its question. The machine that held the question does this; the plan home takes over after 10 minutes.
+- **Two copies.** Of two copies of an open question the one that went up further stands (`further` in `src/decision-files.ts`), whichever machine held it.
+- **What shows it.** `fleetctl status` lists `HELD BY ...` lines apart from `WAITING ON YOU`, and in `--json` as `questions` apart from `waiting`. The Decisions page opens on "Waiting on me"; "Held by other levels" is beside it with its count, and each open row says who holds it. The badge and the other counts take only what waits for the owner. A question whose holder was not woken within 2 minutes counts as the owner's (`waitsOnMe` in `mods/fleet-view/decisionspec.js`), so none stands unseen while no watcher runs.
+
+The check is `bun test test/hold-levels.test.ts test/hold-levels-page.test.ts`.
 
 #### One report holds one decision, and a duplicate can be closed (task P10.SS1.SH1.T160)
 
