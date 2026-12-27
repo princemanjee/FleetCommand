@@ -20,6 +20,8 @@ export interface Control {
   tip?: string;
   /** What stands in a field. */
   value?: string;
+  /** Its colours: a choice that is made is often only told by them. */
+  look?: string;
 }
 
 /** A press: on which part, which control, and what is typed in it or which key it gets. */
@@ -65,6 +67,8 @@ export interface ButtonRule {
   part: string;
   /** The control's name, with `*` for any text. */
   name: string;
+  /** What stands on it, in part: for rows whose names begin like the page's own buttons. */
+  label?: string;
   /** What it is, and what a person should see after pressing it. */
   what: string;
   see: string;
@@ -130,7 +134,9 @@ export function ruleFor(
   rules: ButtonRule[] = RULES,
 ): ButtonRule | undefined {
   const fits = (r: ButtonRule) =>
-    r.part === roleOf(part) && named(r.name, control.name);
+    r.part === roleOf(part) &&
+    named(r.name, control.name) &&
+    (r.label === undefined || Boolean(control.label?.includes(r.label)));
   return (
     rules.find((r) => r.page === page && fits(r)) ??
     rules.find((r) => r.page === "frame" && fits(r))
@@ -192,7 +198,12 @@ const look = (c: Capture, role: string) =>
   JSON.stringify(
     c.parts
       .filter((p) => roleOf(p.part) === role)
-      .map((p) => [p.part, p.words, p.marks ?? [], p.controls ?? []]),
+      .map((p) => [
+        p.part,
+        p.words,
+        p.marks ?? [],
+        (p.controls ?? []).map(({ look: _colours, ...c }) => c),
+      ]),
   );
 const pageOf = (c: Capture) =>
   c.parts.find((p) => p.part.startsWith("view "))?.part.slice(5);
@@ -206,6 +217,7 @@ export function judgePress(
   after: Capture,
   out: { url?: string; clipboard?: string }[] = [],
   answer?: string,
+  pressed: string = rule.name,
 ): string[] {
   const wrong: string[] = [];
   const a = rule.after ?? {};
@@ -235,9 +247,13 @@ export function judgePress(
     if (!holds(words, t)) wrong.push(`"${t}" is not shown after the press`);
   for (const t of a.lacks ?? [])
     if (holds(words, t)) wrong.push(`"${t}" is still shown after the press`);
+  // A choice that lights up has changed, also when every word stays as it was.
+  const lit = (c: Capture) =>
+    findControl(c.parts, { part: rule.part, name: pressed })?.look;
   if (
     a.changes !== undefined &&
-    look(before, a.changes) === look(after, a.changes)
+    look(before, a.changes) === look(after, a.changes) &&
+    lit(before) === lit(after)
   )
     wrong.push(`nothing changed on the ${a.changes}`);
   if (a.same !== undefined && look(before, a.same) !== look(after, a.same))
@@ -611,7 +627,292 @@ const form = (
   after: After,
   more: More = {},
 ) => frame("form", name, what, see, after, { first: [newTask], ...more });
+const by = (icon: string, button: string) => [
+  at("sidebar", `mp-act-${icon}`),
+  at("header", button),
+];
+const newBug = by("bugs", "mp-h-bug");
+const newClip = by("clipboard", "mp-h-clip");
+const newSecret = by("tokens", "mp-h-secret");
+const newAssimilation = by("assimilations", "mp-h-anew");
+const newDock = by("dash", "mp-h-dnew");
+const newLoose = [
+  at("sidebar", "mp-act-agents"),
+  at("sidebar", "mp-tr-add-agents"),
+];
+const password = [...newSecret, at("form", "mp-sw-p-login")];
+/** A field of a dialog: what is typed must stand in it. */
+const fill = (first: Step[], hint: string, what: string, text: string) =>
+  form(
+    `field:${hint}`,
+    what,
+    "The words stand in the field.",
+    { opens: "form" },
+    { first, text },
+  );
 const FORMS: ButtonRule[] = [
+  // ---- a bug
+  fill(
+    newBug,
+    "Save button does nothing",
+    "The title of the bug",
+    "The basket is empty",
+  ),
+  fill(
+    newBug,
+    "Clicking Save leaves the file unsaved, no message",
+    "What happens",
+    "Nothing is in it",
+  ),
+  fill(
+    newBug,
+    "The file is saved and the title loses its dot",
+    "What should happen",
+    "The cup is in it",
+  ),
+  fill(
+    newBug,
+    "1. Open a file  2. Change a line  3. Click Save",
+    "How to see it",
+    "Put a cup in it",
+  ),
+  fill(
+    newBug,
+    "C:\\shots\\save-bug.png",
+    "The picture of the bug",
+    "/tmp/sample.png",
+  ),
+  form(
+    "mp-f-ok",
+    "The button that reports the bug, with its title and texts",
+    "The dialog closes and the bug is in the list.",
+    {
+      closes: "form",
+      fleetctl: { args: ["bug", "ls", "--json"], has: "The basket is empty" },
+    },
+    {
+      first: [
+        ...newBug,
+        at("form", "mp-ch-spacedock-local:sample-shop"),
+        at("form", "field:Save button does nothing", {
+          text: "The basket is empty",
+        }),
+        at("form", "field:Clicking Save leaves the file unsaved, no message", {
+          text: "Nothing is in it",
+        }),
+        at("form", "field:The file is saved and the title loses its dot", {
+          text: "The cup is in it",
+        }),
+      ],
+      wait: 15,
+    },
+  ),
+  // ---- a snippet
+  fill(newClip, "Deploy checklist", "The name of the snippet", "Sample list"),
+  fill(
+    newClip,
+    "Paste or write anything…",
+    "The text of the snippet",
+    "First this, then that",
+  ),
+  form(
+    "mp-f-ok",
+    "The button that keeps the snippet",
+    "The dialog closes and the snippet is on the page.",
+    { closes: "form", at: "view", shows: ["Sample list"] },
+    {
+      first: [
+        ...newClip,
+        at("form", "field:Deploy checklist", { text: "Sample list" }),
+        at("form", "field:Paste or write anything…", {
+          text: "First this, then that",
+        }),
+      ],
+      wait: 10,
+    },
+  ),
+  // ---- a secret
+  form(
+    "mp-sw-p-login",
+    '"Password" among the services',
+    "The fields for a password.",
+    { at: "form", shows: ["Shared with"] },
+    { first: newSecret },
+  ),
+  form(
+    "mp-sw-p-*",
+    "A service",
+    "The kinds of secret it has, or its fields.",
+    { opens: "form", changes: "form" },
+    { first: newSecret },
+  ),
+  form(
+    "mp-sw-t-*",
+    "A kind of secret",
+    "The fields for it.",
+    { at: "form", shows: ["Shared with"] },
+    { first: [...newSecret, at("form", "mp-sw-p-github")] },
+  ),
+  form(
+    "mp-sw-back",
+    '"Back"',
+    "The services are listed again.",
+    { at: "form", shows: ["Pick a service"] },
+    { first: password },
+  ),
+  form(
+    "mp-sw-docs",
+    '"Where do I get this?"',
+    "The service's own page opens in the browser.",
+    { out: "https://" },
+    {
+      first: [
+        ...newSecret,
+        at("form", "mp-sw-p-github"),
+        at("form", "mp-sw-t-*"),
+      ],
+    },
+  ),
+  form(
+    "mp-sw-s-*",
+    "What the secret may do",
+    "The choice is lit.",
+    { changes: "form" },
+    {
+      first: [
+        ...newSecret,
+        at("form", "mp-sw-p-github"),
+        at("form", "mp-sw-t-*"),
+      ],
+    },
+  ),
+  form(
+    "mp-sw-c-*",
+    "A choice among the secret's fields",
+    "The choice is lit.",
+    { opens: "form" },
+    { first: [...newSecret, at("form", "mp-sw-p-db")] },
+  ),
+  form(
+    "mp-sw-x-*",
+    "When the secret ends",
+    "The date stands in the field.",
+    { changes: "form" },
+    {
+      first: [
+        ...newSecret,
+        at("form", "mp-sw-p-github"),
+        at("form", "mp-sw-t-*"),
+      ],
+    },
+  ),
+  form(
+    "mp-sw-fl-*",
+    "The fleet the secret is kept on",
+    "The choice is lit, or no longer.",
+    { changes: "form" },
+    { first: password },
+  ),
+  form(
+    "mp-sw-sh-*",
+    "A project that may use the secret",
+    "The choice is lit.",
+    { changes: "form" },
+    { first: password },
+  ),
+  // ---- an Assimilation
+  fill(
+    newAssimilation,
+    "/Applications/App.app",
+    "The program to look at",
+    "/tmp/Sample.app",
+  ),
+  fill(
+    newAssimilation,
+    "How does each program save a draft while you type?",
+    "The question",
+    "How does it save?",
+  ),
+  fill(
+    newAssimilation,
+    "Our app saves every draft as you type, with no Save button.",
+    "What it is for",
+    "Ours saves too",
+  ),
+  fill(
+    newAssimilation,
+    "DraftSaver",
+    "The name of the new project",
+    "SampleSaver",
+  ),
+  form(
+    "mp-f-sp-add",
+    '"Add Species"',
+    "One more line for a program.",
+    { at: "form", changes: "form" },
+    { first: newAssimilation },
+  ),
+  form(
+    "mp-f-sp-*-x",
+    '"Remove this Species"',
+    "The line is gone.",
+    { changes: "form" },
+    { first: [...newAssimilation, at("form", "mp-f-sp-add")] },
+  ),
+  form(
+    "mp-f-sp-*",
+    "The machine the program is on",
+    "The choice is lit.",
+    { opens: "form" },
+    { first: newAssimilation },
+  ),
+  form(
+    "mp-f-dd-project",
+    "The project of the Assimilation",
+    "The list of projects opens.",
+    { changes: "form" },
+    { first: newAssimilation },
+  ),
+  form(
+    "mp-f-dd-project-*",
+    "A project of that list",
+    "The list closes and the project stands in the field.",
+    { opens: "form", changes: "form" },
+    { first: [...newAssimilation, at("form", "mp-f-dd-project")] },
+  ),
+  // ---- a project, and an agent with no project
+  fill(
+    newDock,
+    "/path/to/repo",
+    "The folder of the project",
+    "/tmp/sample-new",
+  ),
+  fill(
+    newLoose,
+    "architect",
+    "The name of an agent with no project",
+    "sample-helper",
+  ),
+  fill(
+    newLoose,
+    "Helps plan architecture",
+    "What the agent does",
+    "Reads the orders",
+  ),
+  form(
+    "mp-f-acc-on-*",
+    "The access to a machine",
+    "It is on, or off.",
+    { changes: "form" },
+    { first: newLoose },
+  ),
+  form(
+    "mp-f-acc-su-*",
+    "Sudo on a machine that has none",
+    "Nothing: it is off for this machine.",
+    { opens: "form" },
+    { first: newLoose },
+  ),
   form(
     "keys:mp-form",
     "The Escape key in a dialog",
@@ -1498,7 +1799,7 @@ const FRAME: ButtonRule[] = [
     "lcars-palette",
     '"⌘ SHIFT P" in the bottom line',
     "Herdr's own command list opens.",
-    { overlay: "palette" },
+    { overlay: "frame-palette" },
   ),
   frame(
     "lcars-bottom",
@@ -1817,7 +2118,7 @@ const DASHBOARD: ButtonRule[] = [
     "mp-dk-c-needs",
     'The tab "Needs you"',
     "Only what waits for the owner.",
-    { at: "view", shows: ["Decide", ASK_STAGING] },
+    { at: "view", shows: [ASK_STAGING], lacks: ["#P1.SS1.SH1.T3"] },
   ),
   choice(
     "dashboard",
@@ -2547,6 +2848,742 @@ const MACHINE: ButtonRule[] = [
   ),
 ];
 
+// ---- what the list of the drawn controls asked for beside the lines above
+const MORE_OF_PAGES: ButtonRule[] = [
+  choice(
+    "dashboard",
+    "mp-dk-t*",
+    "A tile with a number",
+    "The page the number is counted on, or its list.",
+    {},
+    { each: true },
+  ),
+  opensPage(
+    "dashboard",
+    "mp-dk-r-a_*",
+    "An agent in the list",
+    "Its own page.",
+    "project/agent",
+  ),
+  on("dashboard")(
+    "view",
+    "mp-dk-r-t_*",
+    "A Task in the list",
+    "Its project's Tasks open, with the Task beside them.",
+    { page: "project" },
+    { first: [at("view", "mp-dk-c-ready")] },
+  ),
+  on("dashboard")(
+    "view",
+    "mp-dk-r-local_*",
+    "A message in the list",
+    "The conversation it stands in.",
+    { page: "project" },
+  ),
+  on("dashboard")(
+    "view",
+    "mp-dk-b-*",
+    "A Task on the board",
+    "Its project's Tasks open, with the Task beside them.",
+    { page: "project" },
+    { first: [at("view", "mp-dk-half")] },
+  ),
+  opensPage(
+    "dashboard",
+    "mp-dk-mh-*",
+    "A machine in the list",
+    "Its own page.",
+    "vm",
+    { first: [at("view", "mp-dk-half")] },
+  ),
+  choice(
+    "dashboard",
+    "mp-dk-none-act",
+    '"Show all" under an empty list',
+    "Everything is listed again.",
+    { at: "view", shows: [ASK_STAGING] },
+    { first: [at("view", "mp-dk-c-done")] },
+  ),
+  choice(
+    "dashboard",
+    "mp-dk-half",
+    '"Show the rest of this page"',
+    "The lower half: the board and the machines.",
+  ),
+  opensPage(
+    "tasks",
+    "mp-tasks-agent-*",
+    "An agent in the list",
+    "Its own page.",
+    "project/agent",
+  ),
+  on("tasks")(
+    "view",
+    "mp-tasks-sample-*",
+    "A Task in the list",
+    "Its project opens with the Task beside it.",
+    { page: "project" },
+  ),
+  on("project-overview")(
+    "view",
+    "mp-today-*",
+    "A line of Today",
+    "What it tells of: the agent, or the message.",
+    { changes: "chat" },
+  ),
+  on("project-overview")(
+    "view",
+    "mp-pa-ov-*",
+    "A line of the activity",
+    "The project's activity, with that run open.",
+    { page: "project" },
+  ),
+  choice(
+    "bugs",
+    "mp-bug-p-all",
+    '"All projects" over the bugs',
+    "The bugs of every project: it is chosen already.",
+    { changes: undefined, at: "view", shows: ["All projects"] },
+  ),
+  // ---- the Plan of a project
+  choice(
+    "project-plan",
+    "mp-pe-plan-sort-priority",
+    'Sorted by "Priority"',
+    "The Tasks with the highest priority come first, and the choice is lit.",
+  ),
+  choice(
+    "project-plan",
+    "mp-pe-plan-sort-mine",
+    'Sorted by "My order"',
+    "The order of the plan is back.",
+    {},
+    { first: [at("view", "mp-pe-plan-sort-priority")] },
+  ),
+  choice(
+    "project-plan",
+    "mp-plan-reload",
+    '"Refresh"',
+    "The plan is read again and stands as before.",
+    { changes: undefined, at: "view", shows: ["Checkout"] },
+  ),
+  choice(
+    "project-plan",
+    "mp-plan-tw-*",
+    "The arrow before a Planet or a Space Station",
+    "What is under it is hidden.",
+  ),
+  choice(
+    "project-plan",
+    "mp-pe-plan-row-prio-*",
+    "The priority on a Planet or a Space Station",
+    "The list of priorities opens.",
+  ),
+  choice(
+    "project-plan",
+    "mp-plan-card-*",
+    "A Task's card",
+    "The Task opens beside the plan.",
+  ),
+  choice(
+    "project-plan",
+    "mp-plan-delegate-*",
+    '"Delegate" on a Task',
+    "The Task opens at its delegation.",
+  ),
+  choice(
+    "project-plan",
+    "mp-plan-comments-*",
+    '"Comments" on a Task',
+    "The Task opens at its comments.",
+  ),
+  choice(
+    "project-plan",
+    "mp-plan-P*",
+    "A Planet or a Space Station",
+    "It opens beside the plan.",
+  ),
+  // ---- one agent
+  opensPage(
+    "agent",
+    "mp-ag-proj",
+    "The project over the agent's name",
+    "The project's page.",
+    "project/overview",
+  ),
+  dialog(
+    "agent",
+    "mp-ag-task",
+    '"Assign Task"',
+    "The form for a Task, with the agent in it.",
+  ),
+  on("agent")("view", "mp-ag-chat", '"Chat"', "The chat goes to this agent.", {
+    changes: "chat",
+  }),
+  dialog(
+    "agent",
+    "mp-ag-access",
+    "The key: Project access",
+    "The form for the project's machines and secrets.",
+  ),
+  on("agent")(
+    "view",
+    "mp-ag-more",
+    "The three dots",
+    "The list of what can be done with the agent.",
+    { opens: "palette" },
+  ),
+  choice(
+    "agent",
+    "mp-ag-risk-*",
+    "The risk: Careful, Balanced, Autonomous",
+    "The choice is lit and kept.",
+    {},
+    { each: true },
+  ),
+  choice(
+    "agent",
+    "mp-ag-auto-sw",
+    "The switch in the agent's box",
+    "It is on, or off.",
+  ),
+  choice(
+    "agent",
+    "mp-ag-acc-on-*",
+    "The access to a machine",
+    "It is on, or off.",
+  ),
+  choice("agent", "mp-ag-acc-su-*", "Sudo on a machine", "It is on, or off."),
+  opensPage(
+    "agent",
+    "mp-ag-runs-all",
+    '"All runs"',
+    "The project's activity.",
+    "project/activity",
+  ),
+  on("agent")("view", "mp-ag-run-*", "A run of the agent", "The run opens.", {
+    page: "project",
+  }),
+  on("agent")(
+    "view",
+    "mp-ag-stop",
+    '"Stop"',
+    "It asks before it stops the agent.",
+    { changes: "view" },
+  ),
+  // ---- the activity of a project
+  choice(
+    "project-activity",
+    "mp-pa-m-steps",
+    '"Steps"',
+    "Each step is listed.",
+  ),
+  choice(
+    "project-activity",
+    "mp-pa-m-runs",
+    '"Runs"',
+    "The runs are listed again.",
+    {},
+    { first: [at("view", "mp-pa-m-steps")] },
+  ),
+  choice(
+    "project-activity",
+    "mp-pa-ag",
+    '"Agent: All"',
+    "The list of agents opens.",
+  ),
+  choice("project-activity", "mp-pa-run-*", "A run", "Its steps are shown."),
+  // ---- the machine's pages
+  opensPage(
+    "machine-services",
+    "mp-sv-m-all",
+    '"All services"',
+    "The page of all services.",
+    "services",
+  ),
+  on("machine-access")(
+    "view",
+    "mp-vm-p-local:*",
+    "A project that lives on this machine",
+    "It stays attached: it lives there, and the page says so.",
+    { page: "vm/access" },
+  ),
+  choice(
+    "machine-access",
+    "mp-vm-p-*",
+    "A project of the other machine",
+    "It is attached to this machine, and the button is lit.",
+  ),
+  choice(
+    "machine-settings",
+    "mp-vm-lim-later",
+    '"Later" in the order machines are used',
+    "This machine moves down one place.",
+  ),
+  choice(
+    "machine-settings",
+    "mp-vm-lim-earlier",
+    '"Earlier" in the order machines are used',
+    "This machine moves up one place.",
+  ),
+  choice(
+    "machine-settings",
+    "mp-vm-lim-localok-sw",
+    "Local agents allowed",
+    "The switch is off.",
+  ),
+  choice(
+    "machine-settings",
+    "mp-vm-lim-deg-sw",
+    "Degraded",
+    "The switch is on.",
+  ),
+  on("machine-settings")(
+    "view",
+    "field:text*",
+    "The least and most agents, and the free memory",
+    "The number stands in the field.",
+    { page: "vm/settings" },
+    { text: "4" },
+  ),
+  choice(
+    "machine-settings",
+    "mp-vm-lim-revert",
+    '"Revert"',
+    "What is saved stands in the fields again.",
+    {},
+    { first: [at("view", "field:text", { text: "7" })] },
+  ),
+  choice(
+    "machine-settings",
+    "mp-vm-lim-save",
+    '"Save", with a number changed',
+    "It says that it is saved.",
+    {},
+    { first: [at("view", "field:text", { text: "2" })], wait: 10 },
+  ),
+  // ---- the services
+  choice(
+    "services",
+    "mp-sv-refresh",
+    '"Refresh"',
+    "The services are read again and stand as before.",
+    { changes: undefined, at: "view", shows: ["sample-gateway"] },
+  ),
+  choice(
+    "services",
+    "mp-sv-a-*",
+    '"Change" on a service',
+    "The machines it can run on are shown under it.",
+  ),
+  // ---- the secrets
+  dialog(
+    "tokens",
+    "mp-sec-empty-act",
+    '"Add a secret"',
+    "The form for a secret.",
+  ),
+  // ---- the settings
+  choice(
+    "settings",
+    "mp-set-t-dark",
+    'Appearance "Dark"',
+    "The window is dark and the choice is lit.",
+  ),
+  choice(
+    "settings",
+    "mp-set-t-light",
+    'Appearance "Light"',
+    "The window is light and the choice is lit.",
+  ),
+  choice(
+    "settings",
+    "mp-set-t-sys",
+    'Appearance "System"',
+    "The window follows this computer and the choice is lit.",
+  ),
+  choice(
+    "settings",
+    "mp-set-c-nightdrive",
+    'Bridge colours "Nightdrive"',
+    "The colours change and the choice is lit.",
+  ),
+  choice(
+    "settings",
+    "mp-set-c-none",
+    'Bridge colours "None"',
+    "The plain colours, and the choice is lit.",
+  ),
+  choice(
+    "settings",
+    "mp-set-c-lcars",
+    'Bridge colours "LCARS"',
+    "The colours change and the choice is lit.",
+  ),
+  choice(
+    "settings",
+    "mp-set-lcars-off",
+    'The LCARS frame "Off"',
+    "The bars around the window are gone.",
+  ),
+  choice(
+    "settings",
+    "mp-set-lcars-on",
+    'The LCARS frame "On"',
+    "The bars around the window are back.",
+    {},
+    { first: [at("view", "mp-set-lcars-off")] },
+  ),
+  dialog(
+    "settings",
+    "mp-set-ed-*-custom",
+    '"Custom…" for the editor',
+    "The form for a command of your own.",
+  ),
+  choice(
+    "settings",
+    "mp-set-ed-*-again",
+    '"Look again" for editors',
+    "The editors are looked for again; the list stands as before.",
+    { changes: undefined, at: "view", shows: ["Neovim"] },
+  ),
+  choice(
+    "settings",
+    "mp-set-ed-*-vim",
+    'The editor "Vim"',
+    "The choice is lit and kept.",
+  ),
+  choice(
+    "settings",
+    "mp-set-ed-*-auto",
+    'The editor "Automatic"',
+    "The choice is lit and kept.",
+    {},
+    { first: [at("view", "mp-set-ed-sample-mac-vim")] },
+  ),
+  choice(
+    "settings",
+    "mp-set-ed-*",
+    "Another editor",
+    "The choice is lit and kept, or a notice says that it comes later.",
+    { changes: undefined, page: "settings" },
+  ),
+  choice(
+    "settings",
+    "mp-set-sandbox-on",
+    'The sandbox "On"',
+    "The choice is lit and kept.",
+  ),
+  choice(
+    "settings",
+    "mp-set-sandbox-off",
+    'The sandbox "Off"',
+    "The choice is lit and kept.",
+    {},
+    { first: [at("view", "mp-set-sandbox-on")] },
+  ),
+  choice(
+    "settings",
+    "mp-set-switch",
+    '"Switch Layout"',
+    "The layout changes; the settings are still there.",
+    { changes: undefined, page: "settings" },
+  ),
+  choice(
+    "settings",
+    "mp-set-reset",
+    '"Reset Panels"',
+    "The panels stand as they were made.",
+    { changes: undefined, page: "settings" },
+  ),
+  // ---- the map
+  on("map")(
+    "view",
+    "REA: planned*",
+    "The cube of the Assimilations",
+    "The page of the Assimilations.",
+    { page: "assimilations" },
+  ),
+  on("map")(
+    "view",
+    "Ion Nebula: blocked*",
+    "The nebula of the blocked Tasks",
+    "The list of what is blocked.",
+    { page: "dashboard" },
+  ),
+  on("map")("view", "mp-map-g-*", "A ship", "The agent's page.", {
+    page: "project",
+  }),
+  choice(
+    "map",
+    "mp-map-f-local:sample-docs",
+    "One project over the map",
+    "Only its ships, and the choice is lit.",
+  ),
+  choice(
+    "map",
+    "mp-map-f-all",
+    '"All" over the map',
+    "Every ship is back.",
+    {},
+    { first: [at("view", "mp-map-f-local:sample-shop")] },
+  ),
+  choice(
+    "map",
+    "mp-map-f-*",
+    "Another project over the map",
+    "Only its ships, and the choice is lit.",
+    {},
+    { each: true },
+  ),
+  choice("map", "mp-map-zin", '"Zoom in"', "The number over the map grows.", {
+    at: "view",
+    shows: ["125%"],
+  }),
+  choice(
+    "map",
+    "mp-map-zreset",
+    '"Reset zoom"',
+    "100% again.",
+    { at: "view", shows: ["100%"] },
+    { first: [at("view", "mp-map-zin")] },
+  ),
+  choice("map", "mp-map-zout", '"Zoom out"', "The number over the map falls.", {
+    at: "view",
+    shows: ["80%"],
+  }),
+  choice(
+    "map",
+    "mp-map-past",
+    '"Past ships"',
+    "The list of ships whose work is over.",
+  ),
+  choice("map", "mp-map-legend-open", '"Legend"', "What the shapes mean."),
+  on("map")("view", "mp-map", "A press on the map itself", "Nothing opens.", {
+    page: "map",
+  }),
+  // ---- the limits
+  on("limits")(
+    "view",
+    "field:number",
+    "The number of an override",
+    "The number stands in the field.",
+    { page: "limits" },
+    { text: "2" },
+  ),
+  on("limits")(
+    "view",
+    "field:Why (kept in the charter)",
+    "Why there is an override",
+    "The words stand in the field.",
+    { page: "limits" },
+    { text: "More work this week" },
+  ),
+  on("limits")(
+    "view",
+    "field:text*",
+    "The number of agents at once",
+    "The number stands in the field.",
+    { page: "limits" },
+    { text: "5" },
+  ),
+  choice(
+    "limits",
+    "mp-lim-set-*",
+    '"Set" beside a number that was changed',
+    "It says that it is saved.",
+    {},
+    { first: [at("view", "field:text", { text: "6" })], wait: 10 },
+  ),
+  choice(
+    "limits",
+    "mp-lim-ov-t-*",
+    "The program an override is for",
+    "The choice is lit.",
+  ),
+  choice(
+    "limits",
+    "mp-lim-ov-m-*",
+    "The machine an override is for",
+    "The choice is lit.",
+  ),
+  choice("limits", "mp-lim-ov-none-chip", '"No limit"', "The choice is lit."),
+  choice(
+    "limits",
+    "mp-lim-ov-d-3600000",
+    "How long an override holds",
+    "The choice is lit.",
+  ),
+  choice(
+    "limits",
+    "mp-lim-ov-d-*",
+    "How long an override holds",
+    "The choice is lit.",
+  ),
+  choice(
+    "limits",
+    "mp-lim-ov-add",
+    '"Add override", with all of it filled in',
+    "The override stands in the list.",
+    { at: "view", shows: ["More work this week"] },
+    {
+      first: [
+        at("view", "mp-lim-ov-t-claude-code"),
+        at("view", "field:number", { text: "2" }),
+        at("view", "field:Why (kept in the charter)", {
+          text: "More work this week",
+        }),
+      ],
+      wait: 10,
+    },
+  ),
+  choice(
+    "limits",
+    "mp-lim-primary-sample-pc",
+    "The other machine as the main computer",
+    "The choice is lit and it says so.",
+    {},
+    { wait: 10 },
+  ),
+  choice(
+    "limits",
+    "mp-lim-primary-*",
+    "This machine as the main computer",
+    "The choice is lit and it says so.",
+    {},
+    { first: [at("view", "mp-lim-primary-sample-pc")], wait: 10 },
+  ),
+  // ---- the templates
+  choice(
+    "templates",
+    "mp-tpl-new",
+    '"New agent"',
+    "The steps for a new template.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-class-codex",
+    "The program of the template",
+    "The choice is lit.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-class-*",
+    "Another program",
+    "The choice is lit.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-model-opus",
+    "The model of the template",
+    "The choice is lit.",
+  ),
+  choice("templates", "mp-tpl-model-*", "Another model", "The choice is lit."),
+  choice(
+    "templates",
+    "mp-tpl-effort-high",
+    "The effort of the template",
+    "The choice is lit.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-effort-*",
+    "Another effort",
+    "The choice is lit.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-skill-add",
+    '"Add" beside a skill that was typed',
+    "The skill stands in the list.",
+    { at: "view", shows: ["sample-skill"] },
+    { first: [at("view", "field:Add a skill", { text: "sample-skill" })] },
+  ),
+  choice(
+    "templates",
+    "mp-tpl-skill-*",
+    "A skill of the template",
+    "It is taken off the list.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-tool-add",
+    '"Add" beside a tool that was typed',
+    "The tool stands in the list.",
+    { at: "view", shows: ["SampleTool"] },
+    { first: [at("view", "field:Add a tool", { text: "SampleTool" })] },
+  ),
+  choice(
+    "templates",
+    "mp-tpl-tool-*",
+    "A tool of the template",
+    "It is taken off the list.",
+  ),
+  choice("templates", "mp-tpl-mcp-*", "An MCP server", "The choice is lit."),
+  choice("templates", "mp-tpl-ro", "Read only", "The switch is on."),
+  choice(
+    "templates",
+    "mp-tpl-machine-*",
+    "The machine it runs on",
+    "The choice is lit.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-scope-fleet",
+    'Kept for "Every project"',
+    "The choice is lit.",
+  ),
+  choice(
+    "templates",
+    "mp-tpl-scope-project",
+    'Kept for "This project"',
+    "The choice is lit.",
+    {},
+    { first: [at("view", "mp-tpl-scope-fleet")] },
+  ),
+  on("templates")(
+    "view",
+    "field:*",
+    "A field of the template",
+    "The words stand in the field.",
+    { page: "templates" },
+    { text: "Reads the orders", each: true },
+  ),
+  choice(
+    "templates",
+    "mp-tpl-revert",
+    '"Revert"',
+    "The template stands as it was saved.",
+    {},
+    {
+      first: [
+        at("view", "field:What this agent does", { text: "Something else" }),
+      ],
+    },
+  ),
+  choice(
+    "templates",
+    "mp-tpl-save-btn",
+    '"Save", with a text changed',
+    "It says that it is saved, or why not.",
+    {},
+    {
+      first: [
+        at("view", "field:What this agent does", { text: "Reads the orders" }),
+      ],
+      wait: 10,
+    },
+  ),
+  choice(
+    "templates",
+    "mp-tpl-*",
+    "A template in the list",
+    "It opens beside the list.",
+    {},
+    { label: "Built in" },
+  ),
+];
+
 const PAGE_RULES: ButtonRule[] = [
   ...DASHBOARD,
   ...TASKS,
@@ -2579,6 +3616,7 @@ const PAGE_RULES: ButtonRule[] = [
   ...CLIPBOARD,
   ...ASSIMILATIONS,
   ...MACHINE,
+  ...MORE_OF_PAGES,
 ];
 
 export const RULES: ButtonRule[] = [

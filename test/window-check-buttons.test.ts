@@ -522,6 +522,32 @@ describe("what a press must bring", () => {
     ]);
   });
 
+  it("a choice that only lights up has changed, and another control's colours do not count", () => {
+    const lit = (mine: string, other: string) =>
+      shot({
+        part: "view bugs",
+        words: ["Open 0", "Closed 0"],
+        controls: [
+          { kind: "button", name: "mp-bug-new", look: mine },
+          { kind: "button", name: "mp-bug-s-closed", look: other },
+        ],
+      } as unknown as Part);
+    const r = rule({ after: { changes: "view" } });
+    expect(judgePress(r, lit("grey", "grey"), lit("blue", "grey"))).toEqual([]);
+    expect(
+      judgePress(r, lit("grey", "grey"), lit("grey", "blue")),
+    ).toHaveLength(1);
+  });
+
+  it("a line with a label is only for the controls that say it", () => {
+    const rules = [rule({ name: "mp-bug-*", label: "Built in" })];
+    const c = (label: string) => ({ kind: "button", name: "mp-bug-a", label });
+    expect(
+      ruleFor("bugs", "view bugs", c("a Built in x"), rules),
+    ).toBeDefined();
+    expect(ruleFor("bugs", "view bugs", c("New"), rules)).toBeUndefined();
+  });
+
   it("fleetctl must agree, and an answer that was not asked for is wrong too", () => {
     const r = rule({
       after: { fleetctl: { args: ["hold", "list"], lacks: "Which way?" } },

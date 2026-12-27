@@ -52,6 +52,9 @@ function link(parent, x, slot) {
   else if (typeof x === "string" || typeof x === "number") rec(parent).kids.push(String(x));
 }
 
+/** The colours an element was given last: a choice that is made is often only told by them. */
+const paint = (el, what, x) => { (rec(el).paint ??= {})[what] = typeof x === "string" ? x : JSON.stringify(x) ?? ""; };
+
 /** A handler that only keeps the press from the page around it is no control. */
 const onlyStops = (f) => /^[^{]*(=>\s*[\w$]+\.stop_propagation\(\)\s*|\{\s*[\w$]+\.stop_propagation\(\);?\s*\})$/.test(String(f).trim());
 
@@ -65,6 +68,9 @@ const HOOKS = {
   open: (el, x) => { rec(el).open = Boolean(x); },
   cursor_not_allowed: (el) => { mark(el).off = true; },
   track_focus: (el, x) => { rec(el).focus = x; },
+  bg: (el, x) => paint(el, "bg", x),
+  border_color: (el, x) => paint(el, "border", x),
+  text_color: (el, x) => paint(el, "text", x),
   key_context: (el, x) => { rec(el).context = String(x); },
   on_click: (el, f) => { mark(el).click = f; },
   on_mouse_down: (el, button, f) => { const r = rec(el); if (!onlyStops(f)) mark(el); (r.down ??= {})[button] = f; },
@@ -123,6 +129,14 @@ function label(el, most = 120) {
   return out.filter(Boolean).join(" ").slice(0, most);
 }
 
+/** The colours of a control and of what stands on it. The check holds them against the same control before the press. */
+function look(el) {
+  const out = [];
+  const walk = (x) => { if (!isEl(x)) return; const p = x.__press?.paint; if (p) out.push([p.bg, p.border, p.text].map((c) => c ?? "").join(",")); for (const k of x.__press?.kids ?? []) walk(k); };
+  walk(el);
+  return out.join("|").slice(0, 400);
+}
+
 /** Whether the element is on the screen: it is part of what the draw gave back, and in no menu that is closed. */
 function drawn(el, root) {
   for (let x = el; ; x = x.__press.up) {
@@ -149,7 +163,7 @@ export function controlsOf(e) {
     const r = el.__press;
     if (!drawn(el, e.root)) continue;
     const text = label(el);
-    const said = { ...(text ? { label: text } : {}), ...(r.tip ? { tip: r.tip } : {}) };
+    const said = { ...(text ? { label: text } : {}), ...(r.tip ? { tip: r.tip } : {}), ...(r.click && look(el) ? { look: look(el) } : {}) };
     const base = r.id ?? r.tip ?? text ?? "";
     const press = r.down?.left && !onlyStops(r.down.left) ? r.down.left : null;
     if (r.field) {

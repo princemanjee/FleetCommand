@@ -2402,7 +2402,7 @@ local_allowed = false
               ];
               wrong = [
                 ...(said.error === undefined ? [] : [said.error]),
-                ...judgePress(rule, before, after, out, answer),
+                ...judgePress(rule, before, after, out, answer, control.name),
                 ...errorsNow()
                   .filter((e) => !had.includes(e))
                   .map((e) => `the window says an error: ${e.slice(0, 200)}`),
