@@ -504,7 +504,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     expect(code).toBe(0);
     const rows = json.templates as { slug: string; source: string }[];
     const builtin = builtinTemplates().length;
-    expect(builtin).toBe(19);
+    expect(builtin).toBe(20);
     expect(rows).toHaveLength(builtin + 1);
     expect(rows.find((r) => r.slug === "demo")?.source).toBe("project");
     expect(rows.find((r) => r.slug === "builder")?.source).toBe(

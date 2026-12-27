@@ -187,6 +187,7 @@ import { listRepoSync, syncName } from "./repo-sync.ts";
 import { runRepoSync } from "./repo-sync-cli.ts";
 import { REPORT_KIND } from "./report.ts";
 import { reportedElsewhere } from "./reported-elsewhere.ts";
+import { type AskRetro, retroPass } from "./retro.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
@@ -697,6 +698,13 @@ export interface WatchOptions {
    * src/template-repeats.ts); `null` never. Default 60 s. It starts no agent.
    */
   repeatMs?: number | null;
+  /**
+   * How often a finished agent's owed retro is looked for and made, one at a time (task P29.SS3.SH1.T2,
+   * src/retro.ts); `null` never. Default 10 s. Off while FLEETCTL_NO_RETRO=1.
+   */
+  retroMs?: number | null;
+  /** The retro's model call; tests pass a stand-in. */
+  retroAsk?: AskRetro;
   /** What that pass compares with; tests pass a stand-in. Default: the core's terminal.list. */
   standingCore?: () => Promise<CoreView>;
   signal?: AbortSignal;
@@ -1535,6 +1543,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastStandingDelivery = 0;
   const standingSeen: StandingSeen = new Map();
   let lastRepeats = Date.now();
+  let lastRetro = 0;
+  let retroRun: Promise<void> | undefined;
   let lastFirstMate = 0;
   let firstMateRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
@@ -1774,6 +1784,26 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             `orchestrators: ${e instanceof Error ? e.message : String(e)}`,
           ),
         );
+      }
+      // A retro on each finished agent (task P29.SS3.SH1.T2), in the background: the call takes a while.
+      if (
+        o.retroMs !== null &&
+        process.env.FLEETCTL_NO_RETRO !== "1" &&
+        retroRun === undefined &&
+        Date.now() - lastRetro >= (o.retroMs ?? 10_000)
+      ) {
+        lastRetro = Date.now();
+        retroRun = retroPass({
+          fleetHome: sweepHome,
+          ask: o.retroAsk,
+          log: o.log,
+        })
+          .catch((e) =>
+            o.log?.(`retro: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            retroRun = undefined;
+          });
       }
       // Work that repeats gets a specialized template proposed (task P29.SS3.SH1.T1).
       if (

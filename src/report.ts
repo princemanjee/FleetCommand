@@ -60,6 +60,7 @@ import {
   folderKind,
   markReady,
   readPlan,
+  updatePlan,
 } from "./plan-store.ts";
 import {
   copyState,
@@ -73,6 +74,7 @@ import {
   recordedProof,
   staleProof,
 } from "./proof.ts";
+import { withDue } from "./retro-record.ts";
 
 export const REPORT_KIND = "ship.report";
 
@@ -587,6 +589,55 @@ async function fighterTarget(
     : undefined;
 }
 
+/**
+ * A finished agent's report owes a retro (task P29.SS3.SH1.T2): said on its Task in the plan, which travels to the
+ * machine that accepts. A Fighter's report is none of its own: its work is in its Task's retro. A loop's run that found
+ * nothing has nothing to look back on. The mark never stops a report.
+ */
+async function markRetroDue(
+  state: string,
+  root: string,
+  berth: string | undefined,
+  at: string,
+  data: Record<string, unknown>,
+  o: ReportOptions,
+): Promise<void> {
+  if (
+    (state !== "done" && state !== "failed") ||
+    berth?.startsWith(BERTH_PREFIX) !== true ||
+    process.env.FLEETCTL_NO_RETRO === "1"
+  )
+    return;
+  const task = berth.slice(BERTH_PREFIX.length);
+  try {
+    if ((await fighterTarget(berth, o)) !== undefined) return;
+    const { records } = readLedger(ledgerPath(root, o));
+    if (quietLoopRun(root, task, records, String(data.line ?? ""))) return;
+    const popts = { platform: o.platform, home: o.home };
+    await updatePlan(root, popts, (current) => {
+      const item = current?.items.find(
+        (i) => i.id === task && i.level === "task",
+      );
+      if (current === undefined || item === undefined)
+        return { plan: undefined, result: undefined };
+      const next = withDue(item, {
+        report: at,
+        commit: typeof data.sha === "string" ? data.sha : "",
+        state,
+      });
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === task ? next : i)),
+        },
+        result: undefined,
+      };
+    });
+  } catch {
+    // the report stands without the mark
+  }
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -651,6 +702,7 @@ export async function report(
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
+  await markRetroDue(input.state, root, berth, res.record.ts, data, o);
   // Herdr's pane gets the mapped state and the line as its message, when inside Herdr and
   // the installed herdr has the command (task P20.SS3.SH1.T1). Never fails the report.
   const pane = o.pane === undefined ? createPaneReporter(process.env) : o.pane;

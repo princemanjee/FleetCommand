@@ -15,9 +15,11 @@ import {
   type PlanCommandOptions,
   runPlanCommand,
 } from "./plan-command.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { pullFromHome } from "./plan-home.ts";
+import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { acceptProof } from "./proof-cli.ts";
 import { ReportError, resolveSpacedock } from "./report.ts";
+import { retroRefusal } from "./retro-record.ts";
 import {
   AGENT_TERMINAL_ROLES,
   type CallerContext,
@@ -164,9 +166,10 @@ export async function runTaskAccept(
       throw new WindowProofError("--proof-override needs a reason");
     const { value: rootArg, rest: noRoot } = takeFlag(rest, "root");
     // The id and the words alone: a flag's value is neither.
-    const said = takeFlag(noRoot, "despite-clash").rest.filter(
-      (a) => !a.startsWith("--"),
-    );
+    const said = takeFlag(
+      takeFlag(noRoot, "despite-clash").rest,
+      "retro-override",
+    ).rest.filter((a) => !a.startsWith("--"));
     const task = said[0];
     let commit: string | undefined;
     let kind: string | undefined;
@@ -189,6 +192,22 @@ export async function runTaskAccept(
           o.platform ?? (process.platform as Platform),
           o,
         );
+        // The retro's rule first (task P29.SS3.SH1.T2), on the plan home's plan: nothing is run for a refused accept.
+        if (!args.some((a) => /^--(retro|owner)-override\b/.test(a))) {
+          await (
+            o.homePull ??
+            ((r) => pullFromHome(r, { env: o.env ?? process.env }))
+          )(root);
+          const unready = retroRefusal(
+            readPlan(root, { platform: o.platform, home: o.home }),
+            task,
+          );
+          if (unready !== undefined) {
+            o.err(`fleetctl task: not accepted: ${unready.join("\n")}`);
+            o.err('fleetctl task: or pass it with --retro-override "<why>"');
+            return 1;
+          }
+        }
         const p = await acceptProof(root, task, {
           ...o,
           run: true,

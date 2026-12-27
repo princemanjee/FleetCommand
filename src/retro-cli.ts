@@ -1,0 +1,113 @@
+// `fleetctl retro run|show|settle <item>` (task P29.SS3.SH1.T2); the retro itself is src/retro.ts.
+import type { Platform } from "./paths.ts";
+import { pullFromHome } from "./plan-home.ts";
+import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { ReportError, resolveSpacedock } from "./report.ts";
+import {
+  type AskRetro,
+  RetroError,
+  retroFile,
+  runRetro,
+  settleDefect,
+  showRetro,
+} from "./retro.ts";
+
+export const RETRO_USAGE = [
+  "Usage: fleetctl retro run|show <item> [--root <path>]",
+  "       fleetctl retro settle <item> <number> (--fix <commit> | --follow-up <task>) [--root <path>]",
+].join("\n");
+
+export interface RetroIo {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  cwd?: string;
+  platform?: Platform;
+  home?: string;
+  ask?: AskRetro;
+}
+
+export async function runRetroCommand(
+  args: string[],
+  io: RetroIo,
+): Promise<number> {
+  const rest: string[] = [];
+  const flags = new Map<string, string>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (["--root", "--fix", "--follow-up"].includes(a))
+      flags.set(a, args[++i] ?? "");
+    else rest.push(a);
+  }
+  const [verb, id, number] = rest;
+  const fix = flags.get("--fix");
+  const followUp = flags.get("--follow-up");
+  const settling =
+    verb === "settle" &&
+    rest.length === 3 &&
+    /^[1-9]\d*$/.test(number ?? "") &&
+    (fix === undefined) !== (followUp === undefined);
+  const reading =
+    (verb === "run" || verb === "show") &&
+    rest.length === 2 &&
+    fix === undefined &&
+    followUp === undefined;
+  if (
+    id === undefined ||
+    !(settling || reading) ||
+    [...flags.values()].includes("")
+  ) {
+    io.err(RETRO_USAGE);
+    return 2;
+  }
+  const o = { platform: io.platform, home: io.home };
+  try {
+    const rootArg = flags.get("--root");
+    const root =
+      rootArg !== undefined
+        ? findRepoRoot(rootArg, o)
+        : resolveSpacedock(io.cwd ?? ".", io.platform, io.home).root;
+    // Not the plan home: read the home's plan, not a copy that may lag it.
+    await pullFromHome(root);
+    if (verb === "run") {
+      const { record } = await runRetro(root, id, { ...o, ask: io.ask });
+      if (record.unread?.length)
+        io.out(`could not read: ${record.unread.join(", ")}`);
+      io.out(
+        `retro of ${id} written to the plan; the readable copy is ${retroFile(id)}`,
+      );
+      return 0;
+    }
+    if (verb === "settle") {
+      const d = await settleDefect(
+        root,
+        id,
+        Number(number),
+        { fix, followUp },
+        o,
+      );
+      io.out(
+        `defect ${number} of ${id} settled by ${d.fix ? `commit ${d.fix}` : `Task ${d.followUp}`}: ${d.text}`,
+      );
+      return 0;
+    }
+    const text = showRetro(root, id, o);
+    if (text === undefined) {
+      io.err(
+        `fleetctl retro: ${id} has no retro; run fleetctl retro run ${id}`,
+      );
+      return 1;
+    }
+    io.out(text.trimEnd());
+    return 0;
+  } catch (e) {
+    if (
+      e instanceof RetroError ||
+      e instanceof ReportError ||
+      e instanceof PlanError
+    ) {
+      io.err(`fleetctl retro: ${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+}

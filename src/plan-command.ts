@@ -393,7 +393,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   note: ["by", "text", "at", "input"],
   comments: [],
   authorize: [],
-  accept: ["despite-clash"],
+  accept: ["despite-clash", "retro-override"],
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
@@ -464,7 +464,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent, the First Mate and the Orchestrator sign as themselves, also without --by, and never as the owner; --input: the owner input that holds these words, which FleetView gives; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
   "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
-  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
+  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
@@ -1833,6 +1833,22 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
         requireTask(findItem(requirePlan(root, so), id), "task");
+        // The retro first (task P29.SS3.SH1.T2): every finished agent is looked back on before its work is taken.
+        const { retroRefusal } = await import("./retro-record.ts");
+        const unready = retroRefusal(requirePlan(root, so), id);
+        if (unready !== undefined) {
+          const why = str(p, "retro-override")?.trim();
+          if (why === undefined || why === "")
+            throw new PlanError(
+              [
+                `not accepted: ${unready.join("\n")}`,
+                `or pass it with --retro-override "<why>"`,
+              ].join("\n"),
+            );
+          const { passOverRetro } = await import("./retro.ts");
+          await passOverRetro(root, id, why, unready, so);
+          o.out(`warning: ${unready[0]}; accepted all the same: "${why}"`);
+        }
         // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).
         const clash = await mergeLineClash(root, id, {
           ...so,
