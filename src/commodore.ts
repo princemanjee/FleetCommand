@@ -20,6 +20,7 @@ import {
   closeAgent,
   launchAgent,
 } from "./adapters.ts";
+import { type StopOptions, stoppedClean, stopLine } from "./agent-tree.ts";
 import { placementLabels } from "./agent-window.ts";
 import { LABEL_RANK } from "./captain.ts";
 import {
@@ -99,6 +100,8 @@ export interface CommodoreDeps {
   window?: WindowNamer;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** How a Commodore's programs are ended (tests pass a made-up machine). */
+  stop?: StopOptions;
 }
 
 const problem = (e: unknown): string =>
@@ -352,8 +355,8 @@ export async function startCommodore(
         ...liveQuery(f.station.id, f.spacedock),
       });
       for (const t of left.terminals) {
-        await closeAgent(client, t.address);
-        undone.push(`closed terminal ${t.address}`);
+        const s = await closeAgent(client, t.address, deps.stop);
+        undone.push(stopLine("closed", t.address, s));
       }
     } catch (ce) {
       undone.push(`could not close the Commodore: ${problem(ce)}`);
@@ -492,6 +495,8 @@ export async function startCommodore(
 export interface CommodoreStopped {
   station: string;
   closed: string[];
+  /** What `stopLine` says of each terminal that did not end cleanly; empty when all did. */
+  unclean: string[];
   /** False when there was no Commodore to stop (a second stop changes nothing). */
   stopped: boolean;
   event?: string;
@@ -512,12 +517,20 @@ export async function stopCommodore(
     ...liveQuery(f.station.id, f.spacedock),
   });
   if (found.terminals.length === 0)
-    return { station: f.station.id, closed: [], stopped: false, warnings };
+    return {
+      station: f.station.id,
+      closed: [],
+      unclean: [],
+      stopped: false,
+      warnings,
+    };
   const closed: string[] = [];
+  const unclean: string[] = [];
   for (const t of found.terminals) {
     try {
-      await closeAgent(client, t.address);
-      closed.push(t.address);
+      const s = await closeAgent(client, t.address, deps.stop);
+      if (stoppedClean(s)) closed.push(t.address);
+      else unclean.push(stopLine("closed", t.address, s));
     } catch (e) {
       throw new CommodoreError(
         "launch",
@@ -528,7 +541,14 @@ export async function stopCommodore(
   try {
     const r = await appendEvent(
       f.root,
-      { kind: COMMODORE_STOP_EVENT, data: { station: f.station.id, closed } },
+      {
+        kind: COMMODORE_STOP_EVENT,
+        data: {
+          station: f.station.id,
+          closed,
+          ...(unclean.length === 0 ? {} : { unclean }),
+        },
+      },
       deps.ledger ?? p,
     );
     if (r.mirrorError !== undefined)
@@ -536,6 +556,7 @@ export async function stopCommodore(
     return {
       station: f.station.id,
       closed,
+      unclean,
       stopped: true,
       event: r.record.id,
       warnings,

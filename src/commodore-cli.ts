@@ -229,14 +229,17 @@ export async function runCommodoreCommand(
           { home: o.home },
         );
         for (const w of r.warnings) o.err(`fleetctl commodore: ${w}`);
+        // "stopped" only when the look after the ending found nothing of it running.
         o.out(
           json
             ? JSON.stringify(r, null, 2)
-            : r.stopped
-              ? `stopped the Commodore of ${station}; closed ${r.closed.join(", ")}`
-              : `Space Station ${station} has no Commodore running; nothing changed`,
+            : r.unclean.length > 0
+              ? r.unclean.join("\n")
+              : r.stopped
+                ? `stopped the Commodore of ${station}; closed ${r.closed.join(", ")}`
+                : `Space Station ${station} has no Commodore running; nothing changed`,
         );
-        return 0;
+        return r.unclean.length > 0 ? 1 : 0;
       }
       const r = await startCommodore(
         client,

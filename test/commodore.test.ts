@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShipClass } from "../src/adapters.ts";
+import type { TreeHost } from "../src/agent-tree.ts";
 import "./herdr-mod-mock.ts";
 import { admiralLabels, renderAdmiralBrief } from "../src/admiral.ts";
 import { sendCaptainMessage } from "../src/captain.ts";
@@ -171,6 +172,7 @@ function fakeCore() {
             rows: 120,
             screen: "exact",
             state: "live",
+            pid: 100,
             name: params.name,
             cwd: params.cwd,
             labels: params.labels,
@@ -198,6 +200,29 @@ function fakeCore() {
     }) as never,
   };
   return { client, calls, terminals };
+}
+
+/**
+ * A made-up machine for the look a stop takes (src/agent-tree.ts): the terminal's program 100 and
+ * one program it started, 101. With `deaf`, 101 does not end.
+ */
+function machine(deaf = false) {
+  const table = new Map([
+    [100, 1],
+    [101, 100],
+  ]);
+  const pick = <T>(pids: number[], v: (pid: number) => T) =>
+    new Map(pids.filter((p) => table.has(p)).map((p) => [p, v(p)] as const));
+  const host: TreeHost = {
+    parentsGoStale: false,
+    parents: async () => new Map(table),
+    started: async (pids) => pick(pids, () => "a"),
+    end: async (pids) => {
+      for (const p of pids) if (!(deaf && p === 101)) table.delete(p);
+    },
+    names: async (pids) => pick(pids, () => "node"),
+  };
+  return { host: () => host, end: { waitMs: 0, graceMs: 0, passes: 1 } };
 }
 
 const deps = {
@@ -263,13 +288,37 @@ describe("start, stop and messages against a scripted core", () => {
     ).rejects.toMatchObject({ kind: "already_started" });
     expect(core.terminals.size).toBe(1);
 
-    const s = await stopCommodore(core.client, { station: SS, repo }, deps);
+    const s = await stopCommodore(
+      core.client,
+      { station: SS, repo },
+      { ...deps, stop: machine() },
+    );
     expect(s.closed).toEqual([r.address]);
+    expect(s.unclean).toEqual([]);
     expect(core.terminals.size).toBe(0);
     expect(kindsOf(repo)).toContain(COMMODORE_STOP_EVENT);
     expect(
       (await stopCommodore(core.client, { station: SS, repo }, deps)).stopped,
     ).toBe(false);
+  });
+
+  test("a stop that leaves a program running says so and does not say closed", async () => {
+    const repo = await sampleRepo();
+    const core = fakeCore();
+    const r = await startCommodore(
+      core.client,
+      { station: SS, repo, shipClass: COM },
+      deps,
+    );
+    const s = await stopCommodore(
+      core.client,
+      { station: SS, repo },
+      { ...deps, stop: machine(true) },
+    );
+    expect(s.closed).toEqual([]);
+    expect(s.unclean).toEqual([
+      `${r.address} is not closed: its terminal is ended, but 1 of its programs still run: node (101)`,
+    ]);
   });
 
   test("an item that is not a Space Station is refused before anything starts", async () => {
@@ -502,7 +551,12 @@ describe.skipIf(findHc() === undefined)("against a private core", () => {
       } finally {
         session.close();
       }
-      expect((await commodore(["stop", SS, "--repo", repo])).code).toBe(0);
+      // The suite reaches no real program (test/preload.ts), so this stop cannot look at the
+      // machine after it: the command says that and exits 1.
+      const stopped = await commodore(["stop", SS, "--repo", repo]);
+      expect(stopped.out).toContain("its terminal is ended, but its machine");
+      expect(stopped.out).not.toContain("stopped the Commodore");
+      expect(stopped.code).toBe(1);
     } finally {
       core.stop();
     }
