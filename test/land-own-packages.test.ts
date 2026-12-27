@@ -5,7 +5,7 @@
 // names main and sends no worker. Throwaway repositories; the package is a folder in the repository, so
 // nothing is downloaded. The same command on macOS and Windows: bun test test/land-own-packages.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -119,7 +119,6 @@ async function repo(): Promise<string> {
   await addItem(dir, { level: "sprint", id: "S1", parent: "F1", title: "S" });
   await addItem(dir, { level: "task", id: "T1", parent: "S1", title: "T1" });
   commitOn(dir, "fleet/cmd/T1", { "one.js": "1;\n" });
-  await acceptItem(dir, "T1", "good work");
   return dir;
 }
 
@@ -149,6 +148,8 @@ async function land(dir: string) {
       return "a stand-in worker";
     },
   };
+  // Accepted on its last commit: a landing takes nothing newer (task P29.SS2.SH1.T1).
+  await acceptItem(dir, "T1", "good work");
   await enqueueLanding(dir, "T1", o);
   return { r: await runLandQueue(dir, o), workers };
 }
@@ -254,14 +255,21 @@ describe("a check that fails on plain main too", () => {
   test("a machine that cannot run the check at all is named, and no worker is sent", async () => {
     const dir = await repo();
     const lock = join(base, "suite.lock");
-    // The machine's test lock, held by a live process for longer than the landing waits.
-    writeFileSync(
-      lock,
-      JSON.stringify({ pid: process.ppid, cwd: "elsewhere" }),
+    // The machine's test lock, held by a live process for longer than the landing waits. Not this
+    // process or its parent: a suite's own children never wait on it (task P10.SS1.SH1.T238).
+    const other = spawn(
+      process.execPath,
+      ["-e", "setTimeout(() => {}, 60000)"],
+      {
+        stdio: "ignore",
+        windowsHide: true,
+      },
     );
+    writeFileSync(lock, JSON.stringify({ pid: other.pid, cwd: "elsewhere" }));
     const env = {
       FLEET_TEST_LOCK: lock,
       FLEET_TEST_LOCK_WAIT_MINUTES: "0.001",
+      FLEET_TEST_RUNS: "1",
     };
     const before = Object.keys(env).map((k) => [k, process.env[k]] as const);
     Object.assign(process.env, env);
@@ -272,6 +280,7 @@ describe("a check that fails on plain main too", () => {
       );
       expect(workers).toEqual([]);
     } finally {
+      other.kill();
       for (const [k, v] of before)
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;

@@ -3,7 +3,7 @@
 // never auto-approved. install and upgrade now add a per-user login item that runs `fleetctl watch --ensure`,
 // and `--ensure` waits for herdr-core and starts the watcher in its kept terminal.
 // Pure: a stand-in runner and file store; no login item, registry value or launchd job is ever touched.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -243,6 +243,9 @@ describe("P8.SS1.SH1.T81: watch --ensure", () => {
 
   test("waits for herdr-core after a login, then gives up with the reason", async () => {
     const home = mkdtempSync(join(tmpdir(), "t81-ensure-"));
+    // The time is the test's own: each question takes 40 of the 60 ms, on a slow machine too, where the first alone took all.
+    let at = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => at);
     try {
       let asked = 0;
       const r = await ensureWatcher(home, {
@@ -250,13 +253,15 @@ describe("P8.SS1.SH1.T81: watch --ensure", () => {
         everyMs: 10,
         connect: async () => {
           asked++;
+          at += 40;
           throw new Error("connect ENOENT");
         },
       });
       expect(r.ok).toBe(false);
-      expect(asked).toBeGreaterThan(1);
+      expect(asked).toBe(2);
       if (!r.ok) expect(r.problem).toContain("connect ENOENT");
     } finally {
+      clock.mockRestore();
       rmSync(home, { recursive: true, force: true });
     }
   });

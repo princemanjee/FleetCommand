@@ -12,8 +12,12 @@ import {
   launchAgent,
   listAgents,
   SHIP_CLASSES,
+  stopAgent,
 } from "./adapters.ts";
+import { stopRefusal } from "./agent-guard.ts";
+import { stopLine, stoppedClean } from "./agent-tree.ts";
 import { showAgent } from "./agent-window.ts";
+import { AGENT_WORDS, agentWord } from "./agent-words.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -28,7 +32,7 @@ import { asleepTasks } from "./idle-sleep.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
 import type { Platform } from "./paths.ts";
-import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
+import { type Plan, readPlan, type Status } from "./plan-store.ts";
 import {
   LOCAL_ROUTE_HARNESS,
   providerRouteProblem,
@@ -40,12 +44,15 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent asleep [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
-       fleetctl agent close <terminal>
+       fleetctl agent close <terminal>           (end its program and all it started, remove the terminal)
+       fleetctl agent stop <terminal> [--json]   (the same, but the finished terminal stays)
        fleetctl agent show <terminal> [--json]   (give a headless agent its tab in the Herdr window)
        fleetctl agent template list|show|check [slug] [--root <repo>]
+       fleetctl agent template route <slug> <class:model> | --mode step-down|fixed [--root <repo>]
        fleetctl agent template from-stories <file> [--root <repo>] [--slug S] [--title T] [--save] [--force] [--json]
-       fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [field flags of template set] [--scope project|fleet] [--dry-run] [--json]
+       fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [field flags of template set] [--trial <task>] [--scope project|fleet] [--dry-run] [--json]
        fleetctl agent template draft "<the job in words>" [--from <slug>] [--root <repo>] [--json]
+       fleetctl agent template draft ["<the job in words>"] --from <task>,<task>,<task> [--json]
        fleetctl agent kit list|show|check [slug] [--root <repo>]
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
@@ -59,6 +66,8 @@ export interface AgentCommandOptions {
   asleep?: () => ListedAgent[];
   /** The clock the REPORT column's age is read at; default now. */
   now?: () => Date;
+  /** The caller's environment (`stop` reads which terminal runs it); default the process's own. */
+  env?: Record<string, string | undefined>;
 }
 
 function failure(e: unknown): { kind: string; message: string } {
@@ -226,13 +235,9 @@ function table(rows: ListedAgent[]): string[] {
     r.address,
     r.name ?? "-",
     r.class,
-    // A task the agent reported finished waits for the owner, whatever the program is doing.
-    // An asleep Commander says so whatever its task's status (task P16.SS2.SH1.T1).
-    r.state !== "asleep" && r.task_status === "review"
-      ? statusWords(r.task_status)
-      : r.agent_missing
-        ? "stopped responding"
-        : r.state,
+    // What its terminal does now, in the words every page of the window uses; the last report stands beside it
+    // (task P30.SS1.SH1.T63).
+    AGENT_WORDS[agentWord(r.agent_missing ? "lost" : r.state, r.task_status)],
     r.report === undefined ? "-" : `${r.report.state} ${r.report.age}`,
     r.model ?? "-",
     String(r.turn),
@@ -279,7 +284,10 @@ export async function runAgentCommand(
   const arity =
     verb === "ls"
       ? 0
-      : verb === "launch" || verb === "close" || verb === "show"
+      : verb === "launch" ||
+          verb === "close" ||
+          verb === "stop" ||
+          verb === "show"
         ? 1
         : -1;
   if (arity < 0 || positional.length !== arity) {
@@ -329,8 +337,50 @@ export async function runAgentCommand(
       else if (rows.length === 0) o.out("no agents");
       else for (const line of table(rows)) o.out(line);
     } else if (verb === "close") {
-      await closeAgent(client, positional[0] as string);
-      o.out(`closed ${positional[0]}`);
+      // The same refusals as `stop`: never the supervisor's, the watcher's or the Orchestrator's
+      // terminal, never the caller's own, and from an agent only a helper it started itself.
+      // A terminal the core no longer knows is refused nothing: closing it ends nothing.
+      const target = await client
+        .call("terminal.get", { terminal: positional[0] as string })
+        .catch(() => undefined);
+      const refused =
+        target === undefined
+          ? null
+          : await stopRefusal(
+              target,
+              o.env ?? process.env,
+              (id) => client.call("terminal.get", { terminal: id }),
+              "close",
+            );
+      if (refused !== null)
+        throw new AdapterError("blocked", `refused: ${refused}`);
+      const s = await closeAgent(client, positional[0] as string);
+      // "closed" only when the look after the ending found nothing of it running.
+      o.out(stopLine("closed", positional[0] as string, s));
+      if (!stoppedClean(s)) return 1;
+    } else if (verb === "stop") {
+      // The Stop button (ticket W5): the program and all it started end; the terminal stays, finished.
+      const address = positional[0] as string;
+      const target = await client.call("terminal.get", { terminal: address });
+      const refused = await stopRefusal(target, o.env ?? process.env, (id) =>
+        client.call("terminal.get", { terminal: id }),
+      );
+      if (refused !== null)
+        throw new AdapterError("blocked", `refused: ${refused}`);
+      const s = await stopAgent(client, address, { before: target });
+      const line = stopLine("stopped", address, s);
+      if (json)
+        o.out(
+          JSON.stringify({
+            address: s.terminal.address,
+            state: s.terminal.state,
+            checked: s.checked,
+            left: s.left,
+            line,
+          }),
+        );
+      else o.out(line);
+      if (!stoppedClean(s)) return 1;
     } else if (verb === "show") {
       // Task P10.SS1.SH1.T171: a headless agent gets its tab in the Herdr window only on request.
       const r = await showAgent(client, positional[0] as string);

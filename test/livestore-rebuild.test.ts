@@ -29,7 +29,7 @@ import {
   NatsError,
   type NatsMessage,
 } from "../src/livestore-nats.ts";
-import { rebuild } from "../src/livestore-rebuild.ts";
+import { desiredState, rebuild } from "../src/livestore-rebuild.ts";
 import { storeDir } from "../src/livestore-users.ts";
 import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
 
@@ -125,6 +125,7 @@ function writePlan(r: Rig, tasks: string[]): void {
       items: tasks.map((id) => ({
         id,
         type: "task",
+        level: "task",
         title: `task ${id}`,
         status: "todo",
       })),
@@ -461,6 +462,10 @@ test("rebuild and the watcher's feed agree: after the feed, rebuild changes noth
   expect(res.put).toBe(0);
   expect(res.deleted).toBe(0);
   expect(res.logAdded).toBe(0);
+  // Both put a Task's number of comments in its row (task P21.SS2.SH1.T2): the dispatch and the report here.
+  expect(
+    desiredState("pc", r.docks()).values.get("tasks/pc.dock.P1.T1"),
+  ).toMatchObject({ comments: 2 });
 
   // On a fresh store: rebuild first, then the feed has nothing to resend (its position and plan hashes are set).
   const r2 = await rig();

@@ -2,6 +2,7 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { agentCaller, refuseAgent } from "./agent-guard.ts";
 import {
   type BackfillRow,
@@ -11,14 +12,17 @@ import {
   suggestTemplate,
   writeBackfillMarker,
 } from "./agent-suggest.ts";
-import { BerthError, listBerths } from "./berth.ts";
+import { CLASS_MODELS } from "./agent-templates.ts";
+import { BERTH_PREFIX, BerthError, listBerths } from "./berth.ts";
+import { ClashError, passClash, taskFiles, withFilesLine } from "./clashes.ts";
 import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
-import { InboxError, sendInbox } from "./inbox.ts";
+import { type InboxCore, InboxError, sendInbox } from "./inbox.ts";
 import {
   autoLandOn,
   enqueueLanding,
   type LandDeps,
   landElsewhereAt,
+  mergeLineClash,
   runLandQueue,
 } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
@@ -46,38 +50,52 @@ import {
   runPlanHomeEverywhere,
 } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
-import { countedPriority, type Place, shownPriority } from "./plan-order.ts";
+import { countedPriority, type Place } from "./plan-order.ts";
+import {
+  planHolder,
+  type RightsIo,
+  refuseOthersItem,
+  refuseWholePlan,
+} from "./plan-rights.ts";
 import {
   acknowledgedConflicts,
   clearedConflicts,
   finishUnmergedPlan,
   runMergeDriver,
   sharingOn,
+  swapShared,
 } from "./plan-share.ts";
 import {
+  ADHOC_TITLE,
   acceptItem,
   addItem,
   article,
   assignItem,
+  authorizeItems,
+  checkTitle,
   childrenOf,
   closeItemsUnderDone,
   findItem,
-  findRepoRoot,
+  findPlanRoot,
   foldIntoPlan,
   type ItemChanges,
   importPlan,
+  isAuthorized,
   LEVELS,
   type Level,
+  lentPlanLine,
   listItems,
   moveItem,
   noteItem,
   type Plan,
   PlanError,
   type PlanItem,
+  type PlanRoot,
   PRIORITIES,
   type Priority,
   placeItem,
   planConflicts,
+  prepareTask,
   readPlan,
   rejectItem,
   removeItem,
@@ -94,6 +112,8 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
+import { ownerSpeaker } from "./proof-source.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
@@ -114,6 +134,10 @@ export interface PlanCommandOptions {
    * HC_TERMINAL_ID. Tests pass a stand-in.
    */
   callerRole?: () => Promise<string | undefined>;
+  /** How `task note` and `task comments` reach herdr-core to see whether the Task's agent runs; tests pass a stand-in. */
+  core?: () => Promise<InboxCore>;
+  /** The labels of the terminal this command runs in (src/plan-rights.ts). Tests pass a stand-in. */
+  callerLabels?: RightsIo["callerLabels"];
   /** `task delegate` starts the agent through the dispatch command; tests pass its stand-ins. */
   dispatch?: (args: string[]) => Promise<{ code: number; err: string[] }>;
   /** `plan home <sector>` sets the home on every other machine this way (task P10.SS1.SH1.T92); tests pass a stand-in. */
@@ -123,6 +147,10 @@ export interface PlanCommandOptions {
    * the real steps, unless FLEETCTL_NO_AUTOLAND=1 (the test preload sets it). Tests pass stand-ins.
    */
   land?: LandDeps | false;
+  /** `task accept`: the commit whose proof was looked at just now. */
+  acceptedCommit?: string;
+  /** `task accept`: what its proof shows, when that is not of the usual kind; said in the accept's line. */
+  acceptedKind?: string;
   /**
    * Merges the project's plan with the plan home's before the command reads it (task P10.SS1.SH1.T97). Default:
    * pullFromHome (src/plan-home.ts), off in tests. Tests pass a stand-in.
@@ -133,10 +161,109 @@ export interface PlanCommandOptions {
    * Default: every registered spacedock on this machine that exists. Tests pass a stand-in.
    */
   spacedocks?: () => string[];
+  /** What `plan swap` reads the new plan from; default: this process's standard input. */
+  readStdin?: () => Uint8Array;
 }
 
 /** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
-const NO_HOME_PULL = ["sync", "home", "merge-driver", "init", "import", "fold"];
+const NO_HOME_PULL = [
+  "sync",
+  "home",
+  "merge-driver",
+  "swap",
+  "init",
+  "import",
+  "fold",
+];
+
+/** Whether a command only reads the plan: all a plain worktree may do with the main repository's (T87). */
+function onlyReads(verb: string, p: Parsed): boolean {
+  if (verb === "health") return p.flags.get("record") !== true;
+  if (verb === "conflicts")
+    return !p.flags.has("clear") && !p.flags.has("acknowledge");
+  return ["list", "show", "next", "detail", "export", "comments"].includes(
+    verb,
+  );
+}
+
+/** The verbs that change the item they name; accept, reject and authorize are no agent's at all (src/agent-guard.ts). */
+const CHANGES_ITEM = [
+  "set",
+  "move",
+  "start",
+  "done",
+  "block",
+  "note",
+  "assign",
+  "delegate",
+  "handoff",
+  "prepare",
+  "rm",
+  "tickets",
+];
+
+/** What a command does to the whole plan, or undefined when it does not change it as a whole. */
+function changesWholePlan(verb: string, p: Parsed): string | undefined {
+  if (p.flags.get("dry-run") === true) return undefined;
+  switch (verb) {
+    case "import":
+      return "imports a plan";
+    case "fold":
+      return "folds another plan in";
+    case "needs-plan":
+      return "says whether a project needs a plan";
+    case "settle":
+      return "settles every status";
+    case "close-items":
+      return "closes the work items of every done Task";
+    case "backfill-agents":
+      return "names the agent template of every open Task";
+    case "mine":
+      return p.flags.has("task") ? undefined : "fills in every Task's detail";
+    case "conflicts":
+      return onlyReads(verb, p) ? undefined : "clears the plan's conflicts";
+    case "home":
+      return p.positional.length > 0 || p.flags.get("clear") === true
+        ? "sets the plan home"
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** Refuse an agent's change to what it does not hold in the chain of command (task P28.SS2.SH1.T3). */
+async function refuseBeyondOwn(
+  verb: string,
+  p: Parsed,
+  root: string,
+  so: { platform: Platform; home?: string },
+  o: PlanCommandOptions,
+): Promise<void> {
+  const whole = changesWholePlan(verb, p);
+  if (whole !== undefined) return refuseWholePlan(whole, root, o);
+  const id = CHANGES_ITEM.includes(verb)
+    ? p.positional[0]
+    : verb === "mine" && p.flags.get("dry-run") !== true
+      ? str(p, "task")
+      : undefined;
+  if (id === undefined) return;
+  const plan = readPlan(root, so);
+  // Only the owner or the supervisor sets a Task done; an agent still closes its Task's work items.
+  if (
+    (verb === "done" || (verb === "set" && str(p, "status") === "done")) &&
+    plan?.items.some((i) => i.id === id && i.level === "task")
+  )
+    await refuseAgent("sets a Task done", o);
+  await refuseOthersItem(plan, root, id, o);
+  // The layer above prepares a Task; its own agent does not write its own orders (task P28.SS4.SH1.T1).
+  if (
+    verb === "prepare" &&
+    (await planHolder(o))?.item?.toLowerCase() === id.toLowerCase()
+  )
+    throw new PlanError(
+      `refused: the agent of ${id} runs this, and ${id} is prepared from above: by the Captain of its Ship, a level above that, the First Mate or the owner`,
+    );
+}
 
 /**
  * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
@@ -174,17 +301,6 @@ export async function assertNotAgent(
     );
 }
 
-/** Only the owner or the supervisor sets a Task done; an agent still closes its Task's work items. */
-async function refuseAgentDone(
-  root: string,
-  id: string,
-  so: { platform: Platform; home?: string },
-  o: PlanCommandOptions,
-): Promise<void> {
-  if (findItem(requirePlan(root, so), id).level === "task")
-    await refuseAgent("sets a Task done", o);
-}
-
 /**
  * `[land] auto = true`: the accepted Task lands at once, through the spacedock's landing queue
  * (merge, done, teardown, push, the charter's after steps). The acceptance stands whatever the
@@ -207,7 +323,7 @@ async function landAccepted(
     return;
   }
   try {
-    await enqueueLanding(root, id, opts);
+    await enqueueLanding(root, id, { ...opts, clashChecked: true });
     const r = await runLandQueue(root, opts);
     if (r.busy)
       o.out(
@@ -251,6 +367,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "program",
     "feature",
     "machine",
+    "files",
   ],
   set: [
     "title",
@@ -264,6 +381,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "agent",
     "machine",
     "no-items",
+    "files",
   ],
   move: ["above", "below"],
   next: [],
@@ -272,12 +390,15 @@ const VALUE_FLAGS: Record<string, string[]> = {
   start: [],
   done: [],
   block: ["reason"],
-  note: ["by"],
-  accept: [],
+  note: ["by", "text", "at", "input"],
+  comments: [],
+  authorize: [],
+  accept: ["despite-clash", "retro-override"],
   reject: [],
   assign: ["for"],
   delegate: ["agent", "class", "model"],
-  handoff: ["to", "note", "by"],
+  prepare: ["agent", "model"],
+  handoff: ["to", "note", "by", "input"],
   rm: [],
   import: [],
   export: [],
@@ -286,6 +407,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   sync: ["delay"],
   conflicts: ["clear", "acknowledge"],
   "merge-driver": [],
+  swap: ["expect", "from"],
   home: [],
   fold: ["from"],
   detail: [],
@@ -294,6 +416,11 @@ const VALUE_FLAGS: Record<string, string[]> = {
   settle: [],
   "backfill-agents": [],
   "needs-plan": ["why"],
+  tickets: ["file", "nothing"],
+};
+/** Options that may be given more than once. */
+const LIST_FLAGS: Record<string, string[]> = {
+  prepare: ["target", "read", "try"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -304,6 +431,8 @@ const BOOL_FLAGS: Record<string, string[]> = {
   list: ["json"],
   init: [],
   assign: ["clear"],
+  note: ["no-send"],
+  comments: ["json", "counts"],
   sync: ["json", "home"],
   conflicts: ["json", "all"],
   home: ["clear", "json", "here"],
@@ -314,34 +443,40 @@ const BOOL_FLAGS: Record<string, string[]> = {
   settle: ["json", "dry-run"],
   "backfill-agents": ["json", "dry-run"],
   "needs-plan": ["off"],
+  authorize: ["off"],
 };
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--agent <template>] [--machine <sector>] [--files <list>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "         (a reason the Director checks each pass: decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key>, each with optional ': <words>'; with none, an open decision or a dependency not done is recorded)",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p|none>] [--assignee <agent>] [--skills <names|none>] [--agent <template|none>] [--machine <sector|none>] [--no-items <why>] [--files <list>]",
+  "         (--files is the files and folders a Task will change, with commas between, or none: the Files: line of its description; the Director starts no Task without it, and no Task starts while an unmerged one changes the same files)",
   "         (title, desc and priority on every level: epic, feature, sprint, task, item; --priority is urgent, high, normal or low, and none takes it off, so the item shows its parent's)",
   "         (--no-items says why a Task needs no work item, which a new project's build Task must have or say; '' takes it off)",
   "       fleetctl plan move <id> (--above <sibling id> | --below <sibling id> | --top | --bottom)   (its place among the items under the same parent, or among the epics; the id never changes; plan list, plan next and the Director follow it)",
   "       fleetctl plan next [--json]   (the ready Tasks in the order the Director starts them: the most urgent of the Task's own priority and its Ship's, Space Station's and Planet's, then your order; then the ready Tasks still in backlog, which it does not start)",
   "       fleetctl plan needs-plan (--why <text> | --off)   (mark a project that has accepted work as one whose build Tasks wait for an approved spec and a real breakdown, or take the mark off)",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
-  "       fleetctl task note <id> <line> [--by <agent>]",
-  "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
+  "       fleetctl task note <id> <line> [--by <agent>] [--no-send] [--at <time>] [--input <owner input id>]   (a comment on the Task's card; with --by admiral, the owner's own, it also goes to the Task's running agent through its inbox, unless --no-send; an agent, the First Mate and the Orchestrator sign as themselves, also without --by, and never as the owner; --input: the owner input that holds these words, which FleetView gives; --text <line> or -- before the line for words that start with dashes; --at, an ISO time, makes sending it again write it once)",
+  "       fleetctl task comments (<id> | --counts) [--json]   (the card's comments, oldest first: notes, the agent's reports, dispatches, acceptances and rejections, with the receipts of the owner's; --counts: how many each Task has)",
+  "       fleetctl task accept <id> <your words> [--despite-clash <why>]   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal; refused until its retro is there and every defect in it has a fix or a follow-up, unless --retro-override <why>; refused while its branch clashes with main or a Task ahead of it in the merge line, unless a reason to go on is given, which the ledger keeps)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
+  "       fleetctl task authorize <id> [--off]   (the owner's word that work may start: a Task, the Task of a work item, or every open Task in a Ship, Space Station or Planet; the Director starts it as soon as every gate allows, also with start = false; --off takes it back while no agent has started; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
-  "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
+  '       fleetctl task prepare <id> --agent <template> [--model <m>] [--target "<text>"]... [--read <path>]... --try "<step>"...   (what its agent is built from, its work items, what it reads first and the steps that show it works; for its Captain or a level above, never its own agent. The Director starts by itself only prepared Tasks. Preparing it again replaces all but the work items, which are only added to)',
+  "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>] [--input <owner input id>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
-  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
+  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (the same as fleetctl ask with the message: its Intake Task, in a Space Station of its own under the Ad hoc Planet; the title is the message's first line unless given)",
+  '       fleetctl plan tickets <intake task> (--file <json> | --nothing "<why>")   (what the grill of an ask leads to: the tickets as Tasks of build Ships, at most 5 Space Stations for a new goal and one for a small ask, in backlog until the owner\'s go, which is fleetctl task authorize; or why there is nothing to build. The file: {"stations":[{"title","ships":[{"title","tickets":[{"title","desc","files","try":[...],"after":[<number of an earlier ticket>],"priority","items":[...]}]}]}]})',
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
-  "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/plan.json, committed and pushed with the decisions)",
+  "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/v2/plan.json, committed and pushed with the decisions)",
   "       fleetctl plan home [<sector> | --clear] [--here] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there; setting it sets it on every connected machine unless --here)",
   "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
   "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
@@ -351,22 +486,32 @@ export const PLAN_USAGE = [
   "       fleetctl plan conflicts [--json] [--all] [--clear <n,n,...|all>] [--acknowledge <n,n,...|all|joins>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with; --acknowledge keeps them but hides them and leaves them out of the count, `joins` being every duplicate and renumbered one; --all lists the acknowledged too)",
   "       fleetctl plan settle [--dry-run] [--json]   (one shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it; a plan write that changes a Task does the same for what is above it)",
   "       fleetctl plan backfill-agents [--dry-run] [--json]   (one shot: every open Task of every plan on this machine, or of --root's only, gets an agent template, the suggestion from its title, description and skills where it names none; prints each choice; after it, dispatch refuses a Task with no template)",
-  "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
+  "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/v2/plan.json, or of the copy for older builds)",
+  "       fleetctl plan swap --expect <sha256|none> [--from <name>]   (another machine's sync runs it here: the plan on standard input, or in the file it sent to .fleet/ledger, is written over .fleet-plan/v2/plan.json only when that file is still the copy named, under the plan's lock; prints written or changed)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
 interface Parsed {
   flags: Map<string, string | true>;
   positional: string[];
+  /** Every value of each option that may be given more than once. */
+  lists: Map<string, string[]>;
 }
 
 function parseArgs(verb: string, rest: string[]): Parsed {
-  const values = [...(VALUE_FLAGS[verb] ?? []), "root"];
+  const many = LIST_FLAGS[verb] ?? [];
+  const values = [...(VALUE_FLAGS[verb] ?? []), ...many, "root"];
+  const lists = new Map<string, string[]>();
   const bools = BOOL_FLAGS[verb] ?? [];
   const flags = new Map<string, string | true>();
   const positional: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
+    // After `--` every word is text, whatever it starts with.
+    if (a === "--") {
+      positional.push(...rest.slice(i + 1));
+      break;
+    }
     if (!a.startsWith("--")) {
       positional.push(a);
       continue;
@@ -385,11 +530,18 @@ function parseArgs(verb: string, rest: string[]): Parsed {
         value = next;
         i++;
       }
+      if (many.includes(name)) {
+        lists.set(name, [...(lists.get(name) ?? []), value]);
+        continue;
+      }
       if (flags.has(name)) throw new PlanError(`--${name} given twice`);
       flags.set(name, value);
+    } else if (verb === "note" && /\s/.test(a)) {
+      // A comment that starts with dashes: no option holds a space.
+      positional.push(a);
     } else throw new PlanError(`unknown option --${name} for ${verb}`);
   }
-  return { flags, positional };
+  return { flags, positional, lists };
 }
 
 function str(p: Parsed, name: string): string | undefined {
@@ -530,11 +682,12 @@ function pad(rows: string[][]): string[] {
   );
 }
 
-/** The priority an item shows, with the item it comes from when it has none of its own. */
+/** The priority an item counts with, as `plan next` has it, with the item it comes from and its own when that differs. */
 function priorityLine(plan: Plan, item: PlanItem): string {
-  const p = shownPriority(plan, item);
+  const p = countedPriority(plan, item);
   if (p.from === item.id) return `priority: ${p.priority}`;
-  return `priority: ${p.priority} (${p.from === undefined ? "none set" : `from ${p.from}`})`;
+  if (p.from === undefined) return `priority: ${p.priority} (none set)`;
+  return `priority: ${p.priority} (from ${p.from}${item.priority === undefined ? "" : `; its own is ${item.priority}`})`;
 }
 
 /**
@@ -567,13 +720,17 @@ async function nextTasks(root: string, plan: Plan) {
       status: item.status,
       priority: t.priority,
       from: countedPriority(plan, item).from ?? null,
-      starts: item.status === "todo" && why === undefined,
+      starts:
+        (item.status === "todo" || t.authorized === true) && why === undefined,
       ...(why === undefined ? {} : { why }),
+      ...(t.authorized === true ? { authorized: true } : {}),
     };
   });
+  // What the owner authorized goes first, a backlog Task too (task P30.SS1.SH1.T109).
   return [
-    ...rows.filter((r) => r.status === "todo"),
-    ...rows.filter((r) => r.status !== "todo"),
+    ...rows.filter((r) => r.authorized),
+    ...rows.filter((r) => !r.authorized && r.status === "todo"),
+    ...rows.filter((r) => !r.authorized && r.status !== "todo"),
   ];
 }
 
@@ -607,6 +764,18 @@ function showItem(item: PlanItem, plan: Plan, children: number): string[] {
   }
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
+  if (item.authorized !== undefined && isAuthorized(item))
+    lines.push(
+      `authorized: ${item.authorized.at}${item.authorized.waits === undefined ? "" : ` (waits for ${item.authorized.waits})`}`,
+    );
+  if (item.prepared !== undefined) {
+    const { at, model, read, try: steps } = item.prepared;
+    lines.push(
+      `prepared: ${at}${model === undefined ? "" : ` (model ${model})`}`,
+    );
+    for (const r of read ?? []) lines.push(`read first: ${r}`);
+    for (const s of steps) lines.push(`try: ${s}`);
+  }
   if (item.accepted !== undefined)
     lines.push(`accepted: ${item.accepted.at} "${item.accepted.words}"`);
   for (const n of item.notes ?? [])
@@ -634,11 +803,165 @@ export function emptyPlan(
   };
 }
 
-/** Who writes a note or hands a task over: `--by`, else `FLEET_AGENT`, else the Fleet Admiral. */
-function author(p: Parsed, o: PlanCommandOptions): string {
+/** Who writes a note or hands a task over: `--by`, else `FLEET_AGENT`, else the agent whose copy this is, else the Fleet Admiral. */
+function author(p: Parsed, o: PlanCommandOptions, berth?: string): string {
   const env = ((o.env ?? process.env).FLEET_AGENT ?? "").trim();
-  return str(p, "by") ?? (env !== "" ? env : ADMIRAL);
+  return str(p, "by") ?? (env !== "" ? env : (berth ?? ADMIRAL));
 }
+
+/**
+ * Who writes a note. An agent (told by its isolated copy, its terminal's role or its dispatch, src/agent-guard.ts)
+ * signs only as itself: as `cmd-<task>`, given or not, and any other name is refused. One with no copy and no Task (a
+ * Captain) gives its name, which may not be a reserved one or another Task's agent. The First Mate and the Orchestrator
+ * sign as such. The owner signs in his own terminal, and in FleetView: its window may still carry the id of the terminal
+ * that started it, so it names the owner input (`--input`) that holds the words.
+ */
+async function noteAuthor(
+  p: Parsed,
+  o: PlanCommandOptions,
+  cwd: string,
+  words: string,
+  berth?: string,
+): Promise<string> {
+  const { agentCaller, leadCaller } = await import("./agent-guard.ts");
+  const { commentKind, reservedName } = await import("./task-comments.ts");
+  const given = str(p, "by");
+  const input = str(p, "input");
+  if (
+    berth === undefined &&
+    input !== undefined &&
+    given !== undefined &&
+    commentKind(given) === "owner"
+  ) {
+    const { inputsHere } = await import("./owner-inputs.ts");
+    // Another machine's project has no folder here; the inputs are this machine's all the same.
+    const root = str(p, "root") ?? cwd;
+    const kept = inputsHere({ ...o, root }).find((x) => x.id === input);
+    const text = kept?.text.trim() ?? "";
+    if (text !== "" && words.includes(text)) return given;
+  }
+  const io = {
+    cwd,
+    platform: o.platform,
+    home: o.home,
+    env: o.env,
+    callerRole: o.callerRole,
+    callerLabels: o.callerLabels,
+  };
+  const agent = await agentCaller(io);
+  if (agent === undefined) {
+    const lead = await leadCaller(io);
+    if (lead === undefined) return author(p, o, berth);
+    if (lead === "unknown") {
+      if (given !== undefined && commentKind(given) === "agent") return given;
+      throw new PlanError(
+        "refused: herdr-core does not answer, so it cannot be told whose terminal this is, and only the owner signs as the owner; give your own name with --by <name>, or try again",
+      );
+    }
+    if (given === undefined || given.trim().toLowerCase() === lead) return lead;
+    if (reservedName(given))
+      throw new PlanError(
+        `refused: this runs in the ${lead === "first-mate" ? "First Mate" : "Orchestrator"}'s terminal, which signs with its own name; leave --by out or give --by ${lead}`,
+      );
+    return given;
+  }
+  const env = o.env ?? process.env;
+  const task = (env.FLEET_COMMANDER_TASK ?? "").trim();
+  const own = berth ?? (task !== "" ? BERTH_PREFIX + task : undefined);
+  if (own !== undefined) {
+    if (given === undefined || given.trim().toLowerCase() === own.toLowerCase())
+      return own;
+    throw new PlanError(
+      `refused: ${agent.why}, and an agent signs only as itself; leave --by out or give --by ${own}`,
+    );
+  }
+  const by = (given ?? env.FLEET_AGENT ?? "").trim();
+  if (reservedName(by) || by.toLowerCase().startsWith(BERTH_PREFIX))
+    throw new PlanError(
+      `refused: ${agent.why}, and an agent signs only as itself; give your own name with --by <agent>, or run this in your own copy`,
+    );
+  return by;
+}
+
+/** The words a note or a hand-over is written with, from its command line. */
+const noteWords = (verb: string, p: Parsed): string =>
+  (verb === "handoff" ? str(p, "note") : str(p, "text")) ??
+  p.positional[1] ??
+  "";
+
+/** `rest` without the options in `names`, each with its value; words after `--` stay as they are. */
+function withoutOptions(verb: string, rest: string[], names: string[]) {
+  const values = [...(VALUE_FLAGS[verb] ?? []), "root"];
+  const out: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] as string;
+    if (a === "--") return [...out, ...rest.slice(i)];
+    const eq = a.indexOf("=");
+    const name = a.startsWith("--")
+      ? a.slice(2, eq === -1 ? undefined : eq)
+      : "";
+    const words =
+      values.includes(name) && eq === -1 ? rest.slice(i, i + 2) : [a];
+    i += words.length - 1;
+    if (!names.includes(name)) out.push(...words);
+  }
+  return out;
+}
+
+/**
+ * The words of a command for another machine (`--fleet`): a note or a hand-over is signed here, where the terminal it
+ * is written in is known (task P21.SS2.SH1.T2). `--input` is told here and left out. Any other command is unchanged.
+ */
+export async function signedNoteArgs(
+  args: string[],
+  o: PlanCommandOptions,
+): Promise<string[]> {
+  const [group, verb, ...rest] = args;
+  if (
+    (group !== "task" && group !== "plan") ||
+    (verb !== "note" && verb !== "handoff")
+  )
+    return args;
+  let p: Parsed;
+  try {
+    p = parseArgs(verb, rest);
+  } catch {
+    return args; // the machine it goes to says what is wrong
+  }
+  const cwd = o.cwd ?? process.cwd();
+  const platform = o.platform ?? (process.platform as Platform);
+  const { berth } = berthOf(cwd, platform, o.home);
+  const by = await noteAuthor(p, o, cwd, noteWords(verb, p), berth);
+  // A note the owner did not sign by name stays so: it is on the card and goes to no agent.
+  const named = str(p, "by") !== undefined || by !== ADMIRAL;
+  return [
+    group,
+    verb,
+    ...(named ? ["--by", by] : []),
+    ...withoutOptions(verb, rest, ["by", "input"]),
+  ];
+}
+
+/** The spacedock `dir` belongs to and, inside an agent's isolated copy, that copy's name (`cmd-<task>`). */
+function berthOf(
+  dir: string,
+  platform: Platform,
+  home?: string,
+): { root?: string; berth?: string } {
+  try {
+    const r = resolveSpacedock(dir, platform, home);
+    return r.berth?.startsWith(BERTH_PREFIX) === true
+      ? { root: r.root, berth: r.berth }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+const isIsoTime = (s: string): boolean => {
+  const t = Date.parse(s);
+  return !Number.isNaN(t) && new Date(t).toISOString() === s;
+};
 
 function requireTask(item: PlanItem, group: Group): void {
   if (group === "task" && item.level !== "task")
@@ -652,6 +975,19 @@ function defaultSpacedocks(): string[] {
   return listSpacedocks()
     .filter((s) => s.exists)
     .map((s) => s.path);
+}
+
+/** The repository whose plan a command run in `start` may change; a plain worktree is only lent one. */
+function writablePlanRoot(
+  start: string,
+  o: { platform: Platform; home: string | undefined },
+): string {
+  const r = findPlanRoot(start, o);
+  if (r.plain !== undefined)
+    throw new PlanError(
+      `${r.plain} is a worktree with no plan of its own, and only reads the plan of ${r.root}; to change that plan pass --root ${r.root}, or run fleetctl commission here for a plan of its own`,
+    );
+  return r.root;
 }
 
 /**
@@ -732,10 +1068,12 @@ async function runBackfillAgents(
     for (const l of pad(
       rows.map((r) => [
         `  ${r.id}`,
-        r.slug,
-        r.state === "kept"
-          ? "(already set)"
-          : `(${f.dryRun ? "would set" : "set"}${r.words.length ? `; matched ${r.words.join(", ")}` : "; nothing matched"})`,
+        r.slug ?? "none",
+        r.state === "none"
+          ? `(left open: a ${r.kind} Task, and no one template fits it; name one with fleetctl plan set ${r.id} --agent <slug>)`
+          : r.state === "kept"
+            ? "(already set)"
+            : `(${f.dryRun ? "would set" : "set"}${r.words.length ? `; matched ${r.words.join(", ")}` : "; nothing matched"})`,
         r.title,
       ]),
     ))
@@ -761,9 +1099,12 @@ export async function runPlanCommand(
   // note, assign, handoff, accept and reject are about a task's owner and comments: `task` only.
   const TASK_ONLY = [
     "note",
+    "comments",
     "assign",
     "delegate",
     "handoff",
+    "prepare",
+    "authorize",
     "accept",
     "reject",
   ];
@@ -782,22 +1123,25 @@ export async function runPlanCommand(
               "sync",
               "conflicts",
               "merge-driver",
+              "swap",
               "home",
               "fold",
               "mine",
               "close-items",
               "settle",
               "backfill-agents",
+              "tickets",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
     for (const l of PLAN_USAGE) o.err(l);
     return 1;
   }
+  let unreadableRoot: string | undefined;
   try {
     const p = parseArgs(verb, args.slice(1));
     if (verb === "merge-driver") {
-      // git runs it in the checkout with the three copies of .fleet-plan/plan.json (task P8.SS1.SH1.T90).
+      // git runs it in the checkout with the three copies of .fleet-plan/v2/plan.json (task P8.SS1.SH1.T90).
       expectPositional(p, verb, 3);
       const [b, ours, theirs] = p.positional as [string, string, string];
       const r = runMergeDriver(b, ours, theirs);
@@ -808,7 +1152,9 @@ export async function runPlanCommand(
     // The plan home is a fleet setting, not a project's (tasks P10.SS1.SH1.T91 and T92): it is read and set from any
     // folder. FleetView's `screen fleet` asks for it from the app's folder, which is no repository; it got null, so
     // each machine's pages showed its own copies. Setting it also sets it on every other machine (T92) unless --here.
-    if (verb === "home")
+    if (verb === "home") {
+      const sets = changesWholePlan(verb, p);
+      if (sets !== undefined) await refuseWholePlan(sets, undefined, o);
       return await runPlanHomeEverywhere(
         p.positional,
         {
@@ -825,6 +1171,7 @@ export async function runPlanCommand(
             : { spread: o.planHomeSpread }),
         },
       );
+    }
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
@@ -834,8 +1181,15 @@ export async function runPlanCommand(
       const rootArg = str(p, "root");
       const roots =
         rootArg !== undefined
-          ? [findRepoRoot(rootArg, pathOpts)]
+          ? [writablePlanRoot(rootArg, pathOpts)]
           : (o.spacedocks ?? defaultSpacedocks)();
+      const names = changesWholePlan(verb, p);
+      if (names !== undefined)
+        await refuseWholePlan(
+          names,
+          rootArg === undefined ? undefined : roots[0],
+          o,
+        );
       return await runBackfillAgents(
         roots,
         {
@@ -854,10 +1208,17 @@ export async function runPlanCommand(
       str(p, "kind") === "rea" &&
       str(p, "root") === undefined &&
       str(p, "parent") === undefined;
-    const root = reaHome
-      ? ensureReaProject({ platform, home: o.home })
-      : findRepoRoot(str(p, "root") ?? cwd, pathOpts);
+    // In an agent's isolated copy: the repository it belongs to (task P30.SS1.SH1.T87).
+    const from: PlanRoot = reaHome
+      ? { root: ensureReaProject({ platform, home: o.home }) }
+      : onlyReads(verb, p)
+        ? findPlanRoot(str(p, "root") ?? cwd, pathOpts)
+        : { root: writablePlanRoot(str(p, "root") ?? cwd, pathOpts) };
+    const { root } = from;
+    const lent = lentPlanLine(from);
+    if (lent !== undefined) o.err(`fleetctl ${group}: ${lent}`);
     const so = { platform, home: o.home };
+    unreadableRoot = normalizePath(root, pathOpts);
     // Not the plan home: read the home's plan, not a copy that may lag it (task P10.SS1.SH1.T97).
     if (!NO_HOME_PULL.includes(verb)) {
       const pulled = await (
@@ -866,6 +1227,7 @@ export async function runPlanCommand(
       if (pulled.state === "timed-out" || pulled.state === "failed")
         o.err(`fleetctl ${group}: ${pulled.line}`);
     }
+    await refuseBeyondOwn(verb, p, root, so, o);
     const resolve = (file: string): string =>
       isAbsolutePath(file, { ...pathOpts, home: o.home ?? "~" })
         ? normalizePath(file, pathOpts)
@@ -1031,6 +1393,31 @@ export async function runPlanCommand(
           );
         return 0;
       }
+      case "swap": {
+        // Run by another machine's sync over the link (task P30.SS1.SH1.T76); its answer is the one line on stdout.
+        expectPositional(p, verb, 0);
+        const expect = str(p, "expect") ?? "";
+        if (!/^(none|[0-9a-f]{64})$/.test(expect))
+          throw new PlanError(
+            "--expect takes the sha256 of the plan to write over, or none",
+          );
+        // A plan larger than one command's input was sent as a file; only such a file of this ledger is read.
+        const from = str(p, "from");
+        if (
+          from !== undefined &&
+          !/^plan\.sent-[0-9a-f-]{36}\.json$/.test(from)
+        )
+          throw new PlanError(
+            "--from takes the name of a plan another machine sent here (plan.sent-<id>.json)",
+          );
+        const text = Buffer.from(
+          from !== undefined
+            ? readFileSync(join(root, ".fleet", "ledger", from))
+            : (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))(),
+        ).toString("utf8");
+        o.out(`plan-swap: ${await swapShared(root, expect, text)}`);
+        return 0;
+      }
       case "conflicts": {
         expectPositional(p, verb, 0);
         const clear = str(p, "clear");
@@ -1182,7 +1569,15 @@ export async function runPlanCommand(
           parent,
         });
         if (p.flags.get("json") === true) {
-          o.out(JSON.stringify(withTokenDetail(rows, root, so), null, 2));
+          // The FleetView plan page's read: each row's number of comments too, so the page needs no program of its own
+          // for the counts (task P21.SS2.SH1.T2). Only a Task has comments; the others say 0.
+          const { commentCounts } = await import("./task-comments.ts");
+          const counts = commentCounts(root, plan.items, so);
+          const withCounts = withTokenDetail(rows, root, so).map((r) => ({
+            ...r,
+            comments: counts[r.id] ?? 0,
+          }));
+          o.out(JSON.stringify(withCounts, null, 2));
           return 0;
         }
         for (const l of pad(
@@ -1242,7 +1637,7 @@ export async function runPlanCommand(
           ]),
         ))
           o.out(l);
-        if (rows.some((r) => r.status !== "todo"))
+        if (rows.some((r) => !r.authorized && r.status !== "todo"))
           o.out(
             "The Director starts Tasks in todo only; set a backlog Task todo with fleetctl plan set <id> --status todo.",
           );
@@ -1262,32 +1657,46 @@ export async function runPlanCommand(
         return 0;
       }
       case "add": {
-        // `task add --adhoc`: a Task for an agent started from FleetView without one (D20), in the
-        // standing Ad hoc Ship. The description is the whole message; the title, unless given, is
-        // its first line with words in it.
+        // `task add --adhoc`: what an older FleetView runs for an agent started without a Task (D20). It is an ask
+        // like any other (D32, task P29.SS1.SH1.T1): the whole message gets an Intake Task under the Ad hoc Planet.
         const adhoc = p.flags.get("adhoc") === true;
         if (adhoc) {
           if (group !== "task")
             throw new PlanError("--adhoc is for fleetctl task add");
           if (str(p, "parent") !== undefined)
             throw new PlanError(
-              "--adhoc puts the task in the Ad hoc Ship; leave out --parent",
+              "--adhoc puts the task under the Ad hoc Planet; leave out --parent",
             );
-          if ((str(p, "desc") ?? "").trim() === "")
+          const ask = str(p, "desc") ?? "";
+          if (ask.trim() === "")
             throw new PlanError("--adhoc needs --desc: the message");
+          const title =
+            str(p, "title") ??
+            (p.positional.length > 0 ? p.positional.join(" ") : undefined);
+          const priority = pick(p, "priority", PRIORITIES);
+          const assignee = assigneeOf(p);
+          const { recordAsk } = await import("./ask.ts");
+          const made = await recordAsk(
+            root,
+            {
+              ask,
+              place: { standing: ADHOC_TITLE },
+              ...(title === undefined ? {} : { title }),
+              ...(priority === undefined ? {} : { priority }),
+              ...(assignee === undefined ? {} : { assignee }),
+            },
+            { ...so, project: repoName(root, platform), err: o.err },
+          );
+          o.out(`added ${made.task}`);
+          return 0;
         }
         // The title is --title, or the words after the options.
         const title =
           str(p, "title") ??
-          (p.positional.length > 0 ? p.positional.join(" ") : undefined) ??
-          (adhoc
-            ? (str(p, "desc") ?? "")
-                .split(/\r?\n/)
-                .find((l) => l.trim() !== "")
-                ?.trim()
-            : undefined);
+          (p.positional.length > 0 ? p.positional.join(" ") : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
+        checkTitle(title);
         let level: Level | undefined;
         if (group === "task") {
           if (str(p, "level") !== undefined)
@@ -1302,7 +1711,7 @@ export async function runPlanCommand(
         // First Mate confirms or changes it with plan set --agent.
         const named = agentOf(p);
         const suggestion =
-          level === "task" && !adhoc && named === undefined
+          level === "task" && named === undefined
             ? suggestTemplate(suggestableTemplates({ repoRoot: root, ...so }), {
                 title,
                 desc: str(p, "desc"),
@@ -1317,8 +1726,11 @@ export async function runPlanCommand(
             title,
             parent: str(p, "parent"),
             id: str(p, "id"),
-            desc: str(p, "desc"),
-            status: pick(p, "status", STATUSES) ?? (adhoc ? "todo" : undefined),
+            desc:
+              str(p, "files") === undefined
+                ? str(p, "desc")
+                : withFilesLine(str(p, "desc") ?? "", str(p, "files") ?? ""),
+            status: pick(p, "status", STATUSES),
             ref: int(p, "ref"),
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
@@ -1335,7 +1747,6 @@ export async function runPlanCommand(
                 strictId: true,
                 newPlan: emptyPlan(repoName(root, platform)),
                 defaultSprint: true,
-                adhoc,
               }
             : { ...so, strictId: true },
         );
@@ -1345,12 +1756,44 @@ export async function runPlanCommand(
         o.out(`added ${item.id}`);
         return 0;
       }
+      case "tickets": {
+        expectPositional(p, verb, 1);
+        const file = str(p, "file");
+        const nothing = str(p, "nothing");
+        if ((file === undefined) === (nothing === undefined))
+          throw new PlanError(
+            'tickets needs one of --file <json> and --nothing "<why>"',
+          );
+        let tickets = "";
+        if (file !== undefined)
+          try {
+            tickets = readFileSync(resolve(file), "utf8");
+          } catch (e) {
+            throw new PlanError(`cannot read ${file}: ${(e as Error).message}`);
+          }
+        const { addAskTickets } = await import("./ask.ts");
+        const lines = await addAskTickets(
+          root,
+          p.positional[0] as string,
+          nothing === undefined ? { tickets } : { nothing },
+          { ...so, project: repoName(root, platform), err: o.err },
+        );
+        for (const l of lines) o.out(l);
+        return 0;
+      }
       case "set": {
         expectPositional(p, verb, 1);
         const id = p.positional[0] as string;
+        const files = str(p, "files");
         const changes: ItemChanges = {
           title: str(p, "title"),
-          desc: str(p, "desc"),
+          desc:
+            files === undefined
+              ? str(p, "desc")
+              : withFilesLine(
+                  str(p, "desc") ?? findItem(requirePlan(root, so), id).desc,
+                  files,
+                ),
           status: pick(p, "status", STATUSES) as Status | undefined,
           ref: int(p, "ref"),
           after: ids(p, "after"),
@@ -1370,8 +1813,12 @@ export async function runPlanCommand(
           throw new PlanError("set needs at least one option to change");
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
-        if (changes.status === "done") await refuseAgentDone(root, id, so, o);
-        const r = await setItem(root, id, changes, so);
+        const r = await setItem(root, id, changes, {
+          ...so,
+          byHand:
+            changes.status === "blocked" &&
+            (await agentCaller(o)) === undefined,
+        });
         o.out(
           r.changed.length === 0
             ? `no change: ${id}`
@@ -1385,8 +1832,59 @@ export async function runPlanCommand(
         await assertNotAgent("accept", cwd, platform, o);
         const id = p.positional[0] as string;
         const words = p.positional.slice(1).join(" ");
-        const item = await acceptItem(root, id, words, so);
-        o.out(`accepted ${id}: "${item.accepted?.words}"`);
+        requireTask(findItem(requirePlan(root, so), id), "task");
+        // The retro first (task P29.SS3.SH1.T2): every finished agent is looked back on before its work is taken.
+        const { retroRefusal } = await import("./retro-record.ts");
+        const unready = retroRefusal(requirePlan(root, so), id);
+        if (unready !== undefined) {
+          const why = str(p, "retro-override")?.trim();
+          if (why === undefined || why === "")
+            throw new PlanError(
+              [
+                `not accepted: ${unready.join("\n")}`,
+                `or pass it with --retro-override "<why>"`,
+              ].join("\n"),
+            );
+          const { passOverRetro } = await import("./retro.ts");
+          await passOverRetro(root, id, why, unready, so);
+          o.out(`warning: ${unready[0]}; accepted all the same: "${why}"`);
+        }
+        // Asked before the words are recorded, so a refused Task stays in review (task P30.SS1.SH1.T92).
+        const clash = await mergeLineClash(root, id, {
+          ...so,
+          ...(o.land === false ? {} : o.land),
+        });
+        if (clash !== undefined)
+          o.out(
+            await passClash(
+              root,
+              id,
+              "task accept",
+              clash,
+              str(p, "despite-clash"),
+              so,
+            ),
+          );
+        const item = await acceptItem(root, id, words, {
+          ...so,
+          acceptedCommit: o.acceptedCommit,
+        });
+        const { recordVerdict, TASK_ACCEPTED } = await import(
+          "./task-comments.ts"
+        );
+        await recordVerdict(
+          root,
+          TASK_ACCEPTED,
+          {
+            task: id,
+            words: item.accepted?.words ?? words,
+            at: item.accepted?.at,
+          },
+          so,
+        );
+        o.out(
+          `accepted ${id}: "${item.accepted?.words}"${o.acceptedKind === undefined ? "" : ` (${o.acceptedKind})`}`,
+        );
         if (
           o.land !== false &&
           (o.land !== undefined ||
@@ -1413,6 +1911,10 @@ export async function runPlanCommand(
           throw e;
         }
         await rejectItem(root, id, so);
+        const { recordVerdict, TASK_REJECTED } = await import(
+          "./task-comments.ts"
+        );
+        await recordVerdict(root, TASK_REJECTED, { task: id, words }, so);
         // A rejected Task's words are a correction: they become a proposed lesson (P15.SS3.SH1.T1).
         try {
           const { proposeFromRejection } = await import(
@@ -1425,16 +1927,82 @@ export async function runPlanCommand(
         o.out(`rejected ${id}: "${words}"`);
         return 0;
       }
+      case "authorize": {
+        expectPositional(p, verb, 1);
+        await refuseAgent("authorizes work to start", { ...o, cwd, platform });
+        const id = p.positional[0] as string;
+        const off = p.flags.get("off") === true;
+        const { tasks, of } = await authorizeItems(root, id, !off, so);
+        const n = `${tasks.length} Task${tasks.length === 1 ? "" : "s"}`;
+        // A work item stands for its Task: the answer names that Task.
+        const its = of && `${of.id} "${of.title}", the Task of ${id}`;
+        if (its && tasks.length > 0)
+          o.out(off ? `taken back for ${its}` : `authorized ${its}, to start`);
+        else if (tasks.length === 0)
+          o.out(
+            `no change: ${its ?? id} is ${off ? "not" : "already"} authorized`,
+          );
+        else if (off) o.out(`taken back for ${n}: ${tasks.join(", ")}`);
+        else o.out(`authorized ${n} to start: ${tasks.join(", ")}`);
+        return 0;
+      }
       case "note": {
-        expectPositional(p, verb, 2);
-        await noteItem(
+        const words = str(p, "text");
+        expectPositional(p, verb, words === undefined ? 2 : 1);
+        const id = p.positional[0] as string;
+        const at = str(p, "at");
+        if (at !== undefined && !isIsoTime(at))
+          throw new PlanError(
+            `--at: expected a time like 2026-12-25T10:00:00.000Z, got "${at}"`,
+          );
+        const { berth } = berthOf(cwd, platform, o.home);
+        const line = noteWords(verb, p);
+        const { item, note } = await noteItem(
           root,
-          p.positional[0] as string,
-          p.positional[1] as string,
-          author(p, o),
-          so,
+          id,
+          line,
+          // A proof window's words are never recorded as the owner's.
+          ownerSpeaker(await noteAuthor(p, o, cwd, line, berth), root, o.env),
+          at === undefined ? so : { ...so, once: at },
         );
+        const { recordSigned } = await import("./task-comments.ts");
+        await recordSigned(root, id, note, so);
+        // The owner's own comment, which names him, reaches the Task's agent. A note with no --by (a script's, the
+        // First Mate's) only stands on the card.
+        let sent: string | undefined;
+        if (str(p, "by") !== undefined && p.flags.get("no-send") !== true) {
+          const { deliverComment } = await import("./task-comments.ts");
+          sent = await deliverComment(root, item, note, {
+            ...so,
+            ...(o.core === undefined ? {} : { core: o.core }),
+          });
+        }
         o.out("ok");
+        if (sent !== undefined) o.out(sent);
+        return 0;
+      }
+      case "comments": {
+        if (p.flags.get("counts") === true) {
+          expectPositional(p, verb, 0);
+          const { commentCounts } = await import("./task-comments.ts");
+          const n = commentCounts(root, requirePlan(root, so).items, so);
+          if (p.flags.get("json") === true) o.out(JSON.stringify(n));
+          else for (const [id, c] of Object.entries(n)) o.out(`${id}  ${c}`);
+          return 0;
+        }
+        expectPositional(p, verb, 1);
+        const item = findItem(requirePlan(root, so), p.positional[0] as string);
+        requireTask(item, group);
+        const { commentLine, markStuck, taskComments } = await import(
+          "./task-comments.ts"
+        );
+        const list = await markStuck(root, item, taskComments(root, item, so), {
+          ...so,
+          ...(o.core === undefined ? {} : { core: o.core }),
+        });
+        if (p.flags.get("json") === true) o.out(JSON.stringify(list, null, 1));
+        else if (list.length === 0) o.out("no comments");
+        else for (const c of list) o.out(commentLine(c));
         return 0;
       }
       case "assign": {
@@ -1491,12 +2059,61 @@ export async function runPlanCommand(
         o.out(`delegated ${id} to ${who}`);
         return 0;
       }
+      case "prepare": {
+        expectPositional(p, verb, 1);
+        const id = p.positional[0] as string;
+        const slug = agentOf(p);
+        if (slug === undefined)
+          throw new PlanError("prepare needs --agent <template>");
+        const { startsAsScout } = await import("./dispatch-template.ts");
+        const fits = suggestableTemplates({ repoRoot: root, ...so });
+        const template = fits.find((t) => t.slug === slug);
+        if (template === undefined)
+          throw new PlanError(
+            `no agent template "${slug}" that a Task can start with; use one of ${fits.map((t) => t.slug).join(", ")}`,
+          );
+        const model = str(p, "model");
+        if (
+          model !== undefined &&
+          CLASS_MODELS[template.class]?.test(model) !== true
+        )
+          throw new PlanError(
+            `${template.class}, which ${slug} runs on, has no model "${model}"`,
+          );
+        const { item, added } = await prepareTask(
+          root,
+          id,
+          {
+            agent: slug,
+            ...(model === undefined ? {} : { model }),
+            targets: p.lists.get("target") ?? [],
+            read: p.lists.get("read") ?? [],
+            try: p.lists.get("try") ?? [],
+          },
+          so,
+        );
+        o.out(
+          `prepared ${id} for ${slug}${added.length === 0 ? "" : `, with ${added.join(", ")}`}`,
+        );
+        // Without it the Director still leaves the Task (task P30.SS1.SH1.T92).
+        if (taskFiles(item.desc) === undefined && !startsAsScout(root, item))
+          o.out(
+            `it still has no file list, which the Director needs: fleetctl plan set ${id} --files "<file or folder>, ..."`,
+          );
+        return 0;
+      }
       case "handoff": {
         expectPositional(p, verb, 1);
         const id = p.positional[0] as string;
         const to = str(p, "to");
         if (to === undefined) throw new PlanError("handoff needs --to <agent>");
-        const by = author(p, o);
+        const by = await noteAuthor(
+          p,
+          o,
+          cwd,
+          noteWords(verb, p),
+          berthOf(cwd, platform, o.home).berth,
+        );
         const r = await assignItem(root, id, to, so);
         const words = str(p, "note");
         const text =
@@ -1516,13 +2133,15 @@ export async function runPlanCommand(
             );
           throw e;
         }
-        await noteItem(
+        const { note } = await noteItem(
           root,
           id,
           `Handed over to ${to}${words !== undefined && words.trim() !== "" ? `: ${words}` : ""}`,
           by,
           so,
         );
+        const { recordSigned } = await import("./task-comments.ts");
+        await recordSigned(root, id, note, so);
         o.out(`handed over ${id} to ${to}`);
         return 0;
       }
@@ -1556,10 +2175,10 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
-        if (verb === "done") await refuseAgentDone(root, id, so, o);
         const r = await moveItem(root, id, verb as StatusVerb, {
           ...so,
           reason: verb === "block" ? str(p, "reason") : undefined,
+          byHand: verb === "block" && (await agentCaller(o)) === undefined,
         });
         o.out(
           r.changed
@@ -1580,7 +2199,7 @@ export async function runPlanCommand(
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }
-    if (e instanceof MailboxError) {
+    if (e instanceof MailboxError || e instanceof ClashError) {
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }
@@ -1590,5 +2209,11 @@ export async function runPlanCommand(
       return 1;
     }
     throw e;
+  } finally {
+    // A copy of the plan that could not be read and was left alone (task P30.SS1.SH1.T73): said here and to the
+    // First Mate, once.
+    if (unreadableRoot !== undefined)
+      for (const line of await tellFirstMateOfUnreadable(unreadableRoot))
+        o.err(`${name}: ${line}`);
   }
 }

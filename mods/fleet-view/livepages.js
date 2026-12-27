@@ -11,6 +11,7 @@
 import { splitKey, token } from "./livestore-read.js";
 import { keepsSummaries } from "./pagereads.js";
 import { idPlace } from "./planedit.js";
+import { joinPieces } from "./answershape.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
@@ -158,6 +159,13 @@ function optionsOf(h) {
   return { texts, choices };
 }
 
+/** Who holds a question, as `fleetctl bearings` says it (src/hold.ts openHolds; task P28.SS5.SH1.T1). */
+const heldWith = (v) => ({ ...(v.with ? { with: str(v.with) } : {}), ...(v.holder ? { holder: str(v.holder) } : {}) });
+const heldSince = (v) => {
+  const since = str(arr(v.path).at(-1)?.at ?? v.asked);
+  return { ...(v.category ? { category: str(v.category) } : {}), ...(since ? { since } : {}), ...(v.woken ? { woken: str(v.woken) } : {}) };
+};
+
 /** Today as the date `until` is compared to (UTC, `YYYY-MM-DD`), as `fleetctl bearings` reads it. */
 const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
 
@@ -189,7 +197,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       s.done.push({
         id: str(v.id ?? p.id), ...(v.origin ? { origin: str(v.origin) } : {}), prompt: str(v.prompt),
         option: Array.isArray(a.chosen) && a.chosen.length ? a.chosen.join(", ") : str(a.option), words: str(a.words), at: str(a.at),
-        ...(a.by ? { by: a.by } : {}), ...(v.publish ? { publish: v.publish } : {}),
+        ...(a.by ? { by: a.by } : {}), ...heldWith(v), ...(v.publish ? { publish: v.publish } : {}),
       });
       continue;
     }
@@ -204,6 +212,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       gates: { id: origin, title: str(og.title), status: str(og.status) },
       ...(v.source ? { source: str(v.source) } : {}), ...(v.kind === "permission" ? { kind: "permission" } : {}),
       ...(v.expires ? { expires: str(v.expires) } : {}),
+      ...heldWith(v), ...heldSince(v),
     });
   }
   const listed = new Map(); // machine -> spacedock tokens it lists
@@ -388,7 +397,7 @@ export function liveAgentRow(v, fleet, now = Date.now()) {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,
     state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: addressOn(v.terminal, fleet),
-    asleep: Boolean(v.asleep), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
+    asleep: Boolean(v.asleep), ...(v.asleep ? { asleepSince: str(v.sleptAt) || str(v.at) } : {}), ...(!status && !v.asleep && starting ? { starting: true } : {}), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
   };
 }
 
@@ -441,8 +450,15 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
     if (!p || !v || p.id === "plan" || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock)) continue;
     bySd(items, p.machine, p.spacedock).push([p.id, v]);
   }
+  // Each task's proof as the newest word of any machine has it (task P29.SS2.SH1.T1): the agent may run on one machine and
+  // the accept on another, and the agent may be closed by then.
+  const proofs = new Map(); // spacedock token -> { task: proof }
   for (const [k, v] of values.entries("agents")) {
     const p = splitKey(k);
+    if (p && v?.proof && v.task && shown(p.machine)) {
+      const of = proofs.get(p.spacedock) ?? proofs.set(p.spacedock, {}).get(p.spacedock);
+      if (str(v.proof.at) >= str(of[v.task]?.at)) of[v.task] = v.proof;
+    }
     if (!p || !v || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock) || agentEcho(values, p, v)) continue;
     bySd(agents, p.machine, p.spacedock).push([p, v]);
   }
@@ -481,6 +497,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
       // What it lacks of an approved spec and a real breakdown (task P30.SS1.SH1.T40): { held, line }, or null.
       planGate: listing.planGate ?? null,
+      proofs: proofs.get(sd) ?? {},
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
       // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.
@@ -495,7 +512,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
   return out;
 }
 
-const OPEN_REPORTS = new Set(["paused", "needs-decision", "blocked"]);
+const OPEN_REPORTS = new Set(["paused", "needs-decision", "unknown", "blocked"]);
 /**
  * `fleetctl status --json` of each machine, from the `agents` values (task P26.SS4.SH1.T2): [{ fleet, list }], `list` the
  * spacedocks of that machine as { spacedock, path, inFlight: [{ id, open: [{ state, line, at }], last: { line, at } }] }.
@@ -510,7 +527,7 @@ export function liveStatuses(values, { here } = {}) {
     const bySd = per.get(p.machine) ?? per.set(p.machine, new Map()).get(p.machine);
     const tasks = bySd.get(p.spacedock) ?? bySd.set(p.spacedock, new Map()).get(p.spacedock);
     const at = str(v.reportAt) || str(v.at);
-    const report = { state: str(v.state), line: str(v.line), at };
+    const report = { state: v.unknown === true ? "unknown" : str(v.state), line: str(v.line), at };
     const entry = { id: str(v.task), open: OPEN_REPORTS.has(report.state) ? [report] : [], last: { line: report.line, at } };
     const had = tasks.get(entry.id);
     if (!had || at >= str(had.last.at)) tasks.set(entry.id, entry);
@@ -604,7 +621,8 @@ export function liveConversation(values, { here }, project) {
     }
   }
   events.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
-  return { events, send: project.slug, copies: [project.slug], many: false, key: null };
+  // The pieces of one older answer are one message here too, so NEED YOU says what the chat shows (task P30.SS2.SH4.T10).
+  return { events: joinPieces(events, { threads: false }), send: project.slug, copies: [project.slug], many: false, key: null };
 }
 
 // ------------------------------------------------------------------------------------------- Machines, Bugs, Ship's Log, Topology
@@ -693,6 +711,7 @@ export const NO_INBOX_WORDS = "(sent with an older fleetctl: its words are not i
 /**
  * What was sent to the inbox of `task` of the project `name`, on every machine, from the `log` values, oldest first (task
  * P30.SS1.SH1.T26): the fields of `fleetctl inbox list --all --json` the chat draws, and the `machine` whose inbox holds it.
+ * One carried to its agent's machine is in both machines' inboxes under one request id, and is one message (T85).
  */
 export function liveInbox(values, name, task) {
   const sd = token(name), want = str(task).toLowerCase();
@@ -707,10 +726,17 @@ export function liveInbox(values, name, task) {
       if (!had || INBOX_STEP[s] > INBOX_STEP[had]) states.set(v.request, s);
     }
   }
-  return sent.map(({ v, machine }) => ({
-    id: str(v.id), machine, from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
+  sent.sort((a, b) => str(a.v.ts).localeCompare(str(b.v.ts)));
+  const seen = new Set();
+  return sent.filter(({ v }) => {
+    if (!v.request) return true;
+    if (seen.has(v.request)) return false;
+    seen.add(v.request);
+    return true;
+  }).map(({ v, machine }) => ({
+    id: str(v.id), machine, request: str(v.request), from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
     state: v.request ? states.get(v.request) ?? "accepted" : null,
-  })).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt));
+  }));
 }
 
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
@@ -724,6 +750,11 @@ function logEntry(v, parentOf) {
     if (!str(v.from) || !text) return null;
     const from = logName(v.from);
     return { id, ts, kind: "report", from, to: parentOf(from) ?? "admiral", text, ...(v.state ? { state: str(v.state) } : {}) };
+  }
+  // A question passed one level up (task P28.SS5.SH1.T1).
+  if (kind === "question.up") {
+    if (!str(v.from) || !str(v.to) || !text) return null;
+    return { id, ts, kind: "report", from: logName(v.from), to: logName(v.to), text, ...(v.state ? { state: str(v.state) } : {}) };
   }
   if (kind.startsWith("supervisor.")) {
     const task = str(v.task);
@@ -795,7 +826,7 @@ function topologyAgent(v) {
   const status = str(v.live.status);
   const name = str(v.name) || str(v.task) || address;
   // The First Mate's value comes from the terminal list alone and has no rank; a Commander's rank is its template's ("build").
-  const rank = /^first-mate(@|$)/.test(name) ? "first-mate" : ["captain", "fighter", "lieutenant", "admiral"].includes(str(v.rank)) ? str(v.rank) : "commander";
+  const rank = /^first-mate(@|$)/.test(name) ? "first-mate" : ["captain", "fighter", "lieutenant", "admiral", "commodore"].includes(str(v.rank)) ? str(v.rank) : "commander";
   return { address, name, rank, task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
 }
 
@@ -829,7 +860,7 @@ export function liveTopology(values, { here, silent = null, heardText = () => "n
       const p = splitKey(k);
       if (!p || p.machine !== m || p.id !== "listing") continue;
       const l = obj(values.get("spacedocks", k));
-      const d = { name: str(l.name) || p.spacedock, path: str(l.path), exists: l.missing !== true, admirals: [], ships: [], loose: [] };
+      const d = { name: str(l.name) || p.spacedock, path: str(l.path), exists: l.missing !== true, admirals: [], commodores: [], ships: [], loose: [] };
       const shipIds = new Set();
       for (const s of arr(l.ships)) {
         const id = str(s?.id);
@@ -843,6 +874,10 @@ export function liveTopology(values, { here, silent = null, heardText = () => "n
         });
       }
       for (const [g, agents] of byShip) if (g.startsWith(`${p.spacedock}\u0000`) && !shipIds.has(g.slice(p.spacedock.length + 1))) d.loose.push(...agents);
+      // An Admiral and a Commodore hold no Ship: each has its own list, as `topology` gives them.
+      d.admirals = d.loose.filter((a) => a.rank === "admiral");
+      d.commodores = d.loose.filter((a) => a.rank === "commodore");
+      d.loose = d.loose.filter((a) => a.rank !== "admiral" && a.rank !== "commodore");
       for (const a of d.loose) if (a.rank === "commander" || a.rank === "captain" || a.rank === "fighter") f.counts[`${a.rank}s`]++;
       f.spacedocks.push(d);
       f.counts.spacedocks++;

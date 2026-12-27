@@ -47,6 +47,17 @@
   else E.apply(Object.assign({}, SITE), { save: false });
   paintGuests(E.getState());
 
+  // Escape closes the open panel and puts focus back on its button.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!document.querySelector(".hyp-prism-panel.is-open")) return;
+    const trigger = document.querySelector(".hyp-prism-trigger");
+    if (trigger) {
+      trigger.click();
+      trigger.focus();
+    }
+  });
+
   // The one Prism control panel on the page (D12).
   const root = document.getElementById("prism-root");
   if (root && window.React && window.ReactDOM && H.PrismPanel) {

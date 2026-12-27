@@ -13,8 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { main } from "../src/cli.ts";
+import { dirname, join } from "node:path";
 import { runTemplateNew } from "../src/agent-template-new.ts";
 import {
   loadTemplates,
@@ -22,6 +21,8 @@ import {
   savedTemplatePath,
   toAgentTemplate,
 } from "../src/agent-templates.ts";
+import { main } from "../src/cli.ts";
+import { planPath } from "../src/plan-store.ts";
 import { parseToml } from "../src/toml.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-template-new-")));
@@ -124,12 +125,12 @@ describe("template new --dry-run", () => {
     );
     expect(ok.out).toContain('rank = "lieutenant"');
     const bad = await run(
-      ["probe", "--from", "builder", "--rank", "admiral", "--dry-run"],
+      ["probe", "--from", "builder", "--rank", "ensign", "--dry-run"],
       home,
       root,
     );
     expect(bad.code).toBe(1);
-    expect(bad.out).toContain('rank "admiral" must be one of');
+    expect(bad.out).toContain('rank "ensign" must be one of');
   });
 
   test("a read-only kit on a template with write tools drops the write tools and says so", async () => {
@@ -500,5 +501,138 @@ describe("main routes `agent template new`", () => {
     // The real home may lack the builder's skill, so the exit code is not the point: it ran.
     expect(typeof code).toBe("number");
     expect(out.join("\n")).toContain('slug = "probe"');
+  });
+});
+
+// Task P29.SS3.SH1.T1: `--trial`, and what a level agent may save.
+describe("a level agent saves only a narrow trial template", () => {
+  const home = fakeHome("level-home");
+  const TASK = "P1.SS1.SH1.T1";
+
+  function planned(name: string): string {
+    const root = project(name);
+    mkdirSync(dirname(planPath(root)), { recursive: true });
+    writeFileSync(
+      planPath(root),
+      JSON.stringify({
+        title: "t",
+        project: "p",
+        labels: {
+          epic: "Planet",
+          feature: "Space Station",
+          sprint: "Ship",
+          task: "Task",
+          item: "Target",
+        },
+        items: [
+          ["P1", "epic", null],
+          ["P1.SS1", "feature", "P1"],
+          ["P1.SS1.SH1", "sprint", "P1.SS1"],
+          [TASK, "task", "P1.SS1.SH1"],
+        ].map(([id, level, parent]) => ({
+          id,
+          level,
+          parent,
+          title: "a title",
+          status: "backlog",
+          desc: "",
+          ...(level === "task"
+            ? { ref: 1, after: [], priority: "normal" }
+            : {}),
+        })),
+      }),
+    );
+    return root;
+  }
+
+  async function as(role: string | undefined, root: string, args: string[]) {
+    const out: string[] = [];
+    const code = await runTemplateNew([...args, "--root", root], {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      home,
+      platform,
+      cwd: root,
+      callerLabels: async () =>
+        role === undefined
+          ? undefined
+          : { "fleet.role": role, "fleet.ship": "P1.SS1.SH1" },
+    });
+    return { code, out: out.join("\n") };
+  }
+
+  const NARROW = ["tile-builder", "--from", "builder", "--trial", TASK];
+
+  test("a Captain saves a narrowed copy of builder as a trial", async () => {
+    const root = planned("level-ok");
+    const r = await as("captain", root, [
+      ...NARROW,
+      "--tools",
+      "Read,Edit,Bash(bun test:*)",
+    ]);
+    expect(r.code).toBe(0);
+    expect(
+      readFileSync(savedFile(root, "tile-builder", home), "utf8"),
+    ).toContain(`trial = "${TASK}"`);
+  });
+
+  test.each([
+    ["a scope other than project", [...NARROW, "--scope", "fleet"], "project"],
+    [
+      "a slug that is built in",
+      ["builder", "--trial", TASK],
+      "already a template",
+    ],
+    ["a rank above commander", [...NARROW, "--rank", "captain"], "captain"],
+    [
+      "a tool builder lacks",
+      [...NARROW, "--tools", "Read,WebFetch"],
+      "does not have the tool WebFetch",
+    ],
+    [
+      "an MCP server builder lacks",
+      [...NARROW, "--mcp", "context7"],
+      "does not have the MCP server context7",
+    ],
+    ["a kit", [...NARROW, "--kit", "godot"], 'no setting "kits"'],
+    [
+      "another class",
+      [...NARROW, "--class", "codex", "--model", "gpt-5"],
+      "is not builder's",
+    ],
+    ["no trial", ["tile-builder", "--from", "builder"], "add --trial"],
+  ])("refuses %s", async (what, args, words) => {
+    const root = planned(`level-${what.replace(/ /g, "-")}`);
+    const r = await as("captain", root, args);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(words);
+    expect(existsSync(join(root, ".fleet", "agents"))).toBe(false);
+  });
+
+  test("refuses a slug the project has saved already", async () => {
+    const root = planned("level-saved");
+    expect((await as("captain", root, NARROW)).code).toBe(0);
+    const again = await as("captain", root, NARROW);
+    expect(again.code).toBe(1);
+    expect(again.out).toContain("already a template");
+  });
+
+  test("an Admiral and a Commodore are held the same; the First Mate and the owner are not", async () => {
+    const wide = ["wide", "--from", "builder", "--tools", "Read,WebFetch"];
+    for (const role of ["admiral", "commodore"])
+      expect((await as(role, planned(`level-${role}`), wide)).code).toBe(1);
+    expect((await as(undefined, planned("level-owner"), wide)).code).toBe(0);
+  });
+
+  test("--trial names a Task of the plan", async () => {
+    const r = await as(undefined, planned("level-no-task"), [
+      "x-builder",
+      "--from",
+      "builder",
+      "--trial",
+      "P9.T9",
+    ]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("not a Task of this plan");
   });
 });

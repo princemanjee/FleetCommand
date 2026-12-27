@@ -24,8 +24,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { defaultBase } from "./berth.ts";
+import { newestBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
+import { freshenOrigin, originUnreached } from "./origin-base.ts";
 import type { Platform } from "./paths.ts";
 import { noteItem } from "./plan-store.ts";
 
@@ -173,7 +174,7 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
 
 export const TASK_BRANCH_PREFIX = "fleet/cmd/";
 
-/** The Task branch's head, the files it changes from where it left the default branch, and the head's time. */
+/** The Task branch's head, the files it changes from where it left origin's default branch, and the head's time. */
 export interface BranchChange {
   branch: string;
   head: string;
@@ -200,7 +201,7 @@ export function branchChange(root: string, task: string): BranchChange {
     throw new WindowProofError(`the branch ${branch} does not exist`);
   let base: string;
   try {
-    base = defaultBase(root);
+    base = newestBase(root);
   } catch (e) {
     throw new WindowProofError((e as Error).message);
   }
@@ -536,8 +537,24 @@ function covers(proof: WindowProof, pages: readonly string[]): string[] {
   return pages.filter((p) => !seen.includes(p));
 }
 
-/** Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. */
+/**
+ * Whether `task` may be accepted or merged: its change touches no page, or it carries window proof on its head. The
+ * change is what the branch adds to origin's default branch. An old copy of that only adds other Tasks' files, so a
+ * fetch is made only before a refusal, and a page that asks for many Tasks waits on no network. When that fetch fails,
+ * only commits already known here to be origin's are left out. What any other merge brought in needs proof, whatever its
+ * message says of where it came from: whoever makes the merge writes the message.
+ */
 export function windowGate(root: string, task: string): GateResult {
+  const g = gateAsKnown(root, task);
+  if (g.state !== "refused") return g;
+  if (freshenOrigin(root)) return gateAsKnown(root, task);
+  const unreached = originUnreached(root);
+  return unreached === undefined
+    ? g
+    : { ...g, message: `${g.message} (${unreached})` };
+}
+
+function gateAsKnown(root: string, task: string): GateResult {
   const change = branchChange(root, task);
   const gated = gatedFiles(change.files);
   if (gated.length === 0) return { state: "not-gated", head: change.head };
@@ -704,9 +721,11 @@ export interface CallerContext {
   role?: string;
   /** The berth it runs in, when it runs in an agent's isolated copy. */
   berth?: string;
+  /** Why the programs above this command are no sign of the owner's own hand (src/owner-hand.ts); none when they are. */
+  unsigned?: string;
 }
 
-/** Why the caller is not the owner, or null when nothing says it is an agent. */
+/** Why the caller is not the owner, or null when it is the owner's own hand. */
 export function notOwner(c: CallerContext): string | null {
   if (c.berth !== undefined)
     return `this runs in an agent's isolated copy (${c.berth})`;
@@ -716,5 +735,6 @@ export function notOwner(c: CallerContext): string | null {
     const v = (c.env[k] ?? "").trim();
     if (v !== "" && v !== "0") return `this runs under an agent (${k} is set)`;
   }
-  return null;
+  // No variable set is no sign of the owner: an agent leaves one out (task P29.SS2.SH1.T1).
+  return c.unsigned ?? null;
 }

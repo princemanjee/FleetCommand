@@ -1,9 +1,12 @@
-// The real screen-read and close for the Director's local time-out check (task P10.SS1.SH1.T178):
+// The real screen-read and close for the Director's local time-out check (task P10.SS1.SH1.T178), and the line that
+// wakes an orchestrator to prepare its Tasks (task P28.SS4.SH1.T1):
 // each call opens its own short session to herdr-core, so the Director holds none between passes.
-import { closeAgent } from "./adapters.ts";
+import { agentState, closeAgent } from "./adapters.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
+import type { Terminal } from "./herdr/types.ts";
+import { turnEnded } from "./wake-queue.ts";
 
 async function withCore<T>(
   connect: ConnectOptions | undefined,
@@ -22,6 +25,7 @@ async function withCore<T>(
 export function workerOps(connect?: ConnectOptions): {
   readScreen: (address: string) => Promise<string>;
   closeWorker: (address: string) => Promise<void>;
+  wakeAgent: (terminal: Terminal, line: string) => Promise<boolean>;
 } {
   return {
     readScreen: (address) =>
@@ -29,6 +33,25 @@ export function workerOps(connect?: ConnectOptions): {
         connect,
         async (c) => (await createTerminalOps(c).read(address, 200)).text,
       ),
-    closeWorker: (address) => withCore(connect, (c) => closeAgent(c, address)),
+    closeWorker: (address) =>
+      withCore(connect, async (c) => {
+        await closeAgent(c, address);
+      }),
+    // Only an agent at its prompt is typed into (as in src/standing-orchestrators.ts).
+    wakeAgent: (terminal, line) =>
+      withCore(connect, async (c) => {
+        const state = agentState(terminal);
+        if (
+          state !== "idle" &&
+          !(state === "working" && (await turnEnded(c, terminal)))
+        )
+          return false;
+        await createTerminalOps(c).send(
+          terminal.address,
+          line,
+          terminal.status?.state === "idle" ? { if: "idle" } : {},
+        );
+        return true;
+      }),
   };
 }

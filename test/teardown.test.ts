@@ -47,6 +47,7 @@ import {
 import { runTeardownCommand } from "../src/teardown-cli.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 import { commitGateWork } from "../dev/gate-work.ts";
+import { proveBerth } from "./berth-work.ts";
 
 // git, the ledger lock and a private core are all slow on a loaded machine.
 setDefaultTimeout(120_000);
@@ -100,7 +101,14 @@ async function reportFrom(
   // A build Task's done is refused while its branch changes no file (task P10.SS1.SH1.T189): the stand-in
   // build commits one file, kept on a branch of its own so it never counts as work teardown would lose.
   if (state === "done") commitGateWork(berth, `stand-in-${++standIns}`);
-  await report({ state, line }, { cwd: berth, ...LEDGER });
+  await report(
+    {
+      state,
+      line,
+      ...(state === "done" ? { proof: await proveBerth(berth) } : {}),
+    },
+    { cwd: berth, ...LEDGER },
+  );
 }
 
 function branchExists(repo: string, name: string): boolean {
@@ -300,7 +308,11 @@ describe("teardown against a fake core and real berths", () => {
     expect(listWorktrees(repo).map((w) => w.path)).toHaveLength(1);
     expect(r.report).toEqual({ state: "done", line: "built it" });
     expect(branchExists(repo, BRANCH)).toBe(true);
-    expect(kinds(repo)).toEqual(["ship.report", TEARDOWN_EVENT]);
+    expect(kinds(repo)).toEqual([
+      "task.proof_run",
+      "ship.report",
+      TEARDOWN_EVENT,
+    ]);
   });
 
   test("the report is kept in the spacedock's reports folder", async () => {
@@ -588,7 +600,9 @@ describe("teardown closes only this repo's agent (ticket 30)", () => {
     ]);
     const r = await teardownTask(core.client, { task: TASK, repo }, OPTS);
     expect(r.closed).toEqual(["t1"]);
-    expect(JSON.stringify(r)).not.toContain("t2");
+    // Not mentioned: a terminal is named in `closed` and `warnings` only. The whole result also holds
+    // the berth's path, and a random temp folder's name can hold the letters "t2".
+    expect(r.warnings).toEqual([]);
     expect(core.left().map((t) => [t.address, t.state])).toEqual([
       ["t2", "live"],
       ["mac/t1", "live"],
@@ -857,6 +871,7 @@ describe.skipIf(findHc() === undefined)(
       expect(branchExists(repo, BRANCH)).toBe(true);
       expect(kinds(repo)).toEqual([
         DISPATCH_EVENT,
+        "task.proof_run",
         "ship.report",
         TEARDOWN_EVENT,
       ]);
@@ -872,6 +887,7 @@ describe.skipIf(findHc() === undefined)(
       expect(again.action).toBe("nothing");
       expect(kinds(repo)).toEqual([
         DISPATCH_EVENT,
+        "task.proof_run",
         "ship.report",
         TEARDOWN_EVENT,
       ]);

@@ -2,23 +2,35 @@
 // timer the watcher reads the screen of each Commander and Fighter terminal that still reports
 // `working` and keeps a hash of it. A Commander whose screen has not changed for the threshold
 // queues one First Mate wake; a Fighter sends one inbox message to its parent Commander instead
-// of a First Mate wake. Neither repeats until the screen changes and goes silent again. Reading
-// only: nothing is ever typed.
-// A wake is named after the terminal and the moment its screen last changed, so the queue's
-// own de-duplication also keeps a repeated scan from queueing it twice.
+// of a First Mate wake. Reading only: nothing is ever typed.
+//
+// One alert for each quiet stretch (task P30.SS1.SH1.T77). The stretch ends when the screen shows
+// something new: a clock, a spinner, a status that flips to idle and back, and a restart of the
+// watcher do not end it (`quiet.json` in the watcher's folder keeps what was told). While it lasts
+// the First Mate is told again only after `stale_again_minutes`. An agent whose check, build or
+// landing runs is not quiet: its time starts when that ends (`agentRuns`). Where that cannot be
+// seen, the alert goes.
 // Standard library only.
 import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { agentState } from "./adapters.ts";
+import { liveCheckDirs } from "./check-procs.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
 import { LABEL_TARGET, ROLE_FIGHTER } from "./fighter.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { listSpacedocks, readFleetSettings } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { sendInbox } from "./inbox.ts";
+import { readLandQueue } from "./land.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import { readPlan } from "./plan-store.ts";
 import { STILL_RUNNING } from "./prompt-idle.ts";
+import { type CpuSample, lookAtStuck, screenProgress } from "./stuck.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
+import { refuseRealWrite } from "./test-guard.ts";
+import { taskTestRun, testLockPath } from "./test-lock.ts";
 import {
   enqueueWake,
   staleTerminalGone,
@@ -35,17 +47,126 @@ export const DEFAULT_STALE_MS = 600_000;
 export const DEFAULT_BUSY_STALE_MS = 2_700_000;
 /** How often the screens are read. Default 30 seconds. */
 export const DEFAULT_STALE_SCAN_MS = 30_000;
+/** How long until the same quiet stretch is told again (the fleet setting `stale_again_minutes`). */
+export const DEFAULT_STALE_AGAIN_MINUTES = 120;
 /** Lines of the screen that are hashed. */
 const SCREEN_LINES = 200;
 
 interface Seen {
   hash: string;
-  /** When this hash was first seen (ms). */
+  /** The hash of the screen without what moves while nothing happens. */
+  progress: string;
+  /** Since when it is quiet (ms): this hash was first seen, or the agent went to work, or its run ended. */
   since: number;
-  escalated: boolean;
+  /** When this quiet stretch was told (ms). */
+  told?: number;
+  /** The processor times at the last look at its processes. */
+  cpu?: CpuSample;
+  /** A check, build or landing of it ran at the last look. */
+  ran?: boolean;
 }
 
 export type StaleTracker = Map<string, Seen>;
+
+/** The wait before the same quiet stretch is told again, in ms; `null` when it never is (0). */
+export function staleAgainMs(fleetHome: string): number | null {
+  const m =
+    readFleetSettings(fleetHome)?.stale_again_minutes ??
+    DEFAULT_STALE_AGAIN_MINUTES;
+  return m <= 0 ? null : m * 60_000;
+}
+
+type Kept = Record<string, { progress: string; told: number }>;
+
+/** The quiet stretches that were told, by terminal; none when the file cannot be read. */
+function readKept(file: string): Kept {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as Kept;
+    return typeof v === "object" && v !== null ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeKept(file: string, tracker: StaleTracker): void {
+  const kept: Kept = {};
+  for (const [address, s] of tracker)
+    if (s.told !== undefined)
+      kept[address] = { progress: s.progress, told: s.told };
+  if (JSON.stringify(kept) === JSON.stringify(readKept(file))) return;
+  mkdirSync(join(file, ".."), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
+  writeFileSync(tmp, `${JSON.stringify(kept)}\n`);
+  renameSync(tmp, file);
+}
+
+/** A command that checks or builds. A server or a log that runs on beside a hung agent is neither. */
+const CHECK_OR_BUILD =
+  /\b(?:bun|npm|pnpm|yarn|deno)\s+(?:run\s+)?(?:\S*(?:test|check|build|lint|typecheck)\S*)|\b(?:tsc|biome|eslint|vitest|jest|pytest|make|cmake|ninja|xcodebuild|msbuild|gradlew?|webpack)\b|\b(?:cargo|go|swift|dotnet|vite|next|docker)\s+(?:test|build|check|clippy)\b/;
+
+export interface RunLook {
+  terminal: Terminal;
+  /** The spacedock's folder; undefined when it is not registered here. */
+  root: string | undefined;
+  task: string | undefined;
+  screen: string;
+  /** What it writes counts as fresh for this long. */
+  freshMs: number;
+  now: number;
+  before?: CpuSample;
+}
+
+/**
+ * Whether a check, build or landing of the agent runs: its test run goes or waits in the machine's queue, its Task is
+ * landing, or a check or build command of its own works (uses the processor or writes). A command that hangs does not
+ * count. `cpu` is for the next look: with only one, it is not known whether a command works.
+ */
+export function agentRuns(
+  o: RunLook,
+  look: typeof lookAtStuck = lookAtStuck,
+): { runs: boolean; cpu?: CpuSample } {
+  if (o.root !== undefined && o.task !== undefined) {
+    const { root, task } = o;
+    const any = [
+      () => taskTestRun(testLockPath(), root, task) !== undefined,
+      () => liveCheckDirs(root, task).size > 0,
+      () =>
+        readLandQueue(root).some(
+          (e) =>
+            e.task.toLowerCase() === task.toLowerCase() &&
+            (e.state === "queued" || e.state === "landing"),
+        ),
+    ].some((is) => {
+      try {
+        return is();
+      } catch {
+        return false; // not known: the alert goes
+      }
+    });
+    if (any) return { runs: true };
+  }
+  const { pid, address, cwd } = o.terminal;
+  if (pid == null || address.includes("/")) return { runs: false };
+  const seen = look({
+    pid,
+    screen: o.screen,
+    berth: cwd,
+    since: o.now - o.freshMs,
+    before: o.before,
+    now: o.now,
+  });
+  if (seen?.commands.some((c) => CHECK_OR_BUILD.test(c.command)) !== true)
+    return { runs: false };
+  return {
+    // The first look only takes the processor times: the next scan says whether it works.
+    runs:
+      o.before === undefined ||
+      seen.busy === true ||
+      (seen.outputAt !== null && o.now - seen.outputAt < o.freshMs),
+    cpu: seen.cpu,
+  };
+}
 
 /**
  * Whether a task is finished: its plan item says `done`, or the ledger says its berth was torn
@@ -161,6 +282,12 @@ export async function scanStale(
     closed?: (spacedock: string, task: string | undefined) => boolean;
     /** Fleet home holding the spacedock registry (used to locate a Fighter's Commander inbox). */
     fleetHome?: string;
+    /** The wait before the same quiet stretch is told again; `null` never. Default 120 minutes. */
+    againMs?: number | null;
+    /** Keeps what was told over a restart of the watcher. */
+    keptFile?: string;
+    /** Whether a check, build or landing of the agent runs. Default `agentRuns`. */
+    runs?: (look: RunLook) => { runs: boolean; cpu?: CpuSample };
     /** True for a terminal currently held for a usage limit: skipped without waking. */
     held?: (address: string) => boolean;
   },
@@ -173,10 +300,18 @@ export async function scanStale(
   const live = new Set<string>();
   const woken: string[] = [];
   const homeOpts = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  const againMs =
+    o.againMs === undefined ? DEFAULT_STALE_AGAIN_MINUTES * 60_000 : o.againMs;
+  // What an earlier watcher told: its screen's own hash is not kept, so it is read afresh.
+  for (const [address, k] of Object.entries(
+    o.keptFile === undefined ? {} : readKept(o.keptFile),
+  ))
+    if (!tracker.has(address))
+      tracker.set(address, { hash: "", since: now, ...k });
   for (const t of terminals) {
     const role = t.labels?.[LABEL_ROLE];
     if (role !== "commander" && role !== ROLE_FIGHTER) continue;
-    if (t.state === "finished" || agentState(t) !== "working") continue;
+    if (t.state === "finished") continue;
     const parent =
       role === ROLE_FIGHTER && t.parent
         ? terminals.find((p) => p.address === t.parent)
@@ -192,25 +327,72 @@ export async function scanStale(
     )
       continue; // done: not live, so its hash is dropped below
     if (o.held?.(t.address)) continue; // held for a usage limit: wait for reset without waking
+    if (agentState(t) !== "working") {
+      // Not quiet now, but the same screen when it works again is the same stretch.
+      const seen = tracker.get(t.address);
+      if (seen === undefined) continue;
+      live.add(t.address);
+      seen.since = now;
+      continue;
+    }
     live.add(t.address);
     let hash: string;
+    let progress: string;
+    let screen: string;
     let busy = false;
     try {
       const text = (await ops.read(t.address, SCREEN_LINES)).text;
+      screen = text;
       hash = hashScreen(text);
+      progress = hashScreen(screenProgress(text));
       busy = screenShowsWork(text);
     } catch {
       continue; // unreadable now: try again next scan
     }
     const prev = tracker.get(t.address);
     if (prev === undefined || prev.hash !== hash) {
-      tracker.set(t.address, { hash, since: now, escalated: false });
+      tracker.set(t.address, {
+        hash,
+        progress,
+        since: now,
+        ...(prev?.told !== undefined && prev.progress === progress
+          ? { told: prev.told }
+          : {}),
+      });
       continue;
     }
     const limit = busy
       ? Math.max(o.staleMs, o.busyMs ?? DEFAULT_BUSY_STALE_MS)
       : o.staleMs;
-    if (prev.escalated || now - prev.since < limit) continue;
+    if (now - prev.since < limit) continue;
+    if (
+      prev.told !== undefined &&
+      (role === ROLE_FIGHTER || againMs === null || now - prev.told < againMs)
+    )
+      continue;
+    const run = (o.runs ?? agentRuns)({
+      terminal: t,
+      root: spacedockRoot(spacedock, t.cwd, homeOpts),
+      task,
+      screen,
+      freshMs: o.staleMs,
+      now,
+      before: prev.cpu,
+    });
+    if (run.runs) {
+      // The first look at a command settles nothing: asked again at the next scan.
+      prev.ran = run.cpu === undefined || prev.cpu !== undefined;
+      if (prev.ran) prev.since = now;
+      prev.cpu = prev.ran ? undefined : run.cpu;
+      continue;
+    }
+    prev.cpu = undefined;
+    if (prev.ran === true) {
+      // It ended since the last look, perhaps just now: quiet from here on.
+      prev.ran = false;
+      prev.since = now;
+      continue;
+    }
     const minutes = Math.max(1, Math.round((now - prev.since) / 60_000));
     if (role === ROLE_FIGHTER) {
       if (task === undefined) continue;
@@ -228,13 +410,13 @@ export async function scanStale(
       } catch {
         continue; // undeliverable right now: try again next scan
       }
-      prev.escalated = true;
+      prev.told = now;
       woken.push(t.address);
       continue;
     }
-    prev.escalated = true;
     enqueueWake(queue, {
-      id: `stale-${t.address}-${prev.since}`,
+      // Named after the moment it went quiet, or, told again, after this one.
+      id: `stale-${t.address}-${prev.told === undefined ? prev.since : now}`,
       ts: new Date(now).toISOString(),
       spacedock: dockName,
       ...(task === undefined ? {} : { actor: task }),
@@ -242,9 +424,11 @@ export async function scanStale(
       line: `its screen has not changed for ${minutes} minute(s) while it reports working`,
       reason: "stale-screen",
     });
+    prev.told = now;
     woken.push(t.address);
   }
-  // A terminal that is gone or no longer working starts afresh if it works again.
+  // A terminal that is gone, done or held starts afresh if it works again.
   for (const a of [...tracker.keys()]) if (!live.has(a)) tracker.delete(a);
+  if (o.keptFile !== undefined) writeKept(o.keptFile, tracker);
   return woken;
 }

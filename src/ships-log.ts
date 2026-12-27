@@ -11,6 +11,7 @@
 // is invented for a rank that has none. Standard library only.
 import { listLoggedShips, readBridgeLog } from "./bridge-log.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { QUESTION_UP_KIND } from "./hold.ts";
 import {
   defaultCore,
   type InboxCore,
@@ -369,6 +370,21 @@ export function readShipsLog(root: string, o: MailboxOptions = {}): ShipsLog {
         from: actor,
         to: parentOf(actor) ?? ADMIRAL,
         text: line,
+        state: d.unknown === true ? "unknown" : str(d.state),
+      });
+    } else if (r.kind === QUESTION_UP_KIND) {
+      const from = str(d.from);
+      const to = str(d.to);
+      const line = str(d.line);
+      if (from === undefined || to === undefined || line === undefined)
+        continue;
+      push({
+        id: r.id,
+        ts: r.ts,
+        kind: "report",
+        from: nameOf(from),
+        to: nameOf(to),
+        text: line,
         state: str(d.state),
       });
     } else if (r.kind === "ship.status") {
@@ -564,7 +580,7 @@ function lineOf(e: LogEntry): string {
         : e.kind === "order"
           ? "orders"
           : "says";
-  return `${t}  ${e.from} ${mark} ${e.to}: ${e.text}`;
+  return `${t}  ${e.from} ${mark} ${e.to}: ${e.text.replace(/\s+/g, " ")}`;
 }
 
 /** Run `shipslog`; returns the exit code. */

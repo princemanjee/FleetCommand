@@ -8,14 +8,19 @@ import type { ShipClass } from "./adapters.ts";
 import {
   type AgentTemplate,
   CLASS_MODELS,
+  type LoadedTemplate,
   loadTemplates,
   templateSkills,
   toAgentTemplate,
   validateTemplateTable,
+  WRITE_TOOLS,
 } from "./agent-templates.ts";
+import type { BriefKind } from "./brief.ts";
 import { DispatchError } from "./dispatch.ts";
-import type { PlanItem } from "./plan-store.ts";
+import { type PlanItem, readPlan } from "./plan-store.ts";
+import { resolveSpacedock } from "./report.ts";
 import type { RosterAgent } from "./roster.ts";
+import { ladderState, parseRoute, routeInForce } from "./route-ladder.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
 import {
   isWellFormedSkillName,
@@ -28,11 +33,13 @@ import {
 export const FALLBACK_TEMPLATE = "builder";
 
 /** Where the template in force was named. */
-export type TemplateSource = "flag" | "task" | "card" | "fallback";
+export type TemplateSource = "flag" | "task" | "card" | "fallback" | "level";
 
 export interface TemplateChoice {
   slug: string;
   source: TemplateSource;
+  /** The model the Task was prepared with for this template: somebody's own choice, so no route record applies. */
+  prepared?: string;
 }
 
 /**
@@ -41,11 +48,18 @@ export interface TemplateChoice {
  */
 export function chooseTemplateSlug(
   flag: string | undefined,
-  item: Pick<PlanItem, "agent" | "assignee">,
+  item: Pick<PlanItem, "agent" | "assignee" | "prepared">,
   roster: readonly RosterAgent[],
 ): TemplateChoice | undefined {
   if (flag !== undefined) return { slug: flag, source: "flag" };
-  if (item.agent !== undefined) return { slug: item.agent, source: "task" };
+  if (item.agent !== undefined)
+    return {
+      slug: item.agent,
+      source: "task",
+      ...(item.prepared?.model === undefined
+        ? {}
+        : { prepared: item.prepared.model }),
+    };
   if (item.assignee !== undefined) {
     const card = roster.find((a) => a.name === item.assignee);
     if (card?.template !== undefined && card.template !== "")
@@ -65,6 +79,8 @@ export function sourceWords(source: TemplateSource, task?: string): string {
       return "the assignee's card";
     case "fallback":
       return "no template named";
+    case "level":
+      return "its level in the chain of command";
   }
 }
 
@@ -92,16 +108,20 @@ export interface ChosenTemplate {
 export function loadChosenTemplate(
   choice: TemplateChoice,
   o: {
-    repoRoot: string;
+    repoRoot?: string;
     home?: string;
     install?: PluginInstaller | false;
+    /** The templates to choose from, in place of the repo's files (an orchestrator level's). */
+    templates?: readonly LoadedTemplate[];
   } & SkillsLibraryOptions,
 ): ChosenTemplate {
-  const all = loadTemplates({
-    repoRoot: o.repoRoot,
-    ...(o.home === undefined ? {} : { home: o.home }),
-    ...(o.platform === undefined ? {} : { platform: o.platform }),
-  });
+  const all =
+    o.templates ??
+    loadTemplates({
+      repoRoot: o.repoRoot,
+      ...(o.home === undefined ? {} : { home: o.home }),
+      ...(o.platform === undefined ? {} : { platform: o.platform }),
+    });
   const found = all.find((t) => t.slug === choice.slug);
   if (found === undefined)
     throw new DispatchError(
@@ -126,7 +146,88 @@ export function loadChosenTemplate(
     choice.source === "fallback"
       ? { missing: [], installed: [], installFailed: [] }
       : settleTemplateSkills(names, found.slug, o);
-  return { template: toAgentTemplate(found), skills };
+  const template = toAgentTemplate(found);
+  return {
+    template:
+      o.templates === undefined && o.repoRoot !== undefined
+        ? onItsRoute(template, o.repoRoot, { ...o, prepared: choice.prepared })
+        : template,
+    skills,
+  };
+}
+
+/**
+ * The template with the class and model of the route in force (task P29.SS4.SH1.T1), read from the plan home's route
+ * record. A template with no `routes` whose mode was never set comes back as it is. No other route is ever tried.
+ */
+export function onItsRoute(
+  template: AgentTemplate,
+  repoRoot: string,
+  o: {
+    home?: string;
+    platform?: SkillsLibraryOptions["platform"];
+    /** The Task's prepared model: the template keeps its own class and model and says why. */
+    prepared?: string;
+  } = {},
+): AgentTemplate {
+  const at = { home: o.home, platform: o.platform };
+  // An isolated copy has no plan of its own: it is its repository's.
+  let root = repoRoot;
+  try {
+    root = resolveSpacedock(repoRoot, o.platform, o.home).root;
+  } catch {
+    // not a repository: the folder itself
+  }
+  const routes = template.routes ?? [];
+  let now: ReturnType<typeof routeInForce>;
+  try {
+    const state = ladderState(
+      readPlan(root, at),
+      root,
+      template.slug,
+      routes,
+      at,
+    );
+    now =
+      state === undefined
+        ? undefined
+        : routeInForce(state, routes, template.rank);
+  } catch (e) {
+    throw new DispatchError(
+      "bad_route",
+      e instanceof Error ? e.message : String(e),
+    );
+  }
+  const route = now === undefined ? undefined : parseRoute(now.route);
+  if (now === undefined || route === undefined) return template;
+  return o.prepared !== undefined
+    ? {
+        ...template,
+        route: {
+          why: `the Task was prepared with model ${o.prepared}, so the route record is out for this start and it counts neither up nor down`,
+          off: o.prepared,
+        },
+      }
+    : {
+        ...template,
+        class: route.class,
+        model: route.model,
+        route: { why: now.why },
+      };
+}
+
+/** Whether a run is on the template's route, so its outcome counts for the ladder. */
+export function onLadderRoute(
+  template: Pick<AgentTemplate, "class" | "model" | "route">,
+  className: string,
+  model: string | undefined,
+): boolean {
+  return (
+    template.route !== undefined &&
+    template.route.off === undefined &&
+    className === template.class &&
+    model === template.model
+  );
 }
 
 /** Whether a class can hold a tool list that keeps a worker read-only (spec section 6). */
@@ -192,6 +293,11 @@ export function hasTryItSteps(desc: string): boolean {
   return /\S/.test(m[2] ?? "");
 }
 
+/** Whether a Task has try-it steps: those it was prepared with, or its description's. */
+export const hasTrySteps = (
+  item: Pick<PlanItem, "desc" | "prepared">,
+): boolean => item.prepared !== undefined || hasTryItSteps(item.desc);
+
 /** The fleet's machine names and aliases, as the charter names them (task P10.SS1.SH1.T180). */
 const MACHINE_ALIASES: Record<string, readonly string[]> = {
   mac: ["mac", "macos", "darwin", "macstudios-mac-studio"],
@@ -206,11 +312,152 @@ export function machineMatches(templateMachine: string, here: string): boolean {
   return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
 }
 
+/** Whether two machine names are one machine's, by any alias. */
+export function sameMachine(a: string, b: string): boolean {
+  return (
+    a.toLowerCase() === b.toLowerCase() ||
+    Object.keys(MACHINE_ALIASES).some(
+      (m) => machineMatches(m, a) && machineMatches(m, b),
+    )
+  );
+}
+
+/**
+ * Whether a template's tools can change a file: not read-only, and its allow list (when it has
+ * one, the harness is held to it) names a write tool. A `Bash(...)` pattern is not one.
+ */
+export function canWrite(template: Pick<AgentTemplate, "tools">): boolean {
+  const { read_only, allow } = template.tools;
+  return (
+    !read_only &&
+    (allow.length === 0 || allow.some((t) => WRITE_TOOLS.includes(t)))
+  );
+}
+
+/** Why a Task must change files. */
+export type WritesBecause = "findings" | "files" | "build";
+
+/** A `Files:` line of a description that names something. */
+const FILES_LINE = /^[ \t]*files:[ \t]*(?!(?:none|no files?)\b)\S/im;
+
+/**
+ * Why a Task must change files (task P30.SS2.SH5.T4), or undefined when nothing says it must: a
+ * REA or findings Task writes its report, its `Files:` line names what it changes, or `--kind
+ * build` was asked for. The words of a description are never guessed from.
+ */
+export function mustChangeFiles(
+  item: Pick<PlanItem, "desc" | "findings" | "kind">,
+  buildNamed: boolean,
+): WritesBecause | undefined {
+  if (item.kind === "rea" || item.findings !== undefined) return "findings";
+  if (FILES_LINE.test(item.desc)) return "files";
+  return buildNamed ? "build" : undefined;
+}
+
+/**
+ * The kind a start is. A template that cannot write is a scout start by itself when nothing says
+ * the Task must change files: the Director, loops, workflows and FleetView name no kind.
+ */
+export function startKind(o: {
+  kind: BriefKind;
+  named: boolean;
+  template: Pick<AgentTemplate, "tools"> | undefined;
+  item: Pick<PlanItem, "desc" | "findings" | "kind">;
+}): BriefKind {
+  return o.kind === "build" &&
+    o.template !== undefined &&
+    !canWrite(o.template) &&
+    mustChangeFiles(o.item, o.named) === undefined
+    ? "scout"
+    : o.kind;
+}
+
+/** Whether a start of `item` from its own template, with no kind named, changes no file: a scout start. */
+export function startsAsScout(root: string, item: PlanItem): boolean {
+  if (item.agent === undefined) return false;
+  try {
+    const t = loadTemplates({ repoRoot: root }).find(
+      (x) => x.slug === item.agent,
+    );
+    if (t === undefined) return false;
+    const template = toAgentTemplate(t);
+    return (
+      startKind({ kind: "build", named: false, template, item }) === "scout"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The refusal of a template that cannot write, with the way out for this Task and this template. */
+function cannotWrite(
+  template: Pick<AgentTemplate, "slug" | "title">,
+  id: string,
+  why: WritesBecause,
+  writingTemplate: () => string | undefined,
+): DispatchError {
+  const because = {
+    findings: "it writes a findings report",
+    files: "its Files line names files",
+    build: "--kind build was asked for",
+  }[why];
+  const readsOnly = {
+    findings: undefined,
+    files: `if it writes no file, take the Files line out of its description (fleetctl plan set ${id} --desc "<text>")`,
+    build: `if it writes no file: fleetctl dispatch ${id} --kind scout`,
+  }[why];
+  const head = `${id} must change files (${because}) and template ${template.slug} can only read`;
+  // A review is not handed to a builder: whoever builds is not the one to review.
+  if (/review/i.test(`${template.slug} ${template.title}`))
+    return new DispatchError(
+      "cannot_write",
+      `${head}; ${readsOnly === undefined ? "" : `${readsOnly}; `}if it must write, make a review template that can (fleetctl agent template new)`,
+    );
+  const fit = writingTemplate();
+  const use =
+    fit === undefined
+      ? "no Commander template here can write; make one (fleetctl agent template new)"
+      : `use template ${fit}: fleetctl plan set ${id} --agent ${fit}, then start it again`;
+  return new DispatchError(
+    "cannot_write",
+    `${head}; ${use}${readsOnly === undefined ? "" : `. Or ${readsOnly}`}`,
+  );
+}
+
+/**
+ * The template to name instead of one that cannot write: a Commander template that can, and runs
+ * on this machine. `builder`, the general one, when it is such a template.
+ */
+export function writingTemplateFor(o: {
+  repoRoot: string;
+  home?: string;
+  machine: string;
+}): string | undefined {
+  const fits = loadTemplates({
+    repoRoot: o.repoRoot,
+    ...(o.home === undefined ? {} : { home: o.home }),
+  })
+    .filter((t) => t.table !== undefined)
+    .map((t) => toAgentTemplate(t))
+    .filter(
+      (t) =>
+        t.rank === "commander" &&
+        canWrite(t) &&
+        (t.machines.length === 0 ||
+          t.machines.some((m) => machineMatches(m, o.machine))),
+    );
+  return (fits.find((t) => t.slug === FALLBACK_TEMPLATE) ?? fits[0])?.slug;
+}
+
 export interface Refusals {
   shipClass: Pick<ShipClass, "name" | "limits">;
   /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
   machine: string;
-  item: Pick<PlanItem, "id" | "desc">;
+  item: Pick<PlanItem, "id" | "desc" | "findings" | "kind" | "prepared">;
+  /** Whether `--kind build` was asked for. */
+  buildNamed?: boolean;
+  /** The template to name in that refusal; asked only when it refuses. */
+  writingTemplate?: () => string | undefined;
   /** The template was named (not the builder fallback): then the try-it check is part of it. */
   tryIt: boolean;
 }
@@ -233,6 +480,14 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
       `${template.slug} is ${who}; fleetctl dispatch starts Commanders only`,
     );
   }
+  const writes = mustChangeFiles(r.item, r.buildNamed === true);
+  if (writes !== undefined && !canWrite(template))
+    throw cannotWrite(
+      template,
+      r.item.id,
+      writes,
+      r.writingTemplate ?? (() => undefined),
+    );
   if (template.tools.read_only && !enforcesReadOnly(r.shipClass))
     throw new DispatchError(
       "read_only_class",
@@ -246,7 +501,7 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
       "wrong_machine",
       `template ${template.slug} runs only on ${template.machines.join(", ")} and this machine is ${r.machine}; run the dispatch on ${template.machines.join(" or ")}, or pick another template (fleetctl agent template list)`,
     );
-  if (r.tryIt && !hasTryItSteps(r.item.desc))
+  if (r.tryIt && !hasTrySteps(r.item))
     throw new DispatchError(
       "no_try_it",
       `${r.item.id} has no try-it steps in its description, so nobody can check what ${template.slug} builds; add them with fleetctl plan set ${r.item.id} --desc "<what it does>. Try it: 1. <step> 2. <step>"`,
@@ -313,7 +568,13 @@ export function builtBlockLines(b: BuiltBlock): string[] {
     "How you are built",
     `  template: ${t.slug}${b.source === "fallback" ? " (the default; no template was named)" : ""}`,
     `  1. rank and role: ${t.rank}. ${role}`,
-    `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}`,
+    `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}${
+      t.route === undefined
+        ? ""
+        : onLadderRoute(t, b.className, b.model) || t.route.off === b.model
+          ? `; ${t.route.why}`
+          : "; named for this run with --class or --model, so it does not count for the ladder"
+    }`,
     `  3. effort: ${t.effort}`,
     `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}${
       missing.length > 0

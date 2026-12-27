@@ -119,7 +119,7 @@ describe("the view reads what fleetctl bug list --json gives", () => {
       "macos:alpha:B1",
     ]);
     expect(rows[0]).toMatchObject({
-      task: "P1.SS1.SH1.T2",
+      task: "P1.SS2.SH1.T1",
       task_status: "todo",
     });
     // Two machines with a project of the same name stay two choices.

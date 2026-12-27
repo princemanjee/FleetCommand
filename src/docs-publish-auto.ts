@@ -21,9 +21,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { loadCharter } from "./charter.ts";
+import { normalizeOptions } from "./decision-options.ts";
 import {
+  ALWAYS_OPTION,
   closeDocsQuestions,
+  DOCS_SOURCE,
   type DocsSyncResult,
+  LATER_OPTION,
+  ONCE_OPTION,
+  openDocsQuestion,
   pendingDocsChanges,
   publishesDocs,
   publishTip,
@@ -41,7 +47,8 @@ import {
 } from "./docs-publish-run.ts";
 import { appendEvent } from "./ledger.ts";
 import { ADMIRAL, say } from "./mailbox.ts";
-import type { PlanOptions } from "./plan-store.ts";
+import { type PlanOptions, readPlan } from "./plan-store.ts";
+import { temporaryFolder } from "./proof-source.ts";
 import { selfCommand } from "./self-command.ts";
 
 /** The Ship's Log line for a docs update that published. */
@@ -174,9 +181,161 @@ async function recordFailure(
   );
 }
 
+// The owner's answer holds until the owner changes it (task P30.SS2.SH5.T6). Until then each answer covered
+// only the changes listed at that moment, so the next manuals merge asked the same question again (four
+// times on 25 Dec). "Publish" now publishes later changes with no question, "Not now" leaves them counted.
+/** In the outcome of a publish a stop held back, so it is not read as a failure of that commit. */
+const STOPPED_MARK = "Not published:";
+export const UNSETTLED_LINE =
+  "Not published: the owner answered in words; nothing is published until fleetctl hold docs-answer says what they mean.";
+export const STANDING_ANSWERS = ["publish", "not-now", "ask"] as const;
+export type StandingAnswer = (typeof STANDING_ANSWERS)[number];
+
+/** Where `fleetctl hold docs-answer` keeps a change to the standing answer. */
+function standingPath(root: string): string {
+  return join(root, ".fleet", "pages", "standing-answer.json");
+}
+
+/**
+ * The owner's standing answer: the latest of the owner's own answers to the docs question and a later
+ * `fleetctl hold docs-answer`. An answer the First Mate recorded counts only when `hold answer` quoted the
+ * owner's words; a proof window's counts only on a throwaway repository in the temporary folder, as its
+ * answering does. An answer in words only is `unsettled`: nothing is published or asked until the First Mate,
+ * woken with the words (src/answer-wakes.ts), sets what they mean with `fleetctl hold docs-answer`. An answer
+ * to a question that did not offer the lasting yes publishes once, never more.
+ */
+function latestStanding(
+  root: string,
+  o: PlanOptions,
+): { answer: StandingAnswer | "unsettled"; at: string } {
+  let found: ReturnType<typeof latestStanding> = { answer: "ask", at: "" };
+  const answered = (readPlan(root, o)?.items ?? [])
+    .filter((i) => i.hold?.source?.startsWith(DOCS_SOURCE) === true)
+    .sort((a, b) =>
+      (a.hold?.answer?.at ?? "").localeCompare(b.hold?.answer?.at ?? ""),
+    );
+  for (const i of answered) {
+    const a = i.hold?.answer;
+    const owners =
+      a?.by === "fleet-admiral" ||
+      a?.quoted === true ||
+      (a?.by === "proof" && temporaryFolder(root));
+    if (a === undefined || !owners) continue;
+    const chosen = a.chosen ?? [];
+    // A question from before the lasting yes counts once: it holds nothing, though newer words of the
+    // owner's still end a standing Publish.
+    const lasts = normalizeOptions(i.hold?.options ?? []).some(
+      (x) => x.text === ALWAYS_OPTION,
+    );
+    if (!lasts && (chosen.length > 0 || found.answer !== "publish")) continue;
+    const answer = chosen.includes(ALWAYS_OPTION)
+      ? "publish"
+      : chosen.includes(ONCE_OPTION)
+        ? "ask"
+        : chosen.includes(LATER_OPTION)
+          ? "not-now"
+          : "unsettled";
+    found = { answer, at: a.at };
+  }
+  try {
+    const v = JSON.parse(readFileSync(standingPath(root), "utf8"));
+    if (STANDING_ANSWERS.includes(v?.answer) && String(v.at) >= found.at)
+      return { answer: v.answer, at: v.at };
+  } catch {
+    // never changed by hand
+  }
+  return found;
+}
+
+export function standingAnswer(
+  root: string,
+  o: PlanOptions = {},
+): StandingAnswer | "unsettled" | "deferred" {
+  // A question put off stops publishing until it is answered.
+  const deferred = readPlan(root, o)?.items.some(
+    (i) =>
+      i.hold?.source?.startsWith(DOCS_SOURCE) === true &&
+      i.hold.state === "deferred",
+  );
+  return deferred ? "deferred" : latestStanding(root, o).answer;
+}
+
+/**
+ * Why nothing may be published now, or undefined: the question is deferred, the owner's answer is in words
+ * only, or it is "Not now" (which `[docs] auto_publish` overrides, as before).
+ */
+export function publishStopped(
+  root: string,
+  o: PlanOptions = {},
+): string | undefined {
+  const s = standingAnswer(root, o);
+  if (s === "unsettled") return UNSETTLED_LINE;
+  if (s === "deferred") return `${STOPPED_MARK} the question is deferred.`;
+  if (s === "not-now" && !autoPublishOn(root, o))
+    return `${STOPPED_MARK} the standing answer is Not now.`;
+  return undefined;
+}
+
+/**
+ * The push from this machine of what another one built, asked again right before it: a stop given during the
+ * build publishes nothing. A machine that builds and pushes by itself cannot be asked.
+ */
+export function guardedPush(
+  root: string,
+  push: PushHere,
+  o: PlanOptions = {},
+): PushHere {
+  return async (staged) => {
+    const why = publishStopped(root, o);
+    return why === undefined ? push(staged) : { code: 1, output: why };
+  };
+}
+
+/** Change the standing answer; "not-now" also closes the question when one is open. */
+export async function setStandingAnswer(
+  root: string,
+  answer: StandingAnswer,
+  o: PlanOptions = {},
+): Promise<void> {
+  mkdirSync(join(root, ".fleet", "pages"), { recursive: true });
+  const at = (o.planNow?.() ?? new Date()).toISOString();
+  writeFileSync(standingPath(root), `${JSON.stringify({ answer, at })}\n`);
+  if (answer === "not-now")
+    await closeDocsQuestions(
+      root,
+      o,
+      "the standing answer was changed to Not now",
+    );
+}
+
+/**
+ * The publish an answered question started (src/docs-publish-run.ts) keeps its state on that decision:
+ * one still running, or one that failed at this very commit, means no second publish now.
+ */
+function answeredPublish(
+  root: string,
+  tip: string,
+  o: PlanOptions,
+): "running" | "failed-before" | undefined {
+  for (const i of readPlan(root, o)?.items ?? []) {
+    const p = i.hold?.publish;
+    if (i.hold?.source?.startsWith(DOCS_SOURCE) !== true || !p) continue;
+    if (p.state === "running" && Date.now() - Date.parse(p.at) < STALE_MS)
+      return "running";
+    if (
+      p.state === "failed" &&
+      p.commit === tip &&
+      !p.line.includes(STOPPED_MARK)
+    )
+      return "failed-before";
+  }
+  return undefined;
+}
+
 /**
  * Keep the docs update true to the default branch after a merge (or a look at the plan): with
- * `[docs] auto_publish` on, start the publish; with it off, keep the one decision for the owner.
+ * `[docs] auto_publish` on or the owner's standing "Publish", start the publish; after "Not now", ask
+ * nothing; with no answer of the owner's, keep the one decision.
  */
 export async function syncDocs(
   root: string,
@@ -184,12 +343,19 @@ export async function syncDocs(
 ): Promise<DocsSyncResult | AutoResult> {
   // Only the plan home publishes (tasks P10.SS1.SH1.T157, T175); other machines and containers take the decision path,
   // which does nothing there (or closes a container's own).
-  if (
-    !publishesDocs(root) ||
-    !autoPublishOn(root, o) ||
-    !(o.raises ?? raisesDocsDecision())
-  )
+  if (!publishesDocs(root) || !(o.raises ?? raisesDocsDecision()))
     return syncDocsDecision(root, o);
+  const standing = standingAnswer(root, o);
+  const auto = autoPublishOn(root, o);
+  if (!auto && standing === "ask") return syncDocsDecision(root, o);
+  // Words not settled yet stop every publish; after "Not now" nothing is asked. A question already open
+  // is still kept up to date.
+  if (publishStopped(root, o) !== undefined) {
+    const plan = readPlan(root, o);
+    return plan !== undefined && openDocsQuestion(plan) !== undefined
+      ? syncDocsDecision(root, o)
+      : { outcome: "none" };
+  }
   const pending = pendingDocsChanges(root, o);
   if (pending === undefined) return { outcome: "none" };
   const { tip } = pending;
@@ -204,6 +370,8 @@ export async function syncDocs(
       return { outcome: "queued", commit: tip };
     }
   }
+  const answered = answeredPublish(root, tip, o);
+  if (answered !== undefined) return { outcome: answered, commit: tip };
   // A failed commit already woke the First Mate; it is tried again only when the branch has moved.
   if (st?.state === "failed" && st.commit === tip)
     return { outcome: "failed-before", commit: tip };
@@ -248,6 +416,19 @@ export async function runAutoPublish(
   const now = () => o.now?.() ?? new Date();
   let current = commit;
   for (;;) {
+    const why = publishStopped(root, o);
+    if (why !== undefined) {
+      clearAutoState(root);
+      return {
+        ok: false,
+        status: {
+          state: "failed",
+          line: why,
+          at: now().toISOString(),
+          commit: current,
+        },
+      };
+    }
     const prior = readAutoState(root);
     writeAutoState(root, {
       state: "running",
@@ -260,9 +441,14 @@ export async function runAutoPublish(
     const r = await publishWhereDockerAnswers(places, current, {
       skipped,
       now,
-      pushHere: o.pushHere ?? pushStagedHere(root),
+      pushHere: guardedPush(root, o.pushHere ?? pushStagedHere(root), o),
       ...(o.note === undefined ? {} : { note: o.note }),
     });
+    if (!r.ok && publishStopped(root, o) !== undefined) {
+      // Stopped, not failed: nothing to report, and the same commit publishes once that is lifted.
+      clearAutoState(root);
+      return r;
+    }
     if (!r.ok) {
       writeAutoState(root, {
         state: "failed",

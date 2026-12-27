@@ -13,8 +13,15 @@
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { SILO_DIR } from "./commission.ts";
+import { openQuestionsOf } from "./director-handoff.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
-import { answeredHolds, type BearingHold, openHolds } from "./hold.ts";
+import {
+  answeredHolds,
+  type BearingHold,
+  heldByName,
+  openHolds,
+} from "./hold.ts";
+import { answeredByLevel, waitsForOwner } from "./hold-fields.ts";
 import { inboxHistory } from "./inbox.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import {
@@ -25,13 +32,18 @@ import {
 } from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { planGateOf } from "./plan-gate.ts";
+import { type HomePullResult, pullFromHome } from "./plan-home.ts";
+import { countedPriority } from "./plan-order.ts";
 import {
-  findSpacedockRoot,
+  findPlanRoot,
+  lentPlanLine,
+  type Plan,
   PlanError,
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
-import { KEYED_OPEN, RESOLVED } from "./report.ts";
+import { KEYED_OPEN, RESOLVED, shownState } from "./report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const STATUS_FILE = "status.md";
 /** The window, in hours, for decisions made and work finished. */
@@ -51,6 +63,8 @@ export interface StatusOptions {
   /** The time "now" is read at; tests pin it. */
   now?: Date;
   sinceHours?: number;
+  /** Where the Director keeps its questions for the Orchestrator; default: this machine's fleet home. */
+  fleetHome?: string;
 }
 
 export interface Said {
@@ -87,14 +101,50 @@ export interface TaskStatus {
 
 export interface Decided extends Said {
   task: string;
-  /** `owner` for an answered hold, `resolved` for a Commander closing its key. */
-  by: "owner" | "resolved";
+  /** `owner` for an answered hold, `level` for one a level below him held, `resolved` for a Commander closing its key. */
+  by: "owner" | "level" | "resolved";
+  /** Who that level is: "the Captain of P1.SS1.SH1". */
+  level?: string;
 }
 
 export interface Finished extends Said {
   task: string;
   /** `done` for a done report, `merged` for a merge. */
   how: "done" | "merged";
+}
+
+/** A question the Director holds for the Orchestrator about Tasks of this project. */
+export interface HeldQuestion {
+  id: string;
+  with: string;
+  prompt: string;
+  /** The Tasks of this project it names. */
+  tasks: string[];
+  at: string;
+}
+
+function heldQuestions(root: string, o: StatusOptions): HeldQuestion[] {
+  try {
+    const fleetHome =
+      o.fleetHome ??
+      getFleetHome({
+        ...(o.home === undefined ? {} : { home: o.home }),
+        ...(o.platform === undefined ? {} : { platform: o.platform }),
+      });
+    const p = { platform: o.platform ?? (process.platform as Platform) };
+    const here = normalizePath(root, p).toLowerCase();
+    return openQuestionsOf(fleetHome, root).map((q) => ({
+      id: q.id,
+      with: q.with,
+      prompt: q.prompt,
+      tasks: q.tasks
+        .filter((t) => normalizePath(t.root, p).toLowerCase() === here)
+        .map((t) => t.task),
+      at: q.asked,
+    }));
+  } catch {
+    return []; // no fleet home to read: nothing is held
+  }
 }
 
 export interface DockStatus {
@@ -104,7 +154,15 @@ export interface DockStatus {
   sinceHours: number;
   inFlight: TaskStatus[];
   queued: number;
+  /** The decisions that wait for the owner. */
   waiting: BearingHold[];
+  /** The questions a level below the owner holds (task P28.SS5.SH1.T1). */
+  questions: BearingHold[];
+  /**
+   * The Director's open questions that name a Task here (task P28.SS1.SH1.T2): held for the Orchestrator, never
+   * the owner's to answer, so they are not in `waiting`.
+   */
+  held: HeldQuestion[];
   decided: Decided[];
   finished: Finished[];
   /** Whether build Tasks wait for an approved spec and a real breakdown, and the line that says so (task P30.SS1.SH1.T40). */
@@ -162,7 +220,12 @@ export function openItems(reports: LedgerRecord[]): OpenItem[] {
     if (key === "") continue;
     if (state === RESOLVED) open.delete(key);
     else if (KEYED_OPEN.includes(state))
-      open.set(key, { key, state, line: text(r.data?.line), at: r.ts });
+      open.set(key, {
+        key,
+        state: shownState(r.data),
+        line: text(r.data?.line),
+        at: r.ts,
+      });
   }
   return [...open.values()];
 }
@@ -184,6 +247,7 @@ function lastOrder(
 
 function taskStatus(
   root: string,
+  plan: Plan,
   i: PlanItem,
   reports: LedgerRecord[],
   o: StatusOptions,
@@ -194,13 +258,13 @@ function taskStatus(
     id: i.id,
     title: i.title,
     status: i.status,
-    priority: i.priority ?? "normal",
+    priority: countedPriority(plan, i).priority,
     ...(i.blocked_reason ? { blockedReason: i.blocked_reason } : {}),
     ...(r === undefined
       ? {}
       : {
           last: {
-            state: text(r.data?.state),
+            state: shownState(r.data),
             line: text(r.data?.line),
             at: r.ts,
           },
@@ -235,7 +299,7 @@ export function readStatus(
   const inFlight = tasks
     .filter((t) => IN_FLIGHT.includes(t.status))
     .sort((a, b) => (a.ref ?? 0) - (b.ref ?? 0))
-    .map((t) => taskStatus(root, t, byTask.get(t.id) ?? [], o));
+    .map((t) => taskStatus(root, plan as Plan, t, byTask.get(t.id) ?? [], o));
   const queued = tasks.filter(
     (t) => t.status === "todo" || t.status === "backlog",
   ).length;
@@ -246,7 +310,9 @@ export function readStatus(
       decided.push({
         task: a.id,
         at: a.at,
-        by: "owner",
+        ...(answeredByLevel(a, a.by)
+          ? { by: "level", level: heldByName(a) }
+          : { by: "owner" }),
         line: `${a.prompt} -> ${a.option}${a.words && a.words !== a.option ? ` (${a.words})` : ""}`,
       });
   const finished: Finished[] = [];
@@ -279,6 +345,7 @@ export function readStatus(
       finished.push({ task, at: r.ts, how: "done", line: text(r.data?.line) });
   }
   const newest = (a: Said, b: Said) => b.at.localeCompare(a.at);
+  const holds = plan === undefined ? [] : openHolds(root, po);
   return {
     spacedock: name,
     path: root,
@@ -286,7 +353,9 @@ export function readStatus(
     sinceHours,
     inFlight,
     queued,
-    waiting: plan === undefined ? [] : openHolds(root, po),
+    waiting: holds.filter(waitsForOwner),
+    questions: holds.filter((h) => !waitsForOwner(h)),
+    held: heldQuestions(root, o),
     ...planGateOf(root, plan),
     decided: decided.sort(newest),
     finished: finished
@@ -317,7 +386,7 @@ export function readTimeline(
     who: r.actor ?? "",
     at: r.ts,
     line: text(r.data?.line),
-    state: text(r.data?.state),
+    state: shownState(r.data),
     ...(text(r.data?.key) === "" ? {} : { key: text(r.data?.key) }),
   }));
   try {
@@ -329,7 +398,7 @@ export function readTimeline(
   entries.sort((a, b) => a.at.localeCompare(b.at));
   return {
     spacedock: nameOf(root),
-    task: taskStatus(root, item, reports, o),
+    task: taskStatus(root, plan as Plan, item, reports, o),
     desc: item.desc,
     entries,
   };
@@ -361,12 +430,24 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
   const out: string[] = [];
   const parts = [`${s.inFlight.length} in flight`, `${s.queued} queued`];
   if (s.waiting.length > 0) parts.push(`${s.waiting.length} waiting on you`);
+  if (s.questions.length > 0)
+    parts.push(`${s.questions.length} held by other levels`);
+  if (s.held.length > 0)
+    parts.push(`${s.held.length} held for the Orchestrator`);
   const opens = s.inFlight.reduce((n, t) => n + t.open.length, 0);
   if (opens > 0) parts.push(`${opens} open in tasks`);
   out.push(`${s.spacedock}: ${parts.join(", ")}`);
   for (const h of s.waiting)
     out.push(
       `  WAITING ON YOU ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}${h.recommendation ? ` [recommended: ${c(h.recommendation)}]` : ""}`,
+    );
+  for (const h of s.questions)
+    out.push(
+      `  HELD BY ${heldByName(h).toUpperCase()} ${h.id} (gates ${h.gates.id}${h.since === undefined ? "" : `; ${ago(h.since, now)}`}): ${c(h.prompt)}${h.category === undefined || h.category === "routine" ? "" : ` [${h.category}: the owner answers it]`}`,
+    );
+  for (const q of s.held)
+    out.push(
+      `  HELD FOR THE ORCHESTRATOR ${q.id} (${q.tasks.slice(0, 5).join(", ")}${q.tasks.length > 5 ? ", ..." : ""}; ${ago(q.at, now)}): ${c(q.prompt)}`,
     );
   for (const t of s.inFlight) {
     const last =
@@ -397,7 +478,7 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
     out.push(`  decided (last ${s.sinceHours}h):`);
     for (const d of cap(s.decided))
       out.push(
-        `    ${d.at.slice(11, 16)} ${d.task} ${d.by === "owner" ? "you decided" : "resolved"}: ${c(d.line)}`,
+        `    ${d.at.slice(11, 16)} ${d.task} ${d.by === "owner" ? "you decided" : d.by === "level" ? `${d.level} decided` : "resolved"}: ${c(d.line)}`,
       );
     more(s.decided);
   }
@@ -463,6 +544,7 @@ export function writeStatusFile(root: string, o: StatusOptions = {}): string {
   const s = readStatus(root, { ...o, now });
   const file = joinPath(p, normalizePath(root, p), SILO_DIR, STATUS_FILE);
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, statusMarkdown(s, now));
   renameSync(tmp, file);
   return file;
@@ -486,6 +568,8 @@ export interface StatusCommandOptions {
    * unless FLEETCTL_NO_LIVESTORE_CHECK=1 (the test preload sets it), and then the answer has no `livestore`.
    */
   liveStore?: () => Promise<LiveStoreSummary>;
+  /** Merges the project's plan with the plan home's first; tests pass a stand-in. */
+  homePull?: (root: string) => Promise<HomePullResult>;
 }
 
 function summaryOptions(o: StatusCommandOptions, home: string): SummaryOptions {
@@ -538,12 +622,33 @@ export async function runStatusCommand(
   const platform = o.platform ?? (process.platform as Platform);
   const home = o.home ?? homedir();
   const now = o.now ?? new Date();
-  const so: StatusOptions = { platform, home, now, sinceHours: since };
+  const so: StatusOptions = {
+    platform,
+    home,
+    now,
+    sinceHours: since,
+    ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+  };
   try {
     const docks: { name: string; path: string }[] = [];
     if (root !== undefined || task !== undefined) {
-      const top = findSpacedockRoot(root ?? ".", { platform, home });
+      const from = findPlanRoot(root ?? ".", { platform, home });
+      const top = from.root;
+      const lent = lentPlanLine(from);
+      if (lent !== undefined) o.err(`fleetctl status: ${lent}`);
       docks.push({ name: nameOf(top), path: top });
+      // Not the plan home: the home's plan first, as `task show` reads it (task P30.SS1.SH1.T87). The
+      // whole-fleet read stays files only; the watcher keeps those copies fresh.
+      const pulled = await (
+        o.homePull ??
+        ((r) =>
+          pullFromHome(
+            r,
+            o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome },
+          ))
+      )(top);
+      if (pulled.state === "timed-out" || pulled.state === "failed")
+        o.err(`fleetctl status: ${pulled.line}`);
     } else
       for (const d of listSpacedocks({
         platform,
@@ -568,7 +673,12 @@ export async function runStatusCommand(
       try {
         const s = readStatus(d.path, so, d.name);
         if (
-          s.inFlight.length + s.queued + s.waiting.length > 0 ||
+          s.inFlight.length +
+            s.queued +
+            s.waiting.length +
+            s.questions.length +
+            s.held.length >
+            0 ||
           root !== undefined
         )
           all.push(s);

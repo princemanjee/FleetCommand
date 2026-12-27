@@ -10,6 +10,8 @@
 // The parts are read in this one process; the output is one JSON object.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
+import { ledgerPath, readLedger } from "./ledger.ts";
+import { type ProofValue, proofValue } from "./livestore-keys.ts";
 import { planGateOf } from "./plan-gate.ts";
 import { planPath, readPlan } from "./plan-store.ts";
 import { skillSources } from "./skills.ts";
@@ -186,6 +188,23 @@ export function planGateAt(root: string): ReturnType<typeof planGateOf> {
   }
 }
 
+/** `proofs` for a snapshot: how each Task's proof went last, by Task id (task P29.SS2.SH1.T1). */
+export function proofsAt(root: string): {
+  proofs: Record<string, ProofValue>;
+} {
+  const proofs: Record<string, ProofValue> = {};
+  try {
+    for (const r of readLedger(ledgerPath(root)).records) {
+      const task = (r.data as { task?: unknown } | undefined)?.task;
+      const p = proofValue(r);
+      if (p && typeof task === "string") proofs[task] = p;
+    }
+  } catch {
+    // no ledger here: no proof to show
+  }
+  return { proofs };
+}
+
 export const SNAPSHOT_USAGE =
   "Usage: fleetctl screen snapshot --root <path> [--name <spacedock>] [--events]";
 
@@ -211,7 +230,7 @@ export async function runScreenSnapshot(
     a.events,
   );
   out.planAt = planWrittenAt(resolve(a.root));
-  Object.assign(out, planGateAt(resolve(a.root)));
+  Object.assign(out, planGateAt(resolve(a.root)), proofsAt(resolve(a.root)));
   if (io.terminals) {
     try {
       out.terminals = await io.terminals(resolve(a.root), a.name);

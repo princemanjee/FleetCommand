@@ -22,7 +22,7 @@ import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
-import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask } from "./decisionspec.js";
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask, holderName, holderNote, untoldAt, waitsOnMe } from "./decisionspec.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
 import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, useLiveChoices, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
@@ -31,6 +31,10 @@ import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, useLi
 // The open/deferred decisions of a bearings document, by spacedock: every hold with its prompt,
 // recommendation, reasons and options (recommended first), spacedocks with nothing open left out.
 const optTexts = (raw) => (raw ?? []).map((o) => (o && typeof o === "object" ? String(o.text ?? "") : String(o)));
+// Task P28.SS5.SH1.T1: which level holds a question, since when, and whether it was told (decisionspec.js waitsOnMe).
+const heldBy = (h) => ({ with: h.with ?? null, holder: h.holder ?? null, category: h.category ?? null, heldSince: h.heldSince ?? h.since ?? null, woken: h.woken ?? null });
+const asHeld = (d) => ({ ...d, since: d.heldSince });
+const mine = (d, now) => waitsOnMe(asHeld(d), now);
 export function decisionGroups(bearings) {
   return (bearings?.decisions ?? [])
     .map((d) => ({
@@ -53,6 +57,7 @@ export function decisionGroups(bearings) {
         // Task P21.SS1.SH1.T2: a permission prompt (the Prompts tab); absent reads as a decision.
         kind: h.kind === "permission" ? "permission" : "decision",
         expires: h.expires ?? null,
+        ...heldBy(h),
       })),
     }))
     .filter((d) => d.holds.length > 0);
@@ -63,7 +68,30 @@ export function answeredGroups(bearings) {
 // Task P21.SS1.SH1.T2: the Prompts tab. A permission prompt is a hold of kind permission; absent reads as a decision.
 export const PROMPT_ANSWERS = ["Allow once", "Allow for the session", "Deny"];
 export const isPrompt = (d) => d?.kind === "permission";
-export const promptOpen = (d) => isPrompt(d) && !d.answer && d.state !== "deferred";
+// Task P30.SS1.SH1.T91: a prompt past its `expires` was denied by itself: it is open nowhere (no tab, no count).
+export const promptExpired = (d, now = Date.now()) => { const at = Date.parse(String(d?.expires ?? "")); return isPrompt(d) && Number.isFinite(at) && at <= now; };
+export const promptOpen = (d, now = Date.now()) => isPrompt(d) && !d.answer && d.state !== "deferred" && !promptExpired(d, now);
+/**
+ * Task P30.SS1.SH1.T91: what a group counts (the owner, 25 Dec 18:29: "decisions show 1 for deskcam.. but there is no listing
+ * in qhich a choice needs ot be selected": the 1 was a permission prompt, listed only under Prompts). `open`: what waits;
+ * `aged`: of it, what only a machine not heard from lists; `waiting`: what waits now, on either tab; `prompts`: the
+ * permission prompts among `waiting`, which the Prompts tab lists and the Decisions tab does not. `others`: the questions a
+ * level below the owner holds (task P28.SS5.SH1.T1), which are in none of the numbers before.
+ */
+export function groupCounts(items, plan = 0, planAged = 0, now = Date.now()) {
+  const all = (items ?? []).filter((x) => !x.answer && x.state !== "deferred" && !promptExpired(x, now));
+  const open = all.filter((x) => mine(x, now));
+  const aged = open.filter((x) => x.aged).length + planAged;
+  return { open, aged, waiting: open.length + plan - aged, prompts: open.filter((x) => isPrompt(x) && !x.aged).length, others: all.length - open.length };
+}
+/** What each tab says waits in the group `g` (or in all `groups`): only what that tab lists. */
+export const tabWaiting = (g, tab) => (tab === "prompts" ? g?.prompts ?? 0 : Math.max(0, (g?.waiting ?? 0) - (g?.prompts ?? 0)));
+export const tabTotal = (groups, tab) => (groups ?? []).reduce((n, g) => n + tabWaiting(g, tab), 0);
+/** The Decisions tab with nothing of its own open while prompts are: said in words, with the way to them; else "". */
+export function onlyPromptsNote(groups) {
+  const p = tabTotal(groups, "prompts");
+  return !tabTotal(groups, "decisions") && p ? `No decision waits on you. ${p} permission prompt${p === 1 ? " waits" : "s wait"} on you: open Prompts.` : "";
+}
 // "Denied automatically in 12 minutes if nobody answers", from the hold's expiry time.
 export function expiresNote(expires, now = Date.now()) {
   const at = Date.parse(String(expires ?? ""));
@@ -185,6 +213,7 @@ export function bearingsToRaw(bearings) {
         state: h.state,
         until: h.until,
         gates: h.gates,
+        ...heldBy(h),
         note,
         why: h.reasons,
         answer: null,
@@ -214,7 +243,7 @@ export function bearingsToRaw(bearings) {
         gates: null,
         note: "",
         why: "",
-        answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at, by: a.by },
+        answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at, by: a.by, ...(a.with ? { with: a.with, holder: a.holder ?? null } : {}) },
         // The docs update decision: how the publish its answer started went (task P2.SS1.SH1.T42).
         publish: a.publish ?? null,
         // The task it was asked about, so that task's row is covered by it and not offered again (task
@@ -241,7 +270,8 @@ export function publishNote(p) {
 export const autoAnswer = (a) => /^((Approved|Accepted) automatically\b|auto-approved:)/.test(String(a?.words ?? a?.text ?? ""));
 
 // Task P10.SS1.SH1.T134: who answered, as recorded (`first-mate` or `fleet-admiral`); an older answer says only "Decided".
-export const decidedBy = (a) => (a?.by === "first-mate" ? "Decided by the First Mate" : a?.by === "fleet-admiral" ? "Decided by the Fleet Admiral" : "Decided");
+// A level below them that held the question is named (task P28.SS5.SH1.T1).
+export const decidedBy = (a) => (a?.by === "first-mate" && a.with && !["owner", "orchestrator"].includes(a.with) ? `Decided by ${holderName(a)}` : a?.by === "first-mate" ? "Decided by the First Mate" : a?.by === "fleet-admiral" ? "Decided by the Fleet Admiral" : "Decided");
 
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
@@ -405,6 +435,8 @@ export function sameOrder(a, b) {
   }
   return 0;
 }
+// Whether copy `a` of an open question is further on its way up than copy `b`: held later, or its holder told.
+const furtherUp = (a, b) => (String(a.heldSince ?? "").localeCompare(String(b.heldSince ?? "")) || Number(Boolean(a.woken)) - Number(Boolean(b.woken))) > 0;
 // How many times build() ran (task P4.SS1.SH1.T13: test/dashboard-draws.test.ts checks a redraw runs it no more).
 const BUILT = (globalThis.__fvDecBuilt ??= { n: 0 });
 export const buildCount = () => BUILT.n;
@@ -446,9 +478,13 @@ export function build(projects, sel = ALL_FLEETS) {
       // same decision. It is one row; the copy on this machine wins, so its answer is recorded here, not sent away.
       const same = g.byKey.get(it.key) ?? g.byKey.set(it.key, []).get(it.key);
       let m = same.find((x) => x.fleet === fleet || sameDecision(x, it));
+      // Of two machines' copies the one passed up further says who holds it, whichever owns the row: a copy not yet
+      // brought up to date never hides a question that has reached the owner (task P28.SS5.SH1.T1).
+      const held = heldBy(m && !it.answer && !furtherUp(it, m) ? m : it);
       if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); same.push(m); }
       // The best-ranked copy owns the row and gets the answer (task P10.SS1.SH1.T75: never a container's clone over the Mac).
       else if (m.fleet !== fleet && rankOf(fleet) < rankOf(m.fleet)) Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
+      if (!it.answer) Object.assign(m, held);
       if (it.answer) {
         // Task P10.SS1.SH1.T75: an answer kept apart by where it was recorded. One recorded only in a container's
         // clone never reached the machine it was asked on, so it must not show that machine's open decision decided.
@@ -525,9 +561,11 @@ export function build(projects, sel = ALL_FLEETS) {
     // is not part of the count, which says what waits now.
     for (const m of g.items) m.aged = m.answer ? "" : agedText(m.fleet);
     const planAged = g.plan.filter((it) => agedText(it.p?.fleet)).length;
-    const open = g.items.filter((x) => !x.answer && x.state !== "deferred");
-    g.aged = open.filter((x) => x.aged).length + planAged;
-    g.waiting = open.length + g.plan.length - g.aged;
+    const { open, aged, waiting, prompts, others } = groupCounts(g.items, g.plan.length, planAged);
+    g.others = others;
+    g.aged = aged;
+    g.waiting = waiting;
+    g.prompts = prompts; // listed under Prompts only (task P30.SS1.SH1.T91)
     g.agedOn = g.aged ? [...new Set([...open.filter((x) => x.aged).map((x) => x.fleet), ...g.plan.filter((it) => agedText(it.p?.fleet)).map((it) => it.p.fleet)].map(String))] : [];
   }
   liveLevels(out);
@@ -555,6 +593,12 @@ const builtMemo = new WeakMap();
 const projectSig = (ps) => ps.map((p) => [p, p?.tasks, p?.tasks?.length ?? 0, p?.fleet, p?.loose, p?.planAt, p?.registered_at, p?.missing]);
 const sameSig = (a, b) => a.length === b.length && a.every((x, i) => x.every((v, j) => v === b[i][j]));
 const doneExpiry = () => { let e = Infinity; for (const d of G.done.values()) e = Math.min(e, d.at + DONE_MS); return e; };
+// When the next question held below the owner becomes theirs, its holder not told by then (task P28.SS5.SH1.T1).
+export function nextUntold(raw = G.raw, now = Date.now()) {
+  let e = Infinity;
+  for (const r of raw ?? []) for (const x of r.items ?? []) if (x.with && !x.answer) { const at = untoldAt(asHeld(x)); if (at > now) e = Math.min(e, at); }
+  return e;
+}
 export function builtFor(projects, sel = ALL_FLEETS) {
   const s = String(sel || ALL_FLEETS);
   const list = Array.isArray(projects) ? projects : [];
@@ -564,7 +608,7 @@ export function builtFor(projects, sel = ALL_FLEETS) {
   const choices = fleetChoicesNow();
   let e = bySel.get(s);
   if (!e || e.raw !== G.raw || e.ver !== G.ver || e.gen !== taskCacheGen() || e.choices !== choices || Date.now() >= e.until || !sameSig(e.sig, sig)) {
-    e = { raw: G.raw, ver: G.ver, gen: taskCacheGen(), choices, until: doneExpiry(), sig, groups: build(filterByFleet(list, s), s) };
+    e = { raw: G.raw, ver: G.ver, gen: taskCacheGen(), choices, until: Math.min(doneExpiry(), nextUntold()), sig, groups: build(filterByFleet(list, s), s) };
     bySel.set(s, e);
     return e.groups;
   }
@@ -620,13 +664,27 @@ export function waitingRows() {
   const out = [];
   for (const g of decisionsWaiting().groups) {
     const p = g.ps[0] ?? null;
-    for (const m of g.items) if (!m.answer && !m.aged && m.state !== "deferred") out.push({ key: `${g.key}|${m.key}`, title: String(m.title ?? m.key), project: g.project, p, ts: m.since ?? null });
+    for (const m of g.items) if (!m.answer && !m.aged && m.state !== "deferred" && !promptExpired(m) && mine(m)) out.push({ key: `${g.key}|${m.key}`, title: String(m.title ?? m.key), project: g.project, p, ts: m.since ?? null });
     for (const it of g.plan) if (!agedText(it.p?.fleet)) out.push({ key: `${g.key}|${it.x.id}`, title: `Blocked: ${it.x.title}`, project: g.project, p: it.p ?? p, ts: null });
   }
   return out;
 }
 /** Counts every change to the decisions, answers given here among them: what is worked out from them is kept by it. */
 export const decisionsVer = () => G.ver;
+/**
+ * Task P30.SS1.SH1.T91: the decisions this window knows, open and answered, for the chat (counts.js decisionsPageAnswer):
+ * each { id, title, project, open, at, option, words }; permission prompts are not decisions. Built once per read of the
+ * decisions (G.raw is replaced by each).
+ */
+const ANSWERED = { raw: null, list: [] };
+export function decisionsNow() {
+  if (ANSWERED.raw === G.raw) return ANSWERED.list;
+  const list = [];
+  for (const r of G.raw ?? []) for (const x of r.items ?? []) if (x && !isPrompt(x)) list.push({ id: String(x.key), title: String(x.title ?? ""), project: x.project ?? r.project ?? null, open: !x.answer, at: x.answer?.at ?? null, option: x.answer?.option, words: x.answer?.words });
+  ANSWERED.raw = G.raw;
+  ANSWERED.list = list;
+  return list;
+}
 /**
  * The blocked Tasks (`lib.taskSets` rows) without those whose decision was just answered: the plan says "blocked" until the
  * answer has gone through the watcher and back, 10 s and more, and the Dashboard kept its old number all that time (task
@@ -649,7 +707,10 @@ export function decisionsHeader() {
   // for seven hours with a decision open on this machine.
   if (old) return n ? `${n} waiting ${old}` : liveDown() ? `Not known now: the last read is ${old}` : "Reading the decisions…";
   // Nothing found before the first read is done says nothing (task P30.SS1.SH1.T27).
-  const now = n ? `${n} waiting on you` : decisionsRead() ? "Nothing waiting" : "Reading the decisions…";
+  // Task P30.SS1.SH1.T91: permission prompts are named as such, with where they are listed.
+  const np = tabTotal(groups, "prompts"), nd = Math.max(0, n - np);
+  const prompts = np ? `${np} permission prompt${np === 1 ? "" : "s"} under Prompts` : "";
+  const now = n ? [nd || !np ? `${nd} waiting on you` : "", prompts].filter(Boolean).join(" · ") : decisionsRead() ? "Nothing waiting" : "Reading the decisions…";
   return aged && (n || decisionsRead()) ? `${n ? now : "Nothing waiting here"} · ${agedNote(aged, groups)}` : now;
 }
 // "2 more on macstudio as of 04:36": what machines not heard from listed last.
@@ -670,6 +731,7 @@ export function mailboxHeader(open) {
 
 // The only writer of shared "mp.decisions" (bug B46: the page render wrote a second, differently counted number).
 function publishShared(projects) {
+  G.untold = nextUntold();
   const { n, level, groups } = decisionsWaiting(projects);
   if (!n && projectsPending()) return; // none found while the spacedocks are still being built is not "none waits"
   const unsynced = unsyncedRows().length;
@@ -754,7 +816,8 @@ export function liveSync(force = false) {
   const before = fleetChoicesNow();
   useLiveChoices(liveFleetListingNow(), here);
   if (!force && G.liveRev === rev && G.at && G.sel === sel && before === fleetChoicesNow()) {
-    if ((shared("mp.decisions")?.old ?? "") !== oldText()) publishShared(G.projects); // read again, and nothing changed
+    // Read again, and nothing changed but the time: how old it is, or a holder that was not told by now.
+    if ((shared("mp.decisions")?.old ?? "") !== oldText() || Date.now() >= (G.untold ?? Infinity)) publishShared(G.projects);
     return false;
   }
   const merged = mergeBearings(liveBearingsNow().filter((g) => g.ok));
@@ -1199,6 +1262,22 @@ const recText = (d) => {
 // Task P30.SS1.SH1.T32: a row a machine not heard from listed last says so, and how old it is.
 const agedChip = (fleet, aged) => div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`${fleetLabel(fleet)} ${aged}`);
 const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
+/**
+ * Task P30.SS1.SH1.T64: the rows of one page of the list. Every draw drew every decision ever decided, 40 ms for 250 of them:
+ * with the machine a little slower the runtime cut each draw off, and the page before it stayed under this one's header.
+ * What waits comes first, over every spacedock; then the decided ones. `lists`: [{ g, rows }], a row being { open, ... }.
+ * Gives the same shape with this page's rows, each spacedock's in their own order, and how many are before and after them.
+ */
+export const DEC_PAGE = 40;
+export function decisionPage(lists, page = 0, size = DEC_PAGE) {
+  const all = [];
+  for (const open of [true, false]) for (const l of lists) for (const r of l.rows) if (Boolean(r.open) === open) all.push(r);
+  const last = Math.max(0, Math.ceil(all.length / size) - 1);
+  const at = Math.min(last, Math.max(0, page));
+  const on = new Set(all.slice(at * size, (at + 1) * size));
+  return { page: at, before: at * size, after: Math.max(0, all.length - (at + 1) * size), total: all.length,
+    lists: lists.map((l) => ({ g: l.g, rows: l.rows.filter((r) => on.has(r)) })).filter((l) => l.rows.length) };
+}
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
@@ -1228,6 +1307,7 @@ export function decisionsView(ws, t, cx, openForm) {
     G.lastSlug = vKey;
     const p = v.slug ? (projects ?? []).find((x) => x.slug === v.slug) : null;
     G.filter = p ? projectBase(p) : null;
+    G.whose = "mine"; // the page opens on what waits for the owner (task P28.SS5.SH1.T1)
   }
   const bar0 = fleetBar(t, cx, "mp-dec-fleet");
   // Task P10.SS1.SH1.T68: an offline machine (e.g. ROG) never breaks the view; selecting it shows a calm notice
@@ -1254,7 +1334,13 @@ export function decisionsView(ws, t, cx, openForm) {
       .when(Boolean(grill), (el) => el.child(grill))
       .when(!grill, (el) => el.child(empty(t, selOffline ? (selChoice.reason === NOT_JOINED ? `${selChoice.label} has not joined the live store, so its decisions are not known here.` : `${selChoice.label} is offline right now.`) : oldText() ? (liveDown() ? `No decision was open ${oldText()}. Whether one waits now is not known.` : "Reading the decisions…") : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
-  const total = groups.reduce((s, g) => s + g.waiting, 0);
+  // Task P30.SS1.SH1.T91: each tab counts only what it lists.
+  const onTab = G.tab === "prompts" ? "prompts" : "decisions";
+  // Task P28.SS5.SH1.T1: the Decisions tab lists what waits for the owner, or what the levels below hold.
+  const theirs = onTab === "decisions" && G.whose === "others";
+  const countOf = (g) => (theirs ? g.others ?? 0 : tabWaiting(g, onTab));
+  const nOthers = groups.reduce((n, g) => n + (g.others ?? 0), 0);
+  const total = groups.reduce((n, g) => n + countOf(g), 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx) => { G.filter = pick; cx.notify(); })
@@ -1263,7 +1349,7 @@ export function decisionsView(ws, t, cx, openForm) {
     .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
   const chips = h_flex().id("mp-dec-chips").flex_wrap().gap(T.sp.xxs).items_center()
     .child(chip("mp-dec-c-all", "All spacedocks", total, !G.filter, null, null))
-    .children(groups.map((g) => chip(`mp-dec-c-${safe(g.key)}`, g.project, g.waiting, G.filter === g.key, g.level ? ALERT[g.level][1] : null, g.key)));
+    .children(groups.map((g) => chip(`mp-dec-c-${safe(g.key)}`, g.project, countOf(g), G.filter === g.key, !theirs && g.level && tabWaiting(g, onTab) ? ALERT[g.level][1] : null, g.key)));
   const TONE = { info: INFO, ok: OK, bad: BAD };
   const row = (g, d) => {
     const a = d.answer;
@@ -1311,6 +1397,9 @@ export function decisionsView(ws, t, cx, openForm) {
         .when(Boolean(pub), (el) => el.child(h_flex().id(`mp-dec-pub-${rid}`).gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(TONE[pub.tone])
           .child(div().flex_none().pt(T.sp.xxs).child(iconEl(pub.icon, TONE[pub.tone], T.icon.row))).child(div().flex_1().min_w(0).child(sel("pub", pub.text, { color: TONE[pub.tone] })))))
         .when(Boolean(links), (el) => el.child(links)))
+      .when(!a, (el) => el.child(v_flex().id(`mp-dec-holder-${rid}`).flex_none().w(150).pt(T.sp.xxs).gap(T.sp.xxs)
+        .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child("Held by"))
+        .child(sel("holder", holderNote(asHeld(d)), { color: mine(d) ? t.foreground : t.muted }))))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
   };
   const planRow = (g, it) => {
@@ -1377,44 +1466,74 @@ export function decisionsView(ws, t, cx, openForm) {
         .child(button(t, `mp-dec-pa2-${rid}`, PROMPT_ANSWERS[1], answerWith(PROMPT_ANSWERS[1]), { small: true }))
         .child(button(t, `mp-dec-pa3-${rid}`, PROMPT_ANSWERS[2], answerWith(PROMPT_ANSWERS[2]), { small: true })));
   };
-  const group = (g) => {
+  const held = grillingHolds();
+  const listed = (g) => (G.tab === "prompts"
+    ? g.items.filter((d) => promptOpen(d)).map((d) => ({ open: true, draw: () => promptRow(g, d) }))
+    : theirs ? g.items.filter((d) => !d.answer && !mine(d)).map((d) => ({ open: true, draw: () => row(g, d) }))
+    : [...g.items.filter((d) => !held.has(String(d.key)) && !isPrompt(d) && (d.answer || mine(d))).map((d) => ({ open: !d.answer, draw: () => row(g, d) })),
+      ...g.plan.map((it) => ({ open: true, draw: () => planRow(g, it) }))]);
+  const group = ({ g, rows: drawn }) => {
     // What only a machine not heard from lists may still wait there: never "All decided" (task P30.SS1.SH1.T32).
     const old = oldText();
-    const [label, color] = g.level ? ALERT[g.level] : g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : ["All decided", OK];
+    const here = tabWaiting(g, onTab);
+    const [label, color] = g.level && here ? ALERT[g.level] : g.aged ? [`Not known now: ${g.agedOn.map((f) => fleetLabel(f)).join(", ")} is not heard from`, WARN] : old ? [`None waiting ${old}`, WARN] : g.others ? ["None waiting on you", OK] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
-    const held = grillingHolds();
-    const rows = G.tab === "prompts"
-      ? g.items.filter(promptOpen).map((d) => promptRow(g, d))
-      : [...g.items.filter((d) => !held.has(String(d.key)) && !isPrompt(d)).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it))];
-    if (!rows.length) return div();
+    const rows = drawn.map((r) => r.draw());
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([`fleet ${fleetLabel(g.fleet)}`, `${g.waiting} waiting`, g.aged ? `${g.aged} ${agedText(g.agedOn[0])}` : "", `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([`fleet ${fleetLabel(g.fleet)}`, `${here} waiting`, g.others ? `${g.others} held by other levels` : "", g.aged ? `${g.aged} ${agedText(g.agedOn[0])}` : "", `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };
   const byFilter = G.filter ? groups.filter((g) => g.key === G.filter) : groups;
-  const shown = G.tab === "prompts" ? byFilter.filter((g) => g.items.some(promptOpen)) : byFilter;
-  const nPrompts = groups.reduce((n, g) => n + g.items.filter(promptOpen).length, 0);
+  const shown = G.tab === "prompts" ? byFilter.filter((g) => g.items.some((d) => promptOpen(d))) : byFilter;
+  // Another list (a chip, a tab, the page opened again) starts at its first page.
+  const listKey = `${G.tab ?? ""}|${theirs}|${G.filter ?? ""}|${sel}|${vKey}`;
+  if (G.pageOf !== listKey) { G.pageOf = listKey; G.page = 0; }
+  const on = decisionPage(shown.map((g) => ({ g, rows: listed(g) })), G.page ?? 0);
+  const turn = (id, label, page) => button(t, id, label, (_e, cx2) => { G.page = page; cx2.notify(); }, { small: true });
+  const turns = on.before || on.after ? h_flex().id("mp-dec-turn").gap(T.sp.md).items_center()
+    .when(on.before > 0, (el) => el.child(turn("mp-dec-prev", "Previous", on.page - 1)))
+    .child(div().text_size(T.text.sm).text_color(t.muted).child(`${on.before + 1} to ${on.total - on.after} of ${on.total}`))
+    .when(on.after > 0, (el) => el.child(turn("mp-dec-next", `Next (${on.after})`, on.page + 1))) : null;
+  const nPrompts = tabTotal(groups, "prompts");
+  const onlyPrompts = onTab === "decisions" ? onlyPromptsNote(groups) : "";
   const tab = (id, label, n, on) => h_flex().id(`mp-dec-tab-${id}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
     .on_click((_e, cx2) => { G.tab = id; cx2.notify(); })
     .child(div().text_size(T.text.base).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
     .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
   const tabs = h_flex().id("mp-dec-tabs").gap(T.sp.xxs).items_center()
-    .child(tab("decisions", "Decisions", Math.max(0, total - nPrompts), G.tab !== "prompts"))
+    .child(tab("decisions", "Decisions", tabTotal(groups, "decisions"), G.tab !== "prompts"))
     .child(tab("prompts", "Prompts", nPrompts, G.tab === "prompts"));
+  const whose = (id, label, n, on) => h_flex().id(`mp-dec-whose-${id}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
+    .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
+    .on_click((_e, cx2) => { G.whose = id; cx2.notify(); })
+    .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(label))
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
+  const whoseBar = onTab === "decisions" ? h_flex().id("mp-dec-whose").gap(T.sp.xxs).items_center()
+    .child(whose("mine", "Waiting on me", tabTotal(groups, "decisions"), !theirs))
+    .child(whose("others", "Held by other levels", nOthers, theirs)) : null;
+  // Nothing on this list, though the page has rows elsewhere: what is empty, and how many the other levels hold.
+  const heldHere = shown.reduce((n, g) => n + (g.others ?? 0), 0);
+  const none = theirs ? "No other level holds a question here." : heldHere ? `Nothing waits on you here. Other levels hold ${heldHere} question${heldHere === 1 ? "" : "s"}.` : "";
   const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this spacedock") : "";
   return v_flex().gap(T.sp.xxl)
     .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
     .child(bar)
     .child(tabs)
     .when(Boolean(G.promptError), (el) => el.child(selectable(t, "mp-sel-prompt-error", G.promptError, { color: WARN })))
+    .when(Boolean(whoseBar), (el) => el.child(whoseBar))
     .child(chips)
+    .when(Boolean(onlyPrompts), (el) => el.child(h_flex().id("mp-dec-only-prompts").gap(T.sp.sm).items_center().cursor_pointer().tooltip("Open the Prompts tab")
+      .on_click((_e, cx2) => { G.tab = "prompts"; cx2.notify(); })
+      .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(onlyPrompts))))
     .when(Boolean(grill) && G.tab !== "prompts", (el) => el.child(grill))
     .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`)))
-    .children(shown.map(group));
+    .when(shown.length > 0 && on.total === 0 && G.tab !== "prompts" && Boolean(none), (el) => el.child(empty(t, none)))
+    .children(on.lists.map(group))
+    .when(Boolean(turns), (el) => el.child(turns));
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

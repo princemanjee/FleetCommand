@@ -3,7 +3,7 @@
 // server that blocks the save, the save for "this project", and "Use on a Task...". Everything runs on a throwaway fleet: a
 // temporary FleetCommand repository, a fleet home of its own inside it, a private herdr-core and a Herdr home of its own, so
 // the owner's window, fleet and repositories are never touched. On the Mac the window is placed off every screen.
-//   bun dev/p27-builder-window.ts <out folder> [--wait <s>]
+//   bun dev/p27-builder-window.ts <out folder> [--wait <s>] [--look classic|lcars] [--ranks]
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -26,6 +26,8 @@ const out = resolve(args[0] ?? "p27-shots");
 mkdirSync(out, { recursive: true });
 const wi = args.indexOf("--wait");
 const wait = Number(wi >= 0 ? args[wi + 1] : "12") * 1000;
+// One look a run; each picture is named after it. The folder holds pictures only: the checks are printed.
+const look = args[args.indexOf("--look") + 1] === "lcars" ? "lcars" : "classic";
 
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
@@ -76,7 +78,10 @@ const run = (a: string[]) =>
     windowsHide: true,
   });
 const shot = (name: string) => {
-  const f = join(out, `${name}.png`);
+  const f = join(out, `${look}-${name}.png`);
+  // A hidden window draws only for a frame: the first one lets a changed page lay itself out, the second is kept.
+  run(["shot", join(tree, "draw.png")]);
+  Bun.sleepSync(1500);
   const r = run(["shot", f]);
   console.log(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
 };
@@ -103,7 +108,13 @@ try {
   if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
   writeFileSync(
     join(appHome, "shared.json"),
-    JSON.stringify({ "frame.welcomed": "finished" }),
+    JSON.stringify({
+      "frame.welcomed": "finished",
+      // The LCARS frame is narrower: with the chat folded to its rail the two cards stand side by side there too, with Save in view.
+      ...(look === "lcars"
+        ? { "mp.modeLayout": { agents: { right: "rail" } } }
+        : {}),
+    }),
   );
   writeFileSync(
     join(appHome, "window.json"),
@@ -128,7 +139,12 @@ try {
     }
     await sleep(500);
   }
-  run(["do", "layout.switch", "--name", "fleet-view"]);
+  run([
+    "do",
+    "layout.switch",
+    "--name",
+    look === "lcars" ? "fleet-view-lcars" : "fleet-view",
+  ]);
   await sleep(5000);
   // A Task for "Use on a Task...", in the throwaway plan.
   fleetctl("plan", "init", "--root", repo);
@@ -181,6 +197,85 @@ try {
   const task = "P1.SS1.SH1.T1";
   go("open");
   await sleep(wait);
+  // `--ranks` takes only the frames of task P28.SS2.SH1.T2 (8 to 13), which is most of a minute shorter.
+  if (!args.includes("--ranks")) await allFrames(task);
+  // Every rank with the guard's rule, Save greyed out with the reason beside it, long text wrapped.
+  const file = join(repo, ".fleet", "agents", "my-commodore.toml");
+  const pause = () => sleep(Math.max(6000, wait / 2));
+  // The check is asked on a draw, so one is made before the wait for its answer.
+  const checked = async (name: string) => {
+    await sleep(2000);
+    run(["shot", join(tree, "draw.png")]);
+    await pause();
+    shot(name);
+  };
+  const long =
+    "Commodore for {task}: plans every Ship of its Space Station, hands each one to its Captain with plain Try it steps, reads what the Captains report, and sends one line of status up; it edits no code and asks its Admiral when two Ships need the same file.";
+  go("new");
+  go("name", "my-commodore");
+  go("from", "commodore");
+  go("bset", `role=${long}`);
+  go("bset", `done=${long}`);
+  await checked("9-commodore-from-its-own-template-long-role");
+  go("way", "steps");
+  go("step", "4");
+  await checked("10-long-done-means");
+  go("way", "page");
+  go("bsave");
+  for (let i = 0; !existsSync(file) && i < 60; i++) await sleep(500);
+  await sleep(2000);
+  shot("11-commodore-saved");
+  log.push(`my-commodore after save: ${show("my-commodore").source}`);
+  go("open");
+  go("pick", "my-commodore");
+  await pause();
+  shot("12-long-text-on-the-templates-page");
+  go("new");
+  go("name", "off-demo");
+  go("from", "back-end");
+  go("bset", "rank=commodore");
+  go("bset", "done=The Try it steps pass."); // short, so the reason beside Save is above the LCARS frame's edge
+  await checked("8-commodore-on-a-building-template-save-is-off");
+  // The last step has little on the left, so Save is in view in a narrow layout too.
+  go("way", "steps");
+  go("step", "5");
+  await sleep(2000);
+  shot("8b-save-is-off-on-the-last-step");
+  go("way", "page");
+  // Every rank, each on a template that fits it, with its rule.
+  go("bset", "done=");
+  for (const [rank, from] of [
+    ["orchestrator", "orchestrator"],
+    ["machine", "machine"],
+    ["admiral", "admiral"],
+    ["commodore", "commodore"],
+    ["captain", "captain"],
+    ["commander", "builder"],
+    ["lieutenant", "code-search"],
+  ] as const) {
+    go("from", from);
+    go("bset", `rank=${rank}`);
+    await checked(`13-rank-${rank}`);
+  }
+  go("from", "back-end");
+  go("bset", "rank=commodore");
+  await sleep(2000);
+  go("bsave");
+  await sleep(3000);
+  log.push(
+    `save while off wrote a file: ${existsSync(join(repo, ".fleet", "agents", "off-demo.toml"))}`,
+  );
+  console.log(log.join("\n"));
+} finally {
+  run(["do", "app.quit"]);
+  await sleep(1500);
+  pw?.close();
+  core.stop();
+  rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
+  rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
+}
+
+async function allFrames(task: string): Promise<void> {
   shot("1-templates-list-with-new-agent-button");
   go("new");
   await sleep(Math.max(6000, wait / 2));
@@ -221,13 +316,4 @@ try {
   go("open");
   await sleep(wait);
   shot("7-back-in-the-list");
-  writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
-  console.log(log.join("\n"));
-} finally {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  pw?.close();
-  core.stop();
-  rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
-  rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
 }

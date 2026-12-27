@@ -12,17 +12,21 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import { type HomePullResult, pullFromHome } from "./plan-home.ts";
 import { countedPriority } from "./plan-order.ts";
 import {
   article,
   findItem,
-  findRepoRoot,
+  findPlanRoot,
+  lentPlanLine,
   type Plan,
   PlanError,
   type PlanItem,
   requirePlan,
 } from "./plan-store.ts";
+import { proofFile } from "./proof.ts";
 import { reaOfferLines } from "./rea-tool.ts";
+import { launchRuleCard } from "./rule-cards.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
@@ -35,6 +39,10 @@ export const BRIEF_KINDS = ["build", "scout"] as const;
 export type BriefKind = (typeof BRIEF_KINDS)[number];
 
 export class BriefError extends Error {}
+
+/** In every brief (the owner's D8; task P29.SS2.SH1.T1). */
+export const UNKNOWN_LINE =
+  "If you cannot establish something, say so with `fleetctl report unknown`; a guess reported as fact is a failure.";
 
 /**
  * The brief's text, in one place: everything that is fixed, plus the lines that differ
@@ -56,19 +64,28 @@ export const BRIEF_TEMPLATES = {
   ],
   reporting: [
     'fleetctl report working "what you are doing"',
-    'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]',
+    'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi] [--category taste|money|application|destructive|outside]',
     "  A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.",
+    "  Give --category when it is about taste, money, submitting an application, a destructive or irreversible step, or something outside the ask: only the owner answers those.",
+    'fleetctl report unknown "what you could not establish" --key <slug> [--step "<what would settle it>"]',
     'fleetctl report blocked "what is stuck" --key <slug>',
     'fleetctl report paused "what you are waiting for"',
     'fleetctl report resolved "what closed it" --key <slug>',
-    'fleetctl report done "what you delivered"',
-    'fleetctl report failed "what went wrong"',
   ],
+  /** How a run ends: a build Task's done report needs its proof (task P29.SS2.SH1.T1). */
+  finish: {
+    build: (task: string) => [
+      'fleetctl proof run  (runs the try-it commands and keeps what they said; --command "<command>" adds a test of your own; commit first)',
+      `fleetctl report done "what you delivered" --proof ${proofFile(task)}`,
+    ],
+    scout: () => ['fleetctl report done "what you delivered"'],
+  },
   done: {
     build: [
       "The task's description says what done means for this task; meet it.",
-      "The work is committed on the berth's branch and the project's check passes.",
-      "Report done with a line that says what you delivered.",
+      "The work is committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass.",
+      "A run of more than 5 test files waits its turn in the machine's test queue. Do not run the project's whole check yourself: the landing runs it once, on your branch combined with the default branch.",
+      "Report done with its proof and a line that says what you delivered.",
     ],
     scout: [
       "The task's description says what to scout; answer it.",
@@ -123,6 +140,11 @@ export interface BriefInput {
   built?: string[];
   /** The Fighter templates this Commander may start with `fleetctl fighter launch --agent` (src/dispatch-template.ts). */
   fighters?: string[];
+  /**
+   * The Commander's rule card as brief lines (src/rule-cards.ts; task P29.SS5.SH1.T1); placed before
+   * the Rules. Absent: the brief says nothing about cards, and the launch keeps the global instructions.
+   */
+  card?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -205,7 +227,7 @@ function reaRunLines(findings: string): string[] {
 
 function scanDone(findings: string): string[] {
   return [
-    `The findings report is written at ${findings} and committed on the berth's branch, and the project's check passes.`,
+    `The findings report is written at ${findings} and committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass. The landing runs the project's whole check, not you.`,
     "Report done with a line that says what you found. If you cannot or will not do the study, report failed in your own words.",
   ];
 }
@@ -233,14 +255,13 @@ function grillDone(): string[] {
   return [
     "Grilling is complete, the specification is written and committed on the berth's branch, and the tickets are generated.",
     "The First Mate merges this branch into the default branch.",
-    "Report done with a line that says what you delivered.",
   ];
 }
 
 function reaDone(id: string): string[] {
   return [
     `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
-    "The implementation and the stage files are committed on the berth's branch, and the project's check passes.",
+    "The implementation and the stage files are committed on the berth's branch. Before done, run only the test files that cover the lines you changed (at most 15 files, one run at a time; say which in your report), then the lint and the type check; all pass. The landing runs the project's whole check, not you.",
     "Report done with a line that says what you found and built, plus the retro's findings, once the retro has run.",
   ];
 }
@@ -275,6 +296,16 @@ export function renderBrief(input: BriefInput): string {
   const skills = input.skills ?? item.skills ?? [];
   if (skills.length > 0) lines.push(`  skills: ${skills.join(", ")}`);
   if (item.desc !== "") lines.push(`  ${item.desc}`);
+  // What the layer above gave it with `fleetctl task prepare` (task P28.SS4.SH1.T1).
+  const read = item.prepared?.read ?? [];
+  if (item.prepared !== undefined)
+    lines.push(
+      "",
+      "Read first",
+      ...(read.length === 0
+        ? ["  nothing beyond this brief and the project's own instructions"]
+        : read.map((r) => `  ${r}`)),
+    );
   const scan = rea ? item.findings : undefined;
   const grill = isGrillTask(plan, item);
   if (scan !== undefined) lines.push("", ...scanStages(scan, item.program));
@@ -284,6 +315,10 @@ export function renderBrief(input: BriefInput): string {
     lines.push("", ...input.built);
   if (input.fighters !== undefined && input.fighters.length > 0)
     lines.push("", ...input.fighters);
+  // The owner's standing rules for a Commander, in place of the whole rule pack: such a launch has
+  // the global instructions off (task P29.SS5.SH1.T1).
+  if (input.card !== undefined && input.card.length > 0)
+    lines.push("", ...input.card);
   lines.push(
     "",
     "Rules",
@@ -295,8 +330,13 @@ export function renderBrief(input: BriefInput): string {
     `  route: ${charter.routes.commander ?? "none"}`,
   );
   for (const l of BRIEF_TEMPLATES.commit) lines.push(`  ${l}`);
+  lines.push(`  ${UNKNOWN_LINE}`);
   lines.push("", "Reporting  (run from the berth)");
   for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
+  // A REA or grilling Task finishes with a written report, checked on its own (src/empty-done.ts).
+  const finish = kind === "scout" || rea || grill ? "scout" : "build";
+  for (const l of BRIEF_TEMPLATES.finish[finish](item.id)) lines.push(`  ${l}`);
+  lines.push('  fleetctl report failed "what went wrong"');
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
   for (const l of scan !== undefined
     ? scanDone(scan)
@@ -306,6 +346,11 @@ export function renderBrief(input: BriefInput): string {
         ? reaDone(item.id)
         : BRIEF_TEMPLATES.done[kind])
     lines.push(`  ${l}`);
+  if (item.prepared !== undefined)
+    lines.push(
+      "  Try it: run each step yourself; the work is judged by them.",
+      ...item.prepared.try.map((s, i) => `    ${i + 1}. ${s}`),
+    );
   const text = `${lines.join("\n")}\n`;
   return input.sitrep === undefined ? text : insertSitrep(text, input.sitrep);
 }
@@ -327,6 +372,8 @@ export interface BriefCommandOptions {
   sitrep?: SitrepFetch;
   /** Ledger options for the Sitrep's record. */
   ledger?: LedgerOptions;
+  /** Merges the project's plan with the plan home's first; tests pass a stand-in. */
+  homePull?: (root: string) => Promise<HomePullResult>;
 }
 
 interface BriefArgs {
@@ -388,11 +435,18 @@ export async function runBriefCommand(
     const { task, kind, root } = parseBriefArgs(args.slice(1));
     const platform = o.platform ?? (process.platform as Platform);
     const opts = { platform, home: o.home };
-    const repo = findRepoRoot(root, opts);
+    const from = findPlanRoot(root, opts);
+    const repo = from.root;
+    const lent = lentPlanLine(from);
+    if (lent !== undefined) o.err(`fleetctl brief render: ${lent}`);
     if (!existsSync(joinPath(opts, repo, SILO_DIR)))
       throw new BriefError(
         `${repo} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
       );
+    // Not the plan home: the home's plan first, as `task show` reads it (task P30.SS1.SH1.T87).
+    const pulled = await (o.homePull ?? pullFromHome)(repo);
+    if (pulled.state === "timed-out" || pulled.state === "failed")
+      o.err(`fleetctl brief render: ${pulled.line}`);
     const plan = requirePlan(repo, opts);
     const item = requireBriefTask(findItem(plan, task));
     const { charter } = loadCharter(repo, opts);
@@ -402,12 +456,19 @@ export async function runBriefCommand(
     )(plan, item, spacedock);
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       o.err(`fleetctl brief render: no Subspace Sitrep: ${sitrep.skipped}`);
+    // The card a launch on this machine would get for a Commander. Nothing is written here: a card that
+    // would be made again is made in memory only.
+    const card = launchRuleCard("commander", {
+      write: false,
+      ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+    });
     const text = renderBrief({
       kind,
       plan,
       item,
       charter,
       ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+      ...(card === null ? {} : { card }),
     });
     await recordSitrep(repo, item.id, sitrep, o.ledger ?? opts);
     for (const l of text.replace(/\n$/, "").split("\n")) o.out(l);

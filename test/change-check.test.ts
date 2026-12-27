@@ -1,6 +1,5 @@
-// Task P15.SS1.SH1.T1: the change check. The watcher's timed sweep wakes the First Mate only when what it watches
-// (open Task states, Commander states, held decisions, unacknowledged inbox, queued wakes) changed since its last
-// wake; a sweep with nothing new appends supervisor.sweep_skipped with a running count. Event wakes still go at once.
+// Task P15.SS1.SH1.T1: the change check. The watcher's timed sweep wakes the First Mate only for what needs it and no
+// wake has told (test/p30-t77-sweep-once.test.ts); here that is a Task ready to start. A sweep with nothing new appends supervisor.sweep_skipped with a running count. Event wakes still go at once.
 import {
   afterAll,
   beforeAll,
@@ -114,6 +113,13 @@ function setup(): { root: string; fleetHome: string; name: string } {
   mkdirSync(join(root, ".fleet", "ledger"), { recursive: true });
   writeFileSync(planPath(root), `${JSON.stringify(plan(), null, 1)}\n`);
   return { root, fleetHome, name: `dock${n}` };
+}
+
+/** Something that needs the First Mate: the Task is ready to start. */
+function makeReady(root: string): void {
+  const p = readPlan(root) as Plan;
+  for (const i of p.items) if (i.id === T) i.status = "todo";
+  writeFileSync(planPath(root), `${JSON.stringify(p, null, 1)}\n`);
 }
 
 const commander = (dock: string, task: string, state: string): Terminal =>
@@ -264,12 +270,13 @@ describe("Commanders seen from two Sectors (T152)", () => {
     expect(canonical(a)).toBe(canonical(b));
   });
 
-  test("a change wakes once; the next sweep with no change does not", async () => {
+  test("a Task ready to start wakes once; the next sweep does not", async () => {
     const { root, fleetHome, name } = setup();
     const wakes = wakeQueuePaths(fleetHome);
     const docks = [{ name, path: root }];
     setBaseline(fleetHome, watchedState(docks, [], wakes));
     const terms = [commander(name, T, "idle")];
+    makeReady(root);
     const pass = () =>
       sweepPass({ fleetHome, spacedocks: docks, terminals: terms, wakes });
     expect((await pass()).woke).toBe(true);
@@ -371,7 +378,7 @@ describe("only the watcher beside the First Mate sweeps (P30.SS1.SH1.T35)", () =
       expect(skippedRecords(root)).toEqual([]);
     });
 
-  test("a change while the First Mate was away is told once, by its own watcher, when it is back", async () => {
+  test("what came up while the First Mate was away is told once, by its own watcher, when it is back", async () => {
     const { root, fleetHome, name } = setup();
     const wakes = wakeQueuePaths(fleetHome);
     const docks = [{ name, path: root }];
@@ -380,13 +387,14 @@ describe("only the watcher beside the First Mate sweeps (P30.SS1.SH1.T35)", () =
       watchedState(docks, [commander(name, T, "working")], wakes),
     );
     const stopped = commander(name, T, "idle");
-    // The machine's watcher is back before the First Mate is: the change is kept, not marked as told.
+    makeReady(root);
+    // The machine's watcher is back before the First Mate is: it is kept, not marked as told.
     await sweeps(fleetHome, [stopped], 2);
     expect(sweepWakes(fleetHome)).toEqual([]);
     await sweeps(fleetHome, [mateAt("t1"), stopped], 3);
     const got = sweepWakes(fleetHome);
     expect(got.length).toBe(1);
-    expect(got[0]?.line).toContain("1 Commander state");
+    expect(got[0]?.line).toContain(`ready to start: ${T}`);
   });
 
   test("a sweep wake already queued is not sent to a First Mate on another machine; event wakes still are", async () => {
@@ -429,7 +437,7 @@ describe("only the watcher beside the First Mate sweeps (P30.SS1.SH1.T35)", () =
 });
 
 describe("one sweep", () => {
-  test("unchanged: no wake, a skipped record with the running count; changed: one wake and a new baseline", async () => {
+  test("nothing needed: no wake, a skipped record with the running count; a Task ready: one wake and a new baseline", async () => {
     const { root, fleetHome, name } = setup();
     const wakes = wakeQueuePaths(fleetHome);
     const docks = [{ name, path: root }];
@@ -444,9 +452,10 @@ describe("one sweep", () => {
     expect(skippedRecords(root).map((r) => r.data.count)).toEqual([1, 2]);
     expect(sweepWakes(fleetHome)).toEqual([]);
     terms = [commander(name, T, "idle")];
+    makeReady(root);
     const c = await pass();
     expect(c.woke).toBe(true);
-    if (c.woke) expect(c.change).toBe("1 Commander state");
+    if (c.woke) expect(c.told.map((x) => x.text)).toEqual([T]);
     expect(sweepWakes(fleetHome).length).toBe(1);
     const d = await pass();
     expect(d.woke).toBe(false);
@@ -489,7 +498,7 @@ describe("the watcher's timed sweep", () => {
     expect(listPending(wakeQueuePaths(fleetHome))).toEqual([]);
   });
 
-  test("a Commander that stops between sweeps produces exactly one sweep wake", async () => {
+  test("a Task that gets ready between sweeps produces exactly one sweep wake", async () => {
     const { root, fleetHome, name } = setup();
     let state = "working";
     const stop = new AbortController();
@@ -502,8 +511,11 @@ describe("the watcher's timed sweep", () => {
       signal: stop.signal,
       onPass: () => {
         const skipped = skippedRecords(root).length;
-        // After one quiet sweep, the Commander stops.
-        if (skipped >= 1 && state === "working") state = "idle";
+        // After one quiet sweep, the Commander stops and the Task is ready.
+        if (skipped >= 1 && state === "working") {
+          state = "idle";
+          makeReady(root);
+        }
         if (wokeAt === undefined && sweepWakes(fleetHome).length > 0)
           wokeAt = skipped;
         // Two more sweeps after the wake: neither may wake again.
@@ -517,7 +529,7 @@ describe("the watcher's timed sweep", () => {
     expect(wokeAt).toBe(1);
     const got = sweepWakes(fleetHome);
     expect(got.length).toBe(1);
-    expect(got[0]?.line).toContain("1 Commander state");
+    expect(got[0]?.line).toContain(`ready to start: ${T}`);
     expect(skippedRecords(root).map((r) => r.data.count)).toEqual([1, 2, 3]);
   });
 

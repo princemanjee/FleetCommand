@@ -1,6 +1,6 @@
 // Ticket 12 (review fixes d33728a, D20): an agent started from FleetView with no Task (the first chat
-// message, the New Agent form) first gets a Task in the Spacedock's standing Ad hoc Ship, titled with the
-// message's first line and described by the whole message, and is then put on it with `fleetctl dispatch`.
+// message, the New Agent form) is an ask like any other (D32, task P29.SS1.SH1.T1): `fleetctl ask` keeps the whole
+// message and makes its Intake Task, and the agent is then put on that Task with `fleetctl dispatch`.
 // No terminal is ever opened on the main checkout.
 import { beforeEach, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
@@ -25,7 +25,7 @@ beforeEach(() => {
     async (_command, args) => {
       const a = args ?? [];
       calls.push(a);
-      if (a.includes("task") && a.includes("add")) return addAnswer;
+      if (a.includes("ask")) return addAnswer;
       return { code: 0, stdout: "{}", stderr: "" } as ExecResult;
     },
     { raw: true },
@@ -52,22 +52,18 @@ const opensTerminal = () =>
   runCalls.filter((c) => c.name === "tab.new" || c.name === "space.new");
 const flag = (a: string[], f: string) => a[a.indexOf(`--${f}`) + 1];
 
-describe("an agent started with no Task gets one in the Ad hoc Ship, then dispatch", () => {
-  it("the first chat message becomes an Ad hoc Task that is then dispatched", async () => {
+describe("an agent started with no Task asks, then its Intake Task is dispatched", () => {
+  it("the first chat message becomes an ask whose Intake Task is then dispatched", async () => {
     const lib = await load("lib.js");
     const message = "Make the header blue\n\nUse the brand colour.";
     expect(
       lib.startAgent(project(), { name: "ann", app: "codex" }, message),
     ).toBe(true);
     await settle();
-    const add = calls.find((a) => a.includes("add")) ?? [];
-    expect(add.slice(add.indexOf("task"), add.indexOf("task") + 2)).toEqual([
-      "task",
-      "add",
-    ]);
-    expect(add).toContain("--adhoc");
+    const add = calls.find((a) => a.includes("ask")) ?? [];
+    expect(add).not.toContain("task");
     expect(flag(add, "title")).toBe("Make the header blue");
-    expect(flag(add, "desc")).toBe(message);
+    expect(flag(add, "text")).toBe(message);
     expect(flag(add, "root")).toBe(root);
     expect(add).not.toContain("--parent");
     const iAdd = calls.indexOf(add);
@@ -88,9 +84,9 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
       "  \nWrite the tests\nfor the parser",
     );
     await settle();
-    const add = calls.find((a) => a.includes("add")) ?? [];
+    const add = calls.find((a) => a.includes("ask")) ?? [];
     expect(flag(add, "title")).toBe("Write the tests");
-    expect(flag(add, "desc")).toBe("  \nWrite the tests\nfor the parser");
+    expect(flag(add, "text")).toBe("  \nWrite the tests\nfor the parser");
     expect(calls.some((a) => a.includes("dispatch"))).toBe(true);
     expect(opensTerminal()).toEqual([]);
   });
@@ -102,8 +98,8 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
       prompt: "Review every change for bugs.",
     });
     await settle();
-    const add = calls.find((a) => a.includes("add")) ?? [];
-    expect(flag(add, "desc")).toBe("Review every change for bugs.");
+    const add = calls.find((a) => a.includes("ask")) ?? [];
+    expect(flag(add, "text")).toBe("Review every change for bugs.");
     expect(calls.some((a) => a.includes("dispatch"))).toBe(true);
     expect(opensTerminal()).toEqual([]);
   });
@@ -121,7 +117,7 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     const agent = { name: "ann", prompt: "Review every change for bugs." };
     lib.startAgent(project(), agent);
     await settle();
-    const add = calls.find((a) => a.includes("add")) ?? [];
+    const add = calls.find((a) => a.includes("ask")) ?? [];
     expect(flag(add, "assignee")).toBe("ann");
     // The next snapshot reads the plan's assignee as the task's agent (as projectOf does).
     const after = {
@@ -138,7 +134,7 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     calls.length = 0;
     lib.startAgent(after, agent);
     await settle();
-    expect(calls.filter((a) => a.includes("add"))).toEqual([]);
+    expect(calls.filter((a) => a.includes("ask"))).toEqual([]);
     const disp = calls.find((a) => a.includes("dispatch")) ?? [];
     expect(disp[disp.indexOf("dispatch") + 1]).toBe("P2.SS1.SH1.T1");
   });
@@ -150,7 +146,7 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     const agent = { name: "ann", prompt: "Review every change for bugs." };
     expect(lib.startAgent(project(), agent)).toBe(true);
     await settle();
-    expect(calls.filter((a) => a.includes("add")).length).toBe(1);
+    expect(calls.filter((a) => a.includes("ask")).length).toBe(1);
     const id = "P2.SS1.SH1.T1";
     // The next snapshot, built the way FleetView builds it from the plan and the Berths.
     const plan = [
@@ -190,7 +186,7 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     calls.length = 0;
     expect(lib.startAgent({ ...project(), tasks }, agent)).toBe(true);
     await settle();
-    expect(calls.filter((a) => a.includes("add"))).toEqual([]);
+    expect(calls.filter((a) => a.includes("ask"))).toEqual([]);
     const disp = calls.find((a) => a.includes("dispatch")) ?? [];
     expect(disp[disp.indexOf("dispatch") + 1]).toBe(id);
   });
@@ -215,7 +211,7 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     ).tasks;
     lib.startAgent({ ...project(), tasks }, { name: "ann" }, "Something new");
     await settle();
-    expect(calls.filter((a) => a.includes("add")).length).toBe(1);
+    expect(calls.filter((a) => a.includes("ask")).length).toBe(1);
   });
 
   it("when the Task cannot be added, nothing is dispatched or opened", async () => {
@@ -223,7 +219,7 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     addAnswer = { code: 1, stdout: "", stderr: "no plan" };
     lib.startAgent(project(), { name: "ann" }, "Do a thing");
     await new Promise((r) => setTimeout(r, 100));
-    expect(calls.some((a) => a.includes("add"))).toBe(true);
+    expect(calls.some((a) => a.includes("ask"))).toBe(true);
     expect(calls.some((a) => a.includes("dispatch"))).toBe(false);
     expect(opensTerminal()).toEqual([]);
   });

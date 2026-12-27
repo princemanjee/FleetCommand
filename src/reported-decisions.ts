@@ -13,6 +13,8 @@
 //   * The report and its decision close together. An answer on the page appends the `resolved` record for the
 //     report's key to the ledger (so the worker's open item closes), and a worker's own `resolved` report closes
 //     the decision, recorded as the worker's words, not the owner's.
+//   * A `report unknown` (task P29.SS2.SH1.T1) is such a question with three fixed options: the level above who asked
+//     holds it, and it goes up like any other (src/hold-levels.ts). Its answer goes to the agent's inbox.
 //   * A report whose Task is not in the plan, is not a Task, or is done already is left alone: there is nothing
 //     for the decision to gate.
 
@@ -26,6 +28,15 @@ import {
 import { DOCS_PROMPT, openDocsQuestion } from "./docs-publish.ts";
 import { answerHold, CUSTOM_OPTION, holdTask } from "./hold.ts";
 import {
+  answeredByLevel,
+  type Category,
+  categoryFor,
+  holderName,
+  holdersAbove,
+  isCategory,
+  waitsForOwner,
+} from "./hold-levels.ts";
+import {
   appendEvent,
   type LedgerOptions,
   type LedgerRecord,
@@ -33,7 +44,13 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { type Hold, type Plan, type PlanItem, readPlan } from "./plan-store.ts";
-import { MAX_LINE, REPORT_KIND, RESOLVED } from "./report.ts";
+import {
+  ASKING_STATES,
+  MAX_LINE,
+  REPORT_KIND,
+  RESOLVED,
+  shownState,
+} from "./report.ts";
 
 /** The start of the `source` of a hold made from a worker's report. */
 export const REPORT_SOURCE = "report:";
@@ -44,6 +61,8 @@ export const WORKER_CLOSED = "closed by the worker's resolved report";
 export interface ReportedDecision {
   /** The report's ledger record id. */
   record: string;
+  /** Whether it is a `report unknown`: something the agent could not establish. */
+  unknown: boolean;
   /** Its berth (`cmd-<task>`). */
   actor: string;
   /** The Task id the berth belongs to. */
@@ -52,6 +71,9 @@ export interface ReportedDecision {
   line: string;
   options: DecisionOption[];
   multi: boolean;
+  category?: Category;
+  /** The Target of the Fighter that asked; its Commander asked when there is none. */
+  target?: string;
   at: string;
   /** The `resolved` record that closed its key after it, if one did. */
   resolved?: { line: string; at: string };
@@ -91,19 +113,23 @@ export function reportedDecisions(
         open.resolved = { line: text(r.data?.line), at: r.ts };
       continue;
     }
-    if (state !== "needs-decision") continue;
+    if (!ASKING_STATES.includes(state)) continue;
     const raw = r.data?.options;
     if (!Array.isArray(raw) || raw.length === 0) continue;
     const line = text(r.data?.line);
     if (line.trim() === "") continue;
+    const unknown = shownState(r.data) === "unknown";
     const d: ReportedDecision = {
       record: r.id,
+      unknown,
       actor,
       task,
       ...(key === "" ? {} : { key }),
       line,
       options: normalizeOptions(raw),
       multi: r.data?.multi === true,
+      ...(isCategory(r.data?.category) ? { category: r.data.category } : {}),
+      ...(typeof r.data?.target === "string" ? { target: r.data.target } : {}),
       at: r.ts,
       source:
         key === ""
@@ -210,6 +236,12 @@ async function pass(
       // The check is made again inside the plan's lock: another pass (a report's own hold, a hold sync, bearings)
       // may have held it since the plan was read above (task P10.SS1.SH1.T160).
       let reused = false;
+      // It goes to the level right above who asked (task P28.SS5.SH1.T1).
+      const [to] = holdersAbove(
+        plan,
+        d.task,
+        d.target === undefined ? "commander" : "fighter",
+      );
       const item = await holdTask(
         root,
         {
@@ -219,6 +251,13 @@ async function pass(
           ...(d.multi ? { multi: true } : {}),
           reasons: recommendedReasons(d.options),
           source: d.source,
+          levels: {
+            with: to?.level,
+            holder: to?.item,
+            category: categoryFor(d.category, d.line, d.options),
+            asker: d.target,
+            asked: d.at,
+          },
           reuse: (p) => {
             const h = holdOfReport(p, d);
             if (h !== undefined) reused = true;
@@ -276,7 +315,7 @@ async function resolveReport(
       data: {
         state: RESOLVED,
         line: short(
-          `answered on the Decisions page: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
+          `answered ${answeredByLevel(hold, hold.answer?.by) ? `by ${holderName({ level: hold.with ?? "owner", item: hold.holder })}` : "on the Decisions page"}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
         ),
         key: d.key,
         status: "resolved",
@@ -285,4 +324,24 @@ async function resolveReport(
     },
     o,
   );
+  // The agent waits on this answer, so it goes to its inbox at once (task P29.SS2.SH1.T1). A level between the agent
+  // and the Orchestrator tells the asker itself (src/hold.ts `tellAsker`).
+  if (!d.unknown || !(waitsForOwner(hold) || hold.with === "orchestrator"))
+    return;
+  const words = hold.answer?.words ?? "";
+  const said =
+    chosen === CUSTOM_OPTION
+      ? words
+      : `${chosen}${words === "" || words === chosen ? "" : `: ${words}`}`;
+  try {
+    const { sendInbox } = await import("./inbox.ts");
+    await sendInbox(
+      root,
+      d.task,
+      short(`Answer to what you did not know (${d.key}): ${said}`),
+      o,
+    );
+  } catch {
+    // the answer stands in the plan and the key is closed
+  }
 }

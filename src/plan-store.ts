@@ -6,17 +6,16 @@
 // library only.
 
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import {
   existsSync,
   readdirSync,
   readFileSync,
-  renameSync,
+  realpathSync,
   statSync,
-  unlinkSync,
-  writeFileSync,
 } from "node:fs";
+import { berthRootOf } from "./berth.ts";
 import { formatBlockReason, impliedReason } from "./blocked-review.ts";
+import { branchHead } from "./branch-head.ts";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -35,7 +34,8 @@ import {
 } from "./paths.ts";
 import { type FoldResult, foldPlan } from "./plan-fold.ts";
 import { syncHomeSoon } from "./plan-home.ts";
-import type { PlanConflict } from "./plan-merge.ts";
+import { conflictKey, type PlanConflict, recordGone } from "./plan-merge.ts";
+import { oldPending, settleOld } from "./plan-old.ts";
 import {
   EDIT_FIELDS,
   type Edited,
@@ -49,14 +49,21 @@ import {
 import {
   type Incoming,
   incoming,
+  isUnshared,
   keepBeforeShared,
+  markUnshared,
   moveDecisionFiles,
+  sharedBase,
   sharedConflicts,
   sharedPlanPath,
   sharingOn,
+  thisMachine,
   writeShared,
 } from "./plan-share.ts";
+import { noteUnreadable } from "./plan-unreadable.ts";
 import { fromPortable } from "./portable-path.ts";
+import { writeAtomic } from "./rename-over.ts";
+import { verdictMark } from "./route-ladder.ts";
 import { isSectorName } from "./sector-names.ts";
 import { isValidSkillName } from "./skills.ts";
 
@@ -168,6 +175,10 @@ export interface PlanItem {
   notes?: TaskNote[];
   /** Tasks only: the owner's acceptance of the work (`task accept`), in the owner's words. */
   accepted?: Acceptance;
+  /** Tasks only: the owner's word that its work may start (`task authorize`, task P30.SS1.SH1.T109). */
+  authorized?: Authorization;
+  /** Tasks only: its Captain's word that the Director may start it, and what its agent is given (`task prepare`). */
+  prepared?: Preparation;
   /** Tasks only: "rea" marks a REA task (screen name Assimilation); a task with no kind is an ordinary task. */
   kind?: TaskKind;
   /** REA tasks only: the program to study. */
@@ -226,7 +237,46 @@ export interface Acceptance {
   words: string;
   /** When it was given (ISO 8601). */
   at: string;
+  /** The commit of the branch it was given for; a landing takes no newer work (task P29.SS2.SH1.T1). */
+  commit?: string;
 }
+
+/**
+ * The owner's authorization of a Task's work. A take back is a mark of its own (`off`), never a mark taken away, so the
+ * later of two copies always stands (src/plan-merge.ts).
+ */
+export interface Authorization {
+  /** When it was given, or taken back (ISO 8601). */
+  at: string;
+  off?: true;
+  /** What the Task waits for, in the Director's words; none while nothing is known to hold it. */
+  waits?: string;
+  /** When the Director last changed `waits`. */
+  checked?: string;
+}
+
+/** Whether the owner's word that its work may start stands. */
+export const isAuthorized = (i: Pick<PlanItem, "authorized">): boolean =>
+  i.authorized !== undefined && i.authorized.off !== true;
+
+/**
+ * What the layer above a Task gave it before it may start (`fleetctl task prepare`, task P28.SS4.SH1.T1). Its template
+ * is the Task's `agent` and its Targets are its work items; the rest is here.
+ */
+export interface Preparation {
+  /** When it was last prepared (ISO 8601). */
+  at: string;
+  /** The model its agent runs, in place of the template's. */
+  model?: string;
+  /** What its agent reads first. */
+  read?: string[];
+  /** The steps that show the work is done; at least one. */
+  try: string[];
+}
+
+/** Whether a Task is prepared: the Director starts no other (src/director.ts). */
+export const isPrepared = (i: Pick<PlanItem, "prepared">): boolean =>
+  i.prepared !== undefined;
 
 /** One comment on a task. */
 export interface TaskNote {
@@ -284,6 +334,8 @@ export interface Hold {
     chosen?: string[];
     /** The Fleet Admiral's own words, when given. */
     own?: string;
+    /** The First Mate recorded it with `hold answer`, whose words are the owner's (task P30.SS2.SH5.T6). */
+    quoted?: boolean;
     /**
      * Who answered (task P10.SS1.SH1.T134): `fleet-admiral` when he answered on the Decisions page, `first-mate`
      * when the First Mate, the supervisor or an agent ran `fleetctl answer`. An answer from before this field has
@@ -326,27 +378,6 @@ export interface Plan {
   items: PlanItem[];
 }
 
-const PLAN_KEYS = ["title", "project", "labels", "items"];
-const BASE_KEYS = [
-  "id",
-  "level",
-  "parent",
-  "title",
-  "status",
-  "desc",
-  "pr",
-  "verification",
-  "created",
-  "started",
-  "completed",
-  "blocked_reason",
-  "machine",
-  "detail",
-  "detail_sources",
-  "priority",
-  "order",
-  "edited",
-];
 /** An agent template's slug (src/agent-templates.ts): lower-case words joined by "-". */
 const AGENT_SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -366,6 +397,8 @@ const TASK_KEYS = [
   "hold",
   "notes",
   "accepted",
+  "authorized",
+  "prepared",
   "kind",
   "program",
   "feature",
@@ -430,23 +463,7 @@ function validateHold(
 ): string[] {
   if (!isObject(h)) return [": expected an object"];
   const out: string[] = [];
-  const keys = [
-    "origin",
-    "prompt",
-    "options",
-    "multi",
-    "kind",
-    "expires",
-    "reasons",
-    "state",
-    "until",
-    "answer",
-    "source",
-    "copyOf",
-    "publish",
-  ];
-  for (const k of Object.keys(h))
-    if (!keys.includes(k)) out.push(`.${k}: unknown key`);
+  // A key this fleetctl does not know is a newer fleetctl's: kept, never a problem (task P30.SS1.SH1.T73).
   if (typeof h.origin !== "string" || byId.get(h.origin)?.level !== "task")
     out.push(`.origin: expected the id of a task`);
   if (typeof h.prompt !== "string" || h.prompt === "")
@@ -511,7 +528,8 @@ function validateHold(
           Array.isArray(a.chosen) &&
           a.chosen.every((c) => typeof c === "string")
         )) ||
-      (a.own !== undefined && typeof a.own !== "string")
+      (a.own !== undefined && typeof a.own !== "string") ||
+      (a.quoted !== undefined && typeof a.quoted !== "boolean")
     )
       out.push(".answer: chosen must be a list of texts and own a string");
     else if (
@@ -543,8 +561,6 @@ function validateVerification(v: unknown): string[] {
   if (!isObject(v)) return [": expected an object"];
   const out: string[] = [];
   const keys = ["head", "updated_at"];
-  for (const k of Object.keys(v))
-    if (!keys.includes(k) && !isSectorName(k)) out.push(`.${k}: unknown key`);
   if (v.head !== undefined && (typeof v.head !== "string" || v.head === ""))
     out.push(".head: expected a non-empty string");
   for (const s of Object.keys(v))
@@ -564,11 +580,26 @@ function validateVerification(v: unknown): string[] {
 }
 
 /** Check a plan value; returns one line for each problem (empty when the plan is valid). */
+/** A list of texts of one line each, with something in every one. */
+const isLines = (v: unknown): v is string[] =>
+  Array.isArray(v) &&
+  v.every((x) => typeof x === "string" && x.trim() !== "" && !/[\r\n]/.test(x));
+
+const isPreparation = (v: unknown): v is Preparation =>
+  isObject(v) &&
+  typeof v.at === "string" &&
+  !Number.isNaN(Date.parse(v.at)) &&
+  isLines(v.try) &&
+  v.try.length > 0 &&
+  (v.read === undefined || isLines(v.read)) &&
+  (v.model === undefined || (typeof v.model === "string" && v.model !== ""));
+
 export function validatePlan(value: unknown): string[] {
   const out: string[] = [];
   if (!isObject(value)) return ["the plan is not a JSON object"];
-  for (const k of Object.keys(value))
-    if (!PLAN_KEYS.includes(k)) out.push(`${k}: unknown key`);
+  // A key this fleetctl does not know, on the plan or on an item, is a newer fleetctl's (task P30.SS1.SH1.T73):
+  // it is kept through read, merge and write and is never a problem. Calling it one made a machine take the plan
+  // home's copy for "not a plan" and send its own over it.
   for (const k of ["title", "project"] as const)
     if (typeof value[k] !== "string") out.push(`${k}: expected a string`);
   const labels = value.labels;
@@ -663,9 +694,7 @@ export function validatePlan(value: unknown): string[] {
 
     const isTask = it.level === "task";
     for (const k of Object.keys(it))
-      if (!BASE_KEYS.includes(k) && !TASK_KEYS.includes(k))
-        out.push(`${at}.${k}: unknown key`);
-      else if (!isTask && TASK_KEYS.includes(k))
+      if (!isTask && TASK_KEYS.includes(k))
         out.push(`${at}.${k}: only a task has this key`);
     if (isTask) {
       if (
@@ -726,6 +755,25 @@ export function validatePlan(value: unknown): string[] {
     )
       out.push(
         `${at}.accepted: expected { words, at } with the owner's words and a time`,
+      );
+    if (isTask && it.authorized !== undefined) {
+      const a = it.authorized;
+      const time = (v: unknown) =>
+        typeof v === "string" && !Number.isNaN(Date.parse(v));
+      if (
+        !isObject(a) ||
+        !time(a.at) ||
+        (a.off !== undefined && a.off !== true) ||
+        (a.waits !== undefined && typeof a.waits !== "string") ||
+        (a.checked !== undefined && !time(a.checked))
+      )
+        out.push(
+          `${at}.authorized: expected { at } with a time, and off, waits or checked`,
+        );
+    }
+    if (isTask && it.prepared !== undefined && !isPreparation(it.prepared))
+      out.push(
+        `${at}.prepared: expected { at, try } with a time and at least one step, and read or model`,
       );
     if (isTask && it.notes !== undefined) {
       if (!Array.isArray(it.notes)) out.push(`${at}.notes: expected an array`);
@@ -805,6 +853,8 @@ export interface PlanOptions
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
   strictId?: boolean;
+  /** `acceptItem`: the commit whose proof was looked at; default the head of the Task's branch. */
+  acceptedCommit?: string;
   /** The clock for the dates an item records (tests). */
   planNow?: () => Date;
 }
@@ -886,17 +936,14 @@ export function folderDenied(dir: string): string | null {
   }
 }
 
-/**
- * The spacedock root for `start`: the git top level when it holds the silo's ledger, else the
- * main checkout the folder was made from (a berth is a worktree with no silo of its own), else
- * the top level. Messages from a berth then land in the one ledger the owner reads. A `.fleet/`
- * folder alone is no sign of a silo: a repository that tracks files under it checks one out
- * into every berth.
- */
-export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+/** The main checkout that the linked worktree `top` was made from; undefined when `top` is not a linked worktree. */
+function mainOfWorktree(top: string, o: PlanOptions): string | undefined {
   const p = { platform: plat(o), home: o.home };
-  const top = findRepoRoot(start, o);
-  if (existsSync(joinPath(p, top, SILO_DIR, "ledger"))) return top;
+  try {
+    if (!statSync(joinPath(p, top, ".git")).isFile()) return undefined;
+  } catch {
+    return undefined;
+  }
   const common =
     gitDirsOf(top)?.commonDir ??
     (() => {
@@ -907,12 +954,61 @@ export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
       });
       return r.status === 0 ? r.stdout.trim() : "";
     })();
-  if (common === "") return top;
+  if (common === "") return undefined;
   const abs = isAbsolutePath(common, p)
     ? normalizePath(common, p)
     : joinPath(p, top, common);
-  const main = normalizePath(joinPath(p, abs, ".."), p);
-  return existsSync(joinPath(p, main, SILO_DIR)) ? main : top;
+  return normalizePath(joinPath(p, abs, ".."), p);
+}
+
+/** Whether the linked worktree `top` lies in the folder where the repository `main` keeps its berths. */
+function isBerthOf(main: string, top: string, o: PlanOptions): boolean {
+  const fold = (f: string) => {
+    const t = f.replaceAll("\\", "/");
+    return plat(o) === "win32" ? t.toLowerCase() : t;
+  };
+  return fold(top).startsWith(`${fold(berthRootOf(main, plat(o), o.home))}/`);
+}
+
+export interface PlanRoot {
+  /** The repository whose plan a command run in `start` uses. */
+  root: string;
+  /** The plain worktree the command runs in, when `root`'s plan is only lent to it. */
+  plain?: string;
+}
+
+/**
+ * The repository whose plan, inbox and messages `start` uses (task P30.SS1.SH1.T87):
+ * - in a berth, the main checkout it was made from, also when a command once left a ledger folder in the berth;
+ * - in any other worktree that was commissioned (it holds a ledger folder), that worktree itself;
+ * - in a worktree that is neither, the main checkout, named as `plain` so the command can say whose plan it reads;
+ * - elsewhere the git top level.
+ * A `.fleet/` folder alone is no sign of a silo: a repository that tracks files under it checks one out into
+ * every worktree.
+ */
+export function findPlanRoot(start: string, o: PlanOptions = {}): PlanRoot {
+  const p = { platform: plat(o), home: o.home };
+  const holds = (dir: string, ...rest: string[]) =>
+    existsSync(joinPath(p, dir, SILO_DIR, ...rest));
+  const top = findRepoRoot(start, o);
+  const main = mainOfWorktree(top, o);
+  if (main === undefined) return { root: top };
+  const berth = isBerthOf(main, top, o);
+  if (berth && holds(main, "ledger")) return { root: main };
+  if (holds(top, "ledger") || !holds(main)) return { root: top };
+  return berth ? { root: main } : { root: main, plain: top };
+}
+
+/** The repository of {@link findPlanRoot}. */
+export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+  return findPlanRoot(start, o).root;
+}
+
+/** The one line a command prints when it reads the main repository's plan from a plain worktree. */
+export function lentPlanLine(r: PlanRoot): string | undefined {
+  return r.plain === undefined
+    ? undefined
+    : `${r.plain} is a worktree with no plan of its own: reading the plan of ${r.root}`;
 }
 
 /** `<repo>/.fleet/ledger/plan.json` for a repository root. */
@@ -926,6 +1022,16 @@ function requireSilo(root: string, o: PlanOptions): void {
   if (!existsSync(joinPath(p, normalizePath(root, p), SILO_DIR)))
     throw new PlanError(
       `${root} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
+    );
+  // A berth never gets a plan of its own (task P30.SS1.SH1.T87).
+  const main = mainOfWorktree(normalizePath(root, p), o);
+  if (
+    main !== undefined &&
+    existsSync(joinPath(p, main, SILO_DIR, "ledger")) &&
+    isBerthOf(main, normalizePath(realpathSync(root), p), o)
+  )
+    throw new PlanError(
+      `${root} is an isolated copy and keeps no plan of its own: the plan is in ${main}; pass --root ${main}`,
     );
 }
 
@@ -951,35 +1057,114 @@ function readLocal(file: string): Plan | undefined {
  * Store what the shared plan brought in (task P8.SS1.SH1.T90): the local file, the shared file and its base, the
  * plan from before the first merge, and decision files whose id the merge moved. Under the plan's lock.
  */
-function takeIncoming(root: string, file: string, inc: Incoming): void {
-  if (inc.first) keepBeforeShared(root, file);
-  writeAtomic(file, serializePlan(inc.plan));
-  writeShared(root, inc.plan, inc.conflicts);
-  if (inc.renamed.length > 0) moveDecisionFiles(root, inc.plan, inc.renamed);
+function takeIncoming(root: string, file: string, first: Incoming): Incoming {
+  let inc = first;
+  for (let i = 1; ; i++) {
+    if (inc.first) keepBeforeShared(root, file);
+    const { plan, renamed } = inc;
+    const wrote = writeShared(root, plan, inc.conflicts, inc.from, () => {
+      writeAtomic(file, serializePlan(plan));
+      if (renamed.length > 0) moveDecisionFiles(root, plan, renamed);
+    });
+    // Another machine's copy landed since this one was read (task P30.SS1.SH1.T76): it is taken in too, never
+    // written over. After a few, it waits in the shared file for the next read.
+    if (wrote !== "moved" || i >= SHARE_TRIES) return inc;
+    // Nothing was stored: the newer copy is merged with the plan this machine still holds, from the same base.
+    const next = incoming(root, readLocal(file));
+    if (next === undefined) return inc;
+    inc = next;
+  }
+}
+
+/** How often a save takes in a shared plan that keeps changing under it before it leaves that to the next read. */
+const SHARE_TRIES = 5;
+
+/** Share the plan just stored in `file`; a copy that landed in the shared file meanwhile is merged in first. */
+function shareStored(
+  root: string,
+  file: string,
+  plan: Plan,
+  conflicts: PlanConflict[],
+): void {
+  if (writeShared(root, plan, conflicts) !== "moved") return;
+  const inc = incoming(root, plan);
+  if (inc === undefined) return;
+  // What this save listed itself (a fold's joins and moves) is kept beside the merge's list.
+  const have = new Set(inc.conflicts.map(conflictKey));
+  const own = conflicts.filter(
+    (c) => c.kind !== "gone" && c.kind !== "seal" && !have.has(conflictKey(c)),
+  );
+  takeIncoming(root, file, { ...inc, conflicts: [...inc.conflicts, ...own] });
+}
+
+/**
+ * Share a plan that is already stored in `file`. A failure here is no failure of the save (task P30.SS1.SH1.T76): it
+ * is recorded for doctor and the First Mate, and the next read or save shares it.
+ */
+function shareSaved(
+  root: string,
+  file: string,
+  plan: Plan,
+  conflicts: PlanConflict[],
+): void {
+  try {
+    shareStored(root, file, plan, conflicts);
+  } catch (e) {
+    noteUnreadable(root, {
+      where: "share-late",
+      file: sharedPlanPath(root),
+      why: `the change is saved in this machine's plan, and sharing it failed (${(e as Error).message})`,
+    });
+  }
+}
+
+/** Under the lock: take in what another machine shared (the result), or share what a stopped save left. */
+function settleShared(
+  root: string,
+  file: string,
+  local: Plan | undefined,
+): Incoming | undefined {
+  // What an older build wrote under the plan's old name comes into the shared plan first (src/plan-old.ts).
+  if (sharingOn(root)) settleOld(root);
+  const inc = incoming(root, local);
+  if (inc !== undefined) return takeIncoming(root, file, inc);
+  if (local !== undefined && isUnshared(root) && sharingOn(root))
+    shareSaved(
+      root,
+      file,
+      local,
+      recordGone(sharedBase(root), local, sharedConflicts(root), {
+        machine: thisMachine(),
+      }),
+    );
+  return undefined;
 }
 
 /**
  * Read the plan of the repository at `root`; undefined when there is none yet. When the shared plan
- * (`.fleet-plan/plan.json`, src/plan-share.ts) changed since this machine last wrote or took it (a pull), the plan
+ * (`.fleet-plan/v2/plan.json`, src/plan-share.ts) changed since this machine last wrote or took it (a pull), the plan
  * read is the one it brings in, and it is stored at once if nobody is writing the plan this moment.
  */
 export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
   const file = planPath(root, o);
   const local = readLocal(file);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
+  const late = sharingOn(r) && oldPending(r);
   const inc = incoming(r, local);
-  if (inc === undefined) return local;
-  tryWithLedgerLockSync(file, () => {
-    // Read again under the lock: a write may have landed since.
+  if (inc === undefined && !late && !isUnshared(r)) return local;
+  const taken = tryWithLedgerLockSync(file, () => {
+    // Read both files again under the lock: a write to either may have landed since. Only the local one used to be
+    // looked at, so a copy another machine had just sent was written over (task P30.SS1.SH1.T76).
     const now = readLocal(file);
-    const again = stableEq(now, local) ? inc : incoming(r, now);
-    if (again !== undefined) takeIncoming(r, file, again);
+    try {
+      return settleShared(r, file, now)?.plan ?? readLocal(file);
+    } catch (e) {
+      // It could not be stored now (another program holds the file): the read still answers; the next one stores it.
+      if (e instanceof PlanError || inc === undefined) throw e;
+      return inc.plan;
+    }
   });
-  return inc.plan;
-}
-
-function stableEq(a: Plan | undefined, b: Plan | undefined): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return taken?.value ?? inc?.plan ?? local;
 }
 
 /** The conflicts the shared plan lists for the First Mate (task P8.SS1.SH1.T90). */
@@ -988,9 +1173,14 @@ export function planConflicts(
   o: PlanOptions = {},
 ): PlanConflict[] {
   readPlan(root, o); // take in a pulled plan first
-  return sharedConflicts(
-    normalizePath(root, { platform: plat(o), home: o.home }),
+  return unsealed(
+    sharedConflicts(normalizePath(root, { platform: plat(o), home: o.home })),
   );
+}
+
+/** The list as a person sees it: the seal, its last entry, is not a conflict (src/plan-seal.ts). */
+function unsealed(list: PlanConflict[]): PlanConflict[] {
+  return list.filter((c) => c.kind !== "seal");
 }
 
 /**
@@ -1006,16 +1196,14 @@ export async function syncPlan(
   const file = planPath(root, o);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const local = readLocal(file);
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
-    const plan = inc?.plan ?? local;
+    const inc = settleShared(r, file, readLocal(file));
+    const plan = inc?.plan ?? readLocal(file);
     let conflicts = inc?.conflicts ?? sharedConflicts(r);
     if (plan !== undefined && sharingOn(r)) {
       if (fn !== undefined) conflicts = fn(conflicts);
-      writeShared(r, plan, conflicts);
+      shareStored(r, file, plan, conflicts);
     }
-    return { plan, conflicts };
+    return { plan, conflicts: unsealed(conflicts) };
   });
 }
 
@@ -1035,10 +1223,8 @@ export async function foldIntoPlan(
   const file = planPath(root, o);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const local = readLocal(file);
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
-    const current = inc?.plan ?? local;
+    const inc = settleShared(r, file, readLocal(file));
+    const current = inc?.plan ?? readLocal(file);
     if (current === undefined) throw new PlanError(NO_PLAN);
     const res = foldPlan(
       { ...current, conflicts: inc?.conflicts ?? sharedConflicts(r) },
@@ -1056,8 +1242,9 @@ export async function foldIntoPlan(
       plain.items.length === current.items.length
     )
       return res;
+    if (sharingOn(r)) markUnshared(r);
     writeAtomic(file, serializePlan(plain));
-    if (sharingOn(r)) writeShared(r, plain, conflicts ?? []);
+    if (sharingOn(r)) shareSaved(r, file, plain, conflicts ?? []);
     return res;
   });
 }
@@ -1075,21 +1262,6 @@ export function requirePlan(root: string, o: PlanOptions = {}): Plan {
 /** The text a plan is stored and exported as: JSON indented by one space, with LF endings. */
 export function serializePlan(plan: Plan): string {
   return `${JSON.stringify(plan, null, 1)}\n`;
-}
-
-function writeAtomic(file: string, text: string): void {
-  const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
-  try {
-    writeFileSync(tmp, text);
-    renameSync(tmp, file);
-  } catch (e) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-      // nothing to clean up
-    }
-    throw e;
-  }
 }
 
 /**
@@ -1117,7 +1289,8 @@ function acceptanceProblems(
       !writes.acceptance &&
       item.accepted !== undefined &&
       (item.accepted.words !== old?.accepted?.words ||
-        item.accepted.at !== old?.accepted?.at)
+        item.accepted.at !== old?.accepted?.at ||
+        item.accepted.commit !== old?.accepted?.commit)
     )
       out.push(
         `${item.id}: only fleetctl task accept records the owner's acceptance`,
@@ -1183,11 +1356,11 @@ export async function updatePlan<T>(
   const file = planPath(root, o);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const local = readLocal(file);
     // A plan pulled from another machine comes in before the change (task P8.SS1.SH1.T90).
-    const inc = incoming(r, local);
-    if (inc !== undefined) takeIncoming(r, file, inc);
-    const current = inc?.plan ?? local;
+    const inc = settleShared(r, file, readLocal(file));
+    const current = inc?.plan ?? readLocal(file);
+    // An earlier save that could not be shared yet: what it took away is recorded with this one's.
+    const agreed = isUnshared(r) ? (sharedBase(r) ?? current) : current;
     const { plan: changed, result } = fn(current);
     // A Task that becomes done closes its open work items (task P10.SS1.SH1.T84, supervisor 16 Dec).
     const at = (o.planNow?.() ?? new Date()).toISOString();
@@ -1218,9 +1391,19 @@ export async function updatePlan<T>(
       });
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));
+      if (sharingOn(r)) markUnshared(r);
       writeAtomic(file, serializePlan(plan));
       if (sharingOn(r)) {
-        writeShared(r, plan, inc?.conflicts ?? sharedConflicts(r));
+        // With a record of what this change took away on purpose, so no merge takes a lost Task for a removed one.
+        shareSaved(
+          r,
+          file,
+          plan,
+          recordGone(agreed, plan, inc?.conflicts ?? sharedConflicts(r), {
+            machine: thisMachine(),
+            now: at,
+          }),
+        );
         // Not the plan home: the change goes to the one plan soon (task P10.SS1.SH1.T83).
         syncHomeSoon(r);
       }
@@ -1826,12 +2009,21 @@ export interface ItemChanges {
 /** The `detail` key of why a Task needs no work item: `GATE_KEYS.noItems` of the plan gate (src/plan-gate.ts). */
 const NO_ITEMS_KEY = "no_work_items";
 
+/** The most characters a title takes; FleetView's form has the same (planedit.js TITLE_MAX). A longer one already in a plan stays. */
+export const TITLE_MAX = 200;
+export function checkTitle(title: string): void {
+  if (title.length > TITLE_MAX)
+    throw new PlanError(
+      `the title has ${title.length} characters; ${TITLE_MAX} is the most. Put the rest in the details`,
+    );
+}
+
 /** Change fields of one item; returns the item and the names of the fields that changed. */
 export async function setItem(
   root: string,
   id: string,
   changes: ItemChanges,
-  o: PlanOptions = {},
+  o: PlanOptions & { byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; changed: string[]; before: PlanItem }> {
   return updatePlan(root, o, (current) => {
     if (current === undefined)
@@ -1841,6 +2033,8 @@ export async function setItem(
     const before = findItem(current, id);
     if (changes.title !== undefined && /[\r\n]/.test(changes.title))
       throw new PlanError("the title must be a single line");
+    if (changes.title !== undefined && changes.title !== before.title)
+      checkTitle(changes.title);
     if (changes.status === "done" && before.status !== "done")
       assertCanComplete(current, before);
     const next: PlanItem =
@@ -1852,6 +2046,15 @@ export async function setItem(
           )
         : { ...before };
     const changed: string[] = [];
+    if (
+      changes.status === "blocked" &&
+      o.byHand === true &&
+      next.level === "task" &&
+      next.blocked_reason === undefined
+    ) {
+      next.blocked_reason = HAND_BLOCK;
+      changed.push("blocked_reason");
+    }
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
     if (changes.agent !== undefined) {
@@ -2006,8 +2209,218 @@ export function stampStatus(
   else delete next.completed;
   if (status !== "blocked") delete next.blocked_reason;
   // A done task that is reopened needs the owner's acceptance again.
-  if (before.status === "done" && status !== "done") delete next.accepted;
+  if (before.status === "done" && status !== "done") {
+    delete next.accepted;
+    // It starts again now (task P30.SS1.SH1.T67): what was merged before this is not this round's work.
+    next.started = at;
+    // And the owner's word to start it again.
+    if (isAuthorized(before)) next.authorized = markAt(before, at, true);
+  }
   return next;
+}
+
+/** A new mark on `i`, always later than the one it has, even when a clock is behind. */
+function markAt(i: PlanItem, at: string, off: boolean): Authorization {
+  const was = i.authorized?.at;
+  const later =
+    was !== undefined && was >= at
+      ? new Date(Date.parse(was) + 1).toISOString()
+      : at;
+  return off ? { at: later, off: true } : { at: later };
+}
+
+/** Why the owner's word to start `i` changes nothing, or undefined when it may be given. */
+function notAuthorizable(i: PlanItem): string | undefined {
+  if (i.hold !== undefined)
+    return "is a decision; it is answered, never started";
+  if (i.kind === "rea")
+    return "is a REA task, which the Director never starts; start it with fleetctl dispatch";
+  if (i.status === "done") return "is done";
+  if (i.status === "doing" || i.status === "review")
+    return "is already being worked";
+  return undefined;
+}
+
+/** Whether an agent has started on `i` since its authorization. */
+const startedSince = (i: PlanItem): boolean =>
+  ["doing", "review", "done"].includes(i.status) ||
+  (i.status === "blocked" && (i.started ?? "") > (i.authorized?.at ?? ""));
+
+/**
+ * The owner authorizes the work of `id` to start, or takes that back (task P30.SS1.SH1.T109): a Task itself, and of
+ * anything above one every Task inside that is not done. A work item stands for its Task, which is then also given back
+ * as `of`. Returns the Tasks whose mark changed. Only the owner or the supervisor runs this (`task authorize` refuses an
+ * agent).
+ */
+export async function authorizeItems(
+  root: string,
+  id: string,
+  on: boolean,
+  o: PlanOptions = {},
+): Promise<{ tasks: string[]; of?: { id: string; title: string } }> {
+  type Done = { tasks: string[]; of?: { id: string; title: string } };
+  return updatePlan<Done>(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const asked = findItem(current, id);
+    let top = asked;
+    while (top.level === "item") top = findItem(current, top.parent ?? "");
+    const of = top === asked ? {} : { of: { id: top.id, title: top.title } };
+    if (on && asked !== top && asked.status === "done")
+      throw new PlanError(`${id} is done`);
+    const kids = kidsOf(current);
+    const inside: PlanItem[] = [];
+    const walk = (i: PlanItem): void => {
+      if (i.level === "task") inside.push(i);
+      else for (const k of kids.get(i.id) ?? []) walk(k);
+    };
+    walk(top);
+    let wanted: PlanItem[];
+    if (on) {
+      const why = top.level === "task" ? notAuthorizable(top) : undefined;
+      if (why !== undefined) throw new PlanError(`${top.id} ${why}`);
+      const open = inside.filter((i) => notAuthorizable(i) === undefined);
+      if (open.length === 0) throw new PlanError(`${id} has no Task to start`);
+      wanted = open.filter((i) => !isAuthorized(i));
+    } else {
+      const given = inside.filter(isAuthorized);
+      wanted = given.filter((i) => !startedSince(i));
+      if (given.length > 0 && wanted.length === 0)
+        throw new PlanError(
+          `${top.id} is not taken back: an agent has started on ${given.length === 1 ? "it" : "every authorized Task in it"}`,
+        );
+    }
+    const tasks = wanted.map((i) => i.id);
+    if (tasks.length === 0)
+      return { plan: undefined, result: { tasks, ...of } };
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) =>
+          wanted.includes(i) ? { ...i, authorized: markAt(i, at, !on) } : i,
+        ),
+      },
+      result: { tasks, ...of },
+    };
+  });
+}
+
+export interface PrepareInput {
+  /** The agent template it is built from. */
+  agent: string;
+  model?: string;
+  /** Titles of the work items it needs; one it has already is not added again. */
+  targets?: readonly string[];
+  read?: readonly string[];
+  try: readonly string[];
+}
+
+/** Why `i` cannot be prepared, or undefined when it can. */
+function notPreparable(i: PlanItem): string | undefined {
+  if (i.hold !== undefined)
+    return "is a decision; it is answered, never started";
+  if (i.status === "done") return "is done";
+  if (i.status === "doing" || i.status === "review")
+    return "is already being worked";
+  return undefined;
+}
+
+/**
+ * Prepare a Task for its start (`fleetctl task prepare`, task P28.SS4.SH1.T1): its template, model, Targets, what to
+ * read first and its try-it steps, in one write. Preparing it again replaces all but the Targets, which are only added
+ * to. Returns the Task and the ids of the Targets it made.
+ */
+export async function prepareTask(
+  root: string,
+  id: string,
+  input: PrepareInput,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; added: string[] }> {
+  assertAgentSlug(input.agent);
+  const clean = (list: readonly string[] | undefined, what: string) => {
+    const out = [...new Set((list ?? []).map((s) => s.trim()))];
+    if (!isLines(out))
+      throw new PlanError(`${what} needs a text of one line each time`);
+    return out;
+  };
+  const steps = clean(input.try, "--try");
+  if (steps.length === 0)
+    throw new PlanError(
+      'a Task is prepared with at least one step that shows it works: --try "<step>"',
+    );
+  const read = clean(input.read, "--read");
+  const targets = clean(input.targets, "--target");
+  for (const t of targets) checkTitle(t);
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    const why = notPreparable(before);
+    if (why !== undefined) throw new PlanError(`${id} ${why}`);
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const item: PlanItem = {
+      ...before,
+      agent: input.agent,
+      prepared: {
+        at,
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(read.length === 0 ? {} : { read }),
+        try: steps,
+      },
+    };
+    const plan: Plan = {
+      ...current,
+      items: current.items.map((i) => (i.id === id ? item : i)),
+    };
+    const had = new Set(childrenOf(current, id).map((i) => i.title));
+    const added: string[] = [];
+    for (const title of targets) {
+      if (had.has(title)) continue;
+      const target: PlanItem = {
+        id: nextId(plan, "item", id),
+        level: "item",
+        parent: id,
+        title,
+        status: "backlog",
+        desc: "",
+        created: at,
+      };
+      plan.items.push(target);
+      added.push(target.id);
+    }
+    return { plan, result: { item, added } };
+  });
+}
+
+/** The Director's word on authorized Tasks: what each waits for, or undefined when nothing holds it any more. */
+export async function sayWaits(
+  root: string,
+  said: ReadonlyMap<string, string | undefined>,
+  o: PlanOptions = {},
+): Promise<void> {
+  await updatePlan<null>(root, o, (current) => {
+    let changed = false;
+    const checked = (o.planNow?.() ?? new Date()).toISOString();
+    const items = (current?.items ?? []).map((i) => {
+      if (!said.has(i.id) || i.authorized === undefined || !isAuthorized(i))
+        return i;
+      const waits = said.get(i.id);
+      if (i.authorized.waits === waits) return i;
+      changed = true;
+      return {
+        ...i,
+        authorized: {
+          at: i.authorized.at,
+          ...(waits === undefined ? {} : { waits }),
+          checked,
+        },
+      };
+    });
+    return {
+      plan:
+        current !== undefined && changed ? { ...current, items } : undefined,
+      result: null,
+    };
+  });
 }
 
 /** The plan alone, for a reason recorded at block time: nothing outside it is known. */
@@ -2027,6 +2440,14 @@ export const VERB_STATUS = {
 export type StatusVerb = keyof typeof VERB_STATUS;
 
 /**
+ * The reason recorded when the First Mate or the owner blocks a Task and gives none (task P30.SS1.SH1.T72). A Task
+ * blocked with a reason is never reopened by the automatic Unblock it (src/outside-block.ts); on 25 Dec one the
+ * First Mate had blocked with no reason was, and an agent was started on it again.
+ */
+export const HAND_BLOCK =
+  "Set by hand, no reason given; it stays blocked until it is lifted by hand.";
+
+/**
  * Move an item to the status a verb names. A finished item cannot be started or blocked (set
  * its status to reopen it); doing the same thing twice changes nothing.
  */
@@ -2034,7 +2455,7 @@ export async function moveItem(
   root: string,
   id: string,
   verb: StatusVerb,
-  o: PlanOptions & { reason?: string } = {},
+  o: PlanOptions & { reason?: string; byHand?: boolean } = {},
 ): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
   const status: Status = VERB_STATUS[verb];
   const r = await updatePlan<{
@@ -2051,12 +2472,17 @@ export async function moveItem(
       throw new PlanError("--reason belongs to block only");
     if (before.status === status) {
       // Blocking again with a reason records the reason; anything else changes nothing.
+      const reason =
+        o.reason ??
+        (o.byHand === true && before.blocked_reason === undefined
+          ? HAND_BLOCK
+          : undefined);
       if (
         verb === "block" &&
-        o.reason !== undefined &&
-        before.blocked_reason !== o.reason
+        reason !== undefined &&
+        before.blocked_reason !== reason
       ) {
-        const again: PlanItem = { ...before, blocked_reason: o.reason };
+        const again: PlanItem = { ...before, blocked_reason: reason };
         return {
           plan: {
             ...current,
@@ -2088,6 +2514,7 @@ export async function moveItem(
       const implied = impliedReason(current, next, NO_OUTSIDE_CHECKS);
       if (implied !== undefined)
         next.blocked_reason = formatBlockReason(implied);
+      else if (o.byHand === true) next.blocked_reason = HAND_BLOCK;
     }
     return {
       plan: {
@@ -2173,6 +2600,7 @@ export async function acceptItem(
 ): Promise<PlanItem> {
   if (words.trim() === "")
     throw new PlanError("say in your own words what you accept");
+  const commit = o.acceptedCommit ?? branchHead(root, id);
   return updatePlan(root, { ...o, [WRITES_ACCEPTANCE]: true }, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
     const before = requireTaskItem(current, id);
@@ -2181,7 +2609,16 @@ export async function acceptItem(
       accepted: {
         words: words.trim(),
         at: (o.planNow?.() ?? new Date()).toISOString(),
+        ...(commit === undefined ? {} : { commit }),
       },
+      // Its verdict counts for the route ladder of the template it ran (task P29.SS4.SH1.T1).
+      ...verdictMark(
+        root,
+        before,
+        "accept",
+        (o.planNow?.() ?? new Date()).toISOString(),
+        o,
+      ),
     };
     return {
       plan: {
@@ -2212,6 +2649,16 @@ export async function rejectItem(
       (o.planNow?.() ?? new Date()).toISOString(),
     );
     delete item.accepted;
+    Object.assign(
+      item,
+      verdictMark(
+        root,
+        before,
+        "reject",
+        (o.planNow?.() ?? new Date()).toISOString(),
+        o,
+      ),
+    );
     return {
       plan: {
         ...current,
@@ -2228,15 +2675,21 @@ export async function noteItem(
   id: string,
   text: string,
   by: string,
-  o: PlanOptions = {},
+  /** `once`: the note's time, given by a sender that may send it again: the same note is then not added twice. */
+  o: PlanOptions & { once?: string } = {},
 ): Promise<{ item: PlanItem; note: TaskNote }> {
   if (text.trim() === "") throw new PlanError("the note text is empty");
   checkAgentName(by, "the author");
   return updatePlan(root, o, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
     const before = requireTaskItem(current, id);
+    const had = before.notes?.find(
+      (n) => n.ts === o.once && n.by === by && n.text === text,
+    );
+    if (had !== undefined)
+      return { plan: current, result: { item: before, note: had } };
     const note: TaskNote = {
-      ts: (o.planNow?.() ?? new Date()).toISOString(),
+      ts: o.once ?? (o.planNow?.() ?? new Date()).toISOString(),
       by,
       text,
     };

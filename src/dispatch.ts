@@ -38,7 +38,7 @@ import {
   type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
-import type { AgentTemplate } from "./agent-templates.ts";
+import { type AgentTemplate, trialTask } from "./agent-templates.ts";
 import {
   LABEL_HERDR_SPACE,
   LABEL_HERDR_TAB,
@@ -69,12 +69,14 @@ import type {
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { ClashError, passClash, startClash } from "./clashes.ts";
 import {
   COMMANDER_ENV,
   installGuard,
   readGuardSetting,
 } from "./command-guard-hook.ts";
 import { SILO_DIR } from "./commission.ts";
+import { readLoginBook } from "./director.ts";
 import {
   checkDiskGuard,
   DISK_BLOCKED_KEY,
@@ -84,8 +86,12 @@ import {
   assertDispatchable,
   builtBlockLines,
   fighterTemplateLines,
-  hasTryItSteps,
+  hasTrySteps,
+  onLadderRoute,
+  sameMachine,
+  startKind,
   type TemplateSource,
+  writingTemplateFor,
 } from "./dispatch-template.ts";
 import {
   FLEET_HOME_ENV,
@@ -94,6 +100,7 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import {
+  globalInstructionsOff,
   type HarnessLimits,
   type LimitsLaunch,
   withLimitsEnv,
@@ -101,6 +108,7 @@ import {
 } from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import { installInboxHook } from "./inbox-hook.ts";
 import {
   asRecorded,
   fromDispatch,
@@ -150,7 +158,9 @@ import {
   setItem,
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
+import { markRun, runOf } from "./route-ladder.ts";
 import { selfCommand } from "./self-command.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 /**
  * The MCP servers a launch of `cls` is given besides the template's: a REA task's `rea`, and the
@@ -213,6 +223,7 @@ import {
   reaStartProblems,
   reaStatus,
 } from "./rea.ts";
+import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
 import type { SecretOptions } from "./secret-store.ts";
 import {
   defaultSitrepFetch,
@@ -304,6 +315,8 @@ export interface DispatchInput {
   /** Folder inside the spacedock's repository. */
   repo: string;
   kind: BriefKind;
+  /** The kind was asked for (`--kind`), so a template that cannot write does not turn a build into a scout. */
+  kindNamed?: boolean;
   /** The harness. */
   shipClass: ShipClass;
   model?: string;
@@ -364,6 +377,8 @@ export interface DispatchInput {
    * sure they are the owner's (`dispatch --owner-override`); they are recorded only when the plan gate would refuse.
    */
   ownerOverride?: string;
+  /** Why this start goes on though an unmerged Task changes the same files (task P30.SS1.SH1.T92); kept in the ledger. */
+  clashReason?: string;
 }
 
 /** A dispatch's limits as its ledger record keeps them; `limitsOfRecord` (src/resume.ts) reads them. */
@@ -446,6 +461,8 @@ export interface DispatchDeps {
   now?: () => number;
   /** Fetches the Subspace Sitrep for the brief; defaults to Memory Alpha's hub. */
   sitrep?: SitrepFetch;
+  /** Finds the rule card a launch gets (src/rule-cards.ts); default: this machine's fleet home. */
+  ruleCard?: RuleCardSource;
   /**
    * Asked before anything is changed whether the Commander's model route can be used now
    * (a local model whose server is away may hold the Ship). A hold refuses the dispatch.
@@ -471,7 +488,15 @@ export interface Dispatched {
   /** The terminal's name in the core. */
   name: string;
   class: string;
-  berth: { path: string; branch: string | null; action: string };
+  berth: {
+    path: string;
+    branch: string | null;
+    action: string;
+    /** The commit the Berth stands on at the start (task P30.SS1.SH1.T110). */
+    commit: string;
+    /** The ref that commit was taken from; absent when the Berth was held or its branch was kept. */
+    base?: string;
+  };
   /** Every label on the terminal, as the core reported them. */
   labels: Record<string, string>;
   space: string;
@@ -580,6 +605,15 @@ export async function dispatchTask(
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
   }
+  const buildNamed = input.kindNamed === true && input.kind === "build";
+  const kind = startKind({
+    kind: input.kind,
+    named: buildNamed,
+    template: input.template?.template,
+    item,
+  });
+  // Nothing says whether it must change files: it starts, and the First Mate is told (P30.SS2.SH5.T4).
+  const unsure = kind !== input.kind;
   // The agent template's refusals come before anything is made (task P23.SS1.SH1.T5).
   if (input.template !== undefined) {
     assertDispatchable(input.template.template, {
@@ -587,16 +621,35 @@ export async function dispatchTask(
       machine: deps.machine ?? thisSector(),
       item,
       tryIt: input.template.tryIt,
+      buildNamed,
+      writingTemplate: () =>
+        writingTemplateFor({
+          repoRoot: repo,
+          ...(deps.home === undefined ? {} : { home: deps.home }),
+          machine: deps.machine ?? thisSector(),
+        }),
     });
+    // A trial template is used only for the Task it is proven on (task P29.SS3.SH1.T1).
+    const { slug } = input.template.template;
+    const trial = trialTask(slug, input.template.template.trial, plan);
+    if (trial !== undefined && trial !== item.id)
+      throw new DispatchError(
+        "trial_template",
+        `template ${slug} is on trial and is used only for ${trial}, until that is accepted; pick another template for ${item.id} (fleetctl agent template list)`,
+      );
+    if (trial !== undefined && item.agent !== slug)
+      warnings.push(
+        `${slug} is on trial and ${item.id} does not name it, so accepting it will not end the trial; name it with fleetctl plan set ${item.id} --agent ${slug}`,
+      );
     warnings.push(...(input.template.warnings ?? []));
-    if (!input.template.tryIt && !hasTryItSteps(item.desc))
+    if (!input.template.tryIt && !hasTrySteps(item))
       warnings.push(
         `${item.id} has no try-it steps in its description; a Task started from a named template is refused without them`,
       );
   }
   // The plan gate (task P30.SS1.SH1.T40): a new project builds only from a spec the owner approved and a real breakdown.
   const how: StartHow = {
-    kind: input.kind,
+    kind,
     ...(input.template === undefined
       ? {}
       : { readOnly: input.template.template.tools.read_only }),
@@ -613,6 +666,34 @@ export async function dispatchTask(
     warnings.push(
       `started without an approved plan on the owner's word (recorded): "${input.ownerOverride.trim()}"`,
     );
+  }
+  // The clash gate (task P30.SS1.SH1.T92): not beside an unmerged Task that changes the same files. A scout changes
+  // none, a fixed brief is a landing's catch-up worker, and a fork is a copy of its source's work on purpose.
+  if (
+    input.brief === undefined &&
+    input.fork === undefined &&
+    !isScoutStart(repo, item, how)
+  ) {
+    const clash = await startClash(repo, plan, item);
+    if (clash.noList !== undefined) warnings.push(clash.noList);
+    if (clash.refusal !== undefined)
+      try {
+        warnings.push(
+          await passClash(
+            repo,
+            item.id,
+            "dispatch",
+            clash.refusal,
+            input.clashReason,
+            { ...popts, ...deps.ledger },
+          ),
+        );
+      } catch (e) {
+        throw new DispatchError(
+          e instanceof ClashError ? "clash" : "ledger",
+          problem(e),
+        );
+      }
   }
   // The Berth sandbox, when it is on, or no dispatch: a Commander never starts unbounded
   // because this system has no boundary (task P9.SS2.SH3.T1).
@@ -704,6 +785,8 @@ export async function dispatchTask(
   const space = spacedock;
   const tab = herdrTabOf(spacedock, item.id);
   let message: string | undefined;
+  // The Commander's rule card, when the brief carries one: only then are the global instructions off.
+  let cardLines: string[] | null = null;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
   // A fork onto a copied conversation types nothing: the owner speaks to it first.
   if (input.fork?.prepare !== undefined) message = undefined;
@@ -716,8 +799,17 @@ export async function dispatchTask(
     );
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
+    cardLines = (
+      deps.ruleCard ??
+      ((rank) =>
+        launchRuleCard(
+          rank,
+          deps.fleetHome === undefined ? {} : { fleetHome: deps.fleetHome },
+        ))
+    )("commander");
     message = renderBrief({
-      kind: input.kind,
+      ...(cardLines === null ? {} : { card: cardLines }),
+      kind,
       plan,
       item,
       charter,
@@ -744,11 +836,42 @@ export async function dispatchTask(
             }),
           }),
     });
+    if (unsure)
+      message += `\n\nYour tools can only read. If this Task turns out to need a file changed or written, do not work around it: run fleetctl report blocked "<which file must be written>" --key cannot-write`;
   }
   if (deps.routeGate !== undefined) {
     const gate = await deps.routeGate({ repo, ship, charter });
     if (gate.hold !== undefined) throw new DispatchError("held", gate.hold);
     if (gate.note !== undefined) warnings.push(gate.note);
+  }
+
+  // A route from the record whose class is signed out here waits; no other route is taken (task P29.SS4.SH1.T1).
+  const onRoute =
+    input.template !== undefined &&
+    input.localRoute === undefined &&
+    onLadderRoute(input.template.template, input.shipClass.name, model);
+  if (onRoute) {
+    const here = deps.machine ?? thisSector();
+    const books = readLoginBook(
+      getFleetHome({
+        ...popts,
+        ...(skillsFleetHome === undefined
+          ? {}
+          : { fleetHome: skillsFleetHome }),
+      }),
+    ).machines;
+    for (const [machine, classes] of Object.entries(books)) {
+      const login = classes[input.shipClass.name];
+      if (
+        sameMachine(machine, here) &&
+        login?.signedIn === false &&
+        login.unchecked !== true
+      )
+        throw new DispatchError(
+          "route_waits",
+          `${item.id} waits: its route is ${input.shipClass.name}:${model} and ${input.shipClass.name} is signed out on ${machine} (${login.detail}); sign in there and dispatch again`,
+        );
+    }
   }
 
   // A Task has one live Commander. A Task is known by its project and its id: every new
@@ -884,6 +1007,7 @@ export async function dispatchTask(
   // --- Act: from here on, a failure is undone.
   let berth: Berth;
   let action: string;
+  let startedFrom: string | undefined;
   try {
     const got = getBerth(repo, item.id, {
       ...popts,
@@ -892,6 +1016,9 @@ export async function dispatchTask(
     });
     berth = got.berth;
     action = got.action;
+    startedFrom = got.base;
+    // Origin away, or commits missing: the agent may be building on old code (task P30.SS1.SH1.T110).
+    if (got.baseNote !== undefined) warnings.push(got.baseNote);
     // A berth started from the default branch because the task's Ship is not launched is the
     // normal case for one task, so it brings no warning.
   } catch (e) {
@@ -923,6 +1050,19 @@ export async function dispatchTask(
     } catch (e) {
       warnings.push(`command guard not installed: ${problem(e)}`);
     }
+  }
+
+  // The inbox hook (task P30.SS1.SH1.T83): a message reaches the agent at its next step. Without it the message waits
+  // for the next prompt, so a failure to write it is a warning.
+  try {
+    installInboxHook({
+      berth: berth.path,
+      repo,
+      task: item.id,
+      harness: input.shipClass.name,
+    });
+  } catch (e) {
+    warnings.push(`inbox hook not installed: ${problem(e)}`);
   }
 
   // Claude Code's permission hook (task P21.SS1.SH1.T2): its permission dialogs become prompts on the Decisions
@@ -1051,6 +1191,7 @@ export async function dispatchTask(
         // The harness reads its own settings from the account's home (or CODEX_HOME), never
         // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
+        ruleCard: cardLines !== null,
         given: givenServers(input.shipClass, reaArgs.length > 0),
       });
       writeLimitsFiles(limits);
@@ -1058,7 +1199,14 @@ export async function dispatchTask(
       return fail("limits", e);
     }
   }
-  const limitsArgs = limits?.extraArgs ?? [];
+  // The owner's global instructions go off only when the brief carries the Commander's rule card
+  // (task P29.SS5.SH1.T1); with no card the launch is as it was, and they stay.
+  const launchLimits =
+    limits ??
+    (cardLines === null
+      ? undefined
+      : globalInstructionsOff(input.shipClass.name, { platform }));
+  const limitsArgs = launchLimits?.extraArgs ?? [];
 
   // A fork's arguments, from the conversation copied in for this Berth.
   let forkArgs: string[] = [];
@@ -1152,7 +1300,7 @@ export async function dispatchTask(
             ...routed?.env,
             ...localModel?.env,
           },
-          limits,
+          launchLimits,
         ),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
@@ -1165,7 +1313,7 @@ export async function dispatchTask(
                   [COMMANDER_ENV]: item.id,
                   ...local.options.env,
                 },
-                limits,
+                launchLimits,
               ),
             }),
         ...(local === undefined
@@ -1192,7 +1340,7 @@ export async function dispatchTask(
             task: item.id,
             ship,
             spacedock,
-            kind: input.kind,
+            kind,
             space,
             tab,
             show: input.show === true,
@@ -1303,11 +1451,12 @@ export async function dispatchTask(
           ...(ship === null ? {} : { ship }),
           spacedock,
           class: input.shipClass.name,
-          kind: input.kind,
+          kind,
           terminal: launched.address,
           name,
           berth: berth.path,
           branch: berth.branch,
+          commit: berth.head,
           space,
           tab,
           ...(runModel === undefined ? {} : { model: runModel }),
@@ -1322,6 +1471,8 @@ export async function dispatchTask(
             : {
                 template: input.template.template.slug,
                 template_source: input.template.source,
+                // Its outcome counts for the template's route ladder.
+                ...(onRoute ? { route_ladder: true } : {}),
                 ...((input.template.missingSkills ?? []).length === 0
                   ? {}
                   : { skills_missing: input.template.missingSkills }),
@@ -1334,12 +1485,36 @@ export async function dispatchTask(
             ? {}
             : { limits: recordedLimits(input.limits) }),
           ...(reaArgs.length === 0 ? {} : { rea: true }),
+          // Only that it had one: a resume starts it the same way. The card's text is never recorded.
+          ...(cardLines === null ? {} : { rule_card: true }),
           ...(mode === null ? {} : { permission_mode: mode }),
           machine: deps.machine ?? thisSector(),
         },
       },
       deps.ledger ?? popts,
     );
+    // The run goes on the plan, which travels, so its verdict counts on whatever machine gives it.
+    // Only a Task of a template with a ladder is marked, or one that was before: today's plans stay as they are.
+    const marked = runOf(item);
+    const laddered = input.template?.template.routes !== undefined;
+    if (laddered || marked !== undefined)
+      try {
+        await markRun(
+          repo,
+          item.id,
+          {
+            template:
+              input.template?.template.slug ?? (marked?.template as string),
+            route: `${input.shipClass.name}:${(onRoute ? model : runModel) ?? "its own model"}`,
+            counts: onRoute && laddered,
+          },
+          popts,
+        );
+      } catch (e) {
+        warnings.push(
+          `the run was not marked on the plan, so it will not count for the route ladder: ${problem(e)}`,
+        );
+      }
     event = r.record.id;
     dispatchRecord = r.record;
     if (input.localRoute !== undefined)
@@ -1391,6 +1566,28 @@ export async function dispatchTask(
     );
   }
 
+  if (unsure) {
+    const line = `${item.id} started as a scout: template ${input.template?.template.slug} can only read and the Task has no Files line, so whether it must change files is not known. If it must, add a Files line and start it with a template that can write`;
+    warnings.push(line);
+    try {
+      enqueueWake(
+        wakeQueuePaths(
+          deps.fleetHome ?? deps.sandbox?.fleetHome ?? getFleetHome(popts),
+        ),
+        {
+          id: `unsure-write-${spacedock}-${event}`,
+          ts: new Date().toISOString(),
+          spacedock,
+          state: "check",
+          line,
+          reason: "unsure-write",
+        },
+      );
+    } catch (e) {
+      warnings.push(`the First Mate was not told: ${problem(e)}`);
+    }
+  }
+
   return {
     task: item.id,
     ship,
@@ -1398,7 +1595,13 @@ export async function dispatchTask(
     address: launched.address,
     name,
     class: input.shipClass.name,
-    berth: { path: berth.path, branch: berth.branch, action },
+    berth: {
+      path: berth.path,
+      branch: berth.branch,
+      action,
+      commit: berth.head,
+      ...(startedFrom === undefined ? {} : { base: startedFrom }),
+    },
     labels,
     space,
     tab,

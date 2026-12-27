@@ -35,6 +35,7 @@ import { herdrHomeDir } from "./install.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const OWNER_INPUT_KIND = "owner.input";
 /** The backup's folder under the Herdr app home (mods write only under their own `.gen`). */
@@ -177,6 +178,7 @@ export function readFirst(dir: string): ReturnType<typeof parseBackup> {
 export function writeFirst(dir: string, v: unknown): string {
   if (!isReceipt(v) && !isInput(v))
     throw new Error("first takes one input or receipt as JSON");
+  refuseRealWrite(dir, "the owner's real inputs");
   mkdirSync(dir, { recursive: true });
   const file = joinPath(
     { platform: process.platform as Platform },
@@ -256,6 +258,41 @@ function readCopyFile(dir: string): OwnerInput[] {
 }
 
 /**
+ * Every owner input this machine holds, from the backup, the first writes, another machine's copies and the ledger of
+ * `root`, to tell whether words are the owner's (task P21.SS2.SH1.T2). A proof window's are left out as everywhere. What
+ * cannot be read is left out too: it proves nothing.
+ */
+export function inputsHere(o: {
+  root: string;
+  env?: Record<string, string | undefined>;
+  platform?: Platform;
+  home?: string;
+}): OwnerInput[] {
+  const env = o.env ?? process.env;
+  const fleetHome = getFleetHome({ env, home: o.home });
+  const dir = backupDir({ ...o, env });
+  const copies = joinPath(
+    { platform: process.platform as Platform },
+    fleetHome,
+    COPY_DIR,
+  );
+  const out: OwnerInput[] = [];
+  for (const read of [
+    () => readBackup(dir).inputs,
+    () => readFirst(copies).inputs,
+    () => readCopyFile(copies),
+    () => [...ledgerInputs(o.root).values()],
+  ])
+    try {
+      out.push(...read());
+    } catch {
+      // the other copies still tell
+    }
+  const place = { dir, env, fleetHome, root: o.root };
+  return out.filter((x) => !keptOutAsProof(x, place));
+}
+
+/**
  * The second machine's side: appends each input whose id the copy does not hold yet, reads the file back, and returns
  * every input the copy now holds.
  */
@@ -263,6 +300,7 @@ export async function receiveOwnerInputs(
   dir: string,
   inputs: Record<string, unknown>[],
 ): Promise<OwnerInput[]> {
+  refuseRealWrite(dir, "the owner's real inputs");
   mkdirSync(dir, { recursive: true });
   const file = joinPath(
     { platform: process.platform as Platform },

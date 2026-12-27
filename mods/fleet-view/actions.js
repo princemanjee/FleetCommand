@@ -8,7 +8,7 @@ import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf, agentRemoved,
   say, openPath,
-  isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
+  isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, stopTree, stopTreeSaid, saidStopped, showAgentTerminal, fmRefresh,
   askFirstmateStart, reqTime, spaceTermChoices, startFirstMate,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
@@ -143,7 +143,7 @@ function otherAgentActions(p, a) {
         { id: "chat", title: "Message it", icon: "send", sub: `@${name}, typed into its terminal`, go: () => chatWith(slug, name) },
         { id: "stop", title: "Stop", icon: "square", danger: true, sub: `ends its terminal${where ? ` ${where}` : ""}`, go: async () => {
           const err = await stopAgentTerminal(p, name, live);
-          if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+          if (err) toast(`Could not stop ${name}`, err, "error"); else { saidStopped(p, name, fm ? "firstmate sees it as finished." : ""); fmRefresh(); }
         } },
       ] : fm ? [{ id: "start", title: "Ask firstmate to start it", icon: "play",
         sub: a.startReq?.state === "pending" ? `requested ${reqTime(a.startReq)}, waiting` : "sends a start request", go: () => askFirstmateStart(p, a, "chose Start in the agent menu") }]
@@ -160,7 +160,7 @@ function otherTaskActions(p, x) {
     items: [
       { id: "open", title: "Open", icon: "check-square", go: () => { selectProject(slug, "tasks"); center(); modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(slug, x.id)); } },
       ...(pr ? [{ id: "pr", title: "Open pull request", icon: "git-merge", sub: pr.url.replace(/^https?:\/\//, ""), go: () => openPath(pr.url).catch(() => toast("Could not open the link", pr.url, "error")) }] : []),
-      ...(x.hold || x.status === "blocked" ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
+      ...((x.hold && !heldBelow(x)) || (!x.hold && x.status === "blocked") ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
       whyItem(p),
     ],
   };
@@ -213,7 +213,7 @@ async function agentActions({ slug, name }) {
       { id: "chat", title: "Chat with it", icon: "send", sub: `@${name}`, go: () => chatWith(slug, name) },
       ...(engineHas("task", "assign") ? [{ id: "task", title: "Assign task", icon: "plus", go: () => openForm("task-add", { project: slug, for: name }) }] : []),
       live
-        ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, name); run("terminal.kill", { terminal: live.address }); }) }
+        ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, name); stopTreeSaid(live.address, name, p); }) }
         : { id: "start", title: "Start", icon: "play", go: () => startAgent(p, a) },
       ...(live ? [{ id: "term", title: "Jump to terminal", icon: "terminal", go: () => showAgentTerminal(p, name, live) }] : []),
       { id: "risk", title: "Risk level", icon: "shield", sub: RISKS.find((r) => r[0] === risk)?.[1] ?? risk, children: async () => ({
@@ -229,7 +229,7 @@ async function agentActions({ slug, name }) {
         // Ended first, in the same turn as the click: this menu closes as it runs, and a command sent after the
         // fleetctl call came back was lost (the roster row went, the terminal stayed).
         const term = liveAgent(p, name) ?? live;
-        if (term && !demo()) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
+        if (term && !demo()) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, name)); stopTreeSaid(term.address, name); }
         // Once fleetctl confirms it, the agent leaves every list at once, and no answer read before can bring it back.
         if (await change(["agent", "rm", name], { p: slug }, `Removed ${name}`) && !demo()) agentRemoved(p.fleet, name);
       } },
@@ -311,11 +311,11 @@ async function looseActions({ slug }) {
     items: [
       { id: "chat", title: "Chat", icon: "send", go: () => chatWith(slug) },
       { id: "access", title: "Machine access", icon: "server", go: () => { selectProject(slug, "overview"); center(); } },
-      ...(live ? [{ id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, a.name); run("terminal.kill", { terminal: live.address }); }) }] : []),
+      ...(live ? [{ id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, a.name); stopTreeSaid(live.address, a.name); }) }] : []),
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rm", title: "Delete", icon: "x", danger: true, go: async () => {
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${a.name}`)) || demo()) return;
-        if (live) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, a.name)); run("terminal.kill", { terminal: live.address }); }
+        if (live) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, a.name)); stopTreeSaid(live.address, a.name); }
         const rest = (await listProjects()).filter((x) => !x.loose);
         selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
       } },
@@ -331,5 +331,6 @@ export function openActions(ref) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./actions.js";
+import { heldBelow } from "./counts.js";
 import { registerMod, modOf } from "./modreg.js";
 registerMod("actions", SELF_MOD);

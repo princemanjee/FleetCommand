@@ -2,23 +2,38 @@
 // with real clicks, drags and keys (dev/hidden-input.ps1, Windows). The owner's window, plan and pointer are not touched.
 //   bun dev/p30-t62-plan-edit-window.ts <out folder> <steps folder>
 // It opens the window, then runs each <steps folder>/<n>.steps in turn (n from 1) and writes what came of it to <n>.done,
+// (T62_SIZE=900x800 opens it at that size)
 // until a line says `end` or ten minutes pass with nothing to do. A line is one step:
+// (T62_FROM=<folder of another fleet-view> draws with that one, to compare)
 //   do <command>          a command of the app, as `herdr-app do` takes it
 //   shot <name>           the window's frame, to <out>/<name>.png
 //   wait <ms>             with a frame asked for meanwhile: a window nobody sees draws only when asked
 //   fc <args as JSON>     fleetctl on the throwaway fleet; the project's folder is {root}
 //   expect <id> <field> <JSON value>   what the plan's own file holds
 //   order <parent or -> <ids,...>      the siblings as `plan list` gives them
-//   restart               the window closed and opened again
+//   restart [layout]      the window closed and opened again; with a layout, it comes back in it (else fleet-view)
+//   after <s>             wait until <s> seconds after the last restart was asked for
+// (T62_CHAT=1, with --live: a throwaway FleetCommand with the First Mate's conversation, and a stand-in First Mate in its space)
 //   install               the mods as they are now put in (then restart)
 //   lag <ms>              (--live) how far the live store is behind the plan's file;   store off | on;   phase <word>
+//   machine off | on      (--live) the stand-in machine "mac" is not heard from and takes no command;   on: it is back
+//   slow <ms>             each save waits this long first (0: none)
+//   look <layout> [theme] fleet-view or fleet-view-lcars, with a theme of Herdr's (hyper-view-dark)
+//   size <width> <height>  the window closed and opened again at that size
+//   agent <name> <task or -> <role> <state>   (--live) an agent of Harbour: a real process that does nothing and says its state
+// (T62_CROWD=1, with --live: the store also holds test/big-fleet.ts from the start: 9 more machines, 12 projects, 300 agents, 40 running)
+//   draws <word>          how many of the sidebar's draws began, ended and how long they took since the last look at them
+//   until <n>             wait (60 s at most) until the sidebar lists n spacedocks
+//   shared <key>          what the window shares under that key (mp.live, mp.projBuilt)
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -26,8 +41,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { bigFleet, machineNames } from "../test/big-fleet.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
 if (process.platform !== "win32")
@@ -36,12 +52,22 @@ const out = resolve(process.argv[2] ?? "p30-t62-shots");
 const steps = resolve(process.argv[3] ?? join(out, "steps"));
 mkdirSync(out, { recursive: true });
 mkdirSync(steps, { recursive: true });
-const root = realpathSync(mkdtempSync(join(tmpdir(), "ft62-")));
+// The pictures show paths: the system's temporary folder has no user's name in its own.
+const root = realpathSync(
+  mkdtempSync(join(process.env.SystemRoot ?? "C:\\Windows", "Temp", "ft62-")),
+);
 const appHome = mkdtempSync(join(tmpdir(), "fh-t62-"));
 const input = join(root, "input");
 const fleetHome = join(root, "fh");
 const proj = join(root, "Harbour");
-for (const d of [input, fleetHome, proj]) mkdirSync(d);
+// (--live) A second project, on a machine called "mac" that does not exist: the live store lists it there, and the window's
+// own copy of the mod sends what is meant for that machine to this folder. It shows the pages; it does not prove the wire.
+const away = join(root, "Lighthouse");
+const slowFile = join(root, "slow.txt");
+const offFile = join(root, "mac-off.txt");
+for (const d of [input, fleetHome, proj, away]) mkdirSync(d);
+writeFileSync(slowFile, "0");
+writeFileSync(offFile, "");
 
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
@@ -51,6 +77,23 @@ const hc = spawnSync("where", ["hc"], { encoding: "utf8" })
   ?.trim() as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const core = startCore(hc, fleetHome);
+// The core takes its name from its own file when it starts: the pictures do not show this computer's.
+{
+  const at = join(
+    (core.env.LOCALAPPDATA ?? core.env.XDG_STATE_HOME) as string,
+    "herdr-core",
+  );
+  const file = readdirSync(at, { recursive: true })
+    .map((x) => join(at, String(x)))
+    .find((x) => basename(x) === "core.json");
+  if (file === undefined) throw new Error(`no core.json under ${at}`);
+  const server = (what: string) =>
+    spawnSync(hc, ["server", what], { env: core.env, windowsHide: true });
+  server("stop");
+  const was = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...was, name: "harbour-pc" }));
+  if (server("start").status !== 0) throw new Error("the core did not start");
+}
 const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
 const run = (a: string[]) =>
   spawnSync(app, a, {
@@ -120,6 +163,14 @@ function plan(): void {
     }),
   );
   must("plan", "import", file, "--root", proj);
+  if (!live) return;
+  // The other project's plan is the same under its own name.
+  const own = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(
+    file,
+    JSON.stringify({ ...own, project: "Lighthouse", title: "Lighthouse" }),
+  );
+  must("plan", "import", file, "--root", away);
 }
 const planFile = join(proj, ".fleet", "ledger", "plan.json");
 const inPlan = (id: string): Record<string, unknown> =>
@@ -132,8 +183,39 @@ const inPlan = (id: string): Record<string, unknown> =>
  * watcher's own functions, `feedLag` ms behind the plan's file: the older copy an edit must stand over.
  */
 const live = process.argv.includes("--live");
+/** What the chats hold, so that an empty one shows: Harbour's team, and (T62_CHAT) the First Mate's in FleetCommand. */
+const fmDock = join(root, "FleetCommand");
+const TALK: [string, string, string, string][] = [
+  ["Harbour", "ty", "first-mate", "Is the pier drawn yet?"],
+  ["Harbour", "first-mate", "admiral", "Nearly: the depth is measured."],
+  ["Harbour", "ty", "first-mate", "Paint it blue when it is."],
+  ["Harbour", "first-mate", "admiral", "Blue it is, Fleet Admiral."],
+];
+if (process.env.T62_CHAT)
+  for (const n of [1, 2, 3])
+    TALK.push(
+      ["FleetCommand", "ty", "first-mate", `Question ${n}: what is running?`],
+      [
+        "FleetCommand",
+        "first-mate",
+        "admiral",
+        `Answer ${n}: three agents are at work.`,
+      ],
+    );
 const PASSWORD_LINE = "password: () => readSecretValue(SECRET_WINDOW)";
+const URGENT_LINE =
+  'const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];\n  const all = [...prefix, ...(positional ?? []).map(String)];\n  if (write)';
+const SLOW_LINE = `  if (write) await sleepMs(Number(await readTextFile(${JSON.stringify(slowFile)}).catch(() => 0)) || 0);`;
+// The machine away: herdr-core says so at once, for a command and for a file.
+const isOff = `String(await readTextFile(${JSON.stringify(offFile)}).catch(() => "")).trim() === "off"`;
+const OFF_LINE = `  if (!isLocalFleet(fleet) && ${isOff}) return { ok: false, out: "", json: null, err: "mac is not connected", error: { kind: "unavailable", message: "mac is not connected" } };`;
+const READ_ON_LINE =
+  'r = await hc(["file", "read", ...(machine ? ["--on", String(machine)] : []), String(path)]);';
 let feedLag = 1000;
+let putAgent: ((task: string, name: string) => void) | undefined;
+let macHeardAt: number | null = null; // when it was last heard from, once it is off
+let beatNow: (() => void) | undefined;
+let crowd: (() => void) | undefined;
 let storeOff: (() => void) | undefined;
 let storeOn: (() => void) | undefined;
 async function startStore(): Promise<void> {
@@ -212,26 +294,158 @@ async function startStore(): Promise<void> {
       remote: "",
     } as Parameters<typeof dockPassChanges>[1]),
   );
-  let had: unknown = null;
-  const feed = (text: string) => {
+  const there = { machine: "mac", spacedock: "Lighthouse" };
+  apply(
+    dockPassChanges(there, {
+      name: "Lighthouse",
+      path: away,
+      portable: "~/Lighthouse",
+      remote: "",
+    } as Parameters<typeof dockPassChanges>[1]),
+  );
+  const had: Record<string, unknown> = {};
+  const feed = (text: string, at = where) => {
     const plan = JSON.parse(text);
-    apply(planChanges(where, had, plan));
-    had = plan;
+    apply(planChanges(at, had[at.spacedock] ?? null, plan));
+    had[at.spacedock] = plan;
     for (const c of sums.changes())
       if (c.op === "put") store.put(c.bucket, c.key, c.value);
     sums.sent();
   };
   let seen = readFileSync(planFile, "utf8");
   feed(seen);
-  const beat = () =>
-    store.put("fleet", `${machine}._.machine`, {
-      reachable: true,
-      version: getVersion(),
-      os: "windows",
-      watcher: { lastPassAt: new Date().toISOString() },
-    });
+  const { recordChanges, liveKey } = await import("../src/livestore-keys.ts");
+  const { ledgerPath, readLedger } = await import("../src/ledger.ts");
+  for (const [name, at] of [
+    ["Harbour", proj],
+    ...(process.env.T62_CHAT ? [["FleetCommand", fmDock]] : []),
+  ] as [string, string][]) {
+    const of = { machine, spacedock: name };
+    if (at !== proj)
+      apply(
+        dockPassChanges(of, {
+          name,
+          path: at,
+          portable: `~/${name}`,
+          remote: "",
+        } as Parameters<typeof dockPassChanges>[1]),
+      );
+    for (const r of readLedger(ledgerPath(at)).records)
+      for (const c of recordChanges(of, r))
+        if (c.op === "append") store.log(liveKey(of, r.id), c.value);
+  }
+  const awayFile = join(away, ".fleet", "ledger", "plan.json");
+  let seenAway = readFileSync(awayFile, "utf8");
+  feed(seenAway, there);
+  putAgent = (task, name) => {
+    const key = `${machine}.Harbour.${task}`;
+    const at = new Date().toISOString();
+    const row = {
+      id: task,
+      task,
+      name,
+      class: "claude-code",
+      role: "commander",
+      rank: "build",
+      at,
+      live: { status: "working", at },
+    };
+    store.put("agents", key, row);
+    sums.note("agents", key, row);
+    for (const c of sums.changes())
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+    sums.sent();
+  };
+  const boxes: string[] = [];
+  crowd = () => {
+    const { projects, terminals } = bigFleet();
+    const runs = new Map(terminals.map((t) => [t.address, t.status]));
+    const at = new Date().toISOString();
+    boxes.push(...machineNames.slice(1));
+    beat();
+    for (const p of projects) {
+      // The two of this machine go to the last one: here the core says who runs, and it has no terminals of theirs.
+      const box = p.fleet === "local" ? (boxes.at(-1) as string) : p.fleet;
+      const of = { machine: box, spacedock: p.name };
+      apply(
+        dockPassChanges(of, {
+          name: p.name,
+          path: p.path,
+          portable: `~/${p.name}`,
+          remote: "",
+        } as Parameters<typeof dockPassChanges>[1]),
+      );
+      const items = [
+        { id: "P1", level: "epic", parent: null, title: `All of ${p.name}` },
+        { id: "P1.SS1", level: "feature", parent: "P1", title: "One part" },
+        { id: "P1.SS1.SH1", level: "sprint", parent: "P1.SS1", title: "First" },
+        ...p.tasks.map((t: { status: string }, i: number) => ({
+          ...t,
+          id: `P1.SS1.SH1.T${i + 1}`,
+          parent: "P1.SS1.SH1",
+          ref: i + 1,
+          after: [],
+          priority: "normal",
+        })),
+      ];
+      apply(
+        planChanges(of, null, {
+          project: p.name,
+          title: p.name,
+          items: items.map((x) => ({ status: "doing", desc: "", ...x })),
+        }),
+      );
+      for (const [i, a] of p.agents.entries()) {
+        const status = runs.get(a.address);
+        const task = `P1.SS1.SH1.T${i + 1}`;
+        const key = `${box}.${p.name}.${task}`;
+        const row = {
+          id: task,
+          task,
+          name: `cmd-${task.toLowerCase()}`,
+          class: "claude-code",
+          role: "commander",
+          rank: "build",
+          at,
+          ...(status
+            ? {
+                live: { status, at },
+                terminal: String(a.address).split("/").at(-1),
+              }
+            : {}),
+          ...(a.asleep ? { asleep: true, sleptAt: a.asleepSince } : {}),
+        };
+        store.put("agents", key, row);
+        sums.note("agents", key, row);
+      }
+    }
+    for (const c of sums.changes())
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+    sums.sent();
+  };
+  const beat = () => {
+    for (const m of [machine, "mac", ...boxes])
+      store.put("fleet", `${m}._.machine`, {
+        reachable: true,
+        version: getVersion(),
+        os: m === "mac" ? "macos" : "windows",
+        watcher: {
+          lastPassAt: new Date(
+            m === "mac" ? (macHeardAt ?? Date.now()) : Date.now(),
+          ).toISOString(),
+        },
+      });
+  };
   beat();
+  beatNow = beat;
   setInterval(beat, 5000).unref();
+  setInterval(() => {
+    const now = readFileSync(awayFile, "utf8");
+    if (now !== seenAway) {
+      seenAway = now;
+      setTimeout(() => feed(now, there), feedLag);
+    }
+  }, 250).unref();
   setInterval(() => {
     let text = seen;
     try {
@@ -258,6 +472,29 @@ function install(): void {
     ask: () => false,
   });
   if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
+  if (process.env.T62_FROM)
+    cpSync(process.env.T62_FROM, join(appHome, "mods", "fleet-view"), {
+      recursive: true,
+      force: true,
+    });
+  const lib = join(appHome, "mods", "fleet-view", "lib.js");
+  let words = readFileSync(lib, "utf8");
+  for (const [from, to] of [
+    [
+      URGENT_LINE,
+      `${OFF_LINE}\n${SLOW_LINE}\n  const prefix = [];\n  const all = (positional ?? []).map(String);\n  if (write)`,
+    ],
+    [
+      READ_ON_LINE,
+      `if (machine && ${isOff}) return { ok: false, offline: true, err: "mac is not connected" };\n    r = await hc(["file", "read", String(path)]);`,
+    ],
+  ] as const) {
+    if (words.split(from).length !== 2)
+      throw new Error(`lib.js has no longer one line: ${from}`);
+    words = words.replace(from, () => to);
+  }
+  writeFileSync(lib, words);
+  timeDraws();
   if (!live) return;
   // The stand-in asks for no password: this window's own copy of the mod is given a made-up one, so the owner's is never read.
   const f = join(appHome, "mods", "fleet-view", "livestart.js");
@@ -273,23 +510,94 @@ function install(): void {
   );
 }
 
+/** This window's own copy of the sidebar writes down when each of its draws began and how long it took, 20 to a file. */
+function timeDraws(): void {
+  const f = join(appHome, "mods", "fleet-view", "sidebar.js");
+  const text = readFileSync(f, "utf8");
+  const from = "  render(cx) {\n    const t = theme();";
+  if (text.split(from).length !== 2)
+    throw new Error("the sidebar draws in another way now");
+  const to = JSON.stringify(join(appHome, "draws"));
+  writeFileSync(
+    f,
+    `import * as LIBNS from "./lib.js";\n${text.replace(
+      from,
+      () => `  render(cx) {
+    const D = (globalThis.__t62 ??= { began: 0, ms: [], n: 0, parts: {} });
+    D.began++;
+    const at = Date.now();
+    const el = this.renderNow(cx);
+    D.ms.push(Date.now() - at);
+    if (D.ms.length >= 20) { const L = liveProjectsNow(), C = crewNow(L); const { liveValues, liveUsable, projectsBuildWanted, liveProjectsBuilt } = LIBNS; const V = liveValues(); D.lists = { all: V.size(), listings: V.keys("spacedocks").filter((k) => k.endsWith(".listing")).length, machines: V.keys("fleet").length, usable: liveUsable(), wanted: projectsBuildWanted(), built: liveProjectsBuilt(), names: L.map((p) => p.name).join(), own: this.projects.length, live: L.length, agents: L.reduce((n, p) => n + p.agents.length, 0), running: C.running.length, old: C.away.map((m) => (m.old ? "old " : "away ") + m.machine + " " + m.rows.length), ended: C.ended.length, asleep: C.asleep.length }; const said = JSON.stringify(D), n = ++D.n; D.began = 0; D.ms = []; D.parts = {}; Promise.resolve().then(() => writeDraws(${to} + "-" + at + "-" + n + ".json", said)).catch(() => {}); }
+    return el;
+  }
+  renderNow(cx) {
+    const t = theme();`,
+    )}
+import { writeTextFile as writeDraws } from "herdr";
+for (const k of ["syncMode", "takeFocus", "activityBar", "build", "row", "addOf"]) {
+  const was = Sidebar.prototype[k];
+  if (was) Sidebar.prototype[k] = function (...a) {
+    const at = Date.now();
+    try { return was.apply(this, a); } finally { const P = globalThis.__t62?.parts; if (P) P[k] = (P[k] ?? 0) + Date.now() - at; }
+  };
+}
+`,
+  );
+}
+const drawsRead = new Set<string>();
+function draws(): string {
+  let began = 0;
+  let lists: unknown = null;
+  const ms: number[] = [];
+  const parts: Record<string, number> = {};
+  for (const x of readdirSync(appHome).sort()) {
+    if (!/^draws-.*\.json$/.test(x) || drawsRead.has(x)) continue;
+    drawsRead.add(x);
+    const d = JSON.parse(readFileSync(join(appHome, x), "utf8"));
+    began += d.began;
+    lists = d.lists;
+    ms.push(...d.ms);
+    for (const [k, v] of Object.entries(d.parts))
+      parts[k] = (parts[k] ?? 0) + (v as number);
+  }
+  ms.sort((a, b) => a - b);
+  const at = (q: number) => ms[Math.min(ms.length - 1, (ms.length * q) | 0)];
+  return `${JSON.stringify(lists)}\n    sidebar draws: ${began} began, ${ms.length} ended, ${began - ms.length} cut off; middle ${at(0.5)} ms, 95% ${at(0.95)} ms, worst ${at(1)} ms; of a draw's ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms on average: ${Object.entries(
+    parts,
+  )
+    .map(([k, v]) => `${k} ${(v / ms.length).toFixed(1)}`)
+    .join(", ")}`;
+}
+
 let win: ProofWindow | undefined;
 let inputs = 0;
-async function open(): Promise<void> {
+let openedAt = 0;
+let helper: Promise<void> = Promise.resolve();
+const said = (argv: string[]) =>
+  Bun.spawn(argv, {
+    env: env as Record<string, string>,
+    stdout: "ignore",
+    stderr: "ignore",
+    windowsHide: true,
+  }).exited;
+async function open(layout = "fleet-view"): Promise<void> {
   const name = `fc-proof-t62-${process.pid}-${Date.now().toString(36)}`;
+  openedAt = Date.now();
   win = openProofWindow({ app, env, appHome, name });
-  for (let i = 0; run(["status"]).status !== 0; i++) {
+  // None of this stops this program: the stand-in store in it answers the window from its first second.
+  for (let i = 0; (await said([app, "status"])) !== 0; i++) {
     if (i > 100) throw new Error("no window");
-    await sleep(300);
+    await sleep(100);
   }
-  run(["do", "layout.switch", "--name", "fleet-view"]);
+  await said([app, "do", "layout.switch", "--name", layout]);
   const folder = join(input, name);
   mkdirSync(folder);
   inputs = 0;
   inputTo = folder;
-  const r = spawnSync(
+  helper = said([
     "pwsh",
-    [
+    ...[
       "-NoProfile",
       "-File",
       join(top, "dev", "hidden-desktop.ps1"),
@@ -302,12 +610,15 @@ async function open(): Promise<void> {
       String(win.pid),
       folder,
     ],
-    { encoding: "utf8", windowsHide: true, timeout: 30_000 },
-  );
-  if (r.status !== 0) throw new Error(`input: ${r.stderr}`);
+  ]).then((code) => {
+    if (code !== 0) throw new Error(`the input helper ended with ${code}`);
+  });
+  helper.catch(() => {});
 }
 let inputTo = "";
 async function hand(line: string): Promise<string> {
+  if (inputTo === "") return "no window to work in";
+  await helper;
   const n = ++inputs;
   const tmp = join(inputTo, `${n}.tmp`);
   writeFileSync(tmp, `${line}\n`);
@@ -328,8 +639,15 @@ async function close(): Promise<void> {
   await sleep(500);
 }
 const frame = () => run(["shot", join(root, "scratch.png")]);
+/** The stand-in store lives in this program: a frame is asked for without stopping it, or the window waits for its values. */
 async function wait(ms: number): Promise<void> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) frame();
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150))
+    await Bun.spawn([app, "shot", join(root, "scratch.png")], {
+      env: env as Record<string, string>,
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    }).exited;
 }
 
 let failed = 0;
@@ -360,11 +678,13 @@ async function step(line: string): Promise<string> {
     case "expect": {
       const [id, field, ...v] = more;
       const want = JSON.parse(v.join(" "));
-      const have = inPlan(id as string)[field as string] ?? null;
-      return check(
-        JSON.stringify(have) === JSON.stringify(want),
-        `${id} ${field} = ${JSON.stringify(have)}`,
-      );
+      const now = () => inPlan(id as string)[field as string] ?? null;
+      const right = () => JSON.stringify(now()) === JSON.stringify(want);
+      // A busy computer takes some seconds for one save.
+      for (const end = Date.now() + 15_000; !right() && Date.now() < end; )
+        await wait(300);
+      const have = now();
+      return check(right(), `${id} ${field} = ${JSON.stringify(have)}`);
     }
     case "order": {
       const [parent, want] = more;
@@ -380,8 +700,11 @@ async function step(line: string): Promise<string> {
       return "";
     case "restart":
       await close();
-      await open();
+      await open(rest || undefined);
       return "";
+    case "after":
+      await wait(openedAt + Number(rest) * 1000 - Date.now());
+      return `${((Date.now() - openedAt) / 1000).toFixed(1)} s`;
     case "lag":
       feedLag = Number(rest);
       return "";
@@ -394,6 +717,102 @@ async function step(line: string): Promise<string> {
       const at = JSON.parse(readFileSync(f, "utf8"))["mp.live"]?.phase ?? null;
       return check(at === rest, `the live store is ${at}`);
     }
+    case "until": {
+      // What the sidebar listed at its last 20 draws (timeDraws).
+      const listed = () => {
+        const last = readdirSync(appHome)
+          .filter((x) => x.startsWith("draws-"))
+          .sort()
+          .at(-1);
+        try {
+          return JSON.parse(readFileSync(join(appHome, last as string), "utf8"))
+            .lists;
+        } catch {
+          return null;
+        }
+      };
+      const from = Date.now();
+      while ((listed()?.live ?? 0) < Number(rest) && Date.now() - from < 60000)
+        await wait(1000);
+      const l = listed();
+      return check(
+        (l?.live ?? 0) >= Number(rest),
+        `after ${Math.round((Date.now() - from) / 1000)} s the sidebar lists ${JSON.stringify(l)}`,
+      );
+    }
+    case "shared": {
+      const all = JSON.parse(
+        readFileSync(join(appHome, "shared.json"), "utf8"),
+      );
+      return `${rest}: ${JSON.stringify(all[rest] ?? null)}`;
+    }
+    case "machine":
+      macHeardAt = rest === "off" ? Date.now() - 20 * 60_000 : null;
+      writeFileSync(offFile, rest);
+      beatNow?.();
+      return "";
+    case "slow":
+      writeFileSync(slowFile, rest);
+      return "";
+    case "look": {
+      const [layout, theme] = more as [string, string | undefined];
+      const f = join(appHome, "layouts", `${layout}.json`);
+      if (theme)
+        writeFileSync(
+          f,
+          JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), theme }),
+        );
+      // Switched away first: the layout already on screen is not read again.
+      const other = layout === "fleet-view" ? "fleet-view-lcars" : "fleet-view";
+      run(["do", "layout.switch", "--name", other]);
+      await wait(700);
+      const r = run(["do", "layout.switch", "--name", layout]);
+      return r.status === 0 ? "" : `${r.stdout}${r.stderr}`.trim();
+    }
+    case "size":
+      await close();
+      writeFileSync(
+        join(appHome, "window.json"),
+        JSON.stringify({
+          state: "windowed",
+          bounds: [0, 0, ...more.map(Number)],
+        }),
+      );
+      await open();
+      return "";
+    case "agent": {
+      const [name, task, role, state] = more as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      const labels = {
+        "fleet.class": "claude-code",
+        "fleet.role": role,
+        "fleet.model": "claude-opus-5-6",
+        ...(task === "-"
+          ? {}
+          : { "fleet.task": task, "fleet.spacedock": "Harbour" }),
+      };
+      const r = spawnSync(
+        hc,
+        [
+          ...["run", "--bg", "--json", "--no-parent", "--name", name],
+          ...Object.entries(labels).flatMap(([k, v]) => [
+            "--label",
+            `${k}=${v}`,
+          ]),
+          ...["--", "pwsh", "-NoProfile", "-Command"],
+          `[Console]::Write([char]27 + ']7501;state=${state}' + [char]7); Start-Sleep 900`,
+        ],
+        { env: core.env, encoding: "utf8", timeout: 30_000, windowsHide: true },
+      );
+      if (task !== "-") putAgent?.(task, name);
+      return check(r.status === 0, `${name} ${r.stderr}`.trim());
+    }
+    case "draws":
+      return `${rest}: ${draws()}`;
     case "away":
       renameSync(planFile, `${planFile}.away`);
       mkdirSync(planFile); // a folder of its name: neither read nor written
@@ -419,8 +838,65 @@ try {
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "start");
   must("commission", proj);
+  if (live)
+    for (const a of [
+      ["init", "-q", "-b", "main"],
+      ["commit", "-q", "--allow-empty", "-m", "start"],
+    ])
+      spawnSync("git", ["-c", "user.email=p@x", "-c", "user.name=p", ...a], {
+        cwd: away,
+        windowsHide: true,
+      });
+  if (live) {
+    must("commission", away);
+    // That project is the other machine's alone: this computer's own list does not have it.
+    const { readSpacedockRegistry, writeSpacedockRegistry } = await import(
+      "../src/fleet-home.ts"
+    );
+    writeSpacedockRegistry(
+      fleetHome,
+      readSpacedockRegistry(fleetHome).filter((x) => x.name !== "Lighthouse"),
+    );
+  }
   plan();
+  if (process.env.T62_CHAT) {
+    mkdirSync(fmDock);
+    spawnSync("git", ["init", "-q", "-b", "main"], {
+      cwd: fmDock,
+      windowsHide: true,
+    });
+    must("commission", fmDock);
+    const firstMate = join(root, "First Mate");
+    mkdirSync(firstMate);
+    const r = spawnSync(
+      hc,
+      [
+        ...["run", "--bg", "--json", "--no-parent", "--name", "first-mate"],
+        ...["--label", "fleet.role=first-mate"],
+        ...["--label", "herdr.space=fleet-hq"],
+        ...["--label", "herdr.tab=first-mate"],
+        ...["--label", "fleet.class=claude-code"],
+        ...["--", "pwsh", "-NoProfile", "-Command"],
+        "[Console]::Write([char]27 + ']7501;state=idle' + [char]7); Start-Sleep 900",
+      ],
+      {
+        cwd: firstMate,
+        env: core.env,
+        encoding: "utf8",
+        timeout: 30_000,
+        windowsHide: true,
+      },
+    );
+    if (r.status !== 0) throw new Error(`the First Mate: ${r.stderr}`);
+  }
+  // The throwaway ledgers' lines, the owner's too: `fleetctl say` lets no agent's shell speak as the owner.
+  process.env.FLEET_HOME = fleetHome;
+  const { say } = await import("../src/mailbox.ts");
+  if (live)
+    for (const [dock, from, to, text] of TALK)
+      await say(join(root, dock), from, to, text);
   if (live) await startStore();
+  if (process.env.T62_CROWD) crowd?.();
   install();
   writeFileSync(
     join(appHome, "shared.json"),
@@ -428,7 +904,14 @@ try {
   );
   writeFileSync(
     join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1200] }),
+    JSON.stringify({
+      state: "windowed",
+      bounds: [
+        0,
+        0,
+        ...(process.env.T62_SIZE ?? "1900x1200").split("x").map(Number),
+      ],
+    }),
   );
   await open();
   console.log(`ready ${root} ${appHome}`);
@@ -458,6 +941,9 @@ try {
     n++;
     idle = Date.now();
   }
+} catch (e) {
+  console.log(`error: ${e instanceof Error ? e.message : String(e)}`);
+  process.exitCode = 1;
 } finally {
   await close().catch(() => {});
   core.stop();

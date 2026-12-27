@@ -29,9 +29,10 @@ import {
   scriptCycle,
 } from "../src/merge-guard.ts";
 import { acceptItem, addItem } from "../src/plan-store.ts";
-import { processAlive, processTreeEnd } from "../src/proc.ts";
+import { processTreeEnd } from "../src/proc.ts";
 import { launchShip } from "../src/ship.ts";
 import { mergeTask } from "../src/ship-merge.ts";
+import { type Noted, notedIn, noteSelf, stillRuns } from "./same-process.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-guard-")));
@@ -129,7 +130,10 @@ async function repoWith(
     title: "Add a file",
     desc,
   });
-  await acceptItem(repo, "t1", "accepted for the test");
+  // The work is committed after this, so the accept is dated later than it (task P29.SS2.SH1.T1).
+  await acceptItem(repo, "t1", "accepted for the test", {
+    planNow: () => new Date(Date.now() + 3_600_000),
+  });
   if (launch) await launchShip(repo, "s1");
   return repo;
 }
@@ -1095,23 +1099,20 @@ describe("merge check refuses script cycles and kills timed-out process trees (B
     const repo = await repoWith("", false, {
       "package.json": `${JSON.stringify({ name: "hang", scripts: { check: "bun hang.js" } }, null, 2)}\n`,
       "grandchild.js": [
-        'const fs = require("node:fs");',
-        `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+        noteSelf(pidFile),
         "setInterval(() => {}, 1000);",
         "",
       ].join("\n"),
       "child.js": [
-        'const fs = require("node:fs");',
         'const { spawn } = require("node:child_process");',
-        `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+        noteSelf(pidFile),
         'spawn(process.execPath, ["grandchild.js"], { stdio: "inherit", windowsHide: true });',
         "setInterval(() => {}, 1000);",
         "",
       ].join("\n"),
       "hang.js": [
-        'const fs = require("node:fs");',
         'const { spawn } = require("node:child_process");',
-        `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+        noteSelf(pidFile),
         'spawn(process.execPath, ["child.js"], { stdio: "inherit", windowsHide: true });',
         "setInterval(() => {}, 1000);",
         "",
@@ -1120,14 +1121,8 @@ describe("merge check refuses script cycles and kills timed-out process trees (B
     });
     work(repo, { "one.txt": "1\n" });
     const before = git(repo, "rev-parse", "main");
-    const readPids = (): number[] =>
-      existsSync(pidFile)
-        ? readFileSync(pidFile, "utf8")
-            .trim()
-            .split(/\r?\n/)
-            .filter(Boolean)
-            .map(Number)
-        : [];
+    const noted = (): Noted[] =>
+      existsSync(pidFile) ? notedIn(readFileSync(pidFile, "utf8")) : [];
     try {
       let err: Error | undefined;
       try {
@@ -1143,11 +1138,10 @@ describe("merge check refuses script cycles and kills timed-out process trees (B
       expect(worktrees(repo)).toBe(2);
       expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
 
-      const pids = readPids();
-      expect(pids.length).toBeGreaterThanOrEqual(3);
-      for (const pid of pids) expect(processAlive(pid)).toBe(false);
+      expect(noted().length).toBeGreaterThanOrEqual(3);
+      expect(noted().filter(stillRuns)).toEqual([]);
     } finally {
-      for (const pid of readPids()) processTreeEnd(pid);
+      for (const p of noted()) if (stillRuns(p)) processTreeEnd(p.pid);
     }
   });
 
@@ -1155,8 +1149,7 @@ describe("merge check refuses script cycles and kills timed-out process trees (B
     const pidFile = join(base, `stray-pid-${n}.txt`);
     const repo = await repoWith("", false, {
       "sleeper.js": [
-        'const fs = require("node:fs");',
-        `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+        noteSelf(pidFile),
         "setInterval(() => {}, 1000);",
         "",
       ].join("\n"),
@@ -1171,6 +1164,8 @@ describe("merge check refuses script cycles and kills timed-out process trees (B
       ].join("\n"),
     });
     const head = git(repo, "rev-parse", "HEAD");
+    const noted = (): Noted[] =>
+      existsSync(pidFile) ? notedIn(readFileSync(pidFile, "utf8")) : [];
     try {
       const outcome = await runRepoCheck(
         repo,
@@ -1186,15 +1181,10 @@ describe("merge check refuses script cycles and kills timed-out process trees (B
         ok: true,
         steps: ["bun spawn-stray.js"],
       });
-      expect(existsSync(pidFile)).toBe(true);
-      const strayPid = Number(readFileSync(pidFile, "utf8").trim());
-      expect(strayPid).toBeGreaterThan(0);
-      expect(processAlive(strayPid)).toBe(false);
+      expect(noted().length).toBe(1);
+      expect(noted().filter(stillRuns)).toEqual([]);
     } finally {
-      if (existsSync(pidFile)) {
-        const pid = Number(readFileSync(pidFile, "utf8").trim());
-        if (pid > 0) processTreeEnd(pid);
-      }
+      for (const p of noted()) if (stillRuns(p)) processTreeEnd(p.pid);
     }
   });
 });

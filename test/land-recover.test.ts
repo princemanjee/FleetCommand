@@ -38,7 +38,11 @@ import {
 import { runLandCommand } from "../src/land-cli.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { readMergeTree } from "../src/merge-tree.ts";
-import { MERGE_DRIVER, serializeShared } from "../src/plan-share.ts";
+import {
+  MERGE_DRIVER,
+  SHARED_PLAN_REL,
+  serializeShared,
+} from "../src/plan-share.ts";
 import {
   acceptItem,
   addItem,
@@ -221,7 +225,7 @@ describe("the plan's merge message stays out of the merge", () => {
           ...plan,
           items: plan.items.map((i) => (i.id === id ? { ...i, title } : i)),
         });
-      const file = ".fleet-plan/plan.json";
+      const file = SHARED_PLAN_REL;
       commitOnMain(dir, {
         ".fleet-plan/.gitattributes": `plan.json merge=${MERGE_DRIVER}\n`,
         [file]: serializeShared(plan),
@@ -229,6 +233,7 @@ describe("the plan's merge message stays out of the merge", () => {
       // The branch starts again from here, so both sides change one common plan.
       git(dir, "branch", "-f", "fleet/cmd/T1", "main");
       commitOn(dir, { "T1.txt": "T1\n", [file]: withTitle("F1", "branch F") });
+      await acceptItem(dir, "T1", "good work");
       commitOnMain(dir, { [file]: withTitle("P1", "main P") });
 
       // What git itself hands the landing: only this fleetctl's driver leaves the id first.
@@ -351,6 +356,7 @@ describe("a catch-up worker that finished unseen", () => {
   async function catchingUp(s = stubs()): Promise<string> {
     const dir = await repo();
     commitOn(dir, { "shared.txt": "branch side\n" });
+    await acceptItem(dir, "T1", "good work");
     commitOnMain(dir, { "shared.txt": "main side\n" });
     await enqueueLanding(dir, "T1", s);
     expect((await runLandQueue(dir, s)).catchingUp).toHaveLength(1);

@@ -236,6 +236,36 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/fonts/OFL.txt
   - docs/assets/fonts/Antonio-Bold.ttf, docs/assets/fonts/Antonio-Regular.ttf and docs/assets/fonts/OFL.txt (the same files, for the GitHub Pages docs site)
 
+### React and ReactDOM
+
+- Project: React
+- Upstream: https://github.com/facebook/react (npm packages `react` and `react-dom`, version 18.3.1)
+- License: MIT
+- Upstream License File: https://github.com/facebook/react/blob/main/LICENSE
+- Copyright: (c) Facebook, Inc. and its affiliates
+- Files Carried:
+  - assets/ds/vendor/react.production.min.js
+  - assets/ds/vendor/react-dom.production.min.js
+
+### Hyperreal 3D and Terminal design systems
+
+- Project: Hyperreal 3D and Terminal, the owner's own design systems
+- Upstream: no public repository; copied from `Hyperreal 3D.zip` and `Terminal.zip` by `scripts/vendor-design-systems.ts` (the zips' dates and each file's hash are in `assets/ds/SOURCE.md`)
+- License: no separate licence stated in the zips
+- Files Carried:
+  - assets/ds/hyperreal/tokens.css
+  - assets/ds/hyperreal/tokens.scoped.css
+  - assets/ds/hyperreal/bundle.css
+  - assets/ds/hyperreal/bundle.js
+  - assets/ds/terminal/tokens.css
+  - assets/ds/terminal/tokens.scoped.css
+  - assets/ds/terminal/bundle.css
+  - assets/ds/terminal/bundle.js
+
+### Names and marks (assets/insignia)
+
+- The pictures in `assets/insignia/` (and `mods/fleet-view/icons/logo.svg`, which they are drawn from) show the Starfleet insignia. Star Trek, Starfleet, the Starfleet insignia and LCARS are marks of CBS Studios Inc. FleetCommand is not affiliated with, sponsored or endorsed by CBS Studios Inc. or Paramount, and the MIT licence above grants no right to those marks.
+
 ### Mermaid
 
 - Project: Mermaid

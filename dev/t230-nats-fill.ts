@@ -4,11 +4,10 @@
 //
 // The throwaway is a nats container on the Mac (its own, no volume shared with the live store), published on the
 // Mac's loopback only and reached through an ssh tunnel to this PC's 127.0.0.1:14222 (TCP) and 127.0.0.1:18080
-// (WebSocket). --port names another throwaway, 14222 to 14229; any other port is refused, so it cannot reach the live
-// store. It writes the keys the watcher
+// (WebSocket). This script refuses any other port, so it cannot reach the live store. It writes the keys the watcher
 // writes (src/livestore-keys.ts: the listing, the plan and this machine's presence), then keeps the presence fresh every
 // 5 s for --keep-seconds, as the watcher does. Nothing is read from the live store.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -22,7 +21,6 @@ import {
   kvDelete,
   kvPut,
 } from "../src/livestore-nats.ts";
-import { Summaries } from "../src/livestore-summary.ts";
 import { getVersion } from "../src/version.ts";
 
 const args = process.argv.slice(2);
@@ -31,13 +29,7 @@ const flag = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
   return i < 0 ? undefined : args[i + 1];
 };
-// --port: another throwaway beside a first one (task P30.SS1.SH1.T60); only 14222 to 14229, never the live store's.
-const port = Number(flag("port") ?? 14222);
-if (!(port >= 14222 && port <= 14229))
-  throw new Error(
-    "--port is 14222 to 14229: this script never writes the live store",
-  );
-const URL_ = `nats://127.0.0.1:${port}`;
+const URL_ = "nats://127.0.0.1:14222";
 const keepSeconds = Number(flag("keep-seconds") ?? 240);
 const plans = (flag("plans") ?? "")
   .split(",")
@@ -124,19 +116,9 @@ try {
         path: p.path,
         portable: `~/${p.name}`,
         remote: "",
-        // As the watcher: a listing without it says the project has no plan file.
-        planAt: statSync(p.file).mtimeMs,
       }),
     );
-    const changes = planChanges(w, null, plan);
-    const items = await apply(changes);
-    // The summary the watcher puts after the plan; --no-summary leaves it out, as a watcher older than it does.
-    if (!args.includes("--no-summary")) {
-      const summaries = new Summaries();
-      for (const ch of changes)
-        if (ch.op === "put") summaries.note(ch.bucket, ch.key, ch.value);
-      await apply(summaries.changes());
-    }
+    const items = await apply(planChanges(w, null, plan));
     console.log(
       `  ${p.name}: ${dock} listing, ${items} plan keys (${plan.items?.length ?? 0} items)`,
     );

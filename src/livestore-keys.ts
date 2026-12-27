@@ -12,6 +12,11 @@
 //   they took (its time and the ids at that time) and skip a record at or before it.
 // - A function that updates a value is given the value the store holds now (`Current`); it never searches.
 
+import {
+  type HoldLevelFields,
+  heldSince,
+  waitsForOwner,
+} from "./hold-fields.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import type { MachineStats } from "./stats.ts";
 
@@ -147,6 +152,39 @@ function after(seen: Seen | undefined, r: LedgerRecord): Seen {
 
 // ------------------------------------------------------------------ values
 
+export interface ProofValue {
+  state: "made" | "held" | "refused" | "passed over";
+  commit?: string;
+  why?: string;
+  /** Set for a proof that is not of the usual kind: of documents, or of a refactor. */
+  of?: "text" | "refactor";
+  at: string;
+}
+
+/** What a `task.proof_*` record says of its Task's proof; undefined for any other record. */
+export function proofValue(r: LedgerRecord): ProofValue | undefined {
+  if (!r.kind.startsWith("task.proof_")) return undefined;
+  const d = (r.data ?? {}) as Record<string, unknown>;
+  const text = (x: unknown) => (typeof x === "string" ? x : undefined);
+  const good = r.kind === "task.proof_run" ? d.passes : d.held;
+  const commit = text(d.commit);
+  const why = text(d.why);
+  return {
+    state:
+      r.kind === "task.proof_passed_over"
+        ? "passed over"
+        : good !== true
+          ? "refused"
+          : r.kind === "task.proof_run"
+            ? "made"
+            : "held",
+    ...(commit === undefined ? {} : { commit }),
+    ...(why === undefined ? {} : { why }),
+    ...(d.shows === "text" || d.shows === "refactor" ? { of: d.shows } : {}),
+    at: r.ts,
+  };
+}
+
 export interface AgentValue {
   task: string;
   name?: string;
@@ -169,6 +207,8 @@ export interface AgentValue {
   pushed?: { sha?: string; at: string };
   autocommit?: { files: number; at: string };
   merged?: { to?: string; at: string };
+  /** How the Task's proof went last (task P29.SS2.SH1.T1): made, held or refused when run again, or passed over. */
+  proof?: ProofValue;
   failed?: { stage?: string; error?: string; at: string };
   localModel?: { model?: string; route?: string };
   /** Set by the watcher's pass, not by a record: the terminal's live status and what it is doing. */
@@ -176,6 +216,8 @@ export interface AgentValue {
   /** Torn down: its berth closed, with the last report it left. */
   gone?: { at: string; state?: string; line?: string };
   at: string;
+  /** The last report said something could not be found out; its `state` is then `needs-decision`. */
+  unknown?: boolean;
 }
 
 export interface DockValue {
@@ -288,6 +330,9 @@ export const RECORD_KINDS: Record<string, Bucket[]> = {
   "ship.wake": ["agents"],
   "ship.resume": ["agents"],
   "ship.teardown": ["agents"],
+  "task.proof_run": ["agents"],
+  "task.proof_checked": ["agents"],
+  "task.proof_passed_over": ["agents"],
   "ship.merge": ["agents", "spacedocks"],
   "ship.merge-refused": ["spacedocks"],
   "berth.push": ["agents"],
@@ -299,6 +344,7 @@ export const RECORD_KINDS: Record<string, Bucket[]> = {
   "approval.decide": ["decisions", "log"],
   "message.say": ["decisions", "log"],
   "message.ack": ["log"],
+  "question.up": ["log"],
   "usage.tokens": ["spend"],
   "workflow.run": ["spend"],
   "workflow.call": ["spend"],
@@ -429,6 +475,9 @@ function agentChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
       break;
     case "ship.report":
       set("state", str(d.state));
+      // The state stays the stored one, which every version counts as open; this says how to show it.
+      if (d.unknown === true) v.unknown = true;
+      else delete v.unknown;
       set("line", str(d.line));
       v.reportAt = r.ts;
       break;
@@ -454,6 +503,11 @@ function agentChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
         files: Array.isArray(d.files) ? d.files.length : 0,
         at: r.ts,
       };
+      break;
+    case "task.proof_run":
+    case "task.proof_checked":
+    case "task.proof_passed_over":
+      v.proof = proofValue(r);
       break;
     case "ship.merge":
       v.merged = { to: str(d.to), at: r.ts };
@@ -766,7 +820,7 @@ export function logLine(r: LedgerRecord): LogLine {
   const task = taskOfRecord(r);
   if (from !== undefined) line.from = from;
   if (to !== undefined) line.to = to;
-  if (state !== undefined) line.state = state;
+  if (state !== undefined) line.state = d.unknown === true ? "unknown" : state;
   if (task !== undefined) line.task = task;
   if (text !== undefined) line.text = text;
   const thread = str(d.thread);
@@ -788,10 +842,35 @@ export interface PlanItem {
   [k: string]: unknown;
 }
 
-/** A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. */
-export function taskValue(it: PlanItem): Record<string, unknown> {
-  const { hold, ...rest } = it;
-  return hold ? { ...rest, held: str(obj(hold).state) ?? "open" } : rest;
+/**
+ * A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. With `counts` (the comments
+ * of each Task that has any, task P21.SS2.SH1.T2) a Task also says how many comments its card has; without, it says
+ * nothing of them.
+ */
+export function taskValue(
+  it: PlanItem,
+  counts?: Record<string, number>,
+): Record<string, unknown> {
+  const { hold, ...item } = it;
+  const rest =
+    counts !== undefined && it.level === "task"
+      ? { ...item, comments: counts[it.id] ?? 0 }
+      : item;
+  if (!hold) return rest;
+  const h = obj(hold) as HoldLevelFields & { state?: unknown };
+  const state = str(h.state) ?? "open";
+  if (state === "answered" || waitsForOwner(h)) return { ...rest, held: state };
+  // A level below the owner holds it: which one, since when and whether it was told, so that no page counts it as
+  // waiting on the owner (counts.js `heldBelow`).
+  const since = heldSince(h);
+  return {
+    ...rest,
+    held: state,
+    with: h.with,
+    ...(h.holder === undefined ? {} : { holder: h.holder }),
+    ...(since === undefined ? {} : { since }),
+    ...(h.woken === undefined ? {} : { woken: h.woken }),
+  };
 }
 
 /** A held plan item's `decisions` value: what the Decisions page shows for it. */
@@ -825,6 +904,7 @@ export function planChanges(
   w: Where,
   before: unknown,
   afterPlan: unknown,
+  counts?: Record<string, number>,
 ): KeyChange[] {
   const old = new Map(itemsOf(before).map((it) => [it.id, it]));
   const now = itemsOf(afterPlan);
@@ -836,7 +916,7 @@ export function planChanges(
     seen.add(it.id);
     const was = old.get(it.id);
     const key = liveKey(w, it.id);
-    const tv = taskValue(it);
+    const tv = taskValue(it, counts);
     if (!was || !same(taskValue(was), tv))
       out.push({ bucket: "tasks", key, op: "put", value: tv });
     if (it.hold) {

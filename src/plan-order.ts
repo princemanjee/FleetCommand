@@ -41,20 +41,9 @@ export interface PriorityFrom {
   from?: string;
 }
 
-/** The priority an item shows: its own, else the nearest one above it, else normal. */
-export function shownPriority(
-  plan: Plan,
-  item: PlanItem,
-  byId: ById = indexed(plan),
-): PriorityFrom {
-  for (const i of upFrom(byId, item))
-    if (i.priority !== undefined) return { priority: i.priority, from: i.id };
-  return { priority: "normal" };
-}
-
 /**
- * The priority an item counts with when work is picked: the most urgent of its own and those of everything above
- * it. Of two equal ones, it comes from the item itself or the nearest.
+ * The priority an item shows and counts with when work is picked: the most urgent of its own and those of
+ * everything above it. Of two equal ones, it comes from the item itself or the nearest.
  */
 export function countedPriority(
   plan: Plan,
@@ -124,9 +113,58 @@ export function planOrder(items: readonly PlanItem[]): PlanItem[] {
   return out;
 }
 
-/** Sort for picking work: the most urgent counted priority first, then the owner's order from the Planet down. */
+/** Lists of Tasks as one list, always taking next the head with the lowest ref; each list keeps its own order. */
+function mergeByRef(lists: PlanItem[][]): PlanItem[] {
+  const heads = lists
+    .filter((l) => l.length > 0)
+    .map((list) => ({ list, n: 0 }));
+  const ref = (i: PlanItem) => i.ref ?? Number.MAX_SAFE_INTEGER;
+  const out: PlanItem[] = [];
+  while (heads.length > 0) {
+    let best = 0;
+    for (let h = 1; h < heads.length; h++) {
+      const a = heads[h]?.list[heads[h]?.n ?? 0] as PlanItem;
+      const b = heads[best]?.list[heads[best]?.n ?? 0] as PlanItem;
+      if (
+        ref(a) < ref(b) ||
+        (ref(a) === ref(b) && a.id.localeCompare(b.id) < 0)
+      )
+        best = h;
+    }
+    const head = heads[best] as { list: PlanItem[]; n: number };
+    out.push(head.list[head.n++] as PlanItem);
+    if (head.n === head.list.length) heads.splice(best, 1);
+  }
+  return out;
+}
+
+/**
+ * The Tasks as work is picked among equally urgent ones: what the owner put in order comes first, in that order,
+ * from the Planet down; everything he did not put in order goes by its ref, the order it was added in.
+ */
+function workOrder(items: readonly PlanItem[]): PlanItem[] {
+  const ids = new Set(items.map((i) => i.id));
+  const kids = new Map<string | null, PlanItem[]>();
+  for (const i of items) {
+    const p = i.parent !== null && ids.has(i.parent) ? i.parent : null;
+    const list = kids.get(p);
+    if (list === undefined) kids.set(p, [i]);
+    else list.push(i);
+  }
+  const under = (parent: string | null): PlanItem[] => {
+    const all = inOrder(kids.get(parent) ?? []);
+    const tasks = (i: PlanItem) => (i.level === "task" ? [i] : under(i.id));
+    return [
+      ...all.filter((i) => i.order !== undefined).flatMap(tasks),
+      ...mergeByRef(all.filter((i) => i.order === undefined).map(tasks)),
+    ];
+  };
+  return under(null);
+}
+
+/** Sort for picking Tasks: the most urgent counted priority first, then the owner's order, then the ref. */
 export function pickOrder(plan: Plan): (a: PlanItem, b: PlanItem) => number {
-  const place = new Map(planOrder(plan.items).map((i, n) => [i.id, n]));
+  const place = new Map(workOrder(plan.items).map((i, n) => [i.id, n]));
   const byId = indexed(plan);
   const counted = new Map<string, number>();
   const rank = (i: PlanItem): number => {

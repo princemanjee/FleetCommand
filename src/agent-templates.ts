@@ -16,19 +16,62 @@ import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
+import { levelBashProblems } from "./level-bash.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
-import { addItem } from "./plan-store.ts";
+import { addItem, findRepoRoot, type Plan, readPlan } from "./plan-store.ts";
+import {
+  type LadderState,
+  ladderLines,
+  ladderState,
+  parseRoute,
+  routeInForce,
+  setRouteMode,
+} from "./route-ladder.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
+/**
+ * The ranks a template may name, top first: the D31 chain's (src/chain.ts) from the Orchestrator
+ * to the Captain, then the Commander and the Fighter's `lieutenant`. `machine` is the First Mate
+ * of a machine; `first-mate` is its older name and still passes.
+ */
 export const TEMPLATE_RANKS = [
+  "orchestrator",
+  "machine",
   "first-mate",
+  "admiral",
+  "commodore",
   "captain",
   "commander",
   "lieutenant",
 ] as const;
 export type TemplateRank = (typeof TEMPLATE_RANKS)[number];
+
+/**
+ * The ranks of the orchestrator levels (1 to 6 of the chain, spec
+ * .scratch/orchestration-layers/spec.md section 2): each plans and delegates and edits no code,
+ * so a template of one of these ranks may not allow a tool that edits files.
+ */
+export const ORCHESTRATOR_RANKS: readonly TemplateRank[] = [
+  "orchestrator",
+  "machine",
+  "first-mate",
+  "admiral",
+  "commodore",
+  "captain",
+];
+
+/** The tools that edit files: refused on an orchestrator-level template. */
+export const EDIT_TOOLS: readonly string[] = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+];
+
+/** The ranks that may name `xhigh` or `max`: the Orchestrator and the First Mate of a machine. */
+const TOP_RANKS: readonly string[] = ["orchestrator", "machine", "first-mate"];
 
 /** Efforts a template may name; `xhigh` and `max` are for the First Mate only. */
 export const TEMPLATE_EFFORTS = ["low", "medium", "high"] as const;
@@ -111,6 +154,70 @@ export interface AgentTemplate {
   brief: { lines: string[] };
   /** The kits the template lists, already merged into the fields above; absent when it lists none. */
   kits?: string[];
+  /** A trial template: the one Task it is being proven on (task P29.SS3.SH1.T1). */
+  trial?: string;
+  /** Cheaper routes by proof (task P29.SS4.SH1.T1): `class:model` entries, most capable first. */
+  routes?: string[];
+  /** Set when `class` and `model` come from the route record: why this route is in force. */
+  route?: {
+    why: string;
+    /** The prepared model that put the route record out of this start. */
+    off?: string;
+  };
+}
+
+/**
+ * The Task a template is still on trial for, or undefined when it is a normal one. A trial ends when that Task is
+ * accepted with the template as its agent; with no plan to show that, it is still a trial.
+ */
+export function trialTask(
+  slug: string,
+  trial: unknown,
+  plan: Plan | undefined,
+): string | undefined {
+  if (typeof trial !== "string") return undefined;
+  const item = plan?.items.find((i) => i.id === trial);
+  return item?.accepted !== undefined && item.agent === slug
+    ? undefined
+    : trial;
+}
+
+/**
+ * Why a level agent (Admiral, Commodore, Captain) may not save this template (task P29.SS3.SH1.T1): it could widen
+ * its own rights or another level's with it. It saves a Commander or Fighter template with nothing the built-in
+ * `builder` does not have, and only as a trial.
+ */
+export function levelSaveProblems(table: TomlTable): string[] {
+  const base = parseToml(
+    EMBEDDED_AGENT_TEMPLATES.find(([slug]) => slug === "builder")?.[1] ?? "",
+  );
+  const out: string[] = [];
+  const rank = TEMPLATE_RANKS.indexOf(table.rank as TemplateRank);
+  if (rank < TEMPLATE_RANKS.indexOf("commander"))
+    out.push(`rank "${String(table.rank)}" is above commander`);
+  if (table.class !== base.class)
+    out.push(`class "${String(table.class)}" is not builder's`);
+  for (const key of Object.keys(table))
+    if (!(key in base) && key !== "trial")
+      out.push(`builder has no setting "${key}"`);
+  const tools = isTable(table.tools) ? table.tools : {};
+  const mine = base.tools as TomlTable;
+  for (const key of Object.keys(tools))
+    if (!(key in mine)) out.push(`builder has no setting "tools.${key}"`);
+  const allowed = strList(mine.allow) ?? [];
+  // A pattern of a tool builder has whole, such as Bash(godot:*), is narrower than that tool.
+  for (const entry of strList(tools.allow) ?? [])
+    if (
+      !allowed.includes(entry) &&
+      !(entry.endsWith(")") && allowed.includes(entry.split("(")[0] ?? ""))
+    )
+      out.push(`builder does not have the tool ${entry}`);
+  for (const server of strList(tools.mcp) ?? [])
+    if (!(strList(mine.mcp) ?? []).includes(server))
+      out.push(`builder does not have the MCP server ${server}`);
+  if (typeof table.trial !== "string")
+    out.push("it must be saved as a trial: add --trial <task>");
+  return out;
 }
 
 export interface LoadedTemplate {
@@ -133,11 +240,17 @@ export interface LoadedTemplate {
 /** The built-in templates, from the embedded copy. */
 export function builtinTemplates(): LoadedTemplate[] {
   return EMBEDDED_AGENT_TEMPLATES.map(([slug, text]) =>
-    loaded(slug, "built-in", `agents/templates/${slug}.toml`, text, false),
+    loadedTemplate(
+      slug,
+      "built-in",
+      `agents/templates/${slug}.toml`,
+      text,
+      false,
+    ),
   );
 }
 
-function loaded(
+export function loadedTemplate(
   slug: string,
   source: "built-in" | "repo",
   path: string,
@@ -180,7 +293,7 @@ export function loadTemplates(
         const file = joinPath(p, dir, name);
         bySlug.set(
           slug,
-          loaded(
+          loadedTemplate(
             slug,
             "repo",
             file,
@@ -205,6 +318,18 @@ export function loadTemplates(
       ...(r.problems.length > 0 ? { kitProblems: r.problems } : {}),
     };
   });
+}
+
+/** Why a `class:model` entry is no route, or undefined when it is one. */
+export function routeProblem(route: string): string | undefined {
+  const r = parseRoute(route);
+  if (r === undefined) return `route "${route}" must be written class:model`;
+  const pattern = CLASS_MODELS[r.class];
+  if (pattern === undefined)
+    return `route "${route}": "${r.class}" is not a Ship Class (${Object.keys(CLASS_MODELS).join(", ")})`;
+  if (!pattern.test(r.model))
+    return `route "${route}": "${r.model}" is not a model of class ${r.class}`;
+  return undefined;
 }
 
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -281,7 +406,7 @@ export function validateTemplateTable(
   }
   const effort = str("effort");
   if (effort !== undefined) {
-    const firstMate = rank === "first-mate";
+    const firstMate = rank !== undefined && TOP_RANKS.includes(rank);
     const allowed: readonly string[] = firstMate
       ? [...TEMPLATE_EFFORTS, ...FIRST_MATE_EFFORTS]
       : TEMPLATE_EFFORTS;
@@ -315,6 +440,21 @@ export function validateTemplateTable(
             `machine "${m}" must be one of ${TEMPLATE_MACHINES.join(", ")}`,
           );
   }
+  if (
+    table.trial !== undefined &&
+    (typeof table.trial !== "string" || table.trial.trim() === "")
+  )
+    out.push("field trial must be the id of the Task it is proven on");
+  if (table.routes !== undefined) {
+    const routes = strList(table.routes);
+    if (routes === undefined || routes.length === 0)
+      out.push("field routes must be a list of class:model entries");
+    else
+      for (const r of routes) {
+        const bad = routeProblem(r);
+        if (bad !== undefined) out.push(bad);
+      }
+  }
   // [tools]
   const tools = table.tools;
   if (tools === undefined) {
@@ -345,6 +485,22 @@ export function validateTemplateTable(
             `read_only template has the write tool ${w} on its tool list (${entry})`,
           );
       }
+    // An orchestrator level plans and delegates; only task and work item agents change files.
+    if (
+      allow !== undefined &&
+      rank !== undefined &&
+      (ORCHESTRATOR_RANKS as readonly string[]).includes(rank)
+    )
+      for (const entry of allow) {
+        const name = entry.split("(")[0]?.trim() ?? entry;
+        if (EDIT_TOOLS.includes(name))
+          out.push(
+            `orchestrator-level template (rank ${rank}) allows ${name} on its tool list (${entry}): an orchestrator edits no code, so take ${name} off tools.allow`,
+          );
+      }
+    // Below the First Mate the shell is held to named commands, or the rule above guards nothing.
+    if (allow !== undefined && rank !== undefined)
+      out.push(...levelBashProblems(rank, allow));
   }
   // [done]
   const done = table.done;
@@ -457,6 +613,8 @@ export function toAgentTemplate(t: LoadedTemplate): AgentTemplate {
       lines: strList((g.brief as TomlTable | undefined)?.lines) ?? [],
     },
     ...(strList(g.kits) === undefined ? {} : { kits: strList(g.kits) }),
+    ...(typeof g.trial === "string" ? { trial: g.trial } : {}),
+    ...(strList(g.routes) === undefined ? {} : { routes: strList(g.routes) }),
   } as AgentTemplate;
 }
 
@@ -570,6 +728,7 @@ export function templateJson(
 export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>] [--json]
        fleetctl agent template show <slug> [--root <repo>] [--json]
        fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]
+       fleetctl agent template route <slug> <class:model> | --mode step-down|fixed [--root <repo>]
        fleetctl agent template set <slug> [--model <model>] [--class <class>] [--effort <effort>] [--skills <skills>] [--tools <tools>] [--mcp <mcp>] [--machines <machines>] [--done <steps>] [--role <role>] [--scope <project|fleet>] [--why <reason>] [--read-only] [--dry-run]`;
 
 function column(rows: string[][]): string[] {
@@ -583,7 +742,7 @@ function column(rows: string[][]): string[] {
   );
 }
 
-function summary(t: LoadedTemplate): string[] {
+function summary(t: LoadedTemplate, plan: Plan | undefined): string[] {
   const g = t.table ?? {};
   const s = (k: string): string =>
     typeof g[k] === "string" ? (g[k] as string) : "-";
@@ -593,7 +752,15 @@ function summary(t: LoadedTemplate): string[] {
         ? `repo copy (overrides built-in) ${t.path}`
         : `repo copy ${t.path}`
       : "built-in";
-  return [t.slug, s("rank"), s("class"), s("model"), s("effort"), copy];
+  const trial = trialTask(t.slug, g.trial, plan);
+  return [
+    t.slug,
+    s("rank"),
+    s("class"),
+    s("model"),
+    s("effort"),
+    trial === undefined ? copy : `TRIAL, proving on ${trial}; ${copy}`,
+  ];
 }
 
 /**
@@ -637,6 +804,7 @@ export async function runTemplateCommand(
       "role",
       "scope",
       "why",
+      "mode",
     ],
     ["json", "read-only", "dry-run"],
   );
@@ -650,8 +818,10 @@ export async function runTemplateCommand(
     (verb !== "list" &&
       verb !== "show" &&
       verb !== "check" &&
-      verb !== "set") ||
-    extra.length > 0 ||
+      verb !== "set" &&
+      verb !== "route") ||
+    extra.length > (verb === "route" ? 1 : 0) ||
+    (verb === "route" && slug === undefined) ||
     (verb === "list" && slug !== undefined) ||
     (verb === "show" && slug === undefined) ||
     (verb === "set" && slug === undefined)
@@ -668,6 +838,12 @@ export async function runTemplateCommand(
     home: o.home,
   });
   const json = parsed.flags.get("json") === true;
+  let plan: Plan | undefined;
+  try {
+    plan = readPlan(repoRoot);
+  } catch {
+    // no plan to read: every trial template is still on trial
+  }
   if (json && verb === "check") {
     o.err(TEMPLATE_USAGE);
     return 1;
@@ -702,6 +878,7 @@ export async function runTemplateCommand(
         path: j.path,
         check: { ok: j.check.ok, problems: j.check.problems.length },
         load: j.load,
+        trial: trialTask(t.slug, g.trial, plan) ?? null,
       };
     });
     o.out(JSON.stringify({ templates: rows }, null, 2));
@@ -714,7 +891,7 @@ export async function runTemplateCommand(
     }
     for (const line of column([
       ["SLUG", "RANK", "HARNESS", "MODEL", "EFFORT", "COPY"],
-      ...all.map(summary),
+      ...all.map((t) => summary(t, plan)),
     ]))
       o.out(line);
     return 0;
@@ -726,10 +903,31 @@ export async function runTemplateCommand(
     );
     return 1;
   }
+  if (verb === "route")
+    return await routeVerb(
+      all.find((t) => t.slug === slug),
+      slug as string,
+      { route: extra[0], mode: flagString(parsed.flags, "mode") },
+      repoRoot,
+      o,
+    );
   if (verb === "show" && json) {
+    const t = picked[0] as LoadedTemplate;
+    const kept = shownRoute(t, repoRoot, o);
     o.out(
       JSON.stringify(
-        templateJson(picked[0] as LoadedTemplate, machines),
+        {
+          ...templateJson(t, machines),
+          ...(kept === undefined
+            ? {}
+            : {
+                route: {
+                  ...kept.state,
+                  ladder: kept.routes,
+                  in_force: routeInForce(kept.state, kept.routes, kept.rank),
+                },
+              }),
+        },
         null,
         2,
       ),
@@ -749,6 +947,11 @@ export async function runTemplateCommand(
     );
     for (const line of t.text.replace(/\r\n/g, "\n").trimEnd().split("\n"))
       o.out(line);
+    // As comments, so what is printed is still the template's TOML.
+    const kept = shownRoute(t, repoRoot, o);
+    if (kept !== undefined)
+      for (const line of ladderLines(kept.state, kept.routes, kept.rank))
+        o.out(`# ${line}`);
     return 0;
   }
 
@@ -877,6 +1080,87 @@ export async function runTemplateCommand(
   }
 
   return 0;
+}
+
+/** The plan a folder belongs to: its repository; the folder itself when it is in none. */
+function planHome(dir: string, o: TemplateCommandOptions): string {
+  try {
+    return findRepoRoot(dir, { platform: o.platform, home: o.home });
+  } catch {
+    return dir;
+  }
+}
+
+const routesOf = (t: LoadedTemplate): string[] =>
+  strList(t.table?.routes) ?? [];
+
+/** A template's route state for `show`, or undefined when it has no ladder and no mode was set. */
+function shownRoute(
+  t: LoadedTemplate,
+  repoRoot: string,
+  o: TemplateCommandOptions,
+): { state: LadderState; routes: string[]; rank: string } | undefined {
+  const routes = routesOf(t);
+  try {
+    const root = planHome(repoRoot, o);
+    const at = { platform: o.platform, home: o.home };
+    const state = ladderState(readPlan(root, at), root, t.slug, routes, at);
+    return state === undefined
+      ? undefined
+      : { state, routes, rank: String(t.table?.rank) };
+  } catch (e) {
+    o.err(
+      `fleetctl agent template show: ${e instanceof Error ? e.message : e}`,
+    );
+    return undefined;
+  }
+}
+
+/** `template route <slug> <class:model>` (mode `owner`) and `template route <slug> --mode step-down|fixed`. */
+async function routeVerb(
+  t: LoadedTemplate | undefined,
+  slug: string,
+  a: { route: string | undefined; mode: string | undefined },
+  repoRoot: string,
+  o: TemplateCommandOptions,
+): Promise<number> {
+  const fail = (why: string): number => {
+    o.err(`fleetctl agent template route: ${why}`);
+    return 1;
+  };
+  if (t === undefined) return fail(`no template named ${slug}`);
+  if ((a.route === undefined) === (a.mode === undefined))
+    return fail("name a route (class:model) or --mode step-down|fixed");
+  if (a.mode !== undefined && a.mode !== "step-down" && a.mode !== "fixed")
+    return fail(`--mode must be step-down or fixed, got "${a.mode}"`);
+  const bad = a.route === undefined ? undefined : routeProblem(a.route);
+  if (bad !== undefined) return fail(bad);
+  try {
+    const at = { platform: o.platform, home: o.home };
+    const root = planHome(repoRoot, o);
+    await setRouteMode(
+      root,
+      slug,
+      a.route === undefined
+        ? { mode: a.mode as "step-down" | "fixed" }
+        : { owner: a.route },
+      at,
+    );
+    const state = ladderState(
+      readPlan(root, at),
+      root,
+      slug,
+      routesOf(t),
+      at,
+    ) as LadderState;
+    const now = routeInForce(state, routesOf(t), String(t.table?.rank));
+    o.out(
+      `${slug}: route mode ${state.mode}; ${now === undefined ? "its own class and model" : `route ${now.route}`}`,
+    );
+    return 0;
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
 }
 
 function csv(value: string): string[] {

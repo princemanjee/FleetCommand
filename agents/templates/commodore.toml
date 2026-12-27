@@ -1,0 +1,59 @@
+slug = "commodore"
+title = "Commodore agent (feature agent)"
+rank = "commodore"
+role = "Commodore agent: the feature agent of {task}; plans its Ships and delegates each to its Captain; edits no code."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
+machines = []
+
+# The shell runs only the commands named here (fleetctl guard level): the fleetctl verbs a
+# Commodore needs and commands that only read.
+[tools]
+allow = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Bash(fleetctl plan:*)",
+  "Bash(fleetctl task:*)",
+  "Bash(fleetctl inbox:*)",
+  "Bash(fleetctl answer:*)",
+  "Bash(fleetctl hold up:*)",
+  "Bash(fleetctl report:*)",
+  "Bash(fleetctl status:*)",
+  "Bash(fleetctl agent ls:*)",
+  "Bash(fleetctl recover:*)",
+  "Bash(fleetctl chain:*)",
+  "Bash(fleetctl commodore send:*)",
+  "Bash(fleetctl commodore ack:*)",
+  "Bash(fleetctl commodore brief:*)",
+  "Bash(fleetctl captain send:*)",
+  "Bash(git status:*)",
+  "Bash(git log:*)",
+  "Bash(git diff:*)",
+  "Bash(git show:*)",
+  "Bash(git blame:*)",
+  "Bash(git rev-parse:*)",
+  "Bash(git branch --list:*)",
+  "Bash(git remote -v:*)",
+  "Bash(git stash list:*)",
+  "Bash(ls:*)",
+  "Bash(head:*)",
+  "Bash(tail:*)",
+  "Bash(grep:*)",
+  "Bash(wc:*)",
+  "Bash(pwd:*)",
+]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "its Admiral"
+steps = "The Space Station's Ships planned and delegated, their reports read, and one line of status reported up."
+
+[brief]
+lines = [
+  "Plan and delegate through fleetctl; never edit code yourself.",
+  "Every item you delegate has plain Try it steps.",
+]

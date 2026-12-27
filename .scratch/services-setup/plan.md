@@ -1,0 +1,14 @@
+# P27.SS1.SH2.T1: the plan
+
+As the supervisor accepted it on 26 Dec 2026. Machine names here are made up: `mac`, `pc`, `laptop`.
+
+1. **One list.** `services.json`, a whole copy on every machine. Each service carries `changed: { rev, at_ms, by }`; the number goes up with each change, the higher one wins when two copies meet, and the time only breaks a tie. A change is sent to every connected machine at once, and the check every 5 minutes evens out what was missed. It stays readable when one machine is away, which T2 needs.
+2. **A service:** `{ name, what, probe, keeper, primary, backup, may_run_on?, locked?, container?, start?, needs?, changed }`. `primary` null: not set up anywhere. `may_run_on` left out: any machine. Old `host` reads as `primary`.
+3. **Machine names** are the fleet's own, the ones every machine uses (`mac`, `pc`, `laptop`): two Windows machines both call themselves `windows`. `macos` in an old list reads as the Mac.
+4. **A container's definition:** `container: { name, image, ports: ["3100:8080"], volumes: [{ name, path, data: "keep" | "fresh" }], env: { KEY: "value" }, secrets: { KEY: "<fleetctl secret name>" }, args?, extra_hosts?, restart? }`. A secret's value is never in the list, on a command line, in a log or in a step's text: docker takes it from its environment (`-e KEY` with no value).
+5. **The check:** `fleetctl services facts` runs on the machine itself: Docker there and running, free memory and disk, programs, ports in use. One function turns that into "can run it" or the reason.
+6. **Setting up:** check, pull, make and start on the new machine, probe there, point the fleet (the list on every machine), then stop the old one (stopped, never removed). A failed step undoes the earlier ones in reverse and says why. Volumes are never deleted.
+7. **Data that must be kept** (`keep`, what a volume is unless it says otherwise) moves with a pause: every check and the pull first, stop the old one, copy, compare file count, sizes and checksums, start the new one, probe, point the fleet. Before Save the page says that the service is away meanwhile and how much data it is. A failure removes only what this move made and starts the old one again; the old container and its data always stay. Refused with the reason: too little space there, several containers that share a database, data outside its volumes. Built last, as its own commit. `fresh`: it starts empty there, said before Save.
+8. **Backup:** checked, image pulled, container made there but not started. Taking over is T2.
+9. **Docker on the Mac** becomes the default choice, not a lock. The locks on oMLX and the live store (ADR 0012) stay, shown with their reason; the live store's says that its backup comes with P27.SS1.SH2.T2.
+10. **The page:** Primary and Backup per service, greyed machines with the reason, the steps before Save, then each step's result as it runs.

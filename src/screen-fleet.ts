@@ -40,6 +40,7 @@ import {
   parseSnapshotArgs,
   planGateAt,
   planWrittenAt,
+  proofsAt,
   type ReadPart,
   type Run,
   SNAPSHOT_USAGE,
@@ -588,6 +589,7 @@ export async function runScreenFleet(
                 ...(await assembleSnapshot(local, s.path, s.name)),
                 planAt: planWrittenAt(s.path),
                 ...planGateAt(s.path),
+                ...proofsAt(s.path),
               };
           } else {
             const snaps = await inPool(list, 2, (s) =>

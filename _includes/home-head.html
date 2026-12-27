@@ -6,8 +6,8 @@
 <meta name="description" content="{{ page.description | default: site.description | escape }}">
 <link rel="canonical" href="{{ page.url | absolute_url }}">
 {%- if page.og_image %}
-<!-- The link preview card (task P24.SS2.SH1.T9). Its figures: 92% is $52.44 a task (13 to 15 Dec 2026) against $3.89
-     (18 Dec 2026), and 85 tasks merged on 18 Dec 2026, measured with fleetctl usage at API list-price equivalents. -->
+{%- comment -%} The link preview card (task P24.SS2.SH1.T9). Its figures: 92% lower cost per finished task (13 to 15 Dec
+     against 18 Dec 2026) and 85 tasks merged on 18 Dec 2026, measured with fleetctl usage. {%- endcomment %}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{{ site.title | escape }}">
 <meta property="og:title" content="{{ page.headline | default: page.title | escape }}">

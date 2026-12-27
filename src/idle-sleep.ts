@@ -11,6 +11,7 @@
 // The supervisor's automatic restart leaves an asleep Task alone; `fleetctl agent ls` and FleetView show it asleep.
 
 import { agentState, closeAgent } from "./adapters.ts";
+import { type Left, leftJobs, namesOf } from "./agent-tree.ts";
 import {
   DISPATCH_EVENT,
   LABEL_ROLE,
@@ -28,6 +29,7 @@ import {
   type LedgerRecord,
 } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
+import { screenShowsBackgroundWork } from "./prompt-idle.ts";
 import {
   RESUME_EVENT,
   type Resumed,
@@ -37,6 +39,7 @@ import {
 } from "./resume.ts";
 import type { PreflightDeps } from "./session-preflight.ts";
 import { TEARDOWN_EVENT } from "./teardown.ts";
+import { taskTestRun, testLockPath } from "./test-lock.ts";
 
 export const SLEEP_EVENT = "ship.sleep";
 export const WAKE_EVENT = "ship.wake";
@@ -159,6 +162,8 @@ export function sleepRefusal(
     preflight?: PreflightDeps;
     /** A Commander held for a usage limit is left alone (src/quota-continue.ts). */
     held?: (address: string) => boolean;
+    /** What the Task's test run does in the machine's queue, or undefined; default `taskTestRun`. */
+    testRun?: (root: string, task: string) => string | undefined;
   },
 ): string | null {
   if (agentState(terminal) !== "idle")
@@ -169,6 +174,14 @@ export function sleepRefusal(
   if (idle < input.afterMs)
     return `idle ${Math.floor(idle / 1000)} s, under ${Math.floor(input.afterMs / 1000)} s`;
   if (input.held?.(terminal.address) === true) return "held for a usage limit";
+  // An agent whose test run waits in the machine's queue, or is going, is not idle (task
+  // P30.SS1.SH1.T71): closing its terminal ends the run, and on 25 Dec seven Mac agents lost their
+  // place that way.
+  const run = (
+    input.testRun ??
+    ((root: string, task: string) => taskTestRun(testLockPath(), root, task))
+  )(input.root, input.task);
+  if (run !== undefined) return run;
   const open = openMessages(input.root, input.task, {
     platform: input.platform,
     home: input.home,
@@ -200,10 +213,25 @@ export interface SleepPassOptions {
   ledger?: LedgerOptions;
   preflight?: PreflightDeps;
   held?: (address: string) => boolean;
+  testRun?: (root: string, task: string) => string | undefined;
+  /**
+   * Reads the Commander's screen. Given, a Commander whose screen shows work left running in the
+   * background (a shell, a monitor, an MCP task) is not put to sleep, and neither is one whose
+   * screen cannot be read (task P30.SS1.SH1.T71).
+   */
+  readScreen?: (address: string) => Promise<string>;
   /** Closes the terminal; default `closeAgent`. */
-  close?: (client: Pick<HcClient, "call">, address: string) => Promise<void>;
+  close?: (client: Pick<HcClient, "call">, address: string) => Promise<unknown>;
+  /** What the agent started and left running; default `leftJobs`. Undefined: it cannot be read. */
+  jobs?: (
+    client: Pick<HcClient, "call">,
+    terminal: Terminal,
+  ) => Promise<Left[] | undefined>;
   log?: (line: string) => void;
 }
+
+/** What was last said about each terminal that is kept awake for what it left running. */
+const keptAwake = new Map<string, string>();
 
 export interface Slept {
   spacedock: string;
@@ -246,8 +274,23 @@ export async function sleepPass(
         ...(o.home === undefined ? {} : { home: o.home }),
         ...(o.preflight === undefined ? {} : { preflight: o.preflight }),
         ...(o.held === undefined ? {} : { held: o.held }),
+        ...(o.testRun === undefined ? {} : { testRun: o.testRun }),
       });
       if (why !== null) continue;
+      if (o.readScreen !== undefined) {
+        let screen: string | undefined;
+        try {
+          screen = await o.readScreen(t.address);
+        } catch {
+          screen = undefined;
+        }
+        if (screen === undefined || screenShowsBackgroundWork(screen)) {
+          o.log?.(
+            `sleep ${dock.name}/${task}: left awake, ${screen === undefined ? "its screen could not be read" : "it has work running in the background"}`,
+          );
+          continue;
+        }
+      }
       const pre = taskPreflight(dock.records, task, {
         ...(o.home === undefined ? {} : { home: o.home }),
         ...o.preflight,
@@ -257,6 +300,21 @@ export async function sleepPass(
       // with one waiting is not closed.
       if (openMessages(dock.root, task, { platform, home: o.home }).length > 0)
         continue;
+      // A dev server or a build the agent left going on purpose would end with its terminal
+      // (ticket W5), so an agent with one is not put to sleep; neither is one whose programs
+      // cannot be read.
+      const jobs = await (o.jobs ?? leftJobs)(client, t).catch(() => undefined);
+      if (jobs === undefined || jobs.length > 0) {
+        const line =
+          jobs === undefined
+            ? `sleep ${dock.name}/${task}: not put to sleep, the programs of ${t.address} could not be read`
+            : `sleep ${dock.name}/${task}: not put to sleep, ${t.address} still runs ${namesOf(jobs)}`;
+        // Said once for each terminal and reason, not on every pass.
+        if (keptAwake.get(t.address) !== line) o.log?.(line);
+        keptAwake.set(t.address, line);
+        continue;
+      }
+      keptAwake.delete(t.address);
       const idleMs = now - (t.status_ms ?? now);
       try {
         await (o.close ?? closeAgent)(client, t.address);

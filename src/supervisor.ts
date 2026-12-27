@@ -43,6 +43,7 @@ import {
   launchAgent,
   type ShipClass,
 } from "./adapters.ts";
+import { onlyShellIn } from "./agent-here.ts";
 import {
   agentsInWindow,
   placementLabels,
@@ -115,6 +116,7 @@ import {
   type Saved,
   type StuckLook,
   SUPERVISOR_STUCK_KIND,
+  savedCopies,
   saveWork,
   screenProgress,
   screenTokens,
@@ -124,6 +126,7 @@ import {
   stuckLimits,
   stuckSource,
   whatIsStuck,
+  withoutSecrets,
 } from "./stuck.ts";
 import {
   SUPERVISOR_RETRIED_KIND,
@@ -135,6 +138,7 @@ import {
   lastStatusEver,
   taskHistory,
 } from "./teardown.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -381,7 +385,10 @@ export interface SupervisorPassOptions {
     input: ResumeInput,
   ) => Promise<Pick<Resumed, "how" | "reason">>;
   /** How a stuck agent's processes are looked at and ended; tests pass fakes. */
-  stuckDeps?: { look?: typeof lookAtStuck; end?: typeof endStuck };
+  stuckDeps?: {
+    look?: typeof lookAtStuck;
+    end?: (look: StuckLook) => unknown;
+  };
   log?: (line: string) => void;
 }
 
@@ -465,6 +472,7 @@ export function readHandoffText(
 function writeAtomic(file: string, content: string): void {
   mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, content);
   renameSync(tmp, file);
 }
@@ -648,7 +656,7 @@ export const clip = (s: string, n: number): string =>
 export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   const parts: string[] = [];
   // What stands unsent in the prompt (a draft, or Claude Code's own suggested line) was said by nobody.
-  const lines = withoutPromptText(String(tail ?? ""))
+  const lines = withoutSecrets(withoutPromptText(String(tail ?? "")))
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
     .filter((l) => l.trim() !== "")
@@ -789,7 +797,7 @@ export function findFirstMateTerminal(
   return terminals.find(
     (t) =>
       t.state !== "finished" &&
-      !agentMissing(t) &&
+      !onlyShellIn(t) &&
       t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
       (agent === FIRST_MATE_ROLE ||
         t.name === agent ||
@@ -834,7 +842,7 @@ async function recordSupervisorLedger(
 }
 
 const remoteWords = (remote: string): string =>
-  `has been quiet while it waits for remote or container work (${remote}): it is not ended, so look at that work`;
+  `has been quiet while it waits for remote or container work (${remote}): a hang there looks the same as a slow step, so it is never ended; look at that work, and end it yourself if it hangs`;
 
 /** What was done about a stuck Task since its latest dispatch. */
 const stuckSoFar = (records: readonly LedgerRecord[], task: string) =>
@@ -1240,20 +1248,20 @@ export async function runSupervisorPass(
         if (left != null && left < t.limitMinPct) return false;
       }
 
+      const copiesDir = joinPath(
+        PLAT,
+        fleetHome,
+        "stuck-work",
+        safeSegment(dock.name),
+        safeSegment(task),
+      );
       // Saved once: until it shows progress its work is the same.
       let saved = alone === undefined ? a.sk.saved : undefined;
       if (alone === undefined && saved === undefined) {
         saved = await saveWork({
           berth: a.berth,
           task,
-          dir: joinPath(
-            PLAT,
-            fleetHome,
-            "stuck-work",
-            safeSegment(dock.name),
-            safeSegment(task),
-            isoNow.replace(/[:.]/g, "-"),
-          ),
+          dir: joinPath(PLAT, copiesDir, isoNow.replace(/[:.]/g, "-")),
         }).catch(
           (e: unknown): Saved => ({
             how: "failed",
@@ -1311,7 +1319,7 @@ export async function runSupervisorPass(
           return false;
         const note = restartNote({ what, minutes: a.mins, saved });
         try {
-          (o.stuckDeps?.end ?? endStuck)(look);
+          await (o.stuckDeps?.end ?? endStuck)(look);
           await closeAgent(client, a.address);
         } catch (e) {
           const why = e instanceof Error ? e.message : String(e);
@@ -1328,6 +1336,7 @@ export async function runSupervisorPass(
 
       try {
         const source = stuckSource(task);
+        const copies = savedCopies(copiesDir);
         const item = await holdTask(dock.path, {
           origin: task,
           ...stuckDecision({
@@ -1337,6 +1346,7 @@ export async function runSupervisorPass(
             again,
             ...(notEnded === undefined ? {} : { notEnded }),
             ...(saved === undefined ? {} : { saved }),
+            ...(copies === undefined ? {} : { copies }),
             busy: unseen === undefined && busy,
           }),
           noAuto: true,
@@ -1384,7 +1394,8 @@ export async function runSupervisorPass(
         (lastRep.state === "done" ||
           lastRep.state === "blocked" ||
           lastRep.state === "paused" ||
-          lastRep.state === "needs-decision");
+          lastRep.state === "needs-decision" ||
+          lastRep.state === "unknown");
 
       const mine: PlanItem[] =
         assignedTask !== undefined &&
@@ -1417,7 +1428,8 @@ export async function runSupervisorPass(
           runtime.tails.set(key, text);
           const hf = handoffFile(paths, dock.name, agent);
           mkdirSync(joinPath(PLAT, hf, ".."), { recursive: true });
-          writeFileSync(hf, text);
+          refuseRealWrite(hf, "the real fleet home");
+          writeFileSync(hf, withoutSecrets(text));
         }
       } catch {
         // unreadable now: keep last cached tail
@@ -2365,9 +2377,12 @@ interface PendingChatTarget {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
-  /** The last team message that named this agent (a team message is in no one's inbox, so the nudge carries it). */
-  text?: string;
-  /** When it was first queued; dropped undelivered after ASK_FRESH_MS. */
+  /**
+   * The team messages that named this agent and were not handed over yet, oldest first (a team message is in no one's
+   * inbox, so the nudge carries them; task P30.SS1.SH1.T96: only the newest was kept).
+   */
+  text?: string[];
+  /** When it was first queued; dropped undelivered after ASK_FRESH_MS, except for the First Mate. */
   since: number;
   /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
   id?: string;
@@ -2416,11 +2431,16 @@ function collectPendingChatTargets(
       string,
       {
         why: "direct" | "mention" | "lead";
-        text?: string;
+        text?: string[];
         id: string;
         ts: string;
       }
     >();
+    // A team message goes behind the ones of the same look that are not handed over yet.
+    const told = (n: string, text: string) => [
+      ...(who.get(n)?.text ?? []),
+      text,
+    ];
     for (const r of fresh) {
       const from =
         typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
@@ -2434,16 +2454,31 @@ function collectPendingChatTargets(
       if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
         if (to !== from && !isHumanSender(to))
-          who.set(to, { why: "direct", id: r.id, ts: r.ts });
+          who.set(to, {
+            why: "direct",
+            text: who.get(to)?.text,
+            id: r.id,
+            ts: r.ts,
+          });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
-        who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
+        who.set(n, {
+          why: "mention",
+          text: told(n, text),
+          id: r.id,
+          ts: r.ts,
+        });
       if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
-          who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });
+          who.set(answerer, {
+            why: "lead",
+            text: told(answerer, text),
+            id: r.id,
+            ts: r.ts,
+          });
       }
     }
 
@@ -2454,9 +2489,12 @@ function collectPendingChatTargets(
         dockName: dock.name,
         dockPath: dock.path,
         agent,
-        // A direct message stays "direct" (its inbox lists it); the newest team text is the one carried.
+        // A direct message stays "direct" (its inbox lists it); every team text not handed over yet is carried.
         why: had?.why === "direct" && w.why !== "direct" ? "direct" : w.why,
-        text: w.text ?? had?.text,
+        text:
+          had?.text === undefined && w.text === undefined
+            ? undefined
+            : [...(had?.text ?? []), ...(w.text ?? [])],
         since: had?.since ?? now,
         id: w.id,
         ts: w.ts,
@@ -2497,15 +2535,22 @@ export function chatNudgeText(target: {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
-  text?: string;
+  /** The words, or several messages oldest first. */
+  text?: string | readonly string[];
 }): string {
   const n = target.agent;
-  if (target.why === "direct" || target.text === undefined)
-    return `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
-  const said = target.text.replace(/\s+/g, " ").trim();
+  const texts = [target.text ?? []].flat();
+  const inbox = `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
+  if (texts.length === 0) return inbox;
+  // The team messages are in no one's inbox: beside a direct message they are said too.
+  if (target.why === "direct")
+    return `${inbox} ${chatNudgeText({ ...target, why: "lead" })}`;
+  const said = texts
+    .map((x) => x.replace(/\s+/g, " ").trim())
+    .join('" and then "');
   const reply = `fleetctl say ${ADMIRAL} "<your answer>" --from ${n} --root "${target.dockPath}"`;
   // Files the Admiral attached (task P4.SS1.SH1.T21) were copied to this machine; each "[attached]" line names one.
-  const files = /(^|\s)\[attached\] /.test(target.text)
+  const files = texts.some((x) => /(^|\s)\[attached\] /.test(x))
     ? " The [attached] files are on this machine: read each at its path (pictures too) before you answer."
     : "";
   if (target.why === "mention")
@@ -2535,8 +2580,10 @@ export async function scanChatNudges(
       .filter((d) => d.status === "paused")
       .map((d) => d.name),
   );
+  // A First Mate that was away for longer still gets the owner's lines when it is back (task P30.SS1.SH1.T96).
   for (const [key, target] of runtime.chatPending)
-    if (now - target.since > ASK_FRESH_MS) runtime.chatPending.delete(key);
+    if (now - target.since > ASK_FRESH_MS && target.agent !== FIRST_MATE_ROLE)
+      runtime.chatPending.delete(key);
   const targets = [...runtime.chatPending.entries()].filter(
     ([, t]) => !paused.has(t.dockName),
   );

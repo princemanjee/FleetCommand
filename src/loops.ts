@@ -13,6 +13,7 @@
 // Only the owner, or the First Mate on his order, adds or removes loops (`assertNotAgent`).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { NO_BRANCH } from "./branch-head.ts";
 import { type LoopDef, loadCharter, parseCharter } from "./charter.ts";
 import {
   appendEvent,
@@ -32,6 +33,7 @@ import {
   type PlanOptions,
   readPlan,
 } from "./plan-store.ts";
+import { acceptProof } from "./proof-cli.ts";
 import { REPORT_KIND } from "./report.ts";
 
 export const LOOP_RUN_KIND = "loop.run";
@@ -178,7 +180,12 @@ export function runOutcome(
       continue;
     const state = String(r.data?.state ?? "");
     const line = String(r.data?.line ?? "").trim();
-    if (state === "needs-decision" || state === "blocked" || state === "failed")
+    if (
+      state === "needs-decision" ||
+      state === "unknown" ||
+      state === "blocked" ||
+      state === "failed"
+    )
       return "finding";
     if (state === "done")
       outcome = line.toLowerCase().startsWith(QUIET_PREFIX)
@@ -437,7 +444,18 @@ export async function settleQuietRuns(
     if (runOutcome(records, task) !== "quiet") continue;
     try {
       // The owner's rule for loops is the acceptance: a run that found nothing needs no review.
-      await acceptItem(root, task, QUIET_ACCEPTANCE, deps.plan ?? {});
+      const p = await acceptProof(root, task, {
+        ...(deps.plan ?? {}),
+        out: () => {},
+        err: () => {},
+        run: false,
+      });
+      for (const l of p.lines) deps.log?.(`loops: ${task}: ${l}`);
+      if (!p.ok) continue;
+      await acceptItem(root, task, QUIET_ACCEPTANCE, {
+        ...deps.plan,
+        acceptedCommit: p.commit ?? NO_BRANCH,
+      });
       await moveItem(root, task, "done", deps.plan ?? {});
       closed.push(task);
     } catch (e) {
@@ -470,6 +488,23 @@ export async function usageSpent(
   return total;
 }
 
+/** What a loop runs to start its Task. It names no kind (task P30.SS2.SH5.T4). */
+export function loopDispatchArgs(
+  task: string,
+  root: string,
+  d: { ship_class?: string; model?: string },
+): string[] {
+  return [
+    "dispatch",
+    task,
+    "--root",
+    root,
+    "--no-window",
+    ...(d.ship_class === undefined ? [] : ["--class", d.ship_class]),
+    ...(d.model === undefined ? [] : ["--model", d.model]),
+  ];
+}
+
 /** The watcher's loop steps: usage from StarFleet Command, and `fleetctl dispatch` started detached. */
 export function realLoopDeps(log?: (line: string) => void): LoopPassDeps {
   return {
@@ -479,9 +514,7 @@ export function realLoopDeps(log?: (line: string) => void): LoopPassDeps {
       const { spawn } = await import("node:child_process");
       const { selfCommand } = await import("./self-command.ts");
       const [cmd, ...pre] = selfCommand() as [string, ...string[]];
-      const argv = [...pre, "dispatch", task, "--root", root, "--no-window"];
-      if (d.ship_class !== undefined) argv.push("--class", d.ship_class);
-      if (d.model !== undefined) argv.push("--model", d.model);
+      const argv = [...pre, ...loopDispatchArgs(task, root, d)];
       const child = spawn(cmd, argv, {
         cwd: root,
         detached: true,

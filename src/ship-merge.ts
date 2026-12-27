@@ -20,6 +20,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { newerThanAccepted, olderAccept } from "./accepted-commit.ts";
 import {
   BerthError,
   checkTaskName,
@@ -110,6 +111,8 @@ export interface MergeResult {
   /** The message left for the commanding officer. */
   notified?: string;
   warnings: string[];
+  /** Said beside the outcome: the accept is from before accepts named their commit. */
+  older?: string;
 }
 
 function git(
@@ -183,6 +186,24 @@ async function markDone(
  * step, or the machine could not run the check. No worker on the branch can fix it.
  */
 export class NotTheBranchError extends ShipError {}
+
+/**
+ * Why `head` is not what was accepted, or undefined; a Task with no accept is not judged here. An accept from before
+ * accepts named their commit lands as it did then, with a line in `result.older` that says so.
+ */
+function notWhatWasAccepted(
+  root: string,
+  task: string,
+  head: string,
+  popts: { platform: Platform; home?: string },
+  result: MergeResult,
+): string | undefined {
+  const { accepted } = findItem(requirePlan(root, popts), task);
+  if (accepted === undefined) return undefined;
+  const older = olderAccept(task, accepted, head);
+  if (older !== undefined) result.older = older;
+  return newerThanAccepted(root, task, accepted, head);
+}
 
 /** Refuse a merge: record why in the ledger, then throw. Nothing has moved. */
 async function refuse(
@@ -284,7 +305,13 @@ async function guardCheck(
   const c = await runRepoCheck(root, merged, data.task, charterCheck, {
     timeoutMs: checkTimeoutMs,
   });
-  if (!c.ran || c.ok) return;
+  if (!c.ran) return;
+  if (c.ok) {
+    // What the check left out and why, such as a test run this exact tree already passed.
+    for (const note of c.notes ?? [])
+      result.warnings.push(`the check: ${note}`);
+    return;
+  }
   if (c.machine === true)
     await refuse(
       root,
@@ -527,6 +554,9 @@ async function mergeIntoDefault(
     result.outcome = "up-to-date";
     return result;
   }
+  const unproven = notWhatWasAccepted(root, task, theirs.out, popts, result);
+  if (unproven !== undefined)
+    return await refuse(root, { ship: sprint, task, branch }, unproven, popts);
   // A rebase of the branch shows it as detached in the worktree list; moving the branch
   // underneath it would break the rebase, so it is refused.
   const rebasing = rebasingAt(root, branch);
@@ -840,6 +870,8 @@ export async function mergeTask(
   }
 
   const guard = { ship: sprint, task, branch };
+  const unproven = notWhatWasAccepted(root, task, theirs.out, popts, result);
+  if (unproven !== undefined) return await refuse(root, guard, unproven, popts);
   await guardConfig(
     root,
     guard,

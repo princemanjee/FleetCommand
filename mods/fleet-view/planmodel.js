@@ -7,7 +7,6 @@ export const LEVELS = ["epic", "feature", "sprint", "task", "item"];
 export const STATUSES = ["backlog", "todo", "doing", "review", "blocked", "done"];
 export const PRIORITIES = ["urgent", "high", "normal", "low"];
 export const DEFAULT_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" };
-const PRIO_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 /** A plan item that is a Task: a decision kept in the plan has a Task's level and is none (task P30.SS1.SH1.T27). */
@@ -32,7 +31,7 @@ export function rollUpStatuses(items) {
   const list = arr(items);
   const kids = new Map();
   for (const i of list) if (i?.parent != null) (kids.get(String(i.parent)) ?? kids.set(String(i.parent), []).get(String(i.parent))).push(i);
-  const openTaskSince = (item, since, seen) => {
+  const openTaskSince = function openTaskSince(item, since, seen) {
     if (since == null || seen.has(String(item.id))) return false;
     seen.add(String(item.id));
     for (const k of kids.get(String(item.id)) ?? []) {
@@ -42,7 +41,7 @@ export function rollUpStatuses(items) {
     }
     return false;
   };
-  const rolled = (item, path) => {
+  const rolled = function rolled(item, path) {
     path.add(String(item.id));
     const statuses = [];
     for (const k of kids.get(String(item.id)) ?? []) {
@@ -70,6 +69,16 @@ const emptyCounts = () => ({ total: 0, done: 0, byStatus: Object.fromEntries(STA
 
 // The model: items by id, children by parent, and for every item the counts of the tasks below it
 // (a task counts itself). `percent` is whole tasks done; an item with no tasks has 0 of 0.
+// What a plan's items come to by their Tasks is worked out once per list (task P30.SS1.SH1.T98), and can be ahead of the draw.
+const ROLLED = new WeakMap();
+export function rolledUp(items) {
+  if (!Array.isArray(items)) return rollUpStatuses(items);
+  // A change made here is the one time an item of the same list can read otherwise.
+  let x = ROLLED.get(items);
+  if (!x || x.n !== items.length || x.ver !== editVersion()) ROLLED.set(items, (x = { n: items.length, ver: editVersion(), list: rollUpStatuses(items) }));
+  return x.list;
+}
+
 export function buildPlanModel(items, labels) {
   const list = rollUpStatuses(items);
   const byId = new Map(list.map((i) => [i.id, i]));
@@ -81,7 +90,7 @@ export function buildPlanModel(items, labels) {
     children.get(key).push(i);
   }
   const counts = new Map();
-  const tally = (item) => {
+  const tally = function tally(item) {
     const c = emptyCounts();
     if (isTaskItem(item) && !isClosedDuplicate(item)) {
       c.total = 1;
@@ -108,17 +117,15 @@ export const childrenOf = (model, id) => model.children.get(id ?? null) ?? [];
 
 // Flat rows of the tree for the screen: an item is shown when every ancestor is open. `open` is a set of ids.
 // The tree stops at Ships unless a Ship is opened (its tasks) and a task is opened (its targets).
-// `reading`: a part of the plan is here; what stands under an item not in yet waits for it. Hundreds of such rows at the top
-// level took a draw past the runtime's limit ("could not be re-rendered", task P30.SS1.SH1.T60).
-export function treeRows(model, open, reading = false) {
+export function treeRows(model, open) {
   const rows = [];
-  const walk = (item, depth) => {
+  const walk = function walk(item, depth) {
     const kids = childrenOf(model, item.id);
     const isOpen = open?.has?.(item.id) ?? false;
     rows.push({ item, depth, counts: countsOf(model, item.id), hasKids: kids.length > 0, open: isOpen });
     if (isOpen) for (const k of kids) walk(k, depth + 1);
   };
-  for (const r of childrenOf(model, null)) if (!reading || r.parent == null) walk(r, 0);
+  for (const r of childrenOf(model, null)) walk(r, 0);
   return rows;
 }
 
@@ -129,7 +136,14 @@ export function summaryLine(model) {
 // One row's progress text: "3/5 done".
 export const progressText = (c) => `${c.done}/${c.total} done`;
 
-// The board: tasks in status columns, optionally only those under one item, ordered by priority then number.
+// The board's own line (review, message 2 of task P30.SS2.SH4.T5): it is wider than the page and showed three columns
+// with no sign of the rest, so it names every column with its count and says that it scrolls.
+export function boardSign(cols, names = {}) {
+  const list = (cols ?? []).map((c) => `${names[c.status] ?? c.status} ${c.tasks.length}`);
+  return list.length > 3 ? `${list.length} columns, scroll sideways for all: ${list.join(" · ")}` : "";
+}
+
+// The board: tasks in status columns, optionally only those under one item, in the order work is picked.
 export function boardColumns(model, scopeId) {
   const inScope = (item) => {
     if (!scopeId) return true;
@@ -142,7 +156,8 @@ export function boardColumns(model, scopeId) {
   const tasks = model.items.filter((i) => isTaskItem(i) && inScope(i));
   const cols = STATUSES.map((s) => ({ status: s, tasks: [] }));
   for (const t of tasks) (cols.find((c) => c.status === t.status) ?? cols[0]).tasks.push(t);
-  for (const c of cols) c.tasks.sort((a, b) => (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2) || (a.ref ?? 1e9) - (b.ref ?? 1e9) || (model.order.get(a.id) ?? 0) - (model.order.get(b.id) ?? 0));
+  const place = (model.place ??= pickPlaces(model.mine ? model : planView(null, model.items)));
+  for (const c of cols) c.tasks.sort((a, b) => (place.get(a.id) ?? 1e9) - (place.get(b.id) ?? 1e9));
   return cols;
 }
 
@@ -236,6 +251,75 @@ export function agentChip(task, terminal) {
   const rep = lastReport(task);
   const report = rep ? String(rep.text ?? "").split(/\r?\n/)[0].slice(0, 60) : "";
   return { agent, state, report, text: `${agent} · ${state}` };
+}
+
+// ---------------------------------------------------------------- a card's comments (task P21.SS2.SH1.T2)
+/** `fleetctl task comments <id> --json`: notes, the agent's reports, dispatches, acceptances and rejections, oldest first. */
+export const commentsCall = (task, root) => [["task", "comments", String(task)], { json: true, ...rootOpt(root) }];
+/** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. Its words and
+ * their option are one argument, so words such as "--fleet=pc" are never read as an option. `input` is the kept owner input
+ * that holds them: it shows that the words are the owner's, whichever terminal started this window. */
+export const commentCall = (task, text, root, at, input) => [["task", "note", String(task), `--text=${text}`], { at, by: "admiral", ...(input ? { input } : {}), ...rootOpt(root) }];
+const OWNER_BY = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
+const SYSTEM_BY = new Set(["system", "fleetctl", "watcher"]);
+/** The kind of a comment from who wrote it; the same rule as src/task-comments.ts. */
+export function commentKind(by) {
+  const name = String(by ?? "").trim().toLowerCase();
+  return OWNER_BY.has(name) ? "owner" : SYSTEM_BY.has(name) ? "system" : "agent";
+}
+/** The comments the plan itself holds (its notes), shown until fleetctl has answered and in a demo. The plan alone does not
+ * say whether a note by "admiral" is the owner's or an old one of the First Mate's, so the row does not either (`unsure`). */
+export const noteComments = (task) => arr(task?.notes).filter((n) => n && typeof n === "object")
+  .map((n) => ({ ...n, kind: commentKind(n.by), source: "note", ...(String(n.by).trim().toLowerCase() === "admiral" ? { unsure: true } : {}) }));
+const RECEIPT_WORDS = { accepted: "sent, waiting for the agent", delivered: "delivered to the agent", completed: "the agent has finished with it", cancelled: "cancelled before the agent got it" };
+// A reason whose brackets hold a program's own message (src/task-comments.ts): the plain part, and that message.
+function plainWhy(reason) {
+  const m = /^(could not see whether an agent is running|the message could not be written) \(([\s\S]*)\)$/.exec(String(reason ?? ""));
+  return m ? { why: m[1], raw: m[2] } : { why: String(reason ?? ""), raw: "" };
+}
+/**
+ * A failed read or send of comments (`doing`: "read" or "send") in plain words: what failed, what to do, and the raw
+ * text, which the page shows only behind Details.
+ */
+export function commentTrouble(err, doing) {
+  const raw = String(err ?? "").trim(), send = doing === "send";
+  const is = (re) => re.test(raw);
+  const [what, first] = is(/not valid JSON|JSON Parse/i) ? ["This project's plan file is damaged, so its comments cannot be read or saved.", "Ask the First Mate to repair it."]
+    : is(/did not answer|took longer|timed out|timeout/i) ? ["The computer that holds this plan did not answer in time.", "Wait a moment."]
+      : is(/ENOSPC|EACCES|EPERM|EROFS|permission denied|read-only|no space left/i) ? [`This computer did not let FleetCommand ${send ? "save the comment" : "read the comments"}.`, "Check that the disk is not full and that the project's folder can be changed."]
+        : is(/no such item/i) ? ["This Task is no longer in the plan.", "Press Refresh to read the plan again."]
+          : [send ? "The comment could not be saved." : "The comments could not be read.", "If it goes on, give the First Mate the text under Details."];
+  return { what, todo: `${first} ${send ? "Your words are still in the box: press Comment to try again." : "The comments are read again every few seconds."}`, raw };
+}
+/** What became of an owner's comment, and whether it is something he must know (`warn`: drawn as normal text). */
+function commentFate(c) {
+  const said = (lead, reason) => { const { why, raw } = plainWhy(reason); return { foot: `${lead}: ${why}`, warn: true, ...(raw ? { raw } : {}) }; };
+  if (c.notSent) return said("Saved on the card, not sent", c.notSent);
+  if (c.receipt?.stuck) return said("Not delivered yet", c.receipt.stuck);
+  return { foot: c.receipt ? (RECEIPT_WORDS[c.receipt.state] ?? String(c.receipt.state)) : "on the card; not sent through the inbox", warn: false };
+}
+/** The toast after `task note`, from what fleetctl printed: `[title, body, level]`. */
+export function commentToast(id, out) {
+  const said = (re) => re.exec(String(out ?? ""))?.[1].trim();
+  const sent = said(/^sent (to .+)$/m);
+  if (sent) return ["Comment sent", `Sent ${sent}`, "success"];
+  const why = plainWhy(said(/^not sent: (.+)$/m)).why;
+  // The reason first: a toast shows one short line.
+  const lead = why ? `${why[0].toUpperCase()}${why.slice(1)}` : "It went to no agent";
+  return ["Comment saved, not sent", `${lead}. It is on the card of ${id}.`, "info"];
+}
+/**
+ * The rows the Comments tab draws: `{ kind, who, text, ts, foot, warn }`. `foot` is an owner's comment's receipt, or why
+ * no agent got it; for a report it is its state. Bad input is no rows.
+ */
+export function commentRows(list) {
+  return arr(list).filter((c) => c && typeof c === "object").map((c) => ({
+    kind: c.kind,
+    who: c.unsure ? "Fleet Admiral or First Mate" : c.kind === "owner" ? "Fleet Admiral" :c.kind === "system" ? "FleetCommand" : String(c.by ?? "agent"),
+    text: String(c.text ?? ""),
+    ts: c.ts,
+    ...(c.kind === "owner" ? commentFate(c) : { foot: c.source === "report" && c.state ? `report: ${c.state}` : "", warn: false }),
+  }));
 }
 
 // ---------------------------------------------------------------- the task panel
@@ -533,5 +617,6 @@ export function detailRows(model, item, skillSources) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
+import { planView, pickPlaces, editVersion } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("planmodel", SELF_MOD);

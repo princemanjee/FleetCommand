@@ -8,11 +8,14 @@
 // nothing else changes for the route. Standard library only.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { defaultBase } from "./berth.ts";
+import { newestBase } from "./berth.ts";
+import { branchHead } from "./branch-head.ts";
 import { isGrillTask } from "./brief.ts";
 import type { LedgerRecord } from "./ledger.ts";
+import { freshenOrigin } from "./origin-base.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { findItem, PLAN_FILE, readPlan } from "./plan-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The ledger kind of a refused done report. */
 export const EMPTY_DONE_KIND = "ship.report_refused";
@@ -61,6 +64,7 @@ function writeRefusedRoutes(fleetHome: string, routes: RefusedRoute[]): void {
   const file = refusedRoutesPath(fleetHome);
   mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(
     tmp,
     `${JSON.stringify({ schema_version: 1, routes }, null, 2)}\n`,
@@ -155,12 +159,13 @@ function git(cwd: string, args: string[]): string | undefined {
 const isPlanFile = (path: string) =>
   (path.split("/").pop() ?? path) === PLAN_FILE;
 
-/** The berth branch's changes against the default branch it left. Undefined when git cannot tell. */
+/** The berth branch's changes against origin's default branch, fetched first. Undefined when git cannot tell. */
 export function branchChanges(
   top: string,
   root: string,
 ): BranchChanges | undefined {
-  const base = defaultBase(root);
+  freshenOrigin(root);
+  const base = newestBase(root);
   const fork = git(top, ["merge-base", base, "HEAD"])?.trim();
   if (fork === undefined || fork === "") return undefined;
   const names = git(top, ["diff", "--name-only", "-z", fork, "HEAD"]);
@@ -248,6 +253,29 @@ export function isBuildTask(
     // no readable plan: the dispatch record decides
   }
   return true;
+}
+
+/**
+ * Whether a Task is a loop's run that found nothing and changed nothing (task P29.SS2.SH1.T1): there is no work to
+ * prove. `line` is what it is reported done with. The kind and the prefix are src/loops.ts's, which imports this side.
+ */
+export function quietLoopRun(
+  root: string,
+  task: string,
+  records: readonly LedgerRecord[],
+  line: string,
+): boolean {
+  if (
+    !line.trim().toLowerCase().startsWith("quiet:") ||
+    !records.some((r) => r.kind === "loop.run" && r.data?.task === task)
+  )
+    return false;
+  const head = branchHead(root, task);
+  return (
+    head === undefined ||
+    git(root, ["diff", "--quiet", `${newestBase(root)}...${head}`]) !==
+      undefined
+  );
 }
 
 /** The plain reason a done report with these changes is refused, or undefined when it may go through. */

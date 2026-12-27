@@ -36,6 +36,9 @@
 // The one-line installers (scripts/install.sh, install.ps1, install.cmd) are copied into the built
 // site's root (P9.SS2.SH4.T3), so cv.princerehman.com/FleetCommand/install.sh and its siblings serve
 // the installers at HEAD. A publish whose site lacks any of them is refused.
+//
+// A commit, or a built site, that holds the private question set or a manual's picture that is not on the list of
+// made-up ones is refused before anything is staged (scripts/private-files.ts, P24.SS3.SH1.T5).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -70,6 +73,7 @@ import {
   MANUALS_SITE,
   siteUrls,
 } from "./pages-site.ts";
+import { privateInCommit, privateInSite, refusal } from "./private-files.ts";
 import { writeSavings } from "./savings-estimates.ts";
 import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import {
@@ -438,6 +442,14 @@ export function main(argv: string[]): number {
       ? git(repo, "rev-parse", "--abbrev-ref", "HEAD")
       : "commit";
 
+  // Asked here, before the commit's own scripts run: an old commit's scripts do not know the question.
+  const held = privateInCommit(repo, full);
+  if (held.length) {
+    for (const p of held) console.error(`PROBLEM: ${p}`);
+    console.error(`[pages] ${refusal(`commit ${full.slice(0, 7)}`, held)}`);
+    return 1;
+  }
+
   // A named commit is judged by its own scripts, run from an unpacked copy (the first pass only).
   if (
     opts.commit !== undefined &&
@@ -457,6 +469,58 @@ export function main(argv: string[]): number {
   return r.code;
 }
 
+/** The check that nothing private reaches the public pages, in text or pictures (task P24.SS3.SH1.T6). */
+export const PUBLIC_CHECK = "scripts/public-names.ts";
+
+/**
+ * Run that check on exactly the files of `full`, unpacked in a folder of its own (it reads what git knows of).
+ * A commit without the check is not published.
+ */
+export function checkPublicPages(repo: string, full: string): void {
+  const dir = join(pagesDirs(repo).work, `check-${process.pid}`);
+  const tar = `${dir}.tar`;
+  try {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    git(repo, "archive", "--format=tar", "-o", tar, full);
+    const un = spawnSync("tar", ["-xf", `../check-${process.pid}.tar`], {
+      cwd: dir,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    if (un.status !== 0) throw new Error(`cannot unpack: ${un.stderr}`);
+    if (!existsSync(join(dir, PUBLIC_CHECK)))
+      throw new Error(
+        `not published: ${full.slice(0, 7)} has no ${PUBLIC_CHECK}, the check for private data (P24.SS3.SH1.T6)`,
+      );
+    git(dir, "init", "--quiet");
+    git(dir, "add", "--all", "--force");
+    const r = spawnSync(
+      process.execPath,
+      [join(dir, PUBLIC_CHECK), "--fleet"],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    );
+    if (r.status !== 0) {
+      // One line, so the outcome kept on the decision says which files.
+      const found = `${r.stdout}${r.stderr}`
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith("  "))
+        .map((l) => l.trim());
+      for (const l of found) console.error(`PROBLEM: ${l}`);
+      throw new Error(
+        `not published: the private data check failed: ${found.join("; ") || (r.stderr ?? "").trim()}`,
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(tar, { force: true });
+  }
+}
+
 /** Build, check, stage and push `full`, alone in the build folder. */
 function publishLocked(
   repo: string,
@@ -466,11 +530,15 @@ function publishLocked(
 ): PublishResult {
   const { full, branch, dirty } = at;
   const sha = full.slice(0, 7);
+  checkPublicPages(repo, full);
   if (!opts.noBuild) build(repo, dirs, full);
   if (!existsSync(join(dirs.site, "index.html")))
     throw new Error(
       `${join(dirs.site, "index.html")} is missing; the build did not produce a site`,
     );
+  const held = privateInSite(repo, full, dirs.site);
+  for (const p of held) console.error(`PROBLEM: ${p}`);
+  if (held.length) throw new Error(refusal("the built site", held));
   const missing = missingInstallers(dirs.site);
   if (missing.length)
     throw new Error(

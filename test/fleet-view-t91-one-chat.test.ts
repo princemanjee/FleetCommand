@@ -332,7 +332,8 @@ describe("one conversation on every machine (task P10.SS1.SH1.T91)", () => {
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
     expect(chat).toContain("await loadConversation(slug,");
     expect(chat).toContain("const r = await say(dest, to, text, task,");
-    expect(chat).toContain('{ p: e.src ?? p.slug, as: "ty" }');
+    expect(chat).toContain("const at = e.src ?? this.project?.slug;");
+    expect(chat).toContain('{ p: at, as: "ty" }');
     const mailbox = readFileSync(joinPath(p, modDir, "mailbox.js"), "utf8");
     expect(mailbox).toContain("await loadConversation(proj0.slug)");
     // The done and snoozed marks: the plan home's file, read and written over `--fleet <home>`.

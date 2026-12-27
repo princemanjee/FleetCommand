@@ -54,7 +54,7 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | sweep | sweep | The First Mate's timed pass over every stopped Commander, every `supervisor_sweep_minutes`; skipped by the change check when nothing changed. |
 | lesson scan | lesson scan | A pass that reads recent reports, decisions and rejections and proposes lessons to the owner as one choice on the Decisions page. |
 | recovery preflight | recovery preflight | The read-only check of whether a Commander's native session can be resumed: ready, empty, missing or unavailable (ADR 0006). |
-| inbox receipt | inbox receipt | The record of one inbox message's progress: accepted, delivered (typed in while the Commander was idle) and completed (acted on). |
+| inbox receipt | inbox receipt | The record of one inbox message's progress: accepted, delivered (handed over at the Commander's next step, or typed in while it was idle) and completed (acted on). For a Commander on another Sector they come back to the sender's inbox. |
 | disk guard | disk guard | The dispatch check that refuses to make a Berth when the Sector's free disk is under `min_free_disk_gb`. |
 | secret request | secret request | A Commander asking for a secret by name; the owner answers on a FleetView card and the secret is written to the Berth's ignored `.env`, never into a transcript. |
 | preview | preview | A localhost address on the Mac forwarded to a dev server a Commander runs on another Sector (`fleetctl preview`). |
@@ -79,6 +79,7 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | ask tool | ask tool | The tool every agent program is given to ask the owner a question with 2 to 4 options and a recommendation; the question becomes a held decision (ADR 0010). |
 | pending prompt | pending prompt | A permission prompt from an agent program kept as a held decision of kind `permission` on its own Decisions-page tab, answered allow once, allow for the session or deny, and typed back. |
 | delegate | delegate | Handing a Task on the Plans page board to an agent in one step: assign, dispatch and note "Dispatched to …" (`fleetctl task delegate`). |
+| card comment | card comment | A Task note shown on its card: the owner's goes to the Task's agent through the inbox and shows its receipts; the agent's notes and reports, and each dispatch, acceptance and rejection, show beside it (`fleetctl task comments`). |
 | fork | fork | Starting a new agent from a copy of another agent's conversation up to a chosen message (`fleetctl fork`). |
 | rewind | rewind | Rolling an agent's conversation back to a chosen message, and its Berth too only when asked, keeping the old commits on a backup branch (`fleetctl rewind`). |
 | workflow | workflow | A script that runs agents in a fixed shape (`agent`, `parallel`, `pipeline`, `phase`, `budget`); each agent call is a plan entry, and a rerun replays the finished calls (`fleetctl workflow`). |

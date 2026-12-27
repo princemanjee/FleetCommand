@@ -31,6 +31,13 @@ export const LOG_TAIL = 200;
 export const LOG_KEEP = 1000;
 /** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
 export const LOG_LOOK_BACK = 2000;
+// A line of the main chat, as the log holds it: the owner's, the First Mate's or the Director's, or an approval.
+const isMainLine = (data) => {
+  try {
+    const v = JSON.parse(data || "null");
+    return /^approval\./.test(v?.kind) || (v?.kind === "message.say" && ["ty", "first-mate", "director"].includes(v.from));
+  } catch { return false; }
+};
 
 /** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
 export const POLL_EVERY_MS = 300000;
@@ -38,10 +45,26 @@ export const POLL_EVERY_MS = 300000;
 // Task P10.SS1.SH1.T230: 3 s, not 10 s: a store that came back after a drop was seen 5 to 10 s later, and the plan read
 // after it waited for that.
 export const POLL_DOWN_MS = 3000;
-/** A whole poll ends by this time, whatever happens. */
+/** A poll ends when the store has sent nothing for this long, whatever it waits for; one whose answers come goes on. */
+// Task P10.SS1.SH1.T227 (as T64 found): counted from the last read, not the start: many late answers are no broken link.
 export const POLL_LIMIT_MS = 120000;
 /** How long the store has to answer the sign-in, one request, or the next value of a page being read. */
 export const ANSWER_MS = 10000;
+/**
+ * Task P10.SS1.SH1.T227: a wait fails only after this many ANSWER_MS in a row with no byte from the store. On a loaded PC a
+ * timer runs before the data already waiting is read, so one quiet wait says nothing; a late timer still counts once.
+ */
+export const SILENT_WAITS = 3;
+/** Task P10.SS1.SH1.T227: the window says the store is not answering only after this many failed polls in a row. */
+export const DOWN_AFTER = 3;
+/**
+ * Task P30.SS1.SH1.T64: a store that sent nothing for this long is said to be silent (`quiet`), long before the poll fails;
+ * the link stays, since an answer 15 s late still counts. One second over, so that such an answer is not told as silence.
+ */
+export const QUIET_MS = 16000;
+/** Between polls the window looks this often whether the store is there, and waits this long for its first word. */
+export const PROBE_EVERY_MS = 12000;
+export const PROBE_WAIT_MS = 14000;
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
@@ -98,6 +121,24 @@ export function utf8Decode(bytes, start = 0, end = bytes.length) {
   }
   flush();
   return out;
+}
+
+const B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/** Decode base64 text to UTF-8 (no Buffer/atob in the Herdr mod runtime). */
+export function decodeBase64Utf8(b64) {
+  const s = String(b64 || "").replace(/[^A-Za-z0-9+/]/g, "");
+  const out = [];
+  for (let i = 0; i < s.length; i += 4) {
+    const a = B64_CHARS.indexOf(s[i]);
+    const b = B64_CHARS.indexOf(s[i + 1]);
+    const c = i + 2 < s.length ? B64_CHARS.indexOf(s[i + 2]) : -1;
+    const d = i + 3 < s.length ? B64_CHARS.indexOf(s[i + 3]) : -1;
+    if (a < 0 || b < 0) break;
+    out.push((a << 2) | (b >> 4));
+    if (c >= 0) out.push(((b & 15) << 4) | (c >> 2));
+    if (d >= 0) out.push(((c & 3) << 6) | d);
+  }
+  return utf8Decode(Uint8Array.from(out));
 }
 
 function asBytes(data) {
@@ -233,11 +274,6 @@ export class LiveValues {
     this.complete = false;
     /** Task P10.SS1.SH1.T230: each scoped read's progress by its id: { plan, machine, bucket, filter, left, done }. */
     this.progress = new Map();
-    /**
-     * Task P30.SS1.SH1.T60: the plans and project lists of a store that was started again, by "<bucket>|<filter>", until it is
-     * proven whole: { kept }, the keys here that it does not have (yet), or null while it is read.
-     */
-    this.refill = new Map();
     this.listeners = new Set();
   }
   bucket(name) {
@@ -366,6 +402,18 @@ export function parseJoin(text) {
   return { machine: j.machine, host: j.host, wsPort: Number(j.wsPort) > 0 ? Number(j.wsPort) : 8080 };
 }
 
+/**
+ * Task P27.SS1.SH2.T2: the join record with the address of the machine whose store is in charge now, for a store with a
+ * backup (<fleet home>/live-store/charge.json, which fleetctl keeps). `term` is 0 for a store without one.
+ */
+export function joinNow(text, chargeText) {
+  const j = parseJoin(text);
+  let c = null;
+  try { c = JSON.parse(String(chargeText ?? "").replace(/^\uFEFF/, "")); } catch {}
+  if (!j || typeof c?.host !== "string" || !c.host || !(Number(c.term) > 0)) return j;
+  return { ...j, host: c.host, wsPort: Number(c.wsPort) > 0 ? Number(c.wsPort) : j.wsPort, term: Number(c.term) };
+}
+
 /** A store on this computer only (127.0.0.1, ::1, localhost). */
 export const isLoopbackHost = (host) => /^(127\.\d+\.\d+\.\d+|::1|\[::1\]|localhost)$/i.test(String(host ?? "").trim());
 
@@ -415,6 +463,8 @@ export function plainError(e, { host, user, pass } = {}) {
   let s;
   if (e instanceof AuthError) s = `The live store${where} refused this window's sign-in (${user}); run fleetctl livestore join again.`;
   else if (e?.noPassword) s = `This machine has no live store password; run fleetctl livestore join.`;
+  // Task P30.SS1.SH1.T64: a password read that ran out of time is a slow machine, asked again, and no missing password.
+  else if (e?.slowPassword) s = `This machine is slow and has not given the live store's password yet; asking again shortly.`;
   else if (e instanceof StaleError) s = `The live store${where} stopped answering; asking again shortly.`;
   else if (e?.unreachable) s = `The live store${where} cannot be reached; asking again shortly.`;
   else if (/closed|reset|eof|broken pipe/i.test(String(e?.message ?? e))) s = `The live store${where} closed the connection; asking again shortly.`;
@@ -438,13 +488,14 @@ export function plainError(e, { host, user, pass } = {}) {
  * Returns { run, state(), pollNow(), drop(), stop() }.
  */
 export function createLiveClient(o) {
-  const join = o.join;
+  let join = o.join;
   const now = o.now ?? Date.now;
   const sleep = o.sleep;
   const values = o.values;
-  const host = `${join.host}:${join.wsPort}`;
-  const url = o.url ?? `ws://${host}`;
+  let host = `${join.host}:${join.wsPort}`;
+  let url = o.url ?? `ws://${host}`;
   const user = `${join.machine}-window`;
+  const quietMs = o.quietMs ?? QUIET_MS;
   const buckets = o.buckets ?? BUCKETS;
   const logTail = o.logTail ?? LOG_TAIL;
   const answerMs = o.answerMs ?? ANSWER_MS;
@@ -454,6 +505,7 @@ export function createLiveClient(o) {
   let pass = null;
   let stopped = false;
   let sock = null;
+  let heard = 0; // when the store last sent something, or the poll began (ms)
   let poke = null; // resolves the wait between polls (pollNow)
   // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
@@ -461,7 +513,8 @@ export function createLiveClient(o) {
   // Task P10.SS1.SH1.T230: the scoped reads a poll cut off, where each goes on (readScoped).
   const partial = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
-  const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
+  // `linked`: the link this one goes on from ({ liveAt }), after a switch of the look: it is live until a poll says otherwise.
+  const state = { phase: o.linked ? "live" : values.size() > 0 ? "loading" : "connecting", error: null, quiet: false, user, host, term: join.term ?? 0, polls: 0, reads: 0, polling: false, liveAt: o.linked?.liveAt ?? null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
@@ -469,14 +522,27 @@ export function createLiveClient(o) {
   async function pollOnce(reads = null, urgent = null) {
     if (pass == null) {
       const r = await o.password();
-      if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); e.noPassword = true; throw e; }
+      if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); if (r?.slow) e.slowPassword = true; else e.noPassword = true; throw e; }
       pass = r.value;
     }
+    let rx = 0; // reads the socket has given: a wait with one in it was not silent
+    // Rejects with `error()` after SILENT_WAITS waits of answerMs in a row with no read; `over()` ends the watch.
+    const silent = async (over, error) => {
+      for (let quiet = 0, seen = rx; quiet < SILENT_WAITS;) {
+        await after(answerMs);
+        if (over()) return new Promise(() => {});
+        quiet = rx === seen ? quiet + 1 : 0;
+        seen = rx;
+      }
+      throw error();
+    };
     const c = Promise.resolve().then(() => o.connect(url));
-    let late = false;
+    let late = false, settled = false;
     try {
-      sock = await Promise.race([c, after(answerMs).then(() => { late = true; throw new Error(`no answer in ${answerMs} ms`); })]);
+      sock = await Promise.race([c, silent(() => settled, () => { late = true; return new Error(`no answer in ${answerMs * SILENT_WAITS} ms`); })]);
+      settled = true;
     } catch (e) {
+      settled = true;
       if (late) c.then((x) => { try { x.close(); } catch {} }, () => {});
       const x = new Error(String(e?.message ?? e)); x.unreachable = true; throw x;
     }
@@ -517,6 +583,9 @@ export function createLiveClient(o) {
         while (!failed) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
+          rx++;
+          heard = now();
+          if (state.quiet) setState({ quiet: false });
           for (const op of parser.push(data)) {
             if (op.op === "MSG") waiting.get(op.subject)?.take(op);
             else if (op.op === "PING") send("PONG\r\n");
@@ -533,23 +602,17 @@ export function createLiveClient(o) {
       } catch (e) { fail(e); }
     })();
     // One answer, or several messages ending in a status (a batched read): `take(msg)` returns true when done. Fails the
-    // poll when nothing comes for answerMs.
+    // poll when the store stays silent (SILENT_WAITS).
     const ask = (subject, payload, take) => {
       if (failed) return Promise.reject(failed);
       const reply = subject === "PING" ? "PONG" : `${inbox}.${++seq}`;
-      let at = now(), done = null, refuse = null;
+      let done = null, refuse = null;
       const p = new Promise((res, rej) => { done = res; refuse = rej; });
-      waiting.set(reply, { reject: (e) => refuse(e), take(m) { at = now(); try { const r = take(m); if (r !== undefined) { waiting.delete(reply); done(r); } } catch (e) { waiting.delete(reply); refuse(e); } } });
+      waiting.set(reply, { reject: (e) => refuse(e), take(m) { try { const r = take(m); if (r !== undefined) { waiting.delete(reply); done(r); } } catch (e) { waiting.delete(reply); refuse(e); } } });
       if (subject === "PING") send("PING\r\n");
       else send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`);
-      const stall = async () => {
-        for (;;) {
-          await sleep(answerMs);
-          if (!waiting.has(reply) || failed) return new Promise(() => {});
-          if (now() - at >= answerMs) throw new StaleError(`no answer to ${subject} in ${answerMs} ms`);
-        }
-      };
-      return Promise.race([p, stall(), dead()]).finally(() => waiting.delete(reply));
+      const stall = silent(() => !waiting.has(reply) || failed, () => new StaleError(`no answer to ${subject}`));
+      return Promise.race([p, stall, dead()]).finally(() => waiting.delete(reply));
     };
     // One page of a batched direct get: up to `batch` messages, then "204 EOB" (Nats-Num-Pending: how many are left) or
     // "404" (nothing left). Resolves { last, left } or { missing } (no such stream).
@@ -598,58 +661,16 @@ export function createLiveClient(o) {
       had.set(b, st);
       return st;
     }
-    // A read has every value of its pattern in. `at` is how many changes its bucket had had by then: what is drawn from
-    // values older than that holds a part of it only (task P30.SS1.SH1.T60).
-    const ended = (prog) => { prog.done = true; prog.left = 0; prog.at = values.revOf?.(prog.bucket) ?? 0; };
-    // The reads `urgent()` names (an opened Planet's tasks), run now: between two reads, and between two pages of one.
-    async function readUrgent(streams) {
-      for (const r of urgent?.() ?? []) { if (typeof r === "function") r(); else await readScoped(r, streams); }
-    }
-    // Task P30.SS1.SH1.T60: a store started again is empty until the machines have written to it once more, so what it lacks was
-    // not deleted. Those rows stay until it is proven whole: a plan when every item is back, or when the project's new summary,
-    // which its watcher puts after the plan, counts what is here; a project's listing when its machine put lists and summaries
-    // again. How long nothing came proves nothing.
-    const refills = (values.refill ??= new Map());
-    const wholeOf = (r) => (r.bucket === "tasks" ? r.filter.split(".").slice(0, 2).join(".") + ".>" : r.bucket === "spacedocks" ? r.filter : null);
-    const isOld = (k) => [...refills].some(([id, e]) => id.startsWith("spacedocks|") && (e.kept ? e.kept.has(k) : keyMatches(id.slice(11), k)));
-    function settleRefills() {
-      for (const [id, e] of refills) {
-        if (!e.kept) continue;
-        const cut = id.indexOf("|"), bucket = id.slice(0, cut), filter = id.slice(cut + 1);
-        const news = values.keys("spacedocks").filter((k) => !isOld(k));
-        let gone;
-        if (bucket === "tasks") {
-          const sums = news.filter((k) => keyMatches(`${filter.slice(0, -1)}summary`, k)).map((k) => values.get("spacedocks", k)?.counts).filter(Boolean);
-          const told = sums.length ? sums.reduce((n, c) => n + Object.values(c).reduce((a, b) => a + Number(b || 0), 0), 0) : null;
-          const here = values.keys("tasks").filter((k) => keyMatches(filter, k) && !e.kept.has(k) && k.split(".").slice(2).join(".") !== "plan").length;
-          if (e.kept.size && told !== here) continue;
-          gone = [...e.kept];
-        } else {
-          const wrote = (m, what) => news.some((k) => k.startsWith(`${m}.`) && k.endsWith(`.${what}`));
-          gone = [...e.kept].filter((k) => { const m = k.split(".")[0]; return wrote(m, "listing") && wrote(m, "summary"); });
-        }
-        for (const k of gone) { e.kept.delete(k); put(bucket, k, null, true); }
-        if (!e.kept.size) refills.delete(id);
-      }
-    }
     async function readScoped(r, streams) {
-      await readScopedNow(r, streams);
-      settleRefills();
-    }
-    async function readScopedNow(r, streams) {
       const st = await streamOf(r.bucket, streams);
       const id = `${r.bucket}|${r.filter}`;
-      const whole = wholeOf(r), wholeId = `${r.bucket}|${whole}`, was = whole ? cursors.get(wholeId) : null;
-      if (was && !refills.has(wholeId) && (!st || was.created !== st.created || was.seq > st.last)) refills.set(wholeId, { kept: null });
-      const refill = whole ? refills.get(wholeId) : null;
       // Task P10.SS1.SH1.T230: how far this read has come, so a page can say "N of about T" while it reads (values.progress).
       const prog = { plan: r.plan ?? null, machine: r.machine ?? null, bucket: r.bucket, filter: r.filter, left: null, done: false };
       values.progress?.set(id, prog);
-      if (!st) return ended(prog);
+      if (!st) { prog.done = true; prog.left = 0; return; }
       const cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
-      prog.fresh = !delta; // every value comes again: until the end the values are a part (task P30.SS1.SH1.T60)
-      if (delta && cur.seq === st.last) return ended(prog);
+      if (delta && cur.seq === st.last) { prog.done = true; prog.left = 0; return; }
       const prefix = `$KV.${r.bucket}.`;
       // Task P10.SS1.SH1.T230: a read that a poll cut off (the connection closed, a poll ran out) goes on from its last page
       // next time, with the keys it has seen so far, rather than from the first page again (a plan is many pages).
@@ -660,26 +681,20 @@ export function createLiveClient(o) {
           const op = headerOf(m.headers, "KV-Operation");
           const del = op === "DEL" || op === "PURGE";
           if (!del) seen?.add(key);
-          refill?.kept?.delete(key);
           put(r.bucket, key, m.data, del);
         }, r.filter);
-        if (got.missing) { partial.delete(id); return ended(prog); }
+        if (got.missing) { partial.delete(id); prog.done = true; prog.left = 0; return; }
         prog.left = got.left;
         if (got.left <= 0 || got.last === 0) break;
         from = got.last + 1;
         if (seen) partial.set(id, { created: st.created, from, seen });
-        // Task P30.SS1.SH1.T60: a Planet opened while a long read runs is read between two of its pages, not after it.
-        await readUrgent(streams);
       }
       partial.delete(id);
-      if (seen) {
-        const lacks = values.keys(r.bucket).filter((k) => keyMatches(r.filter, k) && !seen.has(k));
-        if (!refill) for (const k of lacks) put(r.bucket, k, null, true);
-        else if (r.filter === whole) refill.kept = new Set(lacks);
-      }
+      prog.done = true;
+      prog.left = 0;
+      if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
-      ended(prog);
     }
     // Exact keys (the open decisions a summary names): asked again only when the bucket moved or the list changed. A key that
     // left the list since is asked for once more, so its last value (answered) is what the window holds.
@@ -723,12 +738,14 @@ export function createLiveClient(o) {
       const id = `log|${r.filter}`, cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
       if (delta && cur.seq === last) return;
+      // Task P30.SS1.SH1.T96: with `r.main` the main chat's lines stay beyond the newest `r.last` (the third of a row says it is one).
+      const newest = (got) => (got.length <= r.last ? got : got.filter((x, i) => i >= got.length - r.last || x[2]));
       const read = async (start) => {
-        const got = [];
+        let got = [], cutAt = r.last * 2;
         for (let from = start; ;) {
           const p = await page(LOG_STREAM, "log.", from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
-            got.push([key, m.data]);
-            if (got.length > r.last * 2) got.splice(0, got.length - r.last);
+            got.push([key, m.data, Boolean(r.main) && isMainLine(m.data)]);
+            if (got.length > cutAt) { got = newest(got); cutAt = got.length + r.last; }
           }, r.filter);
           if (p.missing || p.left <= 0 || p.last === 0) return got;
           from = p.last + 1;
@@ -741,7 +758,7 @@ export function createLiveClient(o) {
         got = await read(start);
         if (got.length >= r.last || start <= first) break;
       }
-      for (const [key, data] of got.slice(-r.last)) put("log", key, data, false);
+      for (const [key, data] of newest(got)) put("log", key, data, false);
       cursors.set(id, { created, seq: last });
     }
     async function readLog() {
@@ -763,19 +780,45 @@ export function createLiveClient(o) {
     }
 
     try {
-      await Promise.race([infoP, after(answerMs).then(() => { throw new StaleError("no INFO from the store"); }), dead()]);
+      let greeted = false;
+      await Promise.race([infoP, silent(() => greeted || failed, () => new StaleError("no INFO from the store")), dead()]);
+      greeted = true;
       const connect = { verbose: false, pedantic: false, tls_required: false, lang: "fleet-view", version: "2", protocol: 1, headers: true, no_responders: true, echo: false, user, pass };
       // Task P10.SS1.SH1.T230: a write the socket never completes fails the poll after answerMs, as a lost reply does.
-      await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), after(answerMs).then(() => { throw new Error(`no answer to CONNECT in ${answerMs} ms`); })]);
+      let written = false;
+      await Promise.race([send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`), silent(() => written || failed, () => new Error("no answer to CONNECT"))]);
+      written = true;
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
+      // Task P27.SS1.SH2.T2: a store that lost its place to a later one is not read.
+      const expectedTerm = join.term ?? 0;
+      if (expectedTerm > 0) {
+        const tm = await ask("$JS.API.STREAM.MSG.GET.KV_charge", JSON.stringify({ last_by_subj: "$KV.charge._.term" }), (m) => m);
+        let actualTerm = 0;
+        try {
+          const j = JSON.parse(tm.data || "{}");
+          if (j.message?.data) {
+            const rec = JSON.parse(decodeBase64Utf8(j.message.data));
+            if (typeof rec?.term === "number") actualTerm = rec.term;
+          }
+        } catch {}
+        if (actualTerm < expectedTerm) {
+          throw new Error(`it is not in charge any more: term ${actualTerm}, and ${expectedTerm} is known`);
+        }
+      }
+      // Task P30.SS1.SH1.T64: a store that answers again is being read, not down, though all of it may take a while.
+      if (state.phase === "down") setState({ phase: "loading", error: null });
       if (reads) {
         const streams = new Map();
         // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
-        // after the reads before it are in (it may name none). One read at a time: the window's
+        // after the reads before it are in: it is the one that names the Planets' own reads. One read at a time: the window's
         // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
-        for (const x of reads) {
+        // `urgent()` is asked before each read: reads it returns (an opened Planet's tasks) run next, ahead of the rest.
+        const queue = [...reads];
+        while (queue.length) {
+          const jump = urgent?.();
+          if (jump?.length) queue.unshift(...jump);
+          const x = queue.shift();
           for (const r of typeof x === "function" ? x() : [x]) {
-            await readUrgent(streams);
             if (r.tail) await readLog();
             else if (r.last) await readLogOf(r);
             else if (r.keys) await readKeys(r, streams);
@@ -794,29 +837,63 @@ export function createLiveClient(o) {
     }
   }
 
+  // Read again where the store is; true when the next poll goes somewhere else, or to a later term.
+  async function follow() {
+    const j = o.rejoin ? await o.rejoin().catch(() => null) : null;
+    if (!j || (j.host === join.host && j.wsPort === join.wsPort && (j.term ?? 0) === (join.term ?? 0))) return false;
+    join = j; host = `${j.host}:${j.wsPort}`; url = o.url ?? `ws://${host}`;
+    setState({ host, term: j.term ?? 0 });
+    return true;
+  }
+
+  let missed = 0; // failed polls in a row
   // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
   // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
   async function pollOne(reads = null, urgent = null) {
     setState({ polling: true, nextPollAt: null });
+    let over = false;
     try {
-      const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
-      const changed = await Promise.race([pollOnce(reads, urgent), t]);
+      heard = now();
+      const watch = async () => {
+        while (!over && !stopped) {
+          const left = heard + quietMs - now();
+          if (left <= 0 && !state.quiet) setState({ quiet: true });
+          await sleep(left > 0 ? left : 1000);
+        }
+      };
+      watch().catch(() => {});
+      const limit = async () => {
+        for (let left = pollLimitMs; left > 0; left = heard + pollLimitMs - now()) {
+          await sleep(left);
+          if (over) return new Promise(() => {});
+        }
+        throw new StaleError(`nothing came for ${pollLimitMs} ms`);
+      };
+      const changed = await Promise.race([pollOnce(reads, urgent), limit()]);
       values.complete = true;
       values.asOf = now();
-      setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
+      missed = 0;
+      setState({ phase: "live", error: null, quiet: false, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
       try { o.onBatch?.(); } catch {}
       try { o.onLive?.(changed); } catch {}
       return { ok: true, changed };
     } catch (e) {
       if (stopped) return { ok: false, changed: false, error: e };
       try { sock?.close(); } catch {}
-      if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
-      const error = plainError(e, { host, user, pass });
-      // A read that broke off comes to no more for now: what was whole before it is what there is (P30.SS1.SH1.T60).
-      for (const g of values.progress?.values() ?? []) if (!g.done) g.fresh = false;
-      setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
+      // Task P27.SS1.SH2.T2: a store in standby refuses every window, so with a backup that is no wrong password.
+      const refused = e instanceof AuthError && !join.term;
+      if (refused) pass = null; // a join made since may have changed it: read it again next time
+      const error = plainError(e instanceof AuthError && !refused ? new Error("it is not in charge now") : e, { host, user, pass });
+      // Task P10.SS1.SH1.T227: the sentence is set at the first failed poll (the status bar says it), but the phase, and
+      // with it the link and the values, stays until DOWN_AFTER in a row (a sign-in that cannot work is down at once).
+      const down = ++missed >= DOWN_AFTER || refused || Boolean(e?.noPassword);
+      // Task P30.SS1.SH1.T64: the plain sentence hides which wait or socket failed; `cause` keeps the last one's own words.
+      const said = String(e?.message ?? e).split(/\r?\n/)[0];
+      const cause = `${pass ? said.replaceAll(pass, "…") : said}`.slice(0, 160);
+      if (!refused && !e?.noPassword && !e?.slowPassword) await follow();
+      setState({ ...(down ? { phase: "down" } : {}), quiet: !e?.slowPassword && !e?.noPassword, error, cause, polling: false, polls: state.polls + 1 });
       return { ok: false, changed: false, error };
-    }
+    } finally { over = true; }
   }
 
   async function run() {
@@ -834,7 +911,28 @@ export function createLiveClient(o) {
   return {
     run,
     pollOne,
+    follow,
     state: () => ({ ...state }),
+    /** When the store last sent something, or a poll began (ms): what a poll's time limit is counted from. */
+    heardAt: () => heard,
+    /**
+     * Whether the store is there: a connection and its first word, nothing asked. True while a poll runs or was just heard.
+     * False too for a store that is back while the window still says it is silent: only a poll ends that.
+     */
+    async probe() {
+      if (stopped || state.polling || now() - heard < (o.probeEveryMs ?? PROBE_EVERY_MS)) return true;
+      let s = null, over = false;
+      const word = (async () => {
+        s = await o.connect(url);
+        if (over) { try { s.close(); } catch {} return false; }
+        return (await s.read()) != null;
+      })().catch(() => false);
+      const ok = await Promise.race([word, Promise.resolve(sleep(o.probeWaitMs ?? PROBE_WAIT_MS)).then(() => false)]);
+      over = true;
+      try { s?.close(); } catch {}
+      if (!ok && !state.polling && !stopped) setState({ quiet: true });
+      return ok && !state.quiet;
+    },
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },
     /** Drop the socket of a poll that runs (it fails and the next one follows). */

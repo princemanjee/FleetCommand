@@ -7,7 +7,9 @@ import { setShared, run } from "herdr";
 import {
   listAllProjects, listProjects, loadProject, loadEvents, loadMachines, loadSecrets, selectProject, openVm, openSecrets, openClipboard, showCenter,
   tile, iconEl, TASK_EN, TASK_COLOR, fmtTime, clear, colorFor, scrollY,
+  agentsText,
 } from "./lib.js";
+import { oneLine } from "./answershape.js";
 import { loadClips } from "./clipboard.js";
 import { openTaskPanel } from "./taskpanel.js";
 
@@ -19,14 +21,14 @@ export async function buildIndex() {
   const items = [];
   const projects = await listAllProjects();
   for (const p of projects) {
-    items.push({ kind: "project", title: p.name, sub: p.desc || `${p.machines.length} machines · ${p.agents.length} agents`, hay: `${p.name} ${p.desc ?? ""}`, p });
+    items.push({ kind: "project", title: p.name, sub: p.desc || `${p.machines.length} machines · ${agentsText(p)}`, hay: `${p.name} ${p.desc ?? ""}`, p });
     const full = await loadProject(p.slug);
     for (const x of full?.tasks ?? []) items.push({ kind: "task", title: `#${x.id} ${x.title}`, sub: `${p.name} · ${x.agent ?? "unassigned"} · ${TASK_EN[x.status] ?? x.status}`, hay: `${x.title} ${x.desc ?? ""} ${x.agent ?? ""}`, p, x });
     for (const a of full?.agents ?? []) items.push({ kind: "agent", title: a.name, sub: `${p.name} · ${a.role || a.app}`, hay: `${a.name} ${a.role ?? ""}`, p, a });
     const events = await loadEvents(p.slug);
     for (const e of events.slice(-400)) {
       if (e.type !== "message") continue;
-      items.push({ kind: "message", title: e.text, sub: `${p.name} · ${e.from === "ty" ? "You" : e.from} · ${fmtTime(e.ts)}`, hay: `${e.text} ${e.from}`, p, e });
+      items.push({ kind: "message", title: oneLine(e.text), sub: `${p.name} · ${e.from === "ty" ? "You" : e.from} · ${fmtTime(e.ts)}`, hay: `${e.text} ${e.from}`, p, e });
     }
   }
   for (const m of await loadMachines()) items.push({ kind: "vm", title: m.name, sub: `${m.os || ""} ${m.user}@${m.host}`.trim(), hay: `${m.name} ${m.host} ${m.os ?? ""} ${m.desc ?? ""}`, m });

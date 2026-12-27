@@ -13,8 +13,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform, resolveProgram } from "./paths.ts";
-import { REPORT_KIND, RESOLVED } from "./report.ts";
+import { ASKING_STATES, REPORT_KIND, RESOLVED, shownState } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export type AlertKind = "blocked" | "decision";
 
@@ -43,10 +44,12 @@ export function alertFromRecord(
 ): Alert | undefined {
   if (record.kind !== REPORT_KIND && record.kind !== SHIP_STATUS_KIND)
     return undefined;
-  const state = record.data?.state;
+  const state = shownState(record.data);
   const line = record.data?.line;
-  if (typeof state !== "string" || typeof line !== "string") return undefined;
-  if (state !== "blocked" && state !== "needs-decision") return undefined;
+  if (typeof line !== "string") return undefined;
+  // What an agent could not establish is the First Mate's to answer: it is woken, the owner is not.
+  if (state === "unknown") return undefined;
+  if (state !== "blocked" && !ASKING_STATES.includes(state)) return undefined;
   const k = record.data?.key;
   return {
     id: record.id,
@@ -205,6 +208,7 @@ function readState(file: string): AlertState {
 function writeState(file: string, s: AlertState): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, JSON.stringify(s));
   renameSync(tmp, file);
 }

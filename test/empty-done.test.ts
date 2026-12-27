@@ -14,8 +14,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../src/cli.ts";
 import { parseCharter } from "../src/charter.ts";
+import { main } from "../src/cli.ts";
 import { type MachineState, planStarts } from "../src/director.ts";
 import {
   countRefusal,
@@ -27,6 +27,7 @@ import {
 } from "../src/empty-done.ts";
 import { appendEvent, parseLedgerLine } from "../src/ledger.ts";
 import { REPORT_KIND, ReportError, report } from "../src/report.ts";
+import { proveBerth } from "./berth-work.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-empty-done-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -120,6 +121,36 @@ describe("a done report from a build Task with no file changes", () => {
     expect(refused[0]?.data?.task).toBe(s.task);
   });
 
+  test("other Tasks' work merged from origin does not count, with this machine's main behind", async () => {
+    const s = sample();
+    const origin = `${s.root}-origin.git`;
+    git(base, "init", "-q", "--bare", "-b", "main", origin);
+    git(s.root, "remote", "add", "origin", origin);
+    git(s.root, "push", "-q", "origin", "main");
+    git(s.root, "fetch", "-q", "origin");
+    const other = `${s.root}-other`;
+    git(base, "clone", "-q", origin, other);
+    writeFileSync(join(other, "theirs.txt"), "x\n");
+    git(other, "add", "theirs.txt");
+    git(
+      other,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "commit",
+      "-q",
+      "-m",
+      "another Task",
+    );
+    git(other, "push", "-q", "origin", "main");
+    // By its path, so neither main nor origin/main moves here.
+    git(s.berth, "pull", "-q", "--no-rebase", "--no-edit", origin, "main");
+    const e = await refusal(report({ state: "done", line: "built it" }, s.o));
+    expect(e.message).toContain("no file changes");
+    expect(e.message).toContain("origin/main");
+  });
+
   test("a branch that only changes plan.json is refused too", async () => {
     const s = sample();
     mkdirSync(join(s.berth, ".fleet", "ledger"), { recursive: true });
@@ -142,7 +173,10 @@ describe("a done report from a build Task with no file changes", () => {
     writeFileSync(join(s.berth, "b.txt"), "b\n");
     git(s.berth, "add", "b.txt");
     git(s.berth, "commit", "-q", "-m", "work");
-    const r = await report({ state: "done", line: "built it" }, s.o);
+    const r = await report(
+      { state: "done", line: "built it", proof: await proveBerth(s.berth) },
+      s.o,
+    );
     expect(r.record.kind).toBe(REPORT_KIND);
     expect(ledger(s.root).some((x) => x.kind === EMPTY_DONE_KIND)).toBe(false);
   });

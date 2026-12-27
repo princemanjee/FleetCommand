@@ -29,7 +29,13 @@ import {
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import type { MachineView, Terminal } from "../src/herdr/types.ts";
 import { ROUTE_LABEL } from "../src/local-route.ts";
-import { acceptItem, addItem, type Plan, setItem } from "../src/plan-store.ts";
+import {
+  acceptItem,
+  addItem,
+  type Plan,
+  setItem,
+  updatePlan,
+} from "../src/plan-store.ts";
 
 export const STANDIN_SPACEDOCK = "standin";
 
@@ -93,11 +99,27 @@ export interface StandinFleet {
 
 const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 
+/** Marks every open Task prepared (task P28.SS4.SH1.T1), with no template named, so each takes any route. */
+export async function markPrepared(repo: string): Promise<void> {
+  const prepared = { at: "2026-12-01T00:00:00.000Z", try: ["Look at it."] };
+  await updatePlan(repo, {}, (p) => ({
+    plan: p && {
+      ...p,
+      items: p.items.map((i) =>
+        i.level === "task" && i.status !== "done" ? { ...i, prepared } : i,
+      ),
+    },
+    result: null,
+  }));
+}
+
 export async function makeStandinFleet(
   o: {
     tasks?: number;
     /** No accepted work, no approved spec: the plan gate holds every Task. */
     newProject?: boolean;
+    /** False: nobody prepared the Tasks (task P28.SS4.SH1.T1). Default true. */
+    prepared?: boolean;
     degraded?: string;
     charter?: string;
     logins?: Record<string, Record<string, boolean>>;
@@ -169,10 +191,12 @@ export async function makeStandinFleet(
       id: `T${i}`,
       parent: "SH1",
       title: `Stand-in task ${i}`,
+      desc: `Files: src/t${i}.ts`,
       status: "todo",
       // Mixed priorities: the urgent ones start first whatever their number.
       priority: PRIORITIES[(n - i) % 4 === 0 ? 0 : i % 3 === 0 ? 1 : 2],
     });
+  if (o.prepared !== false) await markPrepared(repo);
 
   const terminals: Terminal[] = [];
   const machines: MachineView[] = ["rog", "pc"].map((name) => ({
@@ -204,7 +228,14 @@ export async function makeStandinFleet(
       await acceptItem(repo, task, "stand-in: accepted");
       await setItem(repo, task, { status: "done" });
     },
-    cleanup: () => rmSync(base, { recursive: true, force: true }),
+    // Windows lets go of a file a moment after its last reader ended (EBUSY): the removal is tried again.
+    cleanup: () =>
+      rmSync(base, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 250,
+      }),
   };
   // The stand-in ROG and PC are Windows machines with the project on a drive, as the real ROG has it;
   // the Mac (another machine when the Director runs on the PC) keeps it under the home folder.
@@ -237,6 +268,8 @@ export async function makeStandinFleet(
     freeGbOn: async () => fleet.freeGb,
     checkHere: async () => checks("mac"),
     checkOn: async (core) => checks(core),
+    // No command ever leaves for a real machine of the same name.
+    fleetctlOn: async () => ({ code: 127, out: "stand-in: no fleetctl there" }),
     // The real reader over a stand-in `fleetctl --fleet <machine> spacedock ls --json` answer.
     rootOn: (core, spacedock) =>
       spacedockRootOn(core, spacedock, async () => {

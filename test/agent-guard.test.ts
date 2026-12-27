@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentCaller, withoutAgent } from "../src/agent-guard.ts";
+import { agentCaller, stopRefusal, withoutAgent } from "../src/agent-guard.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { DISPATCH_EVENT } from "../src/dispatch.ts";
@@ -153,6 +153,9 @@ describe("a command only the owner or the supervisor runs", () => {
     const callers: [string, Caller][] = [
       ["an agent's terminal (commander)", as(repo, "commander")],
       ["an agent's terminal (fighter)", as(repo, "fighter")],
+      ["an agent's terminal (captain)", as(repo, "captain")],
+      ["an agent's terminal (commodore)", as(repo, "commodore")],
+      ["an agent's terminal (admiral)", as(repo, "admiral")],
       ["an agent's isolated copy (cmd-T1)", as(berth)],
       [
         "an agent's terminal (commander of T1)",
@@ -216,6 +219,20 @@ describe("a command only the owner or the supervisor runs", () => {
       expect(await agentCaller({ ...as(repo, role), env })).toBeUndefined();
     expect(await agentCaller({ cwd: repo, env })).toBeDefined();
     expect(await agentCaller({ cwd: repo, env: {} })).toBeUndefined();
+  });
+
+  test("a Captain, a Commodore and an Admiral stop no other agent; the supervisor does", async () => {
+    const target = { address: "t5", labels: { "fleet.role": "commander" } };
+    const ask = (role: string) =>
+      stopRefusal(target, { HC_TERMINAL_ID: "t1" }, async () => ({
+        address: "t1",
+        labels: { "fleet.role": role },
+      }));
+    for (const role of ["captain", "commodore", "admiral"])
+      expect(await ask(role)).toContain(
+        `this runs in an agent's terminal (${role}, t1)`,
+      );
+    expect(await ask("first-mate")).toBeNull();
   });
 
   test("a landing an agent's report starts carries nothing of the agent", () => {

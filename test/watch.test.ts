@@ -20,10 +20,11 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { processAlive, processEnd } from "../src/proc.ts";
+import { processEnd } from "../src/proc.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { startWatcherBackground } from "../src/watch-cli.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
+import { noteProcess, stillRuns } from "./same-process.ts";
 import { forgetBackground, trackBackground } from "./track-processes.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-watch-")));
@@ -97,6 +98,7 @@ describe("fleetctl watch", () => {
     expect(first.stdout).toContain("started");
     const firstPid = runningWatcher(paths)?.pid as number;
     trackBackground(firstPid, "the watcher the first stop ends");
+    const firstWatcher = noteProcess(firstPid);
     const second = fleetctl("watch", "--background");
     expect(second.status).toBe(0);
     expect(second.stdout).toContain("already running");
@@ -116,12 +118,13 @@ describe("fleetctl watch", () => {
     // Stop, write while it is down, restart: nothing lost, nothing repeated.
     expect(fleetctl("watch", "stop").stdout).toContain("stopped");
     expect(runningWatcher(paths)).toBeUndefined();
-    expect(processAlive(firstPid)).toBe(false);
+    expect(stillRuns(firstWatcher)).toBe(false);
     forgetBackground(firstPid);
     await write(4);
     expect(fleetctl("watch", "--background").stdout).toContain("started");
     const restartedPid = runningWatcher(paths)?.pid as number;
     trackBackground(restartedPid, "the restarted watcher");
+    const restarted = noteProcess(restartedPid);
     await until(() => handledIds().length >= 12);
     await sleep(1000);
     expect(handledIds()).toEqual(ids);
@@ -129,16 +132,17 @@ describe("fleetctl watch", () => {
     // A killed watcher (no chance to clean up) loses nothing either.
     processEnd(restartedPid);
     await until(() => runningWatcher(paths) === undefined);
-    expect(processAlive(restartedPid)).toBe(false);
+    expect(stillRuns(restarted)).toBe(false);
     forgetBackground(restartedPid);
     await write(2);
     expect(fleetctl("watch", "--background").stdout).toContain("started");
     const thirdPid = runningWatcher(paths)?.pid as number;
     trackBackground(thirdPid, "the third watcher");
+    const thirdWatcher = noteProcess(thirdPid);
     await until(() => handledIds().length >= 14);
     expect(new Set(handledIds())).toEqual(new Set(ids));
     expect(fleetctl("watch", "stop").status).toBe(0);
-    expect(processAlive(thirdPid)).toBe(false);
+    expect(stillRuns(thirdWatcher)).toBe(false);
     forgetBackground(thirdPid);
     // Legitimately slow: eleven real fleetctl processes (each 0.2 to 1 s on Windows, where
     // every pid check starts a process too) and 2.5 s of deliberate settling. About 7 s.
@@ -156,9 +160,10 @@ describe("fleetctl watch", () => {
     if (!r.ok) throw new Error(`startWatcherBackground: ${r.problem}`);
     expect(r.started).toBe(true);
     trackBackground(r.pid, "the watcher the stop ends");
+    const watcher = noteProcess(r.pid);
     expect(await stopWatcher(home)).toBe(true);
-    // It is gone, not merely off the lock: the pid is dead on either system.
-    expect(processAlive(r.pid)).toBe(false);
+    // It is gone, not merely off the lock: that very process is dead on either system.
+    expect(stillRuns(watcher)).toBe(false);
     forgetBackground(r.pid);
     rmSync(home, { recursive: true, force: true });
   });
@@ -174,12 +179,13 @@ describe("fleetctl watch", () => {
     );
     await until(() => runningWatcher(paths)?.pid === child.pid);
     trackBackground(child.pid as number, "the later-registered watcher");
+    const later = noteProcess(child.pid as number);
     const dock = repo("dock2");
     const { record } = await appendEvent(dock, { kind: "test.write" });
     await until(() => handledIds().includes(record.id));
     expect(handledIds().length).toBe(before + 1);
     await stopWatcher(fleetHome);
-    expect(processAlive(child.pid as number)).toBe(false);
+    expect(stillRuns(later)).toBe(false);
     forgetBackground(child.pid as number);
   });
 });

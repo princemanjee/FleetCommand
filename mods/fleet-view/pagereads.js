@@ -44,19 +44,18 @@ const ofProject = (c, ...buckets) =>
 
 /**
  * The plan of the project in view, read first (task P10.SS1.SH1.T230): the Planets (keys with one token after the project),
- * then all of it in large pages. Without a machine the project is read whole, as before. The reads carry `plan` and
- * `machine`, so a page can tell how far its plan has come (values.progress). Task P30.SS1.SH1.T60: one read per Planet was 31
- * requests for FleetCommand's plan, and each waits 80 ms or more for its turn in the window's runtime. A Planet the owner
- * opens is read ahead by a read of its own (planetReadsOf), between two pages of this one.
+ * then each Planet's own items, side by side (readScoped runs them together). A Planet's keys are named by `values`, read
+ * from the first. Without a machine the project is read whole, as before. The reads carry `plan` and `machine`, so a page can
+ * tell how far its plan has come (values.progress).
  */
-export function planReadsOf(c) {
+export function planReadsOf(c, values) {
   if (!c.project) return [];
   const plan = { plan: c.project, machine: c.machine ?? null };
   if (!c.machine) return [{ bucket: "tasks", filter: `*.${token(c.project)}.>`, ...plan }];
   const base = `${token(c.machine)}.${token(c.project)}`;
   return [
     { bucket: "tasks", filter: `${base}.*`, ...plan },
-    { bucket: "tasks", filter: `${base}.>`, ...plan },
+    () => planetIds(values, base).map((id) => ({ bucket: "tasks", filter: `${base}.${id}.>`, ...plan })),
   ];
 }
 // One Planet's own tasks (its Space Stations, Ships and their tasks), read ahead of the rest when the owner opens it
@@ -67,6 +66,17 @@ export function planetReadsOf(c, id) {
   const base = c.machine ? `${token(c.machine)}.${token(c.project)}` : `*.${token(c.project)}`;
   return [{ bucket: "tasks", filter: `${base}.${id}.>`, ...plan }];
 }
+// The ids of the Planets (level "epic") of `base` ("machine.project") that the values hold.
+const planetIds = (values, base) => {
+  const out = [];
+  for (const k of values.keys("tasks")) {
+    if (!k.startsWith(`${base}.`)) continue;
+    const id = k.slice(base.length + 1);
+    if (!id || id.includes(".")) continue;
+    if (values.get("tasks", k)?.level === "epic") out.push(id);
+  }
+  return out;
+};
 
 /**
  * Each page's own reads. `c`: { project (its name) or null, machine (whose copy of it), recent (keys of the newest answered decisions) }. What the other
@@ -112,7 +122,9 @@ export const isOver = (bucket, v) => bucket === "decisions" && (Boolean(v?.answe
 /** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */
 export const CHAT_LINES = 400;
 /** What the chat beside every page reads: the project in view's messages, reports and approvals, on every machine. */
-export const chatReads = (c = {}) => (c.project ? [{ bucket: "log", filter: `*.${token(c.project)}.>`, last: CHAT_LINES }] : []);
+// Task P30.SS1.SH1.T96: and each other machine's (`machines`) by itself. A busy machine's reports filled the newest 400 of all of
+// them, and no line written on the other two was among them. `main`: the owner's, First Mate's and Director's lines beyond the 400.
+export const chatReads = (c = {}) => (c.project ? ["*", ...(c.machines ?? []).map(token)].map((m) => ({ bucket: "log", filter: `${m}.${token(c.project)}.>`, last: CHAT_LINES, ...(m === "*" ? {} : { main: true }) })) : []);
 /** The name of that read's own cache: the same on every page, so a page change reads nothing again. */
 export const chatCache = (c = {}) => (c.project ? `chat--${token(c.project)}`.slice(0, 120) : null);
 

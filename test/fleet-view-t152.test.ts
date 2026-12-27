@@ -455,6 +455,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "task note",
       "task assign",
       "task add",
+      // The Dashboard's ask box, and an agent started with no Task (task P29.SS1.SH1.T1).
+      "ask",
       "inbox send",
       "dispatch",
       "spacedock set",
@@ -476,14 +478,16 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "commission",
       "plan init",
       "plan add",
+      // The Use button under a refused start gives the Task the template it offers (task P30.SS2.SH5.T4).
+      "plan set",
       "mr approve",
       "assimilate",
       "hold suggest",
       "mr comment",
       // The Mailbox's done and snoozed marks on the plan home (task P10.SS1.SH1.T91).
       "mailbox mark",
-      // The Move button on a movable service (task P27.SS1.SH1.T3); a locked row has no button.
-      "services move",
+      // Save on Machines > Services: a service's primary and backup (task P27.SS1.SH2.T1).
+      "services set",
       // The file view's Commit button (task P22.SS1.SH1.T3): the owner's edit, then its commit on the Task branch.
       "fs write",
       "git commit",

@@ -91,22 +91,26 @@ async function runAdd(args: string[], io: BugIo): Promise<number> {
       `--severity must be one of ${SEVERITIES.join(", ")}, got "${sev}"`,
     );
   const root = findProject((io.roots ?? projectRoots)(), name);
-  const rec = await addBug({
-    root: root.path,
-    project: root.name,
-    title: p.values.get("title") as string,
-    happens: p.values.get("happens") as string,
-    should: p.values.get("should") as string,
-    steps: p.values.get("steps"),
-    severity: sev as Severity | undefined,
-    screenshot: p.values.get("screenshot"),
-  });
+  const rec = await addBug(
+    {
+      root: root.path,
+      project: root.name,
+      title: p.values.get("title") as string,
+      happens: p.values.get("happens") as string,
+      should: p.values.get("should") as string,
+      steps: p.values.get("steps"),
+      severity: sev as Severity | undefined,
+      screenshot: p.values.get("screenshot"),
+    },
+    undefined,
+    io.err,
+  );
   const view = projectBugs(root.path).find((b) => b.id === rec.id);
   if (p.flags.has("json"))
     io.out(JSON.stringify(withMachine(view as BugView, io.here)));
   else
     io.out(
-      `reported ${rec.id} in ${rec.project}: fix Task ${rec.task} in the Bugs Ship ${rec.ship}`,
+      `reported ${rec.id} in ${rec.project}: Space Station ${rec.station} under the Bugs Planet, with Intake Task ${rec.task}`,
     );
   return 0;
 }
@@ -164,7 +168,7 @@ function runShow(args: string[], io: BugIo): number {
   io.out(`project: ${b.project}`);
   io.out(`state: ${b.state}${b.closed ? ` (closed ${b.closed})` : ""}`);
   io.out(`severity: ${b.severity}`);
-  io.out(`fix Task: ${b.task} (${b.task_status}) in Ship ${b.ship}`);
+  io.out(`Task: ${b.task} (${b.task_status}) in Ship ${b.ship}`);
   io.out(`reported: ${b.created}`);
   io.out(`what happens: ${b.happens}`);
   io.out(`what should happen: ${b.should}`);

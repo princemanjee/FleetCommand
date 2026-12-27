@@ -1,6 +1,6 @@
 # A template change is kept in the project's own copy now, or made fleet-wide through a reviewed Task
 
-Status: accepted. Decided for plan Task P10.SS1.SH1.T170 on 2026-12-19. Spec: `.scratch/settings-agents/spec.md`. Numbered 0013 because ADR 0012 (the live store) is on branch `fleet/cmd/P10.SS1.SH1.T166` and not yet on main.
+Status: accepted. Decided for plan Task P10.SS1.SH1.T170 on 2026-12-19. Spec: `.scratch/settings-agents/spec.md`. Numbered 0013 because ADR 0012 (the live store) was still on its own branch when this was written; it is on main now.
 
 The owner asked that day for "a config page for agents" and "an agent builder so that someone can build an agent with preconfigured tools or skilols etc". He answered decision P10.SS1.SH1.T170.D4, quoted exactly:
 

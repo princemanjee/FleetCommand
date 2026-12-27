@@ -27,6 +27,7 @@ import {
   loadCharter,
 } from "./charter.ts";
 import { runChatCommand } from "./chat-files.ts";
+import { runClashesCommand } from "./clashes-cli.ts";
 import {
   cachedStraysFor,
   findStrayClones,
@@ -39,6 +40,7 @@ import {
 import { runColorsCommand } from "./colors.ts";
 import { runGuardCommand } from "./command-guard-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
+import { runCommodoreCommand } from "./commodore-cli.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
 import { runCursorDriver } from "./cursor-driver.ts";
 import {
@@ -85,6 +87,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
+import { fileKeptVersions, takeExpectFlag } from "./kept-versions.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
@@ -101,17 +104,20 @@ import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
-import { runPlanCommand } from "./plan-command.ts";
+import { runPlanCommand, signedNoteArgs } from "./plan-command.ts";
+import { PlanError } from "./plan-store.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
+import { runProofCommand } from "./proof-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
 import { makeReaHooks } from "./rea.ts";
 import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
+import { runRetroCommand } from "./retro-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
@@ -154,6 +160,7 @@ import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
 import { runTermCommand } from "./term-cli.ts";
+import { runTestsCommand } from "./test-queue-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import {
   type InstalledPlace,
@@ -169,6 +176,7 @@ import {
   restartStaleWatcher,
   runWatchCommand,
 } from "./watch-cli.ts";
+import { runWindowCheckEntry } from "./window-check-entry.ts";
 import { switchWindow } from "./window-layout.ts";
 import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
@@ -194,16 +202,18 @@ export const HELP_LINES: readonly string[] = [
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
-  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
-  "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, clashes, colors,",
+  "  commodore, consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
-  "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
+  "  permission, pr, preview, proof, recall, reject, remember, reposync, resume, retro, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  signin, source, spend, stats, supervisor, sync, teleport, term, tests, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
   "Usage: fleetctl report <state> <line> [--key <slug>]",
-  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
+  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi] [--category routine|taste|money|application|destructive|outside]",
+  "       fleetctl report unknown <what> --key <slug> [--step <what would settle it>]",
+  "       fleetctl report done <line> --proof <file>  (a build Task; the file is from fleetctl proof run)",
 ].join("\n");
 
 async function runReport(
@@ -217,10 +227,15 @@ async function runReport(
   const reasons: string[] = [];
   const recommend: string[] = [];
   let multi = false;
+  const steps: string[] = [];
+  const proofs: string[] = [];
+  let category: string | undefined;
   const lists: Record<string, string[]> = {
     "--option": texts,
     "--reason": reasons,
     "--recommend": recommend,
+    "--step": steps,
+    "--proof": proofs,
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
@@ -240,7 +255,13 @@ async function runReport(
         return 1;
       }
     } else if (a.startsWith("--key=")) key = a.slice(6);
-    else rest.push(a);
+    else if (flag === "--category") {
+      category = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
+      if (category === undefined) {
+        err(REPORT_USAGE);
+        return 1;
+      }
+    } else rest.push(a);
   }
   if (rest.length !== 2) {
     err(REPORT_USAGE);
@@ -283,13 +304,20 @@ async function runReport(
       key,
       options,
       multi,
+      ...(steps.length === 0 ? {} : { step: steps.at(-1) }),
+      ...(proofs.length === 0 ? {} : { proof: proofs.at(-1) }),
+      ...(category === undefined ? {} : { category }),
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
-    for (const id of r.held ?? [])
-      out(`held ${id}: on the Decisions page for the owner`);
+    if (r.held !== undefined) {
+      const { heldByName, openHolds } = await import("./hold.ts");
+      const open = openHolds(r.root);
+      for (const id of r.held)
+        out(`held ${id} by ${heldByName(open.find((h) => h.id === id) ?? {})}`);
+    }
     for (const id of r.closed ?? [])
       out(`closed ${id}: the decision is closed`);
     if (r.holdWarning !== undefined)
@@ -334,12 +362,42 @@ async function runReport(
   }
 }
 
+/** `--fleet <machine>`: run `words` there. A note is signed here, by the terminal it is written in: that machine cannot see it. */
+async function runElsewhere(
+  fleet: string,
+  words: string[],
+  cwd: string | undefined,
+  o: { out: (line: string) => void; err: (line: string) => void },
+): Promise<number> {
+  let signed: string[];
+  try {
+    signed = await signedNoteArgs(words, o);
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+    o.err(`fleetctl ${words[0]}: ${e.message}`);
+    return 1;
+  }
+  return runInFleet(fleet, signed, {
+    ...o,
+    cwd,
+    keptVersions: fileKeptVersions(getFleetHome()),
+  });
+}
+
 /** Run the command line and return the process exit code. */
 export function main(
   args: string[],
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // Task P10.SS1.SH1.T237: another machine kept this fleetctl's version and sends it along; a different build refuses
+  // before doing anything, so that machine asks the version again and sends the command once more.
+  const expect = takeExpectFlag(args, getVersion());
+  if ("refusal" in expect) {
+    err(expect.refusal);
+    return expect.code;
+  }
+  args = expect.rest;
   // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
   const refusal = readOnlyRefusal(args);
   if (refusal !== undefined) {
@@ -370,10 +428,9 @@ export function main(
       withCore: (fn) => withClient({ out, err }, false, fn, "doctor"),
     });
   if (fleetFlag.fleet !== undefined)
-    return runInFleet(fleetFlag.fleet, fleetFlag.rest, {
+    return runElsewhere(fleetFlag.fleet, fleetFlag.rest, fleetFlag.cwd, {
       out,
       err,
-      cwd: fleetFlag.cwd,
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
@@ -604,6 +661,9 @@ export function main(
       out,
       err,
     });
+  // The whole-app check on a throwaway fleet (task P30.SS2.SH1.T1, ticket G1): the real window, hidden, every page.
+  if (args[0] === "window" && args[1] === "check")
+    return runWindowCheckEntry(args.slice(2), { out, err });
   // The after-landing screen check (task P10.SS1.SH1.T60).
   if (args[0] === "screen" && args[1] === "check")
     return runScreenCheck(args.slice(2), { out, err });
@@ -688,12 +748,18 @@ export function main(
     err("Usage: fleetctl spacedock ls [--strays] [--json]");
     return 1;
   }
+  // A Task's proof: its try-it commands run, and run again (task P29.SS2.SH1.T1).
+  if (args[0] === "proof")
+    return runProofCommand(args.slice(1), { out, err, home: homedir() });
   // The window-proof gate (task P10.SS1.SH1.T233) runs before `task accept`; `task proof` records it.
   if (args[0] === "task" && (args[1] === "accept" || args[1] === "proof"))
     return (args[1] === "accept" ? runTaskAccept : runTaskProof)(
       args.slice(2),
       { out, err, home: homedir() },
     );
+  // A retro on a finished agent (task P29.SS3.SH1.T2).
+  if (args[0] === "retro")
+    return runRetroCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "plan" || args[0] === "task")
     return runPlanCommand(args[0], args.slice(1), {
       out,
@@ -731,6 +797,7 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "tests") return runTestsCommand(args.slice(1), { out, err });
   if (args[0] === "director")
     return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
@@ -859,6 +926,8 @@ export function main(
     return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "clashes")
+    return runClashesCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "delta") return runDeltaCommand(args.slice(1), { out, err });
   if (args[0] === "livestore")
     return runLiveStoreCommand(args.slice(1), { out, err });
@@ -918,6 +987,8 @@ export function main(
     });
   if (args[0] === "admiral")
     return runAdmiralCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "commodore")
+    return runCommodoreCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "chain")
     return runChainCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "topology")
@@ -929,8 +1000,15 @@ export function main(
       err,
       home: homedir(),
     });
+  // An ask for work gets its Intake (task P29.SS1.SH1.T1); an agent's approval request keeps the same word.
+  if (args[0] === "ask")
+    return import("./ask.ts").then((m) => {
+      const io = { out, err, home: homedir() };
+      return m.isApprovalAsk(args.slice(1))
+        ? runApprovalCommand("ask", args.slice(1), io)
+        : m.runAskCommand(args.slice(1), io);
+    });
   if (
-    args[0] === "ask" ||
     args[0] === "approve" ||
     args[0] === "reject" ||
     args[0] === "wait-approval"

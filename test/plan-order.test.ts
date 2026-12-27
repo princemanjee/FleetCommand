@@ -21,6 +21,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { byPriority, readyForDirector } from "../src/director.ts";
@@ -28,12 +29,8 @@ import { planChanges } from "../src/livestore-keys.ts";
 import { foldPlan } from "../src/plan-fold.ts";
 import { syncWithHome } from "../src/plan-home.ts";
 import { mergePlans } from "../src/plan-merge.ts";
-import {
-  countedPriority,
-  ordersFor,
-  planOrder,
-  shownPriority,
-} from "../src/plan-order.ts";
+import { countedPriority, ordersFor, planOrder } from "../src/plan-order.ts";
+import { sharedPlanPath } from "../src/plan-share.ts";
 import {
   foldIntoPlan,
   type Level,
@@ -43,6 +40,7 @@ import {
   planPath,
   readPlan,
   setItem,
+  TITLE_MAX,
   validatePlan,
 } from "../src/plan-store.ts";
 import { folderSide } from "../src/private-share.ts";
@@ -208,12 +206,26 @@ describe("the commands", () => {
     expect(await line("P1")).toBe("priority: urgent");
     expect(await line("P1.SS1.SH1")).toBe("priority: urgent (from P1)");
     await ok(repo, "set", "P1.SS1", "--priority", "low");
-    expect(await line("P1.SS1.SH1")).toBe("priority: low (from P1.SS1)");
+    // What is shown is what counts: the more urgent one above still lifts it, and its own is named.
+    expect(await line("P1.SS1")).toBe(
+      "priority: urgent (from P1; its own is low)",
+    );
+    expect(await line("P1.SS1.SH1.T1")).toBe(
+      "priority: urgent (from P1; its own is normal)",
+    );
     await ok(repo, "set", "P1.SS1", "--priority", "none");
     expect(await line("P1.SS1.SH1")).toBe("priority: urgent (from P1)");
     // A Task can give its own up too.
     await ok(repo, "set", "P1.SS1.SH1.T1", "--priority", "none");
     expect(await line("P1.SS1.SH1.T1")).toBe("priority: urgent (from P1)");
+  });
+
+  test("a description keeps its line breaks and may be empty", async () => {
+    const repo = project(oldPlan());
+    for (const desc of ["one\n\ntwo\r\nthree", ""]) {
+      await ok(repo, "set", "P1", "--desc", desc);
+      expect(get(readPlan(repo), "P1").desc).toBe(desc);
+    }
   });
 
   test("plan add takes a priority on any level", async () => {
@@ -357,10 +369,51 @@ describe("what the Director starts first", () => {
       priority: "urgent",
       from: "P1.SS1.SH2.T1",
     });
-    expect(shownPriority(p, get(p, "P1.SS1.SH1"))).toEqual({
+    expect(countedPriority(p, get(p, "P1.SS1.SH1"))).toEqual({
       priority: "low",
       from: "P1",
     });
+  });
+
+  test("of two equal priorities, the item's own counts, else the nearest above it", () => {
+    let p = patch(oldPlan(), "P1", { priority: "high" });
+    p = patch(p, "P1.SS1", { priority: "high" });
+    expect(countedPriority(p, get(p, "P1.SS1.SH1.T1"))).toEqual({
+      priority: "high",
+      from: "P1.SS1",
+    });
+    p = patch(p, "P1.SS1.SH1.T1", { priority: "high" });
+    expect(countedPriority(p, get(p, "P1.SS1.SH1.T1"))).toEqual({
+      priority: "high",
+      from: "P1.SS1.SH1.T1",
+    });
+  });
+
+  test("equally urgent Tasks nobody put in order go by ref, across Planets, as before", async () => {
+    let p = oldPlan();
+    const refs = {
+      "P1.SS1.SH1.T1": 4,
+      "P1.SS1.SH2.T1": 2,
+      "P2.SS1.SH1.T1": 3,
+      "P2.SS1.SH1.T2": 1,
+    };
+    for (const [id, ref] of Object.entries(refs)) p = patch(p, id, { ref });
+    expect(starts(p)).toEqual([
+      "P2.SS1.SH1.T2",
+      "P1.SS1.SH2.T1",
+      "P2.SS1.SH1.T1",
+      "P1.SS1.SH1.T1",
+    ]);
+    // A Planet put first goes first; inside it, and after it, the ref still decides.
+    const repo = project(p);
+    await placeItem(repo, "P1", { below: "P2" });
+    await placeItem(repo, "P1", { top: true });
+    expect(starts(readPlan(repo))).toEqual([
+      "P1.SS1.SH2.T1",
+      "P1.SS1.SH1.T1",
+      "P2.SS1.SH1.T2",
+      "P2.SS1.SH1.T1",
+    ]);
   });
 
   test("within one priority the owner's order decides, the Planet first", async () => {
@@ -385,6 +438,23 @@ describe("what the Director starts first", () => {
       "P2.SS1.SH1.T1",
     ]);
   });
+});
+
+test("a title takes 200 characters, the same as in FleetView; a longer one already there stays", async () => {
+  const form = (await import(
+    pathToFileURL(
+      join(import.meta.dir, "..", "mods", "fleet-view", "planedit.js"),
+    ).href
+  )) as { TITLE_MAX: number };
+  expect(TITLE_MAX).toBe(form.TITLE_MAX);
+  const long = "x".repeat(300);
+  const repo = project(patch(oldPlan(), "P2", { title: long }));
+  await expect(setItem(repo, "P1", { title: long })).rejects.toThrow(
+    "the title has 300 characters; 200 is the most",
+  );
+  await setItem(repo, "P1", { title: "y".repeat(200) });
+  await setItem(repo, "P2", { title: long, desc: "more" });
+  expect(get(readPlan(repo), "P2").desc).toBe("more");
 });
 
 describe("the orders a move writes", () => {
@@ -516,7 +586,32 @@ describe("two copies of one plan", () => {
     expect(readFileSync(planPath(repo), "utf8")).toBe(once);
   });
 
-  describe("through the plan home", () => {
+  test("a move records when it was made, so the later of two moves stands on both sides", async () => {
+    const repo = project(oldPlan());
+    const move = (place: Parameters<typeof placeItem>[2], at: string) =>
+      placeItem(repo, "P2", place, { planNow: () => new Date(at) });
+    await move({ top: true }, T1);
+    const first = readPlan(repo) as Plan;
+    expect(get(first, "P2").edited).toEqual({ order: T1 });
+    await move({ bottom: true }, T2);
+    const second = readPlan(repo) as Plan;
+    expect(get(second, "P2").edited).toEqual({ order: T2 });
+    // A sibling only numbered on the way is not an edit of it.
+    expect(get(second, "P1").order).toBeDefined();
+    expect(get(second, "P1").edited).toBeUndefined();
+    for (const base of [oldPlan(), first, second, undefined])
+      for (const [a, z] of [
+        [first, second],
+        [second, first],
+      ] as const)
+        expect(epics(mergePlans(base, a, z, OPTS).plan)).toEqual([
+          "P1",
+          "P3",
+          "P2",
+        ]);
+  });
+
+  describe("through the shared file and the plan home", () => {
     let saved: string | undefined;
     beforeEach(() => {
       saved = process.env.FLEETCTL_NO_SHARED_PLAN;
@@ -527,6 +622,29 @@ describe("two copies of one plan", () => {
       if (saved === undefined) delete process.env.FLEETCTL_NO_SHARED_PLAN;
       else process.env.FLEETCTL_NO_SHARED_PLAN = saved;
       delete process.env.FLEETCTL_NO_HOME_SYNC;
+    });
+
+    test("an older shared file put back does not undo an edit, and other changes in it still come in", async () => {
+      const repo = project(oldPlan());
+      await setItem(repo, "P1", { priority: "low" });
+      const older = readFileSync(sharedPlanPath(repo), "utf8");
+      await setItem(repo, "P2", { priority: "urgent", title: "Renamed" });
+      await setItem(repo, "P1", { priority: "" });
+      await placeItem(repo, "P3", { above: "P2" });
+      const mine = readPlan(repo) as Plan;
+      const put = JSON.parse(older) as Plan;
+      get(put, "P1.SS1.SH1.T1").status = "doing";
+      writeFileSync(sharedPlanPath(repo), `${JSON.stringify(put, null, 1)}\n`);
+      const now = readPlan(repo) as Plan;
+      for (const id of ["P1", "P2", "P3"])
+        expect(get(now, id)).toEqual(get(mine, id));
+      expect(epics(now)).toEqual(["P1", "P3", "P2"]);
+      expect(get(now, "P1.SS1.SH1.T1").status).toBe("doing");
+      // The shared file is mended too, for the other machines.
+      const shared = JSON.parse(
+        readFileSync(sharedPlanPath(repo), "utf8"),
+      ) as Plan;
+      expect(shared.items).toEqual(now.items);
     });
 
     test("moves and priorities set on either machine reach the other, and both read the same order", async () => {
