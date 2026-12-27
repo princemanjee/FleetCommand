@@ -1158,6 +1158,90 @@ export function keepAgents(list, fleet, at) {
     return false;
   });
 }
+// Agents stopped from here (ticket W5, task P30.SS2.SH5.T5: "press Stop: it leaves the Agents page"). Once
+// fleetctl has confirmed a stop (stopTree resolved to null), the agent leaves the Agents list and its open page
+// goes back to the list, at once. "<slug>:<name>" -> { at, address }: the terminal that was stopped. It shows
+// again as soon as it runs in another terminal. A member of the roster (an agent the owner added, with its own
+// Start button) stays listed as before; only one that exists through its terminal or its Task leaves.
+const STOPPED = (globalThis.__fvStoppedAgents ??= new Map());
+const STOP_SEEN = (globalThis.__fvStoppedSeen ??= { ver: 0, src: null, at: -1, out: null });
+// While a stop runs (it asks first and forces after a few seconds), the agent reads "Stopping…" where its state
+// is written, and its Stop button is not offered again. "<slug>:<name>" -> when Stop was pressed.
+const STOPPING = (globalThis.__fvStoppingAgents ??= new Map());
+const STOPPING_MAX_MS = 60000;
+export function agentStopping(p, name, now = Date.now()) {
+  try { shared("mp.stopping"); } catch {}
+  const at = p?.slug && name ? STOPPING.get(`${p.slug}:${name}`) : undefined;
+  return at !== undefined && now - at < STOPPING_MAX_MS;
+}
+function markStopping(p, name, on) {
+  if (!p?.slug || !name) return;
+  if (on) STOPPING.set(`${p.slug}:${name}`, Date.now()); else STOPPING.delete(`${p.slug}:${name}`);
+  // The pages draw again at once (they read this value where they ask agentStopping), not at their next reload.
+  try { setShared("mp.stopping", { n: STOPPING.size, at: Date.now() }); } catch {}
+  storeChanged();
+}
+// A confirmed stop is said on the Agents page itself for a few seconds, in the line under its title: the notice
+// at the window's corner lay over the chat box. { slug, names, at }.
+const STOP_NOTE = (globalThis.__fvStopNote ??= { slug: null, names: [], at: 0 });
+export const STOP_NOTE_MS = 12000;
+export function stopNote(p, now = Date.now()) {
+  if (!p?.slug || STOP_NOTE.slug !== p.slug || now - STOP_NOTE.at >= STOP_NOTE_MS || !STOP_NOTE.names.length) return "";
+  const n = STOP_NOTE.names;
+  return `Stopped ${n.length <= 3 ? n.join(", ") : `${n.length} agents`}: ${n.length === 1 ? "its program and all it started have" : "their programs and all they started have"} ended`;
+}
+// Whether the page in front shows that line: the project's Agents list (a stopped agent's own page goes there).
+export function stopNoteShown(p) {
+  const v = view();
+  return v.kind === "project" && v.slug === p?.slug && (v.tab === "agents" || v.tab === "agent");
+}
+// Say that a stop worked: on the Agents page in its own line, anywhere else as a notice.
+export function saidStopped(p, name, body = "") {
+  if (!stopNoteShown(p)) toast(`Stopped ${name}`, body, "success");
+}
+export function agentStopped(p, name, address) {
+  if (!p?.slug || !name) return;
+  const now = Date.now();
+  if (STOP_NOTE.slug !== p.slug || now - STOP_NOTE.at >= STOP_NOTE_MS) { STOP_NOTE.slug = p.slug; STOP_NOTE.names = []; }
+  if (!STOP_NOTE.names.includes(name)) STOP_NOTE.names.push(name);
+  STOP_NOTE.at = now;
+  STOPPING.delete(`${p.slug}:${name}`);
+  STOPPED.set(`${p.slug}:${name}`, { at: now, address: String(address ?? "") });
+  // The line that says it leaves the page again when its time is over.
+  later(STOP_NOTE_MS + 200, () => storeChanged());
+  STOP_SEEN.ver++;
+  const v = view();
+  if (v.kind === "project" && v.slug === p.slug && v.tab === "agent" && v.agent === name) setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" });
+  storeChanged();
+}
+// The agents of a project without the ones stopped from here. Only an agent that is there through its Task or its
+// terminal leaves; a plain roster row stays.
+export function withoutStopped(project) {
+  if (!STOPPED.size || !project?.slug) return arr(project?.agents);
+  return arr(project.agents).filter((a) => {
+    const k = `${project.slug}:${a?.name}`;
+    const mark = STOPPED.get(k);
+    if (!mark) return true;
+    if (!a.commander && !a.term && !a.address && a.launched !== "fleetcommand") { STOPPED.delete(k); STOP_SEEN.ver++; return true; }
+    let live = null;
+    try { live = liveAgent(project, a.name); } catch { live = null; }
+    // Running in a terminal other than the one stopped: it was started again.
+    if (live?.address && String(live.address) !== mark.address && !String(live.address).startsWith("live:")) { STOPPED.delete(k); STOP_SEEN.ver++; return true; }
+    return false;
+  });
+}
+// A list of projects with the agents stopped from here left out. A project that loses none stays the same object,
+// and the same list comes back until the projects or the stops change, so nothing draws again for it.
+export function projectsWithoutStopped(list) {
+  if (!STOPPED.size || !Array.isArray(list)) return list;
+  if (STOP_SEEN.src === list && STOP_SEEN.at === STOP_SEEN.ver) return STOP_SEEN.out;
+  const out = list.map((p) => {
+    const agents = withoutStopped(p);
+    return agents.length === arr(p?.agents).length ? p : { ...p, agents };
+  });
+  STOP_SEEN.src = list; STOP_SEEN.at = STOP_SEEN.ver; STOP_SEEN.out = out;
+  return out;
+}
 // An answer read after a remove that no longer lists the agent ends the hiding.
 function settleGone(v) {
   if (!GONE.size || !v) return;
@@ -1749,7 +1833,8 @@ export function liveRevNow() {
   return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
-export function liveProjectsNow() {
+export function liveProjectsNow() { return projectsWithoutStopped(liveProjectsAll()); }
+function liveProjectsAll() {
   const c = LIVE.proj;
   const rev = pageRev();
   if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return c.list;
@@ -2802,6 +2887,8 @@ export function wordOf(p, a, live, projects = undefined) {
  * see now "Last seen working 3 min ago", as nothing says it ended.
  */
 export function stateText(p, a, live = liveAgent(p, a?.name), projects = undefined) {
+  // While a stop of it runs, every page says so (ticket W5).
+  if (p && a?.name && agentStopping(p, a.name)) return "Stopping…";
   const r = live || !p || !a ? null : crewOfProject(p, projects).away.flatMap((m) => m.rows).find((x) => String(x.name).toLowerCase() === String(a.name).toLowerCase());
   return r ? wordText(seenText(r)) : wordText(wordOf(p, a, live, projects));
 }
@@ -3791,6 +3878,8 @@ export async function loadProject(slug) {
     memory: null,
   };
   if (S) ST.built.set(S, { machine: fleet, view });
+  // One stopped from here has left the list (ticket W5); a roster member stays, with its Start button.
+  out.agents = withoutStopped(out);
   return out;
 }
 export const loadSpacedock = loadProject;
@@ -4655,15 +4744,86 @@ export async function sendToFirstMate(f, text, typing = () => {}) {
     }
   } catch (e) { return { err: String(e?.message ?? e), queued: false }; }
 }
+// Ticket W5 (task P30.SS2.SH5.T5): stopping an agent ends everything it started. The core's own
+// `terminal.kill` ends the terminal's program and leaves what that program started apart from it (a
+// test run), so every Stop, Restart and Remove goes through `fleetctl agent stop`: it notes the
+// program's tree, ends the terminal, then ends what is left of the tree, here or on the agent's machine.
+// It is started in the same turn as the click.
+//
+// Resolves to null only when fleetctl looked at the machine after the ending and saw the terminal finished and
+// none of its programs running. Anything else resolves to a sentence that says what is known: which programs
+// still run, that the machine could not be read, that the stop was refused, or that no answer came in time. A
+// caller says "Stopped" on null alone. Only a fleetctl from before `agent stop` leaves the old way (the
+// terminal alone is ended), and that too is said, never passed off as a full stop.
+const STOP_TREE_TIMEOUT = 40000;
+const STOP_OLD_FLEETCTL = /^usage:|unknown (?:verb|command|option)|agent stop/i;
+export function stopTreeOutcome(r, addr, seconds = STOP_TREE_TIMEOUT / 1000) {
+  const said = tryJson(String(r?.out ?? "").trim());
+  const j = r?.json ?? (said && typeof said === "object" ? said : null);
+  if (j && typeof j.state === "string") {
+    if (j.state === "finished" && j.checked === true && !(j.left?.length > 0)) return null;
+    return String(j.line ?? `${addr} is not stopped`);
+  }
+  if (r?.ok) return `fleetctl agent stop ${addr} did not say what it found, so whether its programs ended is not known.`;
+  if (isTimeoutError(r?.err)) return `No answer within ${seconds} s, so whether ${addr} and its programs ended is not known. Look with fleetctl agent ls.`;
+  return String(r?.err || `fleetctl agent stop ${addr} failed`);
+}
+export function stopTree(address) {
+  const addr = String(address ?? "");
+  if (!addr) return Promise.resolve("no terminal to stop");
+  // An agent known only from the live values, with no terminal named (liveAgent's `live:<name>`): there is nothing
+  // to end from here, and saying "Stopped" would be untrue (seen 25 Dec: "terminal.kill failed" under "Stopped").
+  if (addr.startsWith("live:")) return Promise.resolve("Its terminal is not known to this window, so nothing was stopped. Stop it on its own machine with fleetctl agent stop.");
+  // The old way, for a fleetctl that has no `agent stop`: it ends the terminal and checks nothing, and says so.
+  const OLD = "Its terminal was ended, but this fleetctl is too old to end and check what it started, so those programs may still run. Update fleetctl.";
+  const plain = async () => {
+    if (addr.includes("/")) {
+      const r = await hc(["kill", addr]).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+      return r.code === 0 ? OLD : (r.stderr || r.stdout || `hc kill exited ${r.code}`).trim();
+    }
+    try { run("terminal.kill", { terminal: addr }); return OLD; } catch (e) { return String(e?.message ?? e); }
+  };
+  let started;
+  try { started = fleetctlUrgent(null, ["agent", "stop", addr, "--json"], { timeout: STOP_TREE_TIMEOUT }); } catch (e) { return Promise.resolve(`Could not run fleetctl: ${String(e?.message ?? e)}`); }
+  return started.then((r) => {
+    const why = stopTreeOutcome(r, addr);
+    const old = why !== null && !r?.ok && !String(r?.out ?? "").trim().startsWith("{") && !isTimeoutError(r?.err) && STOP_OLD_FLEETCTL.test(String(r?.err ?? "")) && !/^refused:/i.test(String(r?.err ?? ""));
+    return old ? plain() : why;
+  }, (e) => `Could not run fleetctl: ${String(e?.message ?? e)}`);
+}
+// A Stop button that shows no message of its own when it works: a stop that failed, or that could not be
+// checked, is still said, with what still runs.
+// `p`: the agent's project; with it a confirmed stop takes the agent off the Agents list at once (agentStopped).
+// What stands in the place of the Stop button while the stop runs.
+export function stoppingButton(t) {
+  return button(t, "mp-ag-stopping", "Stopping…", () => {}, { small: true, ghost: true, iconName: "square" }).tooltip("Its program and everything it started are being ended; this takes a few seconds");
+}
+export function stopTreeSaid(address, name, p = null) {
+  markStopping(p, name, true);
+  return stopTree(address).then((err) => {
+    markStopping(p, name, false);
+    if (err) toast(`${name} is not confirmed stopped`, err, "error"); else if (p) agentStopped(p, name, address);
+    return err;
+  });
+}
+// The same without a message of its own: the caller says how it went. `p`, `name`: whose stop it is, for the
+// "Stopping…" it reads meanwhile and for leaving the Agents list when it is confirmed.
+export function stopTreeFor(p, name, address) {
+  markStopping(p, name, true);
+  return stopTree(address).then((err) => {
+    markStopping(p, name, false);
+    if (!err) agentStopped(p, name, address);
+    return err;
+  });
+}
 export async function stopAgentTerminal(project, name, live) {
   if (!live?.address) return `${name} is not running.`;
-  if (!live.remote && !String(live.address).includes("/")) {
-    try { run("terminal.kill", { terminal: live.address }); return null; } catch (e) { return String(e?.message ?? e); }
-  }
-  try {
-    const r = await hc(["kill", hcAddress(project, name, live)]);
-    return r.code === 0 ? null : (r.stderr || r.stdout || `hc kill exited ${r.code}`).trim();
-  } catch (e) { return String(e?.message ?? e); }
+  const address = !live.remote && !String(live.address).includes("/") ? live.address : hcAddress(project, name, live);
+  markStopping(project, name, true);
+  let err;
+  try { err = await stopTree(address); } finally { markStopping(project, name, false); }
+  if (!err) agentStopped(project, name, live.address);
+  return err;
 }
 // The one way every control shows a worker's terminal, and it never shows another one.
 export function showAgentTerminal(project, name, live) {

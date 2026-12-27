@@ -27,6 +27,7 @@
 // First, so every module loaded after it sees the moved clock (FLEET_TEST_CLOCK_DAYS).
 import "./shifted-clock.ts";
 import { afterAll, afterEach, beforeEach } from "bun:test";
+import { standInTreeHost } from "../src/agent-tree.ts";
 import { standInDiskReader } from "../src/disk-guard.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
 import { gateDirectTestRun } from "../src/test-lock-direct.ts";
@@ -35,6 +36,11 @@ import { standInDisk } from "./disk-standin.ts";
 // No test reads the machine's real free disk space (task P30.SS1.SH1.T52): on a machine below the
 // 20 GB floor every dispatch in the run was refused. A test about the floor passes its own reading.
 standInDiskReader(standInDisk);
+
+// No test ends a real program's tree (task P30.SS2.SH5.T5): a scripted terminal says `pid: 1`
+// or `pid: 7`, and closing it must not look that number up on this machine. A test about
+// ending a tree passes its own host.
+standInTreeHost(() => undefined);
 
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
 //    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.

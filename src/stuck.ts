@@ -37,6 +37,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import {
+  type EndTreeOptions,
+  endTree,
+  localTreeHost,
+  seeTree,
+} from "./agent-tree.ts";
 import { autocommitBerth } from "./berth-push.ts";
 import { processStarted } from "./check-procs.ts";
 import type { DecisionOption } from "./decision-options.ts";
@@ -44,7 +50,7 @@ import { readFleetSettings } from "./fleet-home.ts";
 import { runGitFree } from "./git-run.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
-import { processAlive, processTreeEnd } from "./proc.ts";
+import { processAlive } from "./proc.ts";
 import { descendantsOf, sampleParents } from "./process-tree.ts";
 import { repoVisibility, type Visibility } from "./repo-visibility.ts";
 import { checkLine, redactSecrets } from "./secrets-check.ts";
@@ -590,16 +596,37 @@ export function lookAtStuck(o: LookInput): StuckLook | undefined {
   };
 }
 
-/** End the commands and all they started, then whatever else of the agent's is still running. */
-export function endStuck(look: StuckLook): void {
+/**
+ * End the commands and all they started, then whatever else of the agent's is still running.
+ *
+ * With the one function that ends an agent's tree (`seeTree` and `endTree`, src/agent-tree.ts;
+ * task P30.SS2.SH5.T5): each process is ended alone and only while it is the one that was
+ * noted, asked first and forced after a few seconds. `taskkill /T` is not used: on Windows it
+ * follows parent numbers, and a number the system has given to another program since would
+ * take that program's children with it.
+ */
+export async function endStuck(
+  look: StuckLook,
+  o: EndTreeOptions = {},
+): Promise<void> {
+  const host = localTreeHost();
   for (const group of [look.commands, look.all]) {
     const now = new Map((listAll() ?? []).map((p) => [p.pid, p.started]));
+    const tree = new Map<number, string>();
     for (const p of group) {
       // Only the process that was seen: a pid the system gave to another one since is left alone.
       const started = now.get(p.pid);
-      if (started !== undefined && Math.abs(started - p.started) < 1500)
-        processTreeEnd(p.pid);
+      if (started === undefined || Math.abs(started - p.started) >= 1500)
+        continue;
+      for (const s of (await seeTree(host, p.pid)) ?? [])
+        tree.set(s.pid, s.started);
     }
+    if (tree.size > 0)
+      await endTree(
+        host,
+        [...tree].map(([pid, started]) => ({ pid, started })),
+        o,
+      );
   }
 }
 
