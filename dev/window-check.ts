@@ -523,8 +523,13 @@ async function storeProgram(): Promise<number> {
       // The stand-in for StarFleet Command: three requests of today, two for one Task and one for another, so the
       // pages that show spend through the router have something. `fleetctl spend` reads them as it reads the real one.
       if (u.pathname === "/api/usage/history") {
+        // Never before the day began: the router's day is a UTC day, and minutes after its start "three minutes ago"
+        // was yesterday, so "today" was short of one request.
+        const began = new Date().setUTCHours(0, 0, 0, 0);
         const at = (minutes: number) =>
-          new Date(Date.now() - minutes * 60_000).toISOString();
+          new Date(
+            Math.max(began, Date.now() - minutes * 60_000),
+          ).toISOString();
         const row = (
           n: number,
           task: string,
@@ -1991,6 +1996,8 @@ local_allowed = false
       // The oldest thing the made-up fleet holds: its sample session logs and ledger go back 6 days and an hour.
       began: t0 - 7 * 86_400_000,
       texts: [
+        // The run's own folder as Windows' pages write it, with either slash.
+        tree.replaceAll("\\", "/"),
         ...new Set(
           [
             ...allTasks.flatMap((t) => [t.id ?? "", t.title ?? ""]),

@@ -30,6 +30,17 @@ Run `2026-12-26T21-30-30` on the PC (Bun 1.4.2), two pages in the LCARS look (`-
 - **Three pages without a picture (Artifacts, Limits, Settings).** The run's folder lay in the temporary folder, which on Windows is inside the person's home folder, so a path on the page held the person's name and the picture was withheld. The folder is now made in the shared "Public" folder, as on the Mac.
 - **The reader took the whole computer.** Its package leaves the limit of two threads out without a word: each of four readers took every core. They now take two each, below every other program, and one picture costs 22 seconds of CPU time where it cost over 200.
 
+Faults of the product that the runs on Windows show (LCARS look; the pages were not changed):
+
+- **Team chat:** the owner's line to the team ("When will the delivery date show on the order page?") is missing, though the Ship's Log and Activity show it. Cause: `adminTeamLine` in `mods/fleet-view/chat.js` takes only lines to "all" or to nobody as the owner's team lines, and `fleetctl say team` writes "team".
+- **Bugs and Tokens & Access:** "No bugs reported yet." with 2 and "No secrets yet." with 4. The causes are in Part 4.
+- **Dashboard:** "Checking…" under Limits left after 10 seconds; dashes for Review and Blocked; names and tile lines cut with dots.
+- **Map:** "All 7" beside 4 running agents: finished and sleeping ones are counted in it. Names and state lines cut.
+- **Mailbox and Ship's Log:** "All open 2" beside "Needs you 3", and "2 waiting on you" in the Ship's Log: the first counts mail without the decisions (ticket E3).
+- **Side lists, Templates, Limits, a machine's page, Spacedock: Agents, Machines and Overview, Spend:** names and lines cut short.
+- **Spacedock: Agents, an agent's page, a machine's page:** a dash for the tokens and for Network. **Spacedock: Tasks:** dashes for Backlog and Review.
+- **A machine's Settings, not judged:** "0 running now" and "0 cloud agents" on the machine where 4 agents run, beside "The Director sees it as unavailable: not in herdr-core's machine list". Not traced.
+
 ## Part 1. The ten faults put into the window's own code
 
 Each is put into the throwaway copy of FleetView's code, one at a time; the window is opened again and the page visited. The check must show a new red finding for each.

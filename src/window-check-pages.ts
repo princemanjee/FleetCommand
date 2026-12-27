@@ -533,8 +533,8 @@ const FIXED_ON: Record<string, RegExp[]> = {
   dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
   // where the plan and the rules name the live store's row
   services: [/\(epic P26\)/, /^the live store runs on the Mac in Docker \(.*$/],
-  // how often the figures of a machine are read
-  settings: [/^about every 30 s$/, /^every 15 s over SSH$/],
+  // how often the figures of a machine are read, and the kind of a key in its file's name
+  settings: [/^about every 30 s$/, /^every 15 s over SSH$/, /_ed25519\b/],
 };
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */

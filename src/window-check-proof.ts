@@ -513,6 +513,8 @@ const plain = (s: string) =>
   s
     .toLowerCase()
     .replace(/[авекмнорстух]/g, (c) => LOOKS[c] ?? c)
+    // A zero with a stroke in it.
+    .replace(/[θø]/g, "0")
     // "S1.00" is how a reader now and then gives "$1.00".
     .replace(/\bs(?=\d+\.\d\d(?!\d))/g, "$")
     .replace(/[^a-z0-9]+/g, " ")
