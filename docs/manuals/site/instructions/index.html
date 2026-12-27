@@ -25,15 +25,18 @@
 </header>
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
+<details class="contents" open>
+<summary>Manuals and contents</summary>
 <h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html" class="here">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../agents/index.html">FleetCommand Agents manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
 <h2>On this page</h2><ul><li><a href="#table-of-contents">Table of Contents</a></li><li><a href="#1-daily-loop">1. Daily Loop</a><ul><li><a href="#daily-loop-overview">Daily Loop Overview</a></li><li><a href="#owner-fleet-admiral-daily-loop">Owner (Fleet Admiral) Daily Loop</a></li><li><a href="#first-mate-daily-loop">First Mate Daily Loop</a></li><li><a href="#after-a-restart-or-reboot">After a Restart or Reboot</a></li><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#2-chain-of-command">2. Chain of Command</a><ul><li><a href="#ranks-and-scoped-context">Ranks and Scoped Context</a></li><li><a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></li><li><a href="#communication-and-address-rules">Communication and Address Rules</a></li><li data-platform="mac"><a href="#on-a-mac-1">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-1">On Windows (PC)</a></li></ul></li><li><a href="#3-what-needs-the-owner">3. What Needs the Owner</a><ul><li><a href="#decision-authority-matrix">Decision Authority Matrix</a></li><li><a href="#how-decisions-and-holds-work">How Decisions and Holds Work</a></li><li><a href="#escalation-format">Escalation Format</a></li><li><a href="#override-rules">Override Rules</a></li><li><a href="#the-owners-standing-orders">The Owner's Standing Orders</a></li><li data-platform="mac"><a href="#on-a-mac-2">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-2">On Windows (PC)</a></li></ul></li><li><a href="#4-safety-rules">4. Safety Rules</a><ul><li><a href="#prime-directives">Prime Directives</a></li><li><a href="#workspace-and-git-isolation">Workspace and Git Isolation</a></li><li><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></li><li><a href="#storage-under-the-repos-folder">Storage Under the Repos Folder</a></li><li><a href="#core-class-and-budget-guardrails">Core, Class, and Budget Guardrails</a></li><li><a href="#never-lose-work">Never Lose Work</a></li><li><a href="#the-merge-guard">The Merge Guard</a></li><li data-platform="mac"><a href="#on-a-mac-3">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li></ul></li><li><a href="#index-of-terms">Index of Terms</a></li></ul>
+</details>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>
 <div id="page">
 <h1 id="fleetcommand-standing-operating-instructions"><a href="#fleetcommand-standing-operating-instructions">FleetCommand Standing Operating Instructions</a></h1>
 <p>Standing operating instructions for the <strong>owner (Fleet Admiral)</strong> and the <strong>First Mate</strong> (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.</p>
-<p>Every rule here matches <code>docs/supervisor-contract.md</code>, <code>AGENTS.md</code>, <code>docs/decisions.md</code> (decisions D1 to D23), and live <code>fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code>GLOSSARY.md</code>).</p>
+<p>Every rule here matches <code>docs/supervisor-contract.md</code>, <code>AGENTS.md</code>, <code>docs/decisions.md</code> (decisions D1 to D35), and live <code>fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code>GLOSSARY.md</code>).</p>
 <h2 id="table-of-contents"><a href="#table-of-contents">Table of Contents</a></h2>
 <ul>
 <li><a href="#1-daily-loop">1. Daily Loop</a>
@@ -206,20 +209,22 @@
 <hr />
 </section>
 <h2 id="2-chain-of-command"><a href="#2-chain-of-command">2. Chain of Command</a></h2>
-<p>FleetCommand follows a strict single-line chain of command (decision D18). Every rank reports <strong>one link up</strong> and holds <strong>only its own scope</strong>. Keeping each rank's scope narrow keeps context windows small, reduces token spend, and prevents drift.</p>
+<p>FleetCommand follows a strict single-line chain of command (decisions D18 and D31). Every rank reports <strong>one link up</strong> and holds <strong>only its own scope</strong>. Keeping each rank's scope narrow keeps context windows small, reduces token spend, and prevents drift.</p>
 <pre class="mermaid">flowchart TD
     FA[&quot;Fleet Admiral (Owner - Human)&quot;] --&gt; Orch[Orchestrator, one at the top]
-    Orch --&gt; FM1[&quot;First Mate (Fleet A - Mac)&quot;]
-    Orch --&gt; FM2[&quot;First Mate (Fleet B - Windows PC)&quot;]
+    Orch --&gt; Dir[&quot;Director (code, not a model)&quot;]
+    Dir --&gt; FM1[&quot;First Mate (Fleet A - Mac)&quot;]
+    Dir --&gt; FM2[&quot;First Mate (Fleet B - Windows PC)&quot;]
     FM1 --&gt; Adm[&quot;Admiral (1 per Planet / Epic)&quot;]
-    Adm --&gt; Cpt[&quot;Captain (1 per Ship / Sprint)&quot;]
+    Adm --&gt; Cdr[&quot;Commodore (1 per Space Station / Feature)&quot;]
+    Cdr --&gt; Cpt[&quot;Captain (1 per Ship / Sprint)&quot;]
     Cpt --&gt; Cmd[&quot;Commander (1 per Task, in own Berth)&quot;]
     Cmd --&gt; Fgt[&quot;Fighter / Lieutenant (1 per Target, on request)&quot;]
 </pre>
 <p>The diagram below sets each rank beside its plan level (Epic &gt; Feature &gt; Sprint &gt; Task &gt; Work item) and the machines (Sectors) that give the agents compute, memory and models. It also shows what each rank gets (context, skills and tools) and what it hands down. <code>bun scripts/ranks-diagram.ts</code> draws it from <code>src/chain.ts</code>, so it follows the code. Run it again after a rank changes.</p>
 <p><img src="../../instructions/img/chain-of-command.svg" alt="The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down" /></p>
-<p>The ranks infographic tells the same story as a picture.</p>
-<p><img src="../../instructions/img/ranks-chain-of-command.webp" alt="The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess." /></p>
+<p>The same chain as a picture.</p>
+<p><img src="../../instructions/img/chain-of-command.webp" alt="The FleetCommand chain of command, from top to bottom: Fleet Admiral (you), Orchestrator, Director, First Mate (one machine), Admiral (epic), Commodore (feature), Captain (sprint), Commander (task), Fighter (work item). Each layer gets exactly what it needs." /></p>
 <h3 id="ranks-and-scoped-context"><a href="#ranks-and-scoped-context">Ranks and Scoped Context</a></h3>
 <p>Run <code>fleetctl chain</code> to print the full rank table, or <code>fleetctl chain &lt;item-id&gt;</code> to see the chain above a specific item and the exact context its holder receives.</p>
 <table>
@@ -229,16 +234,18 @@
 <tbody>
 <tr><td><strong>Fleet Admiral</strong></td><td>Owner</td><td>1 (human)</td><td>Entire fleet, all repositories, final approval</td><td>—</td></tr>
 <tr><td><strong>Orchestrator</strong></td><td>Top orchestrator</td><td>1 across all fleets</td><td>What the Fleet Admiral says + one-line status from each First Mate</td><td>Fleet Admiral</td></tr>
-<tr><td><strong>First Mate</strong></td><td>Supervisor</td><td>1 per fleet (machine)</td><td>Its own machine's Spacedocks, Planets, and Admirals</td><td>Orchestrator (or Fleet Admiral when no Orchestrator runs)</td></tr>
+<tr><td><strong>Director</strong></td><td>Placement (code, not a model)</td><td>1 for all fleets</td><td>Which machine has room, and the caps and spawn order of the charter's <code>[director]</code> table</td><td>Orchestrator</td></tr>
+<tr><td><strong>First Mate</strong></td><td>Supervisor</td><td>1 per fleet (machine)</td><td>Its own machine's Spacedocks, Planets, and Admirals</td><td>Director</td></tr>
 <tr><td><strong>Admiral</strong></td><td>Epic orchestrator</td><td>1 per Planet</td><td>Planet brief: Space Stations and Ships by title and status (no Task detail)</td><td>First Mate</td></tr>
-<tr><td><strong>Captain</strong></td><td>Sprint orchestrator</td><td>1 per Ship (small or big)</td><td>Its Ship branch, bridge log, and that Ship's Tasks</td><td>Admiral</td></tr>
+<tr><td><strong>Commodore</strong></td><td>Feature orchestrator</td><td>1 per Space Station</td><td>Its Space Station and its Ships by title and status (no Task detail)</td><td>Admiral</td></tr>
+<tr><td><strong>Captain</strong></td><td>Sprint orchestrator</td><td>1 per Ship (small or big)</td><td>Its Ship branch, bridge log, and that Ship's Tasks</td><td>Commodore</td></tr>
 <tr><td><strong>Commander</strong></td><td>Worker agent</td><td>1 per Task</td><td>Its single Task, Targets, and isolated Berth</td><td>Captain</td></tr>
 <tr><td><strong>Fighter</strong> (<code>Lieutenant</code>)</td><td>Sub-agent</td><td>On Commander request</td><td>One Target (single work item) inside the Commander's Berth</td><td>Commander</td></tr>
 </tbody>
 </table>
-<p>Key rules from decision D18:</p>
+<p>Key rules from decisions D18 and D31:</p>
 <ul>
-<li><strong>Space Stations add no rank.</strong> A Planet's Admiral holds its Space Stations.</li>
+<li><strong>Each Space Station has its Commodore</strong> (decision D31). No agent is started for this rank yet, so orders and reports for its Ships still pass between the Admiral and the Captain.</li>
 <li><strong>Every Ship has a Captain.</strong> Small and big Ships alike get a Captain when <code>fleetctl captain start &lt;sprint-id&gt;</code> runs.</li>
 <li><strong>Vice Admiral is no longer a rank.</strong> Its watcher health checks (<code>fleetctl plan health</code>) remain automated checks read by First Mates and Admirals.</li>
 <li><strong>Each machine is its own fleet (decision D17).</strong> When both Mac and Windows run a First Mate, <code>fleetctl topology</code> and FleetView's <strong>Fleet topology</strong> screen display both, one under each fleet.</li>
@@ -507,8 +514,10 @@ orders = [
 <tr><td>Bug</td><td>A fault the owner reports; its fix Task is made at once</td><td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a></td></tr>
 <tr><td>Captain</td><td>Sprint orchestrator (holds one Ship; every Ship has one)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></td></tr>
 <tr><td>Chain of command</td><td>Rank hierarchy from Fleet Admiral to Fighter (decision D18)</td><td><a href="#2-chain-of-command">2. Chain of Command</a></td></tr>
+<tr><td>Commodore</td><td>Feature orchestrator (holds one Space Station)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
 <tr><td>Commander</td><td>Worker agent completing one Task in its Berth</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#workspace-and-git-isolation">4. Safety Rules</a></td></tr>
 <tr><td>Decision / Hold</td><td>Question held for the Fleet Admiral (<code>fleetctl hold</code>)</td><td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a>, <a href="#how-decisions-and-holds-work">3. What Needs the Owner</a></td></tr>
+<tr><td>Director</td><td>Code that places work on machines (decision D31)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
 <tr><td>Escalation</td><td>Evidence-first report to the owner with options and advice</td><td><a href="#escalation-format">3. What Needs the Owner</a></td></tr>
 <tr><td>Fighter (<code>Lieutenant</code>)</td><td>Sub-agent started by a Commander for one Target</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
 <tr><td>First Mate</td><td>Supervisor agent of one fleet (machine)</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#3-what-needs-the-owner">3. What Needs the Owner</a></td></tr>
@@ -530,7 +539,7 @@ orders = [
 <tr><td>Sector</td><td>Host machine running its own fleet (decision D17)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
 <tr><td>Ship</td><td>Sprint (Level 3 of build plan)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#decision-authority-matrix">3. What Needs the Owner</a></td></tr>
 <tr><td>Ship's Log</td><td>FleetView screen showing chain-of-command reports and orders</td><td><a href="#2-chain-of-command">2. Chain of Command</a></td></tr>
-<tr><td>Space Station</td><td>Feature (Level 2 of build plan; held by Planet's Admiral)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>Space Station</td><td>Feature (Level 2 of build plan; held by its Commodore)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
 <tr><td>Spacedock</td><td>Commissioned git repository</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a></td></tr>
 <tr><td>Target</td><td>Single work item inside a Task (Level 5 of build plan)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
 <tr><td>Task</td><td>Discrete unit of work (Level 4 of build plan)</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>

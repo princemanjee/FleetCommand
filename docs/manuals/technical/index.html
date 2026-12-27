@@ -160,7 +160,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the <a href="../development/">Development Manual</a>.</p>
 
 <p>Words such as Commander, Berth and Ship are defined in <a href="../../glossary.html">the Glossary</a>.
-The owner’s recorded choices (D1 to D26) are in <a href="../../decisions.html"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
+The owner’s recorded choices (D1 to D35) are in <a href="../../decisions.html"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
 
 <p>This manual gathers the architecture parts of two older documents, which stay in place:
 <a href="../../development.html"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a> has the full detail of every command and check, and
@@ -424,8 +424,8 @@ It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.j
   </tbody>
 </table>
 
-<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.10.2 (abc1234 2026-12-16)</code>.
-A run from source prints <code class="language-plaintext highlighter-rouge">0.10.2 (source checkout)</code>.</p>
+<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.10.3 (abc1234 2026-12-16)</code>.
+A run from source prints <code class="language-plaintext highlighter-rouge">0.10.3 (source checkout)</code>.</p>
 
 <p><code class="language-plaintext highlighter-rouge">bun run release:publish</code> (with <code class="language-plaintext highlighter-rouge">--dry-run</code> to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
 It refuses a tag that already exists here or on origin, and a local <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. All six binaries are published (decision D27). <code class="language-plaintext highlighter-rouge">bun run release:stage</code> builds and packs the same files and writes a draft release text without tagging or publishing anything.
@@ -907,10 +907,12 @@ The table is <code class="language-plaintext highlighter-rouge">src/chain.ts</co
 
 <pre><code class="language-mermaid">flowchart TB
   FA[Fleet Admiral - the owner] --&gt; O[Orchestrator - one]
-  O --&gt; FM1[First Mate - Mac fleet]
-  O --&gt; FM2[First Mate - PC fleet]
+  O --&gt; DI[Director - code, not a model]
+  DI --&gt; FM1[First Mate - Mac fleet]
+  DI --&gt; FM2[First Mate - PC fleet]
   FM1 --&gt; AD[Admiral - one per Planet]
-  AD --&gt; CA[Captain - one per Ship]
+  AD --&gt; CM[Commodore - one per Space Station]
+  CM --&gt; CA[Captain - one per Ship]
   CA --&gt; CO[Commander - one per Task]
   CO --&gt; FI[Fighter - one per Target, on request]
 </code></pre>
@@ -930,6 +932,11 @@ The table is <code class="language-plaintext highlighter-rouge">src/chain.ts</co
       <td><code class="language-plaintext highlighter-rouge">fleetctl orchestrator start</code></td>
     </tr>
     <tr>
+      <td>Director</td>
+      <td>Which machine has room; it places work there</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl director show</code></td>
+    </tr>
+    <tr>
       <td>First Mate</td>
       <td>Its own fleet</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl hq</code></td>
@@ -938,6 +945,11 @@ The table is <code class="language-plaintext highlighter-rouge">src/chain.ts</co
       <td>Admiral</td>
       <td>The Planet’s brief; Ships by title and status</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl admiral start &lt;planet&gt;</code></td>
+    </tr>
+    <tr>
+      <td>Commodore</td>
+      <td>The Space Station; its Ships by title and status</td>
+      <td>No agent is started for this rank yet</td>
     </tr>
     <tr>
       <td>Captain</td>
@@ -1187,7 +1199,7 @@ The ssh settings are in the <a href="../instructions/">Instructions manual</a>.<
   </thead>
   <tbody>
     <tr>
-      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation new --species &lt;path&gt;@&lt;sector&gt; [...] --understand &lt;text&gt; [--outcome &lt;text&gt;] (--project &lt;name&gt; \| --new-project &lt;name&gt;)</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation new --species &lt;path&gt;@&lt;sector&gt; [...] --understand &lt;text&gt; [--outcome &lt;text&gt;] (--project &lt;name&gt; | --new-project &lt;name&gt;)</code></td>
       <td>Start one</td>
     </tr>
     <tr>
@@ -1195,7 +1207,7 @@ The ssh settings are in the <a href="../instructions/">Instructions manual</a>.<
       <td>Read them (<code class="language-plaintext highlighter-rouge">--json</code> for the screens)</td>
     </tr>
     <tr>
-      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation scan-choice &lt;id&gt; &lt;species&gt; continue\|retry\|drop [--model &lt;m&gt;]</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation scan-choice &lt;id&gt; &lt;species&gt; continue|retry|drop [--model &lt;m&gt;]</code></td>
       <td>Decide a paused Scan</td>
     </tr>
     <tr>
@@ -1311,7 +1323,7 @@ The ssh settings are in the <a href="../instructions/">Instructions manual</a>.<
   <div class="elbow"></div>
   <div class="bar">
     <span>FleetCommand 0.10.3</span>
-    <span>macOS and Windows</span>
+    <span>macOS, Windows and Linux</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
     <a href="/FleetCommand/docs/">Docs library</a>
@@ -1319,10 +1331,19 @@ The ssh settings are in the <a href="../instructions/">Instructions manual</a>.<
   </div>
 </footer>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 <script>
 (function(){
   var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
   if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
   blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});

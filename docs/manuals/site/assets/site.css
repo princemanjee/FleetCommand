@@ -25,6 +25,8 @@ pre,code{background:var(--code);border-radius:4px;font:14px/1.5 ui-monospace,SFM
 code{padding:1px 4px}
 pre{padding:10px 12px;overflow:auto}
 pre code{padding:0;background:none}
+code{overflow-wrap:break-word}
+pre code{overflow-wrap:normal}
 pre.mermaid{background:none;text-align:center}
 table{border-collapse:collapse;display:block;overflow:auto}
 th,td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}
@@ -42,4 +44,5 @@ mark{background:var(--hit);color:inherit}
 .soon{color:var(--muted)}
 .terms dt{font-weight:700;margin-top:10px}
 .terms dd{margin-left:16px}
-@media (max-width:760px){.wrap{display:block}nav.side{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:16px}}
+nav.side summary{display:none}
+@media (max-width:760px){.wrap{display:block}nav.side{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:8px 16px}nav.side summary{display:list-item;cursor:pointer;padding:4px 0;color:var(--peach)}main{padding:16px}header{position:static;gap:6px;padding:6px 10px;border-bottom-width:3px;border-left-width:10px;border-bottom-left-radius:14px}header .home{font-size:14px}#q{flex-basis:100%;padding:4px 8px}.filter button{padding:2px 8px;font-size:13px}}

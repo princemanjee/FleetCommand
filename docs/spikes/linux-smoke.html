@@ -242,7 +242,7 @@ fc-ubuntu-x64   FAIL  Ubuntu LTS (x86_64)  x86_64   smoke PASS (12 of 12)  suite
   <div class="elbow"></div>
   <div class="bar">
     <span>FleetCommand 0.10.3</span>
-    <span>macOS and Windows</span>
+    <span>macOS, Windows and Linux</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
     <a href="/FleetCommand/docs/">Docs library</a>
@@ -250,10 +250,19 @@ fc-ubuntu-x64   FAIL  Ubuntu LTS (x86_64)  x86_64   smoke PASS (12 of 12)  suite
   </div>
 </footer>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 <script>
 (function(){
   var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
   if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
   blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});

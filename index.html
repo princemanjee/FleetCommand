@@ -19,8 +19,6 @@
 <title>FleetCommand</title>
 <meta name="description" content="Run a fleet of AI coding agents on your own machines. FleetCommand plans the work, starts an agent on each task in its own copy of your repository, checks the result before it merges, and brings you only what needs a person.">
 <link rel="canonical" href="https://cv.princerehman.com/FleetCommand/">
-<!-- The link preview card (task P24.SS2.SH1.T9). Its figures: 92% is $52.44 a task (13 to 15 Dec 2026) against $3.89
-     (18 Dec 2026), and 85 tasks merged on 18 Dec 2026, measured with fleetctl usage at API list-price equivalents. -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FleetCommand">
 <meta property="og:title" content="Run a fleet of AI coding agents on your own machines">
@@ -210,20 +208,7 @@ steps: Old carts hold items with no qty. Ask the owner first whether such an ite
   <!-- Task P24.SS2.SH1.T9: the product shot (a real FleetView screen on the sample fleet) and the hero picture. -->
   <div class="home-hero-shots">
     
-<figure class="home-shot" data-art-slot="shot-dashboard">
-  <div class="home-shot-frame">
-    <div class="home-shot-bar" aria-hidden="true"><span></span><span></span><span></span><b>FleetView</b></div>
-    <a class="home-shot-open" href="assets/img/home/shot-dashboard.webp"><img src="assets/img/home/shot-dashboard.webp" alt="FleetView's dashboard on the sample fleet, with estimated spend, agents working, one decision that needs you, and tokens per day. Opens the full-size picture." width="1760" height="986" loading="lazy" decoding="async"></a>
-  </div>
-  <figcaption class="hyp-small home-shot-caption">FleetView's dashboard: every project, machine and agent on one screen. <span class="hyp-badge hyp-badge--neutral hyp-small">Sample data</span></figcaption>
-</figure>
     
-<figure class="home-art-figure" data-art-for="hero-16x9">
-<div class="home-art home-art--16x9" data-art-slot="hero-16x9">
-  <a class="home-art-open" href="assets/img/home/hero-cost-per-task.webp"><img src="assets/img/home/hero-cost-per-task.webp" alt="Chart titled Same work. A fraction of the cost. A tall bar, $52, Before: about $52 per finished task; a short bar, $4, After: about $4 per finished task; an arrow marked -92%. Three tiles: 85 tasks merged in a day; 99% of tokens served from cache; 93% lower cost with agent templates. Footer: Measured on a real fleet, Dec 2026." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
-</div>
-<figcaption class="hyp-small home-art-basis"><span class="hyp-badge hyp-badge--success hyp-small">Measured</span> Measured by the supervisor with fleetctl usage on the PC, the Mac and the laptop, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test.</figcaption>
-</figure>
   </div>
 </section>
 
@@ -306,7 +291,7 @@ steps: Old carts hold items with no qty. Ask the owner first whether such an ite
      copied exactly; test/home-page.test.ts checks every line against the recording. The cards are the art-cards look
      (_includes/look-cards.html); each card's words are _includes/home-card-job.html. -->
 <section id="areas" class="home-section home-areas-section" aria-labelledby="areas-title">
-  <h2 id="areas-title" class="hyp-title-1 home-section-title">Five jobs that usually take five tools</h2>
+  <h2 id="areas-title" class="hyp-title-1 home-section-title">Five jobs, usually spread over many tools</h2>
   <p class="hyp-body-lg home-intro">One install covers all five. Each card ends with a line from a real recorded run.</p>
   <div class="look-cards">
   <article class="hyp-card hyp-m-card look-cards-item" aria-labelledby="area-coding">
@@ -331,9 +316,7 @@ P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind
   <article class="hyp-card hyp-m-card look-cards-item" aria-labelledby="area-devops">
     <div class="look-cards-art">
 <figure class="home-art home-art--16x9" data-art-slot="areas-devops-16x9">
-  <div class="home-art-ph" aria-hidden="true" title="A Mac, a Windows PC and a Linux machine linked as one fleet."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="5" rx="1.5"/><rect x="3" y="15" width="18" height="5" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01M12 9v6"/></svg>
-<span class="home-art-name">areas-devops-16x9</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/areas-devops.webp"><img src="assets/img/home/areas-devops.webp" alt="A Mac, a Windows PC and a server, each with a small robot at work, all joined by lines of light to one hub." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-cards-text">
       
@@ -352,9 +335,7 @@ merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)</pre>
   <article class="hyp-card hyp-m-card look-cards-item" aria-labelledby="area-bugs">
     <div class="look-cards-art">
 <figure class="home-art home-art--16x9" data-art-slot="areas-bugs-16x9">
-  <div class="home-art-ph" aria-hidden="true" title="A bug report turning into a fix task on a board."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7a3 3 0 016 0"/><rect x="7" y="7" width="10" height="12" rx="5"/><path d="M12 11v8M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2"/></svg>
-<span class="home-art-name">areas-bugs-16x9</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/areas-bugs.webp"><img src="assets/img/home/areas-bugs.webp" alt="A card with a red bug travels to a robot that repairs it beside a task board, then passes through a gate with a green tick." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-cards-text">
       
@@ -373,9 +354,7 @@ state: closed (closed 2026-12-20T11:37:49.520Z)</pre>
   <article class="hyp-card hyp-m-card look-cards-item" aria-labelledby="area-agents">
     <div class="look-cards-art">
 <figure class="home-art home-art--16x9" data-art-slot="areas-agents-16x9">
-  <div class="home-art-ph" aria-hidden="true" title="Several different AI agents working side by side, each on its own task."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16.5h5M2.5 13v2M21.5 13v2"/></svg>
-<span class="home-art-name">areas-agents-16x9</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/areas-agents.webp"><img src="assets/img/home/areas-agents.webp" alt="Six different robots side by side, each at its own desk on its own job: code, experiments, research, writing, checklists and repairs." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-cards-text">
       
@@ -488,51 +467,51 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
 <!-- The value section (task P24.SS2.SH1.T9; owner, 20 Dec 2026: diagrams that show value delivered, time back, real
      numbers from the last 30 days). Three parts: cost per finished task as a bar chart, how the savings stack as a
      layer diagram, and a time-back band. Every figure is read from _data/home_value.yml, which keeps who measured it,
-     how it was priced, its date and basis; per-task cost and the drop are computed here from those totals. Each figure
-     carries the label Measured, and anything not measured says so (Not measured yet, Our expectation). The money
-     figures are API list-price equivalents, not the subscription bill, and the page says so beside them. --><section id="value" class="hyp-panel hyp-m-panel home-section home-value" aria-labelledby="value-title">
+     how it was priced, its date and basis; the drop is computed here from them. Each figure
+     carries the label Measured, and anything not measured says so (Not measured yet, Our expectation). Cost is
+     compared at API list-price equivalents, not the subscription bill, and the page says so beside it. No money is shown. --><section id="value" class="hyp-panel hyp-m-panel home-section home-value" aria-labelledby="value-title">
   <header class="hyp-titlebar hyp-m-titlebar">
     <h2 id="value-title" class="hyp-titlebar-title hyp-title-3">Less spent per finished task, more time back</h2>
   </header>
   <div class="hyp-panel-body">
     <div class="home-value-head">
-      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from the last 30 days. Measured by the supervisor (the First Mate), with fleetctl usage on the PC, the Mac and the laptop, priced at API list-price equivalents, not the subscription bill. Every figure shows its date and basis and says whether it was measured.</p>
+      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from 13 to 20 December 2026. Measured by the supervisor (the First Mate), with fleetctl usage on the PC, the Mac and the laptop, priced at API list-price equivalents, not the subscription bill. Every figure shows its date and basis and says whether it was measured.</p>
       
 <figure class="home-art-figure" data-art-for="value-16x9">
 <div class="home-art home-art--16x9" data-art-slot="value-16x9">
-  <a class="home-art-open" href="assets/img/home/typical-week-vs-fleet.webp"><img src="assets/img/home/typical-week-vs-fleet.webp" alt="Illustrative comparison. Left, Typical week, no orchestration: a clock at 60 hrs, a pile of sticky notes, a token meter near full, 6 tasks shipped, 20% of time re-explaining context, late Friday deploy. Right, With FleetCommand: a clock at 40 hrs, a board of ticked tasks, a token meter 1/3 full, 40+ tasks shipped, memory carries context forward, done by Thursday. Footer: Illustrative week, based on measured fleet results." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
+  <a class="home-art-open" href="assets/img/home/typical-week.webp"><img src="assets/img/home/typical-week.webp" alt="A typical week beside a week With FleetCommand. A typical week: a heap of windows and sticky notes; Tasks spread over many tools; Context explained again and again; Late Friday deploy. With FleetCommand: a board of ticked cards; One board for all work; Memory carries context forward; Done by Thursday. Illustration, not a measurement." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </div>
-<figcaption class="hyp-small home-art-basis"><span class="hyp-badge hyp-badge--neutral hyp-small">Illustrative</span> Illustrative week. The hours, context time, task counts and token meters are examples, not measurements. Measured figures are in the value section.</figcaption>
+<figcaption class="hyp-small home-art-basis"><span class="hyp-badge hyp-badge--neutral hyp-small">Illustrative</span> An illustration: the two weeks are examples, not measurements.</figcaption>
 </figure>
     </div><figure class="hyp-card hyp-m-card home-chart" aria-labelledby="value-chart-title">
       <figcaption class="home-chart-head">
         <h3 id="value-chart-title" class="hyp-label home-chart-title">Cost per finished task</h3>
-        <p class="home-chart-headline"><span class="hyp-display home-chart-big">94% lower</span> <span class="hyp-body home-chart-span">from 13-15 Dec to 20 Dec (to 1 pm)</span> <span class="hyp-badge hyp-badge--success hyp-small">Measured</span></p>
-        <p class="hyp-small home-basis">Computed from the totals below: $52.44 a task (13 to 15 Dec 2026) against $3.06 a task (20 Dec 2026, to 1 pm).</p>
+        <p class="home-chart-headline"><span class="hyp-display home-chart-big">92% lower</span> <span class="hyp-body home-chart-span">cost per Task, from 13-15 Dec to 18 Dec</span> <span class="hyp-badge hyp-badge--success hyp-small">Measured</span></p>
+        <p class="hyp-small home-basis">Each bar is the cost of one finished task as a share of what it was from 13 to 15 Dec 2026.</p>
       </figcaption>
       <table class="home-bars">
-        <caption class="hyp-sr">Merged tasks, what they cost and the cost per task, by period</caption>
+        <caption class="hyp-sr">Merged tasks and the cost per task, by period</caption>
         <thead class="hyp-sr"><tr><th scope="col">Period</th><th scope="col">Cost per task</th><th scope="col">Basis</th></tr></thead>
         <tbody>
           <tr class="home-bar-row">
             <th scope="row" class="hyp-label home-bar-period">13-15 Dec</th>
-            <td class="home-bar-cell"><span class="home-bar" style="--w: 100.0%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">$52.44</span></td>
-            <td class="hyp-small home-bar-basis">9 merged tasks for $472, 13 to 15 Dec 2026</td>
+            <td class="home-bar-cell"><span class="home-bar" style="--w: 100%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">100%</span></td>
+            <td class="hyp-small home-bar-basis">9 merged tasks, 13 to 15 Dec 2026</td>
           </tr>
           <tr class="home-bar-row">
             <th scope="row" class="hyp-label home-bar-period">18 Dec</th>
-            <td class="home-bar-cell"><span class="home-bar" style="--w: 7.4%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">$3.89</span></td>
-            <td class="hyp-small home-bar-basis">85 merged tasks for $331, 18 Dec 2026</td>
+            <td class="home-bar-cell"><span class="home-bar" style="--w: 7.4%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">7%</span></td>
+            <td class="hyp-small home-bar-basis">85 merged tasks, 18 Dec 2026</td>
           </tr>
           <tr class="home-bar-row">
             <th scope="row" class="hyp-label home-bar-period">19 Dec</th>
-            <td class="home-bar-cell"><span class="home-bar" style="--w: 8.9%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">$4.67</span></td>
-            <td class="hyp-small home-bar-basis">86 merged tasks for $402, 19 Dec 2026</td>
+            <td class="home-bar-cell"><span class="home-bar" style="--w: 8.9%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">9%</span></td>
+            <td class="hyp-small home-bar-basis">86 merged tasks, 19 Dec 2026</td>
           </tr>
           <tr class="home-bar-row">
             <th scope="row" class="hyp-label home-bar-period">20 Dec (to 1 pm)</th>
-            <td class="home-bar-cell"><span class="home-bar" style="--w: 5.8%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">$3.06</span></td>
-            <td class="hyp-small home-bar-basis">54 merged tasks for $165, 20 Dec 2026, to 1 pm</td>
+            <td class="home-bar-cell"><span class="home-bar" style="--w: 5.8%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">6%</span></td>
+            <td class="hyp-small home-bar-basis">54 merged tasks, 20 Dec 2026, to 1 pm</td>
           </tr>
         </tbody>
       </table>
@@ -589,13 +568,6 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
     </figure>
     <div class="home-shot-aside">
       
-<figure class="home-shot" data-art-slot="shot-spend">
-  <div class="home-shot-frame">
-    <div class="home-shot-bar" aria-hidden="true"><span></span><span></span><span></span><b>FleetView</b></div>
-    <a class="home-shot-open" href="assets/img/home/shot-spend.webp"><img src="assets/img/home/shot-spend.webp" alt="FleetView's Spend page on the sample fleet, estimated spend today, this week and this month from the session logs. Opens the full-size picture." width="1760" height="986" loading="lazy" decoding="async"></a>
-  </div>
-  <figcaption class="hyp-small home-shot-caption">Where spend is counted: FleetView's Spend page, estimated spend today, this week and this month. The figures in this picture are sample ones, not the measured figures above. <span class="hyp-badge hyp-badge--neutral hyp-small">Sample data</span></figcaption>
-</figure>
     </div>
 
     <section class="home-stackup" aria-labelledby="stack-title">
@@ -673,11 +645,8 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
         <p class="hyp-label home-stack-end home-stack-end--bottom">What the finished task costs you</p>
       </div>
       <div class="home-stack-art">
-<figure class="home-art-figure" data-art-for="value-stack-4x5">
-<div class="home-art home-art--4x5" data-art-slot="value-stack-4x5" style="--art-fill: #0c111d">
-  <a class="home-art-open" href="assets/img/home/savings-stack.webp"><img src="assets/img/home/savings-stack.webp" alt="How the savings stack. Five glass layers, top to bottom: Director: only real decisions reach you. Lessons and retrospectives: fewer repeated mistakes. Local models on your machines: no per-token cost for routine work. Agent templates: right model, right effort, -93% cost. Prompt cache: 97-99% of tokens at the lowest price. Beside them an arrow down: Cost per finished task: $52 to about $4." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
-</div>
-<figcaption class="hyp-small home-art-basis"><span class="hyp-badge hyp-badge--success hyp-small">Measured</span> $52 to about $4 is 13 to 15 Dec 2026 ($472 for 9 tasks) against 18 Dec 2026 ($331 for 85). 93% is agent templates, one measured comparison (n=1). 97 to 99% is the daily cache share. Local models, lessons and the Director have no figure yet.</figcaption>
+<figure class="home-art home-art--4x5" data-art-slot="value-stack-4x5" style="--art-fill: #0e1620">
+  <a class="home-art-open" href="assets/img/home/savings-stack-no-money.webp"><img src="assets/img/home/savings-stack-no-money.webp" alt="How the savings stack. Five glass layers, top to bottom. Director: only real decisions reach you. Lessons: fewer repeated mistakes. Local models: no per-token cost for routine work. Agent templates: right model, right effort. Prompt cache: most tokens at the lowest price. Beside them an arrow pointing down: Cost per finished task." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
       </div>
     </section>
@@ -691,12 +660,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
 </figure></div>
       <div class="look-bento" style="--look-bento-small-span: 2">
   <article class="hyp-card hyp-m-card look-bento-item look-bento-item--feature" aria-labelledby="time-family">
-    <div class="look-bento-art">
-<figure class="home-art home-art--1x1" data-art-slot="value-family-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A family at dinner in the evening, a closed laptop on the side table."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z"/></svg>
-<span class="home-art-name">value-family-1x1</span>
-  </div>
-</figure></div>
+    <div class="look-bento-art"></div>
     <div class="look-bento-text">
       <!-- One time-back item as a tile's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html). The item
      is one of time_back in _data/home_value.yml: our expectation, not a measurement (the band says so). -->
@@ -707,12 +671,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
     </div>
   </article>
   <article class="hyp-card hyp-m-card look-bento-item" aria-labelledby="time-travel">
-    <div class="look-bento-art">
-<figure class="home-art home-art--1x1" data-art-slot="value-travel-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A traveller looking out over a city from a hillside, phone in pocket."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10.5 13.5L3 11l1.5-1.5 7.5 1L16.5 6a2 2 0 013 3L15 13.5l1 7.5-1.5 1.5-2.5-7.5-3 3V20l-1.5 1-1-3-3-1 1-1.5H6z"/></svg>
-<span class="home-art-name">value-travel-1x1</span>
-  </div>
-</figure></div>
+    <div class="look-bento-art"></div>
     <div class="look-bento-text">
       <!-- One time-back item as a tile's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html). The item
      is one of time_back in _data/home_value.yml: our expectation, not a measurement (the band says so). -->
@@ -723,12 +682,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
     </div>
   </article>
   <article class="hyp-card hyp-m-card look-bento-item" aria-labelledby="time-on-time">
-    <div class="look-bento-art">
-<figure class="home-art home-art--1x1" data-art-slot="value-on-time-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A delivery handed over on the planned day, a calendar date ticked off."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-<span class="home-art-name">value-on-time-1x1</span>
-  </div>
-</figure></div>
+    <div class="look-bento-art"></div>
     <div class="look-bento-text">
       <!-- One time-back item as a tile's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html). The item
      is one of time_back in _data/home_value.yml: our expectation, not a measurement (the band says so). -->
@@ -782,9 +736,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="features-job-developers">
     <div class="look-rows-art">
 <figure class="home-art home-art--1x1" data-art-slot="features-job-developers-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A developer reviewing one finished piece of work while agents keep building in their own copies."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></svg>
-<span class="home-art-name">features-job-developers-1x1</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/job-developers.webp"><img src="assets/img/home/job-developers.webp" alt="A developer with a coffee looks at one branch diagram on a wide screen while five robots build in separate glass boxes." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-rows-text">
       <!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
@@ -811,9 +763,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="features-job-devops">
     <div class="look-rows-art">
 <figure class="home-art home-art--1x1" data-art-slot="features-job-devops-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A Mac, a Windows PC and a Linux machine joined as one fleet, with a guard at the merge."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="5" rx="1.5"/><rect x="3" y="15" width="18" height="5" rx="1.5"/><path d="M7 6.5h.01M7 17.5h.01M12 9v6"/></svg>
-<span class="home-art-name">features-job-devops-1x1</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/job-devops.webp"><img src="assets/img/home/job-devops.webp" alt="A desktop, a laptop and a tablet feed one track through a gate, where a robot with a shield lets ticked work pass." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-rows-text">
       <!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
@@ -841,9 +791,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="features-job-qa">
     <div class="look-rows-art">
 <figure class="home-art home-art--1x1" data-art-slot="features-job-qa-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A bug report becoming a fix task and then a merged fix, along one line."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7a3 3 0 016 0"/><rect x="7" y="7" width="10" height="12" rx="5"/><path d="M12 11v8M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2"/></svg>
-<span class="home-art-name">features-job-qa-1x1</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/job-qa.webp"><img src="assets/img/home/job-qa.webp" alt="A tester at a console watches a row of test tubes: a small robot removes a red bug from one, and those after it show green ticks." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-rows-text">
       <!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
@@ -864,9 +812,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="features-job-leads">
     <div class="look-rows-art">
 <figure class="home-art home-art--1x1" data-art-slot="features-job-leads-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A plan board with tasks moving on their own, and one question card held for the lead."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l2.4 6.1L21 12l-6.6 2.9L12 21l-2.4-6.1L3 12l6.6-2.9z"/><circle cx="12" cy="12" r="1.5"/></svg>
-<span class="home-art-name">features-job-leads-1x1</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/job-leads.webp"><img src="assets/img/home/job-leads.webp" alt="A lead holds one lit card over a board table where small robots move the other task cards along their tracks." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-rows-text">
       <!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
@@ -895,15 +841,13 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="features-job-finance">
     <div class="look-rows-art">
 <figure class="home-art home-art--1x1" data-art-slot="features-job-finance-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="A spend gauge by day and project, with a shield holding a sprint that ran out of budget."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-.9-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.8 6 1.5 6 4.3 0 1.2-1.3 2.1-3 2.1-1.3 0-2.5-.5-3.1-1.4M12 6v1.8M12 16.3V18"/></svg>
-<span class="home-art-name">features-job-finance-1x1</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/job-finance.webp"><img src="assets/img/home/job-finance.webp" alt="A large gauge and a rising bar chart, with two small ships flying on and a shield holding a third one back." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-rows-text">
       <!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
      the group's title and opening, and the features in it, each linked to the manual page that shows it. The item is
      one of jobs in _data/features.yml; its features are those tagged with the job. -->
-<h4 id="features-job-finance" class="hyp-card-title hyp-title-3 look-kicker"><span class="look-icon"><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M15 9.2c-.6-.9-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.8 6 1.5 6 4.3 0 1.2-1.3 2.1-3 2.1-1.3 0-2.5-.5-3.1-1.4M12 6v1.8M12 16.3V18"/></svg>
+<h4 id="features-job-finance" class="hyp-card-title hyp-title-3 look-kicker"><span class="look-icon"><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v11c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-11M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/></svg>
 </span>Finance and cost owners</h4>
 <p class="hyp-body look-text">Someone used to watch the spend and stop a runaway. Now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.</p>
 <ul class="home-feature-list">
@@ -920,9 +864,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="features-job-executives">
     <div class="look-rows-art">
 <figure class="home-art home-art--1x1" data-art-slot="features-job-executives-1x1">
-  <div class="home-art-ph" aria-hidden="true" title="One screen showing every project and machine, and a short list of decisions with their answers."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7M3 12.5h18M11 12.5v1.5h2v-1.5"/></svg>
-<span class="home-art-name">features-job-executives-1x1</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/job-executives.webp"><img src="assets/img/home/job-executives.webp" alt="A person rests in a chair with a coffee, facing one wide screen of planets and ships, beside a list of three ticked items." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
     <div class="look-rows-text">
       <!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
@@ -1156,7 +1098,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
     <h2 id="savings-title" class="hyp-titlebar-title hyp-title-3">What it saved on a real fleet</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body-lg home-intro">These figures come from one working FleetCommand fleet, computed at each publish from what it records: its agents' token logs and its event ledger. Each one is an estimate, and each shows how it was worked out, so you can judge it yourself. No figure is typed by hand, and none is in money.</p>
+    <p class="hyp-body-lg home-intro">These figures come from one working FleetCommand fleet, computed at each publish from what it records: its agents' token logs and its event ledger. Each one is an estimate, and each shows how it was worked out, so you can judge it yourself. No figure in this section is typed by hand or stated in money.</p>
     <ul class="home-figures">
       <li class="hyp-card hyp-m-card home-figure-card">
         <p class="hyp-label home-figure-title">Hours agents worked with no person holding them up</p>
@@ -1279,7 +1221,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
     <h2 id="how-title" class="hyp-titlebar-title hyp-title-3">One supervisor, many agents, and you</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body-lg home-intro">FleetCommand runs like a well-run crew. Orders go down one rank at a time and reports come back up the same way, so each agent holds only its own job.</p>
+    <p class="hyp-body-lg home-intro">FleetCommand runs like a well-run crew. Orders go down one rank at a time and reports come back up the same way, so each agent holds only its own job. Listed here are the ones you meet day to day; the diagram below draws every rank, including those in between.</p>
     <ol class="home-ranks">
       <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">You, the owner</strong> <span class="home-flavour hyp-small">(Fleet Admiral)</span>. You set the work and the standing orders, answer what needs you, and accept what is done.</p></li>
       <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">The supervisor</strong> <span class="home-flavour hyp-small">(First Mate)</span>. One per machine. It plans, starts agents, nudges or restarts one that has stopped, reviews finished work and talks to you. It never edits your code itself.</p></li>
@@ -1299,8 +1241,8 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
       <figcaption class="hyp-small home-ranks-caption">Each rank gets only the context, skills and tools its job needs, and hands the rank below it what that rank needs to succeed.</figcaption>
     </figure>
     <div class="home-ranks-art">
-<figure class="home-art home-art--4x5" data-art-slot="ranks-infographic-4x5">
-  <a class="home-art-open" href="assets/img/home/ranks-chain-of-command.webp"><img src="assets/img/home/ranks-chain-of-command.webp" alt="The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
+<figure class="home-art home-art--4x5 home-art--fit" data-art-slot="ranks-infographic-4x5" style="--art-fill: #0e1420">
+  <a class="home-art-open" href="assets/img/home/chain-of-command.webp"><img src="assets/img/home/chain-of-command.webp" alt="The FleetCommand chain of command, from top to bottom: Fleet Admiral (you), Orchestrator, Director, First Mate (one machine), Admiral (epic), Commodore (feature), Captain (sprint), Commander (task), Fighter (work item). Each layer gets exactly what it needs." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure></div>
 
     <h3 class="hyp-title-2 home-sub">What used to need a person, and who handles it now</h3>
@@ -1349,7 +1291,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   </header>
   <div class="hyp-panel-body">
     <p class="hyp-body home-intro">Counted at the last publish. Counts only.</p>
-    <ul class="home-numbers"><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">1524</span> <span class="hyp-label">tasks done</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">42</span> <span class="hyp-label">merges</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">406</span> <span class="hyp-label">agents run</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">3</span> <span class="hyp-label">machines</span></li>
+    <ul class="home-numbers"><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">1525</span> <span class="hyp-label">tasks done</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">42</span> <span class="hyp-label">merges by the merge command, on one machine</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">406</span> <span class="hyp-label">agents run</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">3</span> <span class="hyp-label">machines</span></li>
     </ul>
     <ul class="home-more hyp-small" aria-label="Read more about the numbers">
       <li><a href="docs/manuals/user/index.html#20-ships-log">Read more: Ship's Log</a></li>
@@ -1387,9 +1329,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
       <p class="hyp-body-lg home-intro">Open a terminal as the user who will run your agents, and run the line for your system.</p>
       
 <figure class="home-art home-art--16x9" data-art-slot="install-16x9">
-  <div class="home-art-ph" aria-hidden="true" title="One install line in a terminal bringing a fleet of machines and agents online."><svg class="home-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/></svg>
-<span class="home-art-name">install-16x9</span>
-  </div>
+  <a class="home-art-open" href="assets/img/home/install-one-line.webp"><img src="assets/img/home/install-one-line.webp" alt="One line typed in a terminal sends a wave of light that switches on computers, a server and many small robots." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
 </figure>
     </div>
     <div class="home-installers">
@@ -1498,5 +1438,6 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
 <script defer src="assets/demo/sample-fleet.js"></script>
 <script defer src="assets/js/home-page.js"></script>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 </body>
 </html>

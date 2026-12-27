@@ -300,16 +300,16 @@
   </tbody>
 </table>
 
-<p>The full list is in <a href="../../glossary.html">the Glossary</a>. The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. <code class="language-plaintext highlighter-rouge">fleetctl chain</code> prints it.</p>
+<p>The full list is in <a href="../../glossary.html">the Glossary</a>. The chain of command, top to bottom, is Fleet Admiral, Orchestrator, Director, First Mate, Admiral, Commodore, Captain, Commander, Fighter. <code class="language-plaintext highlighter-rouge">fleetctl chain</code> prints it.</p>
 
 <h3 id="which-version-am-i-running">Which version am I running?</h3>
 
 <p>Run <code class="language-plaintext highlighter-rouge">fleetctl --version</code>. It prints the release, then the build’s commit and date:</p>
 
-<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>0.10.2 (3210c34 2026-12-16)
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>0.10.3 (3210c34 2026-12-16)
 </code></pre></div></div>
 
-<p>A run from a source checkout prints <code class="language-plaintext highlighter-rouge">0.10.2 (source checkout)</code>.</p>
+<p>A run from a source checkout prints <code class="language-plaintext highlighter-rouge">0.10.3 (source checkout)</code>.</p>
 
 <h3 id="where-does-fleetcommand-keep-its-files">Where does FleetCommand keep its files?</h3>
 
@@ -731,7 +731,7 @@ fleetctl <span class="nt">--version</span>
   <li><strong>Dollars wasted</strong> — <a href="#what-is-the-dollars-wasted-tile">What is the Dollars wasted tile?</a>, <a href="#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac">Why does Dollars wasted say there is no failure log on the Mac?</a></li>
   <li><strong>Documents folder (Mac)</strong> — <a href="#why-are-my-repositories-empty-in-fleetview-on-a-mac">Why are my repositories empty in FleetView on a Mac?</a></li>
   <li><strong>fleet home</strong> — <a href="#where-does-fleetcommand-keep-its-files">Where does FleetCommand keep its files?</a>, <a href="#where-is-the-fleet-home-on-a-mac">Where is the fleet home on a Mac?</a>, <a href="#where-is-the-fleet-home-on-a-pc">Where is the fleet home on a PC?</a></li>
-  <li><strong>–fleet</strong> — <a href="#how-do-i-run-a-command-on-the-other-machine">How do I run a command on the other machine?</a></li>
+  <li><strong><code class="language-plaintext highlighter-rouge">--fleet</code></strong> — <a href="#how-do-i-run-a-command-on-the-other-machine">How do I run a command on the other machine?</a></li>
   <li><strong>FLEET_UI_TESTS</strong> — <a href="#do-tests-open-windows-on-my-desktop">Do tests open windows on my desktop?</a></li>
   <li><strong>FLEET_HOME</strong> — <a href="#where-does-fleetcommand-keep-its-files">Where does FleetCommand keep its files?</a></li>
   <li><strong>fleetctl.exe.old</strong> — <a href="#what-is-fleetctlexeold">What is fleetctl.exe.old?</a></li>
@@ -774,7 +774,7 @@ fleetctl <span class="nt">--version</span>
   <div class="elbow"></div>
   <div class="bar">
     <span>FleetCommand 0.10.3</span>
-    <span>macOS and Windows</span>
+    <span>macOS, Windows and Linux</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
     <a href="/FleetCommand/docs/">Docs library</a>
@@ -782,10 +782,19 @@ fleetctl <span class="nt">--version</span>
   </div>
 </footer>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 <script>
 (function(){
   var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
   if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
   blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});

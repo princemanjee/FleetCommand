@@ -157,7 +157,7 @@
 
 <p>Standing operating instructions for the <strong>owner (Fleet Admiral)</strong> and the <strong>First Mate</strong> (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.</p>
 
-<p>Every rule here matches <code class="language-plaintext highlighter-rouge">docs/supervisor-contract.md</code>, <code class="language-plaintext highlighter-rouge">AGENTS.md</code>, <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> (decisions D1 to D23), and live <code class="language-plaintext highlighter-rouge">fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code class="language-plaintext highlighter-rouge">GLOSSARY.md</code>).</p>
+<p>Every rule here matches <code class="language-plaintext highlighter-rouge">docs/supervisor-contract.md</code>, <code class="language-plaintext highlighter-rouge">AGENTS.md</code>, <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> (decisions D1 to D35), and live <code class="language-plaintext highlighter-rouge">fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code class="language-plaintext highlighter-rouge">GLOSSARY.md</code>).</p>
 
 <h2 id="table-of-contents">Table of Contents</h2>
 
@@ -355,7 +355,7 @@
     </tr>
     <tr>
       <td>Save a secret without putting it on the command line</td>
-      <td><code class="language-plaintext highlighter-rouge">Get-Content .\value.txt -Raw \| fleetctl secret set &lt;name&gt; -</code> (then delete <code class="language-plaintext highlighter-rouge">value.txt</code>)</td>
+      <td><code class="language-plaintext highlighter-rouge">Get-Content .\value.txt -Raw | fleetctl secret set &lt;name&gt; -</code> (then delete <code class="language-plaintext highlighter-rouge">value.txt</code>)</td>
     </tr>
     <tr>
       <td>Open a FleetView screen from a script</td>
@@ -378,14 +378,16 @@
 
 <h2 id="2-chain-of-command">2. Chain of Command</h2>
 
-<p>FleetCommand follows a strict single-line chain of command (decision D18). Every rank reports <strong>one link up</strong> and holds <strong>only its own scope</strong>. Keeping each rank’s scope narrow keeps context windows small, reduces token spend, and prevents drift.</p>
+<p>FleetCommand follows a strict single-line chain of command (decisions D18 and D31). Every rank reports <strong>one link up</strong> and holds <strong>only its own scope</strong>. Keeping each rank’s scope narrow keeps context windows small, reduces token spend, and prevents drift.</p>
 
 <pre><code class="language-mermaid">flowchart TD
     FA["Fleet Admiral (Owner - Human)"] --&gt; Orch[Orchestrator, one at the top]
-    Orch --&gt; FM1["First Mate (Fleet A - Mac)"]
-    Orch --&gt; FM2["First Mate (Fleet B - Windows PC)"]
+    Orch --&gt; Dir["Director (code, not a model)"]
+    Dir --&gt; FM1["First Mate (Fleet A - Mac)"]
+    Dir --&gt; FM2["First Mate (Fleet B - Windows PC)"]
     FM1 --&gt; Adm["Admiral (1 per Planet / Epic)"]
-    Adm --&gt; Cpt["Captain (1 per Ship / Sprint)"]
+    Adm --&gt; Cdr["Commodore (1 per Space Station / Feature)"]
+    Cdr --&gt; Cpt["Captain (1 per Ship / Sprint)"]
     Cpt --&gt; Cmd["Commander (1 per Task, in own Berth)"]
     Cmd --&gt; Fgt["Fighter / Lieutenant (1 per Target, on request)"]
 </code></pre>
@@ -394,9 +396,9 @@
 
 <p><img src="img/chain-of-command.svg" alt="The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down" /></p>
 
-<p>The ranks infographic tells the same story as a picture.</p>
+<p>The same chain as a picture.</p>
 
-<p><img src="img/ranks-chain-of-command.webp" alt="The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess." /></p>
+<p><img src="img/chain-of-command.webp" alt="The FleetCommand chain of command, from top to bottom: Fleet Admiral (you), Orchestrator, Director, First Mate (one machine), Admiral (epic), Commodore (feature), Captain (sprint), Commander (task), Fighter (work item). Each layer gets exactly what it needs." /></p>
 
 <h3 id="ranks-and-scoped-context">Ranks and Scoped Context</h3>
 
@@ -428,11 +430,18 @@
       <td>Fleet Admiral</td>
     </tr>
     <tr>
+      <td><strong>Director</strong></td>
+      <td>Placement (code, not a model)</td>
+      <td>1 for all fleets</td>
+      <td>Which machine has room, and the caps and spawn order of the charter’s <code class="language-plaintext highlighter-rouge">[director]</code> table</td>
+      <td>Orchestrator</td>
+    </tr>
+    <tr>
       <td><strong>First Mate</strong></td>
       <td>Supervisor</td>
       <td>1 per fleet (machine)</td>
       <td>Its own machine’s Spacedocks, Planets, and Admirals</td>
-      <td>Orchestrator (or Fleet Admiral when no Orchestrator runs)</td>
+      <td>Director</td>
     </tr>
     <tr>
       <td><strong>Admiral</strong></td>
@@ -442,11 +451,18 @@
       <td>First Mate</td>
     </tr>
     <tr>
+      <td><strong>Commodore</strong></td>
+      <td>Feature orchestrator</td>
+      <td>1 per Space Station</td>
+      <td>Its Space Station and its Ships by title and status (no Task detail)</td>
+      <td>Admiral</td>
+    </tr>
+    <tr>
       <td><strong>Captain</strong></td>
       <td>Sprint orchestrator</td>
       <td>1 per Ship (small or big)</td>
       <td>Its Ship branch, bridge log, and that Ship’s Tasks</td>
-      <td>Admiral</td>
+      <td>Commodore</td>
     </tr>
     <tr>
       <td><strong>Commander</strong></td>
@@ -465,10 +481,10 @@
   </tbody>
 </table>
 
-<p>Key rules from decision D18:</p>
+<p>Key rules from decisions D18 and D31:</p>
 
 <ul>
-  <li><strong>Space Stations add no rank.</strong> A Planet’s Admiral holds its Space Stations.</li>
+  <li><strong>Each Space Station has its Commodore</strong> (decision D31). No agent is started for this rank yet, so orders and reports for its Ships still pass between the Admiral and the Captain.</li>
   <li><strong>Every Ship has a Captain.</strong> Small and big Ships alike get a Captain when <code class="language-plaintext highlighter-rouge">fleetctl captain start &lt;sprint-id&gt;</code> runs.</li>
   <li><strong>Vice Admiral is no longer a rank.</strong> Its watcher health checks (<code class="language-plaintext highlighter-rouge">fleetctl plan health</code>) remain automated checks read by First Mates and Admirals.</li>
   <li><strong>Each machine is its own fleet (decision D17).</strong> When both Mac and Windows run a First Mate, <code class="language-plaintext highlighter-rouge">fleetctl topology</code> and FleetView’s <strong>Fleet topology</strong> screen display both, one under each fleet.</li>
@@ -487,7 +503,7 @@
   <tbody>
     <tr>
       <td>Orchestrator ↔ First Mate</td>
-      <td><code class="language-plaintext highlighter-rouge">fleetctl orchestrator order &lt;fleet\|local&gt; "&lt;line&gt;"</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl orchestrator order &lt;fleet|local&gt; "&lt;line&gt;"</code></td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl orchestrator report "&lt;line&gt;"</code></td>
     </tr>
     <tr>
@@ -902,6 +918,11 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
       <td><a href="#2-chain-of-command">2. Chain of Command</a></td>
     </tr>
     <tr>
+      <td>Commodore</td>
+      <td>Feature orchestrator (holds one Space Station)</td>
+      <td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td>
+    </tr>
+    <tr>
       <td>Commander</td>
       <td>Worker agent completing one Task in its Berth</td>
       <td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#workspace-and-git-isolation">4. Safety Rules</a></td>
@@ -910,6 +931,11 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
       <td>Decision / Hold</td>
       <td>Question held for the Fleet Admiral (<code class="language-plaintext highlighter-rouge">fleetctl hold</code>)</td>
       <td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a>, <a href="#how-decisions-and-holds-work">3. What Needs the Owner</a></td>
+    </tr>
+    <tr>
+      <td>Director</td>
+      <td>Code that places work on machines (decision D31)</td>
+      <td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td>
     </tr>
     <tr>
       <td>Escalation</td>
@@ -1018,7 +1044,7 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
     </tr>
     <tr>
       <td>Space Station</td>
-      <td>Feature (Level 2 of build plan; held by Planet’s Admiral)</td>
+      <td>Feature (Level 2 of build plan; held by its Commodore)</td>
       <td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td>
     </tr>
     <tr>
@@ -1055,7 +1081,7 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
   <div class="elbow"></div>
   <div class="bar">
     <span>FleetCommand 0.10.3</span>
-    <span>macOS and Windows</span>
+    <span>macOS, Windows and Linux</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
     <a href="/FleetCommand/docs/">Docs library</a>
@@ -1063,10 +1089,19 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
   </div>
 </footer>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 <script>
 (function(){
   var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
   if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
   blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});

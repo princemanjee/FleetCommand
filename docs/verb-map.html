@@ -174,18 +174,18 @@
   <tbody>
     <tr>
       <td>agent join</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: the agent’s name</td>
-      <td>fleetctl agent join <name> [--role <role>] [--class <class>] [--risk <level>]</level></class></role></name></td>
+      <td>fleetctl agent join &lt;name&gt; [--role &lt;role&gt;] [--class &lt;class&gt;] [--risk &lt;level&gt;]</td>
       <td>text: the agent’s name</td>
       <td>implemented</td>
       <td>the roster entry behind the screen’s agent page (role, class, risk), kept in the fleet home’s agents.json; agent launch still starts the terminal</td>
     </tr>
     <tr>
       <td>agent kit</td>
-      <td>&lt;list|show&gt; [<slug>]</slug></td>
+      <td>&lt;list|show&gt; [&lt;slug&gt;]</td>
       <td>none: new in fleetctl (the New agent builder, task P27.SS4.SH1.T3)</td>
-      <td>fleetctl agent kit list|show <slug> --root <project>; the builder also calls fleetctl agent template new <slug> [--from <template>] [--kit <kits>] [--rank <r>] [--model <m>] [--class <c>] [--effort <e>] [--role <text>] [--skills <list>] [--tools <list>] [--mcp <list>] [--machines <list>] [--done <text>] [--read-only] --dry-run --json for the live preview, and without --dry-run with --scope project|fleet [--why <reason>] to save</reason></text></list></list></list></list></text></e></c></m></r></kits></template></slug></project></slug></td>
+      <td>fleetctl agent kit list|show &lt;slug&gt; --root &lt;project&gt;; the builder also calls fleetctl agent template new &lt;slug&gt; [--from &lt;template&gt;] [--kit &lt;kits&gt;] [--rank &lt;r&gt;] [--model &lt;m&gt;] [--class &lt;c&gt;] [--effort &lt;e&gt;] [--role &lt;text&gt;] [--skills &lt;list&gt;] [--tools &lt;list&gt;] [--mcp &lt;list&gt;] [--machines &lt;list&gt;] [--done &lt;text&gt;] [--read-only] --dry-run --json for the live preview, and without --dry-run with --scope project|fleet [--why &lt;reason&gt;] to save</td>
       <td>text tables for kit list and show; json for template new</td>
       <td>implemented</td>
       <td>the New agent builder (Agents &gt; Templates &gt; New agent): kits are read, the preview is the dry run’s own answer, Save runs the same command for real; a template that fails the check is never saved</td>
@@ -194,52 +194,52 @@
       <td>agent ls</td>
       <td>-</td>
       <td>text: the terminals of the agents</td>
-      <td>fleetctl agent ls –json</td>
+      <td>fleetctl agent ls --json</td>
       <td>json: [{ address, name, class, state, cwd }]</td>
       <td>implemented</td>
       <td>the terminals the screens attribute usage to: an agent’s own figures are the sessions that ran in its terminal’s folder</td>
     </tr>
     <tr>
       <td>agent rm</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl agent rm <name></name></td>
-      <td>text: removed <name></name></td>
+      <td>fleetctl agent rm &lt;name&gt;</td>
+      <td>text: removed &lt;name&gt;</td>
       <td>implemented</td>
       <td>removes the roster entry; the terminal is closed with agent close</td>
     </tr>
     <tr>
       <td>agent set</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl agent set <name> [--risk <level>] [--lead on|off] [--autorestart on|off] [--desc <text>]</text></level></name></td>
+      <td>fleetctl agent set &lt;name&gt; [--risk &lt;level&gt;] [--lead on|off] [--autorestart on|off] [--desc &lt;text&gt;]</td>
       <td>text: ok</td>
       <td>implemented</td>
       <td>the same roster fields (risk, lead, autorestart, desc); the machines of a spacedock are set with spacedock attach</td>
     </tr>
     <tr>
       <td>agent template</td>
-      <td><slug></slug></td>
+      <td>&lt;slug&gt;</td>
       <td>none: new in fleetctl (Agents &gt; Templates, task P27.SS3.SH1.T3)</td>
-      <td>fleetctl agent template list|show <slug> --json --root <project>; fleetctl agent template set <slug> [--model <m>] [--class <c>] [--effort <e>] [--skills <list>] [--tools <list>] [--mcp <list>] [--machines <list>] [--done <text>] [--role <text>] [--read-only] --scope project|fleet [--why <reason>] --root <project></project></reason></text></text></list></list></list></list></e></c></m></slug></project></slug></td>
+      <td>fleetctl agent template list|show &lt;slug&gt; --json --root &lt;project&gt;; fleetctl agent template set &lt;slug&gt; [--model &lt;m&gt;] [--class &lt;c&gt;] [--effort &lt;e&gt;] [--skills &lt;list&gt;] [--tools &lt;list&gt;] [--mcp &lt;list&gt;] [--machines &lt;list&gt;] [--done &lt;text&gt;] [--role &lt;text&gt;] [--read-only] --scope project|fleet [--why &lt;reason&gt;] --root &lt;project&gt;</td>
       <td>json: { templates: [{ slug, rank, class, model, effort, source, check, load }] } for list; { fields, check, skills, load } for show; text for set</td>
       <td>implemented</td>
       <td>the Agents &gt; Templates page: list and show are reads; set runs the template check first and refuses a failing change, and writes the project’s copy or opens a FleetCommand Task by scope</td>
     </tr>
     <tr>
       <td>approve</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: approved; a message to the agent goes to the project chat</td>
-      <td>fleetctl approve <id> [--note <text>] [--root <path>]</path></text></id></td>
+      <td>fleetctl approve &lt;id&gt; [--note &lt;text&gt;] [--root &lt;path&gt;]</td>
       <td>text: approved</td>
       <td>implemented</td>
-      <td>answers a risk-level approval request (fleetctl ask); the screens name the spacedock with –root</td>
+      <td>answers a risk-level approval request (fleetctl ask); the screens name the spacedock with --root</td>
     </tr>
     <tr>
       <td>colors</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: the chosen bridge colour set</td>
-      <td>fleetctl colors <name> --no-apply</name></td>
+      <td>fleetctl colors &lt;name&gt; --no-apply</td>
       <td>text: the chosen bridge colour set</td>
       <td>implemented</td>
       <td>the screen’s bridge colour setting (none, nightdrive or lcars), kept in the fleet home’s settings.json; the screen sets the layout theme itself</td>
@@ -248,7 +248,7 @@
       <td>director</td>
       <td>&lt;show|plan|set|override&gt;</td>
       <td>none: new in fleetctl (agent limits, task P27.SS2.SH1.T4)</td>
-      <td>fleetctl director show –json; fleetctl director plan –json; fleetctl director set cap &lt;class|class.model&gt; <n>; fleetctl director set machine <name> [--min-cloud <n>] [--max-cloud <n>] [--min-local <n>] [--max-local <n>] [--min-free-gb <n>] [--local-allowed true|false] [--degraded <why> | --not-degraded]; fleetctl director set order <names>; fleetctl director set primary <name>; fleetctl director override <target> &lt;n|none&gt; --until <time> --why <text> --root <dir>; fleetctl director override --end <n> --root <dir></dir></n></dir></text></time></target></name></names></why></n></n></n></n></n></name></n></td>
+      <td>fleetctl director show --json; fleetctl director plan --json; fleetctl director set cap &lt;class|class.model&gt; &lt;n&gt;; fleetctl director set machine &lt;name&gt; [--min-cloud &lt;n&gt;] [--max-cloud &lt;n&gt;] [--min-local &lt;n&gt;] [--max-local &lt;n&gt;] [--min-free-gb &lt;n&gt;] [--local-allowed true|false] [--degraded &lt;why&gt; | --not-degraded]; fleetctl director set order &lt;names&gt;; fleetctl director set primary &lt;name&gt;; fleetctl director override &lt;target&gt; &lt;n|none&gt; --until &lt;time&gt; --why &lt;text&gt; --root &lt;dir&gt;; fleetctl director override --end &lt;n&gt; --root &lt;dir&gt;</td>
       <td>json: { file, caps, model_caps, primary, machines, overrides } for show; { machines, classCaps, modelCaps } for plan; text for set and override</td>
       <td>implemented</td>
       <td>each machine’s Settings tab and Agents &gt; Limits: show and plan are reads (plan is a dry run); set and override are the only writes, and a value the charter check refuses changes nothing and shows its reason</td>
@@ -257,7 +257,7 @@
       <td>fs read</td>
       <td>-</td>
       <td>json: { task, path, size, binary, truncated, content }</td>
-      <td>fleetctl fs read –task <id> --path &lt;p&gt; [--repo <path>] --json</path></id></td>
+      <td>fleetctl fs read --task &lt;id&gt; --path &lt;p&gt; [--repo &lt;path&gt;] --json</td>
       <td>json: the same shape; content is empty for a binary file and cut at 1 MB (truncated)</td>
       <td>implemented</td>
       <td>the Changes tab’s file view; the screen names the Task with tid and the spacedock with p</td>
@@ -266,7 +266,7 @@
       <td>fs tree</td>
       <td>-</td>
       <td>json: { task, root, path, entries: [{ path, name, type, size }], truncated }</td>
-      <td>fleetctl fs tree –task <id> [--path &lt;p&gt;] [--repo <path>] --json</path></id></td>
+      <td>fleetctl fs tree --task &lt;id&gt; [--path &lt;p&gt;] [--repo &lt;path&gt;] --json</td>
       <td>json: the same shape; every file of the berth, cut at 5000 entries (truncated)</td>
       <td>implemented</td>
       <td>the Changes tab’s file tree</td>
@@ -275,7 +275,7 @@
       <td>fs write</td>
       <td>-</td>
       <td>json: { task, branch, path, size }</td>
-      <td>fleetctl fs write –task <id> --path &lt;p&gt; --owner [--repo <path>] --json</path></id></td>
+      <td>fleetctl fs write --task &lt;id&gt; --path &lt;p&gt; --owner [--repo &lt;path&gt;] --json</td>
       <td>json: the same shape; the new content is read from standard input; refused from an agent’s Berth, on main and in a public repository</td>
       <td>implemented</td>
       <td>the file view’s Commit button, step one (the owner’s edit, D5); the screen names the Task with tid and the spacedock with p</td>
@@ -284,7 +284,7 @@
       <td>git commit</td>
       <td>-</td>
       <td>json: { task, branch, sha, files, ledger }</td>
-      <td>fleetctl git commit –task <id> --file <path> [-m <message>] --owner [--repo <path>] --json</path></message></path></id></td>
+      <td>fleetctl git commit --task &lt;id&gt; --file &lt;path&gt; [-m &lt;message&gt;] --owner [--repo &lt;path&gt;] --json</td>
       <td>json: the same shape; commits on the Task branch through the Berth’s commit hook (no co-author) and records git.owner_commit in the ledger</td>
       <td>implemented</td>
       <td>the file view’s Commit button, step two (the owner’s edit, D5); refused from an agent’s Berth, on main and in a public repository</td>
@@ -293,8 +293,8 @@
       <td>git diff</td>
       <td>-</td>
       <td>json: { task, branch, target, scope, base, ahead, behind, dirty, files: [{ path, status, additions, deletions, truncated, diff, loadMode }] }</td>
-      <td>fleetctl git diff –task <id> --file <path> [--scope all|uncommitted] [--repo <path>] --json</path></path></id></td>
-      <td>json: the same shape; with –file, that file’s whole diff however large</td>
+      <td>fleetctl git diff --task &lt;id&gt; --file &lt;path&gt; [--scope all|uncommitted] [--repo &lt;path&gt;] --json</td>
+      <td>json: the same shape; with --file, that file’s whole diff however large</td>
       <td>implemented</td>
       <td>the Changes tab reads a large file’s patch on a click (loadMode on_demand) and the auto files that came without one</td>
     </tr>
@@ -311,15 +311,15 @@
       <td>limits</td>
       <td>-</td>
       <td>json: { claude: { ok, five_hour: { used, resets_at }, seven_day: { used, resets_at }, at } | { err }, codex: { ok, primary: { used, window_minutes, resets_at }, secondary: { used, window_minutes, resets_at }, at } | { err } }</td>
-      <td>fleetctl limits –json</td>
+      <td>fleetctl limits --json</td>
       <td>json: the same shape</td>
       <td>planned</td>
       <td>the provider usage limits of the sidebar; read from the provider’s local login and session logs, the token never leaves the machine</td>
     </tr>
     <tr>
       <td>lock</td>
-      <td><vm> <reason></reason></vm></td>
-      <td>text: ok: <vm> locked until HH:mm</vm></td>
+      <td>&lt;vm&gt; &lt;reason&gt;</td>
+      <td>text: ok: &lt;vm&gt; locked until HH:mm</td>
       <td>-</td>
       <td>-</td>
       <td>dropped</td>
@@ -329,53 +329,53 @@
       <td>maintain</td>
       <td>-</td>
       <td>json: { bytes, parts: { db, projects, trash, nvim }, trimmed: { events, feed, entries, tasks, uses, trash, files, temp, undo }, ms, at }</td>
-      <td>fleetctl maintain –json</td>
+      <td>fleetctl maintain --json</td>
       <td>json: the same shape</td>
       <td>planned</td>
       <td>the app trims old events, tasks and logs every 6 h; the equivalent trims the event ledger and the fleet-home mirror</td>
     </tr>
     <tr>
       <td>mr approve</td>
-      <td><url></url></td>
+      <td>&lt;url&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl mr approve <url> [--task <id>]</id></url></td>
+      <td>fleetctl mr approve &lt;url&gt; [--task &lt;id&gt;]</td>
       <td>text: ok</td>
       <td>planned</td>
       <td>approves a merge/pull request through a stored API token; the secret comes from fleetctl secret</td>
     </tr>
     <tr>
       <td>mr comment</td>
-      <td><url> <text></text></url></td>
+      <td>&lt;url&gt; &lt;text&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl mr comment <url> <text> [--task <id>]</id></text></url></td>
+      <td>fleetctl mr comment &lt;url&gt; &lt;text&gt; [--task &lt;id&gt;]</td>
       <td>text: ok</td>
       <td>planned</td>
       <td>requests changes with a comment, the way the review screen does</td>
     </tr>
     <tr>
       <td>mr show</td>
-      <td><url></url></td>
+      <td>&lt;url&gt;</td>
       <td>json: { provider, title, state, author, web_url, source, target, files: [{ path, status, additions, deletions, diff }] }</td>
-      <td>fleetctl mr show <url> --json</url></td>
+      <td>fleetctl mr show &lt;url&gt; --json</td>
       <td>json: the same shape</td>
       <td>planned</td>
       <td>the merge-request view of the review screen; the provider token comes from fleetctl secret</td>
     </tr>
     <tr>
       <td>project attach</td>
-      <td><vm></vm></td>
+      <td>&lt;vm&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl spacedock attach <sector> [--spacedock <name>]</name></sector></td>
-      <td>text: attached <sector> (or already attached <sector>)</sector></sector></td>
+      <td>fleetctl spacedock attach &lt;sector&gt; [--spacedock &lt;name&gt;]</td>
+      <td>text: attached &lt;sector&gt; (or already attached &lt;sector&gt;)</td>
       <td>implemented</td>
-      <td>records the sector on the spacedock in the registry (spacedock ls shows it as machines); it adds no machine to the core and stores no credential, and remote work still runs through fleetctl exec –on <sector></sector></td>
+      <td>records the sector on the spacedock in the registry (spacedock ls shows it as machines); it adds no machine to the core and stores no credential, and remote work still runs through fleetctl exec --on &lt;sector&gt;</td>
     </tr>
     <tr>
       <td>project detach</td>
-      <td><vm></vm></td>
+      <td>&lt;vm&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl spacedock detach <sector> [--spacedock <name>]</name></sector></td>
-      <td>text: detached <sector> (or <sector> was not attached)</sector></sector></td>
+      <td>fleetctl spacedock detach &lt;sector&gt; [--spacedock &lt;name&gt;]</td>
+      <td>text: detached &lt;sector&gt; (or &lt;sector&gt; was not attached)</td>
       <td>implemented</td>
       <td>the reverse of attach</td>
     </tr>
@@ -383,14 +383,14 @@
       <td>project docs</td>
       <td>-</td>
       <td>text: ok (regenerates AGENTS.md)</td>
-      <td>fleetctl brief render –task <id> [--kind build|scout]</id></td>
+      <td>fleetctl brief render --task &lt;id&gt; [--kind build|scout]</td>
       <td>text: the rendered brief</td>
       <td>implemented</td>
       <td>regenerates the agent contract; the per-task brief replaces the project-wide AGENTS.md, and dispatch renders it for each Commander</td>
     </tr>
     <tr>
       <td>project new</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: the project slug</td>
       <td>fleetctl commission [path]</td>
       <td>text: the list of changes</td>
@@ -401,7 +401,7 @@
       <td>project rm</td>
       <td>-</td>
       <td>text: the trash path the project folder was moved to</td>
-      <td>fleetctl decommission [path] [–force]</td>
+      <td>fleetctl decommission [path] [--force]</td>
       <td>text: the list of what was removed</td>
       <td>implemented</td>
       <td>unregisters the spacedock and returns its berths; the repository itself stays (hp moved the project folder to a trash)</td>
@@ -410,35 +410,35 @@
       <td>project set</td>
       <td>-</td>
       <td>text: ok</td>
-      <td>fleetctl spacedock set <name> [--name <new>] [--desc <text>] [--status active|paused]</text></new></name></td>
+      <td>fleetctl spacedock set &lt;name&gt; [--name &lt;new&gt;] [--desc &lt;text&gt;] [--status active|paused]</td>
       <td>text: ok</td>
       <td>implemented</td>
       <td>rename, describe and pause, stored in the spacedock registry; pausing does not close the agents (agent close does)</td>
     </tr>
     <tr>
       <td>reject</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: rejected; a message to the agent goes to the project chat</td>
-      <td>fleetctl reject <id> [--note <text>] [--root <path>]</path></text></id></td>
+      <td>fleetctl reject &lt;id&gt; [--note &lt;text&gt;] [--root &lt;path&gt;]</td>
       <td>text: rejected</td>
       <td>implemented</td>
-      <td>the other answer to an approval request (fleetctl ask); the revise note travels with it as –note</td>
+      <td>the other answer to an approval request (fleetctl ask); the revise note travels with it as --note</td>
     </tr>
     <tr>
       <td>report daily</td>
       <td>-</td>
-      <td>text: one line per project (sent m<id> for the day, or skipped)</id></td>
-      <td>fleetctl report daily [–date <yyyy-MM-dd>] [--all] [--json]</yyyy-MM-dd></td>
-      <td>text: one line per spacedock (with –all); the day’s figures of one spacedock without it</td>
+      <td>text: one line per project (sent m&lt;id&gt; for the day, or skipped)</td>
+      <td>fleetctl report daily [--date &lt;yyyy-MM-dd&gt;] [--all] [--json]</td>
+      <td>text: one line per spacedock (with --all); the day’s figures of one spacedock without it</td>
       <td>implemented</td>
       <td>the daily summary, composed from the plan, the ledger and the session logs; fleetctl prints it and sends no mailbox message</td>
     </tr>
     <tr>
       <td>secret answer</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl secret answer <id> &lt;--use <stored name="">|--value-file <path>&gt;</path></stored></id></td>
-      <td>text: answered <name>: <var> written to &lt;the copy's .env&gt;</var></name></td>
+      <td>fleetctl secret answer &lt;id&gt; &lt;--use &lt;stored name&gt;|--value-file &lt;path»</td>
+      <td>text: answered &lt;name&gt;: &lt;VAR&gt; written to &lt;the copy’s .env&gt;</td>
       <td>implemented</td>
       <td>the owner’s answer to an agent’s secret request; the value is written to that agent’s git-ignored .env and never printed</td>
     </tr>
@@ -446,44 +446,44 @@
       <td>secret requests</td>
       <td>-</td>
       <td>json: the open and answered requests</td>
-      <td>fleetctl secret requests [–json]</td>
+      <td>fleetctl secret requests [--json]</td>
       <td>json: one record per request (id, name, env, task, state)</td>
       <td>implemented</td>
       <td>the requests agents made with fleetctl secret request; holds names only, never a value</td>
     </tr>
     <tr>
       <td>secret rm</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl secret remove <name></name></td>
-      <td>text: removed <name></name></td>
+      <td>fleetctl secret remove &lt;name&gt;</td>
+      <td>text: removed &lt;name&gt;</td>
       <td>implemented</td>
       <td>removes the value from the operating-system secret store and the metadata from the fleet home</td>
     </tr>
     <tr>
       <td>secret set</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: the secret name</td>
-      <td>fleetctl secret set <name> --value-file <path> [--kind <kind>] [--agent <agent>]</agent></kind></path></name></td>
-      <td>text: set <name></name></td>
+      <td>fleetctl secret set &lt;name&gt; --value-file &lt;path&gt; [--kind &lt;kind&gt;] [--agent &lt;agent&gt;]</td>
+      <td>text: set &lt;name&gt;</td>
       <td>implemented</td>
       <td>the value goes to the operating-system secret store in both; hp keeps richer metadata (provider, host, expiry, scopes) beside the name, fleetctl keeps kind and owner</td>
     </tr>
     <tr>
       <td>secret share</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl secret share <name> --with <agent></agent></name></td>
-      <td>text: shared <name> with <agent></agent></name></td>
+      <td>fleetctl secret share &lt;name&gt; --with &lt;agent&gt;</td>
+      <td>text: shared &lt;name&gt; with &lt;agent&gt;</td>
       <td>implemented</td>
       <td>hp shares with a project, fleetctl with an agent; the value stays in the operating-system store</td>
     </tr>
     <tr>
       <td>secret unshare</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl secret unshare <name> --with <agent></agent></name></td>
-      <td>text: unshared <name> from <agent></agent></name></td>
+      <td>fleetctl secret unshare &lt;name&gt; --with &lt;agent&gt;</td>
+      <td>text: unshared &lt;name&gt; from &lt;agent&gt;</td>
       <td>implemented</td>
       <td>one call per agent of the spacedock, like share</td>
     </tr>
@@ -491,34 +491,34 @@
       <td>services list</td>
       <td>-</td>
       <td>json: { this_host, services: [{ name, what, host, backup, may_run_on, locked, movable, state, saw, checked_at, keeper }] }</td>
-      <td>fleetctl services list –json</td>
+      <td>fleetctl services list --json</td>
       <td>json: the same shape</td>
       <td>implemented</td>
       <td>Machines &gt; Services and each machine’s Services tab; the page reads no file, only this answer</td>
     </tr>
     <tr>
       <td>source add</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl source add <name> [--kind <kind>] [--url <url>] [--branch <branch>] [--secret <name>] [--local <path>] [--vm &lt;machine:/path&gt;]</path></name></branch></url></kind></name></td>
+      <td>fleetctl source add &lt;name&gt; [--kind &lt;kind&gt;] [--url &lt;url&gt;] [--branch &lt;branch&gt;] [--secret &lt;name&gt;] [--local &lt;path&gt;] [--vm &lt;machine:/path&gt;]</td>
       <td>text: ok</td>
       <td>implemented</td>
       <td>the registry of the repositories and paths a task may work in, per spacedock; the spacedock’s own repository and its berths are always the default source (source ls)</td>
     </tr>
     <tr>
       <td>source set</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl source set <name> [same options]</name></td>
+      <td>fleetctl source set &lt;name&gt; [same options]</td>
       <td>text: ok</td>
       <td>implemented</td>
       <td>edits a registered source</td>
     </tr>
     <tr>
       <td>spend</td>
-      <td><subcommand></subcommand></td>
+      <td>&lt;subcommand&gt;</td>
       <td>error: the legacy engine records no gateway spend (exit 1)</td>
-      <td>fleetctl spend panel [–date YYYY-MM-DD] [–repo <path>] [--url &lt;address&gt;] [--sector <name>] [--json]</name></path></td>
+      <td>fleetctl spend panel [--date YYYY-MM-DD] [--repo &lt;path&gt;] [--url &lt;address&gt;] [--sector &lt;name&gt;] [--json]</td>
       <td>json: { day, period, total: { requests, input, output, cost_usd, cost_cents, local_requests, local_tokens }, by: { spacedock, ship, rank, task: [{ id, attributed, …total }] }, ships: [{ ship, shield_usd, spent_usd, remaining_usd, local_requests, local_tokens }], agents: [{ agent, log_tokens, log_cost_usd, gateway_tokens, outside_tokens, outside_gateway }] }</td>
       <td>implemented</td>
       <td>the Spend and usage view (plan task 95): one day of StarFleet Command spend, each Ship’s shield, and Claude Code and Codex usage from the session logs; hp() runs fleetctl directly, so the legacy case only refuses</td>
@@ -527,87 +527,87 @@
       <td>stats</td>
       <td>-</td>
       <td>json: { host, platform, release, arch, uptimeSeconds, cpu, memory, … }</td>
-      <td>fleetctl stats –json [–path <folder>]</folder></td>
+      <td>fleetctl stats --json [--path &lt;folder&gt;]</td>
       <td>json: { host, platform, release, arch, uptimeSeconds, cpu: { model, cores, usagePercent, loadAverage }, memory, … }</td>
       <td>implemented</td>
-      <td>the machine panel’s CPU and memory for a machine whose shell probe fails, read through that machine’s fleet (–fleet <name>)</name></td>
+      <td>the machine panel’s CPU and memory for a machine whose shell probe fails, read through that machine’s fleet (--fleet &lt;name&gt;)</td>
     </tr>
     <tr>
       <td>task add</td>
       <td>-</td>
-      <td>text: #<id> (with the routed owner when --for auto or an epic lead)</id></td>
-      <td>fleetctl task add –title <text> [--parent <id>] [--desc <text>] [--status <s>] [--priority &lt;p&gt;] [--after <ids>]</ids></s></text></id></text></td>
-      <td>text: added <id></id></td>
+      <td>text: #&lt;id&gt; (with the routed owner when --for auto or an epic lead)</td>
+      <td>fleetctl task add --title &lt;text&gt; [--parent &lt;id&gt;] [--desc &lt;text&gt;] [--status &lt;s&gt;] [--priority &lt;p&gt;] [--after &lt;ids&gt;]</td>
+      <td>text: added &lt;id&gt;</td>
       <td>implemented</td>
-      <td>–for <agent> becomes fleetctl task assign <id> --for <agent> after the add; --kind epic and --epic <id> become --parent <epic></epic></id></agent></id></agent></td>
+      <td>--for &lt;agent&gt; becomes fleetctl task assign &lt;id&gt; --for &lt;agent&gt; after the add; --kind epic and --epic &lt;id&gt; become --parent &lt;epic id&gt;</td>
     </tr>
     <tr>
       <td>task assign</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl task assign <id> (--for <agent> | --clear)</agent></id></td>
+      <td>fleetctl task assign &lt;id&gt; (--for &lt;agent&gt; | --clear)</td>
       <td>text: ok</td>
       <td>implemented</td>
       <td>the task’s agent field in the plan store; dispatch still gives a Commander the berth and the brief</td>
     </tr>
     <tr>
       <td>task done</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: ok (plus the released file reservations)</td>
-      <td>fleetctl task done <id></id></td>
-      <td>text: <id>: <status> -&gt; done (or no change)</status></id></td>
+      <td>fleetctl task done &lt;id&gt;</td>
+      <td>text: &lt;id&gt;: &lt;status&gt; -&gt; done (or no change)</td>
       <td>implemented</td>
       <td>the Commander’s report done is the ledger record of the same completion</td>
     </tr>
     <tr>
       <td>task handoff</td>
-      <td><id></id></td>
-      <td>text: handed #<id> to <agent> (m<id>, ack requested)</id></agent></id></td>
-      <td>fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]</agent></text></agent></id></td>
-      <td>text: handed over <id> to <agent></agent></id></td>
+      <td>&lt;id&gt;</td>
+      <td>text: handed #&lt;id&gt; to &lt;agent&gt; (m&lt;id&gt;, ack requested)</td>
+      <td>fleetctl task handoff &lt;id&gt; --to &lt;agent&gt; [--note &lt;text&gt;] [--by &lt;agent&gt;]</td>
+      <td>text: handed over &lt;id&gt; to &lt;agent&gt;</td>
       <td>implemented</td>
       <td>assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note</td>
     </tr>
     <tr>
       <td>task note</td>
-      <td><id> <text></text></id></td>
+      <td>&lt;id&gt; &lt;text&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl task note <id> <line> [--by <agent>]</agent></line></id></td>
+      <td>fleetctl task note &lt;id&gt; &lt;line&gt; [--by &lt;agent&gt;]</td>
       <td>text: ok</td>
       <td>implemented</td>
       <td>appends a comment (time, author, text) to the task in the plan store</td>
     </tr>
     <tr>
       <td>task rm</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl task rm <id></id></td>
-      <td>text: removed <id></id></td>
+      <td>fleetctl task rm &lt;id&gt;</td>
+      <td>text: removed &lt;id&gt;</td>
       <td>implemented</td>
-      <td>removes a task nothing depends on; one with a berth, a follower (–after) or a held decision is refused</td>
+      <td>removes a task nothing depends on; one with a berth, a follower (--after) or a held decision is refused</td>
     </tr>
     <tr>
       <td>task set</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl task set <id> [--priority &lt;p&gt;] [--desc <text>]</text></id></td>
-      <td>text: updated <id>: <fields> (or no change)</fields></id></td>
+      <td>fleetctl task set &lt;id&gt; [--priority &lt;p&gt;] [--desc &lt;text&gt;]</td>
+      <td>text: updated &lt;id&gt;: &lt;fields&gt; (or no change)</td>
       <td>implemented</td>
       <td>the same stored fields (title, desc, status, priority, after)</td>
     </tr>
     <tr>
       <td>term open</td>
-      <td><id> --shell</id></td>
+      <td>&lt;id&gt; --shell</td>
       <td>-</td>
-      <td>fleetctl term open <task> --shell</task></td>
-      <td>text: opened kept shell &lt;address&gt; in berth <path> for <task></task></path></td>
+      <td>fleetctl term open &lt;task&gt; --shell</td>
+      <td>text: opened kept shell &lt;address&gt; in berth &lt;path&gt; for &lt;task&gt;</td>
       <td>implemented</td>
       <td>the Terminal tab’s live shell: starts a kept shell in the Task’s Berth the first time, then finds it again; FleetView views it over the terminal bridge</td>
     </tr>
     <tr>
       <td>unlock</td>
-      <td><vm></vm></td>
-      <td>text: ok (or <vm> was not locked)</vm></td>
+      <td>&lt;vm&gt;</td>
+      <td>text: ok (or &lt;vm&gt; was not locked)</td>
       <td>-</td>
       <td>-</td>
       <td>dropped</td>
@@ -616,62 +616,62 @@
     <tr>
       <td>usage</td>
       <td>-</td>
-      <td>json: { project, at, agents: { <name>: { engine, input, output, cache_read, cache_write, sessions, last } } }</name></td>
-      <td>fleetctl usage –json –repo <spacedock folder=""> --under <spacedock folder=""></spacedock></spacedock></td>
-      <td>json: { days: [{ day, input, output, cacheRead, cacheWrite, tokens, costUsd, unpriced, agents: { <provider>: { input, output, cacheRead, cacheWrite, tokens, costUsd } } }], total }; per day and provider, not per agent name; with --under: only the sessions that ran in that folder, `total.sessions`, and `folders` (provider, folder, tokens, sessions)</provider></td>
+      <td>json: { project, at, agents: { &lt;name&gt;: { engine, input, output, cache_read, cache_write, sessions, last } } }</td>
+      <td>fleetctl usage --json --repo &lt;spacedock folder&gt; --under &lt;spacedock folder&gt;</td>
+      <td>json: { days: [{ day, input, output, cacheRead, cacheWrite, tokens, costUsd, unpriced, agents: { &lt;provider&gt;: { input, output, cacheRead, cacheWrite, tokens, costUsd } } }], total }; per day and provider, not per agent name; with --under: only the sessions that ran in that folder, <code class="language-plaintext highlighter-rouge">total.sessions</code>, and <code class="language-plaintext highlighter-rouge">folders</code> (provider, folder, tokens, sessions)</td>
       <td>implemented</td>
       <td>the per-agent token usage of the workspace panel, from the provider session logs</td>
     </tr>
     <tr>
       <td>vm add</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: trusted (or needs-trust)</td>
-      <td>fleetctl sector add <name> --host <host> --user <user> [--port <n>] [--value <password>]</password></n></user></host></name></td>
-      <td>text: added <name></name></td>
+      <td>fleetctl sector add &lt;name&gt; --host &lt;host&gt; --user &lt;user&gt; [--port &lt;n&gt;] [--value &lt;password&gt;]</td>
+      <td>text: added &lt;name&gt;</td>
       <td>planned</td>
       <td>a machine becomes a sector (a herdr-core machine); the password goes to the operating-system secret store; it handles a machine or sudo password, which is the owner’s decision, so the control stays hidden</td>
     </tr>
     <tr>
       <td>vm password</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl sector password <name> [--value <password>]</password></name></td>
+      <td>fleetctl sector password &lt;name&gt; [--value &lt;password&gt;]</td>
       <td>text: ok</td>
       <td>planned</td>
       <td>replaces the stored SSH password; it handles a machine or sudo password, which is the owner’s decision, so the control stays hidden</td>
     </tr>
     <tr>
       <td>vm rm</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl sector rm <name></name></td>
-      <td>text: removed <name></name></td>
+      <td>fleetctl sector rm &lt;name&gt;</td>
+      <td>text: removed &lt;name&gt;</td>
       <td>implemented</td>
-      <td>removes the machine from this fleet’s list of machines only; the machine, its files, its fleet home and every secret are untouched; refuses this machine; the screen asks first (its own confirm step) and passes –yes</td>
+      <td>removes the machine from this fleet’s list of machines only; the machine, its files, its fleet home and every secret are untouched; refuses this machine; the screen asks first (its own confirm step) and passes --yes</td>
     </tr>
     <tr>
       <td>vm set</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl sector set <name> [--host <host>] [--port <n>] [--user <user>] [--desc <text>] [--sudo on|off]</text></user></n></host></name></td>
+      <td>fleetctl sector set &lt;name&gt; [--host &lt;host&gt;] [--port &lt;n&gt;] [--user &lt;user&gt;] [--desc &lt;text&gt;] [--sudo on|off]</td>
       <td>text: ok</td>
       <td>planned</td>
       <td>edits the sector record; the sudo switch travels with it; it handles a machine or sudo password, which is the owner’s decision, so the control stays hidden</td>
     </tr>
     <tr>
       <td>vm sudo</td>
-      <td><name></name></td>
+      <td>&lt;name&gt;</td>
       <td>text: ok</td>
-      <td>fleetctl sector sudo <name> --user <user> [--value <password>]</password></user></name></td>
+      <td>fleetctl sector sudo &lt;name&gt; --user &lt;user&gt; [--value &lt;password&gt;]</td>
       <td>text: ok</td>
       <td>planned</td>
       <td>stores the sudo password in the operating-system secret store; it handles a machine or sudo password, which is the owner’s decision, so the control stays hidden</td>
     </tr>
     <tr>
       <td>vm trust</td>
-      <td><name></name></td>
-      <td>text: Key works: ssh herdr-<vm> (the password is typed in the terminal)</vm></td>
-      <td>fleetctl sector trust <name></name></td>
+      <td>&lt;name&gt;</td>
+      <td>text: Key works: ssh herdr-&lt;vm&gt; (the password is typed in the terminal)</td>
+      <td>fleetctl sector trust &lt;name&gt;</td>
       <td>text: ok</td>
       <td>planned</td>
       <td>installs the SSH key in a terminal the human can type into; the app polls the core terminal for the result; it handles a machine or sudo password, which is the owner’s decision, so the control stays hidden</td>
@@ -680,37 +680,37 @@
       <td>waste</td>
       <td>-</td>
       <td>none: the legacy engine has no failure log</td>
-      <td>fleetctl waste [–json] [–file <path>]</path></td>
+      <td>fleetctl waste [--json] [--file &lt;path&gt;]</td>
       <td>json: { total, count, costed, newest: { id, date, title, amount }, entries: [{ id, date, project, title, part, amount, basis, what_happened, cause, cost, body, line }], file }</td>
       <td>implemented</td>
       <td>the Dashboard’s Dollars wasted tile and its Failures dialogs (task P8.SS1.SH1.T68): the sum of the failure log’s Est. cost lines and every failure in it</td>
     </tr>
     <tr>
       <td>worktree diff</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>json: { task, branch, target, source, machine, path, pruned, merged, scope, base, ahead, behind, dirty, files: [{ path, status, additions, deletions, truncated, diff }] }</td>
-      <td>fleetctl berth diff <task> [--file <path>] [--scope all|uncommitted] --json</path></task></td>
+      <td>fleetctl berth diff &lt;task&gt; [--file &lt;path&gt;] [--scope all|uncommitted] --json</td>
       <td>json: the same shape; source and machine are empty (a berth is in the spacedock’s own repository on this machine), merged is true or false, a file is added, modified, deleted or untracked</td>
       <td>implemented</td>
       <td>the task branch against the default branch, uncommitted and untracked work included; the berth is that worktree, and a berth that is gone is read from its branch (pruned)</td>
     </tr>
     <tr>
       <td>worktree merge</td>
-      <td><id></id></td>
-      <td>text: ok: merged <branch> into <default> (<sha>, <n> commit(s))</n></sha></default></branch></td>
-      <td>fleetctl berth merge <task></task></td>
-      <td>text: merged <branch> into <default> (<sha>)</sha></default></branch></td>
+      <td>&lt;id&gt;</td>
+      <td>text: ok: merged &lt;branch&gt; into &lt;default&gt; (&lt;sha&gt;, &lt;n&gt; commit(s))</td>
+      <td>fleetctl berth merge &lt;task&gt;</td>
+      <td>text: merged &lt;branch&gt; into &lt;default&gt; (&lt;sha&gt;)</td>
       <td>implemented</td>
       <td>merges the berth branch into the default branch under the repo’s merge rule with the same checks as ship merge (owner acceptance, clean berth and default branch, no conflicts); the screen confirms with a second click</td>
     </tr>
     <tr>
       <td>worktree prune</td>
-      <td><id></id></td>
+      <td>&lt;id&gt;</td>
       <td>text: ok (or ok (already pruned))</td>
-      <td>fleetctl berth return <task> --discard</task></td>
+      <td>fleetctl berth return &lt;task&gt; --discard</td>
       <td>text: the returned berth line (task: path)</td>
       <td>implemented</td>
-      <td>removes the worktree and keeps the branch, which is exactly what return –discard does</td>
+      <td>removes the worktree and keeps the branch, which is exactly what return --discard does</td>
     </tr>
   </tbody>
 </table>
@@ -721,7 +721,7 @@
   <div class="elbow"></div>
   <div class="bar">
     <span>FleetCommand 0.10.3</span>
-    <span>macOS and Windows</span>
+    <span>macOS, Windows and Linux</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
     <a href="/FleetCommand/docs/">Docs library</a>
@@ -729,10 +729,19 @@
   </div>
 </footer>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 <script>
 (function(){
   var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
   if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
   blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});

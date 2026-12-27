@@ -190,32 +190,32 @@
     <tr>
       <td>Fresh: <code class="language-plaintext highlighter-rouge">git worktree add</code></td>
       <td>9180 (runs 8231, 9180, 9458)</td>
-      <td><em>to fill</em></td>
+      <td>not recorded</td>
     </tr>
     <tr>
       <td>Fresh: <code class="language-plaintext highlighter-rouge">npm ci</code></td>
       <td>94612 (runs 80216, 94612, 97735)</td>
-      <td><em>to fill</em></td>
+      <td>not recorded</td>
     </tr>
     <tr>
       <td>Fresh total</td>
       <td>about 103800</td>
-      <td><em>to fill</em></td>
+      <td>not recorded</td>
     </tr>
     <tr>
       <td>Reused: reset, clean, <code class="language-plaintext highlighter-rouge">npm install</code></td>
       <td>8737 (runs 11631, 7818, 8737)</td>
-      <td><em>to fill</em></td>
+      <td>not recorded</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">git status --porcelain</code> empty on the Planetary Surface</td>
       <td>PASS</td>
-      <td><em>to fill</em></td>
+      <td>not recorded</td>
     </tr>
     <tr>
       <td>Test command finds no files under <code class="language-plaintext highlighter-rouge">.fleet/</code></td>
       <td>PASS</td>
-      <td><em>to fill</em></td>
+      <td>not recorded</td>
     </tr>
   </tbody>
 </table>
@@ -236,7 +236,9 @@
 
 <h2 id="recommendation">Recommendation</h2>
 
-<p>Reuse berths, one per Commander lane, and reset them between tasks with checkout and clean, running install only when the lockfile changed. On OmniRoute that costs about 9 seconds against about 104 seconds fresh on Windows, and the saving is almost entirely the dependency install. Reuse needs two guards: reset with <code class="language-plaintext highlighter-rouge">git clean -fd</code> (which keeps ignored <code class="language-plaintext highlighter-rouge">node_modules</code>) and re-run install when <code class="language-plaintext highlighter-rouge">package-lock.json</code> differs from the one last installed; a berth whose install fails or whose state looks dirty should be discarded and made fresh. Fresh berths remain the right choice for the first berth of a lane and for any task that changes dependencies. The macOS column is still to be filled before this recommendation is final.</p>
+<p>Built since: a returned Berth is kept and reused (<code class="language-plaintext highlighter-rouge">fleetctl berth return</code>, <code class="language-plaintext highlighter-rouge">src/berth.ts</code>). The macOS figures above were never recorded.</p>
+
+<p>Reuse berths, one per Commander lane, and reset them between tasks with checkout and clean, running install only when the lockfile changed. On OmniRoute that costs about 9 seconds against about 104 seconds fresh on Windows, and the saving is almost entirely the dependency install. Reuse needs two guards: reset with <code class="language-plaintext highlighter-rouge">git clean -fd</code> (which keeps ignored <code class="language-plaintext highlighter-rouge">node_modules</code>) and re-run install when <code class="language-plaintext highlighter-rouge">package-lock.json</code> differs from the one last installed; a berth whose install fails or whose state looks dirty should be discarded and made fresh. Fresh berths remain the right choice for the first berth of a lane and for any task that changes dependencies. This recommendation rests on the Windows figures alone.</p>
 
   </main>
 </div>
@@ -244,7 +246,7 @@
   <div class="elbow"></div>
   <div class="bar">
     <span>FleetCommand 0.10.3</span>
-    <span>macOS and Windows</span>
+    <span>macOS, Windows and Linux</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
     <a href="/FleetCommand/docs/">Docs library</a>
@@ -252,10 +254,19 @@
   </div>
 </footer>
 
+<script src="/FleetCommand/assets/js/diagram-zoom.js" defer></script>
 <script>
 (function(){
   var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
   if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  document.addEventListener("keydown",function(e){if(e.key!=="Escape"||!b||!s||!s.classList.contains("open"))return;s.classList.remove("open");b.setAttribute("aria-expanded","false");b.focus()});
+  // On a phone each table row is drawn as a block, every cell named by its column (assets/css/fleet.css).
+  document.querySelectorAll("main.page:not(.blueprint) table").forEach(function(t){
+    var names=[].map.call(t.querySelectorAll("thead th"),function(h){return h.textContent.trim()});
+    if(!names.length)return;
+    t.classList.add("stack");
+    t.querySelectorAll("tbody tr").forEach(function(r){[].forEach.call(r.children,function(c,i){c.setAttribute("data-label",names[i]||"");if(/\S{25}/.test(c.textContent))c.classList.add("long")})});
+  });
   var blocks=document.querySelectorAll(".language-mermaid");
   if(!blocks.length)return;
   blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});

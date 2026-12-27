@@ -48,10 +48,6 @@
 .look-bento-item:not(.look-bento-item--feature) .home-art {
   border-radius: var(--look-bento-radius);
 }
-.look-bento-item:not(.look-bento-item--feature) .home-art-name,
-.look-bento-item:not(.look-bento-item--feature) .home-art-ph .home-icon {
-  display: none;
-}
 .look-bento-item--feature .home-art {
   aspect-ratio: var(--look-bento-feature-ratio);
   background: var(--art-fill, var(--surface-2));
@@ -112,5 +108,12 @@
     --look-bento-gap: var(--space-4);
     --look-bento-pad: var(--space-3) var(--space-4) var(--space-4);
     --look-bento-thumb: 56px;
+  }
+  /* The small picture goes above its words, which keep the whole width of the card. */
+  .look-bento-item:not(.look-bento-item--feature) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .look-bento-item:not(.look-bento-item--feature) .look-bento-art {
+    max-width: 96px;
   }
 }
