@@ -329,6 +329,23 @@ describe("a store that was started again", () => {
     }
   });
 
+  test("a project whose watcher has no plan gets no summary: what the new store lacks is gone at once", async () => {
+    const s = new Flaky();
+    fill(s);
+    s.put("spacedocks", "mac.Alpha.listing", { name: "Alpha", path: "/a" });
+    await poll(s);
+    const again = new Flaky();
+    fill(again, ["P1"]);
+    again.put("spacedocks", "mac.Alpha.listing", { name: "Alpha", path: "/a" });
+    for (const b of ["tasks", "spacedocks"])
+      again.stream(b).created = "2026-12-25T00:00:00Z";
+    await poll(again);
+    expect(values.keys("tasks").some((k: string) => k.includes(".P2"))).toBe(
+      false,
+    );
+    expect(values.refill.has("tasks|*.Alpha.>")).toBe(false);
+  });
+
   test("a plan that is smaller now is whole when its new summary counts what is here, not before", async () => {
     const again = await restarted(["P1"]);
     summary(again, 9, 1); // the watcher's plan has more than the store has yet
