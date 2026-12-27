@@ -59,8 +59,9 @@ export const BRIEF_TEMPLATES = {
   ],
   reporting: [
     'fleetctl report working "what you are doing"',
-    'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]',
+    'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi] [--category taste|money|application|destructive|outside]',
     "  A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.",
+    "  Give --category when it is about taste, money, submitting an application, a destructive or irreversible step, or something outside the ask: only the owner answers those.",
     'fleetctl report blocked "what is stuck" --key <slug>',
     'fleetctl report paused "what you are waiting for"',
     'fleetctl report resolved "what closed it" --key <slug>',
