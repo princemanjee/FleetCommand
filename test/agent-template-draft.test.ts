@@ -12,14 +12,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { runTemplateNew } from "../src/agent-template-new.ts";
+import { dirname, join } from "node:path";
 import {
   type AskDraft,
   DRAFT_ROUTE,
   draftArgv,
   runTemplateDraft,
 } from "../src/agent-template-draft.ts";
+import { runTemplateNew } from "../src/agent-template-new.ts";
+import { planPath } from "../src/plan-store.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-template-draft-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -363,5 +364,86 @@ describe("template draft", () => {
     const r = await run(["--root", root], home, root, fakeAsk(goodReply));
     expect(r.code).toBe(1);
     expect(r.err).toContain("Usage: fleetctl agent template draft");
+  });
+});
+
+// Task P29.SS3.SH1.T1: finished Tasks of one kind as the examples of a specialized template.
+describe("template draft --from <tasks>", () => {
+  const home = fakeHome("from-tasks-home");
+  const ids = [1, 2, 3, 4].map((n) => `P1.SS1.SH1.T${n}`);
+  const root = project("from-tasks");
+  mkdirSync(dirname(planPath(root)), { recursive: true });
+  writeFileSync(
+    planPath(root),
+    JSON.stringify({
+      title: "t",
+      project: "p",
+      labels: {
+        epic: "Planet",
+        feature: "Space Station",
+        sprint: "Ship",
+        task: "Task",
+        item: "Target",
+      },
+      items: [
+        ["P1", "epic", null],
+        ["P1.SS1", "feature", "P1"],
+        ["P1.SS1.SH1", "sprint", "P1.SS1"],
+        ...ids.map((id) => [id, "task", "P1.SS1.SH1"]),
+      ].map(([id, level, parent], i) => ({
+        id,
+        level,
+        parent,
+        title: `Add a FleetView tile for thing${i}`,
+        status: "backlog",
+        desc: `Shows thing${i}.`,
+        ...(level === "task" ? { ref: i, after: [], priority: "normal" } : {}),
+      })),
+    }),
+  );
+  const reply = {
+    ...goodReply,
+    slug: "tile-builder",
+    from: null,
+    tools: ["Read", "Edit", "Bash(bun test:*)", "WebFetch"],
+  };
+
+  test("puts the three Tasks in the call, saves nothing, and prints a save as a trial", async () => {
+    const seen: Seen[] = [];
+    const r = await run(
+      ["--from", ids.slice(0, 3).join(","), "--root", root],
+      home,
+      root,
+      fakeAsk(reply, seen),
+    );
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    for (const id of ids.slice(0, 3)) expect(seen[0]?.user).toContain(id);
+    expect(seen[0]?.user).toContain("Shows thing4.");
+    expect(seen[0]?.user).toContain('Start from the template "builder"');
+    expect(seen[0]?.user.endsWith("MCP servers: ")).toBe(true);
+    expect(r.out).toContain("tool WebFetch");
+    expect(r.out).toContain("MCP server context7");
+    expect(r.out).toContain(`--scope project --trial ${ids[3]}`);
+    expect(filesIn(root)).toEqual([]);
+  });
+
+  test("refuses fewer than three, and a Task the plan lacks", async () => {
+    const two = await run(
+      ["--from", ids.slice(0, 2).join(",")],
+      home,
+      root,
+      fakeAsk(reply),
+    );
+    expect(two.code).toBe(1);
+    expect(two.err).toContain("3 different Tasks");
+    const gone = await run(
+      ["--from", `${ids[0]},${ids[1]},P9.T9`],
+      home,
+      root,
+      fakeAsk(reply),
+    );
+    expect(gone.code).toBe(1);
+    expect(gone.err).toContain("no Task P9.T9");
   });
 });
