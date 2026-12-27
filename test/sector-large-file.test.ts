@@ -25,8 +25,9 @@ import {
 import { openSocketSession } from "../src/herdr/transport.ts";
 import { runImportCommand } from "../src/import-firstmate.ts";
 import { homeBasePath, syncWithHome } from "../src/plan-home.ts";
-import { sharedPlanPath } from "../src/plan-share.ts";
+import { SHARED_PLAN_REL, sharedPlanPath } from "../src/plan-share.ts";
 import { type Plan, serializePlan } from "../src/plan-store.ts";
+import { readUnreadable } from "../src/plan-unreadable.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-large-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -39,7 +40,8 @@ const folder = (): string => {
 
 const MB = 1_000_000;
 const OS = process.platform === "win32" ? "Windows" : "macOS";
-const PLAN = ".fleet-plan/plan.json";
+const PLAN = SHARED_PLAN_REL;
+const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 
 const rpc = (kind: string, message: string) =>
   new HcRpcError({ code: -32602, message, data: { kind } });
@@ -95,10 +97,15 @@ function cuttingCore(
         return { bytes: data.length, path: p.path };
       }
       if (method === "machine.exec") {
-        const [program, ...args] = p.argv as string[];
-        const r = Bun.spawnSync([program as string, ...args], {
-          windowsHide: true,
-        });
+        const argv = p.argv as string[];
+        const input = Buffer.from((p.input as string | null) ?? "", "base64");
+        if (input.length > 8 * 1024 * 1024)
+          throw rpc("invalid_params", "at most 8 MB of input");
+        // That machine's fleetctl is this checkout's, not the one installed here.
+        const r = Bun.spawnSync(
+          argv[1] === "plan" ? [process.execPath, CLI, ...argv.slice(1)] : argv,
+          { windowsHide: true, stdin: input },
+        );
         return {
           code: r.exitCode,
           signal: null,
@@ -254,15 +261,14 @@ describe("T108: reading a file the core gives in pieces", () => {
       machine: "me",
       homeName: "other",
     });
-    expect(r.plan).toBe("unreadable");
+    // A read that failed is a home that is away for now (task P30.SS1.SH1.T76), not a damaged plan.
+    expect(r.plan).toBe("away");
     expect(r.line).toContain("could not be read (");
     expect(r.line).toContain("changed while it was read");
     expect(r.line).not.toContain("exists but cannot be read as a plan");
     expect(readFileSync(sharedPlanPath(here), "utf8")).toBe(mine);
     expect(readFileSync(join(there, PLAN), "utf8")).toBe(last);
-    expect(
-      existsSync(join(here, ".fleet", "ledger", "plan.unreadable.json")),
-    ).toBe(false);
+    expect(readUnreadable(here).map((x) => x.where)).toEqual(["home-away"]);
     expect(core.calls.every((c) => c.method === "file.read")).toBe(true);
   });
 
@@ -354,7 +360,7 @@ describe("T108: writing a file larger than one write takes", () => {
       expect(Buffer.byteLength(text)).toBeGreaterThan(8 * 1024 * 1024);
       await side.write(PLAN, text);
       expect(readFileSync(join(root, PLAN), "utf8") === text).toBe(true);
-      expect(readdirSync(join(root, ".fleet-plan"))).toEqual(["plan.json"]);
+      expect(readdirSync(dirname(join(root, PLAN)))).toEqual(["plan.json"]);
     }
   }, 60_000);
 
@@ -380,7 +386,7 @@ describe("T108: writing a file larger than one write takes", () => {
       sideOf(core, root).write(PLAN, "x".repeat(9 * MB)),
     ).rejects.toThrow("the disk is full");
     expect(readFileSync(join(root, PLAN), "utf8")).toBe("old\n");
-    expect(readdirSync(join(root, ".fleet-plan"))).toEqual(["plan.json"]);
+    expect(readdirSync(dirname(join(root, PLAN)))).toEqual(["plan.json"]);
   }, 60_000);
 });
 
@@ -389,6 +395,7 @@ describe("T108: a plan of 15 MB between two homes", () => {
     const here = folder();
     const there = folder();
     mkdirSync(join(here, ".fleet", "ledger"), { recursive: true });
+    mkdirSync(join(there, ".git")); // that machine's fleetctl finds its checkout
     const agreed = bigPlan(15 * MB);
     const extra = (id: number): Plan => ({
       ...agreed,
@@ -406,6 +413,12 @@ describe("T108: a plan of 15 MB between two homes", () => {
     const b = readFileSync(join(there, PLAN));
     expect(a.length).toBeGreaterThan(15 * MB);
     expect(a.equals(b)).toBe(true);
+    // It went over as a file, checked and written there by `plan swap`; that file is gone.
+    expect(
+      readdirSync(join(there, ".fleet", "ledger")).filter((f) =>
+        f.startsWith("plan.sent-"),
+      ),
+    ).toEqual([]);
     const ids = (JSON.parse(a.toString("utf8")) as Plan).items.map((i) => i.id);
     expect(ids.length).toBe(agreed.items.length + 2);
     expect(ids).toContain("P1.SS1.SH1.T8001");

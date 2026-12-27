@@ -345,14 +345,14 @@ describe("T91: the plan and decisions shared another way", () => {
     // What this machine and the mac last agreed (task P10.SS1.SH1.T105: never this machine's own last write).
     writeFileSync(pairBasePath(here, "mac"), baseText);
     // This machine renamed T1; the other added T2.
-    mkdirSync(join(here, ".fleet-plan"), { recursive: true });
+    mkdirSync(join(here, ".fleet-plan", "v2"), { recursive: true });
     writeFileSync(
       sharedPlanPath(here),
       serializeShared(plan([{ ...t1, title: "one, renamed" }])),
     );
-    mkdirSync(join(there, ".fleet-plan"), { recursive: true });
+    mkdirSync(join(there, ".fleet-plan", "v2"), { recursive: true });
     writeFileSync(
-      join(there, ".fleet-plan", "plan.json"),
+      sharedPlanPath(there),
       serializeShared(plan([t1, task("P1.SS1.SH1.T2", 2, "two")])),
     );
     const r = await shareWithOther(here, folderSide(there), {
@@ -361,9 +361,7 @@ describe("T91: the plan and decisions shared another way", () => {
     });
     expect(r.plan).toBe("merged");
     const mine = readFileSync(sharedPlanPath(here), "utf8");
-    expect(readFileSync(join(there, ".fleet-plan", "plan.json"), "utf8")).toBe(
-      mine,
-    );
+    expect(readFileSync(sharedPlanPath(there), "utf8")).toBe(mine);
     expect(mine).toContain("one, renamed");
     expect(mine).toContain("P1.SS1.SH1.T2");
     expect(

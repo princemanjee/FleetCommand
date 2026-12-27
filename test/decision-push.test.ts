@@ -134,6 +134,7 @@ async function fleet() {
     git(path, "config", "user.email", "t@t");
     git(path, "config", "core.autocrlf", "false");
     git(path, "config", "merge.fleet-plan.driver", mergeDriver);
+    git(path, "config", "merge.fleet-plan-2.driver", mergeDriver);
   };
   clone(mac);
   writeFileSync(join(mac, "README.md"), "r\n");

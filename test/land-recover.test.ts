@@ -38,7 +38,11 @@ import {
 import { runLandCommand } from "../src/land-cli.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { readMergeTree } from "../src/merge-tree.ts";
-import { MERGE_DRIVER, serializeShared } from "../src/plan-share.ts";
+import {
+  MERGE_DRIVER,
+  SHARED_PLAN_REL,
+  serializeShared,
+} from "../src/plan-share.ts";
 import {
   acceptItem,
   addItem,
@@ -221,7 +225,7 @@ describe("the plan's merge message stays out of the merge", () => {
           ...plan,
           items: plan.items.map((i) => (i.id === id ? { ...i, title } : i)),
         });
-      const file = ".fleet-plan/plan.json";
+      const file = SHARED_PLAN_REL;
       commitOnMain(dir, {
         ".fleet-plan/.gitattributes": `plan.json merge=${MERGE_DRIVER}\n`,
         [file]: serializeShared(plan),

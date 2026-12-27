@@ -75,6 +75,23 @@ export function sampleParentsProc(
   return parents.size > 0 ? parents : undefined;
 }
 
+/** Linux: the command line of each of `pids` from `/proc/<pid>/cmdline`, its words joined by spaces. */
+export function commandLinesProc(
+  pids: number[],
+  procDir = "/proc",
+): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const pid of pids) {
+    try {
+      const words = readFileSync(`${procDir}/${pid}/cmdline`, "utf8");
+      out.set(pid, words.split("\0").join(" ").trim());
+    } catch {
+      // the process has ended
+    }
+  }
+  return out;
+}
+
 /**
  * Windows: the process snapshot from kernel32 (`wmic` is gone from current Windows, and asking
  * PowerShell would start the very process the watch looks for).

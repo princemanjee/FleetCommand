@@ -2,6 +2,7 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { agentCaller, refuseAgent } from "./agent-guard.ts";
 import {
   type BackfillRow,
@@ -42,7 +43,6 @@ import {
   planFromText,
   pullFromHome,
 } from "./plan-home.ts";
-import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -56,6 +56,7 @@ import {
   finishUnmergedPlan,
   runMergeDriver,
   sharingOn,
+  swapShared,
 } from "./plan-share.ts";
 import {
   acceptItem,
@@ -101,6 +102,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { parseSkillNames, SkillError } from "./skills.ts";
@@ -140,10 +142,20 @@ export interface PlanCommandOptions {
    * Default: every registered spacedock on this machine that exists. Tests pass a stand-in.
    */
   spacedocks?: () => string[];
+  /** What `plan swap` reads the new plan from; default: this process's standard input. */
+  readStdin?: () => Uint8Array;
 }
 
 /** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
-const NO_HOME_PULL = ["sync", "home", "merge-driver", "init", "import", "fold"];
+const NO_HOME_PULL = [
+  "sync",
+  "home",
+  "merge-driver",
+  "swap",
+  "init",
+  "import",
+  "fold",
+];
 
 /**
  * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
@@ -296,6 +308,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   sync: ["delay"],
   conflicts: ["clear", "acknowledge"],
   "merge-driver": [],
+  swap: ["expect", "from"],
   home: [],
   fold: ["from"],
   detail: [],
@@ -354,7 +367,7 @@ export const PLAN_USAGE = [
   "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
-  "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/plan.json, committed and pushed with the decisions)",
+  "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/v2/plan.json, committed and pushed with the decisions)",
   "       fleetctl plan home [<sector> | --clear] [--here] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there; setting it sets it on every connected machine unless --here)",
   "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
   "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
@@ -364,7 +377,8 @@ export const PLAN_USAGE = [
   "       fleetctl plan conflicts [--json] [--all] [--clear <n,n,...|all>] [--acknowledge <n,n,...|all|joins>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with; --acknowledge keeps them but hides them and leaves them out of the count, `joins` being every duplicate and renumbered one; --all lists the acknowledged too)",
   "       fleetctl plan settle [--dry-run] [--json]   (one shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it; a plan write that changes a Task does the same for what is above it)",
   "       fleetctl plan backfill-agents [--dry-run] [--json]   (one shot: every open Task of every plan on this machine, or of --root's only, gets an agent template, the suggestion from its title, description and skills where it names none; prints each choice; after it, dispatch refuses a Task with no template)",
-  "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
+  "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/v2/plan.json, or of the copy for older builds)",
+  "       fleetctl plan swap --expect <sha256|none> [--from <name>]   (another machine's sync runs it here: the plan on standard input, or in the file it sent to .fleet/ledger, is written over .fleet-plan/v2/plan.json only when that file is still the copy named, under the plan's lock; prints written or changed)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -805,6 +819,7 @@ export async function runPlanCommand(
               "sync",
               "conflicts",
               "merge-driver",
+              "swap",
               "home",
               "fold",
               "mine",
@@ -821,7 +836,7 @@ export async function runPlanCommand(
   try {
     const p = parseArgs(verb, args.slice(1));
     if (verb === "merge-driver") {
-      // git runs it in the checkout with the three copies of .fleet-plan/plan.json (task P8.SS1.SH1.T90).
+      // git runs it in the checkout with the three copies of .fleet-plan/v2/plan.json (task P8.SS1.SH1.T90).
       expectPositional(p, verb, 3);
       const [b, ours, theirs] = p.positional as [string, string, string];
       const r = runMergeDriver(b, ours, theirs);
@@ -1054,6 +1069,31 @@ export async function runPlanCommand(
               ? "no plan here yet"
               : `${sharingOn(root) ? "shared" : "not shared"}: ${r.plan.items.length} items, ${open} conflict${open === 1 ? "" : "s"} listed`,
           );
+        return 0;
+      }
+      case "swap": {
+        // Run by another machine's sync over the link (task P30.SS1.SH1.T76); its answer is the one line on stdout.
+        expectPositional(p, verb, 0);
+        const expect = str(p, "expect") ?? "";
+        if (!/^(none|[0-9a-f]{64})$/.test(expect))
+          throw new PlanError(
+            "--expect takes the sha256 of the plan to write over, or none",
+          );
+        // A plan larger than one command's input was sent as a file; only such a file of this ledger is read.
+        const from = str(p, "from");
+        if (
+          from !== undefined &&
+          !/^plan\.sent-[0-9a-f-]{36}\.json$/.test(from)
+        )
+          throw new PlanError(
+            "--from takes the name of a plan another machine sent here (plan.sent-<id>.json)",
+          );
+        const text = Buffer.from(
+          from !== undefined
+            ? readFileSync(join(root, ".fleet", "ledger", from))
+            : (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))(),
+        ).toString("utf8");
+        o.out(`plan-swap: ${await swapShared(root, expect, text)}`);
         return 0;
       }
       case "conflicts": {

@@ -49,7 +49,7 @@ export const FIRST_MATE_ROLE = "first-mate";
 export const ROLE_LABEL = "fleet.role";
 /** The ledger kind of a Ship's used-up budget shield (src/shield.ts). */
 export const BUDGET_KIND = "budget.exceeded";
-/** The wake reason and state of a timed sweep that found a change (src/change-check.ts). */
+/** The wake reason and state of a timed sweep that found something untold (src/change-check.ts). */
 export const SWEEP_REASON = "sweep";
 /** The wake reason of an owner's answer (src/answer-wakes.ts). */
 export const ANSWER_REASON = "owner-answer";
@@ -282,6 +282,15 @@ export const listPending = (paths: WakeQueuePaths): WakeEntry[] =>
 /** The wakes the First Mate's machine took over and has not sent yet, as far as is known here. */
 export const listHanded = (paths: WakeQueuePaths): WakeEntry[] =>
   listIn(paths.handed);
+
+/** Every wake this machine keeps: waiting, being sent, handed over, or gone from the queue. */
+export const listWakes = (paths: WakeQueuePaths): WakeEntry[] =>
+  [
+    paths.pending,
+    ...claimDirs(paths).map((d) => joinPath(PLAT, paths.sending, d)),
+    paths.handed,
+    paths.sent,
+  ].flatMap(listIn);
 
 function listIn(dir: string): WakeEntry[] {
   const out: WakeEntry[] = [];

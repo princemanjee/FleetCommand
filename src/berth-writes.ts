@@ -7,7 +7,12 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { berthRootOf, berthTaskOfWorktree, listWorktrees } from "./berth.ts";
+import {
+  berthRootOf,
+  berthTaskOfWorktree,
+  describeBase,
+  listWorktrees,
+} from "./berth.ts";
 import { herdrHomeDir } from "./install.ts";
 import type { Platform } from "./paths.ts";
 
@@ -33,11 +38,27 @@ function content(file: string): Buffer | null {
 const blobId = (b: Buffer) =>
   createHash("sha1").update(`blob ${b.length}\0`).update(b).digest("hex");
 
-/** Every blob the checked-out branch's history holds for one path. */
-function historyOf(root: string, path: string): Set<string> {
+/**
+ * The base branch as this repository knows it now, here and on origin. Not HEAD: the main folder may
+ * have another branch checked out, and then a file main has was reported as one it never had (task
+ * P30.SS1.SH1.T86). Either ref counts, as a landing moves origin's and the local one may be behind.
+ */
+function baseRefs(root: string): string[] {
+  const name = describeBase(root).branch.replace(/^origin\//, "");
+  return [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter(
+    (ref) =>
+      spawnSync("git", ["rev-parse", "--verify", "--quiet", ref], {
+        cwd: root,
+        windowsHide: true,
+      }).status === 0,
+  );
+}
+
+/** Every blob the base branch's history holds for one path. */
+function historyOf(root: string, refs: string[], path: string): Set<string> {
   const r = spawnSync(
     "git",
-    ["log", "--format=", "--raw", "--no-abbrev", "-m", "HEAD", "--", path],
+    ["log", "--format=", "--raw", "--no-abbrev", "-m", ...refs, "--", path],
     { cwd: root, encoding: "utf8", windowsHide: true },
   );
   return new Set(r.stdout?.match(/\b[0-9a-f]{40}\b/g) ?? []);
@@ -63,6 +84,7 @@ export function findBerthWrites(
   );
   const out: BerthWrite[] = [];
   if (berths.length === 0) return out;
+  let refs: string[] | undefined;
   for (const e of readdirSync(mods, {
     recursive: true,
     withFileTypes: true,
@@ -73,7 +95,9 @@ export function findBerthWrites(
     const have = content(full);
     if (have === null || content(join(root, rel))?.equals(have)) continue;
     const from = berths.find((b) => content(join(b.path, rel))?.equals(have));
-    if (from === undefined || historyOf(root, rel).has(blobId(have))) continue;
+    if (from === undefined) continue;
+    refs ??= baseRefs(root);
+    if (historyOf(root, refs, rel).has(blobId(have))) continue;
     out.push({ installed: rel, task: from.task });
   }
   return out;
