@@ -2,7 +2,7 @@
 // one agent in the LCARS panel while eight worked, said 9 in one bar and 8 in the other, and listed agents asleep for four
 // days like the others. Each place is drawn here from one list of terminals, and its number and names are held against
 // what the real `fleetctl agent ls` prints of that same list.
-import { afterAll, afterEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runAgentCommand } from "../src/agent-cli.ts";
@@ -328,6 +328,18 @@ afterEach(() => {
   setAgentsList([]);
   setMachinesList([]);
   G.__fvLastAll.list = [];
+});
+// A live-store test file before this one in the process leaves its store joined, with its machines and values: here none is
+// joined, as when the file runs alone (task P30.SS1.SH1.T97). The mod holds this object, so it is emptied in place.
+beforeAll(() => {
+  const store = G.__fvLive;
+  const values = new store.values.constructor();
+  for (const k of Object.keys(store)) delete store[k];
+  Object.assign(store, {
+    values,
+    state: { phase: null, error: null },
+    pending: false,
+  });
 });
 afterAll(() => {
   Object.assign(G.__fvMap, { projects: [], taskProjects: null, at: 0 });
