@@ -19,6 +19,8 @@ import {
   RuleCardError,
   ruleCards,
   ruleCardsDir,
+  taggedRules,
+  unmarkedMustKeys,
   writeRuleCards,
 } from "../src/rule-cards.ts";
 
@@ -101,10 +103,15 @@ try {
         stale = true;
       }
     }
-    if (stale) process.exit(1);
+    if (stale) process.exitCode = 1;
   } else
     for (const { file, wrote } of writeRuleCards(pack, dir, { machine }))
       console.log(wrote ? `wrote ${file}` : `${file} is up to date`);
+  const own = unmarkedMustKeys(taggedRules(readFileSync(pack, "utf8")));
+  if (own.length > 0)
+    console.log(
+      `the pack marks no rule for ${own.join(", ")}: the cards carry the program's own sentence for each`,
+    );
 } catch (e) {
   if (e instanceof RuleCardError) fail(`rule-cards: ${pack}: ${e.message}`);
   throw e;

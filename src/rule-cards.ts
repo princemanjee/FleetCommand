@@ -5,7 +5,8 @@
 //   - Commit at each working step. <!-- ranks: commander, fighter -->
 //
 // Some rules no agent may lose, whatever the tags say (`MUST_RULES`). The pack marks the bullet that
-// states each one, and every card it applies to carries it:
+// states each one, and every card it applies to carries it; for one the pack marks no bullet for,
+// the card carries the program's own sentence:
 //
 //   - A secret never goes in a report, a commit or a file. <!-- must: secrets -->
 //
@@ -38,24 +39,30 @@ export const RULE_CARD_NOTE =
 
 /**
  * The rules every card carries, whatever the tags say: the key the pack marks its bullet with
- * (`<!-- must: <key> -->`) and what the rule is about. A pack with no bullet for one of them is
- * refused, naming the key.
+ * (`<!-- must: <key> -->`) and the program's own sentence for it. A marked pack with no bullet for
+ * a key needs no change of the owner's words: its cards carry the sentence here instead.
  */
 export const MUST_RULES: Readonly<Record<string, string>> = {
-  "own-copy": "work only in your own copy of the repo",
-  secrets: "a secret never goes in chat, a report, a commit or a file",
-  "no-co-author": "no co-author line on a commit",
-  "no-windows": "no windows on the owner's desktop",
-  "no-github-actions": "no GitHub Actions",
-  "push-at-once": "commit and push each working piece at once",
-  "no-full-check": "no full check; only the tests that cover the change",
-  "never-address-owner": "never address the owner; report to the level above",
-  "public-changes": "publishing or changing public things waits for the owner",
-  "permanent-deletion": "permanent deletion waits for the owner",
-  "spending-money": "spending money waits for the owner",
+  "own-copy": "Work only in your own copy of the repo.",
+  secrets: "A secret never goes in chat, a report, a commit or a file.",
+  "no-co-author": "No co-author line on a commit.",
+  "no-windows": "Open no app window on the owner's desktop.",
+  "no-github-actions": "No GitHub Actions.",
+  "push-at-once": "Commit and push each working piece at once.",
+  "no-full-check":
+    "Before done, run only the tests that cover your change, never the full check: the landing runs the full check once.",
+  "never-address-owner":
+    "Never address the owner; report to the level above you.",
+  "public-changes":
+    "Publish or change something public only when the owner has approved it; otherwise it waits for the owner.",
+  "permanent-deletion": "Permanent deletion waits for the owner.",
+  "spending-money": "Spending money waits for the owner.",
   "job-application-submit":
-    "the final submit of a job application waits for the owner",
+    "The final submit of a job application waits for the owner.",
 };
+
+/** The heading the program's own sentences stand under, last on a card. */
+export const OWN_SENTENCES_HEADING = "Rules every agent keeps";
 
 /**
  * The levels a must-keep rule is left off, because there it would say the opposite of what that
@@ -237,9 +244,32 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-/** The hash a card names its pack by: the pack's text, whatever its line ends. */
+/**
+ * The hash a card names its pack by: the pack's text, whatever its line ends, and the program's own
+ * sentences, so a card from before one of those changed is made again.
+ */
 export function packHash(pack: string): string {
-  return sha256(pack.replace(/\r\n?/g, "\n"));
+  return sha256(
+    `${pack.replace(/\r\n?/g, "\n")}\n${JSON.stringify([MUST_RULES, MUST_NOT_FOR])}`,
+  );
+}
+
+/** The `MUST_RULES` keys these rules mark no bullet for: the cards carry the program's sentence. */
+export function unmarkedMustKeys(rules: TaggedRule[]): string[] {
+  return Object.keys(MUST_RULES).filter(
+    (key) => !rules.some((r) => r.must.includes(key)),
+  );
+}
+
+/** The program's own sentences for the keys the pack marks no bullet for, as rules of a card. */
+function ownSentences(rules: TaggedRule[]): TaggedRule[] {
+  return unmarkedMustKeys(rules).map((key) => ({
+    line: 0,
+    headings: [OWN_SENTENCES_HEADING],
+    text: [`- ${MUST_RULES[key]}`],
+    ranks: [],
+    must: [key],
+  }));
 }
 
 /** What a card says about itself on its second line. */
@@ -326,8 +356,9 @@ export function renderRuleCard(
 
 /**
  * Every rank's card from the pack, in the chain's order. Throws a `RuleCardError` for a bad tag
- * (with its line), for a pack with no bullet for one of `MUST_RULES` (with its key), and for a
- * card longer than its line budget.
+ * (with its line), for a pack with no mark at all (its agents keep the full rules), and for a card
+ * longer than its line budget. A key of `MUST_RULES` the pack marks no bullet for is no error: the
+ * cards carry the program's own sentence for it.
  */
 export function ruleCards(
   pack: string,
@@ -337,13 +368,13 @@ export function ruleCards(
     budget?: Readonly<Record<ChainRank, number>>;
   } = {},
 ): [ChainRank, string][] {
-  const rules = taggedRules(pack);
-  for (const [key, about] of Object.entries(MUST_RULES))
-    if (!rules.some((r) => r.must.includes(key)))
-      throw new RuleCardError(
-        0,
-        `the pack has no rule marked "must: ${key}" (${about}); every card carries that rule`,
-      );
+  const marked = taggedRules(pack);
+  if (marked.length === 0)
+    throw new RuleCardError(
+      0,
+      "the pack has no marked rule, so no card is made and every agent keeps the full rules",
+    );
+  const rules = [...marked, ...ownSentences(marked)];
   const budget = o.budget ?? RULE_CARD_LINE_BUDGET;
   const from = { machine: o.machine ?? "", pack: packHash(pack) };
   return CHAIN_RANKS.map((rank) => {
@@ -438,7 +469,7 @@ export interface LaunchCardOptions {
  * - no `rule_pack` in the fleet settings, or no file there: null;
  * - the stored card does not hold (`cardHolds`: another level, another machine, another pack, or
  *   changed text): every card is made again from the pack first, and when that fails (a bad tag,
- *   a must-keep rule missing, a card over its budget): null;
+ *   no mark at all, a card over its budget): null;
  * - the card holds no rule: null.
  * Nothing of the card or the pack is logged.
  */

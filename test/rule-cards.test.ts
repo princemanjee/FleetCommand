@@ -28,6 +28,7 @@ import {
   launchRuleCard,
   MUST_NOT_FOR,
   MUST_RULES,
+  OWN_SENTENCES_HEADING,
   packHash,
   RULE_CARD_LINE_BUDGET,
   RULE_CARD_NOTE,
@@ -39,6 +40,7 @@ import {
   ruleCount,
   ruleIsFor,
   taggedRules,
+  unmarkedMustKeys,
   writeRuleCards,
 } from "../src/rule-cards.ts";
 
@@ -199,16 +201,27 @@ describe("the cards of a pack", () => {
     });
   });
 
-  test("a pack without a line for one of those rules is refused with its name", () => {
+  test("a pack that marks no line for one of those rules: the cards carry the program's own sentence, but for the levels it would contradict", () => {
     for (const key of Object.keys(MUST_RULES)) {
       const without = sample
         .split("\n")
         .filter((l) => !l.includes(`<!-- must: ${key} -->`))
         .join("\n");
-      expect(() => ruleCards(without)).toThrow(`"must: ${key}"`);
+      expect(unmarkedMustKeys(taggedRules(without))).toEqual([key]);
+      const own = `## ${OWN_SENTENCES_HEADING}\n\n- ${MUST_RULES[key]}\n`;
+      for (const [rank, card] of ruleCards(without))
+        expect([key, rank, card.endsWith(own)]).toEqual([
+          key,
+          rank,
+          !(MUST_NOT_FOR[key] ?? []).includes(rank),
+        ]);
     }
-    // A pack with no tag at all (the owner's, until it is tagged) is refused the same way.
-    expect(() => ruleCards("## Rules\n\n- a rule\n")).toThrow('"must: ');
+    expect(unmarkedMustKeys(taggedRules(sample))).toEqual([]);
+    expect(cardOf("commander")).not.toContain(OWN_SENTENCES_HEADING);
+  });
+
+  test("a pack with no mark at all is refused: its agents keep the full rules", () => {
+    expect(() => ruleCards("## Rules\n\n- a rule\n")).toThrow("no marked rule");
   });
 
   test("the same pack gives the same cards, with CRLF line ends too", () => {
@@ -338,6 +351,36 @@ describe("a card never says the opposite of its level's brief", () => {
     expect(commander).toContain(ruleOf("push-at-once"));
     expect(commander).not.toContain("Do not run git");
   });
+
+  test("the card, AGENTS.md and the Commander's brief say the same about checks: the agent runs the tests that cover its change, the landing runs the full check once", () => {
+    const unmarked = sample
+      .split("\n")
+      .filter((l) => !l.includes("<!-- must: no-full-check -->"))
+      .join("\n");
+    const own = MUST_RULES["no-full-check"] as string;
+    expect(own).toContain("only the tests that cover your change");
+    expect(own).toContain("the landing runs the full check once");
+    for (const rank of CHAIN_RANKS)
+      expect(cardOf(rank, unmarked)).toContain(own);
+    const agents = readFileSync(join(ROOT, "AGENTS.md"), "utf8");
+    const brief = renderBrief({
+      kind: "build",
+      plan: PLAN,
+      item: TASK,
+      charter: parseCharter("schema_version = 1\n"),
+      card: ruleCardLines("commander", cardOf("commander", unmarked)),
+    });
+    for (const text of [agents, brief]) {
+      expect(text).toMatch(
+        /run only the test files that cover the lines you changed/,
+      );
+      expect(text).toMatch(/[Dd]o not run the (project's )?whole check/);
+      expect(text).toMatch(/landing runs it once/);
+      // Nobody tells the agent that the full check must pass before it reports.
+      expect(text).not.toMatch(/(full|whole) check (must )?pass/i);
+      expect(text).not.toMatch(/`bun run check` (must )?pass/i);
+    }
+  });
 });
 
 describe("bun scripts/rule-cards.ts", () => {
@@ -361,6 +404,26 @@ describe("bun scripts/rule-cards.ts", () => {
     expect(read()).toEqual(one);
     expect(snapshot(out)).toEqual(before);
     expect(script([SAMPLE, "--out", out, "--check"]).code).toBe(0);
+  });
+
+  test("names the rules the pack marks no line for, and still makes the cards", () => {
+    const pack = packCopy(
+      sample
+        .split("\n")
+        .filter((l) => !/must: (own-copy|no-full-check) /.test(l))
+        .join("\n"),
+    );
+    const out = join(fresh("out"), "cards");
+    const r = script([pack, "--out", out]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "the pack marks no rule for own-copy, no-full-check: the cards carry the program's own sentence",
+    );
+    expect(script([pack, "--out", out, "--check"]).out).toContain(
+      "own-copy, no-full-check",
+    );
+    expect(script([SAMPLE, "--out", out]).out).not.toContain("marks no rule");
   });
 
   test("with nothing named, the pack is the fleet setting rule_pack and the cards go into the fleet home", () => {

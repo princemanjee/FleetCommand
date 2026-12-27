@@ -340,7 +340,7 @@ describe("a resumed agent", () => {
     expect(plain.argv).not.toContain("--setting-sources");
     expect(plain.argv).not.toContain("--settings");
 
-    // With a template: the strict settings stay, but his global files are skipped only with a card.
+    // With a template: his user scope and global files are left out only with a card.
     const excludes = (argv: string[]) =>
       JSON.parse(argv[argv.indexOf("--settings") + 1] as string)
         .claudeMdExcludes;
@@ -360,6 +360,25 @@ describe("a resumed agent", () => {
     const without = await resumed(t2.repo, t2.core, () => null);
     expect(without.opts.message).not.toContain("Rule card");
     expect(excludes(without.argv)).toBeUndefined();
+    expect(without.argv).not.toContain("--setting-sources");
+  });
+
+  test("a templated dispatch with no card keeps the owner's full rules, at the first launch and at a resume (task P29.SS5.SH1.T2)", async () => {
+    for (const ready of [true, false]) {
+      const d = await dispatched({
+        limits: LIMITS,
+        ruleCard: () => null,
+        ready,
+      });
+      const again = await resumed(d.repo, d.core, () => null);
+      expect(again.r.how).toBe(ready ? "resume" : "fresh");
+      for (const argv of [d.argv, again.argv]) {
+        expect(argv).not.toContain("--setting-sources");
+        expect(argv[argv.indexOf("--settings") + 1]).not.toContain(
+          "claudeMdExcludes",
+        );
+      }
+    }
   });
 
   test("gets its rule card in the first message and its unread orders at its first step, resumed or started afresh (tasks P29.SS5.SH1.T1 and P30.SS1.SH1.T83)", async () => {
