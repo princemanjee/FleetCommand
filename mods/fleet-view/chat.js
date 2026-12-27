@@ -997,21 +997,23 @@ export class Chat {
   stayAtEnd(cx) {
     this.endLooks = 0;
     if (this.endLook || typeof this.scroll?.offset !== "function") return;
-    const look = (cx) => { // the draw's own cx is no good after the draw: each look is given its own
-      this.endLook = true;
-      cx.timer?.after?.(END_LOOKS_MS[this.endLooks++], (cx) => {
-        this.endLook = false;
-        const now = scrollPlace(this.scroll);
-        if (!now) return;
-        const end = atListEnd(this), key = `${now.y}|${now.all}|${now.seen}`;
-        this.endWas = { ...now, end };
-        if (end) this.held = null;
-        // Once for each place it stands at: a jump that changed nothing is not made again.
-        if (end && !this.back && !nearEnd(now, 1) && this.jumped !== key) { toEnd(this); this.jumped = key; cx.notify(); }
-        if (this.endLooks < END_LOOKS_MS.length && !this.endLook) look(cx);
-      });
-    };
-    look(cx);
+    this.lookAtEnd(cx);
+  }
+  // One look; the draw's own cx is no good after the draw, so each look is given its own. A method, not an inner function that
+  // calls itself: that one holds itself, and so the chat, after every draw, and fills the window's memory (P30.SS1.SH1.T94).
+  lookAtEnd(cx) {
+    this.endLook = true;
+    cx.timer?.after?.(END_LOOKS_MS[this.endLooks++], (cx) => {
+      this.endLook = false;
+      const now = scrollPlace(this.scroll);
+      if (!now) return;
+      const end = atListEnd(this), key = `${now.y}|${now.all}|${now.seen}`;
+      this.endWas = { ...now, end };
+      if (end) this.held = null;
+      // Once for each place it stands at: a jump that changed nothing is not made again.
+      if (end && !this.back && !nearEnd(now, 1) && this.jumped !== key) { toEnd(this); this.jumped = key; cx.notify(); }
+      if (this.endLooks < END_LOOKS_MS.length && !this.endLook) this.lookAtEnd(cx);
+    });
   }
   lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
