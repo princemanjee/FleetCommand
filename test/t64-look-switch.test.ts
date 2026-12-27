@@ -297,7 +297,8 @@ describe("a machine whose store is not known, or that joined none", () => {
     joined = null;
     mock.setReadTextFileHandler(never); // nothing says whether it joined
     start.startLiveStore(cx, { pendingMs: 100 });
-    expect(bar()).toEqual(["agents: reading…", "orders: reading…"]);
+    // While the counts are read the bar says so once: no second "reading" cell beside it (task P30.SS2.SH4.T5).
+    expect(bar()).toEqual(["agents: reading…", undefined]);
     expect(await until(() => !lib.liveWaiting(), 1000)).toBe(true);
     expect(bar()).toEqual(["0 agents · 0 working", "0 waiting for orders"]);
     expect(start.PENDING_MAX_MS).toBeLessThanOrEqual(10_000);
