@@ -6,7 +6,8 @@
 
 import { onePlanCopies } from "./planmodel.js";
 import { token } from "./livestore-read.js";
-import { forFirstMate } from "./counts.js";
+import { heldBelow } from "./counts.js";
+import { holderName } from "./decisionspec.js";
 import { AGENT_WORDS, agentWord, doesText, seenText } from "./crew.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
@@ -32,7 +33,7 @@ export function taskState(item) {
   const status = item?.status;
   if (status === "done") return "done";
   if (item?.accepted) return "accepted";
-  if (item?.hold && item.hold.state !== "answered" && forFirstMate(item)) return "waiting on the First Mate";
+  if (item?.hold && item.hold.state !== "answered" && heldBelow(item)) return `waiting on ${holderName(item.hold)}`;
   if (item?.hold?.state === "open") return "waiting on you";
   switch (status) {
     case "backlog":

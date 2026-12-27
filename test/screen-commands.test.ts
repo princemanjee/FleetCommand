@@ -265,7 +265,8 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
       as: "ty",
     });
     expect(r.err).toBe("");
-    expect(r.out).toBe("ok");
+    // The owner's own note also says what became of it: no herdr-core runs here (task P21.SS2.SH1.T2).
+    expect(r.out).toMatch(/^ok\nnot sent: could not see whether an agent/);
     const notes = task(T1).notes as Array<Record<string, string>>;
     expect(notes.map((n) => [n.by, n.text])).toEqual([
       ["alice", "from the command"],

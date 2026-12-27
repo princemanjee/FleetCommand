@@ -14,6 +14,7 @@ import { findItem, PlanError, readPlan } from "./plan-store.ts";
 import {
   copyState,
   isTestCommand,
+  type Judged,
   NOTHING_SHOWN,
   type NotRun,
   OTHER_PROOFS,
@@ -73,11 +74,11 @@ function notRunLine(n: NotRun): string {
   return `not run ${what}: ${n.why}`;
 }
 
-/** The Task's description now, or "" when it is not in the plan. */
-function descOf(root: string, task: string, o: ProofIo): string {
+/** What the Task is judged by now, or "" when it is not in the plan. */
+function judgedBy(root: string, task: string, o: ProofIo): Judged {
   const plan = readPlan(root, { platform: o.platform, home: o.home });
   try {
-    return plan === undefined ? "" : findItem(plan, task).desc;
+    return plan === undefined ? "" : findItem(plan, task);
   } catch (e) {
     if (e instanceof PlanError) return "";
     throw e;
@@ -244,7 +245,7 @@ async function proofRun(args: string[], o: ProofIo): Promise<number> {
     throw new ProofError(
       "a proof is of a commit: commit your changes first, then run it again",
     );
-  const found = tryItCommands(descOf(root, task, o), task);
+  const found = tryItCommands(judgedBy(root, task, o), task);
   const inSteps = new Set(found.commands.map((c) => c.command));
   const list = [
     ...found.commands,
@@ -343,7 +344,7 @@ async function proofCheck(args: string[], o: ProofIo): Promise<number> {
   const fault =
     proofFault(
       p,
-      descOf(root, task, o),
+      judgedBy(root, task, o),
       recordedProof(recordsOf(root, o), task),
     ) ?? staleProof(proof, copyState(berth));
   const mismatches = await rerun(
@@ -602,7 +603,7 @@ export async function acceptProof(
     p = readProof(join(at.dir, proofFile(task)), task);
     fault =
       p.sha256 === done.sha256
-        ? proofFault(p, descOf(root, task, o), recordedProof(records, task))
+        ? proofFault(p, judgedBy(root, task, o), recordedProof(records, task))
         : "the proof is not the one it was reported done with";
     // A file nobody can vouch for is not run.
     if (fault !== undefined && at.gone !== true)
@@ -682,7 +683,7 @@ export async function acceptProof(
   /** The isolated copy is closed and no proof was kept here: the try-it steps say whether the branch works. */
   async function fromSteps(): Promise<AcceptProof> {
     const head = (at as Place).head;
-    const { commands } = tryItCommands(descOf(root, task, o), task);
+    const { commands } = tryItCommands(judgedBy(root, task, o), task);
     if (commands.length === 0)
       return await refuse([
         `the isolated copy of ${task} is closed, its proof is not on this machine, and its try-it steps name no command that can run here, so nothing can show that it works`,

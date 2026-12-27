@@ -56,6 +56,10 @@ const TASK_FIELDS = [
   "completed",
   "blocked_reason",
   "held",
+  "with",
+  "holder",
+  "since",
+  "woken",
   "after",
   "accepted",
 ];

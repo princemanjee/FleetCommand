@@ -13,8 +13,8 @@
 //   * The report and its decision close together. An answer on the page appends the `resolved` record for the
 //     report's key to the ledger (so the worker's open item closes), and a worker's own `resolved` report closes
 //     the decision, recorded as the worker's words, not the owner's.
-//   * A `report unknown` is held for the First Mate, not the owner (task P29.SS2.SH1.T1): its `source` starts with
-//     `report:unknown:`, and a line in the First Mate's mailbox names the decision and how to answer it.
+//   * A `report unknown` (task P29.SS2.SH1.T1) is such a question with three fixed options: the level above who asked
+//     holds it, and it goes up like any other (src/hold-levels.ts). Its answer goes to the agent's inbox.
 //   * A report whose Task is not in the plan, is not a Task, or is done already is left alone: there is nothing
 //     for the decision to gate.
 
@@ -28,21 +28,22 @@ import {
 import { DOCS_PROMPT, openDocsQuestion } from "./docs-publish.ts";
 import { answerHold, CUSTOM_OPTION, holdTask } from "./hold.ts";
 import {
+  answeredByLevel,
+  type Category,
+  categoryFor,
+  holderName,
+  holdersAbove,
+  isCategory,
+  waitsForOwner,
+} from "./hold-levels.ts";
+import {
   appendEvent,
   type LedgerOptions,
   type LedgerRecord,
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
-import { say } from "./mailbox.ts";
-import {
-  forFirstMate,
-  type Hold,
-  type Plan,
-  type PlanItem,
-  readPlan,
-  UNKNOWN_SOURCE,
-} from "./plan-store.ts";
+import { type Hold, type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import {
   ASKING_STATES,
   MAX_LINE,
@@ -70,6 +71,9 @@ export interface ReportedDecision {
   line: string;
   options: DecisionOption[];
   multi: boolean;
+  category?: Category;
+  /** The Target of the Fighter that asked; its Commander asked when there is none. */
+  target?: string;
   at: string;
   /** The `resolved` record that closed its key after it, if one did. */
   resolved?: { line: string; at: string };
@@ -115,7 +119,6 @@ export function reportedDecisions(
     const line = text(r.data?.line);
     if (line.trim() === "") continue;
     const unknown = shownState(r.data) === "unknown";
-    const from = unknown ? UNKNOWN_SOURCE : REPORT_SOURCE;
     const d: ReportedDecision = {
       record: r.id,
       unknown,
@@ -125,8 +128,13 @@ export function reportedDecisions(
       line,
       options: normalizeOptions(raw),
       multi: r.data?.multi === true,
+      ...(isCategory(r.data?.category) ? { category: r.data.category } : {}),
+      ...(typeof r.data?.target === "string" ? { target: r.data.target } : {}),
       at: r.ts,
-      source: key === "" ? `${from}${r.id}` : `${from}${actor}#${key}`,
+      source:
+        key === ""
+          ? `${REPORT_SOURCE}${r.id}`
+          : `${REPORT_SOURCE}${actor}#${key}`,
     };
     out.push(d);
     if (key !== "") byKey.set(slot, d);
@@ -228,6 +236,12 @@ async function pass(
       // The check is made again inside the plan's lock: another pass (a report's own hold, a hold sync, bearings)
       // may have held it since the plan was read above (task P10.SS1.SH1.T160).
       let reused = false;
+      // It goes to the level right above who asked (task P28.SS5.SH1.T1).
+      const [to] = holdersAbove(
+        plan,
+        d.task,
+        d.target === undefined ? "commander" : "fighter",
+      );
       const item = await holdTask(
         root,
         {
@@ -237,6 +251,13 @@ async function pass(
           ...(d.multi ? { multi: true } : {}),
           reasons: recommendedReasons(d.options),
           source: d.source,
+          levels: {
+            with: to?.level,
+            holder: to?.item,
+            category: categoryFor(d.category, d.line, d.options),
+            asker: d.target,
+            asked: d.at,
+          },
           reuse: (p) => {
             const h = holdOfReport(p, d);
             if (h !== undefined) reused = true;
@@ -247,7 +268,6 @@ async function pass(
       );
       if (reused) continue;
       result.held.push(item.id);
-      if (forFirstMate(item.hold)) await tellFirstMate(root, d, item.id, o);
       // The standing order may have answered it at once (a fallback-only decision): close the report too.
       if (item.hold?.state === "answered" && d.key !== undefined) {
         await resolveReport(root, d, item.hold, o);
@@ -279,23 +299,6 @@ async function pass(
   }
 }
 
-/** The line in the First Mate's mailbox for what an agent could not establish. The hold stands when it fails. */
-async function tellFirstMate(
-  root: string,
-  d: ReportedDecision,
-  id: string,
-  o: LedgerOptions,
-): Promise<void> {
-  const what = d.line.replace(/\s+/g, " ").trim();
-  await say(
-    root,
-    d.actor,
-    "first-mate",
-    `I don't know: ${what.length > 200 ? `${what.slice(0, 197)}...` : what}. Answer it with: fleetctl answer ${id} --option <1 look further, 2 stop here> or --words "<what you know>". Only when nobody but the owner can answer it: fleetctl hold up ${id} "<why>".`,
-    { ...o, task: d.task },
-  ).catch(() => {});
-}
-
 /** Append the `resolved` record that closes a report whose decision was answered. */
 async function resolveReport(
   root: string,
@@ -312,7 +315,7 @@ async function resolveReport(
       data: {
         state: RESOLVED,
         line: short(
-          `answered ${forFirstMate(hold) ? "by the First Mate" : "on the Decisions page"}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
+          `answered ${answeredByLevel(hold, hold.answer?.by) ? `by ${holderName({ level: hold.with ?? "owner", item: hold.holder })}` : "on the Decisions page"}: ${chosen === CUSTOM_OPTION ? (hold.answer?.words ?? "") : chosen}`,
         ),
         key: d.key,
         status: "resolved",
@@ -321,8 +324,10 @@ async function resolveReport(
     },
     o,
   );
-  if (!d.unknown) return;
-  // The agent waits on this answer, so it goes to its inbox at once, whoever gave it (task P29.SS2.SH1.T1).
+  // The agent waits on this answer, so it goes to its inbox at once (task P29.SS2.SH1.T1). A level between the agent
+  // and the Orchestrator tells the asker itself (src/hold.ts `tellAsker`).
+  if (!d.unknown || !(waitsForOwner(hold) || hold.with === "orchestrator"))
+    return;
   const words = hold.answer?.words ?? "";
   const said =
     chosen === CUSTOM_OPTION

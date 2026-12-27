@@ -104,7 +104,8 @@ import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
-import { runPlanCommand } from "./plan-command.ts";
+import { runPlanCommand, signedNoteArgs } from "./plan-command.ts";
+import { PlanError } from "./plan-store.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
@@ -209,7 +210,7 @@ export const HELP_LINES: readonly string[] = [
 
 const REPORT_USAGE = [
   "Usage: fleetctl report <state> <line> [--key <slug>]",
-  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
+  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi] [--category routine|taste|money|application|destructive|outside]",
   "       fleetctl report unknown <what> --key <slug> [--step <what would settle it>]",
   "       fleetctl report done <line> --proof <file>  (a build Task; the file is from fleetctl proof run)",
 ].join("\n");
@@ -227,6 +228,7 @@ async function runReport(
   let multi = false;
   const steps: string[] = [];
   const proofs: string[] = [];
+  let category: string | undefined;
   const lists: Record<string, string[]> = {
     "--option": texts,
     "--reason": reasons,
@@ -252,7 +254,13 @@ async function runReport(
         return 1;
       }
     } else if (a.startsWith("--key=")) key = a.slice(6);
-    else rest.push(a);
+    else if (flag === "--category") {
+      category = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
+      if (category === undefined) {
+        err(REPORT_USAGE);
+        return 1;
+      }
+    } else rest.push(a);
   }
   if (rest.length !== 2) {
     err(REPORT_USAGE);
@@ -297,17 +305,18 @@ async function runReport(
       multi,
       ...(steps.length === 0 ? {} : { step: steps.at(-1) }),
       ...(proofs.length === 0 ? {} : { proof: proofs.at(-1) }),
+      ...(category === undefined ? {} : { category }),
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
-    for (const id of r.held ?? [])
-      out(
-        rest[0] === "unknown"
-          ? `held ${id}: for the First Mate to answer`
-          : `held ${id}: on the Decisions page for the owner`,
-      );
+    if (r.held !== undefined) {
+      const { heldByName, openHolds } = await import("./hold.ts");
+      const open = openHolds(r.root);
+      for (const id of r.held)
+        out(`held ${id} by ${heldByName(open.find((h) => h.id === id) ?? {})}`);
+    }
     for (const id of r.closed ?? [])
       out(`closed ${id}: the decision is closed`);
     if (r.holdWarning !== undefined)
@@ -350,6 +359,28 @@ async function runReport(
     }
     throw e;
   }
+}
+
+/** `--fleet <machine>`: run `words` there. A note is signed here, by the terminal it is written in: that machine cannot see it. */
+async function runElsewhere(
+  fleet: string,
+  words: string[],
+  cwd: string | undefined,
+  o: { out: (line: string) => void; err: (line: string) => void },
+): Promise<number> {
+  let signed: string[];
+  try {
+    signed = await signedNoteArgs(words, o);
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+    o.err(`fleetctl ${words[0]}: ${e.message}`);
+    return 1;
+  }
+  return runInFleet(fleet, signed, {
+    ...o,
+    cwd,
+    keptVersions: fileKeptVersions(getFleetHome()),
+  });
 }
 
 /** Run the command line and return the process exit code. */
@@ -396,11 +427,9 @@ export function main(
       withCore: (fn) => withClient({ out, err }, false, fn, "doctor"),
     });
   if (fleetFlag.fleet !== undefined)
-    return runInFleet(fleetFlag.fleet, fleetFlag.rest, {
+    return runElsewhere(fleetFlag.fleet, fleetFlag.rest, fleetFlag.cwd, {
       out,
       err,
-      cwd: fleetFlag.cwd,
-      keptVersions: fileKeptVersions(getFleetHome()),
     });
   // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;

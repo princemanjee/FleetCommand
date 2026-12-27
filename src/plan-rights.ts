@@ -183,6 +183,17 @@ export async function planHolder(
     : { rank: "commander", item: copy.task, repo: copy.repo };
 }
 
+/** The agent that runs this command on the project in `root`, and whether it works there; undefined as `planHolder`. */
+export async function holderIn(
+  root: string,
+  o: RightsIo = {},
+): Promise<(Holder & { own: boolean }) | undefined> {
+  const h = await planHolder(o);
+  if (h === undefined) return undefined;
+  const rel = relation(h, root, o);
+  return rel === "none" ? undefined : { ...h, own: rel === "own" };
+}
+
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** Whether the item `held` is `id` or above it. */

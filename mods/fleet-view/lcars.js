@@ -87,9 +87,11 @@ export function stardate(now) {
   return `${d.getUTCFullYear() - 1920}${(((now - start) / 864e5) * 2.7397).toFixed(1).padStart(6, "0")}`;
 }
 
+// The line is never higher than its bar: a line of 24 in a bar of 20 stood out over the top, and the bar's name lost the tops
+// of its letters (task P30.SS2.SH4.T8: "ASLEEP" and "NOT WORKING").
 function slab(id, color, label, h, extra) {
   const el = div().id(id).w_full().h(h).flex_none().bg(color).flex().items_end().justify_end().px(10).pb(2)
-    .text_color(C.black).text_size(15).font_weight(700).child(up(label));
+    .text_color(C.black).text_size(15).line_height(`${Math.min(24, h - 2)}px`).font_weight(700).child(up(label));
   return extra ? extra(el) : el;
 }
 

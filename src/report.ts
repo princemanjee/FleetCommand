@@ -31,6 +31,7 @@ import {
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
 import type { HeredocScanDirs } from "./heredoc-report.ts";
+import { CATEGORIES, isCategory } from "./hold-fields.ts";
 import {
   asRecorded,
   defaultProjectsDir,
@@ -123,9 +124,13 @@ export interface ReportInput {
   step?: string;
   /** A done report's proof file, from the isolated copy's top folder (task P29.SS2.SH1.T1). */
   proof?: string;
+  /** What a needs-decision report is about (src/hold-levels.ts). */
+  category?: string;
 }
 
 export interface ReportOptions extends LedgerOptions {
+  /** The labels of the terminal this runs in, as src/plan-rights.ts takes them (tests). */
+  callerLabels?: () => Promise<Readonly<Record<string, string>> | undefined>;
   /** Folder to resolve the spacedock from. Default: the current folder. */
   cwd?: string;
   /** Push the berth's branch to origin after the record lands (P8.SS1.SH1.T67). Default true. */
@@ -204,6 +209,16 @@ export function validateReport(input: ReportInput): void {
     );
   if (state === RESOLVED && key === undefined)
     throw new ReportError("resolved needs --key naming the record it closes");
+  if (input.category !== undefined) {
+    if (state !== "needs-decision")
+      throw new ReportError(
+        "a category goes only with a needs-decision report",
+      );
+    if (!isCategory(input.category))
+      throw new ReportError(
+        `unknown category "${input.category}"; expected one of ${CATEGORIES.join(", ")}`,
+      );
+  }
   if (input.options !== undefined) {
     if (state !== "needs-decision")
       throw new ReportError("options go only with a needs-decision report");
@@ -509,7 +524,7 @@ async function requireProof(
     const fault =
       proofFault(
         p,
-        plan?.items.find((i) => i.id === task)?.desc ?? "",
+        plan?.items.find((i) => i.id === task) ?? "",
         recordedProof(readLedger(ledgerPath(root, o)).records, task),
       ) ?? staleProof(p.proof, copyState(top));
     if (fault !== undefined)
@@ -553,6 +568,23 @@ async function refuseUnread(
     );
 }
 
+/**
+ * The Target of the Fighter that runs this, undefined for its Commander: both work in one berth, so only the terminal
+ * tells them apart. A Fighter's question goes to its Commander (task P28.SS5.SH1.T1).
+ */
+async function fighterTarget(
+  berth: string | undefined,
+  o: ReportOptions,
+): Promise<string | undefined> {
+  if (!berth?.startsWith(BERTH_PREFIX)) return undefined;
+  const { planHolder } = await import("./plan-rights.ts");
+  const h = await planHolder(o);
+  const task = berth.slice(BERTH_PREFIX.length).toLowerCase();
+  return h?.rank === "fighter" && h.item?.toLowerCase().startsWith(`${task}.`)
+    ? h.item
+    : undefined;
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -577,6 +609,9 @@ export async function report(
   if (options !== undefined) {
     data.options = options;
     data.multi = input.multi === true;
+    if (input.category !== undefined) data.category = input.category;
+    const target = await fighterTarget(berth, o);
+    if (target !== undefined) data.target = target;
   }
   // The commit the berth is at (task P30.SS1.SH1.T67): what "merged" is later held to (src/merged-proof.ts).
   if (berth?.startsWith(BERTH_PREFIX) === true) {

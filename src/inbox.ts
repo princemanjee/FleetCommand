@@ -4,7 +4,7 @@
 // a small header (`from`, `sent`) and the body. Acknowledge moves the file to the task's
 // `handled/` folder; a second acknowledge of the same message succeeds and does nothing.
 // Messages are files, so they survive restarts. Standard library only.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
   closeSync,
@@ -128,6 +128,27 @@ export function checkInboxTask(task: string): void {
   } catch (e) {
     throw new InboxError(e instanceof Error ? e.message : String(e));
   }
+}
+
+/** Terminal codes (a whole Escape sequence) and every other control character: typed into a terminal they are keys. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to take out
+const TERMINAL_CODES = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to take out
+const CONTROLS = /[\x00-\x1f\x7f-\x9f]+/g;
+
+/** `line` as it may be typed into an agent's terminal. */
+export function typedText(line: string): string {
+  return line
+    .replace(TERMINAL_CODES, "")
+    .replace(CONTROLS, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+/** The request id of the message that carries a card's comment: the same for every try, so it is written once. */
+export function commentRequest(task: string, ts: string, text: string): string {
+  const key = [task.toLowerCase(), ts, text].join("\0");
+  return `comment-${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
 }
 
 /** The body is one line, like a report's status line. */
@@ -300,7 +321,9 @@ export interface InboxMessage {
  * same step, before anything can deliver it. A sender whose reply can get lost names its own `request` (task
  * P28.SS1.SH1.T3): sent again under it, also after it was handled, the message stays the one it was, where it was, and
  * the answer is its number with `again`. A message carried from another machine comes the same way, under the request it
- * has there, with the machine (`origin`) and the time (`sent`) it was first sent (task P30.SS1.SH1.T85).
+ * has there, with the machine (`origin`) and the time (`sent`) it was first sent (task P30.SS1.SH1.T85). A message that
+ * carries a card's comment (`note`) stands once its file does: a receipt that cannot be written does not make it fail,
+ * since the watcher types the file all the same (task P21.SS2.SH1.T2).
  */
 export async function sendInbox(
   root: string,
@@ -308,6 +331,7 @@ export async function sendInbox(
   line: string,
   o: InboxOptions & {
     from?: string;
+    note?: string;
     request?: string;
     ahead?: boolean;
     origin?: string;
@@ -316,6 +340,8 @@ export async function sendInbox(
 ): Promise<{ num: number; file: string; request: string; again: boolean }> {
   checkInboxTask(task);
   checkInboxLine(line);
+  const body = typedText(line);
+  checkInboxLine(body);
   requireSilo(root, o);
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
@@ -331,7 +357,7 @@ export async function sendInbox(
     const file = joinPath(p, dir, `${formatNumber(num)}${MESSAGE_SUFFIX}`);
     writeAtomic(
       file,
-      messageText(line, o.sent, o.from, request, o.ahead, o.origin),
+      messageText(body, o.sent, o.from, request, o.ahead, o.origin),
     );
     if (o.ahead !== true) return { num, file, again: false, place: undefined };
     const all = queued(root, task, o);
@@ -344,16 +370,25 @@ export async function sendInbox(
   if (r.again && readReceipts(root, o).get(request)?.accepted !== undefined)
     return { num: r.num, file: r.file, request, again: true };
   // The message is saved first; the receipt follows. The watcher delivers it when the Commander is idle.
-  await appendEvent(
+  const receipt = appendEvent(
     root,
     {
       kind: INBOX_ACCEPTED,
       actor: o.from ?? "supervisor",
       // The words too (task P30.SS1.SH1.T26): the live store's log then holds them for every machine's chat.
-      data: { task, num: r.num, request, text: line },
+      // `note`: the time of the Task note this message carries (task P21.SS2.SH1.T2), so the card shows its receipts.
+      data: {
+        task,
+        num: r.num,
+        request,
+        text: body,
+        ...(o.note === undefined ? {} : { note: o.note }),
+      },
     },
     o,
   );
+  if (o.note === undefined) await receipt;
+  else await receipt.catch(() => {});
   if (r.place !== undefined)
     await appendEvent(
       root,
@@ -1458,7 +1493,7 @@ export function messageForAgent(
   line: string,
   from = "supervisor",
 ): string {
-  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${line} (when it is handled, run: fleetctl inbox ack ${task} ${num})`;
+  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${typedText(line)} (when it is handled, run: fleetctl inbox ack ${task} ${num})`;
 }
 
 /**

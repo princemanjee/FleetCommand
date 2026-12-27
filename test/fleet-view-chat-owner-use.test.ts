@@ -1,11 +1,19 @@
 // Task P30.SS2.SH4.T7: the chat, used as the owner uses it. 27 Dec 09:17, the owner's words: "chat is broken in lotws of
 // ways i have to click onthe first mate button at the top to open the full chat etc". Each break of
 // .scratch/chat-breaks/breaks.md that the window makes has its test here; src/typed-lines.ts has its own. All data is made up.
-import { beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { type Drawn, walk } from "../src/screen-check-host.ts";
 import {
+  keepModState,
   openOverlayCalls,
   runCalls,
   setRecordElements,
@@ -30,7 +38,20 @@ beforeAll(async () => {
   bar = await load("toolbar.js");
   mate = await load("mateline.js");
   palette = await load("palette.js");
+  const had = new Map(sharedStore);
+  const modState = keepModState();
+  // One process runs many test files over the same store: the next one finds it as this one did.
+  putBack = () => {
+    sharedStore.clear();
+    for (const [k, v] of had) sharedStore.set(k, v);
+    modState();
+    setTerminalsList([]);
+    runCalls.length = 0;
+    openOverlayCalls.length = 0;
+  };
 });
+let putBack = () => {};
+afterAll(() => putBack());
 const KEYS = [
   "mp.chatHidden",
   "mp.chatFull",
@@ -504,6 +525,131 @@ describe("the newest answer stays whole over the box", () => {
     o.all = 1700;
     v.stayAtEnd(cx);
     expect(went).toEqual([]);
+  });
+});
+
+describe("P30.SS2.SH4.T8: small faults of the last pictures", () => {
+  const nums = (el: Drawn | undefined, op: string) =>
+    (el?.__ops ?? []).find(([n]) => n === op)?.[1];
+
+  it("a notice over the full chat stands clear of the strip, at any zoom and in both looks", async () => {
+    const toast = await load("toast.js");
+    const strip = Number(
+      [
+        nums(
+          byId(
+            drawn(() => view().mateStrip(T)),
+            "mp-chat-side",
+          ),
+          "w",
+        ),
+      ].flat()[0],
+    );
+    expect(strip).toBeGreaterThan(0);
+    // The frame's edge and the chat's own margin stand right of the strip: 19 units in the LCARS look, 11 in the other.
+    for (const zoom of [1, 1.5, 2])
+      for (const [lcars, edge] of [
+        [true, 19],
+        [false, 11],
+      ] as const) {
+        const w = 4096;
+        const at = toast.noticeSpot({ place: "full", w, h: 2112, zoom, lcars });
+        expect(at.x + 340 * zoom).toBeLessThan(w - (strip + edge) * zoom);
+        expect(at.x).toBeGreaterThan(w / 2);
+      }
+  });
+
+  /** A header whose size the window tells, on a clock of the test's own. */
+  const header = () => {
+    const waits: ((c: Any) => void)[] = [];
+    let asked = 0;
+    const c: Any = {
+      notify: () => asked++,
+      spawn() {},
+      focus_handle: () => null,
+      timer: { after: (_ms: number, f: (c: Any) => void) => waits.push(f) },
+    };
+    sharedStore.set("mp.view", { kind: "templates" });
+    const h = Object.assign(new bar.Header(), {
+      project: null,
+      machines: [],
+      secrets: [],
+    });
+    const draw = () => drawn(() => h.render(c));
+    const size = (width: number) => {
+      const f = [nums(byId(draw(), "mp-header"), "on_size_change")].flat()[0];
+      (f as Any)({ width, height: 40 }, c);
+    };
+    const settle = () => {
+      for (const f of waits.splice(0)) f(c);
+    };
+    const rows = () => {
+      draw();
+      return h.two ? 2 : 1;
+    };
+    return { size, settle, rows, asked: () => asked };
+  };
+
+  it("the page's bar is one row at once when the full chat is left", () => {
+    const h = header();
+    h.size(2800);
+    h.settle();
+    expect(h.rows()).toBe(1);
+    // The full chat leaves the page a few pixels: that is no width to choose the rows by.
+    sharedStore.set("mp.chatFull", true);
+    for (const w of [900, 400, 12]) h.size(w);
+    h.settle();
+    expect(h.rows()).toBe(1);
+    // Its button slides it back: the widths on the way count for nothing either.
+    sharedStore.set("mp.chatFull", false);
+    for (const w of [300, 700]) {
+      h.size(w);
+      expect(h.rows()).toBe(1);
+    }
+    h.size(2800);
+    h.settle();
+    expect(h.rows()).toBe(1);
+  });
+
+  it("a page that is really narrow gets two rows, and one again when it is wide, each without waiting for another draw", () => {
+    const h = header();
+    h.size(2800);
+    h.settle();
+    const before = h.asked();
+    h.size(600);
+    h.settle();
+    expect(h.asked()).toBeGreaterThan(before);
+    expect(h.rows()).toBe(2);
+    const narrow = h.asked();
+    h.size(2800);
+    h.settle();
+    expect(h.asked()).toBeGreaterThan(narrow);
+    expect(h.rows()).toBe(1);
+  });
+
+  it("the LCARS side list's section names fit their bars", async () => {
+    const lcars = await load("lcars.js");
+    sharedStore.set("mp.view", { kind: "templates" });
+    setTerminalsList([
+      {
+        address: "t-made-up",
+        name: "first-mate",
+        state: "live",
+        status: "idle",
+        labels: { "fleet.role": "first-mate", "fleet.class": "claude-code" },
+      },
+    ]);
+    const root = drawn(() => new lcars.LcarsSide().render());
+    const bar20 = byId(root, "lcars-standby-label");
+    expect(bar20).toBeDefined();
+    const h = Number([nums(bar20, "h")].flat()[0]);
+    const line = Number.parseFloat(
+      String([nums(bar20, "line_height")].flat()[0]),
+    );
+    const under = Number([nums(bar20, "pb")].flat()[0]);
+    expect(line + under).toBeLessThanOrEqual(h);
+    // The 15 px capitals still have their whole height.
+    expect(line).toBeGreaterThanOrEqual(15);
   });
 });
 

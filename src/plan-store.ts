@@ -176,6 +176,8 @@ export interface PlanItem {
   accepted?: Acceptance;
   /** Tasks only: the owner's word that its work may start (`task authorize`, task P30.SS1.SH1.T109). */
   authorized?: Authorization;
+  /** Tasks only: its Captain's word that the Director may start it, and what its agent is given (`task prepare`). */
+  prepared?: Preparation;
   /** Tasks only: "rea" marks a REA task (screen name Assimilation); a task with no kind is an ordinary task. */
   kind?: TaskKind;
   /** REA tasks only: the program to study. */
@@ -255,6 +257,25 @@ export interface Authorization {
 /** Whether the owner's word that its work may start stands. */
 export const isAuthorized = (i: Pick<PlanItem, "authorized">): boolean =>
   i.authorized !== undefined && i.authorized.off !== true;
+
+/**
+ * What the layer above a Task gave it before it may start (`fleetctl task prepare`, task P28.SS4.SH1.T1). Its template
+ * is the Task's `agent` and its Targets are its work items; the rest is here.
+ */
+export interface Preparation {
+  /** When it was last prepared (ISO 8601). */
+  at: string;
+  /** The model its agent runs, in place of the template's. */
+  model?: string;
+  /** What its agent reads first. */
+  read?: string[];
+  /** The steps that show the work is done; at least one. */
+  try: string[];
+}
+
+/** Whether a Task is prepared: the Director starts no other (src/director.ts). */
+export const isPrepared = (i: Pick<PlanItem, "prepared">): boolean =>
+  i.prepared !== undefined;
 
 /** One comment on a task. */
 export interface TaskNote {
@@ -376,6 +397,7 @@ const TASK_KEYS = [
   "notes",
   "accepted",
   "authorized",
+  "prepared",
   "kind",
   "program",
   "feature",
@@ -557,6 +579,20 @@ function validateVerification(v: unknown): string[] {
 }
 
 /** Check a plan value; returns one line for each problem (empty when the plan is valid). */
+/** A list of texts of one line each, with something in every one. */
+const isLines = (v: unknown): v is string[] =>
+  Array.isArray(v) &&
+  v.every((x) => typeof x === "string" && x.trim() !== "" && !/[\r\n]/.test(x));
+
+const isPreparation = (v: unknown): v is Preparation =>
+  isObject(v) &&
+  typeof v.at === "string" &&
+  !Number.isNaN(Date.parse(v.at)) &&
+  isLines(v.try) &&
+  v.try.length > 0 &&
+  (v.read === undefined || isLines(v.read)) &&
+  (v.model === undefined || (typeof v.model === "string" && v.model !== ""));
+
 export function validatePlan(value: unknown): string[] {
   const out: string[] = [];
   if (!isObject(value)) return ["the plan is not a JSON object"];
@@ -734,6 +770,10 @@ export function validatePlan(value: unknown): string[] {
           `${at}.authorized: expected { at } with a time, and off, waits or checked`,
         );
     }
+    if (isTask && it.prepared !== undefined && !isPreparation(it.prepared))
+      out.push(
+        `${at}.prepared: expected { at, try } with a time and at least one step, and read or model`,
+      );
     if (isTask && it.notes !== undefined) {
       if (!Array.isArray(it.notes)) out.push(`${at}.notes: expected an array`);
       else
@@ -1497,17 +1537,6 @@ export async function importPlan(
   });
 }
 
-/** The start of the `source` of a hold made from a `report unknown`. */
-export const UNKNOWN_SOURCE = "report:unknown:";
-
-/**
- * Whether a hold is the First Mate's to answer, not the owner's (task P29.SS2.SH1.T1): what an agent could not
- * establish is held with the level above it, which is the First Mate until questions climb level by level. It is told
- * by the `source`, for a key an older version does not know makes it refuse the whole shared plan.
- */
-export const forFirstMate = (h: { source?: string } | undefined): boolean =>
-  h?.source?.startsWith(UNKNOWN_SOURCE) === true;
-
 /** The holds that came from `origin` and are not answered yet. */
 export function openHoldsFor(plan: Plan, origin: string): PlanItem[] {
   return plan.items.filter(
@@ -1526,11 +1555,11 @@ export function assertCanComplete(plan: Plan, item: PlanItem): void {
   const open = openHoldsFor(plan, item.id);
   if (open.length > 0)
     throw new PlanError(
-      `${item.id} cannot be completed: held for ${open.every((h) => forFirstMate(h.hold)) ? "the First Mate" : "the Fleet Admiral"} by ${open.map((h) => h.id).join(", ")} (answer with fleetctl hold answer)`,
+      `${item.id} cannot be completed: held for the Fleet Admiral by ${open.map((h) => h.id).join(", ")} (answer with fleetctl hold answer)`,
     );
   if (item.hold !== undefined && item.hold.state !== "answered")
     throw new PlanError(
-      `${item.id} is a decision held for ${forFirstMate(item.hold) ? "the First Mate" : "the Fleet Admiral"}; answer it with fleetctl hold answer ${item.id}`,
+      `${item.id} is a decision held for the Fleet Admiral; answer it with fleetctl hold answer ${item.id}`,
     );
 }
 
@@ -2275,6 +2304,92 @@ export async function authorizeItems(
   });
 }
 
+export interface PrepareInput {
+  /** The agent template it is built from. */
+  agent: string;
+  model?: string;
+  /** Titles of the work items it needs; one it has already is not added again. */
+  targets?: readonly string[];
+  read?: readonly string[];
+  try: readonly string[];
+}
+
+/** Why `i` cannot be prepared, or undefined when it can. */
+function notPreparable(i: PlanItem): string | undefined {
+  if (i.hold !== undefined)
+    return "is a decision; it is answered, never started";
+  if (i.status === "done") return "is done";
+  if (i.status === "doing" || i.status === "review")
+    return "is already being worked";
+  return undefined;
+}
+
+/**
+ * Prepare a Task for its start (`fleetctl task prepare`, task P28.SS4.SH1.T1): its template, model, Targets, what to
+ * read first and its try-it steps, in one write. Preparing it again replaces all but the Targets, which are only added
+ * to. Returns the Task and the ids of the Targets it made.
+ */
+export async function prepareTask(
+  root: string,
+  id: string,
+  input: PrepareInput,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; added: string[] }> {
+  assertAgentSlug(input.agent);
+  const clean = (list: readonly string[] | undefined, what: string) => {
+    const out = [...new Set((list ?? []).map((s) => s.trim()))];
+    if (!isLines(out))
+      throw new PlanError(`${what} needs a text of one line each time`);
+    return out;
+  };
+  const steps = clean(input.try, "--try");
+  if (steps.length === 0)
+    throw new PlanError(
+      'a Task is prepared with at least one step that shows it works: --try "<step>"',
+    );
+  const read = clean(input.read, "--read");
+  const targets = clean(input.targets, "--target");
+  for (const t of targets) checkTitle(t);
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    const why = notPreparable(before);
+    if (why !== undefined) throw new PlanError(`${id} ${why}`);
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const item: PlanItem = {
+      ...before,
+      agent: input.agent,
+      prepared: {
+        at,
+        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(read.length === 0 ? {} : { read }),
+        try: steps,
+      },
+    };
+    const plan: Plan = {
+      ...current,
+      items: current.items.map((i) => (i.id === id ? item : i)),
+    };
+    const had = new Set(childrenOf(current, id).map((i) => i.title));
+    const added: string[] = [];
+    for (const title of targets) {
+      if (had.has(title)) continue;
+      const target: PlanItem = {
+        id: nextId(plan, "item", id),
+        level: "item",
+        parent: id,
+        title,
+        status: "backlog",
+        desc: "",
+        created: at,
+      };
+      plan.items.push(target);
+      added.push(target.id);
+    }
+    return { plan, result: { item, added } };
+  });
+}
+
 /** The Director's word on authorized Tasks: what each waits for, or undefined when nothing holds it any more. */
 export async function sayWaits(
   root: string,
@@ -2541,15 +2656,21 @@ export async function noteItem(
   id: string,
   text: string,
   by: string,
-  o: PlanOptions = {},
+  /** `once`: the note's time, given by a sender that may send it again: the same note is then not added twice. */
+  o: PlanOptions & { once?: string } = {},
 ): Promise<{ item: PlanItem; note: TaskNote }> {
   if (text.trim() === "") throw new PlanError("the note text is empty");
   checkAgentName(by, "the author");
   return updatePlan(root, o, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
     const before = requireTaskItem(current, id);
+    const had = before.notes?.find(
+      (n) => n.ts === o.once && n.by === by && n.text === text,
+    );
+    if (had !== undefined)
+      return { plan: current, result: { item: before, note: had } };
     const note: TaskNote = {
-      ts: (o.planNow?.() ?? new Date()).toISOString(),
+      ts: o.once ?? (o.planNow?.() ?? new Date()).toISOString(),
       by,
       text,
     };

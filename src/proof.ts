@@ -297,17 +297,27 @@ export function whyNotRun(command: string): string | undefined {
     : undefined;
 }
 
-/** The commands in a description's try-it steps, and what of them is not run and why. */
+/** A Task's description, or the Task: one that was prepared is judged by the steps it was prepared with (src/brief.ts). */
+export type Judged =
+  | string
+  | { desc: string; prepared?: { try: readonly string[] } };
+
+/** The try-it steps a Task is judged by. */
+function judgedSteps(by: Judged): { step: number; text: string }[] {
+  if (typeof by !== "string" && by.prepared !== undefined)
+    return by.prepared.try.map((text, i) => ({ step: i + 1, text }));
+  const section = tryItSection(typeof by === "string" ? by : by.desc);
+  return section === undefined || section.trim() === "" ? [] : stepsOf(section);
+}
+
+/** The commands in a Task's try-it steps, and what of them is not run and why. */
 export function tryItCommands(
-  desc: string,
+  by: Judged,
   task: string,
 ): { commands: { step: number; command: string }[]; notRun: NotRun[] } {
   const commands: { step: number; command: string }[] = [];
   const notRun: NotRun[] = [];
-  const section = tryItSection(desc);
-  if (section === undefined || section.trim() === "")
-    return { commands, notRun };
-  for (const { step, text } of stepsOf(section)) {
+  for (const { step, text } of judgedSteps(by)) {
     const spans = [
       ...text.matchAll(/```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`/g),
     ].flatMap((m) =>
@@ -1087,7 +1097,7 @@ export function readProof(
  */
 export function proofFault(
   p: { proof: Proof; sha256: string },
-  desc: string,
+  by: Judged,
   recorded: string | undefined,
 ): string | undefined {
   const { task, commands, not_run } = p.proof;
@@ -1098,7 +1108,7 @@ export function proofFault(
     return `\`${bad.command}\` ended with exit ${bad.exit} in the proof (a step that shows a refusal is written \`! <command>\`)`;
   if (!commands.some((c) => c.counts === true)) return NOTHING_SHOWN;
   const told = new Set([...commands, ...not_run].map((c) => c.command));
-  const left = tryItCommands(desc, task).commands.find(
+  const left = tryItCommands(by, task).commands.find(
     (c) => !told.has(c.command),
   );
   if (left !== undefined)

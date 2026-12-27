@@ -599,3 +599,17 @@ test("every brief carries the I don't know line; only a build brief asks for pro
 test("the proof file is the Task's own", () => {
   expect(proofFile("P1.SS1.SH1.T1")).toBe(".fleet/proof/P1.SS1.SH1.T1.json");
 });
+
+test("a prepared Task is judged by the steps it was prepared with, not by its description's", () => {
+  const desc = "Build it. Try it: (1) Run `git status`.";
+  const names = (by: Parameters<typeof tryItCommands>[0]) =>
+    tryItCommands(by, "T1").commands.map((c) => [c.step, c.command]);
+  expect(names({ desc })).toEqual([[1, "git status"]]);
+  const prepared = {
+    try: ["Look at it.", "Run `git diff --stat`, Spec: none"],
+  };
+  expect(names({ desc, prepared })).toEqual([[2, "git diff --stat"]]);
+  expect(tryItCommands({ desc, prepared }, "T1").notRun).toEqual([
+    { step: 1, why: "it names no command" },
+  ]);
+});

@@ -33,9 +33,9 @@ import { DIRECTOR_SENDER } from "./director-handoff.ts";
 import { DOCS_PUBLISH_FAILED_EVENT } from "./docs-publish-auto.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { INBOX_ACCEPTED } from "./inbox.ts";
 import type { LedgerRecord } from "./ledger.ts";
-import type { Terminal } from "./herdr/types.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { STILL_RUNNING } from "./prompt-idle.ts";
 import { REPORT_KIND, shownState } from "./report.ts";
@@ -733,7 +733,7 @@ const WAITS_FOR_AGENT =
  * With shells and monitors it says so in the status ("1 shell still running"), and takes that back when a turn starts.
  * With an agent only the screen says it. A screen that cannot be read counts as a turn in progress.
  */
-async function turnEnded(
+export async function turnEnded(
   client: Pick<HcClient, "call">,
   t: Terminal,
 ): Promise<boolean> {

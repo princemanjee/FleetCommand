@@ -12,8 +12,12 @@
 //   they took (its time and the ids at that time) and skip a record at or before it.
 // - A function that updates a value is given the value the store holds now (`Current`); it never searches.
 
+import {
+  type HoldLevelFields,
+  heldSince,
+  waitsForOwner,
+} from "./hold-fields.ts";
 import type { LedgerRecord } from "./ledger.ts";
-import { forFirstMate } from "./plan-store.ts";
 import type { MachineStats } from "./stats.ts";
 
 export const BUCKETS = [
@@ -340,6 +344,7 @@ export const RECORD_KINDS: Record<string, Bucket[]> = {
   "approval.decide": ["decisions", "log"],
   "message.say": ["decisions", "log"],
   "message.ack": ["log"],
+  "question.up": ["log"],
   "usage.tokens": ["spend"],
   "workflow.run": ["spend"],
   "workflow.call": ["spend"],
@@ -837,23 +842,41 @@ export interface PlanItem {
   [k: string]: unknown;
 }
 
-/** A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. */
-export function taskValue(it: PlanItem): Record<string, unknown> {
-  const { hold, ...rest } = it;
+/**
+ * A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. With `counts` (the comments
+ * of each Task that has any, task P21.SS2.SH1.T2) a Task also says how many comments its card has; without, it says
+ * nothing of them.
+ */
+export function taskValue(
+  it: PlanItem,
+  counts?: Record<string, number>,
+): Record<string, unknown> {
+  const { hold, ...item } = it;
+  const rest =
+    counts !== undefined && it.level === "task"
+      ? { ...item, comments: counts[it.id] ?? 0 }
+      : item;
   if (!hold) return rest;
-  const state = str(obj(hold).state) ?? "open";
-  // Open for the First Mate, not the owner: `unknown`, so no page counts it as waiting on the owner.
+  const h = obj(hold) as HoldLevelFields & { state?: unknown };
+  const state = str(h.state) ?? "open";
+  if (state === "answered" || waitsForOwner(h)) return { ...rest, held: state };
+  // A level below the owner holds it: which one, since when and whether it was told, so that no page counts it as
+  // waiting on the owner (counts.js `heldBelow`).
+  const since = heldSince(h);
   return {
     ...rest,
-    held: state !== "answered" && forFirstMate(obj(hold)) ? "unknown" : state,
+    held: state,
+    with: h.with,
+    ...(h.holder === undefined ? {} : { holder: h.holder }),
+    ...(since === undefined ? {} : { since }),
+    ...(h.woken === undefined ? {} : { woken: h.woken }),
   };
 }
 
 /** A held plan item's `decisions` value: what the Decisions page shows for it. */
 export function holdValue(it: PlanItem): Record<string, unknown> {
   return {
-    // A kind of its own: a window or watcher of an older version leaves out a kind it does not know.
-    kind: forFirstMate(obj(it.hold)) ? "unknown" : "hold",
+    kind: "hold",
     id: it.id,
     title: it.title,
     status: it.status,
@@ -881,6 +904,7 @@ export function planChanges(
   w: Where,
   before: unknown,
   afterPlan: unknown,
+  counts?: Record<string, number>,
 ): KeyChange[] {
   const old = new Map(itemsOf(before).map((it) => [it.id, it]));
   const now = itemsOf(afterPlan);
@@ -892,7 +916,7 @@ export function planChanges(
     seen.add(it.id);
     const was = old.get(it.id);
     const key = liveKey(w, it.id);
-    const tv = taskValue(it);
+    const tv = taskValue(it, counts);
     if (!was || !same(taskValue(was), tv))
       out.push({ bucket: "tasks", key, op: "put", value: tv });
     if (it.hold) {

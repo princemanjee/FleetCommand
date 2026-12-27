@@ -253,6 +253,75 @@ export function agentChip(task, terminal) {
   return { agent, state, report, text: `${agent} · ${state}` };
 }
 
+// ---------------------------------------------------------------- a card's comments (task P21.SS2.SH1.T2)
+/** `fleetctl task comments <id> --json`: notes, the agent's reports, dispatches, acceptances and rejections, oldest first. */
+export const commentsCall = (task, root) => [["task", "comments", String(task)], { json: true, ...rootOpt(root) }];
+/** The owner's comment: a Task note, which fleetctl also sends to the Task's running agent through its inbox. Its words and
+ * their option are one argument, so words such as "--fleet=pc" are never read as an option. `input` is the kept owner input
+ * that holds them: it shows that the words are the owner's, whichever terminal started this window. */
+export const commentCall = (task, text, root, at, input) => [["task", "note", String(task), `--text=${text}`], { at, by: "admiral", ...(input ? { input } : {}), ...rootOpt(root) }];
+const OWNER_BY = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
+const SYSTEM_BY = new Set(["system", "fleetctl", "watcher"]);
+/** The kind of a comment from who wrote it; the same rule as src/task-comments.ts. */
+export function commentKind(by) {
+  const name = String(by ?? "").trim().toLowerCase();
+  return OWNER_BY.has(name) ? "owner" : SYSTEM_BY.has(name) ? "system" : "agent";
+}
+/** The comments the plan itself holds (its notes), shown until fleetctl has answered and in a demo. The plan alone does not
+ * say whether a note by "admiral" is the owner's or an old one of the First Mate's, so the row does not either (`unsure`). */
+export const noteComments = (task) => arr(task?.notes).filter((n) => n && typeof n === "object")
+  .map((n) => ({ ...n, kind: commentKind(n.by), source: "note", ...(String(n.by).trim().toLowerCase() === "admiral" ? { unsure: true } : {}) }));
+const RECEIPT_WORDS = { accepted: "sent, waiting for the agent", delivered: "delivered to the agent", completed: "the agent has finished with it", cancelled: "cancelled before the agent got it" };
+// A reason whose brackets hold a program's own message (src/task-comments.ts): the plain part, and that message.
+function plainWhy(reason) {
+  const m = /^(could not see whether an agent is running|the message could not be written) \(([\s\S]*)\)$/.exec(String(reason ?? ""));
+  return m ? { why: m[1], raw: m[2] } : { why: String(reason ?? ""), raw: "" };
+}
+/**
+ * A failed read or send of comments (`doing`: "read" or "send") in plain words: what failed, what to do, and the raw
+ * text, which the page shows only behind Details.
+ */
+export function commentTrouble(err, doing) {
+  const raw = String(err ?? "").trim(), send = doing === "send";
+  const is = (re) => re.test(raw);
+  const [what, first] = is(/not valid JSON|JSON Parse/i) ? ["This project's plan file is damaged, so its comments cannot be read or saved.", "Ask the First Mate to repair it."]
+    : is(/did not answer|took longer|timed out|timeout/i) ? ["The computer that holds this plan did not answer in time.", "Wait a moment."]
+      : is(/ENOSPC|EACCES|EPERM|EROFS|permission denied|read-only|no space left/i) ? [`This computer did not let FleetCommand ${send ? "save the comment" : "read the comments"}.`, "Check that the disk is not full and that the project's folder can be changed."]
+        : is(/no such item/i) ? ["This Task is no longer in the plan.", "Press Refresh to read the plan again."]
+          : [send ? "The comment could not be saved." : "The comments could not be read.", "If it goes on, give the First Mate the text under Details."];
+  return { what, todo: `${first} ${send ? "Your words are still in the box: press Comment to try again." : "The comments are read again every few seconds."}`, raw };
+}
+/** What became of an owner's comment, and whether it is something he must know (`warn`: drawn as normal text). */
+function commentFate(c) {
+  const said = (lead, reason) => { const { why, raw } = plainWhy(reason); return { foot: `${lead}: ${why}`, warn: true, ...(raw ? { raw } : {}) }; };
+  if (c.notSent) return said("Saved on the card, not sent", c.notSent);
+  if (c.receipt?.stuck) return said("Not delivered yet", c.receipt.stuck);
+  return { foot: c.receipt ? (RECEIPT_WORDS[c.receipt.state] ?? String(c.receipt.state)) : "on the card; not sent through the inbox", warn: false };
+}
+/** The toast after `task note`, from what fleetctl printed: `[title, body, level]`. */
+export function commentToast(id, out) {
+  const said = (re) => re.exec(String(out ?? ""))?.[1].trim();
+  const sent = said(/^sent (to .+)$/m);
+  if (sent) return ["Comment sent", `Sent ${sent}`, "success"];
+  const why = plainWhy(said(/^not sent: (.+)$/m)).why;
+  // The reason first: a toast shows one short line.
+  const lead = why ? `${why[0].toUpperCase()}${why.slice(1)}` : "It went to no agent";
+  return ["Comment saved, not sent", `${lead}. It is on the card of ${id}.`, "info"];
+}
+/**
+ * The rows the Comments tab draws: `{ kind, who, text, ts, foot, warn }`. `foot` is an owner's comment's receipt, or why
+ * no agent got it; for a report it is its state. Bad input is no rows.
+ */
+export function commentRows(list) {
+  return arr(list).filter((c) => c && typeof c === "object").map((c) => ({
+    kind: c.kind,
+    who: c.unsure ? "Fleet Admiral or First Mate" : c.kind === "owner" ? "Fleet Admiral" :c.kind === "system" ? "FleetCommand" : String(c.by ?? "agent"),
+    text: String(c.text ?? ""),
+    ts: c.ts,
+    ...(c.kind === "owner" ? commentFate(c) : { foot: c.source === "report" && c.state ? `report: ${c.state}` : "", warn: false }),
+  }));
+}
+
 // ---------------------------------------------------------------- the task panel
 // Chat: the message goes to the Commander's steering inbox (`inbox send`), which survives a restart.
 export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text), "--from", "admiral"], rootOpt(root)];

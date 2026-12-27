@@ -17,7 +17,7 @@ import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
-import { isWatcher, isDecision, forFirstMate, needsYouTotal, dropTally } from "./counts.js";
+import { isWatcher, isDecision, heldBelow, needsYouTotal, dropTally } from "./counts.js";
 import { priorityOf, planView, pickPlaces } from "./planedit.js";
 import { SIGN_MS, addrMachine, ageText, agentKey, agentWord, crewOf, isAgentTerminal, machKey, noAgent, promptShell, seenText, terminalState, topologyOfCrew, wordText } from "./crew.js";
 import { AGENT_WORDS } from "./crew.js";
@@ -5296,7 +5296,7 @@ export function taskSets(projects) {
     // `held`: the open decisions kept in the plan, apart from the Tasks.
     const out = { blocked: [], review: [], doing: [], todo: [], held: [], open: 0, board: 0 };
     for (const { x, p, holders } of planCopies(ps).values()) {
-      if (isDecision(x)) { if (x.status === "blocked" && !forFirstMate(x)) out.held.push({ x, p, holders }); continue; }
+      if (isDecision(x)) { if (x.status === "blocked" && !heldBelow(x)) out.held.push({ x, p, holders }); continue; }
       if (x.status !== "done") out.open++;
       if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
     }

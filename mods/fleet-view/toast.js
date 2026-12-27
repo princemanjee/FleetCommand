@@ -54,6 +54,7 @@ export function toastClick(p, runFn = run, liveAgents = null, peekFn = openTermP
 // cannot tell it another place. So while the chat is open a notice closes there and opens again as a small window clear of
 // the box: left of the chat, or, when the chat fills the window, at the top right under its header.
 const SIZE = { w: 340, h: 70, gap: 8 };
+const FULL_RIGHT = 96; // room kept free at the right of a notice over the full chat (task P30.SS2.SH4.T8: it covered the strip's names)
 const SHOWN_MS = 8000; // for a notice that does not say how long it stays
 const SLOTS = (globalThis.__fvToastSlots ??= new Map()); // overlay id -> its place in the pile
 
@@ -65,7 +66,8 @@ export function chatPlace() {
 /** The top left corner, in the window's own px, of the notice at `slot` in the pile. `chatW` is the chat's measured width. */
 export function noticeSpot({ place, slot = 0, w, h, zoom = 1, lcars = false, chatW = 0 }) {
   const u = (n) => n * zoom, step = u(SIZE.h + SIZE.gap);
-  if (place === "full") return { x: Math.round(w - u(SIZE.w + 40)), y: Math.round(u(lcars ? 160 : 100) + slot * step) };
+  // The full chat's strip, its margin and the LCARS frame's edge take 79 units at the right; the notice stands left of them.
+  if (place === "full") return { x: Math.round(w - u(SIZE.w + FULL_RIGHT)), y: Math.round(u(lcars ? 160 : 100) + slot * step) };
   // A width measured before the chat went back from full is not the side column's.
   const column = chatW > 0 && chatW < w * 0.6 ? Math.max(chatW, u(380)) : u(380);
   return { x: Math.max(0, Math.round(w - column - u(SIZE.w + 48))), y: Math.round(h - u(lcars ? 72 : 36) - (slot + 1) * step) };

@@ -15,6 +15,7 @@ import {
 import { REPORT_KIND } from "../src/report.ts";
 import {
   makeStandinFleet,
+  markPrepared,
   ownerCharter,
   type StandinFleet,
 } from "./director-standin.ts";
@@ -67,6 +68,7 @@ export async function makeBlockedFleet(
   };
   for (const id of ["DEP", "ASK", ...CHECKED_BLOCKS, "B-WORDS", "B-NONE"])
     await add(id, STARTS[id] ?? {});
+  await markPrepared(f.repo);
   const held = await holdTask(f.repo, {
     origin: "ASK",
     prompt: "Which way?",

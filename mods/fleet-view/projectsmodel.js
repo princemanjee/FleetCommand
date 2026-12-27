@@ -57,7 +57,6 @@ const timeOf = (s) => {
 /** Whether a decision is open now (a deferred one waits until its day). */
 export function isOpenHold(h, now = Date.now()) {
   if (!h || typeof h !== "object") return false;
-  if (forFirstMate(h)) return false; // not the owner's to answer
   if (h.state && h.state !== "open") return false;
   if (h.until && timeOf(h.until) > now) return false;
   return true;
@@ -100,6 +99,7 @@ export function projectSummary(dock, now = Date.now()) {
     if (!isOpenHold(h, now)) continue;
     const task = str(h.gates?.id) || str(h.origin) || null;
     if (task) decided.add(task);
+    if (!waitsOnMe(h, now)) continue; // a level below the owner holds it (task P28.SS5.SH1.T1)
     admiral.push({ kind: "decision", id: str(h.id), task, text: str(h.prompt) || "A decision", title: task ? str(h.gates?.title) || titleOf(task) : "" });
   }
   for (const t of tasks) {
@@ -387,7 +387,8 @@ export function ago(iso, now = Date.now()) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
-import { isDecision, isClosedDuplicate, forFirstMate, provedForOwner } from "./counts.js";
+import { isDecision, isClosedDuplicate, provedForOwner } from "./counts.js";
+import { waitsOnMe } from "./decisionspec.js";
 import { planView, pickPlaces, priorityOf } from "./planedit.js";
 import { agentWord, doesText } from "./crew.js";
 import { registerMod } from "./modreg.js";

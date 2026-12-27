@@ -191,6 +191,7 @@ Every kind found in the Mac's ledgers. Every record also counts in its spacedock
 | `land.stuck` | `spacedocks` |
 | `message.ack` | `log` |
 | `message.say` | `decisions`, `log` |
+| `question.up` | `log` |
 | `quota.held` | `agents` |
 | `quota.resumed` | `agents` |
 | `route.reachable` | `spacedocks` |

@@ -1,6 +1,6 @@
-// Task P29.SS2.SH1.T1: what an agent could not establish (`fleetctl report unknown`) is the First Mate's to answer. It
-// is not on the owner's Decisions page and in none of the owner's counts, it wakes the First Mate, the answer reaches the agent and
-// closes the key, and only `fleetctl hold up` puts it to the owner.
+// Task P29.SS2.SH1.T1: what an agent could not establish (`fleetctl report unknown`) is a question like any other (task
+// P28.SS5.SH1.T1): the level above holds it, it is in none of the owner's counts, the answer reaches the agent and closes
+// the key, and `fleetctl hold up` takes it one level up, at the end to the owner. Its three options are fixed.
 // The same command on macOS and Windows: bun test test/report-unknown.test.ts
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -17,12 +17,15 @@ import { alertFromRecord } from "../src/alerts.ts";
 import { validateBearings } from "../src/bearings.ts";
 import { getBerth } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
-import { runBearingsCommand, runHoldCommand } from "../src/hold.ts";
+import {
+  runAnswerCommand,
+  runBearingsCommand,
+  runHoldCommand,
+} from "../src/hold.ts";
 import { listInbox } from "../src/inbox.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { holdValue, taskValue } from "../src/livestore-keys.ts";
 import { Summaries } from "../src/livestore-summary.ts";
-import { inbox } from "../src/mailbox.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem, findItem, requirePlan, setItem } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
@@ -49,8 +52,9 @@ function git(cwd: string, ...args: string[]) {
 }
 
 let n = 0;
-/** A repository whose Task T1 is in hand, and its agent's report that it does not know something. */
-async function asked() {
+const UNKNOWN = { state: "unknown", line: "why the page is slow", key: "slow" };
+/** A repository whose Task T1 is in hand, and its agent's report that it does not know something, or `what`. */
+async function asked(what: Parameters<typeof report>[0] = UNKNOWN) {
   const repo = join(base, `repo${n++}`);
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
@@ -68,18 +72,16 @@ async function asked() {
   await addItem(repo, { level: "task", id: "T1", parent: "S1", title: "T" });
   await setItem(repo, "T1", { status: "doing" });
   const berth = getBerth(repo, "T1").berth.path;
-  const r = await report(
-    { state: "unknown", line: "why the page is slow", key: "slow" },
-    {
-      cwd: berth,
-      mirrorDir: null,
-      push: false,
-      transcripts: null,
-      heredocScan: null,
-      pane: null,
-      fleetHome: join(base, "home"),
-    },
-  );
+  const r = await report(what, {
+    cwd: berth,
+    mirrorDir: null,
+    push: false,
+    transcripts: null,
+    heredocScan: null,
+    pane: null,
+    fleetHome: join(base, "home"),
+    callerLabels: async () => undefined,
+  });
   return { repo, record: r.record, id: r.held?.[0] as string };
 }
 
@@ -92,6 +94,18 @@ async function hold(repo: string, ...args: string[]) {
     env: {},
   });
   return { code, text: said.join("\n") };
+}
+
+/** `fleetctl answer`, the command a level is told to use. */
+async function said(repo: string, ...args: string[]) {
+  const lines: string[] = [];
+  const code = await runAnswerCommand(args, {
+    out: (l) => lines.push(l),
+    err: (l) => lines.push(l),
+    cwd: repo,
+    env: {},
+  });
+  return { code, text: lines.join("\n") };
 }
 
 async function bearings(repo: string) {
@@ -133,55 +147,114 @@ async function live(repo: string, id: string) {
   sums.note("decisions", `pc.s.${id}`, holdValue(item));
   return {
     page: page.flatMap((m: Any) =>
-      m.json.decisions.flatMap((d: Any) => d.holds.map((h: Any) => h.id)),
+      m.json.decisions.flatMap((d: Any) =>
+        d.holds.map((h: Any) => [h.id, h.with ?? "owner"]),
+      ),
     ),
-    open: (sums.changes()[0] as Any).value.open,
+    task: taskValue(item) as Any,
+    row: (sums.changes()[0] as Any).value,
   };
 }
+const holdNow = (s: { repo: string; id: string }): Any =>
+  findItem(requirePlan(s.repo), s.id).hold;
+const toOrchestrator = async (s: { repo: string; id: string }) => {
+  for (const why of ["not mine", "nor mine", "nor mine either"])
+    expect((await hold(s.repo, "up", s.id, why)).code).toBe(0);
+  expect(holdNow(s).with).toBe("orchestrator");
+};
 
-test("it is not on the owner's Decisions page", async () => {
+test("the level above holds it, with the three fixed options", async () => {
   const s = await asked();
+  expect(holdNow(s)).toMatchObject({ with: "captain", holder: "S1" });
+  expect(holdNow(s).options.map((o: Any) => o.text)).toEqual([
+    "look further with a step you name in the answer",
+    "stop here",
+    "ask the level above",
+  ]);
   const b = await bearings(s.repo);
-  expect(b.decisions).toEqual([]);
-  expect(b.firstMate[0].holds[0].id).toBe(s.id);
-  expect((await live(s.repo, s.id)).page).toEqual([]);
+  expect(b.decisions[0].holds[0]).toMatchObject({ id: s.id, with: "captain" });
+  expect((await live(s.repo, s.id)).page).toEqual([[s.id, "captain"]]);
 });
 
-test("it is in none of the owner's counts, and raises no alert for the owner", async () => {
+const QUESTION = {
+  state: "needs-decision",
+  line: "which file format",
+  key: "format",
+  options: [
+    { text: "TOML", reason: "as the charter", recommended: true },
+    { text: "JSON", reason: "easy to parse", recommended: false },
+  ],
+};
+for (const [name, what] of [
+  ["what an agent does not know", UNKNOWN],
+  ["an ordinary question", QUESTION],
+] as const)
+  test(`${name}, held below the owner, is in none of the owner's counts until its holder was not told`, async () => {
+    const s = await asked(what);
+    const status = readStatus(s.repo);
+    expect(status.waiting).toEqual([]);
+    expect(status.questions.map((h) => h.id)).toEqual([s.id]);
+    expect(renderStatus(status, new Date()).join("\n")).toContain(
+      `HELD BY THE CAPTAIN OF S1 ${s.id}`,
+    );
+    // The window reads the hold itself, the live store's value of the item, or its short row.
+    const { heldBelow } = await mod("counts");
+    const { task, row } = await live(s.repo, s.id);
+    const short = row.tasks.find((t: Any) => t.id === s.id);
+    const later = Date.now() + 3 * 60_000;
+    for (const x of [{ hold: holdNow(s) }, task, short]) {
+      expect(heldBelow(x)).toBe(true);
+      expect(heldBelow(x, later)).toBe(false);
+      expect(
+        heldBelow(
+          { ...x, woken: "now", hold: x.hold && { ...x.hold, woken: "now" } },
+          later,
+        ),
+      ).toBe(true);
+    }
+    const { taskState } = await mod("tasksmodel");
+    expect(taskState({ status: "blocked", hold: holdNow(s) })).toBe(
+      "waiting on the Captain of S1",
+    );
+  });
+
+test("it raises no alert for the owner, and its wake says what it is", async () => {
   const s = await asked();
-  expect((await live(s.repo, s.id)).open).toEqual([]);
   expect(alertFromRecord("s", s.record)).toBeUndefined();
-  const status = readStatus(s.repo);
-  expect(status.waiting).toEqual([]);
-  const text = renderStatus(status, new Date()).join("\n");
-  expect(text).not.toContain("WAITING ON YOU");
-  expect(text).toContain(`WAITING ON THE FIRST MATE ${s.id}`);
-  // The Projects page and the Tasks page read the hold itself.
-  const h = findItem(requirePlan(s.repo), s.id).hold;
-  const { isOpenHold } = await mod("projectsmodel");
-  expect(isOpenHold(h)).toBe(false);
-  const { taskState } = await mod("tasksmodel");
-  expect(taskState({ status: "blocked", hold: h })).toBe(
-    "waiting on the First Mate",
-  );
+  expect(wakeFromRecord("s", s.record)?.state).toBe("unknown");
 });
 
-test("the First Mate is woken, and a mailbox line says how to answer", async () => {
-  const s = await asked();
-  const wake = wakeFromRecord("s", s.record);
-  expect(wake?.state).toBe("unknown");
-  expect(wake?.line).toContain("yours to answer");
-  const mail = inbox(s.repo, "first-mate");
-  expect(mail).toHaveLength(1);
-  expect(mail[0]?.text).toContain(`fleetctl answer ${s.id} --option`);
-  expect(mail[0]?.text).toContain(`fleetctl hold up ${s.id}`);
-});
-
-test("the Task waits, and the answer reaches the agent and closes the key", async () => {
+test("the Task waits; the holder's answer reaches the agent once and closes the key", async () => {
   const s = await asked();
   await expect(setItem(s.repo, "T1", { status: "done" })).rejects.toThrow(
-    "held for the First Mate",
+    "cannot be completed",
   );
+  const answer = ["--option", "2", "--words", "not worth more"];
+  expect((await hold(s.repo, "answer", s.id, ...answer)).code).not.toBe(0);
+  const r = await said(s.repo, s.id, ...answer, "--by", "captain");
+  expect(r.text).toContain("sent to T1");
+  expect(r.code).toBe(0);
+  const got = listInbox(s.repo, "T1");
+  expect(got).toHaveLength(1);
+  expect(got[0]?.line).toContain("stop here");
+  const closed = readLedger(ledgerPath(s.repo)).records.filter(
+    (x) => x.data?.state === "resolved",
+  );
+  expect(closed.map((x) => x.data?.key)).toEqual(["slow"]);
+  expect(closed[0]?.data?.line).toBe(
+    "answered by the Captain of S1: stop here",
+  );
+  const status = readStatus(s.repo);
+  expect(status.questions).toEqual([]);
+  expect(status.inFlight.find((t) => t.id === "T1")?.open).toEqual([]);
+  // A second pass closes and tells nothing twice.
+  await bearings(s.repo);
+  expect(listInbox(s.repo, "T1")).toHaveLength(1);
+});
+
+test("the First Mate's answer reaches the agent too", async () => {
+  const s = await asked();
+  await toOrchestrator(s);
   const r = await hold(
     s.repo,
     "answer",
@@ -189,30 +262,18 @@ test("the Task waits, and the answer reaches the agent and closes the key", asyn
     "--option",
     "2",
     "--words",
-    "not worth more",
+    "leave it",
+    "--by",
+    "first-mate",
   );
   expect(r.code).toBe(0);
-  const got = listInbox(s.repo, "T1");
-  expect(got).toHaveLength(1);
-  expect(got[0]?.line).toBe(
-    "Answer to what you did not know (slow): stop here: not worth more",
-  );
-  const closed = readLedger(ledgerPath(s.repo)).records.filter(
-    (x) => x.data?.state === "resolved",
-  );
-  expect(closed.map((x) => x.data?.key)).toEqual(["slow"]);
-  expect(closed[0]?.data?.line).toBe("answered by the First Mate: stop here");
-  const status = readStatus(s.repo);
-  expect(status.firstMate).toEqual([]);
-  expect(status.inFlight.find((t) => t.id === "T1")?.open).toEqual([]);
-  // A second pass closes and tells nothing twice.
-  expect((await bearings(s.repo)).answered).toEqual([]);
-  expect(listInbox(s.repo, "T1")).toHaveLength(1);
+  expect(listInbox(s.repo, "T1").map((m) => m.line)).toEqual([
+    "Answer to what you did not know (slow): stop here: leave it",
+  ]);
 });
 
-test("only `hold up` puts it to the owner, with why, and the owner's answer reaches the agent", async () => {
+test("asking the level above is `hold up`, not an answer; the owner is offered no level above, and that answer reaches the agent", async () => {
   const s = await asked();
-  // Taken as an answer, "ask the level above" would close the question with nobody asked.
   const no = await hold(
     s.repo,
     "answer",
@@ -221,31 +282,28 @@ test("only `hold up` puts it to the owner, with why, and the owner's answer reac
     "3",
     "--words",
     "ask",
+    "--by",
+    "captain",
   );
   expect(no.code).not.toBe(0);
   expect(no.text).toContain(`fleetctl hold up ${s.id}`);
-  expect((await hold(s.repo, "up", s.id)).code).not.toBe(0);
-  expect((await bearings(s.repo)).decisions).toEqual([]);
-
-  expect((await hold(s.repo, "up", s.id, "it is a matter of money")).code).toBe(
-    0,
-  );
-  const b = await bearings(s.repo);
-  expect(b.firstMate).toBeUndefined();
-  expect(b.decisions[0].holds.map((h: Any) => h.id)).toEqual([s.id]);
-  expect(b.decisions[0].holds[0].reasons).toContain("it is a matter of money");
-  expect(b.decisions[0].holds[0].options).toHaveLength(2);
-  const shown = await live(s.repo, s.id);
-  expect(shown.page).toEqual([s.id]);
-  expect(shown.open).toEqual([s.id]);
+  await toOrchestrator(s);
+  expect(holdNow(s).options).toHaveLength(3);
+  expect((await hold(s.repo, "up", s.id, "a matter of taste")).code).toBe(0);
+  expect(holdNow(s).options).toHaveLength(2);
+  expect((await live(s.repo, s.id)).page).toEqual([[s.id, "owner"]]);
   expect(readStatus(s.repo).waiting.map((h) => h.id)).toEqual([s.id]);
-  expect(
-    readLedger(ledgerPath(s.repo)).records.find((x) => x.kind === "hold.up")
-      ?.data,
-  ).toMatchObject({ hold: s.id, why: "it is a matter of money" });
-  expect((await hold(s.repo, "up", s.id, "again")).code).not.toBe(0);
-
-  await hold(s.repo, "answer", s.id, "--option", "2", "--words", "leave it");
+  await hold(
+    s.repo,
+    "answer",
+    s.id,
+    "--option",
+    "2",
+    "--words",
+    "leave it",
+    "--by",
+    "fleet-admiral",
+  );
   expect(listInbox(s.repo, "T1")[0]?.line).toContain("stop here: leave it");
   expect(readStatus(s.repo).waiting).toEqual([]);
 });

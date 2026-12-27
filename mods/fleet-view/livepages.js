@@ -158,6 +158,13 @@ function optionsOf(h) {
   return { texts, choices };
 }
 
+/** Who holds a question, as `fleetctl bearings` says it (src/hold.ts openHolds; task P28.SS5.SH1.T1). */
+const heldWith = (v) => ({ ...(v.with ? { with: str(v.with) } : {}), ...(v.holder ? { holder: str(v.holder) } : {}) });
+const heldSince = (v) => {
+  const since = str(arr(v.path).at(-1)?.at ?? v.asked);
+  return { ...(v.category ? { category: str(v.category) } : {}), ...(since ? { since } : {}), ...(v.woken ? { woken: str(v.woken) } : {}) };
+};
+
 /** Today as the date `until` is compared to (UTC, `YYYY-MM-DD`), as `fleetctl bearings` reads it. */
 const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
 
@@ -189,7 +196,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       s.done.push({
         id: str(v.id ?? p.id), ...(v.origin ? { origin: str(v.origin) } : {}), prompt: str(v.prompt),
         option: Array.isArray(a.chosen) && a.chosen.length ? a.chosen.join(", ") : str(a.option), words: str(a.words), at: str(a.at),
-        ...(a.by ? { by: a.by } : {}), ...(v.publish ? { publish: v.publish } : {}),
+        ...(a.by ? { by: a.by } : {}), ...heldWith(v), ...(v.publish ? { publish: v.publish } : {}),
       });
       continue;
     }
@@ -204,6 +211,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       gates: { id: origin, title: str(og.title), status: str(og.status) },
       ...(v.source ? { source: str(v.source) } : {}), ...(v.kind === "permission" ? { kind: "permission" } : {}),
       ...(v.expires ? { expires: str(v.expires) } : {}),
+      ...heldWith(v), ...heldSince(v),
     });
   }
   const listed = new Map(); // machine -> spacedock tokens it lists
@@ -740,6 +748,11 @@ function logEntry(v, parentOf) {
     if (!str(v.from) || !text) return null;
     const from = logName(v.from);
     return { id, ts, kind: "report", from, to: parentOf(from) ?? "admiral", text, ...(v.state ? { state: str(v.state) } : {}) };
+  }
+  // A question passed one level up (task P28.SS5.SH1.T1).
+  if (kind === "question.up") {
+    if (!str(v.from) || !str(v.to) || !text) return null;
+    return { id, ts, kind: "report", from: logName(v.from), to: logName(v.to), text, ...(v.state ? { state: str(v.state) } : {}) };
   }
   if (kind.startsWith("supervisor.")) {
     const task = str(v.task);
