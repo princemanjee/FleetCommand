@@ -689,7 +689,7 @@ export async function acceptProof(
       );
     return await refuse([
       done === undefined
-        ? `${task} is a build Task with no done report on this machine or in the plan, so nothing shows that it works`
+        ? `${task} is a build Task with no done report on this machine, so nothing shows that it works`
         : `${task} is a build Task that was reported done without a proof, so nothing shows that it works`,
     ]);
   }
