@@ -2,20 +2,16 @@
 // template may list `routes`, most capable first. In `step-down` mode three accepted Tasks in a row whose proof held
 // move it one step down; a rejected or failed Task moves it one step up. `fixed` and `owner` never step.
 //
-// The record is the plan's, so it travels between machines and every one of them works out the same step: dispatch
-// marks the Task with its template and route (`route_run`), the accept or reject leaves the verdict on it
-// (`route_verdict`), and a mode change is a key of the plan (`route_mode_<slug>`). Each is a key of its own, which the
-// plan merge takes by itself. Nothing is stored beside the plan and nothing asks another machine.
+// The record is the plan's, so it travels between machines and every one of them works out the same step. It is kept
+// in an item's `detail`, which every version carries: dispatch marks the Task with its template and route
+// (`route_run`), the accept or reject leaves the verdict on it (`route_verdict`), and the mode changes are a list on
+// the plan's first item (`route_modes`). Nothing is stored beside the plan and nothing asks another machine.
+// src/plan-store.ts imports this file, so this one loads it only inside the functions that write.
 
 import { existsSync } from "node:fs";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
-import {
-  type Plan,
-  type PlanItem,
-  readPlan,
-  updatePlan,
-} from "./plan-store.ts";
+import type { Plan, PlanItem } from "./plan-store.ts";
 
 export type RouteMode = "step-down" | "fixed" | "owner";
 
@@ -71,15 +67,66 @@ export interface ModeChange {
   owner?: string;
 }
 
-type Marked = PlanItem & {
-  route_run?: RouteRun;
-  route_verdict?: RouteVerdict;
+const RUN = "route_run";
+const VERDICT = "route_verdict";
+const MODES = "route_modes";
+
+const listOf = (i: PlanItem, key: string): string[] | undefined => {
+  const v = i.detail?.[key];
+  return Array.isArray(v) ? v : undefined;
 };
-const modeKey = (slug: string): string => `route_mode_${slug}`;
+
+export function runOf(i: PlanItem): RouteRun | undefined {
+  const [template, route, at, counts] = listOf(i, RUN) ?? [];
+  return template === undefined || route === undefined || at === undefined
+    ? undefined
+    : { template, route, at, counts: counts === "counts" };
+}
+
+export function verdictOf(i: PlanItem): RouteVerdict | undefined {
+  const [result, template, route, at] = listOf(i, VERDICT) ?? [];
+  return template === undefined || route === undefined || at === undefined
+    ? undefined
+    : {
+        task: i.id,
+        result: result as LadderEntry["result"],
+        template,
+        route,
+        at,
+      };
+}
+
+/** A template's mode changes, wherever a merge of two plans left them. */
 const modeChanges = (plan: Plan | undefined, slug: string): ModeChange[] =>
-  (plan as unknown as Record<string, ModeChange[] | undefined> | undefined)?.[
-    modeKey(slug)
-  ] ?? [];
+  (plan?.items ?? []).flatMap((i) =>
+    (listOf(i, MODES) ?? []).flatMap((line) => {
+      const [at = "", of, mode, owner] = line.split("|");
+      return of === slug
+        ? [{ at, mode: mode as RouteMode, ...(owner ? { owner } : {}) }]
+        : [];
+    }),
+  );
+
+/** The `detail` of an item with one more list, marked as fleetctl's own record. */
+const withList = (i: PlanItem, key: string, value: string[]) => ({
+  detail: { ...(i.detail ?? {}), [key]: value },
+  detail_sources: {
+    ...(i.detail_sources ?? {}),
+    [key]: "recorded" as const,
+  },
+});
+const runList = (r: RouteRun): string[] => [
+  r.template,
+  r.route,
+  r.at,
+  r.counts ? "counts" : "off",
+];
+const verdictList = (v: RouteVerdict): string[] => [
+  v.result,
+  v.template,
+  v.route,
+  v.at,
+];
 
 export interface LadderOptions {
   platform?: Platform;
@@ -137,13 +184,14 @@ const recordsOf = (root: string, o: LadderOptions): readonly LedgerRecord[] => {
  * travel, so the next dispatch here puts them on the plan (`markRun`).
  */
 function failures(
-  items: readonly Marked[],
+  items: readonly PlanItem[],
   records: readonly LedgerRecord[],
 ): Map<string, RouteVerdict> {
   const open = new Map<string, RouteRun>();
-  for (const i of items)
-    if (i.route_run?.counts === true && i.route_verdict === undefined)
-      open.set(i.id, i.route_run);
+  for (const i of items) {
+    const run = runOf(i);
+    if (run?.counts === true && verdictOf(i) === undefined) open.set(i.id, run);
+  }
   const out = new Map<string, RouteVerdict>();
   for (const r of records) {
     if (r.kind !== "ship.report" || r.data?.state !== "failed") continue;
@@ -163,7 +211,8 @@ function failures(
 
 /**
  * What an accept or a reject puts on the Task, to be spread into it: nothing when the Task did not run a counted route
- * or has a verdict already. An accept is a pass only when the last look at its proof here held.
+ * or has a verdict already. An accept is a pass only when the last look at its proof here held. It never throws: the
+ * verdict on the Task must go through whatever the ledger is like.
  */
 export function verdictMark(
   root: string,
@@ -171,28 +220,34 @@ export function verdictMark(
   verdict: "accept" | "reject",
   at: string,
   o: LadderOptions = {},
-): { route_verdict?: RouteVerdict } {
-  const { route_run: run, route_verdict: had } = item as Marked;
-  if (run?.counts !== true || had !== undefined) return {};
-  let result: LadderEntry["result"] = "fail";
-  if (verdict === "accept") {
-    let held = false;
-    for (const r of recordsOf(root, o)) {
-      if (r.data?.task !== item.id) continue;
-      if (r.kind === "task.proof_checked") held = r.data.held === true;
-      else if (r.kind === "task.proof_passed_over") held = false;
+): Pick<PlanItem, "detail" | "detail_sources"> {
+  try {
+    const run = runOf(item);
+    if (run?.counts !== true || verdictOf(item) !== undefined) return {};
+    let result: LadderEntry["result"] = "fail";
+    if (verdict === "accept") {
+      let held = false;
+      for (const r of recordsOf(root, o)) {
+        if (r.data?.task !== item.id) continue;
+        if (r.kind === "task.proof_checked") held = r.data.held === true;
+        else if (r.kind === "task.proof_passed_over") held = false;
+      }
+      result = held ? "pass" : "unproven";
     }
-    result = held ? "pass" : "unproven";
+    return withList(
+      item,
+      VERDICT,
+      verdictList({
+        task: item.id,
+        result,
+        template: run.template,
+        route: run.route,
+        at,
+      }),
+    );
+  } catch {
+    return {};
   }
-  return {
-    route_verdict: {
-      task: item.id,
-      result,
-      template: run.template,
-      route: run.route,
-      at,
-    },
-  };
 }
 
 /**
@@ -200,19 +255,19 @@ export function verdictMark(
  * template with no `routes` whose mode was never set: it runs as it always did.
  */
 export function ladderState(
+  plan: Plan | undefined,
   root: string,
   slug: string,
   routes: readonly string[],
   o: LadderOptions = {},
 ): LadderState | undefined {
-  const plan = readPlan(root, o);
   const changes = modeChanges(plan, slug);
   if (routes.length === 0 && changes.length === 0) return undefined;
-  const items = (plan?.items ?? []) as Marked[];
+  const items = plan?.items ?? [];
   const local = failures(items, recordsOf(root, o));
   const verdicts = items.flatMap((i) => {
-    const v = i.route_verdict ?? local.get(i.id);
-    return v?.template === slug ? [{ ...v, task: i.id }] : [];
+    const v = verdictOf(i) ?? local.get(i.id);
+    return v?.template === slug ? [v] : [];
   });
   let state = newState();
   const events = [...changes, ...verdicts].sort((a, b) =>
@@ -220,7 +275,12 @@ export function ladderState(
   );
   for (const e of events)
     if ("mode" in e)
-      state = { ...state, passes: 0, mode: e.mode, owner: e.owner };
+      state = {
+        ...state,
+        passes: 0,
+        mode: e.mode,
+        owner: "owner" in e ? e.owner : undefined,
+      };
     else {
       const { template: _, ...entry } = e;
       state = applyVerdict(state, routes, entry);
@@ -236,25 +296,23 @@ export async function markRun(
   o: LadderOptions = {},
 ): Promise<void> {
   const records = recordsOf(root, o);
+  const { updatePlan } = await import("./plan-store.ts");
   await updatePlan(root, o, (current) => {
     if (current === undefined) return { plan: undefined, result: null };
-    const items = current.items as Marked[];
-    // Only a Task of a template with a ladder or a mode is ever marked.
-    if (
-      !run.counts &&
-      items.find((i) => i.id === task)?.route_run === undefined
-    )
-      return { plan: undefined, result: null };
-    const failed = failures(items, records);
+    const failed = failures(current.items, records);
     const at = new Date().toISOString();
     return {
       plan: {
         ...current,
-        items: items.map((i) => {
+        items: current.items.map((i) => {
           const verdict = failed.get(i.id);
           const next =
-            verdict === undefined ? i : { ...i, route_verdict: verdict };
-          return i.id === task ? { ...next, route_run: { ...run, at } } : next;
+            verdict === undefined
+              ? i
+              : { ...i, ...withList(i, VERDICT, verdictList(verdict)) };
+          return i.id === task
+            ? { ...next, ...withList(next, RUN, runList({ ...run, at })) }
+            : next;
         }),
       },
       result: null,
@@ -272,20 +330,28 @@ export async function setRouteMode(
   change: { owner: string } | { mode: "step-down" | "fixed" },
   o: LadderOptions = {},
 ): Promise<void> {
+  const { updatePlan } = await import("./plan-store.ts");
   await updatePlan(root, o, (current) => {
-    if (current === undefined)
+    const first = current?.items[0];
+    if (current === undefined || first === undefined)
       throw new Error("this project has no plan to keep the route mode in");
-    const next: ModeChange = {
-      at: new Date().toISOString(),
-      ...("owner" in change
-        ? { mode: "owner", owner: change.owner }
-        : { mode: change.mode }),
-    };
+    const line = [
+      new Date().toISOString(),
+      slug,
+      ...("owner" in change ? ["owner", change.owner] : [change.mode]),
+    ].join("|");
     return {
       plan: {
         ...current,
-        [modeKey(slug)]: [...modeChanges(current, slug), next],
-      } as Plan,
+        items: current.items.map((i) =>
+          i.id === first.id
+            ? {
+                ...i,
+                ...withList(i, MODES, [...(listOf(i, MODES) ?? []), line]),
+              }
+            : i,
+        ),
+      },
       result: null,
     };
   });

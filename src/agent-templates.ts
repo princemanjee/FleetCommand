@@ -1102,10 +1102,9 @@ function shownRoute(
 ): { state: LadderState; routes: string[]; rank: string } | undefined {
   const routes = routesOf(t);
   try {
-    const state = ladderState(planHome(repoRoot, o), t.slug, routes, {
-      platform: o.platform,
-      home: o.home,
-    });
+    const root = planHome(repoRoot, o);
+    const at = { platform: o.platform, home: o.home };
+    const state = ladderState(readPlan(root, at), root, t.slug, routes, at);
     return state === undefined
       ? undefined
       : { state, routes, rank: String(t.table?.rank) };
@@ -1147,7 +1146,13 @@ async function routeVerb(
         : { owner: a.route },
       at,
     );
-    const state = ladderState(root, slug, routesOf(t), at) as LadderState;
+    const state = ladderState(
+      readPlan(root, at),
+      root,
+      slug,
+      routesOf(t),
+      at,
+    ) as LadderState;
     const now = routeInForce(state, routesOf(t), String(t.table?.rank));
     o.out(
       `${slug}: route mode ${state.mode}; ${now === undefined ? "its own class and model" : `route ${now.route}`}`,

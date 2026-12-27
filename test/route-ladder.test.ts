@@ -18,7 +18,7 @@ import {
   validateTemplateTable,
 } from "../src/agent-templates.ts";
 import { commission } from "../src/commission.ts";
-import { appendEvent } from "../src/ledger.ts";
+import { appendEvent, ledgerPath } from "../src/ledger.ts";
 import {
   acceptItem,
   findItem,
@@ -27,7 +27,12 @@ import {
   rejectItem,
   requirePlan,
 } from "../src/plan-store.ts";
-import { ladderState, markRun, routeInForce } from "../src/route-ladder.ts";
+import {
+  ladderState,
+  markRun,
+  routeInForce,
+  verdictMark,
+} from "../src/route-ladder.ts";
 import { parseToml } from "../src/toml.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-ladder-")));
@@ -143,7 +148,7 @@ async function judged(
 }
 
 const state = (root: string) => {
-  const s = ladderState(root, "runner", LADDER);
+  const s = ladderState(requirePlan(root), root, "runner", LADDER);
   if (s === undefined) throw new Error("no state");
   return s;
 };
@@ -208,7 +213,7 @@ describe("step-down", () => {
   test("a template with no routes keeps no record", async () => {
     const root = await project("");
     await judged(root, "pass");
-    expect(ladderState(root, "runner", [])).toBeUndefined();
+    expect(ladderState(requirePlan(root), root, "runner", [])).toBeUndefined();
     const shown = await command(root, "show", "runner");
     expect(shown.out).not.toContain("route mode");
   });
@@ -255,8 +260,44 @@ describe("two machines, one plan carried between them", () => {
         1,
       );
     expect(findItem(requirePlan(a), failed) as object).toMatchObject({
-      route_verdict: { result: "fail" },
+      detail: { route_verdict: expect.arrayContaining(["fail"]) },
     });
+  });
+});
+
+describe("the verdict mark", () => {
+  test("a Task that ran no ladder keeps its plan as it was, but for the accept itself", async () => {
+    const root = await project();
+    const id = task();
+    await acceptItem(root, id, "ok");
+    const other = task();
+    await rejectItem(root, other);
+    for (const t of [id, other]) {
+      const item = findItem(requirePlan(root), t);
+      expect(item.detail).toBeUndefined();
+      expect(item.detail_sources).toBeUndefined();
+    }
+  });
+
+  test("a ledger that cannot be read never stops an accept or a reject", async () => {
+    const root = await project();
+    const id = task();
+    await markRun(root, id, {
+      template: "runner",
+      route: HAIKU,
+      counts: true,
+    });
+    writeFileSync(ledgerPath(root), "not json\n");
+    expect(() =>
+      verdictMark(
+        root,
+        findItem(requirePlan(root), id),
+        "accept",
+        new Date().toISOString(),
+      ),
+    ).not.toThrow();
+    await rejectItem(root, id);
+    expect(findItem(requirePlan(root), id).status).toBe("doing");
   });
 });
 
@@ -318,7 +359,7 @@ describe("fleetctl agent template route", () => {
       ["route", "nobody", HAIKU],
     ])
       expect((await command(root, ...args)).code).toBe(1);
-    expect(readFileSync(planPath(root), "utf8")).not.toContain("route_mode");
+    expect(readFileSync(planPath(root), "utf8")).not.toContain("route_modes");
   });
 
   test("a routes list is checked", () => {

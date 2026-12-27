@@ -17,7 +17,7 @@ import {
 } from "./agent-templates.ts";
 import type { BriefKind } from "./brief.ts";
 import { DispatchError } from "./dispatch.ts";
-import type { PlanItem } from "./plan-store.ts";
+import { type PlanItem, readPlan } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 import type { RosterAgent } from "./roster.ts";
 import { ladderState, parseRoute, routeInForce } from "./route-ladder.ts";
@@ -181,7 +181,13 @@ export function onItsRoute(
   const routes = template.routes ?? [];
   let now: ReturnType<typeof routeInForce>;
   try {
-    const state = ladderState(root, template.slug, routes, at);
+    const state = ladderState(
+      readPlan(root, at),
+      root,
+      template.slug,
+      routes,
+      at,
+    );
     now =
       state === undefined
         ? undefined

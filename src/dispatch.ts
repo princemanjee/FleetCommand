@@ -158,7 +158,7 @@ import {
   setItem,
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
-import { markRun } from "./route-ladder.ts";
+import { markRun, runOf } from "./route-ladder.ts";
 import { selfCommand } from "./self-command.ts";
 import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
@@ -1494,20 +1494,19 @@ export async function dispatchTask(
       deps.ledger ?? popts,
     );
     // The run goes on the plan, which travels, so its verdict counts on whatever machine gives it.
-    if (
-      input.template !== undefined &&
-      (onRoute ||
-        input.template.template.routes !== undefined ||
-        "route_run" in item)
-    )
+    // Only a Task of a template with a ladder is marked, or one that was before: today's plans stay as they are.
+    const marked = runOf(item);
+    const laddered = input.template?.template.routes !== undefined;
+    if (laddered || marked !== undefined)
       try {
         await markRun(
           repo,
           item.id,
           {
-            template: input.template.template.slug,
+            template:
+              input.template?.template.slug ?? (marked?.template as string),
             route: `${input.shipClass.name}:${(onRoute ? model : runModel) ?? "its own model"}`,
-            counts: onRoute,
+            counts: onRoute && laddered,
           },
           popts,
         );

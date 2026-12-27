@@ -1218,11 +1218,15 @@ describe("cheaper routes by proof (task P29.SS4.SH1.T1)", () => {
     expect(
       findItem(requirePlan(r.dir, { home: base }), TASK) as object,
     ).toMatchObject({
-      route_run: {
-        template: "ladder",
-        route: "claude-code:haiku",
-        counts: true,
+      detail: {
+        route_run: [
+          "ladder",
+          "claude-code:haiku",
+          expect.any(String),
+          "counts",
+        ],
       },
+      detail_sources: { route_run: "recorded" },
     });
   });
 
@@ -1297,7 +1301,7 @@ describe("cheaper routes by proof (task P29.SS4.SH1.T1)", () => {
     expect(dispatched(r.dir)?.template).toBe("alpha");
     expect(dispatched(r.dir)?.route_ladder).toBeUndefined();
     expect(
-      findItem(requirePlan(r.dir, { home: base }), TASK),
-    ).not.toHaveProperty("route_run");
+      findItem(requirePlan(r.dir, { home: base }), TASK).detail?.route_run,
+    ).toBeUndefined();
   });
 });
