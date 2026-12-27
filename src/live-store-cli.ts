@@ -6,6 +6,9 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import guardFile from "../containers/live-store/docker-compose.guard.yml" with {
+  type: "text",
+};
 import composeFile from "../containers/live-store/docker-compose.yml" with {
   type: "text",
 };
@@ -13,6 +16,14 @@ import natsConfFile from "../containers/live-store/nats.conf" with {
   type: "text",
 };
 import { getFleetHome, thisSector } from "./fleet-home.ts";
+import { backupSetup } from "./livestore-backup.ts";
+import { BACKUP_COMMANDS, runBackupCommand } from "./livestore-backup-cli.ts";
+import {
+  CONTAINER_NAME,
+  clearStoreStopped,
+  markStoreStopped,
+  reloadArgs,
+} from "./livestore-guard.ts";
 import {
   type Connect,
   FLEET_BUCKET,
@@ -29,13 +40,8 @@ import {
   writeJoin,
   wsUrl,
 } from "./livestore-health.ts";
-import {
-  CONTAINER_NAME,
-  clearStoreStopped,
-  markStoreStopped,
-  reloadArgs,
-} from "./livestore-guard.ts";
 import { nameToken } from "./livestore-keys.ts";
+import { guardDir, keepGuard } from "./livestore-lease.ts";
 import {
   connectNats,
   ensureBucket,
@@ -61,6 +67,7 @@ import {
   storeSecret,
 } from "./secret-store.ts";
 import { selfCommand } from "./self-command.ts";
+import { openFleet } from "./services-fleet.ts";
 
 export interface LiveStoreCommandOptions {
   out: (line: string) => void;
@@ -105,7 +112,7 @@ export const DEFAULT_HUB = "macos";
 /** How a Linux container reaches the Mac's store: Docker's name for the Mac (compose maps it with host-gateway). */
 export const DOCKER_HOST = "host.docker.internal";
 const USAGE =
-  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>] [--host <address>] [--if-needed]|rebuild [--machine <name>] [--dry-run]>";
+  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>] [--host <address>] [--if-needed]|rebuild [--machine <name>] [--dry-run]|backup <machine>|none>";
 
 /** `fleetctl livestore rebuild [--machine <name>] [--dry-run]`: this machine's keys from its records, or another's through --fleet. */
 async function runRebuild(
@@ -708,14 +715,39 @@ export async function runLiveStoreCommand(
     o.out(JSON.stringify(a));
     return a.ok ? 0 : 1;
   }
+  const run = o.run ?? defaultRun;
+  const fleetHome = getFleetHome(o.secrets ?? {});
+  if (sub !== undefined && BACKUP_COMMANDS.includes(sub))
+    return runBackupCommand(args, {
+      out: o.out,
+      err: o.err,
+      fleetHome,
+      fleet: () => openFleet(fleetHome),
+      run,
+      tailscaleIp: o.tailscaleIp ?? defaultTailscaleIp(run),
+      password: (name) => ownPassword(name, o.secrets ?? {}),
+      hash: o.hash ?? defaultHash,
+      up: () => runLiveStoreCommand(["up"], o),
+      ...(o.connect ? { connect: o.connect } : {}),
+    });
   if (sub !== "up" && sub !== "down" && sub !== "status") {
     o.err(USAGE);
     return 2;
   }
-  if (refuseOffMac(o, sub)) return 1;
+  // A store with a backup (task P27.SS1.SH2.T2) runs on two machines, each under a guard. `down` is allowed wherever one
+  // was started, so a backup that was taken away can still be stopped.
+  const setup = backupSetup(fleetHome);
+  const me = readJoin(fleetHome)?.machine;
+  const guarded =
+    setup !== null && (me === setup.primary || me === setup.backup);
+  if (
+    !guarded &&
+    // One that had a backup, or was one, keeps its store when the backup is taken away.
+    !((sub === "up" || sub === "down") && existsSync(guardDir(fleetHome))) &&
+    refuseOffMac(o, sub)
+  )
+    return 1;
   const json = args.includes("--json");
-  const run = o.run ?? defaultRun;
-  const fleetHome = getFleetHome(o.secrets ?? {});
 
   if (sub === "status") {
     const s = await readLiveStoreStatus(o.getJson ?? defaultGetJson);
@@ -792,11 +824,19 @@ export async function runLiveStoreCommand(
     return 1;
   }
   clearStoreStopped(fleetHome);
-  const r = run("docker", ["compose", "-f", compose, "up", "-d"], {
-    LIVESTORE_TS_IP: ip,
-    LIVESTORE_USERS_DIR: usersDir(fleetHome),
-    LIVESTORE_NATS_CONF: natsConf,
-  });
+  const files = guarded
+    ? [compose, keepShipped(fleetHome, "docker-compose.guard.yml", guardFile)]
+    : [compose];
+  const r = run(
+    "docker",
+    ["compose", ...files.flatMap((f) => ["-f", f]), "up", "-d"],
+    {
+      LIVESTORE_TS_IP: ip,
+      LIVESTORE_USERS_DIR: usersDir(fleetHome),
+      LIVESTORE_NATS_CONF: natsConf,
+      ...(guarded ? { LIVESTORE_GUARD_DIR: keepGuard(fleetHome) } : {}),
+    },
+  );
   if (r.code !== 0) {
     o.err(`fleetctl livestore up: docker compose failed: ${r.stderr.trim()}`);
     return 1;

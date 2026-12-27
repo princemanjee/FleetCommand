@@ -1,0 +1,584 @@
+{
+  "note": "The record of the Mailbox page of the real window on the throwaway fleet, run of 25 Dec 2026 (task P30.SS2.SH1.T1): its words, marks and what the text reader found in its picture. Nothing here is from the real fleet.",
+  "truth": {
+    "agents": 5,
+    "working": 3,
+    "decisions": 3,
+    "bugs": 2,
+    "secrets": 4,
+    "projects": 3,
+    "machines": 2,
+    "services": 2,
+    "clips": 2,
+    "chatLines": 2,
+    "idle": 1,
+    "blocked": 1,
+    "agentsShop": 3,
+    "workingShop": 2,
+    "online": 2,
+    "needYou": 4,
+    "tasks": 15,
+    "tasksDone": 2,
+    "tasksOpen": 13,
+    "tasksShop": 10,
+    "tasksShopDone": 2,
+    "tasksShopDoing": 3,
+    "tasksShopTodo": 3,
+    "tasksShopBlocked": 2,
+    "spendToday": "2.24",
+    "spendWeek": "15.68",
+    "spendMonth": "15.68",
+    "spendAll": "15.68"
+  },
+  "known": {
+    "began": 1798225363484,
+    "texts": [
+      "P1.SS1.SH1.T1",
+      "Add a cart summary to the payment page",
+      "P1.SS1.SH1.T2",
+      "Fix: the payment page fails on an empty email",
+      "P1.SS1.SH1.T2.D1",
+      "Decision: where should the empty email be caught?",
+      "P1.SS1.SH1.T3",
+      "Show the delivery date on the order page",
+      "P1.SS2.SH1.T1",
+      "Deploy to staging on every merge",
+      "P1.SS2.SH1.T2",
+      "Write the install notes for Linux",
+      "P1.SS2.SH1.T3",
+      "Check for outdated packages every night",
+      "P1.SS2.SH1.T1.D1",
+      "Decision: Deploy to staging on every merge, or once an hour?",
+      "P2.SS1.SH1.T1",
+      "Fix bug B1: The cart total ignores the delivery cost",
+      "P2.SS1.SH1.T2",
+      "Fix bug B2: The order page shows no date on a phone",
+      "Write the getting-started page",
+      "Check every link in the manual",
+      "Move the home page to the new layout",
+      "Add the contact form",
+      "P1.SS1.SH1.T1.D1",
+      "Decision: Keep the old home page for a week?",
+      "cmd-p1.ss1.sh1.t3",
+      "cmd-p1.ss2.sh1.t2",
+      "cmd-p1.ss2.sh1.t1",
+      "cmd-docs-1",
+      "cmd-site-1",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+      "2026-12-25",
+      "<run folder>",
+      "sample-mac",
+      "sample-pc",
+      "sample-shop",
+      "sample-docs",
+      "sample-site"
+    ]
+  },
+  "page": "mailbox",
+  "captures": [
+    {
+      "second": 1,
+      "at": 1.1,
+      "picture": "mailbox-1s.png",
+      "clock": 1798225599061,
+      "parts": [
+        {
+          "part": "lcars-top",
+          "words": ["THIS COMPUTER", "STARDATE 1060983.0", "FLEETCOMMAND"],
+          "drawing": false
+        },
+        {
+          "part": "lcars-side",
+          "words": ["SPACES 00", "+ NEW SPACE", "CREW 00"],
+          "drawing": false
+        },
+        {
+          "part": "lights",
+          "words": [],
+          "drawing": false
+        },
+        {
+          "part": "sidebar mailbox",
+          "words": ["4", "3"],
+          "drawing": false
+        },
+        {
+          "part": "header",
+          "words": [
+            "Mailbox",
+            "4 need you · 3 decisions waiting",
+            "First Mate"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "view mailbox",
+          "words": [
+            "Needs you",
+            "4",
+            "All open",
+            "2",
+            "Snoozed",
+            "0",
+            "Done",
+            "0",
+            "A approve · X reject · R reply · E done · S snooze",
+            "3 decisions wait for your answer on the Decisions page",
+            "Open Decisions",
+            "Questions",
+            "1",
+            "Approve",
+            "Reject",
+            "cmd-p1.ss2.sh1.t1",
+            "The staging certificate ends on Friday. May I renew it?",
+            "sample-shop",
+            "3m"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "status",
+          "words": [
+            "sample-shop",
+            "2 working",
+            "5 agents · 3 working",
+            "Live · 74 values · as of 13:06",
+            "2 waiting for orders",
+            "CPU 54%",
+            "RAM 100%",
+            "Disk 92%",
+            "2/2 online",
+            "Claude –",
+            "Codex –",
+            "F6"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "lcars-bottom",
+          "words": [
+            "MENU",
+            "03 WORKING",
+            "04 NEED YOU",
+            "02 DONE",
+            "02 MACHINES",
+            "~$2.24 TODAY · ~$15.68 THIS WEEK · ~$15.68 THIS MONTH · ~$15.68 SINCE DEC 2026",
+            "⌘ SHIFT P · 13:06"
+          ],
+          "drawing": false
+        }
+      ],
+      "cut": [],
+      "hidden": ["chat"]
+    },
+    {
+      "second": 3,
+      "at": 3.1,
+      "picture": "mailbox-3s.png",
+      "clock": 1798225601063,
+      "parts": [
+        {
+          "part": "lcars-top",
+          "words": ["THIS COMPUTER", "STARDATE 1060983.0", "FLEETCOMMAND"],
+          "drawing": false
+        },
+        {
+          "part": "lcars-side",
+          "words": ["SPACES 00", "+ NEW SPACE", "CREW 00"],
+          "drawing": false
+        },
+        {
+          "part": "lights",
+          "words": [],
+          "drawing": false
+        },
+        {
+          "part": "sidebar mailbox",
+          "words": ["4", "3"],
+          "drawing": false
+        },
+        {
+          "part": "header",
+          "words": [
+            "Mailbox",
+            "4 need you · 3 decisions waiting",
+            "First Mate"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "view mailbox",
+          "words": [
+            "Needs you",
+            "4",
+            "All open",
+            "2",
+            "Snoozed",
+            "0",
+            "Done",
+            "0",
+            "A approve · X reject · R reply · E done · S snooze",
+            "3 decisions wait for your answer on the Decisions page",
+            "Open Decisions",
+            "Questions",
+            "1",
+            "Approve",
+            "Reject",
+            "cmd-p1.ss2.sh1.t1",
+            "The staging certificate ends on Friday. May I renew it?",
+            "sample-shop",
+            "3m"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "status",
+          "words": [
+            "sample-shop",
+            "2 working",
+            "5 agents · 3 working",
+            "Live · 74 values · as of 13:06",
+            "2 waiting for orders",
+            "CPU 54%",
+            "RAM 100%",
+            "Disk 92%",
+            "2/2 online",
+            "Claude –",
+            "Codex –",
+            "F6"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "lcars-bottom",
+          "words": [
+            "MENU",
+            "03 WORKING",
+            "04 NEED YOU",
+            "02 DONE",
+            "02 MACHINES",
+            "~$2.24 TODAY · ~$15.68 THIS WEEK · ~$15.68 THIS MONTH · ~$15.68 SINCE DEC 2026",
+            "⌘ SHIFT P · 13:06"
+          ],
+          "drawing": false
+        }
+      ],
+      "cut": [],
+      "hidden": ["chat"]
+    },
+    {
+      "second": 10,
+      "at": 10.1,
+      "picture": "mailbox-10s.png",
+      "clock": 1798225608078,
+      "parts": [
+        {
+          "part": "lcars-top",
+          "words": ["THIS COMPUTER", "STARDATE 1060983.0", "FLEETCOMMAND"],
+          "drawing": false
+        },
+        {
+          "part": "lcars-side",
+          "words": ["SPACES 00", "+ NEW SPACE", "CREW 00"],
+          "drawing": false
+        },
+        {
+          "part": "lights",
+          "words": [],
+          "drawing": false
+        },
+        {
+          "part": "sidebar mailbox",
+          "words": ["4", "3"],
+          "drawing": false
+        },
+        {
+          "part": "header",
+          "words": [
+            "Mailbox",
+            "4 need you · 3 decisions waiting",
+            "First Mate"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "view mailbox",
+          "words": [
+            "Needs you",
+            "4",
+            "All open",
+            "2",
+            "Snoozed",
+            "0",
+            "Done",
+            "0",
+            "A approve · X reject · R reply · E done · S snooze",
+            "3 decisions wait for your answer on the Decisions page",
+            "Open Decisions",
+            "Questions",
+            "1",
+            "Approve",
+            "Reject",
+            "cmd-p1.ss2.sh1.t1",
+            "The staging certificate ends on Friday. May I renew it?",
+            "sample-shop",
+            "4m"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "status",
+          "words": [
+            "sample-shop",
+            "2 working",
+            "5 agents · 3 working",
+            "Live · 74 values · as of 13:06",
+            "2 waiting for orders",
+            "CPU 54%",
+            "RAM 100%",
+            "Disk 92%",
+            "2/2 online",
+            "Claude –",
+            "Codex –",
+            "F6"
+          ],
+          "drawing": false
+        },
+        {
+          "part": "lcars-bottom",
+          "words": [
+            "MENU",
+            "03 WORKING",
+            "04 NEED YOU",
+            "02 DONE",
+            "02 MACHINES",
+            "~$2.24 TODAY · ~$15.68 THIS WEEK · ~$15.68 THIS MONTH · ~$15.68 SINCE DEC 2026",
+            "⌘ SHIFT P · 13:06"
+          ],
+          "drawing": false
+        }
+      ],
+      "cut": [],
+      "hidden": ["chat"],
+      "read": {
+        "width": 1900,
+        "height": 986,
+        "lines": [
+          {
+            "w": 77,
+            "text": "THIS COMPUTER",
+            "x": 124,
+            "y": 41,
+            "sure": 1,
+            "h": 16
+          },
+          {
+            "text": "SPACES 00",
+            "y": 90,
+            "w": 60,
+            "h": 17,
+            "x": 140,
+            "sure": 1
+          },
+          {
+            "h": 17,
+            "text": "+ NEW SPACE",
+            "y": 123,
+            "x": 126,
+            "w": 74,
+            "sure": 1
+          },
+          {
+            "y": 154,
+            "x": 149,
+            "w": 55,
+            "text": "CREW OO",
+            "h": 16,
+            "sure": 1
+          },
+          {
+            "h": 14,
+            "x": 278,
+            "y": 82,
+            "text": "Mailbox 4 need you • 3 decisions waiting",
+            "sure": 1,
+            "w": 276
+          },
+          {
+            "h": 13,
+            "w": 104,
+            "text": "STARDATE 1060983.0",
+            "sure": 1,
+            "x": 1607,
+            "y": 38
+          },
+          {
+            "text": "FLEETCOMMAND",
+            "x": 1717,
+            "w": 173,
+            "y": 35,
+            "h": 27,
+            "sure": 1
+          },
+          {
+            "y": 82,
+            "w": 91,
+            "sure": 1,
+            "x": 1778,
+            "text": "• First Mate",
+            "h": 14
+          },
+          {
+            "y": 132,
+            "text": "Needs you 4 All open 2 Snoozed 0",
+            "h": 13,
+            "x": 298,
+            "w": 256,
+            "sure": 1
+          },
+          {
+            "h": 13,
+            "sure": 1,
+            "text": "Done O",
+            "x": 566,
+            "y": 132,
+            "w": 46
+          },
+          {
+            "text": "A approve • X reject • R reply • E done • S snooze",
+            "y": 134,
+            "w": 345,
+            "h": 11,
+            "sure": 1,
+            "x": 615
+          },
+          {
+            "w": 400,
+            "text": "3 decisions wait for your answer on the Decisions page",
+            "h": 14,
+            "sure": 1,
+            "y": 176,
+            "x": 309
+          },
+          {
+            "sure": 1,
+            "w": 80,
+            "x": 314,
+            "h": 14,
+            "y": 220,
+            "text": "Questions 1"
+          },
+          {
+            "text": "cmd-p1.ss2.sh1..",
+            "x": 328,
+            "y": 251,
+            "h": 13,
+            "w": 110,
+            "sure": 1
+          },
+          {
+            "x": 455,
+            "w": 400,
+            "h": 16,
+            "sure": 1,
+            "y": 251,
+            "text": "The staging certificate ends on Friday. May I renew it?"
+          },
+          {
+            "w": 99,
+            "sure": 1,
+            "h": 14,
+            "text": "Open Decisions",
+            "y": 176,
+            "x": 1759
+          },
+          {
+            "h": 13,
+            "text": "Reject",
+            "x": 1728,
+            "sure": 1,
+            "w": 44,
+            "y": 251
+          },
+          {
+            "sure": 1,
+            "y": 248,
+            "x": 1811,
+            "h": 16,
+            "text": "4m (v",
+            "w": 41
+          },
+          {
+            "sure": 1,
+            "w": 55,
+            "x": 146,
+            "text": "5Ộ3 MENU",
+            "y": 947,
+            "h": 16
+          },
+          {
+            "x": 229,
+            "w": 96,
+            "text": "&º sample-shop",
+            "sure": 1,
+            "y": 916,
+            "h": 14
+          },
+          {
+            "text": "• 2 working • 5 agents • 3 working • Live • 74 values • as of 13:06",
+            "sure": 1,
+            "w": 477,
+            "y": 916,
+            "x": 331,
+            "h": 17
+          },
+          {
+            "w": 63,
+            "x": 223,
+            "sure": 1,
+            "text": "03 WORKING",
+            "h": 17,
+            "y": 947
+          },
+          {
+            "text": "04 NEED YOU",
+            "h": 18,
+            "x": 298,
+            "y": 946,
+            "sure": 1,
+            "w": 66
+          },
+          {
+            "text": "02 DONE 02 MACHINES ~$2.24 TODAY • ~$15.68 THIS WEEK - ~$15.68 THIS MONTH • ~$15.68 SINCE DEC 2026",
+            "sure": 1,
+            "y": 946,
+            "x": 367,
+            "h": 22,
+            "w": 621
+          },
+          {
+            "h": 17,
+            "sure": 1,
+            "text": "• 2 waiting for orders CPU 54% |I.. RAM 100% |I|||| Disk 92 |||||| = • 2/2 online • Claude - • Codex - E F6",
+            "w": 726,
+            "x": 1154,
+            "y": 916
+          },
+          {
+            "h": 13,
+            "y": 949,
+            "text": "9 SHIFT P • 13:06",
+            "sure": 1,
+            "x": 1814,
+            "w": 82
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -106,7 +106,7 @@ describe("the one list", () => {
     mkdirSync(join(h, "live-store"));
     expect(row(readList(h), "live-store")).toMatchObject({
       probe: { docker: "fleet-live-store" },
-      locked: expect.stringContaining("P27.SS1.SH2.T2"),
+      locked: expect.stringContaining("fleetctl livestore backup"),
     });
   });
 

@@ -52,7 +52,7 @@ The installer installs Herdr, `fleetctl`, FleetView and the agent programs, and 
 xattr -d com.apple.quarantine ~/.local/bin/fleetctl
 ```
 
-**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has the one-line installer (`install.sh`, above) and no download yet, so it clones and builds with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
+**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has the one-line installer (`install.sh`, above), which from release 0.10.2 downloads the Linux build for x64 or arm64 and otherwise clones and builds with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
 
 ### Verify `fleetctl` on `PATH`
 
@@ -847,7 +847,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 
 | # | Step | Command | Expected outcome |
 | --- | --- | --- | --- |
-| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.10.2 (abc1234 2026-12-16)`), exit `0` |
+| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.10.3 (abc1234 2026-12-16)`), exit `0` |
 | 2 | Verify `herdr-core` | `fleetctl hc status` | Prints core version, exit `0` |
 | 3 | Install FleetView UI | `fleetctl install ui` | Installs `fleet-view` layout, mod, themes, merges `keys.json`, `herdr-app check` exits `0` |
 | 4 | Create/enter git repo | `git init` + initial commit | Clean git repository (`git status --porcelain` empty) |

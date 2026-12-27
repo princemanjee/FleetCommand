@@ -19,7 +19,7 @@ const vtt = read("assets/demo/captions.vtt");
 const SECTIONS: [string, string][] = [
   ["hero", "Install on a Mac or Linux"],
   ["story-bug", "One bug, followed from the report to the merged fix"],
-  ["areas", "Five jobs that usually take five tools"],
+  ["areas", "Five jobs, usually spread over many tools"],
   ["value", "Less spent per finished task, more time back"],
   ["features", "Find what FleetCommand does for you"],
   ["savings", "What it saved on a real fleet"],
@@ -314,7 +314,7 @@ type Row = {
   period: string;
   short: string;
   tasks: number;
-  usd: number;
+  percent: number;
 };
 type Layer = {
   id: string;
@@ -436,12 +436,12 @@ describe("the picture slots", () => {
       ...value.layers.flatMap((l) =>
         l.figure ? (l.figure.match(/\d[\d.]*%/g) ?? []) : [],
       ),
-      "94%",
-      "3.06",
+      // the value chart headline, computed from the cost rows
+      "92%",
     ];
     for (const s of art.slots.filter((x) => x.pivot === "metric")) {
       const nums = s.alt_brief?.match(/\d[\d.]*%?/g) ?? [];
-      const shown = nums.filter((n) => !/^(1|13|15|20|2026)$/.test(n));
+      const shown = nums.filter((n) => !/^(1|13|15|18|20|2026)$/.test(n));
       expect(shown.length, s.id).toBeGreaterThan(0);
       for (const n of shown) expect(figures, `${s.id}: ${n}`).toContain(n);
       expect(s.alt_brief, s.id).toMatch(/measured/i);
@@ -503,12 +503,15 @@ describe("the picture slots", () => {
       ).toBe(true);
   });
 
-  test("a picture carries its alt text; a placeholder is hidden from screen readers", () => {
+  test("a picture carries its alt text; a slot with no picture draws nothing", () => {
     const inc_ = read("_includes/home-art.html");
     expect(inc_).toContain('alt="{{ art_text }}"');
     expect(inc_).toContain("{%- assign art_text = art.alt -%}");
     expect(inc_).toContain("{%- assign art_text = art.alt_alt -%}");
-    expect(inc_).toMatch(/class="home-art-ph" aria-hidden="true"/);
+    // No empty box with a code name on the page (site review, P24.SS3.SH1.T3).
+    expect(inc_).toContain('{%- if art_file and art_file != "" -%}');
+    expect(inc_).not.toContain("home-art-ph");
+    expect(inc_).not.toContain("home-art-name");
   });
 
   test("a picture with a figure drawn in it shows its label and the basis of every figure", () => {
@@ -531,7 +534,7 @@ describe("the picture slots", () => {
     const ids = art.slots.map((s) => s.id);
     for (const s of art.slots) {
       if (s.file_ratio)
-        expect(["16x9", "1x1", "4x5"], s.id).toContain(s.file_ratio);
+        expect(["16x9", "1x1", "4x5", "3x4"], s.id).toContain(s.file_ratio);
       if (s.fill) expect(s.fill, s.id).toMatch(/^#[0-9a-f]{6}$/i);
       if (s.stand_in) {
         expect(ids, s.id).toContain(s.stand_in);
@@ -610,17 +613,17 @@ describe("the value section", () => {
   });
 
   test("the cost rows are the measured ones the owner was given (20 Dec 2026)", () => {
-    expect(value.cost_per_task.map((r) => [r.short, r.tasks, r.usd])).toEqual([
-      ["13-15 Dec", 9, 472],
-      ["18 Dec", 85, 331],
-      ["19 Dec", 86, 402],
-      ["20 Dec (to 1 pm)", 54, 165],
+    expect(
+      value.cost_per_task.map((r) => [r.short, r.tasks, r.percent]),
+    ).toEqual([
+      ["13-15 Dec", 9, 100],
+      ["18 Dec", 85, 7.4],
+      ["19 Dec", 86, 8.9],
+      ["20 Dec (to 1 pm)", 54, 5.8],
     ]);
     for (const r of value.cost_per_task)
       expect(r.period, r.id).toMatch(/Dec 2026/);
-    expect(section).toContain(
-      "{{ r.tasks }} merged tasks for ${{ r.usd }}, {{ r.period }}",
-    );
+    expect(section).toContain("{{ r.tasks }} merged tasks, {{ r.period }}");
   });
 
   test("each savings layer shows Measured with a figure, or says Not measured yet; every one has a basis", () => {

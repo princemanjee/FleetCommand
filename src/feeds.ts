@@ -27,6 +27,7 @@ import type { ConnectOptions } from "./herdr/transport.ts";
 import { terminalAgentPass } from "./livestore-agents.ts";
 import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
 import { readJoin } from "./livestore-health.ts";
+import { startKeeper } from "./livestore-keeper.ts";
 import { readSpendValues } from "./livestore-spend.ts";
 import { selfCommand } from "./self-command.ts";
 import { statsSampler } from "./stats.ts";
@@ -182,6 +183,15 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
     });
   };
   const records = watchRecords(push);
+  // Which machine's live store is in charge, for a store with a backup; without one it does nothing (P27.SS1.SH2.T2).
+  const keeper =
+    o.liveFeed === null
+      ? null
+      : startKeeper({
+          fleetHome: o.fleetHome,
+          ...(o.log !== undefined ? { log: o.log } : {}),
+          ...(o.password !== undefined ? password : {}),
+        });
 
   let passing: Promise<void> | undefined;
   const pass = () => {
@@ -210,6 +220,7 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
       await pushing?.catch(() => {});
       await passing?.catch(() => {});
       live?.close();
+      await keeper?.stop();
       await delta?.close().catch(() => {});
     },
   };
